@@ -72,10 +72,6 @@ impl SessionItems {
 /// Open storage (migrating and importing the first time) and load every
 /// store. Blocks; run it on a background thread at startup so it overlaps with
 /// window and GPU initialization.
-///
-/// Readable-name seeding/loading runs separately via [`load_names_background`]
-/// because `veyveytool-names` already serves the bundled tables instantaneously
-/// before database overrides are installed.
 pub(super) fn load_stored() -> anyhow::Result<Stored> {
     std::thread::scope(|scope| {
         // Open session.sqlite in parallel with data.sqlite.
@@ -107,32 +103,6 @@ pub(super) fn load_stored() -> anyhow::Result<Stored> {
             session,
         })
     })
-}
-
-/// Seed and load database-backed readable names off the startup critical path.
-pub(super) fn load_names_background() -> anyhow::Result<()> {
-    let storage = veyveytool_storage::global()?;
-    load_names(storage)
-}
-
-/// Copy the bundled readable-name tables into the database when they changed,
-/// then serve every name lookup from what the database holds.
-fn load_names(storage: &veyveytool_storage::Storage) -> anyhow::Result<()> {
-    use veyveytool_names::{Game, Kind, Names};
-    storage.seed_name_aliases(
-        veyveytool_names::SOURCE,
-        veyveytool_names::DATA_VERSION,
-        veyveytool_names::all_bundled()
-            .map(|(game, kind, id, name)| (game.id(), kind.id(), id, name)),
-    )?;
-    let mut names = Names::default();
-    for (game, kind, id, name) in storage.name_aliases()? {
-        if let (Some(game), Some(kind)) = (Game::from_id(&game), Kind::from_id(&kind)) {
-            names.insert(game, kind, &id, &name);
-        }
-    }
-    veyveytool_names::install(names);
-    Ok(())
 }
 
 /// How notes editors show Markdown, after Obsidian's views.

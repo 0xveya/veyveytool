@@ -724,7 +724,7 @@ fn fill_aliases(title: Title, enemies: &mut [Enemy]) {
         .iter_mut()
         .filter(|e| e.names.is_empty() || e.names == [e.model()])
     {
-        enemy.alias = title.character_name(enemy.chr);
+        enemy.alias = title.character_name(enemy.chr).map(str::to_owned);
     }
 }
 

@@ -136,7 +136,6 @@ impl Server {
             .into_owned();
         let endpoint = Endpoint { address, token };
         file.write_all(toml::to_string(&endpoint)?.as_bytes())?;
-        file.as_file().sync_all()?;
         let path = directory.join(format!("{stem}.toml"));
         // A descriptor with our PID was left by an earlier process that has exited.
         let _ = fs::remove_file(&path);

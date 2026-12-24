@@ -471,7 +471,10 @@ fn control_visible(kind: ControlPane, command: &Command) -> bool {
 fn format_ds1_position(coords: [f32; 3], angle: f32, block: u32) -> String {
     let map = block.to_be_bytes();
     let map_name = veyveytool_names::map_bytes(veyveytool_names::Game::DarkSoulsRemastered, map)
-        .unwrap_or_else(|| format!("m{:02}_{:02}_{:02}_{:02}", map[0], map[1], map[2], map[3]));
+        .map_or_else(
+            || format!("m{:02}_{:02}_{:02}_{:02}", map[0], map[1], map[2], map[3]),
+            str::to_owned,
+        );
     format!(
         "Position: {:.2}, {:.2}, {:.2} · Angle {:.2} · {map_name}",
         coords[0], coords[1], coords[2], angle,

@@ -7,6 +7,8 @@ since your build.
 ## 0.5.9 — 2026-12-24
 
 ### Changed
+- veyveytool opens faster still: it no longer reads all of its database first,
+  and names of characters and maps come straight from the app.
 - Dark Souls Remastered skin colors are now worked out from the game's own face
   data, and the random ones cover the whole color wheel. Characters colored with
   an older version keep their saved original.

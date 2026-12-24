@@ -709,6 +709,38 @@ fn damaged_session_is_set_aside_and_recreated() {
 }
 
 #[test]
+fn a_session_with_a_damaged_page_is_set_aside() {
+    let data = tempfile::tempdir().unwrap();
+    let path = data.path().join(SESSION_FILE);
+    let session = Session::open(data.path(), None).unwrap();
+    session.set("k", &"find this page").unwrap();
+    let pool = session.pool.clone();
+    (session.runtime)
+        .run(async move {
+            sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+                .execute(&pool)
+                .await?;
+            pool.close().await;
+            Ok(())
+        })
+        .unwrap();
+    let mut bytes = std::fs::read(&path).unwrap();
+    let at = place_of(&bytes, b"find this page");
+    let page = at - at % 4096;
+    bytes[page..page + 4096].fill(0xff);
+    std::fs::write(&path, bytes).unwrap();
+    let session = Session::open(data.path(), None).unwrap();
+    assert_eq!(session.warnings().len(), 1, "{:?}", session.warnings());
+    assert_eq!(session.load::<String>("k").unwrap(), None);
+}
+
+fn place_of(bytes: &[u8], text: &[u8]) -> usize {
+    (bytes.windows(text.len()))
+        .position(|window| window == text)
+        .unwrap()
+}
+
+#[test]
 fn a_session_that_only_cannot_be_opened_stays_where_it_is() {
     let data = tempfile::tempdir().unwrap();
     std::fs::create_dir(data.path().join(SESSION_FILE)).unwrap();
@@ -820,25 +852,4 @@ fn pinned_entities_round_trip_per_game() {
         .set_pinned_entity("elden-ring", "c2190:npc1:think2:Radagon", false)
         .unwrap();
     assert!(storage.pinned_entities("elden-ring").unwrap().is_empty());
-}
-
-#[test]
-fn name_aliases_seed_once_per_version() {
-    let dir = tempfile::tempdir().unwrap();
-    let storage = Storage::open(dir.path(), None).unwrap();
-    let rows = [
-        ("ds1r", "character", "c2500", "Hollow"),
-        ("ds1r", "map", "m10_01_00_00", "Undead Burg"),
-    ];
-    assert!(storage.seed_name_aliases("smithbox", 1, rows).unwrap());
-    assert!(!storage.seed_name_aliases("smithbox", 1, rows).unwrap());
-    assert_eq!(storage.name_aliases().unwrap().len(), 2);
-    assert!(
-        storage
-            .seed_name_aliases("smithbox", 2, [("er", "character", "c2190", "Radagon")])
-            .unwrap()
-    );
-    let all = storage.name_aliases().unwrap();
-    assert_eq!(all.len(), 1);
-    assert_eq!(all[0].3, "Radagon");
 }

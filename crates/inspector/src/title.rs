@@ -27,12 +27,12 @@ impl Title {
     }
 
     /// Readable map name (`m10_01_00_00` → "Undead Burg / Undead Parish").
-    pub fn map_name(self, map_id: &str) -> Option<String> {
+    pub fn map_name(self, map_id: &str) -> Option<&'static str> {
         veyveytool_names::map(self.names_game()?, map_id)
     }
 
     /// Readable character model name (`2500` → "Hollow").
-    pub fn character_name(self, chr: u32) -> Option<String> {
+    pub fn character_name(self, chr: u32) -> Option<&'static str> {
         veyveytool_names::character(self.names_game()?, chr)
     }
 

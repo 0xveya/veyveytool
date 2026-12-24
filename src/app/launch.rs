@@ -28,12 +28,10 @@ impl Preferences {
             errors.push(format!("Load shortcuts: {error:#}"));
             Bindings::default()
         });
-        let appearance = Appearance::load().unwrap_or_else(|error| {
+        let (appearance, scale) = veyveytool_core::appearance::load().unwrap_or_else(|error| {
             errors.push(format!("Load appearance: {error:#}"));
-            Appearance::default()
+            Default::default()
         });
-        // The same file, so the message above covers it.
-        let scale = Scale::load().unwrap_or_default();
         Self {
             pins,
             bindings,
@@ -151,7 +149,6 @@ impl Launch {
         let _ = updates::launch_path();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        load_names(cx);
         if !self.mock {
             updates::schedule_checks(window, cx);
         }
@@ -202,24 +199,6 @@ fn save_before_close(window: &mut Window, cx: &mut Context<Desktop>) {
             .update(cx, |this, cx| this.close_requested(cx))
             .unwrap_or(true)
     });
-}
-
-/// Seed/load DB-backed readable names in the background (the bundled Smithbox
-/// tables are already active immediately).
-fn load_names(cx: &mut Context<Desktop>) {
-    cx.spawn(async move |this, cx| {
-        let result = cx
-            .background_executor()
-            .spawn(async move { saver::load_names_background() })
-            .await;
-        let _ = this.update(cx, |this, cx| {
-            if let Err(error) = result {
-                this.set_status(format!("Readable names: {error:#}"), true);
-            }
-            cx.notify();
-        });
-    })
-    .detach();
 }
 
 fn follow_service(mut snapshots: watch::Receiver<Snapshot>, cx: &mut Context<Desktop>) {

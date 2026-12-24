@@ -3,17 +3,11 @@
 Readable names for the IDs FromSoftware games use, for Dark Souls Remastered,
 Dark Souls II: Scholar of the First Sin, Dark Souls III and Elden Ring:
 
-- characters (`c2500` → "Hollow"),
+- characters (`c2500` → "Hollow") and
 - maps (`m10_01_00_00` → "Undead Burg / Undead Parish"; sub-maps fall back to
-  their area),
-- objects and Elden Ring assets (`o0105`, `aeg001_003`),
-- equipment parts (`wp_a_0100`),
-- event flags (where a table exists).
+  their area).
 
-The tables are bundled TSV files under `data/`. The app copies them into
-`data.sqlite` (`name_alias`, re-seeded when `DATA_VERSION` changes) and
-`install`s what it reads back, so lookups are served from the database. The
-CLI and tests fall back to the bundled tables.
+The tables are sorted TSV files under `data/`, searched where they lie.
 
 ## Credits
 

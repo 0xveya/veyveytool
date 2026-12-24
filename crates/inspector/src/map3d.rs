@@ -571,12 +571,12 @@ mod alias_tests {
     #[test]
     fn titles_name_rank_and_file_enemies_and_maps() {
         let dsr = Title::DarkSoulsRemastered;
-        assert_eq!(dsr.character_name(2500).as_deref(), Some("Hollow"));
-        assert_eq!(dsr.character_name(2550).as_deref(), Some("Undead Soldier"));
+        assert_eq!(dsr.character_name(2500), Some("Hollow"));
+        assert_eq!(dsr.character_name(2550), Some("Undead Soldier"));
         assert_eq!(dsr.character_name(9999), None);
         assert_eq!(Title::Sekiro.character_name(2500), None);
         assert_eq!(
-            dsr.map_name("m10_01_00_00").as_deref(),
+            dsr.map_name("m10_01_00_00"),
             Some("Undead Burg / Undead Parish")
         );
     }

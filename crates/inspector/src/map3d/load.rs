@@ -51,7 +51,7 @@ impl Catalog {
                 .to_ascii_lowercase();
             // Skip tiny/template MSBs unless nothing else matches.
             if id.starts_with('m') {
-                let name = self.title.map_name(&id);
+                let name = self.title.map_name(&id).map(str::to_owned);
                 by_id
                     .entry(id.clone())
                     .or_insert(MapInfo { id, name, path });
@@ -490,7 +490,7 @@ impl EnemyNames {
             .cloned()
             .or_else(|| {
                 let chr = lower.strip_prefix('c')?.parse().ok()?;
-                Some((self.title.character_name(chr)?, false))
+                Some((self.title.character_name(chr)?.to_owned(), false))
             })
             .unwrap_or_else(|| (model.to_owned(), false))
     }

@@ -732,7 +732,7 @@ fn group_by_area(
         by_map
             .get(&map)
             .cloned()
-            .or_else(|| title.and_then(|t| t.map_name(&id)))
+            .or_else(|| title.and_then(|t| t.map_name(&id).map(str::to_owned)))
             .unwrap_or(id)
     };
 

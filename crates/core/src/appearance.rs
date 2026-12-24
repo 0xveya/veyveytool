@@ -35,10 +35,6 @@ impl Scale {
             .map(Self)
     }
 
-    pub fn load() -> anyhow::Result<Self> {
-        Ok(config::load::<Settings>(FILE)?.scale)
-    }
-
     pub fn save(self) -> anyhow::Result<()> {
         let settings = Settings {
             scale: self,
@@ -77,6 +73,12 @@ struct Settings {
     scale: Scale,
 }
 
+/// The stored accent color and size.
+pub fn load() -> anyhow::Result<(Appearance, Scale)> {
+    let settings: Settings = config::load(FILE)?;
+    Ok((settings.appearance, settings.scale))
+}
+
 impl Appearance {
     pub const ALL: [Self; 3] = [Self::Rose, Self::Amber, Self::Ice];
 
@@ -86,10 +88,6 @@ impl Appearance {
             Self::Amber => "Amber",
             Self::Ice => "Ice",
         }
-    }
-
-    pub fn load() -> anyhow::Result<Self> {
-        Ok(config::load::<Settings>(FILE)?.appearance)
     }
 
     pub fn save(self) -> anyhow::Result<()> {

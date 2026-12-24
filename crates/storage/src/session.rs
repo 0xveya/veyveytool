@@ -132,6 +132,8 @@ impl Session {
 async fn open_checked(path: &Path) -> Result<SqlitePool> {
     let pool = connect(path).await?;
     migrate(&pool, path, SESSION_MIGRATIONS).await?;
+    // Not the cache, which is large; what can't be read there is made again.
+    look_for_damage(&pool, path, "PRAGMA quick_check(session_item)").await?;
     Ok(pool)
 }
 

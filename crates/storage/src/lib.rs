@@ -42,10 +42,8 @@ mod events;
 mod items;
 mod labels;
 mod legacy;
-mod names;
 mod notes;
 mod pins;
-pub use names::NameAlias;
 mod session;
 
 pub use acts::ActName;
@@ -92,6 +90,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         6,
         "camera",
         include_str!("../migrations/data/0006_camera.sql"),
+    ),
+    (
+        7,
+        "names are compiled in",
+        include_str!("../migrations/data/0007_drop_names.sql"),
     ),
 ];
 
@@ -214,6 +217,7 @@ impl Storage {
             let legacy = legacy.map(Path::to_path_buf);
             async move {
                 let pool = connect(&path).await?;
+                look_for_damage(&pool, &path, "PRAGMA quick_check").await?;
                 migrate(&pool, &path, MIGRATIONS).await?;
                 let warnings = match legacy {
                     Some(dir) => legacy::import(&pool, &dir).await,
@@ -265,13 +269,17 @@ async fn connect(path: &Path) -> Result<SqlitePool> {
         .synchronous(SqliteSynchronous::Normal)
         .foreign_keys(true)
         .busy_timeout(Duration::from_secs(5));
-    let pool = SqlitePoolOptions::new()
+    SqlitePoolOptions::new()
         .max_connections(4)
         .connect_with(options)
         .await
-        .with_context(|| format!("Open {}", path.display()))?;
-    let check: String = sqlx::query_scalar("PRAGMA quick_check")
-        .fetch_one(&pool)
+        .with_context(|| format!("Open {}", path.display()))
+}
+
+/// Has SQLite read all that `check`, a `PRAGMA quick_check`, is about.
+async fn look_for_damage(pool: &SqlitePool, path: &Path, check: &'static str) -> Result<()> {
+    let check: String = sqlx::query_scalar(check)
+        .fetch_one(pool)
         .await
         .with_context(|| format!("Check {}", path.display()))?;
     if check != "ok" {
@@ -281,7 +289,7 @@ async fn connect(path: &Path) -> Result<SqlitePool> {
             backup_dir(path).display()
         )));
     }
-    Ok(pool)
+    Ok(())
 }
 
 /// What SQLite's own check found wrong.
