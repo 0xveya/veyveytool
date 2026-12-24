@@ -147,11 +147,6 @@ fn parse_pe_for_version_and_address_size(
 
 fn match_vanilla((major, minor, patch): (u16, u16, u16)) -> Result<DarkSouls2Version, ParseError> {
     Ok(match (major, minor, patch) {
-        // (1, 0, 3) => DarkSouls2Version::Vanilla1_0_3,
-        // (1, 0, 4) => DarkSouls2Version::Vanilla1_0_4,
-        // (1, 0, 5) => DarkSouls2Version::Vanilla1_0_5,
-        // (1, 0, 6) => DarkSouls2Version::Vanilla1_0_5,
-        // (1, 0, 7) => DarkSouls2Version::Vanilla1_0_7,
         (1, 0, 10) => DarkSouls2Version::Vanilla1_0_10,
         (1, 0, 11) => DarkSouls2Version::Vanilla1_0_11,
         (1, 0, 12) => DarkSouls2Version::Vanilla1_0_12,

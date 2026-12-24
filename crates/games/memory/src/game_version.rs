@@ -69,11 +69,6 @@ impl Display for DarkSouls1Version {
 
 #[derive(PartialEq, Clone, Copy, Debug)]
 pub enum DarkSouls2Version {
-    Vanilla1_0_3,
-    Vanilla1_0_4,
-    Vanilla1_0_5,
-    Vanilla1_0_6,
-    Vanilla1_0_7,
     Vanilla1_0_10,
     Vanilla1_0_11,
     Vanilla1_0_12,
@@ -94,11 +89,6 @@ impl Version for DarkSouls2Version {
 impl Display for DarkSouls2Version {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         let name = match self {
-            Self::Vanilla1_0_3 => "v1.0.3",
-            Self::Vanilla1_0_4 => "v1.0.4",
-            Self::Vanilla1_0_5 => "v1.0.5",
-            Self::Vanilla1_0_6 => "v1.0.6",
-            Self::Vanilla1_0_7 => "v1.0.7",
             Self::Vanilla1_0_10 => "v1.0.10",
             Self::Vanilla1_0_11 => "v1.0.11",
             Self::Vanilla1_0_12 => "v1.0.12",
