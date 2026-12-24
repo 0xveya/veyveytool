@@ -1,7 +1,8 @@
 //! TPF texture packs (PC) and their DDS textures, decoded to RGBA at a capped
 //! size by picking a small enough mip level. TPF layout follows SoulsFormats
 //! (GPL-3.0); BC1 to BC5 have their own decoders in `bc`,
-//! BC6H and BC7 use `texture2ddecoder`.
+//! BC6H uses `bcdec_rs` and BC7 `texture2ddecoder`, whose BC6H loses the
+//! colours of blocks with 16-bit endpoints.
 #![allow(clippy::needless_range_loop, clippy::chunks_exact_to_as_chunks)]
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use veyveytool_formats::reader::{Reader, decode_utf16le, utf16le_contains_ascii};
@@ -204,6 +205,9 @@ fn decode_blocks(bc: u8, src: &[u8], w: usize, h: usize) -> Result<Vec<u8>> {
             }
         });
     }
+    if bc == 6 {
+        return Ok(decode_bc6h(src, w, h));
+    }
     let mut pixels = vec![0u32; w * h];
     match bc {
         1 => texture2ddecoder::decode_bc1a(src, w, h, &mut pixels),
@@ -211,7 +215,6 @@ fn decode_blocks(bc: u8, src: &[u8], w: usize, h: usize) -> Result<Vec<u8>> {
         3 => texture2ddecoder::decode_bc3(src, w, h, &mut pixels),
         4 => texture2ddecoder::decode_bc4(src, w, h, &mut pixels),
         5 => texture2ddecoder::decode_bc5(src, w, h, &mut pixels),
-        6 => texture2ddecoder::decode_bc6_unsigned(src, w, h, &mut pixels),
         _ => texture2ddecoder::decode_bc7(src, w, h, &mut pixels),
     }
     .map_err(|e| anyhow!("{e}"))?;
@@ -221,6 +224,26 @@ fn decode_blocks(bc: u8, src: &[u8], w: usize, h: usize) -> Result<Vec<u8>> {
     }
     swap_red_and_blue(&mut rgba);
     Ok(rgba)
+}
+
+/// Colours brighter than white become white.
+fn decode_bc6h(src: &[u8], w: usize, h: usize) -> Vec<u8> {
+    let mut rgba = vec![255; w * h * 4];
+    let mut block = [0.0f32; 4 * 4 * 3];
+    for (i, compressed) in src.as_chunks::<16>().0.iter().enumerate() {
+        let (left, top) = (i % w.div_ceil(4) * 4, i / w.div_ceil(4) * 4);
+        bcdec_rs::bc6h_float(compressed, &mut block, 4 * 3, false);
+        for (row, colours) in block.as_chunks::<{ 4 * 3 }>().0.iter().enumerate() {
+            for (column, colour) in colours.as_chunks::<3>().0.iter().enumerate() {
+                let (x, y) = (left + column, top + row);
+                if x < w && y < h {
+                    let at = (y * w + x) * 4;
+                    rgba[at..at + 3].copy_from_slice(&colour.map(|c| (c * 255.0) as u8));
+                }
+            }
+        }
+    }
+    rgba
 }
 
 /// Turns BGRA into RGBA and back.
@@ -575,5 +598,26 @@ mod tests {
         );
         // Row 1 (bytes 16..32) must be fully transparent.
         assert!(tex.rgba[16..32].iter().all(|&b| b == 0));
+    }
+
+    #[test]
+    fn bc6h_blocks_with_16_bit_endpoints_keep_their_colour() {
+        // Red is 1.0 in half floats (0x3C00 * 64 / 31) and the second endpoint
+        // differs by nothing; every pixel but the first takes that one.
+        let red = 31711u128;
+        let block = 0b01111 | (red & 0x3FF) << 5 | (red >> 10) << 39 | (u128::MAX << 65);
+        let dds = make_dds_dx10(95, 4, 4, &block.to_le_bytes());
+        let tex = decode_dds("bc6h", &dds, 64).unwrap();
+        assert_eq!(tex.rgba, [255, 0, 0, 255].repeat(16));
+    }
+
+    #[test]
+    fn bc6h_levels_can_end_inside_a_block() {
+        let blocks = synthetic_blocks(4, 16);
+        let whole = decode_dds("t", &make_dds_dx10(95, 8, 8, &blocks), 64).unwrap();
+        let cut = decode_dds("t", &make_dds_dx10(95, 5, 7, &blocks), 64).unwrap();
+        for y in 0..7 {
+            assert_eq!(cut.rgba[y * 5 * 4..][..20], whole.rgba[y * 8 * 4..][..20]);
+        }
     }
 }

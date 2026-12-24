@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 anyhow = "1"
+bcdec_rs = "0.2"
 texture2ddecoder = "0.1"
 veyveytool-formats = { path = "../formats", default-features = false }
 

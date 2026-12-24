@@ -11,6 +11,8 @@ since your build.
   controllers keep working.
 - Exporting notes names the images it had to leave out, and importing the same
   notes again adds no second copy of one you changed.
+- Bright textures of Dark Souls Remastered and Dark Souls III that hold more
+  than white show all their colours. Some blocks were black.
 
 ## 0.5.11 — 2026-12-24
 
