@@ -421,6 +421,29 @@ fn setting_a_flag_hands_its_id_to_the_games_function() {
 }
 
 #[test]
+fn a_call_that_still_runs_keeps_its_code_and_arguments() {
+    let mut game = loaded();
+    put_code(&mut game);
+    game.put(CAVE, 2u8);
+    let ((), game) = play(game, || {
+        for result in [set_event_flag(12_411_800, true), Stat::Skill.set(20)] {
+            let error = result.unwrap_err().to_string();
+            assert!(error.contains("hasn't finished"), "{error}");
+        }
+    });
+    assert_eq!(read(&game, CAVE), [2]);
+    assert_eq!(read(&game, CAVE + 1), [0; 0x100]);
+    assert_eq!(read(&game, LEVEL_UP), [0; 0x24]);
+    assert_eq!(read(&game, TRAMPOLINE_HOOK), [0x90; 5]);
+}
+
+#[test]
+fn the_trampoline_ends_before_the_next_hook() {
+    let trampoline = crate::resources::ASM.get_function("trampoline");
+    assert!(trampoline.bytes.len() <= 0x50, "{}", trampoline.bytes.len());
+}
+
+#[test]
 fn a_stat_change_levels_up_by_the_difference() {
     let change = |stat: Stat, value| {
         let mut game = loaded();

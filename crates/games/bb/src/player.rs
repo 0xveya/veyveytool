@@ -2,7 +2,7 @@ pub use crate::obj_refs::player;
 use {
     crate::{
         is_player_loaded,
-        mem::run_custom_function,
+        mem::{ensure_no_late_call, run_custom_function},
         offsets::{
             code_cave::{hook_cave::HookCaveAddr, misc_cave::CaveAddr},
             module_offsets::{BasePointer, Data, Function, Hook},
@@ -242,6 +242,7 @@ impl StatCommand for Stat {
             arcane: s.arcane,
         };
 
+        ensure_no_late_call()?;
         write::<LevelUpStruct>(CaveAddr::LevelUpStruct, levelup)?;
 
         let mut fun = ASM.get_function("level_up");

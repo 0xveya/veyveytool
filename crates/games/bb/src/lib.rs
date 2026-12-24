@@ -63,14 +63,32 @@ mod mem {
         Game::Bloodborne
     }
 
+    /// What the trampoline writes to the completion flag.
+    const RUNNING: u8 = 2;
+    const DONE: u8 = 1;
+
+    /// Fails while the game runs a call nobody waits for any more. Its code
+    /// and arguments must stay as they are.
+    pub fn ensure_no_late_call() -> SysResult {
+        if read::<u8>(CaveAddr::CustomFunctionCompletionFlag)? == RUNNING {
+            return Err(SysError::RemoteCallRunning);
+        }
+        Ok(())
+    }
+
     /// What the trampoline's hook replaces, and puts back once it ran.
     const TRAMPOLINE_ORIGINAL: [u8; 5] = [0x48, 0x89, 0xe5, 0x41, 0x57];
 
     pub fn run_custom_function(fun: veyveytool_memory::asm::AsmFunction) -> anyhow::Result<()> {
+        ensure_no_late_call()?;
         write::<u8>(CaveAddr::CustomFunctionCompletionFlag, 0x0)?;
         write_bytes(CaveAddr::CustomFunction, &fun.bytes)?;
 
         let mut hook = ASM.get_function("trampoline");
+        hook.patch::<POINTER>(
+            "completion_flag_loc",
+            CaveAddr::CustomFunctionCompletionFlag,
+        );
         hook.patch::<POINTER>("fn_custom", CaveAddr::CustomFunction);
         hook.patch::<POINTER>(
             "completion_flag_loc",
@@ -83,7 +101,7 @@ mod mem {
         let timeout = Duration::from_millis(100);
         loop {
             veyveytool_memory::frame::invalidate();
-            if read::<u8>(CaveAddr::CustomFunctionCompletionFlag)? == 1 {
+            if read::<u8>(CaveAddr::CustomFunctionCompletionFlag)? == DONE {
                 veyveytool_memory::frame::invalidate();
                 return Ok(());
             }

@@ -12,6 +12,8 @@ since your build.
 - Dark Souls II: lowering a stat no longer changes the game's code back while
   the game still runs it, and changes nothing while an earlier action is
   unfinished.
+- Bloodborne: an action waits for one the game hasn't finished, instead of
+  replacing it.
 
 ## 0.5.25 — 2026-12-24
 

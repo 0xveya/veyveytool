@@ -1,4 +1,6 @@
 push rax
+movabs rax, OFFSET completion_flag_loc
+mov BYTE PTR [rax], 0x2
 movabs rax, OFFSET fn_custom
 call rax
 movabs rax, OFFSET completion_flag_loc
