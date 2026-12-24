@@ -205,17 +205,18 @@ pub fn warp_with_coords(bonfire: u32, coords: [f32; 3], angle: f32) -> anyhow::R
                 0xa90 - offsets::game_man_shift(),
             ),
         ];
-        for (index, (hook, code, data, field)) in hooks.iter().enumerate() {
-            let (original, bytes) = warp_hook(*code, hook.get()?, *data, *field)?;
-            if let Err(error) = mem::set_hook(*code, hook.get()?, &original, &bytes, true) {
-                for (hook, code, data, field) in hooks[..index].iter().rev() {
-                    let (original, _) = warp_hook(*code, hook.get()?, *data, *field)?;
-                    mem::set_hook(*code, hook.get()?, &original, &[], false)?;
-                }
-                return Err(error);
-            }
-        }
+        let hooks = hooks
+            .into_iter()
+            .map(|(hook, code, data, field)| {
+                let hook = hook.get()?;
+                let (original, bytes) = warp_hook(code, hook, data, field)?;
+                Ok((code, hook, original, bytes))
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
         let result = (|| {
+            for (code, hook, original, bytes) in &hooks {
+                mem::set_hook(*code, *hook, original, bytes, true)?;
+            }
             let game = mem::non_null(sys::read_pointer(Offset::GameMan.get()?))?;
             sys::write(game + (0xb34 - offsets::game_man_shift()), bonfire)?;
             let event = mem::non_null(sys::read_pointer(Offset::EventMan.get()?))?;
@@ -223,11 +224,10 @@ pub fn warp_with_coords(bonfire: u32, coords: [f32; 3], angle: f32) -> anyhow::R
             wait_for_load(false)?;
             wait_for_arrival(coords)
         })();
-        for (hook, code, data, field) in hooks.iter().rev() {
-            let (original, _) = warp_hook(*code, hook.get()?, *data, *field)?;
-            mem::set_hook(*code, hook.get()?, &original, &[], false)?;
-        }
-        result
+        let removed = mem::remove_hooks(
+            (hooks.iter()).map(|(code, hook, original, _)| (*code, *hook, original.as_slice())),
+        );
+        result.and(removed)
     })
 }
 

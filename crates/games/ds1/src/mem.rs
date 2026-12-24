@@ -281,6 +281,18 @@ pub(crate) fn set_hook(
     Ok(())
 }
 
+/// Takes out every hook it can, given as its code, its place and what was
+/// there, and returns the first error.
+pub(crate) fn remove_hooks<'a>(
+    hooks: impl DoubleEndedIterator<Item = (Pointer, Pointer, &'a [u8])>,
+) -> anyhow::Result<()> {
+    let mut result = Ok(());
+    for (code, hook, original) in hooks.rev() {
+        result = result.and(set_hook(code, hook, original, &[], false));
+    }
+    result
+}
+
 pub(crate) fn characters() -> anyhow::Result<Vec<Pointer>> {
     let world = non_null(sys::read_pointer(
         crate::offsets::Offset::WorldChrMan.get()?,

@@ -158,26 +158,24 @@ pub fn repeat_act(act: Option<u32>) -> anyhow::Result<()> {
             ],
         )?;
         let hooks = hooks(cave)?;
-        for (index, bytes) in [identifier, switch, compare].iter().enumerate() {
-            let (code, hook, original) = hooks[index];
-            if let Err(error) = mem::set_hook(code, hook, original, bytes, true) {
-                for (code, hook, original) in hooks[..index].iter().rev() {
-                    mem::set_hook(*code, *hook, original, &[], false)?;
-                }
-                return Err(error);
-            }
-        }
         let result = (|| {
+            for ((code, hook, original), bytes) in hooks.iter().zip([identifier, switch, compare]) {
+                mem::set_hook(*code, *hook, original, &bytes, true)?;
+            }
             sys::write(force, (index + 1) as u8)?;
             sys::write(cave + BATTLE_ID, battle_id)?;
             Ok(sys::write(cave + LABEL, act)?)
         })();
         if result.is_err() {
-            for (code, hook, original) in hooks.iter().rev() {
-                mem::set_hook(*code, *hook, original, &[], false)?;
-            }
-            sys::write(cave + LABEL, 0u32)?;
-            sys::write(force, original_force)?;
+            let removed = mem::remove_hooks(hooks.into_iter());
+            let forced = sys::write(force, original_force);
+            // What couldn't be undone stays on, so that `disable` tries again.
+            let left = if removed.is_ok() && forced.is_ok() {
+                0
+            } else {
+                act
+            };
+            let _ = sys::write(cave + LABEL, left);
         }
         result
     })
@@ -189,9 +187,7 @@ pub fn disable() -> anyhow::Result<()> {
         if sys::read::<u32>(cave + LABEL)? == 0 {
             return Ok(());
         }
-        for (code, hook, original) in hooks(cave)?.iter().rev() {
-            mem::set_hook(*code, *hook, original, &[], false)?;
-        }
+        mem::remove_hooks(hooks(cave)?.into_iter())?;
         let saved = sys::read::<u64>(cave + SAVED_TARGET)?;
         if let Some(target) = characters.iter().find(|target| target.address == saved) {
             let ai = mem::non_null(Ok(*target).read_ptr(if crate::offsets::old_layout() {

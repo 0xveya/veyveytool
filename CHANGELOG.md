@@ -11,6 +11,8 @@ since your build.
   on. Before, that could end the game.
 - Dark Souls: attaching for the first time, on Linux, no longer sets the last
   byte of the game's code to 0.
+- Dark Souls: when a repeated attack or a warp fails halfway, everything that
+  can be undone is undone, and the first error is the one you see.
 
 ## 0.5.26 — 2026-12-24
 
