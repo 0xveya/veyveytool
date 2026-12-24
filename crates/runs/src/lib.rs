@@ -13,6 +13,9 @@ pub struct Split {
     /// The heading it's under. Neighbours with the same one are together.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub group: String,
+    /// Id of the game it's in, in a run through several; empty for the run's.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub game: String,
     /// The event flag the game sets when it's done. Two splits with the same
     /// one are for the first and the second time it's set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -95,20 +98,73 @@ impl Run {
                 .is_none_or(|before| group(before) != group(index))
     }
 
+    /// Id of the game a split is in; empty for any.
+    pub fn game_of(&self, index: usize) -> &str {
+        let own = self.splits.get(index).map_or("", |split| &split.game);
+        if own.is_empty() { &self.game } else { own }
+    }
+
+    /// Whether some of it is in this game.
+    pub fn is_in(&self, game: &str) -> bool {
+        (self.game.is_empty() && self.splits.iter().all(|split| split.game.is_empty()))
+            || self.game == game
+            || self.splits.iter().any(|split| split.game == game)
+    }
+
+    /// The games it goes through, in order and without repeats.
+    pub fn games(&self) -> Vec<&str> {
+        let mut games = Vec::new();
+        for index in 0..self.splits.len().max(1) {
+            let game = self.game_of(index);
+            if !game.is_empty() && !games.contains(&game) {
+                games.push(game);
+            }
+        }
+        games
+    }
+
+    /// Whether another game starts with the split at `index`, in a run
+    /// through several.
+    pub fn starts_game(&self, index: usize) -> bool {
+        let is_other = |other: usize| self.game_of(other) != self.game_of(index);
+        index < self.splits.len()
+            && match index.checked_sub(1) {
+                Some(before) => is_other(before),
+                None => (0..self.splits.len()).any(is_other),
+            }
+    }
+
+    /// The same run once more, with keys of its own.
+    pub fn copy(&self, name: impl Into<String>) -> Self {
+        let mut copy = self.clone();
+        copy.key = key();
+        copy.name = name.into();
+        for split in &mut copy.splits {
+            split.key = key();
+        }
+        copy
+    }
+
     /// The splits as [`edit`](Self::edit) takes them.
     pub fn text(&self) -> String {
         let mut text = Vec::new();
-        let mut group = "";
+        let (mut group, mut game) = ("", "");
         for split in &self.splits {
+            if split.game != game {
+                (group, game) = ("", &split.game);
+                text.push(format!("## {game}").trim_end().to_owned());
+            }
             if split.group != group {
                 group = &split.group;
                 text.push(format!("# {group}").trim_end().to_owned());
             }
-            text.push(if is_heading(&split.name).is_some() {
-                format!("\\{}", split.name)
-            } else {
-                split.name.clone()
-            });
+            text.push(
+                if is_heading(&split.name).is_some() || is_game(&split.name).is_some() {
+                    format!("\\{}", split.name)
+                } else {
+                    split.name.clone()
+                },
+            );
         }
         text.join("\n")
     }
@@ -116,7 +172,8 @@ impl Run {
     /// Set the splits to the lines of `text`. A line that was a split before
     /// still is that split wherever it is now, and one that was changed in
     /// place is a split that was renamed. `# Name` is a heading for the splits
-    /// after it, until the next one or a `#` alone.
+    /// after it, until the next one or a `#` alone. `## game` does the same for
+    /// the game they are in.
     pub fn edit(&mut self, text: &str) {
         let rows = rows(text);
         let mut old: Vec<_> = std::mem::take(&mut self.splits)
@@ -131,7 +188,9 @@ impl Run {
                     *split = (old.iter_mut())
                         .find(|old| {
                             old.as_ref().is_some_and(|old: &Split| {
-                                old.name == row.name && (!same_group || old.group == row.group)
+                                old.name == row.name
+                                    && (!same_group
+                                        || (&old.group, &old.game) == (&row.group, &row.game))
                             })
                         })
                         .and_then(Option::take);
@@ -166,6 +225,7 @@ impl Run {
             .map(|(split, row)| Split {
                 name: row.name,
                 group: row.group,
+                game: row.game,
                 ..split.unwrap_or_else(|| Split::new(""))
             })
             .collect();
@@ -181,15 +241,16 @@ impl Runs {
         self.entries.iter_mut().find(|run| run.key == key)
     }
 
-    /// The runs of a game, and those of any game.
+    /// The runs through a game, and those of any game.
     pub fn of<'a>(&'a self, game: &'a str) -> impl Iterator<Item = &'a Run> {
-        (self.entries.iter()).filter(move |run| run.game.is_empty() || run.game == game)
+        (self.entries.iter()).filter(move |run| run.is_in(game))
     }
 }
 
 struct Row {
     name: String,
     group: String,
+    game: String,
 }
 
 /// The heading in a `# Heading` line, empty for a `#` alone.
@@ -198,13 +259,24 @@ fn is_heading(line: &str) -> Option<&str> {
     (rest.is_empty() || rest.starts_with(' ')).then(|| rest.trim())
 }
 
+/// The game's id in a `## Game` line, empty for a `##` alone.
+fn is_game(line: &str) -> Option<String> {
+    let rest = line.strip_prefix("##")?;
+    (rest.is_empty() || rest.starts_with(' ')).then(|| rest.trim().to_lowercase().replace(' ', "-"))
+}
+
 /// One name per line, without list markers and empty lines.
 fn rows(text: &str) -> Vec<Row> {
     let mut group = "";
+    let mut game = String::new();
     let mut rows = Vec::new();
     for line in text.lines() {
         let line = line.trim().trim_start_matches(['•', '*']).trim();
         if line.is_empty() {
+            continue;
+        }
+        if let Some(id) = is_game(line) {
+            (group, game) = ("", id);
             continue;
         }
         if let Some(heading) = is_heading(line) {
@@ -213,10 +285,11 @@ fn rows(text: &str) -> Vec<Row> {
         }
         let escaped = line
             .strip_prefix('\\')
-            .filter(|rest| is_heading(rest).is_some());
+            .filter(|rest| is_heading(rest).is_some() || is_game(rest).is_some());
         rows.push(Row {
             name: escaped.unwrap_or(line).to_owned(),
             group: group.to_owned(),
+            game: game.clone(),
         });
     }
     rows
@@ -324,6 +397,36 @@ mod tests {
         let text = edited.text();
         edited.edit(&text);
         assert_eq!((keys(&edited), edited.text()), (before, text));
+    }
+
+    #[test]
+    fn a_run_can_go_through_several_games() {
+        let mut edited = run(&[]);
+        edited.edit("## Elden Ring\nMargit\n# Haligtree\nMalenia\n## dark-souls-3\nGundyr\n\\## x");
+        assert_eq!(edited.games(), ["elden-ring", "dark-souls-3"]);
+        assert_eq!(edited.splits[2].group, "");
+        assert_eq!(edited.splits[3].name, "## x");
+        let starts = |run: &Run| (0..5).map(|at| run.starts_game(at)).collect::<Vec<_>>();
+        assert_eq!(starts(&edited), [true, false, true, false, false]);
+        assert!(edited.is_in("dark-souls-3") && !edited.is_in("dark-souls-2"));
+        let (before, text) = (keys(&edited), edited.text());
+        edited.edit(&text);
+        assert_eq!((keys(&edited), edited.text()), (before, text));
+        // A run of one game says so only once.
+        let mut one = run(&["Gundyr"]);
+        one.game = "dark-souls-3".into();
+        assert_eq!(starts(&one), [false; 5]);
+        assert_eq!(one.games(), ["dark-souls-3"]);
+        assert!(!one.is_in("elden-ring"));
+    }
+
+    #[test]
+    fn a_copy_has_its_own_keys() {
+        let run = run(&["Asylum", "Gargoyles"]);
+        let copy = run.copy("Any% 2");
+        assert_eq!((copy.name.as_str(), copy.text()), ("Any% 2", run.text()));
+        assert_ne!(copy.key, run.key);
+        assert!(keys(&copy).iter().all(|key| !keys(&run).contains(key)));
     }
 
     #[test]
