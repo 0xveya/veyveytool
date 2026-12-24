@@ -1,0 +1,478 @@
+//! [AutoHitCounter](https://github.com/borgCode/AutoHitCounter) keeps its
+//! profiles as JSON in `%APPDATA%\AutoHitCounter`, and the ones it comes with
+//! and its page next to the program.
+use super::{Action, Design, Feed, Found, Key, Set, Tool, best, count, game, progress, text};
+use crate::{Mark, Tally};
+use anyhow::{Context, Result};
+use serde::Deserialize;
+use std::{
+    collections::{BTreeMap, HashMap},
+    fs,
+    path::{Path, PathBuf},
+};
+use veyveytool_runs::{Run, Split};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+struct Profile {
+    name: Option<String>,
+    splits: Option<Vec<Entry>>,
+    attempt_count: i64,
+    distance_pb: i64,
+    saved_run: Option<SavedRun>,
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        Self {
+            name: None,
+            splits: None,
+            attempt_count: 0,
+            distance_pb: -1,
+            saved_run: None,
+        }
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+struct Entry {
+    event_id: Option<u32>,
+    name: Option<String>,
+    display_name: Option<String>,
+    personal_best: i64,
+    /// 0 is a heading, 1 a split.
+    r#type: Option<u8>,
+    group_id: Option<String>,
+    notes: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+struct SavedRun {
+    /// Counts the headings as well.
+    current_split_index: i64,
+    /// Without the headings.
+    hit_counts: Option<Vec<i64>>,
+    is_run_complete: bool,
+    igt_milliseconds: i64,
+}
+
+/// `folder` is the one in `%APPDATA%`. The program itself may be in one of
+/// `unpacked`.
+pub fn read(folder: &Path, unpacked: &[PathBuf]) -> Result<Option<Found>> {
+    let mut found = Found::new(Tool::AutoHitCounter, folder);
+    let settings = settings(folder);
+    let setting = |name: &str| settings.get(name).map_or("", String::as_str);
+
+    // Its own come with it, unless they were changed.
+    let own = folder.join("Profiles.json");
+    let path = if own.is_file() {
+        own
+    } else {
+        folder.join("DefaultProfiles.json")
+    };
+    if path.is_file() {
+        let profiles: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(&text(&path)?)
+                .with_context(|| format!("{} isn't from AutoHitCounter", path.display()))?;
+        let is_old = setting("MigrationVersion").parse().unwrap_or(4) < 4;
+        for (name, profiles) in &profiles {
+            let profiles: Vec<Profile> = serde_json::from_value(profiles.clone())
+                .with_context(|| format!("The profiles of {name} can't be read"))?;
+            for profile in profiles {
+                let is_current = setting("LastSelectedGame") == name
+                    && Some(setting("LastSelectedProfile")) == profile.name.as_deref();
+                if let Some(set) = set(name, profile, is_old) {
+                    if is_current {
+                        found.current = Some(found.sets.len());
+                    }
+                    found.sets.push(set);
+                }
+            }
+        }
+    }
+    found.keys = keys(setting("HotkeyActionIds"), &mut found.left);
+
+    let page = unpacked.iter().find(|folder| {
+        folder.join("Overlay.html").is_file() && folder.join("DefaultProfiles.json").is_file()
+    });
+    let mut styles: Vec<_> = fs::read_dir(folder.join("overlay-profiles"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "json")
+        })
+        .collect();
+    styles.sort();
+    match page {
+        Some(folder) => {
+            for path in styles {
+                let Ok(style) = text(&path).and_then(|text| Ok(serde_json::from_str(&text)?))
+                else {
+                    found.left.push(format!("{} can't be read", path.display()));
+                    continue;
+                };
+                found.designs.push(Design {
+                    name: stem(&path),
+                    feed: Feed::AutoHitCounter,
+                    folder: folder.clone(),
+                    page: "Overlay.html".into(),
+                    style,
+                });
+            }
+        }
+        None if !styles.is_empty() => found.left.push(
+            "The looks of its overlay, as Overlay.html wasn't found next to the program".into(),
+        ),
+        None => {}
+    }
+    Ok(found.some())
+}
+
+fn stem(path: &Path) -> String {
+    let stem = path.file_stem().unwrap_or_default();
+    stem.to_string_lossy().into_owned()
+}
+
+/// `Name=value` lines.
+fn settings(folder: &Path) -> HashMap<String, String> {
+    let text = text(&folder.join("settings.txt")).unwrap_or_default();
+    (text.lines())
+        .filter_map(|line| line.split_once('='))
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect()
+}
+
+fn set(game_name: &str, profile: Profile, is_old: bool) -> Option<Set> {
+    let id = game(game_name);
+    let entries = profile.splits?;
+    let mut headings: BTreeMap<String, String> = BTreeMap::new();
+    let mut heading = String::new();
+    let mut splits = Vec::new();
+    let mut bests = Vec::new();
+    // For each of its rows the split it's at.
+    let mut rows = Vec::new();
+    for (row, entry) in entries.into_iter().enumerate() {
+        let label = (entry.display_name.or(entry.name)).filter(|name| !name.trim().is_empty());
+        let name = label.unwrap_or_else(|| format!("Split {}", row + 1));
+        rows.push(splits.len());
+        if entry.r#type == Some(0) {
+            heading.clone_from(&name);
+            if let Some(group) = entry.group_id {
+                headings.insert(group, name);
+            }
+            continue;
+        }
+        let group = entry.group_id.map_or_else(String::new, |group| {
+            headings.get(&group).unwrap_or(&heading).clone()
+        });
+        splits.push(Split {
+            group,
+            flag: (entry.event_id).map(|flag| if is_old { corrected(id, flag) } else { flag }),
+            note: entry.notes.unwrap_or_default(),
+            ..Split::new(name)
+        });
+        bests.push(Mark {
+            hits: count(Some(entry.personal_best)),
+            ..Mark::default()
+        });
+    }
+    if splits.is_empty() {
+        return None;
+    }
+    let name = profile.name.unwrap_or_else(|| "Unnamed".into());
+    let mut run = Run::with(name, splits);
+    id.clone_into(&mut run.game);
+    if id.is_empty() {
+        run.name = format!("{game_name} {}", run.name);
+    }
+
+    let mut tally = Tally {
+        attempts: count(Some(profile.attempt_count)),
+        ..Tally::default()
+    };
+    tally.best = best(&run, &bests, tally.attempts);
+    if let Some(split) = (usize::try_from(profile.distance_pb).ok())
+        .and_then(|row| rows.get(row))
+        .and_then(|split| run.splits.get(*split))
+    {
+        tally.farthest.clone_from(&split.key);
+    }
+    if let Some(saved) = profile.saved_run {
+        let marks: Vec<_> = (saved.hit_counts.unwrap_or_default().into_iter())
+            .map(|hits| Mark {
+                hits: count(Some(hits)),
+                ..Mark::default()
+            })
+            .collect();
+        let at = if saved.is_run_complete {
+            run.splits.len()
+        } else {
+            let row = usize::try_from(saved.current_split_index).unwrap_or(0);
+            let split = rows.get(row).copied().unwrap_or(0);
+            split.min(run.splits.len() - 1)
+        };
+        progress(&run, &mut tally, &marks, at);
+        tally.now.time_ms = u64::try_from(saved.igt_milliseconds).unwrap_or(0);
+    }
+    Some(Set { run, tally })
+}
+
+/// Profiles from before AutoHitCounter 4 have some flags of its first tries.
+fn corrected(game: &str, flag: u32) -> u32 {
+    let table: &[(u32, u32)] = match game {
+        "dark-souls-1" => &[
+            (11_210_001, 11_215_015),
+            (11_010_902, 11_015_375),
+            (11_215_065, 11_210_004),
+            (11_210_002, 11_215_025),
+            (11_210_000, 11_215_005),
+            (11_010_901, 11_015_385),
+            (11_410_901, 11_415_384),
+            (11_410_410, 11_415_344),
+        ],
+        "dark-souls-3" => &[
+            (13_700_800, 50_002_130),
+            (13_200_800, 50_002_070),
+            (15_100_850, 50_002_350),
+            (15_000_800, 50_002_330),
+            (14_500_860, 6323),
+            (13_800_800, 50_002_140),
+            (63_800_561, 50_002_140),
+            (13_800_830, 50_002_150),
+            (14_500_800, 6322),
+            (14_100_800, 50_002_200),
+        ],
+        "elden-ring" => &[(35_000_800, 510_250), (1_035_500_800, 510_810)],
+        _ => &[],
+    };
+    (table.iter().find(|(old, _)| *old == flag)).map_or(flag, |(_, new)| *new)
+}
+
+/// `Action=Key+Key;Action=Key`.
+fn keys(text: &str, left: &mut Vec<String>) -> Vec<Key> {
+    let mut keys = Vec::new();
+    for (name, combination) in text.split(';').filter_map(|part| part.split_once('=')) {
+        let action = match name.trim() {
+            "NextSplit" => Action::Next,
+            "PreviousSplit" => Action::Previous,
+            "Reset" => Action::Reset,
+            "IncrementHit" => Action::AddHit,
+            "DecrementHit" => Action::RemoveHit,
+            _ => {
+                if !combination.trim().is_empty() {
+                    left.push(format!("The hotkey for {}", words(name.trim())));
+                }
+                continue;
+            }
+        };
+        let mut key = Key {
+            action,
+            vk: 0,
+            ctrl: false,
+            alt: false,
+            shift: false,
+        };
+        let mut is_known = true;
+        for part in combination.split('+').map(str::trim) {
+            let part = part.to_lowercase();
+            match part.as_str() {
+                "control" | "ctrl" | "lcontrol" | "leftcontrol" | "lctrl" | "leftctrl"
+                | "rcontrol" | "rightcontrol" | "rctrl" | "rightctrl" => key.ctrl = true,
+                "alt" | "menu" | "lalt" | "leftalt" | "lmenu" | "leftmenu" | "ralt"
+                | "rightalt" | "rmenu" | "rightmenu" => key.alt = true,
+                "shift" | "lshift" | "leftshift" | "rshift" | "rightshift" => key.shift = true,
+                _ => match vk(&part) {
+                    Some(vk) if key.vk == 0 => key.vk = vk,
+                    _ => is_known = false,
+                },
+            }
+        }
+        if is_known && key.vk != 0 {
+            keys.push(key);
+        } else if !combination.trim().is_empty() {
+            left.push(format!("The hotkey {combination}"));
+        }
+    }
+    keys
+}
+
+/// `TogglePracticeMode` to `toggle practice mode`.
+fn words(name: &str) -> String {
+    let mut text = String::new();
+    for c in name.chars() {
+        if c.is_uppercase() && !text.is_empty() {
+            text.push(' ');
+        }
+        text.extend(c.to_lowercase());
+    }
+    text
+}
+
+/// The code of a key by the lower-case name H.Hooks has for it.
+fn vk(name: &str) -> Option<u32> {
+    let number = |prefix: &str, from: u32, first: u32, last: u32| {
+        let number: u32 = name.strip_prefix(prefix)?.parse().ok()?;
+        (first..=last)
+            .contains(&number)
+            .then(|| from + number - first)
+    };
+    if let [letter @ b'a'..=b'z'] = name.as_bytes() {
+        return Some(u32::from(letter.to_ascii_uppercase()));
+    }
+    if let [digit @ b'0'..=b'9'] = name.as_bytes() {
+        return Some(u32::from(*digit));
+    }
+    (number("numpad", 0x60, 0, 9))
+        .or_else(|| number("d", 0x30, 0, 9))
+        .or_else(|| number("f", 0x70, 1, 24))
+        .or_else(|| {
+            Some(match name {
+                "mbutton" => 0x04,
+                "xbutton1" => 0x05,
+                "xbutton2" => 0x06,
+                "back" => 0x08,
+                "tab" => 0x09,
+                "return" | "enter" => 0x0d,
+                "pause" => 0x13,
+                "capital" | "capslock" | "caps" => 0x14,
+                "escape" => 0x1b,
+                "space" => 0x20,
+                "prior" | "pageup" => 0x21,
+                "next" | "pagedown" => 0x22,
+                "end" => 0x23,
+                "home" => 0x24,
+                "left" => 0x25,
+                "up" => 0x26,
+                "right" => 0x27,
+                "down" => 0x28,
+                "snapshot" | "printscreen" => 0x2c,
+                "insert" => 0x2d,
+                "delete" => 0x2e,
+                "multiply" => 0x6a,
+                "add" => 0x6b,
+                "separator" => 0x6c,
+                "subtract" => 0x6d,
+                "decimal" => 0x6e,
+                "divide" => 0x6f,
+                "numlock" => 0x90,
+                "scroll" => 0x91,
+                "oem1" | "oemsemicolon" => 0xba,
+                "oemplus" => 0xbb,
+                "oemcomma" => 0xbc,
+                "oemminus" => 0xbd,
+                "oemperiod" => 0xbe,
+                "oem2" | "oemquestion" => 0xbf,
+                "oem3" | "oemtilde" => 0xc0,
+                "oem4" | "oemopenbrackets" => 0xdb,
+                "oem5" | "oempipe" => 0xdc,
+                "oem6" | "oemclosebrackets" => 0xdd,
+                "oem7" | "oemquotes" => 0xde,
+                "oem102" | "oembackslash" => 0xe2,
+                _ => return None,
+            })
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PROFILES: &str = r#"{
+      "Elden Ring": [{
+        "Name": "Any%", "GameName": "Elden Ring", "AttemptCount": 12, "DistancePb": 2,
+        "GameSettings": {},
+        "Splits": [
+          {"EventId": 10000850, "Name": "Margit, the Fell Omen", "DisplayName": "Margit",
+           "PersonalBest": 1, "Type": 1, "GroupId": null, "Notes": "stay close", "Label": "Margit"},
+          {"EventId": null, "Name": "Capital", "DisplayName": null, "PersonalBest": 0, "Type": 0,
+           "GroupId": "g", "Notes": null},
+          {"EventId": 35000800, "Name": "Mohg", "PersonalBest": 0, "Type": 1, "GroupId": "g"},
+          {"EventId": null, "Name": "", "PersonalBest": 3, "Type": 1, "GroupId": "g"}
+        ],
+        "SavedRun": {"CurrentSplitIndex": 3, "HitCounts": [2, 0, 1], "IsRunComplete": false,
+                     "IgtMilliseconds": 61000}
+      }],
+      "Sekiro": [{"Name": "ABMB", "Splits": [{"Name": "Gyoubu", "Type": 1}]}],
+      "Bloodborne": []
+    }"#;
+
+    #[test]
+    fn profiles_come_with_their_attempts_and_the_one_going_on() {
+        let place = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| fs::write(place.path().join(name), text).unwrap();
+        write("Profiles.json", &format!("\u{feff}{PROFILES}"));
+        write(
+            "settings.txt",
+            "LastSelectedGame=Elden Ring\r\nLastSelectedProfile=Any%\r\nMigrationVersion=3\r\n\
+             HotkeyActionIds=NextSplit=NumPad1;IncrementHit=LControl+LShift+D2;Reset=;\
+             StartTimer=F5;PreviousSplit=A+B\r\n",
+        );
+        fs::create_dir(place.path().join("overlay-profiles")).unwrap();
+        write("overlay-profiles/Default.json", r#"{"ShowPb":true}"#);
+
+        let found = read(place.path(), &[]).unwrap().unwrap();
+        assert_eq!((found.sets.len(), found.current), (2, Some(0)));
+        let Set { run, tally } = &found.sets[0];
+        assert_eq!(
+            (run.name.as_str(), run.game.as_str()),
+            ("Any%", "elden-ring")
+        );
+        let rows: Vec<_> = (run.splits.iter())
+            .map(|split| (split.name.as_str(), split.group.as_str(), split.flag))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("Margit", "", Some(10_000_850)),
+                ("Mohg", "Capital", Some(510_250)),
+                ("Split 4", "Capital", None)
+            ]
+        );
+        assert_eq!(run.splits[0].note, "stay close");
+        assert_eq!((tally.attempts, tally.best_hits(run)), (12, Some(4)));
+        assert_eq!((tally.position(run), tally.hits(run)), (2, 3));
+        assert_eq!(tally.farthest(run), Some(1));
+        assert_eq!(tally.now.time_ms, 61000);
+
+        assert_eq!(found.sets[1].run.name, "Sekiro ABMB");
+        assert_eq!(found.sets[1].tally, Tally::default());
+
+        let key = |action, vk, ctrl, shift| Key {
+            action,
+            vk,
+            ctrl,
+            alt: false,
+            shift,
+        };
+        assert_eq!(
+            found.keys,
+            [
+                key(Action::Next, 0x61, false, false),
+                key(Action::AddHit, 0x32, true, true)
+            ]
+        );
+        assert_eq!(found.left.len(), 3, "{:?}", found.left);
+
+        // With the program next to it, its page comes along.
+        write("Overlay.html", "<html>");
+        write("DefaultProfiles.json", "{}");
+        let found = read(place.path(), &[place.path().to_owned()])
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.designs.len(), 1);
+        assert_eq!(found.designs[0].name, "Default");
+        assert_eq!(found.designs[0].style["ShowPb"], true);
+    }
+
+    #[test]
+    fn something_else_with_that_name_is_an_error() {
+        let place = tempfile::tempdir().unwrap();
+        fs::write(place.path().join("Profiles.json"), "[1]").unwrap();
+        assert!(read(place.path(), &[]).is_err());
+    }
+}

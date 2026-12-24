@@ -8689,6 +8689,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-hits"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "roxmltree 0.21.2",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml 1.2.2+spec-1.1.0",
+ "veyveytool-runs",
+]
+
+[[package]]
 name = "veyveytool-hotkeys"
 version = "0.1.0"
 dependencies = [
