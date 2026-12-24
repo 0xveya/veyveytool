@@ -562,6 +562,11 @@ impl Desktop {
                         recorder.event(event);
                     }
                 }
+                Signal::Disconnected(device) => {
+                    if let Some(recorder) = &mut self.hotkeys.pad_recorder {
+                        recorder.disconnect(device);
+                    }
+                }
                 Signal::Failed(error) => {
                     self.set_status(error, true);
                     cx.notify();

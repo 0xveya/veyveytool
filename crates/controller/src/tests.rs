@@ -184,6 +184,29 @@ fn single_chord_and_double_on_one_button_all_work() {
 }
 
 #[test]
+fn a_sequence_left_halfway_runs_what_its_steps_do() {
+    let bindings = [
+        ("one", Gesture::chord(&[R1])),
+        ("thrice", Gesture::sequence(&[&[R1], &[R1], &[R1]])),
+        ("r1 l1", Gesture::sequence(&[&[R1], &[L1]])),
+    ];
+    let taps = |buttons: &[Button]| {
+        let mut run = Run::new(&bindings);
+        for (at, button) in (0..).step_by(200).zip(buttons) {
+            run.tap(*button, at);
+        }
+        run.wait(5000);
+        run.ids()
+    };
+    assert_eq!(taps(&[R1, R1, R1]), ["thrice"]);
+    assert_eq!(taps(&[R1, R1]), ["one", "one"]);
+    assert_eq!(taps(&[R1, R1, South]), ["one", "one"]);
+    // The end of what didn't finish can start something else.
+    assert_eq!(taps(&[R1, R1, L1]), ["one", "r1 l1"]);
+    assert_eq!(taps(&[South, R1, R1, R1, R1]), ["thrice", "one"]);
+}
+
+#[test]
 fn sequence_with_a_chord_step() {
     let mut run = Run::new(&[("menu", Gesture::sequence(&[&[Select], &[R1, R2]]))]);
     run.tap(Select, 0);
@@ -365,4 +388,26 @@ fn recorder_captures_chords_and_sequences() {
         at: ms(0),
     });
     assert_eq!(r.finish(ms(5000)), None);
+}
+
+#[test]
+fn recording_starts_over_when_the_pad_vanishes() {
+    let mut r = Recorder::new(Timing::default());
+    record(&mut r, R1, true, 0);
+    r.disconnect(STEAM);
+    r.disconnect(PAD);
+    assert_eq!(r.finish(Duration::from_millis(5000)), None);
+    for (pressed, at) in [(true, 6000), (false, 6050)] {
+        r.event(Event {
+            device: STEAM,
+            source: Source::Virtual,
+            button: L1,
+            pressed,
+            at: Duration::from_millis(at),
+        });
+    }
+    // What was recorded in full stays, also without the pad.
+    r.disconnect(STEAM);
+    let gesture = r.finish(Duration::from_millis(7000)).unwrap();
+    assert_eq!(gesture.to_string(), "L1");
 }

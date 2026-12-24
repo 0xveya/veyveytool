@@ -17,6 +17,8 @@ pub enum Signal<Id> {
     Fired(Id),
     /// A raw button event (for recording a new binding).
     Event(Event),
+    /// A controller is gone, with whatever was held on it.
+    Disconnected(DeviceId),
     /// Controllers can't be read; the listener stopped.
     Failed(String),
 }
@@ -78,7 +80,11 @@ pub fn listen<Id: Clone + Send + 'static>(
                             gilrs::EventType::ButtonReleased(b, _) => (b, false),
                             gilrs::EventType::Disconnected => {
                                 sources.retain(|(id, _)| *id != event.id);
-                                recognizer.disconnect(DeviceId(usize::from(event.id) as u64));
+                                let device = DeviceId(usize::from(event.id) as u64);
+                                recognizer.disconnect(device);
+                                if send.send(Signal::Disconnected(device)).is_err() {
+                                    return;
+                                }
                                 continue;
                             }
                             _ => continue,

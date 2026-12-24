@@ -71,6 +71,14 @@ impl Recorder {
         }
     }
 
+    /// The controller is gone. What was still held on it is never let go, so
+    /// recording starts over, with any controller.
+    pub fn disconnect(&mut self, device: DeviceId) {
+        if self.device == Some(device) && !self.held.is_empty() {
+            *self = Self::new(self.timing);
+        }
+    }
+
     /// The recorded gesture once everything has been let go long enough.
     pub fn finish(&self, now: Duration) -> Option<Gesture> {
         let released = self.released?;

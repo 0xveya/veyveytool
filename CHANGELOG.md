@@ -18,6 +18,10 @@ since your build.
   a copy of what you had always stays.
 - Linux: the in-game overlay is found, and an older one replaced, also after its
   file was cleaned out of the cache. The game could end up with two of them.
+- A controller button bound on its own and as a triple tap still works when you
+  tap it twice. Those taps did nothing.
+- Recording a controller hotkey starts over when the controller disconnects
+  halfway. It waited for a button that was never let go.
 
 ## 0.5.12 — 2026-12-24
 

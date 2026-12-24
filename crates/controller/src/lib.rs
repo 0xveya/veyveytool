@@ -18,8 +18,10 @@
 //!   versus R1 twice), the shorter fires only once the longer can no longer
 //!   happen: after [`Timing::chord_window`] (or as soon as a button is let go)
 //!   for a bigger chord, after [`Timing::step_gap`] for a longer sequence.
-//! - A step that matches nothing continuing the current sequence starts a new
-//!   one, so a stray press doesn't block the next gesture.
+//! - A sequence that ends before any binding is complete runs what its steps do
+//!   on their own, longest first: with R1 and R1 three times, two taps are R1
+//!   twice. Steps that do nothing on their own are dropped, so a stray press
+//!   doesn't block the next gesture.
 //! - Events from [`Source::Synthetic`] devices (input this app generates) are
 //!   ignored. While a gesture is in progress only the device that started it
 //!   counts, so Steam Input's virtual pad mirroring a physical one never
@@ -313,14 +315,12 @@ impl fmt::Display for Invalid {
 
 impl std::error::Error for Invalid {}
 
-/// A binding that matched but waits until longer bindings are ruled out.
+/// A binding that matched but waits for a bigger chord, until its time is up
+/// or a button is let go.
 #[derive(Clone, Copy, Debug)]
 struct Pending {
     binding: usize,
     deadline: Duration,
-    /// Waiting for a bigger chord (fires early when a button is let go)
-    /// rather than for the next step of a sequence.
-    chord: bool,
     /// Whether a longer sequence starts with it too.
     longer: bool,
 }
@@ -380,18 +380,11 @@ impl<Id: Clone> Recognizer<Id> {
     /// Fire what waited long enough and forget sequences that timed out.
     pub fn tick(&mut self, now: Duration) -> Vec<Id> {
         let mut fired = Vec::new();
-        if self.pending.is_some_and(|p| p.chord && now >= p.deadline) {
+        if self.pending.is_some_and(|p| now >= p.deadline) {
             self.chord_is_whole(&mut fired);
         }
-        if let Some(pending) = self.pending
-            && now >= pending.deadline
-        {
-            self.pending = None;
-            fired.push(self.bindings[pending.binding].0.clone());
-            self.progress.clear();
-        }
         if !self.progress.is_empty() && now >= self.last_step + self.timing.step_gap {
-            self.progress.clear();
+            self.give_up(&mut fired);
         }
         self.release_lock();
         fired
@@ -439,17 +432,37 @@ impl<Id: Clone> Recognizer<Id> {
     /// The chord that waits can't grow anymore, by time or because a button of
     /// it was let go. It fires, unless it can still be the start of a sequence.
     fn chord_is_whole(&mut self, fired: &mut Vec<Id>) {
-        let Some(pending) = self.pending.as_mut().filter(|pending| pending.chord) else {
-            return;
-        };
-        if pending.longer {
-            pending.chord = false;
-            pending.deadline = self.last_step + self.timing.step_gap;
-        } else {
+        if let Some(pending) = self.pending.take()
+            && !pending.longer
+        {
             fired.push(self.bindings[pending.binding].0.clone());
-            self.pending = None;
             self.progress.clear();
         }
+    }
+
+    /// The sequence in progress ends here: fire what its steps do without the
+    /// ones that never came.
+    fn give_up(&mut self, fired: &mut Vec<Id>) {
+        self.pending = None;
+        let mut steps = std::mem::take(&mut self.progress);
+        while !steps.is_empty() {
+            self.settle_start(&mut steps, fired);
+        }
+    }
+
+    /// Take the longest binding `steps` starts with off them and fire it, or
+    /// drop the first step if there is none.
+    fn settle_start(&self, steps: &mut Vec<Buttons>, fired: &mut Vec<Id>) {
+        let longest = self
+            .bindings
+            .iter()
+            .filter(|(_, gesture)| steps.starts_with(&gesture.0))
+            .max_by_key(|(_, gesture)| gesture.0.len());
+        let used = longest.map_or(1, |(id, gesture)| {
+            fired.push(id.clone());
+            gesture.0.len()
+        });
+        steps.drain(..used);
     }
 
     /// A controller is gone, with whatever was held on it: its gesture ends,
@@ -499,28 +512,23 @@ impl<Id: Clone> Recognizer<Id> {
                 .progress
                 .last()
                 .is_some_and(|last| last.is_subset(held));
-        // What waited for this step to grow fires if it grows into nothing.
-        let waiting = if grows {
-            self.progress.pop();
-            self.pending.take()
-        } else {
-            self.last_step = at;
-            None
-        };
         self.intact = true;
-        let mut sequence = self.progress.clone();
-        sequence.push(held);
-        if self.evaluate(&sequence, at, fired) {
-            return;
-        }
-        // Nothing continues this sequence: whatever waited fires, and the
-        // step starts over on its own.
-        if let Some(pending) = waiting.or(self.pending.take()) {
-            fired.push(self.bindings[pending.binding].0.clone());
+        if grows {
+            let mut grown = self.progress.clone();
+            grown.pop();
+            grown.push(held);
+            if self.evaluate(&grown, at, fired) {
+                return;
+            }
+            // It grew into nothing, so it was a step of its own.
+            self.give_up(fired);
         }
         self.last_step = at;
-        if !self.evaluate(&[held], at, fired) {
-            self.progress.clear();
+        self.pending = None;
+        let mut steps = std::mem::take(&mut self.progress);
+        steps.push(held);
+        while !steps.is_empty() && !self.evaluate(&steps, at, fired) {
+            self.settle_start(&mut steps, fired);
         }
     }
 
@@ -552,23 +560,15 @@ impl<Id: Clone> Recognizer<Id> {
                 self.pending = Some(Pending {
                     binding,
                     deadline: at + self.timing.chord_window,
-                    chord: true,
                     longer,
                 });
             }
-            Some(binding) if longer => {
-                self.pending = Some(Pending {
-                    binding,
-                    deadline: at + self.timing.step_gap,
-                    chord: false,
-                    longer,
-                });
-            }
-            Some(binding) => {
+            Some(binding) if !longer => {
                 fired.push(self.bindings[binding].0.clone());
                 self.progress.clear();
             }
-            None => {}
+            // Fires when nothing follows it in time.
+            _ => {}
         }
         true
     }
