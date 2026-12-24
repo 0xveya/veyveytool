@@ -52,10 +52,14 @@ pub fn open_menu(menu_type: MenuType) -> anyhow::Result<()> {
         Arg::Ptr(CaveAddr::NpcPos.ptr()),
     ];
 
-    set_menu_open_chr_state(true)?;
-    *opened() = Some(attached::generation());
+    // The game counts these, so a second menu must not add to it.
+    let is_first = *opened() != Some(attached::generation());
+    if is_first {
+        set_menu_open_chr_state(true)?;
+        *opened() = Some(attached::generation());
+    }
     let result = run_game_function(Function::OpenMenu, &args, Convention::Thiscall);
-    if result.is_err() {
+    if result.is_err() && is_first {
         close_state();
     }
     result

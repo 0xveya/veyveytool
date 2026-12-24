@@ -4,6 +4,12 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.24 — 2026-12-24
+
+### Fixed
+- Dark Souls II: opening a second menu while one is open no longer leaves the
+  character unable to act after closing them.
+
 ## 0.5.23 — 2026-12-24
 
 ### Fixed
