@@ -457,15 +457,13 @@ impl GameParams {
     /// What an animation's attack/bullet event invokes:
     /// BehaviorParam `200000000 + variation * 1000 + judge` for NPCs.
     pub fn behavior(&self, variation: i32, judge: i32) -> Option<Behavior> {
-        let id = 200_000_000 + variation * 1000 + judge;
-        let row = self
-            .behavior
-            .row(id)
-            // Variants often reuse the base variation's behaviors.
-            .or_else(|| {
-                self.behavior
-                    .row(200_000_000 + (variation / 100 * 100) * 1000 + judge)
-            })?;
+        // Both numbers come from the game's files, and may be anything.
+        let row = |variation: i32| {
+            let first = variation.checked_mul(1000)?.checked_add(200_000_000)?;
+            self.behavior.row(first.checked_add(judge)?)
+        };
+        // Variants often reuse the base variation's behaviors.
+        let row = row(variation).or_else(|| row(variation / 100 * 100))?;
         let ref_type = *row.get(9)?;
         let ref_id = i32_at(row, 12)?;
         Some(match ref_type {
