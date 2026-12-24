@@ -22,6 +22,8 @@ since your build.
   a double tap works for all three. The double tap never did.
 - The in-game overlay keeps showing the last picture when the next one is cut
   off halfway.
+- An older overlay that can't leave a running game is named, and no second one
+  is loaded beside it.
 
 ## 0.5.11 — 2026-12-24
 

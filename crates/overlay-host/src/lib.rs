@@ -132,23 +132,32 @@ fn find_module(pid: u32, name: &str) -> Result<Option<u64>> {
 }
 
 /// Ask older overlay builds still loaded in the game to unload, and wait
-/// until they are gone, so two copies never hook the same swap chain. A copy
-/// that never rendered (its hooks never fired) cannot unload itself and is
-/// left behind harmlessly.
+/// until they are gone, so two copies never hook the same swap chain.
 fn eject_others(pid: u32, ours: &str) -> Result<()> {
     let dir = cache_dir()?;
-    let others: Vec<String> = modules::list(pid)?
-        .into_iter()
-        .filter(|m| m.name.starts_with(FILE_PREFIX) && !m.name.eq_ignore_ascii_case(ours))
-        .filter_map(|m| {
-            let bytes = std::fs::read(dir.join(&m.name)).ok()?;
-            let rva = pe::export_rva(&bytes, protocol::EXPORT_NAME).ok()?;
-            let mut overlay = Overlay::connect(GameMemory, m.base + u64::from(rva)).ok()?;
-            overlay.eject().ok()?;
-            (overlay.status().ok()?.frames != 0).then_some(m.name)
-        })
-        .collect();
-    for name in others {
+    let mut leaving = Vec::new();
+    for module in modules::list(pid)? {
+        let name = module.name;
+        if !name.starts_with(FILE_PREFIX) || name.eq_ignore_ascii_case(ours) {
+            continue;
+        }
+        let asked = std::fs::read(dir.join(&name))
+            .map_err(Into::into)
+            .and_then(|dll| ask_to_unload(GameMemory, &dll, module.base));
+        match asked {
+            Ok(Asked::Unloads) => leaving.push(name),
+            Ok(Asked::NeverRendered) => {}
+            // Gone before it could be asked.
+            Err(_) if find_module(pid, &name)?.is_none() => {}
+            Err(error) => {
+                return Err(error.context(format!(
+                    "The game still has an older overlay ({name}) that can't be unloaded. \
+                     Restart the game"
+                )));
+            }
+        }
+    }
+    for name in leaving {
         wait_for(Duration::from_secs(5), || {
             Ok(find_module(pid, &name)?.is_none().then_some(()))
         })?
@@ -157,6 +166,27 @@ fn eject_others(pid: u32, ours: &str) -> Result<()> {
         })?;
     }
     Ok(())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Asked {
+    Unloads,
+    /// Its hooks never fired, so it can't unload itself, and does no harm. If
+    /// they ever do, unloading is the first thing it does.
+    NeverRendered,
+}
+
+/// Ask the overlay loaded from the file `dll` at `base` to unload.
+fn ask_to_unload(memory: impl RemoteMemory, dll: &[u8], base: u64) -> Result<Asked> {
+    let buffer = base + u64::from(pe::export_rva(dll, protocol::EXPORT_NAME)?);
+    let mut overlay = Overlay::connect(memory, buffer)?;
+    let rendered = overlay.status()?.frames != 0;
+    overlay.eject()?;
+    Ok(if rendered {
+        Asked::Unloads
+    } else {
+        Asked::NeverRendered
+    })
 }
 
 /// Load the overlay into the attached game (once) and connect to it.

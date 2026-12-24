@@ -1,4 +1,5 @@
 use super::*;
+use std::cell::RefCell;
 
 const MAPS: &str = "\
 140000000-140001000 rwxp 00000000 00:1f 17396427                         /games/DARK SOULS REMASTERED/DarkSoulsRemastered.exe
@@ -101,4 +102,46 @@ fn bundled_dll_exports_the_buffer_when_present() {
 fn installs_are_content_addressed() {
     assert_ne!(fnv(b"a"), fnv(b"b"));
     assert_eq!(fnv(b""), 0xcbf2_9ce4_8422_2325);
+}
+
+/// The buffer of an overlay loaded at 0 from [`fake_dll`].
+struct Loaded(RefCell<Vec<u8>>);
+
+const BUFFER: u64 = 0x2b9080;
+
+impl RemoteMemory for &Loaded {
+    fn read(&self, address: u64, buf: &mut [u8]) -> std::io::Result<()> {
+        let at = (address - BUFFER) as usize;
+        buf.copy_from_slice(&self.0.borrow()[at..at + buf.len()]);
+        Ok(())
+    }
+
+    fn write(&self, address: u64, bytes: &[u8]) -> std::io::Result<()> {
+        let at = (address - BUFFER) as usize;
+        self.0.borrow_mut()[at..at + bytes.len()].copy_from_slice(bytes);
+        Ok(())
+    }
+}
+
+#[test]
+fn only_an_overlay_that_never_rendered_is_left_behind() {
+    use protocol::header;
+    let loaded = |frames: u32| {
+        let mut buffer = vec![0; protocol::BUFFER_SIZE];
+        let head = protocol::header_image(protocol::DEFAULT_SLOT_SIZE);
+        buffer[..head.len()].copy_from_slice(&head);
+        buffer[header::DLL_FRAMES..][..4].copy_from_slice(&frames.to_le_bytes());
+        Loaded(RefCell::new(buffer))
+    };
+    for (frames, expected) in [(0, Asked::NeverRendered), (9, Asked::Unloads)] {
+        let overlay = loaded(frames);
+        assert_eq!(ask_to_unload(&overlay, &fake_dll(), 0).unwrap(), expected);
+        let control = overlay.0.borrow()[header::CONTROL];
+        assert_eq!(u32::from(control), protocol::CONTROL_EJECT);
+    }
+    // Another version's, which nobody knows how to ask.
+    let other = loaded(9);
+    other.0.borrow_mut()[header::VERSION] += 1;
+    assert!(ask_to_unload(&other, &fake_dll(), 0).is_err());
+    assert!(ask_to_unload(&other, b"not a dll", 0).is_err());
 }
