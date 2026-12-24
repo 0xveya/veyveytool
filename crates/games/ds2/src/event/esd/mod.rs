@@ -6,13 +6,10 @@ use {
         mem::run_custom_function,
         offsets::{code_cave::CaveAddr, module_offsets::Function},
         resources::{asm_function, map_ids::MapId},
-        utils::{area_check, player_loaded_check},
+        utils::area_check,
     },
     veyveytool_memory::asm::DWORD,
-    veyveytool_memory::{
-        address::{Offset, POINTER, Pointer},
-        sys::{read, read_pointer, sys_error::SysResult, write_args},
-    },
+    veyveytool_memory::{address::POINTER, sys::write_args},
 };
 
 struct EsdEventScript {
@@ -77,30 +74,4 @@ impl EventCommand {
             _ => panic!("too many params"),
         }
     }
-}
-
-pub fn get_obj_state_act_ctrl(map_id: MapId, obj_id: u32) -> anyhow::Result<Pointer> {
-    player_loaded_check()?;
-    area_check(map_id)?;
-
-    let mut fun = asm_function("state_act_ctrl");
-
-    fun.patch::<DWORD>("obj_id", obj_id);
-    fun.patch::<DWORD>("map_id", map_id as u32);
-    fun.patch::<POINTER>("fn_map_entity", Function::MapEntityFromMapIdAndObjId);
-    fun.patch::<POINTER>("saved_state_act_ctrl", CaveAddr::LookedUpStateActCtrl);
-
-    run_custom_function(fun)?;
-
-    let state_act_ctrl = read_pointer(CaveAddr::LookedUpStateActCtrl)?;
-    Ok(state_act_ctrl)
-}
-
-const STATE_ID: Offset = Offset {
-    x86: 0x12,
-    x64: 0x1e,
-};
-
-pub fn get_obj_state(state_act_ctrl: Pointer) -> SysResult<u8> {
-    read::<u8>(state_act_ctrl + STATE_ID.resolve())
 }

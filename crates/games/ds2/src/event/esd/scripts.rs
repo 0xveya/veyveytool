@@ -2,12 +2,11 @@ use {
     crate::{
         event::{
             esd::{EsdEventScript, event_commands::*},
-            get_event_flag, get_obj_state,
+            get_event_flag,
         },
-        pointer_cache::ResolvedPtr,
         resources::map_ids::MapId,
     },
-    veyveytool_game::toggle_command,
+    veyveytool_game::{toggle_command, unit_command},
 };
 
 const MYTHA_POISON_WATER_ON: EsdEventScript = EsdEventScript {
@@ -132,18 +131,7 @@ toggle_command!(MythaPoisonDrained {
     }
 });
 
-toggle_command!(BelfryGargoylesGateOpen {
-    is: {
-        let state = ResolvedPtr::BelfryGateStateActCtrl.get()?;
-        let obj_state = get_obj_state(state)?;
-        Ok(obj_state == 20)
-    }
-
-    set(state): {
-        let script = match state {
-            true => OPEN_BELFRY_GATE,
-            false => CLOSE_BELFRY_GATE,
-        };
-        script.execute()
-    }
-});
+// Whether the gate is open can only be asked by calling the game, which is too
+// much for something read ten times a second. So these are two commands.
+unit_command!(OpenBelfryGargoylesGate { OPEN_BELFRY_GATE.execute() });
+unit_command!(CloseBelfryGargoylesGate { CLOSE_BELFRY_GATE.execute() });

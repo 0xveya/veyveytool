@@ -1,11 +1,7 @@
 use {
-    crate::{
-        event::get_obj_state_act_ctrl,
-        offsets::{
-            game_manager_imp::{self, event_manager_offsets, game_data_manager_offsets},
-            module_offsets::BasePointer,
-        },
-        resources::map_ids::MapId,
+    crate::offsets::{
+        game_manager_imp::{self, event_manager_offsets, game_data_manager_offsets},
+        module_offsets::BasePointer,
     },
     std::sync::{LazyLock, Mutex, MutexGuard},
     veyveytool_game::pointer_cache::{PointerCache, PointerKey},
@@ -35,7 +31,6 @@ pub(crate) enum ResolvedPtr {
     BonfireManager,
     WindowManager,
     DlBackAllocator,
-    BelfryGateStateActCtrl,
 }
 
 impl PointerKey for ResolvedPtr {
@@ -75,9 +70,6 @@ impl PointerKey for ResolvedPtr {
             ResolvedPtr::DlBackAllocator => cache
                 .lookup(ResolvedPtr::GameManagerImp)
                 .read_ptr(game_manager_imp::DL_BACK_ALLOCATOR),
-            ResolvedPtr::BelfryGateStateActCtrl => {
-                Ok(get_obj_state_act_ctrl(MapId::TheLostBastille, 10161051).unwrap_or_default())
-            }
         }
     }
 }

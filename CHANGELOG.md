@@ -14,6 +14,9 @@ since your build.
 - "Repeat Last Action" says so when the target hasn't attacked yet.
 - Dark Souls II: the attacks of a target are read right after the game
   restarted.
+- Dark Souls II: showing whether the Belfry Gargoyles' gate is open made the
+  game look it up ten times a second in the Lost Bastille. Opening and closing
+  it are now two actions; a hotkey for the old one has to be set again.
 
 ## 0.5.27 — 2026-12-24
 

@@ -18,8 +18,7 @@ pub enum CaveAddr {
     LevelUpBuffer = 0x500, // 0x100
     NegativeFlag = 0x600,  // u8
 
-    EzStateParams = 0x610,        // [i32; 3]
-    LookedUpStateActCtrl = 0x640, // u64
+    EzStateParams = 0x610, // [i32; 3]
 
     SpEffectStruct = 0x650, // 0x10
 
@@ -77,7 +76,6 @@ mod tests {
         (LevelUpBuffer, bytes(0x100)),
         (NegativeFlag, bytes(0x1)),
         (EzStateParams, bytes(0xc)),
-        (LookedUpStateActCtrl, bytes(0x8)),
         (SpEffectStruct, value::<crate::speffect::SpEffect>()),
         (DisableAllExceptTarget, bytes(0x1)),
         (DisabledEnemies, bytes(0x104)),
