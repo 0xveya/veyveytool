@@ -92,6 +92,11 @@ impl<'a> Reader<'a> {
         ensure!((0..100_000).contains(&n), "bad count {n} at {at:#x}");
         Ok(n as usize)
     }
+    /// The fields whose count is at `at` and place at `at + 8`.
+    fn fields(&self, at: usize) -> Result<Fields<'a>> {
+        let bytes = self.u32_slice(self.offset(at + 8)?, self.count(at)?)?;
+        Ok(Fields(bytes.as_chunks().0))
+    }
     /// Reads `count` records of `size` bytes from `at` on.
     fn records<T>(
         &self,
@@ -112,19 +117,18 @@ impl<'a> Reader<'a> {
     }
 }
 
-#[inline(always)]
-fn field_u32(bytes: &[u8], count: usize, i: usize) -> u32 {
-    if i < count {
-        let o = i * 4;
-        u32::from_le_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]])
-    } else {
-        0
-    }
-}
+/// The numbers of a property or modifier.
+struct Fields<'a>(&'a [[u8; 4]]);
 
-#[inline(always)]
-fn field_f32(bytes: &[u8], count: usize, i: usize) -> f32 {
-    f32::from_bits(field_u32(bytes, count, i))
+impl Fields<'_> {
+    #[inline(always)]
+    fn u32(&self, i: usize) -> u32 {
+        u32::from_le_bytes(self.0[i])
+    }
+    #[inline(always)]
+    fn f32(&self, i: usize) -> f32 {
+        f32::from_bits(self.u32(i))
+    }
 }
 
 fn read_node(r: &Reader, at: usize, depth: usize) -> Result<Node> {
@@ -203,26 +207,32 @@ fn read_property(r: &Reader, at: usize) -> Result<Property> {
         0 => (Function::Constant, vec![key(0.0, [0.0; 4])]),
         1 => (Function::Constant, vec![key(0.0, [1.0; 4])]),
         2 => {
-            let count = r.count(at + 8)?;
-            let field_at = r.offset(at + 16)?;
-            let field_bytes = r.u32_slice(field_at, count)?;
+            let fields = r.fields(at + 8)?;
+            ensure!(fields.0.len() >= components, "a value misses components");
             let mut v = [0.0; 4];
             for (k, slot) in v.iter_mut().enumerate().take(components) {
-                *slot = field_f32(field_bytes, count, k);
+                *slot = fields.f32(k);
             }
             (Function::Constant, vec![key(0.0, v)])
         }
         3..=6 => {
-            let count = r.count(at + 8)?;
-            let field_at = r.offset(at + 16)?;
-            let field_bytes = r.u32_slice(field_at, count)?;
-            let n = field_u32(field_bytes, count, 0) as usize;
-            ensure!(n < 10_000 && n <= count, "bad keyframe count {n}");
+            let fields = r.fields(at + 8)?;
+            ensure!(!fields.0.is_empty(), "a curve without fields");
+            let n = fields.u32(0) as usize;
+            ensure!(n < 10_000, "bad keyframe count {n}");
             let c = components;
+            // The count, the curve's lowest and highest value, the positions,
+            // then the values and for some their tangents.
+            let sets = if function >= 5 { 3 } else { 1 };
+            let needed = 1 + 2 * c + n + n * sets * c;
+            ensure!(
+                fields.0.len() >= needed,
+                "a curve of {n} keyframes is cut off"
+            );
             let vector = |from: usize| {
                 let mut v = [0.0; 4];
                 for (k, slot) in v.iter_mut().enumerate().take(c) {
-                    *slot = field_f32(field_bytes, count, from + k);
+                    *slot = fields.f32(from + k);
                 }
                 v
             };
@@ -230,7 +240,7 @@ fn read_property(r: &Reader, at: usize) -> Result<Property> {
             let mut keys = Vec::with_capacity(n);
             for i in 0..n {
                 keys.push(Keyframe {
-                    position: field_f32(field_bytes, count, 1 + 2 * c + i),
+                    position: fields.f32(1 + 2 * c + i),
                     value: value_at(i, 0),
                     t1: if function >= 5 {
                         value_at(i, 1)
@@ -280,25 +290,26 @@ fn read_modifier(r: &Reader, at: usize) -> Result<Modifier> {
     let type_a = r.u16(at)?;
     let kind = ((type_a >> 12) & 0b11) << 4 | ((type_a >> 4) & 0b1111);
     let c = (type_a & 0b11) as usize + 1;
-    let count = r.count(at + 8)?;
-    let field_at = r.offset(at + 16)?;
-    let field_bytes = r.u32_slice(field_at, count)?;
+    let fields = r.fields(at + 8)?;
+    // A seed for each component, then one or two values for each.
+    let needed = match kind {
+        21 | 53 => 2 * c,
+        24 => 3 * c,
+        _ => 0,
+    };
+    ensure!(fields.0.len() >= needed, "a modifier misses fields");
     // A scalar modifier on a vector property applies to every component.
     let spread = |from: usize| {
         let mut v = [0.0; 4];
         for (k, slot) in v.iter_mut().enumerate() {
-            *slot = field_f32(
-                field_bytes,
-                count,
-                from + if c == 1 { 0 } else { k.min(c - 1) },
-            );
+            *slot = fields.f32(from + k.min(c - 1));
         }
         v
     };
     let seeds = || {
         let mut s = [0; 4];
         for (k, slot) in s.iter_mut().enumerate() {
-            *slot = field_u32(field_bytes, count, if c == 1 { 0 } else { k.min(c - 1) }) as i32;
+            *slot = fields.u32(k.min(c - 1)) as i32;
         }
         s
     };
@@ -363,6 +374,27 @@ mod tests {
         let root = read(&file).unwrap().root;
         let kinds: Vec<_> = root.nodes.iter().map(|node| node.kind).collect();
         assert_eq!(kinds, [1, 2]);
+    }
+
+    #[test]
+    fn a_curve_that_is_cut_off_is_an_error() {
+        // A linear curve of one component and two keyframes.
+        let fields = [2, 0, 0, 0, 0, 0, 0].map(u32::to_le_bytes).concat();
+        let read = |count: u32| {
+            let mut file = vec![0; 0x40];
+            put(&mut file, 0, &(4u16 << 4).to_le_bytes());
+            put(&mut file, 8, &count.to_le_bytes());
+            put(&mut file, 16, &0x40u64.to_le_bytes());
+            file.extend(&fields);
+            let r = Reader {
+                data: &file,
+                base: 0,
+                budget: Budget::new(1000),
+            };
+            read_property(&r, 0).map(|property| property.keyframes.len())
+        };
+        assert_eq!(read(7).unwrap(), 2);
+        assert!(read(6).is_err() && read(1).is_err() && read(0).is_err());
     }
 
     #[test]

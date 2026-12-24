@@ -12,6 +12,7 @@ since your build.
 - What changes in the camera tool while it stops is saved too, and what can't be
   saved is tried again.
 - Fights: a script with very long conditions no longer takes all the memory.
+- An effect file that is cut off is an error instead of showing wrong curves.
 
 ## 0.5.24 — 2026-12-24
 
