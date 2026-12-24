@@ -144,9 +144,9 @@ pub fn decompress_in<'a>(data: &'a [u8], arena: &'a Arena) -> Result<MaybeArena<
 /// The bytes a file is unpacked to, on the heap or in an arena.
 trait Output: DerefMut<Target = [u8]> {
     fn reserve(&mut self, more: usize);
-    #[cfg(feature = "oodle")]
+    #[cfg(any(feature = "oodle", feature = "zstd"))]
     fn resize(&mut self, len: usize);
-    #[cfg(feature = "oodle")]
+    #[cfg(any(feature = "oodle", feature = "zstd"))]
     fn truncate(&mut self, len: usize);
     fn spare(&mut self) -> &mut [MaybeUninit<u8>];
     /// # Safety
@@ -160,11 +160,11 @@ macro_rules! impl_output {
             fn reserve(&mut self, more: usize) {
                 self.reserve(more);
             }
-            #[cfg(feature = "oodle")]
+            #[cfg(any(feature = "oodle", feature = "zstd"))]
             fn resize(&mut self, len: usize) {
                 self.resize(len, 0);
             }
-            #[cfg(feature = "oodle")]
+            #[cfg(any(feature = "oodle", feature = "zstd"))]
             fn truncate(&mut self, len: usize) {
                 self.truncate(len);
             }

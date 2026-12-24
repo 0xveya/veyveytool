@@ -66,6 +66,8 @@ description = "Check the app with each optional feature set"
 env = { CARGO_BUILD_WARNINGS = "deny" }
 run = """
 cargo check --locked --no-default-features
+cargo check --locked -p veyveytool-formats --no-default-features --features oodle
+cargo check --locked -p veyveytool-formats --no-default-features --features zstd
 cargo check --locked --no-default-features --features inspector
 cargo check --locked --no-default-features --features unpacker
 cargo check --locked --no-default-features --features inspector,unpacker
