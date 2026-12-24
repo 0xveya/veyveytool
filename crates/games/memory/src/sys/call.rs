@@ -86,6 +86,31 @@ pub fn overlay_loader(import: impl Address, path: impl Address, bytes: &[u8]) ->
     Ok(load.bytes)
 }
 
+/// Pushes rbx, rbp, rsi, rdi and r12 to r15.
+pub const SAVE_REGISTERS_64: &[u8] = &[
+    0x53, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57,
+];
+const RESTORE_REGISTERS_64: &[u8] = &[
+    0x41, 0x5f, 0x41, 0x5e, 0x41, 0x5d, 0x41, 0x5c, 0x5f, 0x5e, 0x5d, 0x5b, 0xc3,
+];
+/// The same for ebx, ebp, esi and edi.
+const SAVE_REGISTERS_32: &[u8] = &[0x53, 0x55, 0x56, 0x57];
+const RESTORE_REGISTERS_32: &[u8] = &[0x5f, 0x5e, 0x5d, 0x5b, 0xc3];
+
+/// Wraps a template that a thread starts with, so that it gives back the
+/// registers its caller expects unchanged. Leaves the stack as aligned as it was.
+pub fn keep_registers(code: &[u8]) -> Result<Vec<u8>> {
+    let (save, restore) = if attached::is_32() {
+        (SAVE_REGISTERS_32, RESTORE_REGISTERS_32)
+    } else {
+        (SAVE_REGISTERS_64, RESTORE_REGISTERS_64)
+    };
+    let Some((0xc3, code)) = code.split_last() else {
+        anyhow::bail!("The code doesn't end by returning");
+    };
+    Ok([save, code, restore].concat())
+}
+
 #[cfg(test)]
 mod tests {
     use {
@@ -117,6 +142,45 @@ mod tests {
         }
         for name in ["trigger_ng", "give_souls", "method2", "method3"] {
             assert_eq!(ASM32.get_function(name).bytes.last(), Some(&0xc3), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_thread_gives_back_the_registers_it_uses() {
+        let vanilla = GameVersion::DarkSouls2(DarkSouls2Version::Vanilla1_0_12);
+        for (version, alignment) in [
+            (
+                GameVersion::DarkSouls3(DarkSouls3Version::Version1_15_2),
+                16,
+            ),
+            (vanilla, 16),
+        ] {
+            FakeGame::new(version).run(|| {
+                let width = if attached::is_32() { 4 } else { 8 };
+                let kept = keep_registers(&[0x90, 0xc3]).unwrap();
+                let at = kept.iter().position(|&byte| byte == 0x90).unwrap();
+                // `41` only says that a register from r8 on follows.
+                let registers = |code: &[u8]| -> Vec<u8> {
+                    let mut high = 0;
+                    let mut found = Vec::new();
+                    for &byte in code {
+                        if byte == 0x41 {
+                            high = 8;
+                        } else {
+                            found.push((byte & 7) + high);
+                            high = 0;
+                        }
+                    }
+                    found
+                };
+                let pushed = registers(&kept[..at]);
+                let mut popped = registers(&kept[at + 1..kept.len() - 1]);
+                popped.reverse();
+                assert_eq!(pushed, popped);
+                assert_eq!(pushed.len() * width % alignment, 0);
+                assert_eq!(kept.last(), Some(&0xc3));
+                assert!(keep_registers(&[0x90]).is_err());
+            });
         }
     }
 

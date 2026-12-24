@@ -1,7 +1,7 @@
 //! Bounded game-script calls used by menus and practice shortcuts.
 use {
     crate::{mem, offsets::Offset},
-    veyveytool_memory::sys,
+    veyveytool_memory::sys::{self, call},
 };
 
 pub(crate) fn emevd(group: u32, command: u32, args: &[u8]) -> anyhow::Result<Option<bool>> {
@@ -23,7 +23,7 @@ pub(crate) fn emevd(group: u32, command: u32, args: &[u8]) -> anyhow::Result<Opt
         bytes[0x6f..0x73].copy_from_slice(&command.to_le_bytes());
         sys::write_bytes(cave + 0x1500u64, args)?;
         sys::write(cave + 0x1580u64, 0xffu8)?;
-        mem::run_code(cave, &mem::preserve_nonvolatile(&bytes)?)?;
+        mem::run_code(cave, &call::keep_registers(&bytes)?)?;
         Ok(match sys::read::<u8>(cave + 0x1580u64)? {
             0 => Some(false),
             1 => Some(true),
@@ -39,7 +39,7 @@ pub(crate) fn talk(command: u32, params: &[i32]) -> anyhow::Result<()> {
         "talk commands require 1..16 parameters"
     );
     mem::with_cave(|cave| {
-        let code = cave + 0x500u64 + mem::NONVOLATILE_PREFIX.len() as u64;
+        let code = cave + 0x500u64 + call::SAVE_REGISTERS_64.len() as u64;
         let mut bytes = include!("resources/ExecuteTalkEvent.rs").to_vec();
         bytes[0x12..0x16].copy_from_slice(&command.to_le_bytes());
         bytes[0x40..0x44].copy_from_slice(&(params.len() as u32).to_le_bytes());
@@ -56,6 +56,6 @@ pub(crate) fn talk(command: u32, params: &[i32]) -> anyhow::Result<()> {
         for (index, value) in params.iter().enumerate() {
             sys::write(cave + 0x1500u64 + index as u64 * 4, *value)?;
         }
-        mem::run_code(cave, &mem::preserve_nonvolatile(&bytes)?)
+        mem::run_code(cave, &call::keep_registers(&bytes)?)
     })
 }

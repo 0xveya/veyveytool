@@ -52,12 +52,12 @@ macro_rules! declare_game_memory {
             let _guard = CALL
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let code = call::keep_registers(&fun.bytes)?;
             anyhow::ensure!(
-                fun.bytes.last() == Some(&0xc3)
-                    && fun.bytes.len() as u64 <= $crate::sys::CUSTOM_CODE_MAX,
+                code.len() as u64 <= $crate::sys::CUSTOM_CODE_MAX,
                 "Invalid practice template"
             );
-            spawn_thread_join(offsets::code_cave::CaveAddr::CustomFunction, fun.bytes)?;
+            spawn_thread_join(offsets::code_cave::CaveAddr::CustomFunction, code)?;
             Ok(())
         }
 

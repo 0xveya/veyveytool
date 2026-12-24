@@ -227,24 +227,6 @@ pub(crate) fn run_code(cave: Pointer, code: &[u8]) -> anyhow::Result<()> {
     )
 }
 
-pub(crate) const NONVOLATILE_PREFIX: &[u8] = &[
-    0x53, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57,
-];
-
-/// Thread-entry templates must also preserve Win64 nonvolatile registers.
-pub(crate) fn preserve_nonvolatile(code: &[u8]) -> anyhow::Result<Vec<u8>> {
-    ensure!(
-        code.last() == Some(&0xc3),
-        "expected a returning DSR function template"
-    );
-    let mut bytes = NONVOLATILE_PREFIX.to_vec();
-    bytes.extend_from_slice(&code[..code.len() - 1]);
-    bytes.extend_from_slice(&[
-        0x41, 0x5f, 0x41, 0x5e, 0x41, 0x5d, 0x41, 0x5c, 0x5f, 0x5e, 0x5d, 0x5b, 0xc3,
-    ]);
-    Ok(bytes)
-}
-
 pub(crate) fn read_cave() -> anyhow::Result<Pointer> {
     with_cave(Ok)
 }
