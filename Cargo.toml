@@ -130,6 +130,7 @@ members = [
     "crates/storage",
     "crates/fuzzy",
     "crates/links",
+    "crates/hits",
     "crates/system-fonts",
     "crates/share-code",
     "crates/notices",
