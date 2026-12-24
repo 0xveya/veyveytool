@@ -35,6 +35,16 @@ impl Texture {
 
 /// `(name, dds bytes)` of every texture in a TPF.
 pub fn tpf(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>> {
+    read_tpf(data, usize::MAX)
+}
+
+/// `(name, dds bytes)` of the first supported texture in a TPF.
+pub fn tpf_first(data: &[u8]) -> Result<Option<(String, Vec<u8>)>> {
+    Ok(read_tpf(data, 1)?.pop())
+}
+
+/// The first `limit` supported textures of a TPF, without copying the rest.
+fn read_tpf(data: &[u8], limit: usize) -> Result<Vec<(String, Vec<u8>)>> {
     let data = veyveytool_formats::dcx::decompress_cow(data)?;
     let r = Reader::new(&data);
     ensure!(data.starts_with(b"TPF\0"), "not a TPF");
@@ -43,8 +53,11 @@ pub fn tpf(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>> {
     ensure!(platform == 0, "only PC texture packs are supported");
     let encoding = r.u8_at(0x0E)?;
     let mut at = 0x10;
-    let mut out = Vec::with_capacity(count);
+    let mut out = Vec::with_capacity(count.min(limit));
     for _ in 0..count {
+        if out.len() == limit {
+            break;
+        }
         let offset = r.u32_at(at)? as usize;
         let size = r.u32_at(at + 4)? as usize;
         let flags1 = r.u8_at(at + 11)?;
@@ -66,41 +79,6 @@ pub fn tpf(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>> {
         out.push((name, r.slice(offset, size)?.to_vec()));
     }
     Ok(out)
-}
-
-/// `(name, dds bytes)` of the first supported texture in a TPF, without
-/// decoding or copying any subsequent entries.
-pub fn tpf_first(data: &[u8]) -> Result<Option<(String, Vec<u8>)>> {
-    let data = veyveytool_formats::dcx::decompress_cow(data)?;
-    let r = Reader::new(&data);
-    ensure!(data.starts_with(b"TPF\0"), "not a TPF");
-    let count = r.table(0x10, r.u32_at(8)? as usize, 20)?;
-    let platform = r.u8_at(0x0C)?;
-    ensure!(platform == 0, "only PC texture packs are supported");
-    let encoding = r.u8_at(0x0E)?;
-    let mut at = 0x10;
-    for _ in 0..count {
-        let offset = r.u32_at(at)? as usize;
-        let size = r.u32_at(at + 4)? as usize;
-        let flags1 = r.u8_at(at + 11)?;
-        let name_at = r.u32_at(at + 12)? as usize;
-        let float_struct = r.u32_at(at + 16)? == 1;
-        at += 20;
-        if float_struct {
-            let len = r.u32_at(at + 4)? as usize;
-            at += 8 + len;
-        }
-        if flags1 >= 2 {
-            continue; // DCP_EDGE compressed (console only)
-        }
-        let name = if encoding == 1 {
-            r.utf16_at(name_at).unwrap_or_default()
-        } else {
-            r.sjis_at(name_at).unwrap_or_default()
-        };
-        return Ok(Some((name, r.slice(offset, size)?.to_vec())));
-    }
-    Ok(None)
 }
 
 #[cfg(target_arch = "x86_64")]

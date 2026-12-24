@@ -1,5 +1,6 @@
 use super::*;
 use veyveytool_arena::{Arena, CollectIn as _, filled, scratch_frame};
+use veyveytool_flver::Dummy;
 
 pub struct Rig {
     pub flver: Flver,
@@ -169,32 +170,35 @@ impl Rig {
         count
     }
 
-    /// Model-space positions of the dummy polys with reference id `id`
-    /// (hitbox and effect anchors): placed in their parent bone's bind
-    /// space and carried by their attach bone's animation.
-    pub fn dummies(&self, bones: &[Mat4], id: i16) -> Vec<Vec3> {
+    /// The dummy polys with reference id `id` and where each one's parent
+    /// bone is: in bind pose, carried by the attach bone's animation.
+    fn placed<'a>(&'a self, bones: &'a [Mat4], id: i16) -> impl Iterator<Item = (&'a Dummy, Mat4)> {
         let skin = |b: i16| {
             usize::try_from(b)
                 .ok()
                 .and_then(|i| bones.get(i).zip(self.inv_bind.get(i)))
                 .map(|(m, inv)| *m * *inv)
         };
-        self.flver
-            .dummies
-            .iter()
-            .filter(|d| d.reference_id == id)
-            .map(|d| {
+        (self.flver.dummies.iter())
+            .filter(move |d| d.reference_id == id)
+            .map(move |d| {
                 let parent = usize::try_from(d.parent_bone)
                     .ok()
                     .and_then(|i| self.bind.get(i))
                     .copied()
                     .unwrap_or(Mat4::IDENTITY);
-                let rest = parent * d.position.extend(1.0);
                 let follow = skin(d.attach_bone)
                     .or_else(|| skin(d.parent_bone))
                     .unwrap_or(Mat4::IDENTITY);
-                (follow * rest).xyz()
+                (d, follow * parent)
             })
+    }
+
+    /// Model-space positions of the dummy polys with reference id `id`
+    /// (hitbox and effect anchors).
+    pub fn dummies(&self, bones: &[Mat4], id: i16) -> Vec<Vec3> {
+        self.placed(bones, id)
+            .map(|(d, m)| m.transform_point3(d.position))
             .collect()
     }
 
@@ -232,26 +236,8 @@ impl Rig {
 
     /// Positions and forward directions of the dummy polys with id `id`.
     pub fn dummy_frames(&self, bones: &[Mat4], id: i16) -> Vec<(Vec3, Vec3)> {
-        let skin = |b: i16| {
-            usize::try_from(b)
-                .ok()
-                .and_then(|i| bones.get(i).zip(self.inv_bind.get(i)))
-                .map(|(m, inv)| *m * *inv)
-        };
-        self.flver
-            .dummies
-            .iter()
-            .filter(|d| d.reference_id == id)
-            .map(|d| {
-                let parent = usize::try_from(d.parent_bone)
-                    .ok()
-                    .and_then(|i| self.bind.get(i))
-                    .copied()
-                    .unwrap_or(Mat4::IDENTITY);
-                let follow = skin(d.attach_bone)
-                    .or_else(|| skin(d.parent_bone))
-                    .unwrap_or(Mat4::IDENTITY);
-                let m = follow * parent;
+        self.placed(bones, id)
+            .map(|(d, m)| {
                 (
                     (m * d.position.extend(1.0)).xyz(),
                     m.transform_vector3(d.forward).normalize_or(Vec3::NEG_Z),
@@ -263,26 +249,8 @@ impl Rig {
     /// Model-space frames of dummy poly `id`: x right, y up, z forward,
     /// placed at the dummy (effects attach to these).
     pub fn dummy_basis(&self, bones: &[Mat4], id: i16) -> Vec<Mat4> {
-        let skin = |b: i16| {
-            usize::try_from(b)
-                .ok()
-                .and_then(|i| bones.get(i).zip(self.inv_bind.get(i)))
-                .map(|(m, inv)| *m * *inv)
-        };
-        self.flver
-            .dummies
-            .iter()
-            .filter(|d| d.reference_id == id)
-            .map(|d| {
-                let parent = usize::try_from(d.parent_bone)
-                    .ok()
-                    .and_then(|i| self.bind.get(i))
-                    .copied()
-                    .unwrap_or(Mat4::IDENTITY);
-                let follow = skin(d.attach_bone)
-                    .or_else(|| skin(d.parent_bone))
-                    .unwrap_or(Mat4::IDENTITY);
-                let m = follow * parent;
+        self.placed(bones, id)
+            .map(|(d, m)| {
                 let z = m.transform_vector3(d.forward).normalize_or(Vec3::Z);
                 let up = m.transform_vector3(d.upward);
                 let x = up.cross(z).normalize_or(z.any_orthonormal_vector());

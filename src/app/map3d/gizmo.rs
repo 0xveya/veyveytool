@@ -1,5 +1,6 @@
 //! The orientation gizmo and camera buttons at the viewport's top right.
 use super::*;
+use crate::app::widgets::axis_tip;
 
 const AXES: [(&str, Vec3, u32); 3] = [
     ("X", Vec3::NEG_X, 0xe36b7a),
@@ -107,38 +108,13 @@ impl Desktop {
             let (name, _, color) = AXES[i];
             let (x, y) = tips[i];
             gizmo = gizmo.child(
-                div()
-                    .id(SharedString::from(format!("map3d-axis-{name}")))
-                    .absolute()
-                    .left(px(x - 10. * scale))
-                    .top(px(y - 10. * scale))
-                    .size(px(20. * scale))
-                    .rounded_full()
-                    .bg(rgb(color))
-                    .text_color(rgb(BG))
-                    .text_size(px(11. * scale))
-                    .font_weight(FontWeight::BOLD)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(name)
-                    .cursor_pointer()
-                    .tooltip(move |window, cx| {
-                        gpui::component::tooltip::Tooltip::new(match i {
-                            0 => "Right / left · drag to orbit",
-                            1 => "Top / bottom · drag to orbit",
-                            _ => "Front / back · drag to orbit",
-                        })
-                        .build(window, cx)
-                    })
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                            this.maps.map3d.pointer.drag =
-                                Some((e.position, MapDrag::Axis(i, false)));
-                            cx.stop_propagation();
-                        }),
-                    ),
+                axis_tip("map3d", name, i, (x, y), color, scale).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                        this.maps.map3d.pointer.drag = Some((e.position, MapDrag::Axis(i, false)));
+                        cx.stop_propagation();
+                    }),
+                ),
             );
         }
         gizmo

@@ -394,3 +394,39 @@ impl RenderOnce for Picker {
         )
     }
 }
+
+/// The end of axis `axis` in an orientation gizmo, centered on `(x, y)`.
+#[cfg(feature = "viewer3d")]
+pub(super) fn axis_tip(
+    view: &str,
+    name: &'static str,
+    axis: usize,
+    (x, y): (f32, f32),
+    color: u32,
+    scale: f32,
+) -> Stateful<Div> {
+    div()
+        .id(SharedString::from(format!("{view}-axis-{name}")))
+        .absolute()
+        .left(px(x - 10. * scale))
+        .top(px(y - 10. * scale))
+        .size(px(20. * scale))
+        .rounded_full()
+        .bg(rgb(color))
+        .text_color(rgb(BG))
+        .text_size(px(11. * scale))
+        .font_weight(FontWeight::BOLD)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(name)
+        .cursor_pointer()
+        .tooltip(move |window, cx| {
+            gpui::component::tooltip::Tooltip::new(match axis {
+                0 => "Right / left · drag to orbit",
+                1 => "Top / bottom · drag to orbit",
+                _ => "Front / back · drag to orbit",
+            })
+            .build(window, cx)
+        })
+}
