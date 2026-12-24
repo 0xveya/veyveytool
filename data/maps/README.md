@@ -30,11 +30,10 @@ What the maps don't show:
 
 | Table | Columns |
 | --- | --- |
-| `source.tsv` | where the data is from, and when it was read |
 | `layers.tsv` | area, its center on the map, its name |
 | `geometry.tsv` | area, kind of shape, its points relative to the center |
 | `places.tsv` | id, kind, name, area, warp destination, position relative to the center |
-| `routes.tsv` | id, kind, the two places it joins |
+| `routes.tsv` | the two places a line joins |
 
 Points are JSON arrays of X, Y and Z. Warps use the destination, never the
 position on the map.

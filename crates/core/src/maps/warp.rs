@@ -82,39 +82,6 @@ pub struct Destination {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct NativePlanView {
-    pub frame: NativeFrame,
-    pub projection: super::spatial::PlanView,
-}
-
-impl Destination {
-    /// Click a native XZ view with an explicit landing elevation. Schematic
-    /// views must first be calibrated into this destination's native frame.
-    pub fn point_at(
-        &self,
-        view: &NativePlanView,
-        pixel: [f64; 2],
-        elevation: f64,
-    ) -> Result<WarpTarget> {
-        ensure!(
-            view.frame == self.frame,
-            "Map view belongs to a different native frame"
-        );
-        let target = WarpTarget::Point {
-            anchor_id: self.id.clone(),
-            frame: self.frame.clone(),
-            coordinates: view.projection.point_at(pixel, elevation)?,
-            orientation: self
-                .orientation
-                .clone()
-                .context("Anchor has no native orientation")?,
-        };
-        validate(self.game, &target)?;
-        Ok(target)
-    }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum WarpTarget {
     Catalog {
@@ -270,12 +237,8 @@ pub fn find(game: GameEdition, query: &str) -> Result<WarpTarget> {
         });
     }
     let pack = super::library::pack(game)?;
-    let linked = |place: &super::Place| match &place.warp {
-        Some(target @ WarpTarget::Catalog { .. }) => Some(target.clone()),
-        _ => None,
-    };
     if let Some(place) = pack.places.iter().find(|p| p.id == query) {
-        return linked(place).context("That map place has no warp destination");
+        return Ok(place.warp());
     }
     let lower = query.to_lowercase();
     let mut candidates: Vec<(String, WarpTarget)> = Vec::new();
@@ -288,8 +251,8 @@ pub fn find(game: GameEdition, query: &str) -> Result<WarpTarget> {
             }
         };
         for place in &pack.places {
-            if let Some(target) = linked(place).filter(|_| hit(&place.name)) {
-                candidates.push((place.name.clone(), target));
+            if hit(&place.name) {
+                candidates.push((place.name.clone(), place.warp()));
             }
         }
         for destination in &destinations {

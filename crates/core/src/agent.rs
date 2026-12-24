@@ -564,10 +564,7 @@ fn places(game: Game, kind: Option<&str>, query: Option<&str>, limit: usize) -> 
                 "name": p.name,
                 "kind": p.kind,
                 "area": p.area_id,
-                "warp": match &p.warp {
-                    Some(maps::warp::WarpTarget::Catalog { destination_id }) => Some(destination_id),
-                    _ => None,
-                },
+                "warp": p.destination_id,
             })
         })
         .collect();

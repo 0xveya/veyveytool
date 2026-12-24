@@ -1,22 +1,17 @@
 //! The 2D maps of `data/maps/tables`, which `examples/build_maps.rs` makes
 //! from the games' files and the travel catalog.
-use crate::maps::*;
+use crate::maps::{Area, GameEdition, MapPack, MarkerIcon, Place, Route};
+use anyhow::{Context, Result};
 use veyveytool_map_macros::schematic;
 
 type Point = [f64; 3];
 
 struct Tables {
     id: &'static str,
-    source: &'static [SourceRow; 1],
     layers: &'static [LayerRow],
     geometry: &'static [GeometryRow],
     places: &'static [PlaceRow],
     routes: &'static [RouteRow],
-}
-
-struct SourceRow {
-    uri: &'static str,
-    observed_on: &'static str,
 }
 
 struct LayerRow {
@@ -41,31 +36,8 @@ struct PlaceRow {
 }
 
 struct RouteRow {
-    id: &'static str,
-    kind: &'static str,
     from: &'static str,
     to: &'static str,
-}
-
-fn position(space: &str, coordinates: Point) -> Position {
-    Position {
-        space_id: space.into(),
-        coordinates,
-        accuracy: Accuracy::Schematic,
-    }
-}
-
-fn endpoint(place_id: &str) -> RouteEndpoint {
-    RouteEndpoint::Place {
-        place_id: place_id.into(),
-    }
-}
-
-fn evidence(record: &str) -> Evidence {
-    Evidence {
-        source_id: "native".into(),
-        record: record.into(),
-    }
 }
 
 pub(super) fn pack(game: GameEdition) -> Result<MapPack> {
@@ -76,39 +48,22 @@ pub(super) fn pack(game: GameEdition) -> Result<MapPack> {
         GameEdition::Bloodborne => schematic!("bloodborne"),
         GameEdition::EldenRing => schematic!("elden-ring"),
     };
-    let [source] = rows.source;
-    let mut spaces = vec![CoordinateSpace {
-        id: "world".into(),
-        kind: SpaceKind::Schematic,
-        map_id: None,
-        origin: None,
-    }];
     let mut shapes = rows.geometry.iter().peekable();
-    let mut layers = Vec::with_capacity(rows.layers.len());
-    for row in rows.layers {
-        spaces.push(CoordinateSpace {
-            id: row.area.into(),
-            kind: SpaceKind::Schematic,
-            map_id: None,
-            origin: Some(position("world", row.center)),
-        });
-        let mut geometry = Vec::new();
-        while let Some(shape) = shapes.next_if(|shape| shape.layer == row.area) {
-            geometry.push(Geometry {
-                kind: shape.kind.into(),
-                points: shape.points.to_vec(),
-            });
-        }
-        layers.push(Layer {
-            id: row.area.into(),
-            name: row.name.into(),
-            space_id: row.area.into(),
-            floor_id: None,
-            geometry,
-            asset: None,
-            evidence: evidence(row.area),
-        });
-    }
+    let areas = rows
+        .layers
+        .iter()
+        .map(|row| {
+            let shape = shapes
+                .next_if(|shape| shape.layer == row.area && shape.kind == "outline")
+                .with_context(|| format!("{} has no outline", row.area))?;
+            Ok(Area {
+                id: row.area.into(),
+                name: row.name.into(),
+                center: row.center,
+                outline: shape.points.to_vec(),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
     if let Some(shape) = shapes.next() {
         anyhow::bail!("Unknown or out-of-order geometry for {}", shape.layer);
     }
@@ -121,70 +76,59 @@ pub(super) fn pack(game: GameEdition) -> Result<MapPack> {
             kind: row.kind.into(),
             icon: MarkerIcon::for_place(game, row.kind),
             area_id: row.area.into(),
-            floor_id: None,
-            positions: vec![position(row.area, row.offset)],
-            bindings: Vec::new(),
-            evidence: evidence(row.id),
-            warp: Some(warp::WarpTarget::Catalog {
-                destination_id: row.destination.into(),
-            }),
+            offset: row.offset,
+            destination_id: row.destination.into(),
         })
         .collect();
     let routes = rows
         .routes
         .iter()
         .map(|row| Route {
-            id: row.id.into(),
-            kind: row.kind.into(),
-            from: endpoint(row.from),
-            to: endpoint(row.to),
-            one_way: false,
-            via: Vec::new(),
-            requirements: Vec::new(),
-            evidence: evidence(row.id),
+            from: row.from.into(),
+            to: row.to.into(),
         })
         .collect();
     Ok(MapPack {
-        schema_version: SCHEMA_VERSION,
         id: format!("native:{}", rows.id),
         game,
-        sources: vec![Source {
-            id: "native".into(),
-            uri: source.uri.into(),
-            observed_on: source.observed_on.into(),
-            sha256: None,
-            reuse: Reuse::LocalGame,
-        }],
-        spaces,
-        layers,
+        areas,
         places,
         routes,
-        surfaces: Vec::new(),
-        calibrations: Vec::new(),
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::maps::warp;
+    use std::collections::BTreeSet;
 
     #[test]
     fn every_destination_is_on_the_map_once() {
         for game in GameEdition::ALL {
             let pack = pack(game).unwrap();
-            let mut on_map: Vec<_> = pack
-                .places
-                .iter()
-                .map(|place| match pack.annotation_target(&place.id).unwrap() {
-                    AnnotationTarget::Destination { destination_id, .. } => destination_id,
-                    other => panic!("{} isn't linked to a destination: {other:?}", place.id),
-                })
-                .collect();
-            let mut destinations: Vec<_> =
-                warp::destinations(game).into_iter().map(|d| d.id).collect();
+            let mut on_map: Vec<_> = pack.places.iter().map(|p| &p.destination_id).collect();
+            let destinations = warp::destinations(game);
+            let mut destinations: Vec<_> = destinations.iter().map(|d| &d.id).collect();
             on_map.sort();
             destinations.sort();
             assert_eq!(on_map, destinations, "{game:?}");
+        }
+    }
+
+    #[test]
+    fn the_tables_refer_to_each_other_correctly() {
+        for game in GameEdition::ALL {
+            let pack = pack(game).unwrap();
+            let areas: BTreeSet<_> = pack.areas.iter().map(|a| &a.id).collect();
+            let places: BTreeSet<_> = pack.places.iter().map(|p| &p.id).collect();
+            assert_eq!(areas.len(), pack.areas.len(), "{game:?}: duplicate area");
+            assert_eq!(places.len(), pack.places.len(), "{game:?}: duplicate place");
+            assert!(pack.places.iter().all(|p| areas.contains(&p.area_id)));
+            assert!(pack.areas.iter().all(|a| a.outline.len() >= 3));
+            for route in &pack.routes {
+                assert!(places.contains(&route.from) && places.contains(&route.to));
+            }
         }
     }
 }

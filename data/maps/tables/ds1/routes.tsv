@@ -1,78 +1,78 @@
-id	kind	from	to
-path-northern-undead-asylum-1	path	boss-asylum-demon	bonfire-northern-undead-asylum-start
-path-northern-undead-asylum-2	path	bonfire-northern-undead-asylum-start	boss-stray-demon
-path-northern-undead-asylum-3	path	boss-stray-demon	bonfire-northern-undead-asylum-bonfire-1
-path-northern-undead-asylum-4	path	bonfire-northern-undead-asylum-bonfire-1	bonfire-northern-undead-asylum-bonfire-2
-path-oolacile-1	path	boss-sanctuary-guardian	boss-black-dragon-kalameet
-path-oolacile-2	path	boss-black-dragon-kalameet	bonfire-oolacile-township
-path-oolacile-3	path	bonfire-oolacile-township	bonfire-sanctuary-garden
-path-oolacile-4	path	bonfire-sanctuary-garden	boss-manus-father-of-the-abyss
-path-oolacile-5	path	bonfire-sanctuary-garden	bonfire-oolacile-sanctuary
-path-oolacile-6	path	bonfire-oolacile-sanctuary	boss-knight-artorias
-path-oolacile-7	path	bonfire-oolacile-sanctuary	bonfire-township-dungeon
-path-demon-ruins-1	path	boss-bed-of-chaos	bonfire-demon-ruins-bonfire-before-firesage
-path-demon-ruins-2	path	bonfire-demon-ruins-bonfire-before-firesage	bonfire-demon-ruins-bonfire-before-ceaseless
-path-demon-ruins-3	path	bonfire-demon-ruins-bonfire-before-ceaseless	bonfire-demon-ruins-bonfire-before-centipede
-path-demon-ruins-4	path	bonfire-demon-ruins-bonfire-before-centipede	boss-demon-firesage
-path-demon-ruins-5	path	boss-demon-firesage	boss-centipede-demon
-path-demon-ruins-6	path	boss-centipede-demon	boss-ceaseless-discharge
-path-undead-burg-1	path	boss-bell-gargoyles	bonfire-undead-burg
-path-undead-burg-2	path	bonfire-undead-burg	bonfire-dragon-event
-path-undead-burg-3	path	bonfire-dragon-event	bonfire-undead-burg-bonfire-below-hellkite
-path-undead-burg-4	path	bonfire-undead-burg-bonfire-below-hellkite	boss-capra-demon
-path-undead-burg-5	path	bonfire-undead-burg-bonfire-below-hellkite	boss-taurus-demon
-path-darkroot-1	path	boss-moonlight-butterfly	bonfire-darkroot-garden
-path-darkroot-2	path	bonfire-darkroot-garden	bonfire-darkroot-basin
-path-darkroot-3	path	bonfire-darkroot-garden	bonfire-hydra
-path-darkroot-4	path	bonfire-hydra	boss-sif
-path-blighttown-1	path	boss-four-kings	boss-chaos-witch-quelaag
-path-blighttown-2	path	boss-chaos-witch-quelaag	bonfire-blighttown-entrance
-path-blighttown-3	path	bonfire-blighttown-entrance	bonfire-quelaag-s-domain
-path-blighttown-4	path	bonfire-quelaag-s-domain	bonfire-back-entrance
-path-blighttown-5	path	bonfire-back-entrance	bonfire-swamp
-path-blighttown-6	path	bonfire-blighttown-entrance	bonfire-blighttown-bridge
-path-depths-1	path	boss-gaping-dragon	bonfire-depths
-path-depths-2	path	bonfire-depths	bonfire-depths-entrance
-path-anor-londo-1	path	boss-dark-sun-gwyndolin	bonfire-archers
-path-anor-londo-2	path	boss-dark-sun-gwyndolin	bonfire-anor-londo-interior
-path-anor-londo-3	path	bonfire-archers	boss-ornstein-and-smough
-path-anor-londo-4	path	bonfire-anor-londo-interior	bonfire-anor-londo-1st-bonfire
-path-anor-londo-5	path	bonfire-anor-londo-1st-bonfire	bonfire-rafters
-path-anor-londo-6	path	bonfire-anor-londo-1st-bonfire	bonfire-gwyndolin-bonfire
-path-sen-s-fortress-1	path	boss-iron-golem	bonfire-sen-s-fortress
-path-tomb-of-the-giants-1	path	boss-gravelord-nito	bonfire-tomb-of-the-giants-bonfire-2
-path-tomb-of-the-giants-2	path	bonfire-tomb-of-the-giants-bonfire-2	bonfire-tomb-of-the-giants-entrance
-path-tomb-of-the-giants-3	path	bonfire-tomb-of-the-giants-entrance	bonfire-tomb-of-the-giants-bonfire-1
-path-the-catacombs-1	path	boss-pinwheel	bonfire-vamos
-path-the-catacombs-2	path	bonfire-vamos	bonfire-the-catacombs
-path-the-catacombs-3	path	bonfire-the-catacombs	bonfire-patches
-path-painted-world-1	path	boss-crossbreed-priscilla	bonfire-painted-world
-path-the-duke-s-archives-1	path	boss-seath-the-scaleless	bonfire-duke-skip
-path-the-duke-s-archives-2	path	bonfire-duke-skip	bonfire-boar
-path-the-duke-s-archives-3	path	bonfire-boar	bonfire-balcony
-path-the-duke-s-archives-4	path	bonfire-balcony	bonfire-the-duke-s-archives-cell
-path-ash-lake-1	path	bonfire-ash-lake-covenant	bonfire-ash-lake-entrance
-path-lost-izalith-1	path	bonfire-dinos	bonfire-titanite-demon
-path-lost-izalith-2	path	bonfire-titanite-demon	bonfire-lost-izalith-bonfire-1
-path-new-londo-ruins-1	path	bonfire-new-londo-ruins-entrance	bonfire-ingward
-path-undead-parish-1	path	bonfire-andre	bonfire-boar-2
-path-undead-parish-2	path	bonfire-andre	bonfire-lautrec
-conn-northern-undead-asylum-ash-lake-1	connection	bonfire-northern-undead-asylum-bonfire-2	bonfire-ash-lake-covenant
-conn-ash-lake-great-hollow-2	connection	bonfire-ash-lake-covenant	bonfire-great-hollow
-conn-ash-lake-depths-3	connection	bonfire-ash-lake-entrance	boss-gaping-dragon
-conn-ash-lake-tomb-of-the-giants-4	connection	bonfire-ash-lake-entrance	boss-gravelord-nito
-conn-tomb-of-the-giants-firelink-shrine-5	connection	bonfire-tomb-of-the-giants-bonfire-1	bonfire-firelink-shrine
-conn-firelink-shrine-sen-s-fortress-6	connection	bonfire-firelink-shrine	bonfire-sen-s-fortress
-conn-firelink-shrine-the-catacombs-7	connection	bonfire-firelink-shrine	boss-pinwheel
-conn-firelink-shrine-undead-parish-8	connection	bonfire-firelink-shrine	bonfire-andre
-conn-depths-new-londo-ruins-9	connection	bonfire-depths-entrance	bonfire-new-londo-ruins-entrance
-conn-new-londo-ruins-kiln-of-the-first-flame-10	connection	bonfire-ingward	boss-gwyn-lord-of-cinder
-conn-kiln-of-the-first-flame-undead-burg-11	connection	boss-gwyn-lord-of-cinder	boss-bell-gargoyles
-conn-kiln-of-the-first-flame-darkroot-12	connection	boss-gwyn-lord-of-cinder	bonfire-darkroot-basin
-conn-the-catacombs-blighttown-13	connection	bonfire-vamos	boss-four-kings
-conn-undead-parish-lost-izalith-14	connection	bonfire-boar-2	bonfire-dinos
-conn-sen-s-fortress-demon-ruins-15	connection	boss-iron-golem	boss-centipede-demon
-conn-lost-izalith-anor-londo-16	connection	bonfire-lost-izalith-bonfire-1	bonfire-gwyndolin-bonfire
-conn-demon-ruins-the-duke-s-archives-17	connection	bonfire-demon-ruins-bonfire-before-ceaseless	bonfire-the-duke-s-archives-cell
-conn-undead-burg-painted-world-18	connection	boss-taurus-demon	bonfire-painted-world
-conn-demon-ruins-oolacile-19	connection	boss-bed-of-chaos	boss-sanctuary-guardian
+from	to
+boss-asylum-demon	bonfire-northern-undead-asylum-start
+bonfire-northern-undead-asylum-start	boss-stray-demon
+boss-stray-demon	bonfire-northern-undead-asylum-bonfire-1
+bonfire-northern-undead-asylum-bonfire-1	bonfire-northern-undead-asylum-bonfire-2
+boss-sanctuary-guardian	boss-black-dragon-kalameet
+boss-black-dragon-kalameet	bonfire-oolacile-township
+bonfire-oolacile-township	bonfire-sanctuary-garden
+bonfire-sanctuary-garden	boss-manus-father-of-the-abyss
+bonfire-sanctuary-garden	bonfire-oolacile-sanctuary
+bonfire-oolacile-sanctuary	boss-knight-artorias
+bonfire-oolacile-sanctuary	bonfire-township-dungeon
+boss-bed-of-chaos	bonfire-demon-ruins-bonfire-before-firesage
+bonfire-demon-ruins-bonfire-before-firesage	bonfire-demon-ruins-bonfire-before-ceaseless
+bonfire-demon-ruins-bonfire-before-ceaseless	bonfire-demon-ruins-bonfire-before-centipede
+bonfire-demon-ruins-bonfire-before-centipede	boss-demon-firesage
+boss-demon-firesage	boss-centipede-demon
+boss-centipede-demon	boss-ceaseless-discharge
+boss-bell-gargoyles	bonfire-undead-burg
+bonfire-undead-burg	bonfire-dragon-event
+bonfire-dragon-event	bonfire-undead-burg-bonfire-below-hellkite
+bonfire-undead-burg-bonfire-below-hellkite	boss-capra-demon
+bonfire-undead-burg-bonfire-below-hellkite	boss-taurus-demon
+boss-moonlight-butterfly	bonfire-darkroot-garden
+bonfire-darkroot-garden	bonfire-darkroot-basin
+bonfire-darkroot-garden	bonfire-hydra
+bonfire-hydra	boss-sif
+boss-four-kings	boss-chaos-witch-quelaag
+boss-chaos-witch-quelaag	bonfire-blighttown-entrance
+bonfire-blighttown-entrance	bonfire-quelaag-s-domain
+bonfire-quelaag-s-domain	bonfire-back-entrance
+bonfire-back-entrance	bonfire-swamp
+bonfire-blighttown-entrance	bonfire-blighttown-bridge
+boss-gaping-dragon	bonfire-depths
+bonfire-depths	bonfire-depths-entrance
+boss-dark-sun-gwyndolin	bonfire-archers
+boss-dark-sun-gwyndolin	bonfire-anor-londo-interior
+bonfire-archers	boss-ornstein-and-smough
+bonfire-anor-londo-interior	bonfire-anor-londo-1st-bonfire
+bonfire-anor-londo-1st-bonfire	bonfire-rafters
+bonfire-anor-londo-1st-bonfire	bonfire-gwyndolin-bonfire
+boss-iron-golem	bonfire-sen-s-fortress
+boss-gravelord-nito	bonfire-tomb-of-the-giants-bonfire-2
+bonfire-tomb-of-the-giants-bonfire-2	bonfire-tomb-of-the-giants-entrance
+bonfire-tomb-of-the-giants-entrance	bonfire-tomb-of-the-giants-bonfire-1
+boss-pinwheel	bonfire-vamos
+bonfire-vamos	bonfire-the-catacombs
+bonfire-the-catacombs	bonfire-patches
+boss-crossbreed-priscilla	bonfire-painted-world
+boss-seath-the-scaleless	bonfire-duke-skip
+bonfire-duke-skip	bonfire-boar
+bonfire-boar	bonfire-balcony
+bonfire-balcony	bonfire-the-duke-s-archives-cell
+bonfire-ash-lake-covenant	bonfire-ash-lake-entrance
+bonfire-dinos	bonfire-titanite-demon
+bonfire-titanite-demon	bonfire-lost-izalith-bonfire-1
+bonfire-new-londo-ruins-entrance	bonfire-ingward
+bonfire-andre	bonfire-boar-2
+bonfire-andre	bonfire-lautrec
+bonfire-northern-undead-asylum-bonfire-2	bonfire-ash-lake-covenant
+bonfire-ash-lake-covenant	bonfire-great-hollow
+bonfire-ash-lake-entrance	boss-gaping-dragon
+bonfire-ash-lake-entrance	boss-gravelord-nito
+bonfire-tomb-of-the-giants-bonfire-1	bonfire-firelink-shrine
+bonfire-firelink-shrine	bonfire-sen-s-fortress
+bonfire-firelink-shrine	boss-pinwheel
+bonfire-firelink-shrine	bonfire-andre
+bonfire-depths-entrance	bonfire-new-londo-ruins-entrance
+bonfire-ingward	boss-gwyn-lord-of-cinder
+boss-gwyn-lord-of-cinder	boss-bell-gargoyles
+boss-gwyn-lord-of-cinder	bonfire-darkroot-basin
+bonfire-vamos	boss-four-kings
+bonfire-boar-2	bonfire-dinos
+boss-iron-golem	boss-centipede-demon
+bonfire-lost-izalith-bonfire-1	bonfire-gwyndolin-bonfire
+bonfire-demon-ruins-bonfire-before-ceaseless	bonfire-the-duke-s-archives-cell
+boss-taurus-demon	bonfire-painted-world
+boss-bed-of-chaos	boss-sanctuary-guardian

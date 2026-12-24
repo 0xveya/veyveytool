@@ -1,5 +1,4 @@
-//! The Map feature: a pannable, zoomable schematic of every bonfire, boss,
-//! NPC, item and route, with filters, marks, goals, notes, live progress and
+//! The Map feature: a pannable, zoomable schematic of every bonfire and boss, with filters, marks, goals, notes, live progress and
 //! warps. The canvas and the location panel are ordinary panes, so they also
 //! work in custom workspaces and pop-out windows.
 mod actions;
@@ -15,8 +14,8 @@ use super::*;
 use gpui::component::{menu::DropdownMenu as _, switch::Switch};
 use std::{cell::Cell, collections::BTreeSet, rc::Rc};
 use veyveytool_core::maps::{
-    self, AnnotationTarget, GameEdition, MapPack, MarkerIcon, ProgressState, RouteEndpoint,
-    instances::Instances, links, tracking::ObservationState, warp::WarpTarget,
+    self, AnnotationTarget, GameEdition, MapPack, MarkerIcon, ProgressState, instances::Instances,
+    links, tracking::ObservationState, warp::WarpTarget,
 };
 
 /// Which marks the map shows.
@@ -109,10 +108,8 @@ pub(super) struct AreaShape {
 }
 
 pub(super) struct RouteLine {
-    points: Vec<[f32; 2]>,
-    one_way: bool,
-    from: Option<usize>,
-    to: Option<usize>,
+    from: usize,
+    to: usize,
 }
 
 /// World-space geometry of one pack, built once per game.
@@ -127,126 +124,54 @@ pub(super) struct Geometry {
     max: [f32; 2],
     /// Linked destinations by place index, for map membership and coordinates.
     pub(super) anchors: Vec<(usize, maps::warp::Destination)>,
-    /// Boss places the pack doesn't link, matched by name to a Travel boss warp.
-    boss_warps: HashMap<usize, String>,
     /// What notes attach to for each place, with the place's name.
     pub(super) targets: Vec<(AnnotationTarget, String)>,
-}
-
-/// Boss places without a warp link whose name matches exactly one Travel boss warp.
-fn boss_warps(
-    pack: &MapPack,
-    destinations: &HashMap<String, maps::warp::Destination>,
-) -> HashMap<usize, String> {
-    // "Lud and Zallen" and "Lud & Zallen" are the same boss.
-    let key = |name: &str| -> String {
-        name.split(|c: char| !c.is_alphanumeric())
-            .filter(|w| !w.is_empty() && !w.eq_ignore_ascii_case("and"))
-            .flat_map(|w| w.chars().flat_map(char::to_lowercase))
-            .collect()
-    };
-    let mut by_name: HashMap<String, Vec<&str>> = HashMap::new();
-    for destination in destinations.values() {
-        if destination.kind == maps::warp::DestinationKind::Boss {
-            by_name
-                .entry(key(&destination.name))
-                .or_default()
-                .push(&destination.id);
-        }
-    }
-    pack.places
-        .iter()
-        .enumerate()
-        .filter(|(_, p)| p.warp.is_none() && p.kind == "boss")
-        .filter_map(|(i, p)| match by_name.get(&key(&p.name))?.as_slice() {
-            [only] => Some((i, (*only).to_owned())),
-            _ => None,
-        })
-        .collect()
-}
-
-fn world(pack: &MapPack, space: &str, p: [f64; 3]) -> [f32; 2] {
-    let mut out = p;
-    let mut current = pack.spaces.iter().find(|s| s.id == space);
-    let mut guard = 0;
-    while let Some(space) = current
-        && let Some(origin) = &space.origin
-        && guard < 16
-    {
-        for (i, value) in out.iter_mut().enumerate() {
-            *value += origin.coordinates[i];
-        }
-        current = pack.spaces.iter().find(|s| s.id == origin.space_id);
-        guard += 1;
-    }
-    [out[0] as f32, out[2] as f32]
 }
 
 impl Geometry {
     fn build(game: GameEdition) -> anyhow::Result<Self> {
         let pack = maps::library::pack(game)?;
+        // Areas lie next to each other; their contents are relative to them.
+        let center = |id: &str| {
+            let area = pack.areas.iter().find(|area| area.id == id);
+            area.map_or([0.; 3], |area| area.center)
+        };
+        let world =
+            |center: [f64; 3], p: [f64; 3]| [(center[0] + p[0]) as f32, (center[2] + p[2]) as f32];
         let places: Vec<[f32; 2]> = pack
             .places
             .iter()
-            .map(|p| {
-                p.positions
-                    .first()
-                    .map_or([0.; 2], |pos| world(pack, &pos.space_id, pos.coordinates))
-            })
+            .map(|p| world(center(&p.area_id), p.offset))
             .collect();
         let index = |id: &str| pack.places.iter().position(|p| p.id == id);
-        let endpoint = |e: &RouteEndpoint| -> Option<([f32; 2], Option<usize>)> {
-            match e {
-                RouteEndpoint::Place { place_id } => index(place_id).map(|i| (places[i], Some(i))),
-                RouteEndpoint::Position { position } => {
-                    Some((world(pack, &position.space_id, position.coordinates), None))
-                }
-            }
-        };
         let routes = pack
             .routes
             .iter()
             .filter_map(|r| {
-                let (a, from) = endpoint(&r.from)?;
-                let (b, to) = endpoint(&r.to)?;
-                let mut points = vec![a];
-                points.extend(
-                    r.via
-                        .iter()
-                        .map(|p| world(pack, &p.space_id, p.coordinates)),
-                );
-                points.push(b);
                 Some(RouteLine {
-                    points,
-                    one_way: r.one_way,
-                    from,
-                    to,
+                    from: index(&r.from)?,
+                    to: index(&r.to)?,
                 })
             })
             .collect();
         let areas: Vec<AreaShape> = pack
-            .layers
+            .areas
             .iter()
-            .filter_map(|layer| {
-                let outline: Vec<[f32; 2]> = layer
-                    .geometry
+            .map(|area| {
+                let outline: Vec<[f32; 2]> = area
+                    .outline
                     .iter()
-                    .find(|g| g.kind == "outline")?
-                    .points
-                    .iter()
-                    .map(|p| world(pack, &layer.space_id, *p))
+                    .map(|p| world(area.center, *p))
                     .collect();
-                (outline.len() >= 3).then(|| {
-                    // Label above the area so it does not sit under its pins.
-                    let top = outline.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
-                    let x = outline.iter().map(|p| p[0]).sum::<f32>() / outline.len() as f32;
-                    AreaShape {
-                        id: layer.space_id.clone(),
-                        name: layer.name.clone(),
-                        center: [x, top],
-                        outline,
-                    }
-                })
+                // Label above the area so it does not sit under its pins.
+                let top = outline.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+                let x = outline.iter().map(|p| p[0]).sum::<f32>() / outline.len() as f32;
+                AreaShape {
+                    id: area.id.clone(),
+                    name: area.name.clone(),
+                    center: [x, top],
+                    outline,
+                }
             })
             .collect();
         let mut min = [f32::MAX; 2];
@@ -269,14 +194,8 @@ impl Geometry {
             .places
             .iter()
             .enumerate()
-            .filter_map(|(i, p)| match &p.warp {
-                Some(WarpTarget::Catalog { destination_id }) => {
-                    destinations.get(destination_id).map(|d| (i, d.clone()))
-                }
-                _ => None,
-            })
+            .filter_map(|(i, p)| Some((i, destinations.get(&p.destination_id)?.clone())))
             .collect();
-        let boss_warps = boss_warps(pack, &destinations);
         Ok(Self {
             game,
             pack,
@@ -289,19 +208,8 @@ impl Geometry {
             targets: pack
                 .places
                 .iter()
-                .filter_map(|p| Some((pack.annotation_target(&p.id).ok()?, p.name.clone())))
+                .map(|p| (pack.annotation_target(p), p.name.clone()))
                 .collect(),
-            boss_warps,
-        })
-    }
-
-    /// Where a place warps to: its own link, or the Travel boss warp of the same name.
-    fn warp(&self, index: usize) -> Option<WarpTarget> {
-        let place = self.pack.places.get(index)?;
-        place.warp.clone().or_else(|| {
-            self.boss_warps.get(&index).map(|id| WarpTarget::Catalog {
-                destination_id: id.clone(),
-            })
         })
     }
 
@@ -751,7 +659,7 @@ pub(super) enum ScopeTarget {
 
 #[cfg(test)]
 mod tests {
-    use super::{GameEdition, Geometry, WarpTarget};
+    use super::{GameEdition, Geometry};
 
     #[test]
     fn a_boss_with_known_coordinates_isnt_nearer_than_the_bonfire() {
@@ -776,41 +684,5 @@ mod tests {
             ),
             Some("bonfire-firelink-shrine")
         );
-    }
-
-    #[test]
-    fn boss_places_reuse_travel_boss_warps() {
-        for game in [
-            GameEdition::DarkSoulsRemastered,
-            GameEdition::DarkSouls2Scholar,
-            GameEdition::DarkSouls3,
-            GameEdition::EldenRing,
-        ] {
-            let geometry = Geometry::build(game).unwrap();
-            let bosses = geometry
-                .pack
-                .places
-                .iter()
-                .filter(|p| p.kind == "boss")
-                .count();
-            let linked = geometry
-                .pack
-                .places
-                .iter()
-                .filter(|p| p.kind == "boss" && p.warp.is_some())
-                .count();
-            assert!(bosses > 0, "{game:?} has no bosses");
-            assert_eq!(
-                linked + geometry.boss_warps.len(),
-                bosses,
-                "{game:?}: every boss place should resolve to a travel warp"
-            );
-            for (index, id) in &geometry.boss_warps {
-                assert!(matches!(
-                    geometry.warp(*index),
-                    Some(WarpTarget::Catalog { destination_id }) if &destination_id == id
-                ));
-            }
-        }
     }
 }

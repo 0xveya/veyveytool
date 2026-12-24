@@ -59,7 +59,7 @@ fn table(game: &str, name: &str, row: Ident) -> Result<Tokens, String> {
     Ok(quote!({ const _: &str = include_str!(#file); &[#(#rows),*] }))
 }
 
-/// Load the five tables for one schematic map.
+/// Load the four tables for one schematic map.
 #[proc_macro]
 pub fn schematic(input: TokenStream) -> TokenStream {
     let id = parse_macro_input!(input as LitStr);
@@ -72,7 +72,6 @@ pub fn schematic(input: TokenStream) -> TokenStream {
 }
 
 fn compile(game: &str) -> Result<Tokens, String> {
-    let source = table(game, "source", syn::parse_quote!(SourceRow))?;
     let layers = table(game, "layers", syn::parse_quote!(LayerRow))?;
     let geometry = table(game, "geometry", syn::parse_quote!(GeometryRow))?;
     let places = table(game, "places", syn::parse_quote!(PlaceRow))?;
@@ -80,7 +79,7 @@ fn compile(game: &str) -> Result<Tokens, String> {
     // Coordinates in the tables can land on values close to PI or TAU.
     Ok(quote!({
         #[allow(clippy::approx_constant)]
-        let tables = Tables { id: #game, source: #source, layers: #layers, geometry: #geometry, places: #places, routes: #routes };
+        let tables = Tables { id: #game, layers: #layers, geometry: #geometry, places: #places, routes: #routes };
         tables
     }))
 }

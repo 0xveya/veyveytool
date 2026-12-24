@@ -15,6 +15,8 @@ since your build.
 - Arch Linux: every release comes with a `PKGBUILD`.
 
 ### Fixed
+- Map: every boss and grace of Elden Ring is marked by itself while you play.
+  Only the first 256 were.
 - Saves: after cancelling a file dialog, the Games window comes back right away
   and no longer after some later window.
 - Settings → Updates: **Browse** for a binary lets you pick a file. It opened a

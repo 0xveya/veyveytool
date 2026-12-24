@@ -1,103 +1,103 @@
-id	kind	from	to
-path-cemetary-of-ash-1	path	boss-iudex-gundyr	boss-champion-gundyr
-path-cemetary-of-ash-2	path	boss-champion-gundyr	bonfire-firelink-shrine
-path-cemetary-of-ash-3	path	boss-iudex-gundyr	bonfire-cemetery-of-ash
-path-cemetary-of-ash-4	path	boss-iudex-gundyr	bonfire-champion-gundyr
-path-cemetary-of-ash-5	path	boss-iudex-gundyr	bonfire-untended-graves
-path-cemetary-of-ash-6	path	bonfire-cemetery-of-ash	bonfire-iudex-gundyr
-path-high-wall-of-lothric-1	path	boss-vordt-of-the-boreal-valley	boss-dancer-of-the-boreal-valley
-path-high-wall-of-lothric-2	path	boss-dancer-of-the-boreal-valley	bonfire-oceiros-the-consumed-king
-path-high-wall-of-lothric-3	path	bonfire-oceiros-the-consumed-king	bonfire-tower-on-the-wall
-path-high-wall-of-lothric-4	path	bonfire-tower-on-the-wall	bonfire-high-wall-of-lothric
-path-high-wall-of-lothric-5	path	bonfire-high-wall-of-lothric	bonfire-dancer-of-the-boreal-valley
-path-high-wall-of-lothric-6	path	bonfire-tower-on-the-wall	bonfire-vordt-of-the-boreal-valley
-path-high-wall-of-lothric-7	path	bonfire-tower-on-the-wall	boss-oceiros-the-consumed-king
-path-undead-settlement-1	path	boss-curse-rotted-greatwood	bonfire-pit-of-hollows
-path-undead-settlement-2	path	bonfire-pit-of-hollows	bonfire-undead-settlement
-path-undead-settlement-3	path	bonfire-undead-settlement	bonfire-foot-of-the-high-wall
-path-undead-settlement-4	path	bonfire-foot-of-the-high-wall	bonfire-dilapidated-bridge
-path-undead-settlement-5	path	bonfire-undead-settlement	bonfire-cliff-underside
-path-road-of-sacrifices-1	path	boss-crystal-sage	bonfire-crystal-sage
-path-road-of-sacrifices-2	path	bonfire-crystal-sage	bonfire-road-of-sacrifices
-path-road-of-sacrifices-3	path	bonfire-road-of-sacrifices	bonfire-halfway-fortress
-path-road-of-sacrifices-4	path	bonfire-halfway-fortress	bonfire-crucifixion-woods
-path-road-of-sacrifices-5	path	bonfire-halfway-fortress	bonfire-farron-keep
-path-road-of-sacrifices-6	path	bonfire-crucifixion-woods	bonfire-keep-ruins
-path-road-of-sacrifices-7	path	bonfire-crystal-sage	bonfire-farron-keep-perimeter
-path-road-of-sacrifices-8	path	bonfire-farron-keep	bonfire-old-wolf-of-farron
-path-road-of-sacrifices-9	path	bonfire-keep-ruins	bonfire-abyss-watchers
-path-road-of-sacrifices-10	path	bonfire-abyss-watchers	boss-abyss-watchers
-path-cathedral-of-the-deep-1	path	boss-deacons-of-the-deep	bonfire-deacons-of-the-deep
-path-cathedral-of-the-deep-2	path	bonfire-deacons-of-the-deep	bonfire-cathedral-of-the-deep
-path-cathedral-of-the-deep-3	path	bonfire-cathedral-of-the-deep	bonfire-cleansing-chapel
-path-cathedral-of-the-deep-4	path	bonfire-cleansing-chapel	bonfire-rosaria-s-bed-chamber
-path-catacombs-of-carthus-1	path	boss-high-lord-wolnir	bonfire-high-lord-wolnir
-path-catacombs-of-carthus-2	path	bonfire-high-lord-wolnir	bonfire-abandoned-tomb
-path-catacombs-of-carthus-3	path	bonfire-high-lord-wolnir	bonfire-demon-ruins
-path-catacombs-of-carthus-4	path	bonfire-abandoned-tomb	bonfire-old-demon-king
-path-catacombs-of-carthus-5	path	bonfire-demon-ruins	bonfire-old-king-s-antechamber
-path-catacombs-of-carthus-6	path	bonfire-old-king-s-antechamber	bonfire-catacombs-of-carthus
-path-catacombs-of-carthus-7	path	bonfire-catacombs-of-carthus	boss-old-demon-king
-path-irithyll-of-the-boreal-valley-1	path	boss-pontiff-sulyvahn	bonfire-prison-tower
-path-irithyll-of-the-boreal-valley-2	path	boss-pontiff-sulyvahn	bonfire-anor-londo
-path-irithyll-of-the-boreal-valley-3	path	bonfire-anor-londo	bonfire-distant-manor
-path-irithyll-of-the-boreal-valley-4	path	bonfire-distant-manor	bonfire-irithyll-of-the-boreal-valley
-path-irithyll-of-the-boreal-valley-5	path	bonfire-irithyll-of-the-boreal-valley	bonfire-central-irithyll
-path-irithyll-of-the-boreal-valley-6	path	bonfire-central-irithyll	bonfire-church-of-yorshka
-path-irithyll-of-the-boreal-valley-7	path	bonfire-central-irithyll	bonfire-pontiff-sulyvahn
-path-irithyll-of-the-boreal-valley-8	path	bonfire-church-of-yorshka	bonfire-water-reserve
-path-irithyll-of-the-boreal-valley-9	path	bonfire-water-reserve	bonfire-aldrich-devourer-of-gods
-path-irithyll-of-the-boreal-valley-10	path	bonfire-aldrich-devourer-of-gods	boss-aldrich-devourer-of-gods
-path-irithyll-dungeon-1	path	boss-yhorm-the-giant	bonfire-irithyll-dungeon
-path-irithyll-dungeon-2	path	bonfire-irithyll-dungeon	bonfire-profaned-capital
-path-irithyll-dungeon-3	path	bonfire-irithyll-dungeon	bonfire-yhorm-the-giant
-path-lothric-castle-1	path	boss-dragonslayer-armour	bonfire-dragonslayer-armor
-path-lothric-castle-2	path	bonfire-dragonslayer-armor	bonfire-dragon-barracks
-path-lothric-castle-3	path	bonfire-dragon-barracks	bonfire-lothric-castle
-path-lothric-castle-4	path	bonfire-lothric-castle	bonfire-grand-archives
-path-lothric-castle-5	path	bonfire-dragon-barracks	bonfire-twin-princes
-path-lothric-castle-6	path	boss-dragonslayer-armour	boss-twin-princes
-path-archdragon-peak-1	path	boss-ancient-wyvern	bonfire-great-belfry
-path-archdragon-peak-2	path	bonfire-great-belfry	bonfire-archdragon-peak-start
-path-archdragon-peak-3	path	bonfire-archdragon-peak-start	bonfire-archdragon-peak
-path-archdragon-peak-4	path	bonfire-archdragon-peak	bonfire-dragon-kin-mausoleum
-path-archdragon-peak-5	path	bonfire-dragon-kin-mausoleum	boss-nameless-king
-path-archdragon-peak-6	path	bonfire-archdragon-peak	bonfire-nameless-king
-path-kiln-of-the-first-flame-1	path	boss-soul-of-cinder	bonfire-kiln-of-the-first-flame
-path-kiln-of-the-first-flame-2	path	boss-soul-of-cinder	bonfire-flameless-shrine
-path-the-painted-world-of-ariandel-1	path	boss-champion-s-gravetender	bonfire-depths-of-the-painting
-path-the-painted-world-of-ariandel-2	path	boss-champion-s-gravetender	bonfire-champion-s-gravetender
-path-the-painted-world-of-ariandel-3	path	bonfire-depths-of-the-painting	bonfire-snowy-mountain-pass
-path-the-painted-world-of-ariandel-4	path	bonfire-snowy-mountain-pass	bonfire-snowfield
-path-the-painted-world-of-ariandel-5	path	bonfire-snowfield	bonfire-rope-bridge-cave
-path-the-painted-world-of-ariandel-6	path	bonfire-rope-bridge-cave	bonfire-corvian-settlement
-path-the-painted-world-of-ariandel-7	path	bonfire-rope-bridge-cave	bonfire-ariandel-chapel
-path-the-painted-world-of-ariandel-8	path	bonfire-corvian-settlement	bonfire-sister-friede
-path-the-painted-world-of-ariandel-9	path	bonfire-snowy-mountain-pass	boss-sister-friede
-path-the-dreg-heap-1	path	boss-demon-prince	bonfire-earthen-peak-ruins
-path-the-dreg-heap-2	path	bonfire-earthen-peak-ruins	bonfire-the-demon-prince
-path-the-dreg-heap-3	path	bonfire-the-demon-prince	bonfire-within-the-earthen-peak-ruins
-path-the-dreg-heap-4	path	bonfire-within-the-earthen-peak-ruins	bonfire-the-dreg-heap
-path-the-ringed-city-1	path	boss-darkeater-midir	bonfire-filianore-s-rest
-path-the-ringed-city-2	path	bonfire-filianore-s-rest	boss-halflight-spear-of-the-church
-path-the-ringed-city-3	path	boss-halflight-spear-of-the-church	bonfire-shared-grave
-path-the-ringed-city-4	path	boss-halflight-spear-of-the-church	bonfire-slave-knight-gael
-path-the-ringed-city-5	path	bonfire-shared-grave	bonfire-mausoleum-lookout
-path-the-ringed-city-6	path	bonfire-mausoleum-lookout	bonfire-ringed-inner-wall
-path-the-ringed-city-7	path	bonfire-ringed-inner-wall	bonfire-ringed-city-streets
-path-the-ringed-city-8	path	bonfire-ringed-inner-wall	bonfire-church-of-filianore
-path-the-ringed-city-9	path	bonfire-ringed-city-streets	bonfire-darkeater-midir
-path-the-ringed-city-10	path	bonfire-ringed-city-streets	boss-slave-knight-gael
-conn-cemetary-of-ash-cathedral-of-the-deep-1	connection	bonfire-untended-graves	bonfire-cathedral-of-the-deep
-conn-cathedral-of-the-deep-lothric-castle-2	connection	bonfire-rosaria-s-bed-chamber	boss-twin-princes
-conn-lothric-castle-the-dreg-heap-3	connection	bonfire-grand-archives	bonfire-the-dreg-heap
-conn-cathedral-of-the-deep-catacombs-of-carthus-4	connection	bonfire-cleansing-chapel	boss-old-demon-king
-conn-catacombs-of-carthus-high-wall-of-lothric-5	connection	boss-high-lord-wolnir	boss-vordt-of-the-boreal-valley
-conn-high-wall-of-lothric-undead-settlement-6	connection	bonfire-vordt-of-the-boreal-valley	bonfire-foot-of-the-high-wall
-conn-undead-settlement-irithyll-of-the-boreal-valley-7	connection	boss-curse-rotted-greatwood	bonfire-central-irithyll
-conn-irithyll-of-the-boreal-valley-kiln-of-the-first-flame-8	connection	boss-pontiff-sulyvahn	boss-soul-of-cinder
-conn-irithyll-of-the-boreal-valley-irithyll-dungeon-9	connection	boss-aldrich-devourer-of-gods	bonfire-yhorm-the-giant
-conn-irithyll-dungeon-road-of-sacrifices-10	connection	boss-yhorm-the-giant	bonfire-old-wolf-of-farron
-conn-irithyll-dungeon-the-painted-world-of-ariandel-11	connection	bonfire-yhorm-the-giant	bonfire-snowfield
-conn-kiln-of-the-first-flame-archdragon-peak-12	connection	bonfire-flameless-shrine	bonfire-dragon-kin-mausoleum
-conn-the-dreg-heap-the-ringed-city-13	connection	boss-demon-prince	bonfire-mausoleum-lookout
+from	to
+boss-iudex-gundyr	boss-champion-gundyr
+boss-champion-gundyr	bonfire-firelink-shrine
+boss-iudex-gundyr	bonfire-cemetery-of-ash
+boss-iudex-gundyr	bonfire-champion-gundyr
+boss-iudex-gundyr	bonfire-untended-graves
+bonfire-cemetery-of-ash	bonfire-iudex-gundyr
+boss-vordt-of-the-boreal-valley	boss-dancer-of-the-boreal-valley
+boss-dancer-of-the-boreal-valley	bonfire-oceiros-the-consumed-king
+bonfire-oceiros-the-consumed-king	bonfire-tower-on-the-wall
+bonfire-tower-on-the-wall	bonfire-high-wall-of-lothric
+bonfire-high-wall-of-lothric	bonfire-dancer-of-the-boreal-valley
+bonfire-tower-on-the-wall	bonfire-vordt-of-the-boreal-valley
+bonfire-tower-on-the-wall	boss-oceiros-the-consumed-king
+boss-curse-rotted-greatwood	bonfire-pit-of-hollows
+bonfire-pit-of-hollows	bonfire-undead-settlement
+bonfire-undead-settlement	bonfire-foot-of-the-high-wall
+bonfire-foot-of-the-high-wall	bonfire-dilapidated-bridge
+bonfire-undead-settlement	bonfire-cliff-underside
+boss-crystal-sage	bonfire-crystal-sage
+bonfire-crystal-sage	bonfire-road-of-sacrifices
+bonfire-road-of-sacrifices	bonfire-halfway-fortress
+bonfire-halfway-fortress	bonfire-crucifixion-woods
+bonfire-halfway-fortress	bonfire-farron-keep
+bonfire-crucifixion-woods	bonfire-keep-ruins
+bonfire-crystal-sage	bonfire-farron-keep-perimeter
+bonfire-farron-keep	bonfire-old-wolf-of-farron
+bonfire-keep-ruins	bonfire-abyss-watchers
+bonfire-abyss-watchers	boss-abyss-watchers
+boss-deacons-of-the-deep	bonfire-deacons-of-the-deep
+bonfire-deacons-of-the-deep	bonfire-cathedral-of-the-deep
+bonfire-cathedral-of-the-deep	bonfire-cleansing-chapel
+bonfire-cleansing-chapel	bonfire-rosaria-s-bed-chamber
+boss-high-lord-wolnir	bonfire-high-lord-wolnir
+bonfire-high-lord-wolnir	bonfire-abandoned-tomb
+bonfire-high-lord-wolnir	bonfire-demon-ruins
+bonfire-abandoned-tomb	bonfire-old-demon-king
+bonfire-demon-ruins	bonfire-old-king-s-antechamber
+bonfire-old-king-s-antechamber	bonfire-catacombs-of-carthus
+bonfire-catacombs-of-carthus	boss-old-demon-king
+boss-pontiff-sulyvahn	bonfire-prison-tower
+boss-pontiff-sulyvahn	bonfire-anor-londo
+bonfire-anor-londo	bonfire-distant-manor
+bonfire-distant-manor	bonfire-irithyll-of-the-boreal-valley
+bonfire-irithyll-of-the-boreal-valley	bonfire-central-irithyll
+bonfire-central-irithyll	bonfire-church-of-yorshka
+bonfire-central-irithyll	bonfire-pontiff-sulyvahn
+bonfire-church-of-yorshka	bonfire-water-reserve
+bonfire-water-reserve	bonfire-aldrich-devourer-of-gods
+bonfire-aldrich-devourer-of-gods	boss-aldrich-devourer-of-gods
+boss-yhorm-the-giant	bonfire-irithyll-dungeon
+bonfire-irithyll-dungeon	bonfire-profaned-capital
+bonfire-irithyll-dungeon	bonfire-yhorm-the-giant
+boss-dragonslayer-armour	bonfire-dragonslayer-armor
+bonfire-dragonslayer-armor	bonfire-dragon-barracks
+bonfire-dragon-barracks	bonfire-lothric-castle
+bonfire-lothric-castle	bonfire-grand-archives
+bonfire-dragon-barracks	bonfire-twin-princes
+boss-dragonslayer-armour	boss-twin-princes
+boss-ancient-wyvern	bonfire-great-belfry
+bonfire-great-belfry	bonfire-archdragon-peak-start
+bonfire-archdragon-peak-start	bonfire-archdragon-peak
+bonfire-archdragon-peak	bonfire-dragon-kin-mausoleum
+bonfire-dragon-kin-mausoleum	boss-nameless-king
+bonfire-archdragon-peak	bonfire-nameless-king
+boss-soul-of-cinder	bonfire-kiln-of-the-first-flame
+boss-soul-of-cinder	bonfire-flameless-shrine
+boss-champion-s-gravetender	bonfire-depths-of-the-painting
+boss-champion-s-gravetender	bonfire-champion-s-gravetender
+bonfire-depths-of-the-painting	bonfire-snowy-mountain-pass
+bonfire-snowy-mountain-pass	bonfire-snowfield
+bonfire-snowfield	bonfire-rope-bridge-cave
+bonfire-rope-bridge-cave	bonfire-corvian-settlement
+bonfire-rope-bridge-cave	bonfire-ariandel-chapel
+bonfire-corvian-settlement	bonfire-sister-friede
+bonfire-snowy-mountain-pass	boss-sister-friede
+boss-demon-prince	bonfire-earthen-peak-ruins
+bonfire-earthen-peak-ruins	bonfire-the-demon-prince
+bonfire-the-demon-prince	bonfire-within-the-earthen-peak-ruins
+bonfire-within-the-earthen-peak-ruins	bonfire-the-dreg-heap
+boss-darkeater-midir	bonfire-filianore-s-rest
+bonfire-filianore-s-rest	boss-halflight-spear-of-the-church
+boss-halflight-spear-of-the-church	bonfire-shared-grave
+boss-halflight-spear-of-the-church	bonfire-slave-knight-gael
+bonfire-shared-grave	bonfire-mausoleum-lookout
+bonfire-mausoleum-lookout	bonfire-ringed-inner-wall
+bonfire-ringed-inner-wall	bonfire-ringed-city-streets
+bonfire-ringed-inner-wall	bonfire-church-of-filianore
+bonfire-ringed-city-streets	bonfire-darkeater-midir
+bonfire-ringed-city-streets	boss-slave-knight-gael
+bonfire-untended-graves	bonfire-cathedral-of-the-deep
+bonfire-rosaria-s-bed-chamber	boss-twin-princes
+bonfire-grand-archives	bonfire-the-dreg-heap
+bonfire-cleansing-chapel	boss-old-demon-king
+boss-high-lord-wolnir	boss-vordt-of-the-boreal-valley
+bonfire-vordt-of-the-boreal-valley	bonfire-foot-of-the-high-wall
+boss-curse-rotted-greatwood	bonfire-central-irithyll
+boss-pontiff-sulyvahn	boss-soul-of-cinder
+boss-aldrich-devourer-of-gods	bonfire-yhorm-the-giant
+boss-yhorm-the-giant	bonfire-old-wolf-of-farron
+bonfire-yhorm-the-giant	bonfire-snowfield
+bonfire-flameless-shrine	bonfire-dragon-kin-mausoleum
+boss-demon-prince	bonfire-mausoleum-lookout

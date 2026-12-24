@@ -150,7 +150,7 @@ impl Desktop {
                     .pack
                     .places
                     .iter()
-                    .position(|p| geometry.pack.annotation_target(&p.id).ok().as_ref() == Some(&target));
+                    .position(|p| geometry.pack.annotation_target(p) == target);
                 if let Some(from) = from.filter(|f| *f != index) {
                     found.push((
                         format!("Note on {}", geometry.pack.places[from].name),

@@ -1,66 +1,66 @@
-id	kind	from	to
-path-yharnam-headstone-1	path	boss-cleric-beast	boss-celestial-emissary
-path-yharnam-headstone-2	path	boss-cleric-beast	boss-father-gascoigne
-path-yharnam-headstone-3	path	boss-father-gascoigne	boss-ebrietas-daughter-of-the-cosmos
-path-yharnam-headstone-4	path	boss-father-gascoigne	boss-blood-starved-beast
-path-yharnam-headstone-5	path	boss-blood-starved-beast	bonfire-1st-floor-sickroom
-path-yharnam-headstone-6	path	boss-blood-starved-beast	boss-vicar-amelia
-path-yharnam-headstone-7	path	boss-vicar-amelia	bonfire-central-yharnam
-path-yharnam-headstone-8	path	boss-vicar-amelia	boss-darkbeast-paarl
-path-yharnam-headstone-9	path	boss-darkbeast-paarl	bonfire-great-bridge
-path-yharnam-headstone-10	path	boss-celestial-emissary	bonfire-tomb-of-oedon
-path-yharnam-headstone-11	path	bonfire-tomb-of-oedon	bonfire-altar-of-despair
-path-yharnam-headstone-12	path	boss-ebrietas-daughter-of-the-cosmos	bonfire-cathedral-ward
-path-yharnam-headstone-13	path	bonfire-cathedral-ward	bonfire-old-yharnam
-path-yharnam-headstone-14	path	bonfire-1st-floor-sickroom	bonfire-grand-cathedral
-path-yharnam-headstone-15	path	bonfire-grand-cathedral	bonfire-church-of-the-good-chalice
-path-yharnam-headstone-16	path	bonfire-central-yharnam	bonfire-upper-cathedral-ward
-path-yharnam-headstone-17	path	bonfire-upper-cathedral-ward	bonfire-graveyard-of-the-darkbeast
-path-yharnam-headstone-18	path	bonfire-great-bridge	bonfire-lumenflower-gardens
-path-frontier-headstone-1	path	boss-witches-of-hemwick	boss-shadows-of-yharnam
-path-frontier-headstone-2	path	boss-witches-of-hemwick	bonfire-hemwick-charnel-lane
-path-frontier-headstone-3	path	boss-shadows-of-yharnam	boss-rom-the-vacuous-spider
-path-frontier-headstone-4	path	boss-shadows-of-yharnam	bonfire-witch-s-abode
-path-frontier-headstone-5	path	boss-rom-the-vacuous-spider	bonfire-forbidden-woods
-path-frontier-headstone-6	path	bonfire-hemwick-charnel-lane	bonfire-forbidden-grave
-path-frontier-headstone-7	path	bonfire-witch-s-abode	bonfire-byrgenwerth
-path-frontier-headstone-8	path	bonfire-forbidden-woods	bonfire-moonside-lake
-path-unseen-headstone-1	path	boss-martyr-logarius	boss-the-one-reborn
-path-unseen-headstone-2	path	boss-martyr-logarius	bonfire-yahar-gul-chapel
-path-unseen-headstone-3	path	boss-the-one-reborn	bonfire-yahar-gul-unseen-village
-path-unseen-headstone-4	path	boss-the-one-reborn	bonfire-advent-plaza
-path-unseen-headstone-5	path	bonfire-yahar-gul-unseen-village	bonfire-hypogean-gaol
-path-unseen-headstone-6	path	bonfire-yahar-gul-chapel	bonfire-forsaken-cainhurst-castle
-path-unseen-headstone-7	path	bonfire-advent-plaza	bonfire-logarius-seat
-path-unseen-headstone-8	path	bonfire-hypogean-gaol	bonfire-vileblood-queen-s-chamber
-path-nightmare-headstone-1	path	boss-amygdala	boss-micolash-host-of-the-nightmare
-path-nightmare-headstone-2	path	boss-amygdala	bonfire-lecture-building-2nd-floor
-path-nightmare-headstone-3	path	bonfire-lecture-building-2nd-floor	bonfire-nightmare-frontier
-path-nightmare-headstone-4	path	boss-micolash-host-of-the-nightmare	boss-mergo-s-wet-nurse
-path-nightmare-headstone-5	path	boss-mergo-s-wet-nurse	bonfire-lecture-building
-path-nightmare-headstone-6	path	boss-mergo-s-wet-nurse	bonfire-amygdala-s-chamber
-path-nightmare-headstone-7	path	bonfire-amygdala-s-chamber	bonfire-nightmare-of-mensis
-path-nightmare-headstone-8	path	bonfire-lecture-building-2nd-floor	bonfire-mergo-s-loft-base
-path-nightmare-headstone-9	path	bonfire-mergo-s-loft-base	bonfire-mergo-s-loft-middle
-path-nightmare-headstone-10	path	bonfire-amygdala-s-chamber	bonfire-wet-nurse-s-lunarium
-path-hunter-s-dream-1	path	boss-gehrman-the-first-hunter	boss-moon-presence
-path-hunter-s-dream-2	path	boss-gehrman-the-first-hunter	bonfire-hunter-s-dream
-path-hunter-s-nightmare-headstone-1	path	boss-ludwig-the-accursed	boss-laurence-the-first-vicar
-path-hunter-s-nightmare-headstone-2	path	boss-ludwig-the-accursed	boss-orphan-of-kos
-path-hunter-s-nightmare-headstone-3	path	boss-laurence-the-first-vicar	boss-living-failures
-path-hunter-s-nightmare-headstone-4	path	boss-laurence-the-first-vicar	bonfire-hunter-s-nightmare
-path-hunter-s-nightmare-headstone-5	path	boss-living-failures	boss-lady-maria-of-the-astral-clocktower
-path-hunter-s-nightmare-headstone-6	path	boss-living-failures	bonfire-nightmare-church
-path-hunter-s-nightmare-headstone-7	path	boss-lady-maria-of-the-astral-clocktower	bonfire-underground-corpse-pile
-path-hunter-s-nightmare-headstone-8	path	boss-orphan-of-kos	bonfire-nightmare-grand-cathedral
-path-hunter-s-nightmare-headstone-9	path	bonfire-hunter-s-nightmare	bonfire-research-hall
-path-hunter-s-nightmare-headstone-10	path	bonfire-nightmare-church	bonfire-lumenwood-garden
-path-hunter-s-nightmare-headstone-11	path	bonfire-underground-corpse-pile	bonfire-astral-clocktower
-path-hunter-s-nightmare-headstone-12	path	bonfire-nightmare-grand-cathedral	bonfire-fishing-hamlet
-path-hunter-s-nightmare-headstone-13	path	bonfire-research-hall	bonfire-lighthouse-hut
-path-hunter-s-nightmare-headstone-14	path	bonfire-lumenwood-garden	bonfire-coast
-conn-yharnam-headstone-nightmare-headstone-1	connection	bonfire-altar-of-despair	boss-amygdala
-conn-yharnam-headstone-frontier-headstone-2	connection	bonfire-lumenflower-gardens	bonfire-hemwick-charnel-lane
-conn-frontier-headstone-hunter-s-dream-3	connection	bonfire-forbidden-grave	boss-gehrman-the-first-hunter
-conn-frontier-headstone-unseen-headstone-4	connection	boss-rom-the-vacuous-spider	boss-martyr-logarius
-conn-unseen-headstone-hunter-s-nightmare-headstone-5	connection	bonfire-forsaken-cainhurst-castle	boss-ludwig-the-accursed
+from	to
+boss-cleric-beast	boss-celestial-emissary
+boss-cleric-beast	boss-father-gascoigne
+boss-father-gascoigne	boss-ebrietas-daughter-of-the-cosmos
+boss-father-gascoigne	boss-blood-starved-beast
+boss-blood-starved-beast	bonfire-1st-floor-sickroom
+boss-blood-starved-beast	boss-vicar-amelia
+boss-vicar-amelia	bonfire-central-yharnam
+boss-vicar-amelia	boss-darkbeast-paarl
+boss-darkbeast-paarl	bonfire-great-bridge
+boss-celestial-emissary	bonfire-tomb-of-oedon
+bonfire-tomb-of-oedon	bonfire-altar-of-despair
+boss-ebrietas-daughter-of-the-cosmos	bonfire-cathedral-ward
+bonfire-cathedral-ward	bonfire-old-yharnam
+bonfire-1st-floor-sickroom	bonfire-grand-cathedral
+bonfire-grand-cathedral	bonfire-church-of-the-good-chalice
+bonfire-central-yharnam	bonfire-upper-cathedral-ward
+bonfire-upper-cathedral-ward	bonfire-graveyard-of-the-darkbeast
+bonfire-great-bridge	bonfire-lumenflower-gardens
+boss-witches-of-hemwick	boss-shadows-of-yharnam
+boss-witches-of-hemwick	bonfire-hemwick-charnel-lane
+boss-shadows-of-yharnam	boss-rom-the-vacuous-spider
+boss-shadows-of-yharnam	bonfire-witch-s-abode
+boss-rom-the-vacuous-spider	bonfire-forbidden-woods
+bonfire-hemwick-charnel-lane	bonfire-forbidden-grave
+bonfire-witch-s-abode	bonfire-byrgenwerth
+bonfire-forbidden-woods	bonfire-moonside-lake
+boss-martyr-logarius	boss-the-one-reborn
+boss-martyr-logarius	bonfire-yahar-gul-chapel
+boss-the-one-reborn	bonfire-yahar-gul-unseen-village
+boss-the-one-reborn	bonfire-advent-plaza
+bonfire-yahar-gul-unseen-village	bonfire-hypogean-gaol
+bonfire-yahar-gul-chapel	bonfire-forsaken-cainhurst-castle
+bonfire-advent-plaza	bonfire-logarius-seat
+bonfire-hypogean-gaol	bonfire-vileblood-queen-s-chamber
+boss-amygdala	boss-micolash-host-of-the-nightmare
+boss-amygdala	bonfire-lecture-building-2nd-floor
+bonfire-lecture-building-2nd-floor	bonfire-nightmare-frontier
+boss-micolash-host-of-the-nightmare	boss-mergo-s-wet-nurse
+boss-mergo-s-wet-nurse	bonfire-lecture-building
+boss-mergo-s-wet-nurse	bonfire-amygdala-s-chamber
+bonfire-amygdala-s-chamber	bonfire-nightmare-of-mensis
+bonfire-lecture-building-2nd-floor	bonfire-mergo-s-loft-base
+bonfire-mergo-s-loft-base	bonfire-mergo-s-loft-middle
+bonfire-amygdala-s-chamber	bonfire-wet-nurse-s-lunarium
+boss-gehrman-the-first-hunter	boss-moon-presence
+boss-gehrman-the-first-hunter	bonfire-hunter-s-dream
+boss-ludwig-the-accursed	boss-laurence-the-first-vicar
+boss-ludwig-the-accursed	boss-orphan-of-kos
+boss-laurence-the-first-vicar	boss-living-failures
+boss-laurence-the-first-vicar	bonfire-hunter-s-nightmare
+boss-living-failures	boss-lady-maria-of-the-astral-clocktower
+boss-living-failures	bonfire-nightmare-church
+boss-lady-maria-of-the-astral-clocktower	bonfire-underground-corpse-pile
+boss-orphan-of-kos	bonfire-nightmare-grand-cathedral
+bonfire-hunter-s-nightmare	bonfire-research-hall
+bonfire-nightmare-church	bonfire-lumenwood-garden
+bonfire-underground-corpse-pile	bonfire-astral-clocktower
+bonfire-nightmare-grand-cathedral	bonfire-fishing-hamlet
+bonfire-research-hall	bonfire-lighthouse-hut
+bonfire-lumenwood-garden	bonfire-coast
+bonfire-altar-of-despair	boss-amygdala
+bonfire-lumenflower-gardens	bonfire-hemwick-charnel-lane
+bonfire-forbidden-grave	boss-gehrman-the-first-hunter
+boss-rom-the-vacuous-spider	boss-martyr-logarius
+bonfire-forsaken-cainhurst-castle	boss-ludwig-the-accursed

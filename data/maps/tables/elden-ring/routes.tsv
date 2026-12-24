@@ -1,626 +1,626 @@
-id	kind	from	to
-path-limgrave-1	path	boss-beastman-of-farum-azula	boss-crucible-knight
-path-limgrave-2	path	boss-crucible-knight	boss-deathbird
-path-limgrave-3	path	boss-deathbird	boss-ulcerated-tree-spirit
-path-limgrave-4	path	boss-deathbird	bonfire-murkwater-cave
-path-limgrave-5	path	boss-ulcerated-tree-spirit	boss-grave-warden-duelist
-path-limgrave-6	path	boss-grave-warden-duelist	boss-mad-pumpkin-head
-path-limgrave-7	path	boss-mad-pumpkin-head	bonfire-highroad-cave
-path-limgrave-8	path	boss-grave-warden-duelist	boss-soldier-of-godrick
-path-limgrave-9	path	boss-soldier-of-godrick	boss-bell-bearing-hunter
-path-limgrave-10	path	boss-bell-bearing-hunter	bonfire-stormfoot-catacombs
-path-limgrave-11	path	bonfire-highroad-cave	boss-patches
-path-limgrave-12	path	boss-patches	boss-margit-the-fell-omen
-path-limgrave-13	path	boss-beastman-of-farum-azula	bonfire-murkwater-coast
-path-limgrave-14	path	boss-patches	boss-stonedigger-troll
-path-limgrave-15	path	boss-deathbird	bonfire-summonwater-village-outskirts
-path-limgrave-16	path	bonfire-murkwater-cave	boss-tree-sentinel
-path-limgrave-17	path	boss-stonedigger-troll	boss-erdtree-burial-watchdog
-path-limgrave-18	path	boss-beastman-of-farum-azula	boss-flying-dragon-agheel
-path-limgrave-19	path	boss-flying-dragon-agheel	bonfire-coastal-cave
-path-limgrave-20	path	bonfire-coastal-cave	boss-black-knife-assassin
-path-limgrave-21	path	boss-black-knife-assassin	bonfire-groveside-cave
-path-limgrave-22	path	boss-flying-dragon-agheel	boss-tibia-mariner
-path-limgrave-23	path	bonfire-groveside-cave	bonfire-mistwood-outskirts
-path-limgrave-24	path	bonfire-stormfoot-catacombs	bonfire-church-of-dragon-communion
-path-limgrave-25	path	bonfire-church-of-dragon-communion	boss-guardian-golem
-path-limgrave-26	path	boss-margit-the-fell-omen	boss-demi-human-chiefs
-path-limgrave-27	path	boss-demi-human-chiefs	boss-bloodhound-knight-darriwil
-path-limgrave-28	path	boss-demi-human-chiefs	boss-night-s-cavalry
-path-limgrave-29	path	bonfire-church-of-dragon-communion	bonfire-artist-s-shack
-path-limgrave-30	path	bonfire-artist-s-shack	bonfire-waypoint-ruins-cellar
-path-limgrave-31	path	bonfire-waypoint-ruins-cellar	bonfire-gatefront
-path-limgrave-32	path	bonfire-gatefront	bonfire-church-of-elleh
-path-limgrave-33	path	bonfire-church-of-elleh	bonfire-the-first-step
-path-limgrave-34	path	bonfire-the-first-step	bonfire-third-church-of-marika
-path-limgrave-35	path	bonfire-church-of-elleh	bonfire-fort-haight-west
-path-limgrave-36	path	bonfire-gatefront	bonfire-agheel-lake-south
-path-limgrave-37	path	bonfire-waypoint-ruins-cellar	bonfire-agheel-lake-north
-path-limgrave-38	path	bonfire-third-church-of-marika	bonfire-seaside-ruins
-path-limgrave-39	path	bonfire-seaside-ruins	bonfire-murkwater-catacombs
-path-limgrave-40	path	bonfire-murkwater-catacombs	bonfire-limgrave-tunnels
-path-limgrave-41	path	bonfire-church-of-elleh	boss-godrick-the-grafted
-path-weeping-peninsula-1	path	boss-ancient-hero-of-zamor	bonfire-castle-morne-rampart
-path-weeping-peninsula-2	path	bonfire-castle-morne-rampart	boss-deathbird-2
-path-weeping-peninsula-3	path	boss-deathbird-2	bonfire-tombsward
-path-weeping-peninsula-4	path	bonfire-tombsward	boss-cemetery-shade
-path-weeping-peninsula-5	path	boss-cemetery-shade	boss-erdtree-avatar
-path-weeping-peninsula-6	path	boss-cemetery-shade	boss-leonine-misbegotten
-path-weeping-peninsula-7	path	boss-leonine-misbegotten	bonfire-south-of-the-lookout-tower
-path-weeping-peninsula-8	path	bonfire-south-of-the-lookout-tower	bonfire-ailing-village-outskirts
-path-weeping-peninsula-9	path	boss-leonine-misbegotten	bonfire-bridge-of-sacrifice
-path-weeping-peninsula-10	path	boss-deathbird-2	bonfire-isolated-merchant-s-shack
-path-weeping-peninsula-11	path	boss-deathbird-2	bonfire-fourth-church-of-marika
-path-weeping-peninsula-12	path	bonfire-castle-morne-rampart	bonfire-church-of-pilgrimage
-path-weeping-peninsula-13	path	bonfire-church-of-pilgrimage	bonfire-beside-the-crater-pocked-glade
-path-weeping-peninsula-14	path	bonfire-ailing-village-outskirts	bonfire-castle-morne-lift
-path-weeping-peninsula-15	path	bonfire-beside-the-crater-pocked-glade	bonfire-behind-the-castle
-path-weeping-peninsula-16	path	bonfire-isolated-merchant-s-shack	bonfire-beside-the-rampart-gaol
-path-weeping-peninsula-17	path	bonfire-fourth-church-of-marika	bonfire-morne-moangrave
-path-weeping-peninsula-18	path	bonfire-bridge-of-sacrifice	bonfire-impaler-s-catacombs
-path-weeping-peninsula-19	path	bonfire-castle-morne-lift	bonfire-tombsward-catacombs
-path-weeping-peninsula-20	path	bonfire-tombsward-catacombs	boss-night-s-cavalry-2
-path-weeping-peninsula-21	path	bonfire-tombsward-catacombs	boss-scaly-misbegotten
-path-weeping-peninsula-22	path	bonfire-behind-the-castle	bonfire-earthbore-cave
-path-weeping-peninsula-23	path	bonfire-earthbore-cave	boss-runebear
-path-weeping-peninsula-24	path	bonfire-beside-the-rampart-gaol	bonfire-tombsward-cave
-path-weeping-peninsula-25	path	bonfire-morne-moangrave	bonfire-morne-tunnel
-path-weeping-peninsula-26	path	bonfire-morne-tunnel	boss-erdtree-burial-watchdog-2
-path-weeping-peninsula-27	path	bonfire-behind-the-castle	boss-miranda-blossom
-path-liurnia-of-the-lakes-1	path	boss-adan-thief-of-fire	boss-bell-bearing-hunter-2
-path-liurnia-of-the-lakes-2	path	boss-adan-thief-of-fire	boss-death-rite-bird
-path-liurnia-of-the-lakes-3	path	boss-adan-thief-of-fire	boss-night-s-cavalry-south
-path-liurnia-of-the-lakes-4	path	boss-night-s-cavalry-south	boss-crystalian-ringblade
-path-liurnia-of-the-lakes-5	path	boss-crystalian-ringblade	boss-omenkiller
-path-liurnia-of-the-lakes-6	path	boss-omenkiller	boss-erdtree-avatar-southeast
-path-liurnia-of-the-lakes-7	path	boss-erdtree-avatar-southeast	boss-royal-revenant
-path-liurnia-of-the-lakes-8	path	boss-death-rite-bird	boss-cleanrot-knight
-path-liurnia-of-the-lakes-9	path	boss-death-rite-bird	boss-bols-carian-knight
-path-liurnia-of-the-lakes-10	path	boss-bols-carian-knight	bonfire-south-raya-lucaria-gate
-path-liurnia-of-the-lakes-11	path	boss-royal-revenant	boss-rennala-queen-of-the-full-moon
-path-liurnia-of-the-lakes-12	path	boss-rennala-queen-of-the-full-moon	boss-crystalian-duo-spear-staff
-path-liurnia-of-the-lakes-13	path	boss-crystalian-duo-spear-staff	boss-glintstone-dragon-smarag
-path-liurnia-of-the-lakes-14	path	boss-glintstone-dragon-smarag	boss-night-s-cavalry-north
-path-liurnia-of-the-lakes-15	path	boss-night-s-cavalry-north	boss-erdtree-burial-watchdog-3
-path-liurnia-of-the-lakes-16	path	boss-erdtree-burial-watchdog-3	boss-alecto-black-knife-ringleader
-path-liurnia-of-the-lakes-17	path	boss-cleanrot-knight	bonfire-ranni-s-chamber
-path-liurnia-of-the-lakes-18	path	bonfire-ranni-s-chamber	bonfire-artist-s-shack-2
-path-liurnia-of-the-lakes-19	path	bonfire-artist-s-shack-2	bonfire-boilprawn-shack
-path-liurnia-of-the-lakes-20	path	bonfire-boilprawn-shack	bonfire-laskyar-ruins
-path-liurnia-of-the-lakes-21	path	bonfire-boilprawn-shack	bonfire-academy-gate-town
-path-liurnia-of-the-lakes-22	path	boss-night-s-cavalry-north	boss-spiritcaller-snail
-path-liurnia-of-the-lakes-23	path	boss-bols-carian-knight	boss-red-wolf-of-radagon
-path-liurnia-of-the-lakes-24	path	boss-red-wolf-of-radagon	bonfire-jarburg
-path-liurnia-of-the-lakes-25	path	boss-alecto-black-knife-ringleader	boss-glintstone-dragon-adula
-path-liurnia-of-the-lakes-26	path	boss-glintstone-dragon-adula	boss-grafted-scion
-path-liurnia-of-the-lakes-27	path	boss-grafted-scion	boss-black-knife-assaassin
-path-liurnia-of-the-lakes-28	path	boss-black-knife-assaassin	boss-bloodhound-knight
-path-liurnia-of-the-lakes-29	path	boss-bloodhound-knight	boss-royal-knight-loretta
-path-liurnia-of-the-lakes-30	path	boss-black-knife-assaassin	boss-cemetery-shade-2
-path-liurnia-of-the-lakes-31	path	boss-cemetery-shade-2	boss-onyx-lord
-path-liurnia-of-the-lakes-32	path	bonfire-academy-gate-town	boss-erdtree-avatar-northwest
-path-liurnia-of-the-lakes-33	path	bonfire-laskyar-ruins	bonfire-eastern-liurnia-lake-shore
-path-liurnia-of-the-lakes-34	path	bonfire-eastern-liurnia-lake-shore	boss-deathbird-3
-path-liurnia-of-the-lakes-35	path	boss-deathbird-3	boss-tibia-mariner-2
-path-liurnia-of-the-lakes-36	path	bonfire-academy-gate-town	bonfire-slumbering-wolf-s-shack
-path-liurnia-of-the-lakes-37	path	boss-royal-knight-loretta	bonfire-liurnia-lake-shore
-path-liurnia-of-the-lakes-38	path	boss-erdtree-avatar-northwest	bonfire-gate-town-bridge
-path-liurnia-of-the-lakes-39	path	bonfire-liurnia-lake-shore	bonfire-lake-facing-cliffs
-path-liurnia-of-the-lakes-40	path	bonfire-gate-town-bridge	bonfire-liurnia-highway-north
-path-liurnia-of-the-lakes-41	path	bonfire-slumbering-wolf-s-shack	bonfire-crystalline-woods
-path-liurnia-of-the-lakes-42	path	bonfire-crystalline-woods	bonfire-main-caria-manor-gate
-path-liurnia-of-the-lakes-43	path	bonfire-south-raya-lucaria-gate	bonfire-main-academy-gate
-path-liurnia-of-the-lakes-44	path	bonfire-main-academy-gate	bonfire-liurnia-highway-south
-path-liurnia-of-the-lakes-45	path	bonfire-main-academy-gate	bonfire-eastern-tableland
-path-liurnia-of-the-lakes-46	path	bonfire-eastern-tableland	bonfire-church-of-vows
-path-liurnia-of-the-lakes-47	path	bonfire-slumbering-wolf-s-shack	bonfire-mausoleum-compound
-path-liurnia-of-the-lakes-48	path	bonfire-mausoleum-compound	bonfire-ruined-labyrinth
-path-liurnia-of-the-lakes-49	path	bonfire-ruined-labyrinth	bonfire-revenger-s-shack
-path-liurnia-of-the-lakes-50	path	bonfire-revenger-s-shack	bonfire-temple-quarter
-path-liurnia-of-the-lakes-51	path	bonfire-revenger-s-shack	bonfire-northern-liurnia-lake-shore
-path-liurnia-of-the-lakes-52	path	bonfire-northern-liurnia-lake-shore	bonfire-road-to-the-manor
-path-liurnia-of-the-lakes-53	path	bonfire-crystalline-woods	bonfire-foot-of-the-four-belfries
-path-liurnia-of-the-lakes-54	path	bonfire-foot-of-the-four-belfries	bonfire-fallen-ruins-of-the-lake
-path-liurnia-of-the-lakes-55	path	bonfire-foot-of-the-four-belfries	bonfire-manor-upper-level
-path-liurnia-of-the-lakes-56	path	bonfire-jarburg	bonfire-folly-on-the-lake
-path-liurnia-of-the-lakes-57	path	bonfire-folly-on-the-lake	bonfire-sorcerer-s-isle
-path-liurnia-of-the-lakes-58	path	bonfire-sorcerer-s-isle	bonfire-royal-moongazing-grounds
-path-liurnia-of-the-lakes-59	path	bonfire-royal-moongazing-grounds	bonfire-manor-lower-level
-path-liurnia-of-the-lakes-60	path	bonfire-manor-lower-level	bonfire-stillwater-cave
-path-liurnia-of-the-lakes-61	path	bonfire-stillwater-cave	bonfire-black-knife-catacombs
-path-liurnia-of-the-lakes-62	path	bonfire-manor-lower-level	bonfire-the-four-belfries
-path-liurnia-of-the-lakes-63	path	bonfire-folly-on-the-lake	bonfire-village-of-the-albinaurics
-path-liurnia-of-the-lakes-64	path	bonfire-village-of-the-albinaurics	bonfire-converted-tower
-path-liurnia-of-the-lakes-65	path	bonfire-village-of-the-albinaurics	bonfire-east-gate-bridge-trestle
-path-liurnia-of-the-lakes-66	path	bonfire-east-gate-bridge-trestle	bonfire-gate-town-north
-path-liurnia-of-the-lakes-67	path	bonfire-east-gate-bridge-trestle	bonfire-ranni-s-rise
-path-liurnia-of-the-lakes-68	path	bonfire-ranni-s-rise	bonfire-behind-caria-manor
-path-liurnia-of-the-lakes-69	path	bonfire-stillwater-cave	bonfire-lakeside-crystal-cave
-path-liurnia-of-the-lakes-70	path	bonfire-lakeside-crystal-cave	bonfire-academy-crystal-cave
-path-liurnia-of-the-lakes-71	path	bonfire-northern-liurnia-lake-shore	bonfire-the-ravine
-path-liurnia-of-the-lakes-72	path	bonfire-the-ravine	bonfire-ravine-veiled-village
-path-liurnia-of-the-lakes-73	path	bonfire-the-ravine	bonfire-raya-lucaria-crystal-tunnel
-path-liurnia-of-the-lakes-74	path	bonfire-raya-lucaria-crystal-tunnel	bonfire-study-hall-entrance
-path-liurnia-of-the-lakes-75	path	bonfire-ravine-veiled-village	bonfire-cliffbottom-catacombs
-path-liurnia-of-the-lakes-76	path	bonfire-cliffbottom-catacombs	bonfire-liurnia-tower-bridge
-path-liurnia-of-the-lakes-77	path	bonfire-cliffbottom-catacombs	bonfire-road-s-end-catacombs
-path-liurnia-of-the-lakes-78	path	bonfire-road-s-end-catacombs	bonfire-divine-tower-of-liurnia
-path-liurnia-of-the-lakes-79	path	boss-spiritcaller-snail	bonfire-scenic-isle
-path-liurnia-of-the-lakes-80	path	bonfire-divine-tower-of-liurnia	boss-magma-wyrm-makar
-path-altus-plateau-1	path	boss-ancient-dragon-lansseax	bonfire-windmill-heights
-path-altus-plateau-2	path	boss-ancient-dragon-lansseax	bonfire-altus-plateau
-path-altus-plateau-3	path	boss-ancient-dragon-lansseax	bonfire-road-of-iniquity-side-path
-path-altus-plateau-4	path	boss-ancient-dragon-lansseax	bonfire-altus-highway-junction
-path-altus-plateau-5	path	bonfire-altus-plateau	bonfire-erdtree-gazing-hill
-path-altus-plateau-6	path	bonfire-erdtree-gazing-hill	boss-omenkiller-miranda-the-blighted-bloom
-path-altus-plateau-7	path	boss-omenkiller-miranda-the-blighted-bloom	bonfire-abandoned-coffin
-path-altus-plateau-8	path	boss-omenkiller-miranda-the-blighted-bloom	boss-crucible-knight-crucible-knight-ordovis
-path-altus-plateau-9	path	bonfire-abandoned-coffin	bonfire-bower-of-bounty
-path-altus-plateau-10	path	bonfire-bower-of-bounty	boss-sanguine-noble
-path-altus-plateau-11	path	boss-sanguine-noble	bonfire-shaded-castle-ramparts
-path-altus-plateau-12	path	boss-sanguine-noble	bonfire-shaded-castle-inner-gate
-path-altus-plateau-13	path	bonfire-shaded-castle-inner-gate	boss-demi-human-queen-gilika
-path-altus-plateau-14	path	bonfire-shaded-castle-inner-gate	boss-elemer-of-the-briar
-path-altus-plateau-15	path	boss-elemer-of-the-briar	bonfire-windmill-village
-path-altus-plateau-16	path	boss-demi-human-queen-gilika	boss-godskin-apostle
-path-altus-plateau-17	path	boss-godskin-apostle	bonfire-perfumer-s-grotto
-path-altus-plateau-18	path	bonfire-perfumer-s-grotto	bonfire-sage-s-cave
-path-altus-plateau-19	path	bonfire-sage-s-cave	boss-tree-sentinel-duo
-path-altus-plateau-20	path	boss-tree-sentinel-duo	boss-stonedigger-troll-2
-path-altus-plateau-21	path	boss-demi-human-queen-gilika	boss-bell-bearing-hunter-3
-path-altus-plateau-22	path	boss-bell-bearing-hunter-3	bonfire-castellan-s-hall
-path-altus-plateau-23	path	boss-bell-bearing-hunter-3	bonfire-old-altus-tunnel
-path-altus-plateau-24	path	bonfire-old-altus-tunnel	boss-tibia-mariner-3
-path-altus-plateau-25	path	bonfire-old-altus-tunnel	boss-crystalians-duo-spear-ringblade
-path-altus-plateau-26	path	boss-crystalians-duo-spear-ringblade	bonfire-altus-tunnel
-path-altus-plateau-27	path	bonfire-altus-tunnel	boss-black-knife-assassin-sainted-hero-s-grave
-path-altus-plateau-28	path	boss-black-knife-assassin-sainted-hero-s-grave	boss-wormface
-path-altus-plateau-29	path	boss-wormface	bonfire-sainted-hero-s-grave
-path-altus-plateau-30	path	boss-black-knife-assassin-sainted-hero-s-grave	bonfire-unsightly-catacombs
-path-altus-plateau-31	path	bonfire-old-altus-tunnel	boss-night-s-cavalry-3
-path-altus-plateau-32	path	boss-tibia-mariner-3	boss-fallingstar-beast
-path-altus-plateau-33	path	bonfire-perfumer-s-grotto	boss-godefroy-the-grafted
-path-altus-plateau-34	path	boss-wormface	boss-black-knife-assassin-sage-s-cave
-path-altus-plateau-35	path	boss-black-knife-assassin-sage-s-cave	boss-necromancer-garris
-path-altus-plateau-36	path	bonfire-altus-highway-junction	bonfire-forest-spanning-greatbridge
-path-altus-plateau-37	path	bonfire-forest-spanning-greatbridge	bonfire-rampartside-path
-path-altus-plateau-38	path	bonfire-abandoned-coffin	boss-erdtree-burial-watchdog-4
-path-altus-plateau-39	path	bonfire-altus-plateau	boss-perfumer-tricia-misbegotten-warrior
-path-altus-plateau-40	path	bonfire-sainted-hero-s-grave	boss-ancient-hero-of-zamor-2
-path-capital-outskirts-1	path	boss-deathbird-4	bonfire-minor-erdtree-church
-path-capital-outskirts-2	path	boss-deathbird-4	bonfire-outer-wall-phantom-tree
-path-capital-outskirts-3	path	bonfire-outer-wall-phantom-tree	bonfire-capital-rampart
-path-capital-outskirts-4	path	bonfire-minor-erdtree-church	bonfire-outer-wall-battleground
-path-capital-outskirts-5	path	bonfire-outer-wall-battleground	boss-grave-warden-duelist-2
-path-capital-outskirts-6	path	boss-grave-warden-duelist-2	bonfire-hermit-merchant-s-shack
-path-capital-outskirts-7	path	bonfire-hermit-merchant-s-shack	boss-draconic-tree-sentinel
-path-capital-outskirts-8	path	boss-draconic-tree-sentinel	bonfire-sealed-tunnel
-path-capital-outskirts-9	path	boss-draconic-tree-sentinel	bonfire-auriza-hero-s-grave
-path-capital-outskirts-10	path	bonfire-minor-erdtree-church	bonfire-auriza-side-tomb
-path-capital-outskirts-11	path	bonfire-capital-rampart	bonfire-divine-tower-of-west-altus
-path-capital-outskirts-12	path	bonfire-auriza-side-tomb	bonfire-divine-tower-of-west-altus-gate
-path-capital-outskirts-13	path	bonfire-divine-tower-of-west-altus-gate	boss-onyx-lord-2
-path-leyndell-royal-capital-1	path	boss-godfrey-first-elden-lord-golden-shade	bonfire-fortified-manor-first-floor
-path-leyndell-royal-capital-2	path	boss-godfrey-first-elden-lord-golden-shade	bonfire-divine-bridge
-path-leyndell-royal-capital-3	path	bonfire-divine-bridge	boss-morgott-the-omen-king
-path-leyndell-royal-capital-4	path	boss-morgott-the-omen-king	bonfire-elden-throne
-path-leyndell-royal-capital-5	path	bonfire-fortified-manor-first-floor	bonfire-avenue-balcony
-path-leyndell-royal-capital-6	path	bonfire-avenue-balcony	bonfire-erdtree-sanctuary
-path-leyndell-royal-capital-7	path	bonfire-erdtree-sanctuary	bonfire-east-capital-rampart
-path-leyndell-royal-capital-8	path	bonfire-east-capital-rampart	bonfire-lower-capital-church
-path-leyndell-royal-capital-9	path	bonfire-east-capital-rampart	bonfire-west-capital-rampart
-path-leyndell-royal-capital-10	path	bonfire-lower-capital-church	bonfire-queen-s-bedchamber
-path-leyndell-royal-capital-11	path	bonfire-queen-s-bedchamber	boss-fell-twins
-path-mt-gelmir-1	path	boss-abductor-virgins	bonfire-volcano-cave
-path-mt-gelmir-2	path	bonfire-volcano-cave	bonfire-primeval-sorcerer-azur
-path-mt-gelmir-3	path	bonfire-primeval-sorcerer-azur	boss-full-grown-fallingstar-beast
-path-mt-gelmir-4	path	boss-full-grown-fallingstar-beast	bonfire-craftman-s-shack
-path-mt-gelmir-5	path	boss-full-grown-fallingstar-beast	bonfire-road-of-iniquity
-path-mt-gelmir-6	path	bonfire-road-of-iniquity	bonfire-ninth-mt-gelmir-campsite
-path-mt-gelmir-7	path	bonfire-ninth-mt-gelmir-campsite	boss-magma-wyrm
-path-mt-gelmir-8	path	boss-magma-wyrm	bonfire-first-mt-gelmir-campsite
-path-mt-gelmir-9	path	bonfire-first-mt-gelmir-campsite	bonfire-bridge-of-iniquity
-path-mt-gelmir-10	path	bonfire-bridge-of-iniquity	boss-ulcerated-tree-spirit-2
-path-mt-gelmir-11	path	boss-ulcerated-tree-spirit-2	bonfire-seethewater-river
-path-mt-gelmir-12	path	bonfire-seethewater-river	boss-demi-human-queen-margot
-path-mt-gelmir-13	path	bonfire-seethewater-river	bonfire-wyndham-catacombs
-path-mt-gelmir-14	path	bonfire-craftman-s-shack	bonfire-seethewater-terminus
-path-mt-gelmir-15	path	bonfire-seethewater-terminus	bonfire-gelmir-hero-s-grave
-path-mt-gelmir-16	path	bonfire-craftman-s-shack	bonfire-seethewater-cave
-path-mt-gelmir-17	path	bonfire-bridge-of-iniquity	boss-red-wolf-of-the-champion
-path-mt-gelmir-18	path	boss-red-wolf-of-the-champion	boss-kindred-of-rot
-path-mt-gelmir-19	path	bonfire-ninth-mt-gelmir-campsite	boss-demi-human-queen-maggie
-path-caelid-1	path	boss-battlemage-hugues	boss-decaying-ekzykes
-path-caelid-2	path	boss-decaying-ekzykes	bonfire-redmane-castle-plaza
-path-caelid-3	path	bonfire-redmane-castle-plaza	boss-erdtree-burial-watchdog-duo
-path-caelid-4	path	boss-decaying-ekzykes	bonfire-starscourge-radahn
-path-caelid-5	path	boss-battlemage-hugues	bonfire-chair-crypt-of-sellia
-path-caelid-6	path	bonfire-chair-crypt-of-sellia	boss-frenzied-duelist
-path-caelid-7	path	boss-frenzied-duelist	bonfire-caelid-highway-south
-path-caelid-8	path	boss-battlemage-hugues	bonfire-church-of-the-plague
-path-caelid-9	path	bonfire-church-of-the-plague	boss-commander-o-neil
-path-caelid-10	path	boss-commander-o-neil	bonfire-cathedral-of-dragon-communion
-path-caelid-11	path	bonfire-cathedral-of-dragon-communion	boss-magma-wyrm-2
-path-caelid-12	path	boss-magma-wyrm-2	bonfire-southern-aeonia-swamp-bank
-path-caelid-13	path	boss-magma-wyrm-2	bonfire-caelem-ruins
-path-caelid-14	path	boss-magma-wyrm-2	bonfire-rotview-balcony
-path-caelid-15	path	boss-erdtree-burial-watchdog-duo	bonfire-abandoned-cave
-path-caelid-16	path	bonfire-abandoned-cave	boss-mad-pumpkin-head-duo
-path-caelid-17	path	boss-mad-pumpkin-head-duo	boss-putrid-avatar
-path-caelid-18	path	boss-putrid-avatar	bonfire-gaol-cave
-path-caelid-19	path	bonfire-rotview-balcony	bonfire-smoldering-church
-path-caelid-20	path	bonfire-caelem-ruins	bonfire-fort-gael-north
-path-caelid-21	path	bonfire-fort-gael-north	boss-cemetery-shade-3
-path-caelid-22	path	boss-cemetery-shade-3	bonfire-smoldering-wall
-path-caelid-23	path	bonfire-fort-gael-north	bonfire-sellia-backstreets
-path-caelid-24	path	bonfire-smoldering-wall	bonfire-sellia-under-stair
-path-caelid-25	path	bonfire-sellia-under-stair	boss-cleanrot-knight-duo
-path-caelid-26	path	bonfire-sellia-under-stair	boss-nox-swordstress-nox-monk
-path-caelid-27	path	boss-nox-swordstress-nox-monk	bonfire-chamber-outside-the-plaza
-path-caelid-28	path	boss-nox-swordstress-nox-monk	bonfire-impassable-greatbridge
-path-caelid-29	path	bonfire-impassable-greatbridge	boss-death-rite-bird-2
-path-caelid-30	path	boss-death-rite-bird-2	bonfire-caelid-catacombs
-path-caelid-31	path	bonfire-caelid-catacombs	boss-crucible-knight-misbegotten-warrior
-path-caelid-32	path	boss-crucible-knight-misbegotten-warrior	boss-night-s-cavalry-4
-path-caelid-33	path	boss-night-s-cavalry-4	boss-starscourge-radahn
-path-caelid-34	path	boss-starscourge-radahn	bonfire-rear-gael-tunnel-entrance
-path-caelid-35	path	bonfire-rear-gael-tunnel-entrance	bonfire-sellia-crystal-tunnel
-path-caelid-36	path	boss-crucible-knight-misbegotten-warrior	bonfire-war-dead-catacombs
-path-caelid-37	path	boss-death-rite-bird-2	bonfire-deep-siofra-well
-path-caelid-38	path	boss-death-rite-bird-2	bonfire-minor-erdtree-catacombs
-path-caelid-39	path	bonfire-minor-erdtree-catacombs	bonfire-gael-tunnel
-path-caelid-40	path	bonfire-rotview-balcony	boss-fallingstar-beast-2
-path-volcano-manor-1	path	boss-godskin-noble	bonfire-rykard-lord-of-blasphemy
-path-volcano-manor-2	path	bonfire-rykard-lord-of-blasphemy	bonfire-subterranean-inquisition-chamber
-path-volcano-manor-3	path	bonfire-rykard-lord-of-blasphemy	bonfire-audience-pathway
-path-volcano-manor-4	path	bonfire-audience-pathway	bonfire-prison-town-church
-path-volcano-manor-5	path	bonfire-prison-town-church	bonfire-volcano-manor
-path-volcano-manor-6	path	bonfire-volcano-manor	bonfire-guest-hall
-path-volcano-manor-7	path	bonfire-prison-town-church	bonfire-temple-of-eiglay
-path-volcano-manor-8	path	bonfire-temple-of-eiglay	boss-rykard-lord-of-blasphemy
-path-volcano-manor-9	path	bonfire-temple-of-eiglay	bonfire-abductor-virgin
-path-greyoll-s-dragonbarrow-1	path	boss-beastman-of-farum-azula-duo	boss-putrid-avatar-2
-path-greyoll-s-dragonbarrow-2	path	boss-beastman-of-farum-azula-duo	boss-night-s-cavalry-5
-path-greyoll-s-dragonbarrow-3	path	boss-putrid-avatar-2	bonfire-bestial-sanctum
-path-greyoll-s-dragonbarrow-4	path	boss-beastman-of-farum-azula-duo	bonfire-sellia-hideaway
-path-greyoll-s-dragonbarrow-5	path	boss-night-s-cavalry-5	bonfire-divine-tower-of-caelid-basement
-path-greyoll-s-dragonbarrow-6	path	bonfire-divine-tower-of-caelid-basement	boss-black-blade-kindred
-path-greyoll-s-dragonbarrow-7	path	boss-black-blade-kindred	bonfire-divine-tower-of-caelid-center
-path-greyoll-s-dragonbarrow-8	path	boss-putrid-avatar-2	bonfire-fort-faroth
-path-greyoll-s-dragonbarrow-9	path	bonfire-fort-faroth	bonfire-isolated-merchant-s-shack-2
-path-greyoll-s-dragonbarrow-10	path	bonfire-isolated-merchant-s-shack-2	bonfire-dragonbarrow-west
-path-greyoll-s-dragonbarrow-11	path	bonfire-dragonbarrow-west	boss-putrid-crystalian-trio
-path-greyoll-s-dragonbarrow-12	path	bonfire-dragonbarrow-west	bonfire-lenne-s-rise
-path-greyoll-s-dragonbarrow-13	path	bonfire-isolated-merchant-s-shack-2	bonfire-farum-greatbridge
-path-greyoll-s-dragonbarrow-14	path	bonfire-fort-faroth	bonfire-dragonbarrow-fork
-path-greyoll-s-dragonbarrow-15	path	bonfire-lenne-s-rise	bonfire-dragonbarrow-cave
-path-greyoll-s-dragonbarrow-16	path	bonfire-sellia-hideaway	bonfire-isolated-divine-tower
-path-greyoll-s-dragonbarrow-17	path	bonfire-sellia-hideaway	boss-flying-dragon-greyll
-path-greyoll-s-dragonbarrow-18	path	bonfire-isolated-divine-tower	boss-godskin-apostle-2
-path-greyoll-s-dragonbarrow-19	path	bonfire-dragonbarrow-cave	boss-putrid-tree-spirit
-path-greyoll-s-dragonbarrow-20	path	boss-putrid-tree-spirit	boss-bell-bearing-hunter-4
-path-forbidden-lands-1	path	boss-black-blade-kindred-2	bonfire-grand-lift-of-rold
-path-forbidden-lands-2	path	bonfire-grand-lift-of-rold	bonfire-forbidden-lands
-path-forbidden-lands-3	path	bonfire-forbidden-lands	bonfire-divine-tower-of-east-altus-gate
-path-forbidden-lands-4	path	bonfire-grand-lift-of-rold	bonfire-hidden-path-to-the-haligtree
-path-forbidden-lands-5	path	bonfire-grand-lift-of-rold	bonfire-divine-tower-of-east-altus
-path-forbidden-lands-6	path	boss-black-blade-kindred-2	boss-night-s-cavalry-6
-path-forbidden-lands-7	path	bonfire-divine-tower-of-east-altus-gate	boss-stray-mimic-tear
-path-mountaintops-of-the-giants-1	path	boss-ancient-hero-of-zamor-3	bonfire-spiritcaller-s-cave
-path-mountaintops-of-the-giants-2	path	bonfire-spiritcaller-s-cave	bonfire-snow-valley-ruins-overlook
-path-mountaintops-of-the-giants-3	path	bonfire-snow-valley-ruins-overlook	bonfire-ancient-snow-valley-ruins
-path-mountaintops-of-the-giants-4	path	bonfire-ancient-snow-valley-ruins	bonfire-zamor-ruins
-path-mountaintops-of-the-giants-5	path	bonfire-zamor-ruins	bonfire-whiteridge-road
-path-mountaintops-of-the-giants-6	path	bonfire-whiteridge-road	bonfire-castle-sol-rooftop
-path-mountaintops-of-the-giants-7	path	bonfire-snow-valley-ruins-overlook	bonfire-castle-sol-main-gate
-path-mountaintops-of-the-giants-8	path	bonfire-castle-sol-main-gate	boss-borealis-the-freezing-fog
-path-mountaintops-of-the-giants-9	path	boss-borealis-the-freezing-fog	bonfire-church-of-the-eclipse
-path-mountaintops-of-the-giants-10	path	bonfire-church-of-the-eclipse	bonfire-first-church-of-marika
-path-mountaintops-of-the-giants-11	path	bonfire-first-church-of-marika	boss-erdtree-avatar-2
-path-mountaintops-of-the-giants-12	path	boss-erdtree-avatar-2	bonfire-freezing-lake
-path-mountaintops-of-the-giants-13	path	boss-borealis-the-freezing-fog	boss-fire-giant
-path-mountaintops-of-the-giants-14	path	boss-ancient-hero-of-zamor-3	boss-roundtable-knight-vyke
-path-mountaintops-of-the-giants-15	path	boss-roundtable-knight-vyke	boss-spiritcaller-snail-2
-path-mountaintops-of-the-giants-16	path	bonfire-zamor-ruins	boss-ulcerated-tree-spirit-3
-path-mountaintops-of-the-giants-17	path	bonfire-first-church-of-marika	boss-commander-niall
-path-mountaintops-of-the-giants-18	path	boss-fire-giant	boss-death-rite-bird-3
-path-consecrated-snowfields-1	path	boss-astel-stars-of-darkness	boss-night-s-cavalry-duo
-path-consecrated-snowfields-2	path	boss-astel-stars-of-darkness	boss-misbegotten-crusader
-path-consecrated-snowfields-3	path	boss-misbegotten-crusader	boss-death-rite-bird-4
-path-consecrated-snowfields-4	path	boss-death-rite-bird-4	boss-great-wyrm-theodorix
-path-consecrated-snowfields-5	path	boss-great-wyrm-theodorix	boss-putrid-avatar-3
-path-consecrated-snowfields-6	path	boss-putrid-avatar-3	boss-putrid-grave-warden-duelist
-path-mohgwyn-palace-1	path	boss-mohg-lord-of-blood	bonfire-cocoon-of-the-empyrean
-path-mohgwyn-palace-2	path	bonfire-cocoon-of-the-empyrean	bonfire-dynasty-mausoleum-midpoint
-path-mohgwyn-palace-3	path	boss-mohg-lord-of-blood	bonfire-dynasty-mausoleum-entrance
-path-mohgwyn-palace-4	path	bonfire-dynasty-mausoleum-entrance	bonfire-palace-approach-ledge-road
-path-miquella-s-haligtree-1	path	boss-loretta-knight-of-the-haligtree	bonfire-haligtree-promenade
-path-miquella-s-haligtree-2	path	bonfire-haligtree-promenade	bonfire-haligtree-town
-path-miquella-s-haligtree-3	path	bonfire-haligtree-town	boss-malenia-blade-of-miquella
-path-miquella-s-haligtree-4	path	boss-malenia-blade-of-miquella	bonfire-haligtree-canopy
-path-miquella-s-haligtree-5	path	bonfire-haligtree-canopy	bonfire-haligtree-town-plaza
-path-siofra-river-1	path	boss-ancestor-spirit	bonfire-below-the-well
-path-siofra-river-2	path	bonfire-below-the-well	bonfire-siofra-river-bank
-path-siofra-river-3	path	bonfire-siofra-river-bank	boss-dragonkin-soldier
-path-siofra-river-4	path	boss-dragonkin-soldier	bonfire-siofra-river-well-depths
-path-siofra-river-5	path	bonfire-siofra-river-well-depths	bonfire-worshippers-woods
-path-ainsel-river-1	path	boss-dragonkin-soldier-of-nokstella	bonfire-ainsel-river-sluice-gate
-path-ainsel-river-2	path	boss-dragonkin-soldier-of-nokstella	bonfire-ainsel-river-downstream
-path-ainsel-river-3	path	bonfire-ainsel-river-sluice-gate	bonfire-ainsel-river-well-depths
-path-ainsel-river-4	path	bonfire-ainsel-river-well-depths	bonfire-dragonkin-soldier-of-nokstella
-path-ainsel-river-5	path	bonfire-ainsel-river-sluice-gate	bonfire-astel-naturalborn-of-the-void
-path-nokron-eternal-city-1	path	boss-mimic-tear	bonfire-night-s-sacred-ground
-path-nokron-eternal-city-2	path	bonfire-night-s-sacred-ground	bonfire-nokron-eternal-city
-path-nokron-eternal-city-3	path	bonfire-nokron-eternal-city	bonfire-mimic-tear
-path-nokron-eternal-city-4	path	bonfire-mimic-tear	bonfire-ancestral-woods
-path-nokron-eternal-city-5	path	bonfire-mimic-tear	bonfire-aqueduct-facing-cliffs
-path-nokron-eternal-city-6	path	bonfire-ancestral-woods	bonfire-great-waterfall-basin
-path-nokron-eternal-city-7	path	bonfire-mimic-tear	boss-regal-ancestor-spirit
-path-nokron-eternal-city-8	path	boss-regal-ancestor-spirit	boss-valiant-gargoyles
-path-deeproot-depths-1	path	boss-crucible-knight-siluria	bonfire-root-facing-cliffs
-path-deeproot-depths-2	path	bonfire-root-facing-cliffs	bonfire-great-waterfall-crest
-path-deeproot-depths-3	path	bonfire-great-waterfall-crest	boss-fia-s-champions
-path-deeproot-depths-4	path	boss-fia-s-champions	boss-lichdragon-fortissax
-path-deeproot-depths-5	path	boss-fia-s-champions	bonfire-deeproot-depths
-path-deeproot-depths-6	path	boss-lichdragon-fortissax	bonfire-prince-of-death-s-throne
-path-deeproot-depths-7	path	boss-lichdragon-fortissax	bonfire-across-the-roots
-path-deeproot-depths-8	path	bonfire-root-facing-cliffs	bonfire-the-main-arealess-eternal-city
-path-lake-of-rot-1	path	boss-astel-naturalborn-of-the-void	boss-dragonkin-soldier-2
-path-lake-of-rot-2	path	boss-astel-naturalborn-of-the-void	bonfire-grand-cloister
-path-lake-of-rot-3	path	bonfire-grand-cloister	bonfire-lake-of-rot-shoreside
-path-crumbling-farum-azula-1	path	boss-dragonlord-placidusax	boss-godskin-duo
-path-crumbling-farum-azula-2	path	boss-godskin-duo	bonfire-dragon-temple-altar
-path-crumbling-farum-azula-3	path	boss-dragonlord-placidusax	bonfire-dragon-temple-lift
-path-crumbling-farum-azula-4	path	bonfire-dragon-temple-lift	boss-maliketh-the-black-blade
-path-crumbling-farum-azula-5	path	boss-maliketh-the-black-blade	bonfire-dragon-temple-rooftop
-path-crumbling-farum-azula-6	path	boss-dragonlord-placidusax	bonfire-tempest-facing-balcony
-path-crumbling-farum-azula-7	path	boss-godskin-duo	bonfire-crumbling-beast-grave-depths
-path-crumbling-farum-azula-8	path	boss-maliketh-the-black-blade	bonfire-dragon-temple
-path-crumbling-farum-azula-9	path	bonfire-crumbling-beast-grave-depths	bonfire-crumbling-beast-grave
-path-crumbling-farum-azula-10	path	bonfire-crumbling-beast-grave	bonfire-dragon-temple-transept
-path-crumbling-farum-azula-11	path	bonfire-dragon-temple-transept	bonfire-beside-the-great-bridge
-path-crumbling-farum-azula-12	path	bonfire-dragon-temple-altar	bonfire-maliketh-the-black-blade
-path-crumbling-farum-azula-13	path	bonfire-dragon-temple-lift	bonfire-dragonlord-placidusax
-path-subterranean-shunning-grounds-1	path	boss-esgar-priest-of-blood	boss-mohg-the-omen
-path-leyndell-ashen-capital-1	path	boss-radagon-of-the-golden-order-elden-beast	bonfire-elden-throne-2
-path-leyndell-ashen-capital-2	path	bonfire-elden-throne-2	boss-godfrey-first-elden-lord-hoarah-loux
-path-leyndell-ashen-capital-3	path	boss-godfrey-first-elden-lord-hoarah-loux	bonfire-divine-bridge-2
-path-leyndell-ashen-capital-4	path	bonfire-divine-bridge-2	boss-sir-gideon-ofnir-the-all-knowing
-path-leyndell-ashen-capital-5	path	boss-sir-gideon-ofnir-the-all-knowing	bonfire-queen-s-bedchamber-2
-path-leyndell-ashen-capital-6	path	boss-godfrey-first-elden-lord-hoarah-loux	bonfire-erdtree-sanctuary-2
-path-leyndell-ashen-capital-7	path	bonfire-erdtree-sanctuary-2	bonfire-leyndell-capital-of-ash
-path-leyndell-ashen-capital-8	path	bonfire-leyndell-capital-of-ash	bonfire-east-capital-rampart-2
-path-gravesite-plain-1	path	boss-blackgaol-knight	bonfire-ellac-river-downstream
-path-gravesite-plain-2	path	boss-blackgaol-knight	boss-ghostflame-dragon
-path-gravesite-plain-3	path	boss-ghostflame-dragon	bonfire-fog-rift-catacombs
-path-gravesite-plain-4	path	boss-ghostflame-dragon	bonfire-castle-front
-path-gravesite-plain-5	path	bonfire-fog-rift-catacombs	boss-rellana-twin-moon-knight
-path-gravesite-plain-6	path	boss-rellana-twin-moon-knight	bonfire-belurat-gaol
-path-gravesite-plain-7	path	boss-rellana-twin-moon-knight	bonfire-dragon-s-pit-terminus
-path-gravesite-plain-8	path	bonfire-castle-front	bonfire-scorched-ruins
-path-gravesite-plain-9	path	bonfire-scorched-ruins	bonfire-gravesite-plain
-path-gravesite-plain-10	path	bonfire-gravesite-plain	bonfire-cliffroad-terminus
-path-gravesite-plain-11	path	bonfire-scorched-ruins	bonfire-three-path-cross
-path-gravesite-plain-12	path	bonfire-three-path-cross	bonfire-greatbridge-north
-path-gravesite-plain-13	path	bonfire-three-path-cross	bonfire-pillar-path-cross
-path-gravesite-plain-14	path	bonfire-greatbridge-north	bonfire-main-gate-cross
-path-gravesite-plain-15	path	bonfire-greatbridge-north	bonfire-pillar-path-waypoint
-path-gravesite-plain-16	path	bonfire-pillar-path-waypoint	bonfire-ellac-river-cave
-path-gravesite-plain-17	path	bonfire-ellac-river-cave	boss-chief-bloodfiend
-path-gravesite-plain-18	path	boss-chief-bloodfiend	bonfire-rivermouth-cave
-path-gravesite-plain-19	path	bonfire-rivermouth-cave	boss-lamenter
-path-gravesite-plain-20	path	bonfire-pillar-path-waypoint	bonfire-ruined-forge-lava-intake
-path-gravesite-plain-21	path	bonfire-ellac-river-downstream	bonfire-dragon-s-pit
-path-gravesite-plain-22	path	boss-lamenter	boss-red-bear
-path-gravesite-plain-23	path	bonfire-three-path-cross	boss-divine-beast-dancing-lion
-path-gravesite-plain-24	path	bonfire-dragon-s-pit	boss-demi-human-swordmaster-onze
-path-scadu-atlus-1	path	boss-black-knight-edreed	boss-commander-gaius
-path-scadu-atlus-2	path	boss-commander-gaius	boss-black-knight-garrew
-path-scadu-atlus-3	path	boss-black-knight-garrew	boss-ralva-the-great-red-bear
-path-scadu-atlus-4	path	boss-black-knight-garrew	boss-metyr-mother-of-fingers
-path-scadu-atlus-5	path	boss-metyr-mother-of-fingers	boss-count-ymir-mother-of-fingers
-path-scadu-atlus-6	path	boss-count-ymir-mother-of-fingers	boss-ghostflame-dragon-2
-path-scadu-atlus-7	path	boss-ghostflame-dragon-2	boss-rakshasa
-path-scadu-atlus-8	path	boss-ghostflame-dragon-2	boss-dryleaf-dane
-path-scadu-atlus-9	path	boss-dryleaf-dane	boss-tree-sentinel-torch
-path-scadu-atlus-10	path	boss-rakshasa	boss-golden-hippopotamus
-path-scadu-atlus-11	path	boss-golden-hippopotamus	boss-tree-sentinel-shield
-path-scadu-atlus-12	path	boss-count-ymir-mother-of-fingers	boss-curseblade-labirith
-path-scadu-atlus-13	path	boss-curseblade-labirith	boss-death-knight-twin-axes
-path-scadu-atlus-14	path	boss-golden-hippopotamus	boss-messmer-the-impaler
-path-rauh-base-1	path	boss-death-knight-longhaft-axe	bonfire-taylew-s-ruined-forge
-path-rauh-base-2	path	bonfire-taylew-s-ruined-forge	bonfire-temple-town-ruins
-path-rauh-base-3	path	bonfire-temple-town-ruins	bonfire-ancient-ruins-base
-path-rauh-base-4	path	bonfire-ancient-ruins-base	bonfire-scorpion-river-catacombs
-path-rauh-base-5	path	bonfire-temple-town-ruins	bonfire-ravine-north
-path-rauh-base-6	path	bonfire-ancient-ruins-base	boss-divine-beast-dancing-lion-2
-path-rauh-base-7	path	bonfire-scorpion-river-catacombs	boss-romina-saint-of-the-bud
-path-rauh-base-8	path	bonfire-ancient-ruins-base	boss-rugalea-the-great-red-bear
-path-cerulean-coast-1	path	boss-dancer-of-ranah	bonfire-finger-ruins-of-rhia
-path-cerulean-coast-2	path	bonfire-finger-ruins-of-rhia	boss-ghostflame-dragon-3
-path-cerulean-coast-3	path	boss-ghostflame-dragon-3	boss-putrescent-knight
-path-cerulean-coast-4	path	boss-putrescent-knight	bonfire-cerulean-coast-cross
-path-cerulean-coast-5	path	boss-putrescent-knight	bonfire-cerulean-coast-west
-path-cerulean-coast-6	path	bonfire-cerulean-coast-west	bonfire-cerulean-coast
-path-cerulean-coast-7	path	bonfire-cerulean-coast	bonfire-the-fissure
-path-charo-s-hidden-grave-1	path	boss-death-rite-bird-5	bonfire-lamenter-s-gaol
-path-charo-s-hidden-grave-2	path	bonfire-lamenter-s-gaol	boss-demi-human-queen-marigga
-path-charo-s-hidden-grave-3	path	boss-demi-human-queen-marigga	bonfire-charo-s-hidden-grave
-path-jagged-peak-1	path	boss-ancient-dragon-man	bonfire-jagged-peak-mountainside
-path-jagged-peak-2	path	boss-ancient-dragon-man	bonfire-jagged-peak-summit
-path-jagged-peak-3	path	bonfire-jagged-peak-summit	boss-bayle-the-dread
-path-jagged-peak-4	path	bonfire-jagged-peak-mountainside	boss-ancient-dragon-senessax
-path-jagged-peak-5	path	bonfire-jagged-peak-mountainside	bonfire-rest-of-the-dread-dragon
-path-jagged-peak-6	path	bonfire-rest-of-the-dread-dragon	boss-jagged-peak-drake
-path-jagged-peak-7	path	boss-ancient-dragon-senessax	boss-jagged-peak-drake-duo-encounter
-path-abyssal-woods-1	path	boss-jori-elder-inquisitor	bonfire-church-ruins
-path-abyssal-woods-2	path	bonfire-church-ruins	bonfire-woodland-trail
-path-abyssal-woods-3	path	bonfire-woodland-trail	bonfire-forsaken-graveyard
-path-abyssal-woods-4	path	bonfire-forsaken-graveyard	bonfire-abyssal-woods
-path-abyssal-woods-5	path	bonfire-woodland-trail	bonfire-divided-falls
-path-abyssal-woods-6	path	bonfire-abyssal-woods	boss-midra-lord-of-frenzied-flame
-path-scaduview-1	path	boss-fallingstar-beast-3	bonfire-hinterland
-path-scaduview-2	path	boss-fallingstar-beast-3	bonfire-scaduview
-path-scaduview-3	path	bonfire-scaduview	bonfire-shadow-keep-back-gate
-path-scaduview-4	path	bonfire-shadow-keep-back-gate	bonfire-scadutree-base
-path-scaduview-5	path	bonfire-shadow-keep-back-gate	bonfire-hinterland-bridge
-path-scaduview-6	path	bonfire-scadutree-base	bonfire-fingerstone-hill
-path-scaduview-7	path	bonfire-scadutree-base	boss-scadutree-avatar
-path-enir-ilim-1	path	boss-promised-consort-radahn	bonfire-divine-gate-front-staircase
-path-enir-ilim-2	path	boss-promised-consort-radahn	bonfire-gate-of-divinity
-path-enir-ilim-3	path	boss-promised-consort-radahn	bonfire-first-rise
-path-enir-ilim-4	path	boss-promised-consort-radahn	bonfire-spiral-rise
-path-enir-ilim-5	path	bonfire-first-rise	bonfire-enir-ilim-outer-wall
-path-enir-ilim-6	path	bonfire-enir-ilim-outer-wall	bonfire-cleansing-chamber-anteroom
-path-stranded-graveyard-1	path	bonfire-cave-of-knowledge	bonfire-stranded-graveyard
-path-stormhill-1	path	bonfire-stormhill-shack	bonfire-castleward-tunnel
-path-stormhill-2	path	bonfire-stormhill-shack	bonfire-warmaster-s-shack
-path-stormhill-3	path	bonfire-castleward-tunnel	bonfire-margit-the-fell-omen
-path-stormhill-4	path	bonfire-castleward-tunnel	bonfire-saintsbridge
-path-stormhill-5	path	bonfire-margit-the-fell-omen	bonfire-deathtouched-catacombs
-path-stormhill-6	path	bonfire-warmaster-s-shack	bonfire-limgrave-tower-bridge
-path-stormhill-7	path	bonfire-saintsbridge	bonfire-divine-tower-of-limgrave
-path-stormveil-castle-1	path	bonfire-stormveil-main-gate	bonfire-gateside-chamber
-path-stormveil-castle-2	path	bonfire-stormveil-main-gate	bonfire-rampart-tower
-path-stormveil-castle-3	path	bonfire-gateside-chamber	bonfire-stormveil-cliffside
-path-stormveil-castle-4	path	bonfire-gateside-chamber	bonfire-liftside-chamber
-path-stormveil-castle-5	path	bonfire-stormveil-cliffside	bonfire-secluded-cell
-path-stormveil-castle-6	path	bonfire-rampart-tower	bonfire-godrick-the-grafted
-path-bellum-highway-1	path	bonfire-east-raya-lucaria-gate	bonfire-bellum-church
-path-bellum-highway-2	path	bonfire-east-raya-lucaria-gate	bonfire-frenzied-flame-village-outskirts
-path-bellum-highway-3	path	bonfire-bellum-church	bonfire-grand-lift-of-dectus
-path-bellum-highway-4	path	bonfire-bellum-church	bonfire-church-of-inhibition
-path-ruin-strewn-precipice-1	path	bonfire-ruin-strewn-precipice	bonfire-ruin-strewn-precipice-overlook
-path-ruin-strewn-precipice-2	path	bonfire-ruin-strewn-precipice	bonfire-magma-wyrm-makar
-path-moonlight-altar-1	path	bonfire-moonlight-altar	bonfire-cathedral-of-manus-celes
-path-moonlight-altar-2	path	bonfire-moonlight-altar	bonfire-altar-south
-path-academy-of-raya-lucaria-1	path	bonfire-schoolhouse-classroom	bonfire-church-of-the-cuckoo
-path-academy-of-raya-lucaria-2	path	bonfire-schoolhouse-classroom	bonfire-debate-parlor
-path-academy-of-raya-lucaria-3	path	bonfire-church-of-the-cuckoo	bonfire-raya-lucaria-grand-library
-path-subterranean-shunning-grounds-2-1	path	bonfire-underground-roadside	bonfire-forsaken-depths
-path-subterranean-shunning-grounds-2-2	path	bonfire-underground-roadside	bonfire-frenzied-flame-proscription
-path-subterranean-shunning-grounds-2-3	path	bonfire-forsaken-depths	bonfire-leyndell-catacombs
-path-subterranean-shunning-grounds-2-4	path	bonfire-forsaken-depths	bonfire-cathedral-of-the-forsaken
-path-swamp-of-aeonia-1	path	bonfire-aeonia-swamp-shore	bonfire-astray-from-caelid-highway-north
-path-swamp-of-aeonia-2	path	bonfire-aeonia-swamp-shore	bonfire-heart-of-aeonia
-path-swamp-of-aeonia-3	path	bonfire-astray-from-caelid-highway-north	bonfire-inner-aeonia
-path-flame-peak-1	path	bonfire-giant-s-gravepost	bonfire-church-of-repose
-path-flame-peak-2	path	bonfire-giant-s-gravepost	bonfire-fire-giant
-path-flame-peak-3	path	bonfire-church-of-repose	bonfire-foot-of-the-forge
-path-flame-peak-4	path	bonfire-church-of-repose	bonfire-forge-of-the-giants
-path-flame-peak-5	path	bonfire-foot-of-the-forge	bonfire-giants-mountaintop-catacombs
-path-flame-peak-6	path	bonfire-fire-giant	bonfire-giant-conquering-hero-s-grave
-path-consecrated-snowfield-1	path	bonfire-consecrated-snowfield	bonfire-inner-consecrated-snowfield
-path-consecrated-snowfield-2	path	bonfire-consecrated-snowfield	bonfire-apostate-derelict
-path-consecrated-snowfield-3	path	bonfire-inner-consecrated-snowfield	bonfire-ordina-liturgical-town
-path-consecrated-snowfield-4	path	bonfire-inner-consecrated-snowfield	bonfire-consecrated-snowfield-catacombs
-path-consecrated-snowfield-5	path	bonfire-ordina-liturgical-town	bonfire-cave-of-the-forlorn
-path-consecrated-snowfield-6	path	bonfire-apostate-derelict	bonfire-yelough-anix-tunnel
-path-elphael-brace-of-the-haligtree-1	path	bonfire-prayer-room	bonfire-elphael-inner-wall
-path-elphael-brace-of-the-haligtree-2	path	bonfire-prayer-room	bonfire-haligtree-roots
-path-elphael-brace-of-the-haligtree-3	path	bonfire-elphael-inner-wall	bonfire-drainage-channel
-path-elphael-brace-of-the-haligtree-4	path	bonfire-elphael-inner-wall	bonfire-malenia-goddess-of-rot
-path-ainsel-river-main-1	path	bonfire-ainsel-river-main	bonfire-nokstella-eternal-city
-path-ainsel-river-main-2	path	bonfire-ainsel-river-main	bonfire-nokstella-waterfall-basin
-path-castle-ensis-1	path	bonfire-castle-ensis-checkpoint	bonfire-castle-lord-s-chamber
-path-castle-ensis-2	path	bonfire-castle-ensis-checkpoint	bonfire-ensis-moongazing-grounds
-path-stone-coffin-fissure-1	path	bonfire-stone-coffin-fissure	bonfire-fissure-cross
-path-stone-coffin-fissure-2	path	bonfire-stone-coffin-fissure	bonfire-fissure-depths
-path-stone-coffin-fissure-3	path	bonfire-fissure-cross	bonfire-fissure-waypoint
-path-stone-coffin-fissure-4	path	bonfire-fissure-cross	bonfire-garden-of-deep-purple
-path-foot-of-the-jagged-peak-1	path	bonfire-grand-altar-of-dragon-communion	bonfire-foot-of-the-jagged-peak
-path-belurat-tower-settlement-1	path	bonfire-belurat-tower-settlement	bonfire-small-private-altar
-path-belurat-tower-settlement-2	path	bonfire-belurat-tower-settlement	bonfire-stagefront
-path-belurat-tower-settlement-3	path	bonfire-small-private-altar	bonfire-theatre-of-the-divine-beast
-path-ancient-ruins-of-rauh-1	path	bonfire-viaduct-minor-tower	bonfire-rauh-ancient-ruins-east
-path-ancient-ruins-of-rauh-2	path	bonfire-viaduct-minor-tower	bonfire-ancient-ruins-grand-stairway
-path-ancient-ruins-of-rauh-3	path	bonfire-rauh-ancient-ruins-east	bonfire-rauh-ancient-ruins-west
-path-ancient-ruins-of-rauh-4	path	bonfire-rauh-ancient-ruins-east	bonfire-church-of-the-bud-main-entrance
-path-ancient-ruins-of-rauh-5	path	bonfire-rauh-ancient-ruins-west	bonfire-church-of-the-bud
-path-scadu-altus-1	path	bonfire-highroad-cross	bonfire-scadu-altus-west
-path-scadu-altus-2	path	bonfire-highroad-cross	bonfire-behind-the-fort-of-reprimand
-path-scadu-altus-3	path	bonfire-scadu-altus-west	bonfire-moorth-ruins
-path-scadu-altus-4	path	bonfire-scadu-altus-west	bonfire-scaduview-cross
-path-scadu-altus-5	path	bonfire-moorth-ruins	bonfire-moorth-highway-south
-path-scadu-altus-6	path	bonfire-moorth-ruins	bonfire-bonny-village
-path-scadu-altus-7	path	bonfire-moorth-highway-south	bonfire-fort-of-reprimand
-path-scadu-altus-8	path	bonfire-moorth-highway-south	bonfire-bridge-leading-to-the-village
-path-scadu-altus-9	path	bonfire-fort-of-reprimand	bonfire-church-district-highroad
-path-scadu-altus-10	path	bonfire-behind-the-fort-of-reprimand	bonfire-cathedral-of-manus-metyr
-path-scadu-altus-11	path	bonfire-scaduview-cross	bonfire-finger-birthing-grounds
-path-scadu-altus-12	path	bonfire-bonny-village	bonfire-castle-watering-hole
-path-scadu-altus-13	path	bonfire-bridge-leading-to-the-village	bonfire-recluses-river-upstream
-path-scadu-altus-14	path	bonfire-church-district-highroad	bonfire-recluses-river-downstream
-path-scadu-altus-15	path	bonfire-cathedral-of-manus-metyr	bonfire-darklight-catacombs
-path-scadu-altus-16	path	bonfire-finger-birthing-grounds	bonfire-bonny-gaol
-path-scadu-altus-17	path	bonfire-castle-watering-hole	bonfire-ruined-forge-of-starfall-past
-path-midra-s-manse-1	path	bonfire-manse-hall	bonfire-midra-s-library
-path-midra-s-manse-2	path	bonfire-manse-hall	bonfire-second-floor-chamber
-path-midra-s-manse-3	path	bonfire-midra-s-library	bonfire-discussion-chamber
-path-shadow-keep-1	path	bonfire-shadow-keep-main-gate	bonfire-main-gate-plaza
-path-shadow-keep-church-district-1	path	bonfire-church-district-entrance	bonfire-sunken-chapel
-path-shadow-keep-church-district-2	path	bonfire-church-district-entrance	bonfire-tree-worship-passage
-path-shadow-keep-church-district-3	path	bonfire-sunken-chapel	bonfire-tree-worship-sanctum
-path-specimen-storehouse-1	path	bonfire-storehouse-first-floor	bonfire-storehouse-fourth-floor
-path-specimen-storehouse-2	path	bonfire-storehouse-first-floor	bonfire-dark-chamber-entrance
-path-specimen-storehouse-3	path	bonfire-storehouse-fourth-floor	bonfire-storehouse-seventh-floor
-path-specimen-storehouse-4	path	bonfire-storehouse-fourth-floor	bonfire-storehouse-back-section
-path-specimen-storehouse-5	path	bonfire-storehouse-seventh-floor	bonfire-storehouse-loft
-path-specimen-storehouse-6	path	bonfire-dark-chamber-entrance	bonfire-west-rampart
-path-specimen-storehouse-7	path	bonfire-storehouse-back-section	bonfire-messmer-s-dark-chamber
-conn-limgrave-elphael-brace-of-the-haligtree-1	connection	boss-night-s-cavalry	bonfire-prayer-room
-conn-elphael-brace-of-the-haligtree-ainsel-river-main-2	connection	bonfire-drainage-channel	bonfire-ainsel-river-main
-conn-limgrave-abyssal-woods-3	connection	bonfire-artist-s-shack	boss-midra-lord-of-frenzied-flame
-conn-abyssal-woods-subterranean-shunning-grounds-4	connection	bonfire-forsaken-graveyard	boss-esgar-priest-of-blood
-conn-subterranean-shunning-grounds-mohgwyn-palace-5	connection	boss-mohg-the-omen	bonfire-cocoon-of-the-empyrean
-conn-mohgwyn-palace-leyndell-royal-capital-6	connection	bonfire-palace-approach-ledge-road	boss-godfrey-first-elden-lord-golden-shade
-conn-subterranean-shunning-grounds-crumbling-farum-azula-7	connection	boss-esgar-priest-of-blood	bonfire-dragon-temple-rooftop
-conn-subterranean-shunning-grounds-leyndell-ashen-capital-8	connection	boss-mohg-the-omen	bonfire-east-capital-rampart-2
-conn-leyndell-ashen-capital-miquella-s-haligtree-9	connection	bonfire-erdtree-sanctuary-2	boss-loretta-knight-of-the-haligtree
-conn-miquella-s-haligtree-siofra-river-10	connection	boss-loretta-knight-of-the-haligtree	bonfire-worshippers-woods
-conn-crumbling-farum-azula-lake-of-rot-11	connection	bonfire-dragon-temple-transept	bonfire-grand-cloister
-conn-lake-of-rot-deeproot-depths-12	connection	bonfire-lake-of-rot-shoreside	bonfire-deeproot-depths
-conn-deeproot-depths-nokron-eternal-city-13	connection	boss-crucible-knight-siluria	bonfire-ancestral-woods
-conn-nokron-eternal-city-ainsel-river-14	connection	boss-mimic-tear	bonfire-ainsel-river-downstream
-conn-ainsel-river-volcano-manor-15	connection	boss-dragonkin-soldier-of-nokstella	bonfire-subterranean-inquisition-chamber
-conn-leyndell-ashen-capital-enir-ilim-16	connection	boss-radagon-of-the-golden-order-elden-beast	bonfire-enir-ilim-outer-wall
-conn-ainsel-river-main-shadow-keep-church-district-17	connection	bonfire-nokstella-eternal-city	bonfire-church-district-entrance
-conn-deeproot-depths-stormveil-castle-18	connection	bonfire-across-the-roots	bonfire-stormveil-main-gate
-conn-stormveil-castle-swamp-of-aeonia-19	connection	bonfire-godrick-the-grafted	bonfire-astray-from-caelid-highway-north
-conn-swamp-of-aeonia-belurat-tower-settlement-20	connection	bonfire-heart-of-aeonia	bonfire-belurat-tower-settlement
-conn-swamp-of-aeonia-stone-platform-21	connection	bonfire-aeonia-swamp-shore	bonfire-fractured-marika
-conn-stone-platform-subterranean-shunning-grounds-2-22	connection	bonfire-fractured-marika	bonfire-leyndell-catacombs
-conn-subterranean-shunning-grounds-2-roundtable-hold-23	connection	bonfire-forsaken-depths	bonfire-table-of-lost-grace
-conn-belurat-tower-settlement-stranded-graveyard-24	connection	bonfire-theatre-of-the-divine-beast	bonfire-cave-of-knowledge
-conn-volcano-manor-liurnia-of-the-lakes-25	connection	bonfire-volcano-manor	boss-magma-wyrm-makar
-conn-liurnia-of-the-lakes-academy-of-raya-lucaria-26	connection	bonfire-lake-facing-cliffs	bonfire-raya-lucaria-grand-library
-conn-academy-of-raya-lucaria-bellum-highway-27	connection	bonfire-church-of-the-cuckoo	bonfire-frenzied-flame-village-outskirts
-conn-enir-ilim-caelid-28	connection	bonfire-gate-of-divinity	bonfire-smoldering-church
-conn-subterranean-shunning-grounds-2-stormhill-29	connection	bonfire-cathedral-of-the-forsaken	bonfire-stormhill-shack
-conn-leyndell-royal-capital-flame-peak-30	connection	bonfire-lower-capital-church	bonfire-giant-conquering-hero-s-grave
-conn-stranded-graveyard-weeping-peninsula-31	connection	bonfire-stranded-graveyard	boss-ancient-hero-of-zamor
-conn-siofra-river-greyoll-s-dragonbarrow-32	connection	boss-ancestor-spirit	boss-putrid-crystalian-trio
-conn-flame-peak-consecrated-snowfield-33	connection	bonfire-giant-s-gravepost	bonfire-cave-of-the-forlorn
-conn-consecrated-snowfield-altus-plateau-34	connection	bonfire-consecrated-snowfield	boss-fallingstar-beast
-conn-altus-plateau-mt-gelmir-35	connection	boss-erdtree-burial-watchdog-4	boss-abductor-virgins
-conn-greyoll-s-dragonbarrow-stone-coffin-fissure-36	connection	boss-flying-dragon-greyll	bonfire-fissure-depths
-conn-stone-coffin-fissure-foot-of-the-jagged-peak-37	connection	bonfire-stone-coffin-fissure	bonfire-foot-of-the-jagged-peak
-conn-foot-of-the-jagged-peak-cerulean-coast-38	connection	bonfire-foot-of-the-jagged-peak	boss-dancer-of-ranah
-conn-cerulean-coast-charo-s-hidden-grave-39	connection	bonfire-cerulean-coast	boss-demi-human-queen-marigga
-conn-charo-s-hidden-grave-scadu-altus-40	connection	bonfire-charo-s-hidden-grave	bonfire-recluses-river-downstream
-conn-charo-s-hidden-grave-midra-s-manse-41	connection	boss-death-rite-bird-5	bonfire-second-floor-chamber
-conn-midra-s-manse-jagged-peak-42	connection	bonfire-discussion-chamber	boss-jagged-peak-drake-duo-encounter
-conn-scadu-altus-gravesite-plain-43	connection	bonfire-fort-of-reprimand	boss-demi-human-swordmaster-onze
-conn-gravesite-plain-castle-ensis-44	connection	bonfire-main-gate-cross	bonfire-ensis-moongazing-grounds
-conn-castle-ensis-scadu-atlus-45	connection	bonfire-castle-lord-s-chamber	boss-death-knight-twin-axes
-conn-scadu-atlus-shadow-keep-46	connection	boss-messmer-the-impaler	bonfire-main-gate-plaza
-conn-shadow-keep-specimen-storehouse-47	connection	bonfire-main-gate-plaza	bonfire-west-rampart
-conn-specimen-storehouse-scaduview-48	connection	bonfire-storehouse-loft	boss-fallingstar-beast-3
-conn-gravesite-plain-ancient-ruins-of-rauh-49	connection	bonfire-gravesite-plain	bonfire-church-of-the-bud
-conn-ancient-ruins-of-rauh-rauh-base-50	connection	bonfire-rauh-ancient-ruins-west	boss-romina-saint-of-the-bud
-conn-ancient-ruins-of-rauh-forbidden-lands-51	connection	bonfire-viaduct-minor-tower	bonfire-hidden-path-to-the-haligtree
-conn-rauh-base-mountaintops-of-the-giants-52	connection	boss-rugalea-the-great-red-bear	boss-spiritcaller-snail-2
-conn-mountaintops-of-the-giants-consecrated-snowfields-53	connection	bonfire-zamor-ruins	boss-night-s-cavalry-duo
-conn-forbidden-lands-capital-outskirts-54	connection	boss-night-s-cavalry-6	bonfire-sealed-tunnel
-conn-academy-of-raya-lucaria-ruin-strewn-precipice-55	connection	bonfire-debate-parlor	bonfire-ruin-strewn-precipice-overlook
-conn-ruin-strewn-precipice-moonlight-altar-56	connection	bonfire-magma-wyrm-makar	bonfire-cathedral-of-manus-celes
+from	to
+boss-beastman-of-farum-azula	boss-crucible-knight
+boss-crucible-knight	boss-deathbird
+boss-deathbird	boss-ulcerated-tree-spirit
+boss-deathbird	bonfire-murkwater-cave
+boss-ulcerated-tree-spirit	boss-grave-warden-duelist
+boss-grave-warden-duelist	boss-mad-pumpkin-head
+boss-mad-pumpkin-head	bonfire-highroad-cave
+boss-grave-warden-duelist	boss-soldier-of-godrick
+boss-soldier-of-godrick	boss-bell-bearing-hunter
+boss-bell-bearing-hunter	bonfire-stormfoot-catacombs
+bonfire-highroad-cave	boss-patches
+boss-patches	boss-margit-the-fell-omen
+boss-beastman-of-farum-azula	bonfire-murkwater-coast
+boss-patches	boss-stonedigger-troll
+boss-deathbird	bonfire-summonwater-village-outskirts
+bonfire-murkwater-cave	boss-tree-sentinel
+boss-stonedigger-troll	boss-erdtree-burial-watchdog
+boss-beastman-of-farum-azula	boss-flying-dragon-agheel
+boss-flying-dragon-agheel	bonfire-coastal-cave
+bonfire-coastal-cave	boss-black-knife-assassin
+boss-black-knife-assassin	bonfire-groveside-cave
+boss-flying-dragon-agheel	boss-tibia-mariner
+bonfire-groveside-cave	bonfire-mistwood-outskirts
+bonfire-stormfoot-catacombs	bonfire-church-of-dragon-communion
+bonfire-church-of-dragon-communion	boss-guardian-golem
+boss-margit-the-fell-omen	boss-demi-human-chiefs
+boss-demi-human-chiefs	boss-bloodhound-knight-darriwil
+boss-demi-human-chiefs	boss-night-s-cavalry
+bonfire-church-of-dragon-communion	bonfire-artist-s-shack
+bonfire-artist-s-shack	bonfire-waypoint-ruins-cellar
+bonfire-waypoint-ruins-cellar	bonfire-gatefront
+bonfire-gatefront	bonfire-church-of-elleh
+bonfire-church-of-elleh	bonfire-the-first-step
+bonfire-the-first-step	bonfire-third-church-of-marika
+bonfire-church-of-elleh	bonfire-fort-haight-west
+bonfire-gatefront	bonfire-agheel-lake-south
+bonfire-waypoint-ruins-cellar	bonfire-agheel-lake-north
+bonfire-third-church-of-marika	bonfire-seaside-ruins
+bonfire-seaside-ruins	bonfire-murkwater-catacombs
+bonfire-murkwater-catacombs	bonfire-limgrave-tunnels
+bonfire-church-of-elleh	boss-godrick-the-grafted
+boss-ancient-hero-of-zamor	bonfire-castle-morne-rampart
+bonfire-castle-morne-rampart	boss-deathbird-2
+boss-deathbird-2	bonfire-tombsward
+bonfire-tombsward	boss-cemetery-shade
+boss-cemetery-shade	boss-erdtree-avatar
+boss-cemetery-shade	boss-leonine-misbegotten
+boss-leonine-misbegotten	bonfire-south-of-the-lookout-tower
+bonfire-south-of-the-lookout-tower	bonfire-ailing-village-outskirts
+boss-leonine-misbegotten	bonfire-bridge-of-sacrifice
+boss-deathbird-2	bonfire-isolated-merchant-s-shack
+boss-deathbird-2	bonfire-fourth-church-of-marika
+bonfire-castle-morne-rampart	bonfire-church-of-pilgrimage
+bonfire-church-of-pilgrimage	bonfire-beside-the-crater-pocked-glade
+bonfire-ailing-village-outskirts	bonfire-castle-morne-lift
+bonfire-beside-the-crater-pocked-glade	bonfire-behind-the-castle
+bonfire-isolated-merchant-s-shack	bonfire-beside-the-rampart-gaol
+bonfire-fourth-church-of-marika	bonfire-morne-moangrave
+bonfire-bridge-of-sacrifice	bonfire-impaler-s-catacombs
+bonfire-castle-morne-lift	bonfire-tombsward-catacombs
+bonfire-tombsward-catacombs	boss-night-s-cavalry-2
+bonfire-tombsward-catacombs	boss-scaly-misbegotten
+bonfire-behind-the-castle	bonfire-earthbore-cave
+bonfire-earthbore-cave	boss-runebear
+bonfire-beside-the-rampart-gaol	bonfire-tombsward-cave
+bonfire-morne-moangrave	bonfire-morne-tunnel
+bonfire-morne-tunnel	boss-erdtree-burial-watchdog-2
+bonfire-behind-the-castle	boss-miranda-blossom
+boss-adan-thief-of-fire	boss-bell-bearing-hunter-2
+boss-adan-thief-of-fire	boss-death-rite-bird
+boss-adan-thief-of-fire	boss-night-s-cavalry-south
+boss-night-s-cavalry-south	boss-crystalian-ringblade
+boss-crystalian-ringblade	boss-omenkiller
+boss-omenkiller	boss-erdtree-avatar-southeast
+boss-erdtree-avatar-southeast	boss-royal-revenant
+boss-death-rite-bird	boss-cleanrot-knight
+boss-death-rite-bird	boss-bols-carian-knight
+boss-bols-carian-knight	bonfire-south-raya-lucaria-gate
+boss-royal-revenant	boss-rennala-queen-of-the-full-moon
+boss-rennala-queen-of-the-full-moon	boss-crystalian-duo-spear-staff
+boss-crystalian-duo-spear-staff	boss-glintstone-dragon-smarag
+boss-glintstone-dragon-smarag	boss-night-s-cavalry-north
+boss-night-s-cavalry-north	boss-erdtree-burial-watchdog-3
+boss-erdtree-burial-watchdog-3	boss-alecto-black-knife-ringleader
+boss-cleanrot-knight	bonfire-ranni-s-chamber
+bonfire-ranni-s-chamber	bonfire-artist-s-shack-2
+bonfire-artist-s-shack-2	bonfire-boilprawn-shack
+bonfire-boilprawn-shack	bonfire-laskyar-ruins
+bonfire-boilprawn-shack	bonfire-academy-gate-town
+boss-night-s-cavalry-north	boss-spiritcaller-snail
+boss-bols-carian-knight	boss-red-wolf-of-radagon
+boss-red-wolf-of-radagon	bonfire-jarburg
+boss-alecto-black-knife-ringleader	boss-glintstone-dragon-adula
+boss-glintstone-dragon-adula	boss-grafted-scion
+boss-grafted-scion	boss-black-knife-assaassin
+boss-black-knife-assaassin	boss-bloodhound-knight
+boss-bloodhound-knight	boss-royal-knight-loretta
+boss-black-knife-assaassin	boss-cemetery-shade-2
+boss-cemetery-shade-2	boss-onyx-lord
+bonfire-academy-gate-town	boss-erdtree-avatar-northwest
+bonfire-laskyar-ruins	bonfire-eastern-liurnia-lake-shore
+bonfire-eastern-liurnia-lake-shore	boss-deathbird-3
+boss-deathbird-3	boss-tibia-mariner-2
+bonfire-academy-gate-town	bonfire-slumbering-wolf-s-shack
+boss-royal-knight-loretta	bonfire-liurnia-lake-shore
+boss-erdtree-avatar-northwest	bonfire-gate-town-bridge
+bonfire-liurnia-lake-shore	bonfire-lake-facing-cliffs
+bonfire-gate-town-bridge	bonfire-liurnia-highway-north
+bonfire-slumbering-wolf-s-shack	bonfire-crystalline-woods
+bonfire-crystalline-woods	bonfire-main-caria-manor-gate
+bonfire-south-raya-lucaria-gate	bonfire-main-academy-gate
+bonfire-main-academy-gate	bonfire-liurnia-highway-south
+bonfire-main-academy-gate	bonfire-eastern-tableland
+bonfire-eastern-tableland	bonfire-church-of-vows
+bonfire-slumbering-wolf-s-shack	bonfire-mausoleum-compound
+bonfire-mausoleum-compound	bonfire-ruined-labyrinth
+bonfire-ruined-labyrinth	bonfire-revenger-s-shack
+bonfire-revenger-s-shack	bonfire-temple-quarter
+bonfire-revenger-s-shack	bonfire-northern-liurnia-lake-shore
+bonfire-northern-liurnia-lake-shore	bonfire-road-to-the-manor
+bonfire-crystalline-woods	bonfire-foot-of-the-four-belfries
+bonfire-foot-of-the-four-belfries	bonfire-fallen-ruins-of-the-lake
+bonfire-foot-of-the-four-belfries	bonfire-manor-upper-level
+bonfire-jarburg	bonfire-folly-on-the-lake
+bonfire-folly-on-the-lake	bonfire-sorcerer-s-isle
+bonfire-sorcerer-s-isle	bonfire-royal-moongazing-grounds
+bonfire-royal-moongazing-grounds	bonfire-manor-lower-level
+bonfire-manor-lower-level	bonfire-stillwater-cave
+bonfire-stillwater-cave	bonfire-black-knife-catacombs
+bonfire-manor-lower-level	bonfire-the-four-belfries
+bonfire-folly-on-the-lake	bonfire-village-of-the-albinaurics
+bonfire-village-of-the-albinaurics	bonfire-converted-tower
+bonfire-village-of-the-albinaurics	bonfire-east-gate-bridge-trestle
+bonfire-east-gate-bridge-trestle	bonfire-gate-town-north
+bonfire-east-gate-bridge-trestle	bonfire-ranni-s-rise
+bonfire-ranni-s-rise	bonfire-behind-caria-manor
+bonfire-stillwater-cave	bonfire-lakeside-crystal-cave
+bonfire-lakeside-crystal-cave	bonfire-academy-crystal-cave
+bonfire-northern-liurnia-lake-shore	bonfire-the-ravine
+bonfire-the-ravine	bonfire-ravine-veiled-village
+bonfire-the-ravine	bonfire-raya-lucaria-crystal-tunnel
+bonfire-raya-lucaria-crystal-tunnel	bonfire-study-hall-entrance
+bonfire-ravine-veiled-village	bonfire-cliffbottom-catacombs
+bonfire-cliffbottom-catacombs	bonfire-liurnia-tower-bridge
+bonfire-cliffbottom-catacombs	bonfire-road-s-end-catacombs
+bonfire-road-s-end-catacombs	bonfire-divine-tower-of-liurnia
+boss-spiritcaller-snail	bonfire-scenic-isle
+bonfire-divine-tower-of-liurnia	boss-magma-wyrm-makar
+boss-ancient-dragon-lansseax	bonfire-windmill-heights
+boss-ancient-dragon-lansseax	bonfire-altus-plateau
+boss-ancient-dragon-lansseax	bonfire-road-of-iniquity-side-path
+boss-ancient-dragon-lansseax	bonfire-altus-highway-junction
+bonfire-altus-plateau	bonfire-erdtree-gazing-hill
+bonfire-erdtree-gazing-hill	boss-omenkiller-miranda-the-blighted-bloom
+boss-omenkiller-miranda-the-blighted-bloom	bonfire-abandoned-coffin
+boss-omenkiller-miranda-the-blighted-bloom	boss-crucible-knight-crucible-knight-ordovis
+bonfire-abandoned-coffin	bonfire-bower-of-bounty
+bonfire-bower-of-bounty	boss-sanguine-noble
+boss-sanguine-noble	bonfire-shaded-castle-ramparts
+boss-sanguine-noble	bonfire-shaded-castle-inner-gate
+bonfire-shaded-castle-inner-gate	boss-demi-human-queen-gilika
+bonfire-shaded-castle-inner-gate	boss-elemer-of-the-briar
+boss-elemer-of-the-briar	bonfire-windmill-village
+boss-demi-human-queen-gilika	boss-godskin-apostle
+boss-godskin-apostle	bonfire-perfumer-s-grotto
+bonfire-perfumer-s-grotto	bonfire-sage-s-cave
+bonfire-sage-s-cave	boss-tree-sentinel-duo
+boss-tree-sentinel-duo	boss-stonedigger-troll-2
+boss-demi-human-queen-gilika	boss-bell-bearing-hunter-3
+boss-bell-bearing-hunter-3	bonfire-castellan-s-hall
+boss-bell-bearing-hunter-3	bonfire-old-altus-tunnel
+bonfire-old-altus-tunnel	boss-tibia-mariner-3
+bonfire-old-altus-tunnel	boss-crystalians-duo-spear-ringblade
+boss-crystalians-duo-spear-ringblade	bonfire-altus-tunnel
+bonfire-altus-tunnel	boss-black-knife-assassin-sainted-hero-s-grave
+boss-black-knife-assassin-sainted-hero-s-grave	boss-wormface
+boss-wormface	bonfire-sainted-hero-s-grave
+boss-black-knife-assassin-sainted-hero-s-grave	bonfire-unsightly-catacombs
+bonfire-old-altus-tunnel	boss-night-s-cavalry-3
+boss-tibia-mariner-3	boss-fallingstar-beast
+bonfire-perfumer-s-grotto	boss-godefroy-the-grafted
+boss-wormface	boss-black-knife-assassin-sage-s-cave
+boss-black-knife-assassin-sage-s-cave	boss-necromancer-garris
+bonfire-altus-highway-junction	bonfire-forest-spanning-greatbridge
+bonfire-forest-spanning-greatbridge	bonfire-rampartside-path
+bonfire-abandoned-coffin	boss-erdtree-burial-watchdog-4
+bonfire-altus-plateau	boss-perfumer-tricia-misbegotten-warrior
+bonfire-sainted-hero-s-grave	boss-ancient-hero-of-zamor-2
+boss-deathbird-4	bonfire-minor-erdtree-church
+boss-deathbird-4	bonfire-outer-wall-phantom-tree
+bonfire-outer-wall-phantom-tree	bonfire-capital-rampart
+bonfire-minor-erdtree-church	bonfire-outer-wall-battleground
+bonfire-outer-wall-battleground	boss-grave-warden-duelist-2
+boss-grave-warden-duelist-2	bonfire-hermit-merchant-s-shack
+bonfire-hermit-merchant-s-shack	boss-draconic-tree-sentinel
+boss-draconic-tree-sentinel	bonfire-sealed-tunnel
+boss-draconic-tree-sentinel	bonfire-auriza-hero-s-grave
+bonfire-minor-erdtree-church	bonfire-auriza-side-tomb
+bonfire-capital-rampart	bonfire-divine-tower-of-west-altus
+bonfire-auriza-side-tomb	bonfire-divine-tower-of-west-altus-gate
+bonfire-divine-tower-of-west-altus-gate	boss-onyx-lord-2
+boss-godfrey-first-elden-lord-golden-shade	bonfire-fortified-manor-first-floor
+boss-godfrey-first-elden-lord-golden-shade	bonfire-divine-bridge
+bonfire-divine-bridge	boss-morgott-the-omen-king
+boss-morgott-the-omen-king	bonfire-elden-throne
+bonfire-fortified-manor-first-floor	bonfire-avenue-balcony
+bonfire-avenue-balcony	bonfire-erdtree-sanctuary
+bonfire-erdtree-sanctuary	bonfire-east-capital-rampart
+bonfire-east-capital-rampart	bonfire-lower-capital-church
+bonfire-east-capital-rampart	bonfire-west-capital-rampart
+bonfire-lower-capital-church	bonfire-queen-s-bedchamber
+bonfire-queen-s-bedchamber	boss-fell-twins
+boss-abductor-virgins	bonfire-volcano-cave
+bonfire-volcano-cave	bonfire-primeval-sorcerer-azur
+bonfire-primeval-sorcerer-azur	boss-full-grown-fallingstar-beast
+boss-full-grown-fallingstar-beast	bonfire-craftman-s-shack
+boss-full-grown-fallingstar-beast	bonfire-road-of-iniquity
+bonfire-road-of-iniquity	bonfire-ninth-mt-gelmir-campsite
+bonfire-ninth-mt-gelmir-campsite	boss-magma-wyrm
+boss-magma-wyrm	bonfire-first-mt-gelmir-campsite
+bonfire-first-mt-gelmir-campsite	bonfire-bridge-of-iniquity
+bonfire-bridge-of-iniquity	boss-ulcerated-tree-spirit-2
+boss-ulcerated-tree-spirit-2	bonfire-seethewater-river
+bonfire-seethewater-river	boss-demi-human-queen-margot
+bonfire-seethewater-river	bonfire-wyndham-catacombs
+bonfire-craftman-s-shack	bonfire-seethewater-terminus
+bonfire-seethewater-terminus	bonfire-gelmir-hero-s-grave
+bonfire-craftman-s-shack	bonfire-seethewater-cave
+bonfire-bridge-of-iniquity	boss-red-wolf-of-the-champion
+boss-red-wolf-of-the-champion	boss-kindred-of-rot
+bonfire-ninth-mt-gelmir-campsite	boss-demi-human-queen-maggie
+boss-battlemage-hugues	boss-decaying-ekzykes
+boss-decaying-ekzykes	bonfire-redmane-castle-plaza
+bonfire-redmane-castle-plaza	boss-erdtree-burial-watchdog-duo
+boss-decaying-ekzykes	bonfire-starscourge-radahn
+boss-battlemage-hugues	bonfire-chair-crypt-of-sellia
+bonfire-chair-crypt-of-sellia	boss-frenzied-duelist
+boss-frenzied-duelist	bonfire-caelid-highway-south
+boss-battlemage-hugues	bonfire-church-of-the-plague
+bonfire-church-of-the-plague	boss-commander-o-neil
+boss-commander-o-neil	bonfire-cathedral-of-dragon-communion
+bonfire-cathedral-of-dragon-communion	boss-magma-wyrm-2
+boss-magma-wyrm-2	bonfire-southern-aeonia-swamp-bank
+boss-magma-wyrm-2	bonfire-caelem-ruins
+boss-magma-wyrm-2	bonfire-rotview-balcony
+boss-erdtree-burial-watchdog-duo	bonfire-abandoned-cave
+bonfire-abandoned-cave	boss-mad-pumpkin-head-duo
+boss-mad-pumpkin-head-duo	boss-putrid-avatar
+boss-putrid-avatar	bonfire-gaol-cave
+bonfire-rotview-balcony	bonfire-smoldering-church
+bonfire-caelem-ruins	bonfire-fort-gael-north
+bonfire-fort-gael-north	boss-cemetery-shade-3
+boss-cemetery-shade-3	bonfire-smoldering-wall
+bonfire-fort-gael-north	bonfire-sellia-backstreets
+bonfire-smoldering-wall	bonfire-sellia-under-stair
+bonfire-sellia-under-stair	boss-cleanrot-knight-duo
+bonfire-sellia-under-stair	boss-nox-swordstress-nox-monk
+boss-nox-swordstress-nox-monk	bonfire-chamber-outside-the-plaza
+boss-nox-swordstress-nox-monk	bonfire-impassable-greatbridge
+bonfire-impassable-greatbridge	boss-death-rite-bird-2
+boss-death-rite-bird-2	bonfire-caelid-catacombs
+bonfire-caelid-catacombs	boss-crucible-knight-misbegotten-warrior
+boss-crucible-knight-misbegotten-warrior	boss-night-s-cavalry-4
+boss-night-s-cavalry-4	boss-starscourge-radahn
+boss-starscourge-radahn	bonfire-rear-gael-tunnel-entrance
+bonfire-rear-gael-tunnel-entrance	bonfire-sellia-crystal-tunnel
+boss-crucible-knight-misbegotten-warrior	bonfire-war-dead-catacombs
+boss-death-rite-bird-2	bonfire-deep-siofra-well
+boss-death-rite-bird-2	bonfire-minor-erdtree-catacombs
+bonfire-minor-erdtree-catacombs	bonfire-gael-tunnel
+bonfire-rotview-balcony	boss-fallingstar-beast-2
+boss-godskin-noble	bonfire-rykard-lord-of-blasphemy
+bonfire-rykard-lord-of-blasphemy	bonfire-subterranean-inquisition-chamber
+bonfire-rykard-lord-of-blasphemy	bonfire-audience-pathway
+bonfire-audience-pathway	bonfire-prison-town-church
+bonfire-prison-town-church	bonfire-volcano-manor
+bonfire-volcano-manor	bonfire-guest-hall
+bonfire-prison-town-church	bonfire-temple-of-eiglay
+bonfire-temple-of-eiglay	boss-rykard-lord-of-blasphemy
+bonfire-temple-of-eiglay	bonfire-abductor-virgin
+boss-beastman-of-farum-azula-duo	boss-putrid-avatar-2
+boss-beastman-of-farum-azula-duo	boss-night-s-cavalry-5
+boss-putrid-avatar-2	bonfire-bestial-sanctum
+boss-beastman-of-farum-azula-duo	bonfire-sellia-hideaway
+boss-night-s-cavalry-5	bonfire-divine-tower-of-caelid-basement
+bonfire-divine-tower-of-caelid-basement	boss-black-blade-kindred
+boss-black-blade-kindred	bonfire-divine-tower-of-caelid-center
+boss-putrid-avatar-2	bonfire-fort-faroth
+bonfire-fort-faroth	bonfire-isolated-merchant-s-shack-2
+bonfire-isolated-merchant-s-shack-2	bonfire-dragonbarrow-west
+bonfire-dragonbarrow-west	boss-putrid-crystalian-trio
+bonfire-dragonbarrow-west	bonfire-lenne-s-rise
+bonfire-isolated-merchant-s-shack-2	bonfire-farum-greatbridge
+bonfire-fort-faroth	bonfire-dragonbarrow-fork
+bonfire-lenne-s-rise	bonfire-dragonbarrow-cave
+bonfire-sellia-hideaway	bonfire-isolated-divine-tower
+bonfire-sellia-hideaway	boss-flying-dragon-greyll
+bonfire-isolated-divine-tower	boss-godskin-apostle-2
+bonfire-dragonbarrow-cave	boss-putrid-tree-spirit
+boss-putrid-tree-spirit	boss-bell-bearing-hunter-4
+boss-black-blade-kindred-2	bonfire-grand-lift-of-rold
+bonfire-grand-lift-of-rold	bonfire-forbidden-lands
+bonfire-forbidden-lands	bonfire-divine-tower-of-east-altus-gate
+bonfire-grand-lift-of-rold	bonfire-hidden-path-to-the-haligtree
+bonfire-grand-lift-of-rold	bonfire-divine-tower-of-east-altus
+boss-black-blade-kindred-2	boss-night-s-cavalry-6
+bonfire-divine-tower-of-east-altus-gate	boss-stray-mimic-tear
+boss-ancient-hero-of-zamor-3	bonfire-spiritcaller-s-cave
+bonfire-spiritcaller-s-cave	bonfire-snow-valley-ruins-overlook
+bonfire-snow-valley-ruins-overlook	bonfire-ancient-snow-valley-ruins
+bonfire-ancient-snow-valley-ruins	bonfire-zamor-ruins
+bonfire-zamor-ruins	bonfire-whiteridge-road
+bonfire-whiteridge-road	bonfire-castle-sol-rooftop
+bonfire-snow-valley-ruins-overlook	bonfire-castle-sol-main-gate
+bonfire-castle-sol-main-gate	boss-borealis-the-freezing-fog
+boss-borealis-the-freezing-fog	bonfire-church-of-the-eclipse
+bonfire-church-of-the-eclipse	bonfire-first-church-of-marika
+bonfire-first-church-of-marika	boss-erdtree-avatar-2
+boss-erdtree-avatar-2	bonfire-freezing-lake
+boss-borealis-the-freezing-fog	boss-fire-giant
+boss-ancient-hero-of-zamor-3	boss-roundtable-knight-vyke
+boss-roundtable-knight-vyke	boss-spiritcaller-snail-2
+bonfire-zamor-ruins	boss-ulcerated-tree-spirit-3
+bonfire-first-church-of-marika	boss-commander-niall
+boss-fire-giant	boss-death-rite-bird-3
+boss-astel-stars-of-darkness	boss-night-s-cavalry-duo
+boss-astel-stars-of-darkness	boss-misbegotten-crusader
+boss-misbegotten-crusader	boss-death-rite-bird-4
+boss-death-rite-bird-4	boss-great-wyrm-theodorix
+boss-great-wyrm-theodorix	boss-putrid-avatar-3
+boss-putrid-avatar-3	boss-putrid-grave-warden-duelist
+boss-mohg-lord-of-blood	bonfire-cocoon-of-the-empyrean
+bonfire-cocoon-of-the-empyrean	bonfire-dynasty-mausoleum-midpoint
+boss-mohg-lord-of-blood	bonfire-dynasty-mausoleum-entrance
+bonfire-dynasty-mausoleum-entrance	bonfire-palace-approach-ledge-road
+boss-loretta-knight-of-the-haligtree	bonfire-haligtree-promenade
+bonfire-haligtree-promenade	bonfire-haligtree-town
+bonfire-haligtree-town	boss-malenia-blade-of-miquella
+boss-malenia-blade-of-miquella	bonfire-haligtree-canopy
+bonfire-haligtree-canopy	bonfire-haligtree-town-plaza
+boss-ancestor-spirit	bonfire-below-the-well
+bonfire-below-the-well	bonfire-siofra-river-bank
+bonfire-siofra-river-bank	boss-dragonkin-soldier
+boss-dragonkin-soldier	bonfire-siofra-river-well-depths
+bonfire-siofra-river-well-depths	bonfire-worshippers-woods
+boss-dragonkin-soldier-of-nokstella	bonfire-ainsel-river-sluice-gate
+boss-dragonkin-soldier-of-nokstella	bonfire-ainsel-river-downstream
+bonfire-ainsel-river-sluice-gate	bonfire-ainsel-river-well-depths
+bonfire-ainsel-river-well-depths	bonfire-dragonkin-soldier-of-nokstella
+bonfire-ainsel-river-sluice-gate	bonfire-astel-naturalborn-of-the-void
+boss-mimic-tear	bonfire-night-s-sacred-ground
+bonfire-night-s-sacred-ground	bonfire-nokron-eternal-city
+bonfire-nokron-eternal-city	bonfire-mimic-tear
+bonfire-mimic-tear	bonfire-ancestral-woods
+bonfire-mimic-tear	bonfire-aqueduct-facing-cliffs
+bonfire-ancestral-woods	bonfire-great-waterfall-basin
+bonfire-mimic-tear	boss-regal-ancestor-spirit
+boss-regal-ancestor-spirit	boss-valiant-gargoyles
+boss-crucible-knight-siluria	bonfire-root-facing-cliffs
+bonfire-root-facing-cliffs	bonfire-great-waterfall-crest
+bonfire-great-waterfall-crest	boss-fia-s-champions
+boss-fia-s-champions	boss-lichdragon-fortissax
+boss-fia-s-champions	bonfire-deeproot-depths
+boss-lichdragon-fortissax	bonfire-prince-of-death-s-throne
+boss-lichdragon-fortissax	bonfire-across-the-roots
+bonfire-root-facing-cliffs	bonfire-the-main-arealess-eternal-city
+boss-astel-naturalborn-of-the-void	boss-dragonkin-soldier-2
+boss-astel-naturalborn-of-the-void	bonfire-grand-cloister
+bonfire-grand-cloister	bonfire-lake-of-rot-shoreside
+boss-dragonlord-placidusax	boss-godskin-duo
+boss-godskin-duo	bonfire-dragon-temple-altar
+boss-dragonlord-placidusax	bonfire-dragon-temple-lift
+bonfire-dragon-temple-lift	boss-maliketh-the-black-blade
+boss-maliketh-the-black-blade	bonfire-dragon-temple-rooftop
+boss-dragonlord-placidusax	bonfire-tempest-facing-balcony
+boss-godskin-duo	bonfire-crumbling-beast-grave-depths
+boss-maliketh-the-black-blade	bonfire-dragon-temple
+bonfire-crumbling-beast-grave-depths	bonfire-crumbling-beast-grave
+bonfire-crumbling-beast-grave	bonfire-dragon-temple-transept
+bonfire-dragon-temple-transept	bonfire-beside-the-great-bridge
+bonfire-dragon-temple-altar	bonfire-maliketh-the-black-blade
+bonfire-dragon-temple-lift	bonfire-dragonlord-placidusax
+boss-esgar-priest-of-blood	boss-mohg-the-omen
+boss-radagon-of-the-golden-order-elden-beast	bonfire-elden-throne-2
+bonfire-elden-throne-2	boss-godfrey-first-elden-lord-hoarah-loux
+boss-godfrey-first-elden-lord-hoarah-loux	bonfire-divine-bridge-2
+bonfire-divine-bridge-2	boss-sir-gideon-ofnir-the-all-knowing
+boss-sir-gideon-ofnir-the-all-knowing	bonfire-queen-s-bedchamber-2
+boss-godfrey-first-elden-lord-hoarah-loux	bonfire-erdtree-sanctuary-2
+bonfire-erdtree-sanctuary-2	bonfire-leyndell-capital-of-ash
+bonfire-leyndell-capital-of-ash	bonfire-east-capital-rampart-2
+boss-blackgaol-knight	bonfire-ellac-river-downstream
+boss-blackgaol-knight	boss-ghostflame-dragon
+boss-ghostflame-dragon	bonfire-fog-rift-catacombs
+boss-ghostflame-dragon	bonfire-castle-front
+bonfire-fog-rift-catacombs	boss-rellana-twin-moon-knight
+boss-rellana-twin-moon-knight	bonfire-belurat-gaol
+boss-rellana-twin-moon-knight	bonfire-dragon-s-pit-terminus
+bonfire-castle-front	bonfire-scorched-ruins
+bonfire-scorched-ruins	bonfire-gravesite-plain
+bonfire-gravesite-plain	bonfire-cliffroad-terminus
+bonfire-scorched-ruins	bonfire-three-path-cross
+bonfire-three-path-cross	bonfire-greatbridge-north
+bonfire-three-path-cross	bonfire-pillar-path-cross
+bonfire-greatbridge-north	bonfire-main-gate-cross
+bonfire-greatbridge-north	bonfire-pillar-path-waypoint
+bonfire-pillar-path-waypoint	bonfire-ellac-river-cave
+bonfire-ellac-river-cave	boss-chief-bloodfiend
+boss-chief-bloodfiend	bonfire-rivermouth-cave
+bonfire-rivermouth-cave	boss-lamenter
+bonfire-pillar-path-waypoint	bonfire-ruined-forge-lava-intake
+bonfire-ellac-river-downstream	bonfire-dragon-s-pit
+boss-lamenter	boss-red-bear
+bonfire-three-path-cross	boss-divine-beast-dancing-lion
+bonfire-dragon-s-pit	boss-demi-human-swordmaster-onze
+boss-black-knight-edreed	boss-commander-gaius
+boss-commander-gaius	boss-black-knight-garrew
+boss-black-knight-garrew	boss-ralva-the-great-red-bear
+boss-black-knight-garrew	boss-metyr-mother-of-fingers
+boss-metyr-mother-of-fingers	boss-count-ymir-mother-of-fingers
+boss-count-ymir-mother-of-fingers	boss-ghostflame-dragon-2
+boss-ghostflame-dragon-2	boss-rakshasa
+boss-ghostflame-dragon-2	boss-dryleaf-dane
+boss-dryleaf-dane	boss-tree-sentinel-torch
+boss-rakshasa	boss-golden-hippopotamus
+boss-golden-hippopotamus	boss-tree-sentinel-shield
+boss-count-ymir-mother-of-fingers	boss-curseblade-labirith
+boss-curseblade-labirith	boss-death-knight-twin-axes
+boss-golden-hippopotamus	boss-messmer-the-impaler
+boss-death-knight-longhaft-axe	bonfire-taylew-s-ruined-forge
+bonfire-taylew-s-ruined-forge	bonfire-temple-town-ruins
+bonfire-temple-town-ruins	bonfire-ancient-ruins-base
+bonfire-ancient-ruins-base	bonfire-scorpion-river-catacombs
+bonfire-temple-town-ruins	bonfire-ravine-north
+bonfire-ancient-ruins-base	boss-divine-beast-dancing-lion-2
+bonfire-scorpion-river-catacombs	boss-romina-saint-of-the-bud
+bonfire-ancient-ruins-base	boss-rugalea-the-great-red-bear
+boss-dancer-of-ranah	bonfire-finger-ruins-of-rhia
+bonfire-finger-ruins-of-rhia	boss-ghostflame-dragon-3
+boss-ghostflame-dragon-3	boss-putrescent-knight
+boss-putrescent-knight	bonfire-cerulean-coast-cross
+boss-putrescent-knight	bonfire-cerulean-coast-west
+bonfire-cerulean-coast-west	bonfire-cerulean-coast
+bonfire-cerulean-coast	bonfire-the-fissure
+boss-death-rite-bird-5	bonfire-lamenter-s-gaol
+bonfire-lamenter-s-gaol	boss-demi-human-queen-marigga
+boss-demi-human-queen-marigga	bonfire-charo-s-hidden-grave
+boss-ancient-dragon-man	bonfire-jagged-peak-mountainside
+boss-ancient-dragon-man	bonfire-jagged-peak-summit
+bonfire-jagged-peak-summit	boss-bayle-the-dread
+bonfire-jagged-peak-mountainside	boss-ancient-dragon-senessax
+bonfire-jagged-peak-mountainside	bonfire-rest-of-the-dread-dragon
+bonfire-rest-of-the-dread-dragon	boss-jagged-peak-drake
+boss-ancient-dragon-senessax	boss-jagged-peak-drake-duo-encounter
+boss-jori-elder-inquisitor	bonfire-church-ruins
+bonfire-church-ruins	bonfire-woodland-trail
+bonfire-woodland-trail	bonfire-forsaken-graveyard
+bonfire-forsaken-graveyard	bonfire-abyssal-woods
+bonfire-woodland-trail	bonfire-divided-falls
+bonfire-abyssal-woods	boss-midra-lord-of-frenzied-flame
+boss-fallingstar-beast-3	bonfire-hinterland
+boss-fallingstar-beast-3	bonfire-scaduview
+bonfire-scaduview	bonfire-shadow-keep-back-gate
+bonfire-shadow-keep-back-gate	bonfire-scadutree-base
+bonfire-shadow-keep-back-gate	bonfire-hinterland-bridge
+bonfire-scadutree-base	bonfire-fingerstone-hill
+bonfire-scadutree-base	boss-scadutree-avatar
+boss-promised-consort-radahn	bonfire-divine-gate-front-staircase
+boss-promised-consort-radahn	bonfire-gate-of-divinity
+boss-promised-consort-radahn	bonfire-first-rise
+boss-promised-consort-radahn	bonfire-spiral-rise
+bonfire-first-rise	bonfire-enir-ilim-outer-wall
+bonfire-enir-ilim-outer-wall	bonfire-cleansing-chamber-anteroom
+bonfire-cave-of-knowledge	bonfire-stranded-graveyard
+bonfire-stormhill-shack	bonfire-castleward-tunnel
+bonfire-stormhill-shack	bonfire-warmaster-s-shack
+bonfire-castleward-tunnel	bonfire-margit-the-fell-omen
+bonfire-castleward-tunnel	bonfire-saintsbridge
+bonfire-margit-the-fell-omen	bonfire-deathtouched-catacombs
+bonfire-warmaster-s-shack	bonfire-limgrave-tower-bridge
+bonfire-saintsbridge	bonfire-divine-tower-of-limgrave
+bonfire-stormveil-main-gate	bonfire-gateside-chamber
+bonfire-stormveil-main-gate	bonfire-rampart-tower
+bonfire-gateside-chamber	bonfire-stormveil-cliffside
+bonfire-gateside-chamber	bonfire-liftside-chamber
+bonfire-stormveil-cliffside	bonfire-secluded-cell
+bonfire-rampart-tower	bonfire-godrick-the-grafted
+bonfire-east-raya-lucaria-gate	bonfire-bellum-church
+bonfire-east-raya-lucaria-gate	bonfire-frenzied-flame-village-outskirts
+bonfire-bellum-church	bonfire-grand-lift-of-dectus
+bonfire-bellum-church	bonfire-church-of-inhibition
+bonfire-ruin-strewn-precipice	bonfire-ruin-strewn-precipice-overlook
+bonfire-ruin-strewn-precipice	bonfire-magma-wyrm-makar
+bonfire-moonlight-altar	bonfire-cathedral-of-manus-celes
+bonfire-moonlight-altar	bonfire-altar-south
+bonfire-schoolhouse-classroom	bonfire-church-of-the-cuckoo
+bonfire-schoolhouse-classroom	bonfire-debate-parlor
+bonfire-church-of-the-cuckoo	bonfire-raya-lucaria-grand-library
+bonfire-underground-roadside	bonfire-forsaken-depths
+bonfire-underground-roadside	bonfire-frenzied-flame-proscription
+bonfire-forsaken-depths	bonfire-leyndell-catacombs
+bonfire-forsaken-depths	bonfire-cathedral-of-the-forsaken
+bonfire-aeonia-swamp-shore	bonfire-astray-from-caelid-highway-north
+bonfire-aeonia-swamp-shore	bonfire-heart-of-aeonia
+bonfire-astray-from-caelid-highway-north	bonfire-inner-aeonia
+bonfire-giant-s-gravepost	bonfire-church-of-repose
+bonfire-giant-s-gravepost	bonfire-fire-giant
+bonfire-church-of-repose	bonfire-foot-of-the-forge
+bonfire-church-of-repose	bonfire-forge-of-the-giants
+bonfire-foot-of-the-forge	bonfire-giants-mountaintop-catacombs
+bonfire-fire-giant	bonfire-giant-conquering-hero-s-grave
+bonfire-consecrated-snowfield	bonfire-inner-consecrated-snowfield
+bonfire-consecrated-snowfield	bonfire-apostate-derelict
+bonfire-inner-consecrated-snowfield	bonfire-ordina-liturgical-town
+bonfire-inner-consecrated-snowfield	bonfire-consecrated-snowfield-catacombs
+bonfire-ordina-liturgical-town	bonfire-cave-of-the-forlorn
+bonfire-apostate-derelict	bonfire-yelough-anix-tunnel
+bonfire-prayer-room	bonfire-elphael-inner-wall
+bonfire-prayer-room	bonfire-haligtree-roots
+bonfire-elphael-inner-wall	bonfire-drainage-channel
+bonfire-elphael-inner-wall	bonfire-malenia-goddess-of-rot
+bonfire-ainsel-river-main	bonfire-nokstella-eternal-city
+bonfire-ainsel-river-main	bonfire-nokstella-waterfall-basin
+bonfire-castle-ensis-checkpoint	bonfire-castle-lord-s-chamber
+bonfire-castle-ensis-checkpoint	bonfire-ensis-moongazing-grounds
+bonfire-stone-coffin-fissure	bonfire-fissure-cross
+bonfire-stone-coffin-fissure	bonfire-fissure-depths
+bonfire-fissure-cross	bonfire-fissure-waypoint
+bonfire-fissure-cross	bonfire-garden-of-deep-purple
+bonfire-grand-altar-of-dragon-communion	bonfire-foot-of-the-jagged-peak
+bonfire-belurat-tower-settlement	bonfire-small-private-altar
+bonfire-belurat-tower-settlement	bonfire-stagefront
+bonfire-small-private-altar	bonfire-theatre-of-the-divine-beast
+bonfire-viaduct-minor-tower	bonfire-rauh-ancient-ruins-east
+bonfire-viaduct-minor-tower	bonfire-ancient-ruins-grand-stairway
+bonfire-rauh-ancient-ruins-east	bonfire-rauh-ancient-ruins-west
+bonfire-rauh-ancient-ruins-east	bonfire-church-of-the-bud-main-entrance
+bonfire-rauh-ancient-ruins-west	bonfire-church-of-the-bud
+bonfire-highroad-cross	bonfire-scadu-altus-west
+bonfire-highroad-cross	bonfire-behind-the-fort-of-reprimand
+bonfire-scadu-altus-west	bonfire-moorth-ruins
+bonfire-scadu-altus-west	bonfire-scaduview-cross
+bonfire-moorth-ruins	bonfire-moorth-highway-south
+bonfire-moorth-ruins	bonfire-bonny-village
+bonfire-moorth-highway-south	bonfire-fort-of-reprimand
+bonfire-moorth-highway-south	bonfire-bridge-leading-to-the-village
+bonfire-fort-of-reprimand	bonfire-church-district-highroad
+bonfire-behind-the-fort-of-reprimand	bonfire-cathedral-of-manus-metyr
+bonfire-scaduview-cross	bonfire-finger-birthing-grounds
+bonfire-bonny-village	bonfire-castle-watering-hole
+bonfire-bridge-leading-to-the-village	bonfire-recluses-river-upstream
+bonfire-church-district-highroad	bonfire-recluses-river-downstream
+bonfire-cathedral-of-manus-metyr	bonfire-darklight-catacombs
+bonfire-finger-birthing-grounds	bonfire-bonny-gaol
+bonfire-castle-watering-hole	bonfire-ruined-forge-of-starfall-past
+bonfire-manse-hall	bonfire-midra-s-library
+bonfire-manse-hall	bonfire-second-floor-chamber
+bonfire-midra-s-library	bonfire-discussion-chamber
+bonfire-shadow-keep-main-gate	bonfire-main-gate-plaza
+bonfire-church-district-entrance	bonfire-sunken-chapel
+bonfire-church-district-entrance	bonfire-tree-worship-passage
+bonfire-sunken-chapel	bonfire-tree-worship-sanctum
+bonfire-storehouse-first-floor	bonfire-storehouse-fourth-floor
+bonfire-storehouse-first-floor	bonfire-dark-chamber-entrance
+bonfire-storehouse-fourth-floor	bonfire-storehouse-seventh-floor
+bonfire-storehouse-fourth-floor	bonfire-storehouse-back-section
+bonfire-storehouse-seventh-floor	bonfire-storehouse-loft
+bonfire-dark-chamber-entrance	bonfire-west-rampart
+bonfire-storehouse-back-section	bonfire-messmer-s-dark-chamber
+boss-night-s-cavalry	bonfire-prayer-room
+bonfire-drainage-channel	bonfire-ainsel-river-main
+bonfire-artist-s-shack	boss-midra-lord-of-frenzied-flame
+bonfire-forsaken-graveyard	boss-esgar-priest-of-blood
+boss-mohg-the-omen	bonfire-cocoon-of-the-empyrean
+bonfire-palace-approach-ledge-road	boss-godfrey-first-elden-lord-golden-shade
+boss-esgar-priest-of-blood	bonfire-dragon-temple-rooftop
+boss-mohg-the-omen	bonfire-east-capital-rampart-2
+bonfire-erdtree-sanctuary-2	boss-loretta-knight-of-the-haligtree
+boss-loretta-knight-of-the-haligtree	bonfire-worshippers-woods
+bonfire-dragon-temple-transept	bonfire-grand-cloister
+bonfire-lake-of-rot-shoreside	bonfire-deeproot-depths
+boss-crucible-knight-siluria	bonfire-ancestral-woods
+boss-mimic-tear	bonfire-ainsel-river-downstream
+boss-dragonkin-soldier-of-nokstella	bonfire-subterranean-inquisition-chamber
+boss-radagon-of-the-golden-order-elden-beast	bonfire-enir-ilim-outer-wall
+bonfire-nokstella-eternal-city	bonfire-church-district-entrance
+bonfire-across-the-roots	bonfire-stormveil-main-gate
+bonfire-godrick-the-grafted	bonfire-astray-from-caelid-highway-north
+bonfire-heart-of-aeonia	bonfire-belurat-tower-settlement
+bonfire-aeonia-swamp-shore	bonfire-fractured-marika
+bonfire-fractured-marika	bonfire-leyndell-catacombs
+bonfire-forsaken-depths	bonfire-table-of-lost-grace
+bonfire-theatre-of-the-divine-beast	bonfire-cave-of-knowledge
+bonfire-volcano-manor	boss-magma-wyrm-makar
+bonfire-lake-facing-cliffs	bonfire-raya-lucaria-grand-library
+bonfire-church-of-the-cuckoo	bonfire-frenzied-flame-village-outskirts
+bonfire-gate-of-divinity	bonfire-smoldering-church
+bonfire-cathedral-of-the-forsaken	bonfire-stormhill-shack
+bonfire-lower-capital-church	bonfire-giant-conquering-hero-s-grave
+bonfire-stranded-graveyard	boss-ancient-hero-of-zamor
+boss-ancestor-spirit	boss-putrid-crystalian-trio
+bonfire-giant-s-gravepost	bonfire-cave-of-the-forlorn
+bonfire-consecrated-snowfield	boss-fallingstar-beast
+boss-erdtree-burial-watchdog-4	boss-abductor-virgins
+boss-flying-dragon-greyll	bonfire-fissure-depths
+bonfire-stone-coffin-fissure	bonfire-foot-of-the-jagged-peak
+bonfire-foot-of-the-jagged-peak	boss-dancer-of-ranah
+bonfire-cerulean-coast	boss-demi-human-queen-marigga
+bonfire-charo-s-hidden-grave	bonfire-recluses-river-downstream
+boss-death-rite-bird-5	bonfire-second-floor-chamber
+bonfire-discussion-chamber	boss-jagged-peak-drake-duo-encounter
+bonfire-fort-of-reprimand	boss-demi-human-swordmaster-onze
+bonfire-main-gate-cross	bonfire-ensis-moongazing-grounds
+bonfire-castle-lord-s-chamber	boss-death-knight-twin-axes
+boss-messmer-the-impaler	bonfire-main-gate-plaza
+bonfire-main-gate-plaza	bonfire-west-rampart
+bonfire-storehouse-loft	boss-fallingstar-beast-3
+bonfire-gravesite-plain	bonfire-church-of-the-bud
+bonfire-rauh-ancient-ruins-west	boss-romina-saint-of-the-bud
+bonfire-viaduct-minor-tower	bonfire-hidden-path-to-the-haligtree
+boss-rugalea-the-great-red-bear	boss-spiritcaller-snail-2
+bonfire-zamor-ruins	boss-night-s-cavalry-duo
+boss-night-s-cavalry-6	bonfire-sealed-tunnel
+bonfire-debate-parlor	bonfire-ruin-strewn-precipice-overlook
+bonfire-magma-wyrm-makar	bonfire-cathedral-of-manus-celes

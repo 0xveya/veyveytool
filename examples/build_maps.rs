@@ -10,8 +10,6 @@ use veyveytool_core::maps::warp::{self, Destination, DestinationKind};
 use veyveytool_inspector::map3d::MapFootprint;
 use veyveytool_inspector::{Catalog, Title, discover};
 
-const OBSERVED_ON: &str = "2026-12-23";
-
 struct AreaData {
     id: String,
     name: String,
@@ -30,8 +28,6 @@ struct PlaceOut {
 }
 
 struct RouteOut {
-    id: String,
-    kind: &'static str,
     from: String,
     to: String,
 }
@@ -414,7 +410,7 @@ fn build_routes(areas: &[AreaData]) -> Vec<RouteOut> {
         }
         let mut in_tree = vec![false; m];
         in_tree[0] = true;
-        for step in 1..m {
+        for _ in 1..m {
             let mut best = None;
             for u in 0..m {
                 if !in_tree[u] {
@@ -435,8 +431,6 @@ fn build_routes(areas: &[AreaData]) -> Vec<RouteOut> {
             if let Some((_, u, v)) = best {
                 in_tree[v] = true;
                 routes.push(RouteOut {
-                    id: format!("path-{}-{step}", area.id),
-                    kind: "path",
                     from: area.places[u].id.clone(),
                     to: area.places[v].id.clone(),
                 });
@@ -448,7 +442,7 @@ fn build_routes(areas: &[AreaData]) -> Vec<RouteOut> {
     if n >= 2 {
         let mut in_tree = vec![false; n];
         in_tree[0] = true;
-        for step in 1..n {
+        for _ in 1..n {
             let mut best = None;
             for u in 0..n {
                 if !in_tree[u] || areas[u].places.is_empty() {
@@ -480,8 +474,6 @@ fn build_routes(areas: &[AreaData]) -> Vec<RouteOut> {
                     }
                 }
                 routes.push(RouteOut {
-                    id: format!("conn-{}-{}-{step}", areas[u].id, areas[v].id),
-                    kind: "connection",
                     from: areas[u].places[pair.0].id.clone(),
                     to: areas[v].places[pair.1].id.clone(),
                 });
@@ -689,7 +681,7 @@ fn build_areas(
     areas
 }
 
-fn write_tables(folder: &Path, game: &str, areas: &[AreaData], routes: &[RouteOut]) -> Result<()> {
+fn write_tables(folder: &Path, areas: &[AreaData], routes: &[RouteOut]) -> Result<()> {
     let mut layers = String::from("area\tcenter\tname\n");
     let mut geometry = String::from("layer\tkind\tpoints\n");
     let mut places = String::from("id\tkind\tname\tarea\tdestination\toffset\n");
@@ -712,18 +704,12 @@ fn write_tables(folder: &Path, game: &str, areas: &[AreaData], routes: &[RouteOu
             )?;
         }
     }
-    let mut lines = String::from("id\tkind\tfrom\tto\n");
+    let mut lines = String::from("from\tto\n");
     for route in routes {
-        writeln!(
-            lines,
-            "{}\t{}\t{}\t{}",
-            route.id, route.kind, route.from, route.to
-        )?;
+        writeln!(lines, "{}\t{}", route.from, route.to)?;
     }
-    let source = format!("uri\tobserved_on\nveyveytool://native-maps/{game}\t{OBSERVED_ON}\n");
     fs::create_dir_all(folder)?;
     for (name, table) in [
-        ("source", source),
         ("layers", layers),
         ("geometry", geometry),
         ("places", places),
@@ -741,7 +727,7 @@ fn build_game(game: GameEdition, out_root: &Path) -> Result<()> {
     let footprints = title.map(load_footprints).unwrap_or_default();
     let areas = build_areas(game, &group_by_area(game, title), &footprints);
     let routes = build_routes(&areas);
-    write_tables(&out_root.join(name), name, &areas, &routes)?;
+    write_tables(&out_root.join(name), &areas, &routes)?;
     eprintln!(
         "  {} areas, {} places, {} routes",
         areas.len(),

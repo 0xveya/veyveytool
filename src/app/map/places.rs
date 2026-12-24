@@ -4,7 +4,7 @@ impl Desktop {
     /// The canonical annotation target of a place (shared across aliases).
     pub(super) fn annotation(geometry: &Geometry, index: usize) -> Option<AnnotationTarget> {
         let place = geometry.pack.places.get(index)?;
-        geometry.pack.annotation_target(&place.id).ok()
+        Some(geometry.pack.annotation_target(place))
     }
 
     pub(in crate::app) fn manual(
@@ -87,16 +87,6 @@ impl Desktop {
                 if !query.is_empty() && !search::fuzzy_matches(&place.name, &query) {
                     return false;
                 }
-                // Landmarks crowd the overview; show them once zoomed in.
-                if place.icon == MarkerIcon::Landmark
-                    && query.is_empty()
-                    && view.area.is_none()
-                    && view.scale > 0.
-                    && view.scale < 2.2
-                    && view.selected != Some(*index)
-                {
-                    return false;
-                }
                 match view.marks {
                     Marks::All => true,
                     Marks::Open => !is_done(self.effective(geometry, *index)),
@@ -126,31 +116,15 @@ impl Desktop {
         let Some(geometry) = self.geometry(game) else {
             return;
         };
-        let ids: Vec<&str> = geometry
-            .pack
-            .places
-            .iter()
-            .filter(|p| matches!(p.warp, Some(WarpTarget::Catalog { .. })))
-            .map(|p| p.id.as_str())
-            .take(maps::tracking::MAX_WATCHES)
-            .collect();
-        match geometry.pack.tracking_watches(ids) {
-            Ok(watches) if !watches.is_empty() => {
-                // Background subscription: not a user action, so it does not
-                // block the UI with a pending state.
-                if let Err(error) =
-                    self.client
-                        .send(Request::WatchMap(maps::tracking::WatchRequest {
-                            game: geometry.game,
-                            expected_pid: pid,
-                            watches,
-                        }))
-                {
-                    self.set_status(format!("Observe map: {error:#}"), true);
-                }
-            }
-            Ok(_) => {}
-            Err(error) => self.set_status(format!("Observe map: {error:#}"), true),
+        // Background subscription: not a user action, so it does not
+        // block the UI with a pending state.
+        let request = Request::WatchMap(maps::tracking::WatchRequest {
+            game: geometry.game,
+            expected_pid: pid,
+            watches: geometry.pack.tracking_watches(),
+        });
+        if let Err(error) = self.client.send(request) {
+            self.set_status(format!("Observe map: {error:#}"), true);
         }
     }
 

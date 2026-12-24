@@ -1,14 +1,5 @@
 use super::*;
 
-/// Sort key for the place finder: warpable bonfires and bosses first, landmarks last.
-fn place_find_sort_key(has_warp: bool, kind: &str) -> (bool, bool, bool) {
-    (
-        !has_warp,
-        !matches!(kind, "bonfire" | "boss"),
-        kind == "landmark",
-    )
-}
-
 fn hidden_except_category(name: &'static str) -> BTreeSet<&'static str> {
     MarkerIcon::ALL
         .iter()
@@ -120,9 +111,9 @@ impl Desktop {
             MapAction::Find(game) => self.map_open_place_finder(game, window, cx),
             MapAction::Warp(game, index) => {
                 if let Some(geometry) = self.geometry(game)
-                    && let Some(target) = geometry.warp(index)
+                    && let Some(place) = geometry.pack.places.get(index)
                 {
-                    self.execute_map_warp(game, geometry.game, target, cx);
+                    self.execute_map_warp(game, geometry.game, place.warp(), cx);
                 }
             }
             MapAction::WarpTarget(game, target) => {
@@ -222,14 +213,11 @@ impl Desktop {
         let Some(geometry) = self.geometry(game) else {
             return;
         };
-        let mut order: Vec<usize> = (0..geometry.pack.places.len()).collect();
-        order.sort_by_key(|i| {
-            let place = &geometry.pack.places[*i];
-            place_find_sort_key(place.warp.is_some(), &place.kind)
-        });
-        let items = order
-            .into_iter()
-            .map(|index| (index, &geometry.pack.places[index]))
+        let items = geometry
+            .pack
+            .places
+            .iter()
+            .enumerate()
             .map(|(index, place)| {
                 let area = geometry
                     .areas
@@ -295,27 +283,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{hidden_except_category, place_find_sort_key};
-
-    #[test]
-    fn place_find_sort_key_orders_warpable_bonfires_and_bosses_before_landmarks() {
-        let mut places = [
-            ("landmark", false),
-            ("item", true),
-            ("bonfire", true),
-            ("boss", false),
-        ];
-        places.sort_by_key(|(kind, has_warp)| place_find_sort_key(*has_warp, kind));
-        assert_eq!(
-            places,
-            [
-                ("bonfire", true),
-                ("item", true),
-                ("boss", false),
-                ("landmark", false),
-            ]
-        );
-    }
+    use super::hidden_except_category;
 
     #[test]
     fn hidden_except_category_keeps_only_requested_icon() {

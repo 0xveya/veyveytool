@@ -177,21 +177,13 @@ fn paint_map_routes(
     accent: u32,
 ) {
     for route in &geometry.routes {
-        let connected = selected.is_some() && (route.from == selected || route.to == selected);
+        let connected = selected.is_some_and(|i| route.from == i || route.to == i);
         if !all_routes && !connected {
             continue;
         }
         let mut line = PathBuilder::stroke(px(if connected { 2.5 } else { 1.2 }));
-        if route.one_way {
-            line = line.dash_array(&[px(5.), px(4.)]);
-        }
-        for (i, p) in route.points.iter().enumerate() {
-            if i == 0 {
-                line.move_to(transform.to_screen(*p));
-            } else {
-                line.line_to(transform.to_screen(*p));
-            }
-        }
+        line.move_to(transform.to_screen(geometry.places[route.from]));
+        line.line_to(transform.to_screen(geometry.places[route.to]));
         if let Ok(line) = line.build() {
             window.paint_path(
                 line,

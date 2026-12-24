@@ -6,8 +6,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use veyveytool_games::{bloodborne, darksouls1, darksouls2, eldenring};
 
-pub const MAX_WATCHES: usize = 256;
-
 /// The player's native position and the map (area, block, ...) it is in.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PlayerPosition {
@@ -44,10 +42,6 @@ pub struct WatchRequest {
 impl WatchRequest {
     pub fn validate(&self) -> Result<()> {
         anyhow::ensure!(self.expected_pid > 0, "Attach before observing a map");
-        anyhow::ensure!(
-            self.watches.len() <= MAX_WATCHES,
-            "Observe at most {MAX_WATCHES} visible map locations"
-        );
         let destinations = warp::destinations(self.game);
         let ids: std::collections::BTreeSet<_> =
             destinations.iter().map(|d| d.id.as_str()).collect();

@@ -59,7 +59,6 @@ fn format_position_note_header(
 
 fn automatic_observation_label(
     observed: Option<&ObservationState>,
-    has_warp: bool,
     attached_here: bool,
 ) -> &'static str {
     match observed {
@@ -68,21 +67,18 @@ fn automatic_observation_label(
             "Not tracked for this game yet"
         }
         Some(ObservationState::Unknown { .. }) => "Unknown (read failed)",
-        None if has_warp && attached_here => "Waiting for the game",
-        None if has_warp => "Attach to read",
-        None => "Not tracked",
+        None if attached_here => "Waiting for the game",
+        None => "Attach to read",
     }
 }
 
-fn route_connection_for(route: &RouteLine, index: usize) -> Option<(usize, &'static str)> {
-    let (other, arrow) = if route.from == Some(index) {
-        (route.to, "→")
-    } else if route.to == Some(index) {
-        (route.from, if route.one_way { "←" } else { "→" })
+/// The place at the other end of a line from `index`.
+fn other_end(route: &RouteLine, index: usize) -> Option<usize> {
+    if route.from == index {
+        Some(route.to)
     } else {
-        return None;
-    };
-    other.map(|target| (target, arrow))
+        (route.to == index).then_some(route.from)
+    }
 }
 
 impl Desktop {
@@ -415,9 +411,7 @@ impl Desktop {
         if let Some(anchor) = self.place_3d_anchor_row(game, geometry, index, cx) {
             body = body.child(anchor);
         }
-        if let Some(warp_btn) = self.place_warp_button(game, geometry, index, attached_here, cx) {
-            body = body.child(warp_btn);
-        }
+        body = body.child(self.place_warp_button(game, index, attached_here, cx));
         if let Some(notes) = self.place_notes_section(game, geometry, index, window, cx) {
             body = body.child(notes);
         }
@@ -444,7 +438,7 @@ impl Desktop {
         let (manual, goal) = self.manual(geometry, index);
         let observed = self.observed(geometry, index);
         let done = done_state(&place.kind);
-        let automatic = automatic_observation_label(observed, place.warp.is_some(), attached_here);
+        let automatic = automatic_observation_label(observed, attached_here);
         let marked = manual == Some(done);
         column()
             .gap_1()
@@ -536,37 +530,27 @@ impl Desktop {
     fn place_warp_button(
         &self,
         game: Game,
-        geometry: &Geometry,
         index: usize,
         attached_here: bool,
         cx: &Context<Self>,
-    ) -> Option<AnyElement> {
-        let place = &geometry.pack.places[index];
-        let warp = geometry.warp(index).is_some();
-        if !warp && place.kind != "boss" {
-            return None;
-        }
-        let ready = warp && attached_here && self.ready();
-        Some(
-            self.button(
-                format!("map-warp-{game:?}-{index}"),
-                "Warp here",
-                Action::Map(MapAction::Warp(game, index)),
-                ready,
-                cx,
-            )
-            .primary()
-            .icon(icon("travel"))
-            .w_full()
-            .tooltip(if !warp {
-                "Travel has no warp to this boss"
-            } else if ready {
-                "Uses the travel warp for this location"
-            } else {
-                "Attach to the game to warp"
-            })
-            .into_any_element(),
+    ) -> AnyElement {
+        let ready = attached_here && self.ready();
+        self.button(
+            format!("map-warp-{game:?}-{index}"),
+            "Warp here",
+            Action::Map(MapAction::Warp(game, index)),
+            ready,
+            cx,
         )
+        .primary()
+        .icon(icon("travel"))
+        .w_full()
+        .tooltip(if ready {
+            "Uses the travel warp for this location"
+        } else {
+            "Attach to the game to warp"
+        })
+        .into_any_element()
     }
 
     /// Notes for this place in the active instance, with `[[links]]`.
@@ -638,7 +622,7 @@ impl Desktop {
         )
     }
 
-    /// Connected places, in route direction.
+    /// The places this one is joined to.
     fn place_connected_section(
         &self,
         game: Game,
@@ -649,7 +633,7 @@ impl Desktop {
         let mut connected = column().gap_1();
         let mut any = false;
         for route in &geometry.routes {
-            let Some((other, arrow)) = route_connection_for(route, index) else {
+            let Some(other) = other_end(route, index) else {
                 continue;
             };
             any = true;
@@ -666,10 +650,8 @@ impl Desktop {
                     row()
                         .w_full()
                         .gap_2()
-                        .child(muted(arrow))
                         .child(marker(target.icon, 14.))
-                        .child(label(target.name.clone()).truncate())
-                        .when(route.one_way, |s| s.child(muted("one-way"))),
+                        .child(label(target.name.clone()).truncate()),
                 )
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.map_action(MapAction::Select(game, Some(other), true), window, cx)
@@ -725,8 +707,7 @@ impl Desktop {
 mod tests {
     use super::{
         GameEdition, ObservationState, ProgressState, RouteLine, automatic_observation_label,
-        bonfire_progress_label, format_position_note_header, route_connection_for,
-        unplaced_note_summary,
+        bonfire_progress_label, format_position_note_header, other_end, unplaced_note_summary,
     };
 
     #[test]
@@ -789,7 +770,6 @@ mod tests {
                 Some(&ObservationState::Known {
                     state: ProgressState::Dead
                 }),
-                true,
                 true
             ),
             "Killed"
@@ -799,7 +779,6 @@ mod tests {
                 Some(&ObservationState::Unknown {
                     reason: "No verified flag".into()
                 }),
-                true,
                 true
             ),
             "Not tracked for this game yet"
@@ -809,44 +788,22 @@ mod tests {
                 Some(&ObservationState::Unknown {
                     reason: "pointer null".into()
                 }),
-                true,
                 true
             ),
             "Unknown (read failed)"
         );
         assert_eq!(
-            automatic_observation_label(None, true, true),
+            automatic_observation_label(None, true),
             "Waiting for the game"
         );
-        assert_eq!(
-            automatic_observation_label(None, true, false),
-            "Attach to read"
-        );
-        assert_eq!(
-            automatic_observation_label(None, false, false),
-            "Not tracked"
-        );
+        assert_eq!(automatic_observation_label(None, false), "Attach to read");
     }
 
     #[test]
-    fn route_connection_for_handles_forward_reverse_and_one_way() {
-        let two_way = RouteLine {
-            points: Vec::new(),
-            one_way: false,
-            from: Some(1),
-            to: Some(2),
-        };
-        assert_eq!(route_connection_for(&two_way, 1), Some((2, "→")));
-        assert_eq!(route_connection_for(&two_way, 2), Some((1, "→")));
-        assert_eq!(route_connection_for(&two_way, 3), None);
-
-        let one_way = RouteLine {
-            points: Vec::new(),
-            one_way: true,
-            from: Some(1),
-            to: Some(2),
-        };
-        assert_eq!(route_connection_for(&one_way, 1), Some((2, "→")));
-        assert_eq!(route_connection_for(&one_way, 2), Some((1, "←")));
+    fn a_line_leads_to_its_other_end() {
+        let route = RouteLine { from: 1, to: 2 };
+        assert_eq!(other_end(&route, 1), Some(2));
+        assert_eq!(other_end(&route, 2), Some(1));
+        assert_eq!(other_end(&route, 3), None);
     }
 }

@@ -6,10 +6,10 @@ time.
 
 Depended on by `veyveytool-core` (`crates/core/src/maps/library/schematic.rs`).
 
-- `schematic!("<game>")`: reads `source.tsv`, `layers.tsv`, `geometry.tsv`,
+- `schematic!("<game>")`: reads `layers.tsv`, `geometry.tsv`,
   `places.tsv` and `routes.tsv` from `data/maps/tables/<game>/`, validates
   column headers, field counts and JSON-encoded points, and expands to a `Tables` literal referencing the caller's
-  `SourceRow`, `LayerRow`, `GeometryRow`, `PlaceRow` and `RouteRow` structs.
+  `LayerRow`, `GeometryRow`, `PlaceRow` and `RouteRow` structs.
 - Dependency tracking: emits `const _: &str = include_str!(...)` for each TSV
   so `rustc` rebuilds when a map table changes on stable Rust.
 
