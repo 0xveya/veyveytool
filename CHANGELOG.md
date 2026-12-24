@@ -4,6 +4,12 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.27 — 2026-12-24
+
+### Fixed
+- When a game stops late, on Linux, it gets its own state back before it goes
+  on. Before, that could end the game.
+
 ## 0.5.26 — 2026-12-24
 
 ### Fixed

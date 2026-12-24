@@ -257,7 +257,11 @@ impl Traced {
     }
 
     fn interrupt(&mut self) -> SysResult {
-        ptrace::interrupt(self.pid).map_err(|e| SysError::ptrace(PtraceAction::Wait, e))?;
+        if let Err(e) = ptrace::interrupt(self.pid) {
+            // Not ours any more: the game ended.
+            self.attached &= e != nix::errno::Errno::ESRCH;
+            return Err(SysError::ptrace(PtraceAction::Wait, e));
+        }
         let signal = self.wait_stop()?;
         // Completion can win the race with a timeout interrupt. Only the
         // trampoline's own trap may be consumed during cleanup.
@@ -279,7 +283,11 @@ impl Traced {
         loop {
             match waitpid(self.pid, Some(WaitPidFlag::WNOHANG)) {
                 Err(Errno::EINTR) => {}
-                Err(e) => return Err(SysError::ptrace(PtraceAction::Wait, e)),
+                Err(e) => {
+                    // Without a child to wait for, the game ended.
+                    self.attached &= e != Errno::ECHILD;
+                    return Err(SysError::ptrace(PtraceAction::Wait, e));
+                }
                 Ok(WaitStatus::Stopped(_, signal)) => {
                     self.stopped = true;
                     return Ok(Some(signal));
@@ -377,32 +385,13 @@ impl Traced {
     /// interrupt stop; detaching before that fails and the stop would then
     /// freeze the game for good. Keep waiting for it.
     fn detach_when_stopped(&mut self) {
-        use nix::{
-            errno::Errno,
-            sys::wait::{WaitPidFlag, WaitStatus},
-        };
-        let until = Instant::now() + STALE_STOP_WAIT;
-        while Instant::now() < until {
-            if ptrace::detach(self.pid, self.pending).is_ok() {
-                self.attached = false;
-                return;
-            }
-            match waitpid(self.pid, Some(WaitPidFlag::WNOHANG)) {
-                Ok(WaitStatus::Stopped(..) | WaitStatus::PtraceEvent(..)) => {
-                    if let Some(restore) = &self.restore
-                        && restore(self.pid).is_ok()
-                    {
-                        self.restore = None;
-                    }
-                }
-                // The game ended.
-                Ok(WaitStatus::Exited(..) | WaitStatus::Signaled(..)) | Err(Errno::ECHILD) => {
-                    self.attached = false;
-                    return;
-                }
-                _ => {}
-            }
+        self.deadline = Instant::now() + STALE_STOP_WAIT;
+        // Never detach before the registers are back: the game would run on
+        // in the trampoline.
+        while self.attached && self.restore_and_detach().is_err() && self.check_deadline().is_ok() {
             thread::sleep(Duration::from_millis(5));
+            // What it was before may be wrong, when the game was killed.
+            self.stopped = tracing_stopped(self.pid);
         }
     }
 }
@@ -743,6 +732,38 @@ mod tests {
         child.wait().unwrap();
         drop(traced);
         assert!(started.elapsed() < STALE_STOP_WAIT / 2);
+    }
+
+    #[test]
+    fn a_late_stop_restores_before_the_game_goes_on() {
+        use std::{
+            process::Command,
+            sync::{Arc, Mutex},
+        };
+        let mut child = Command::new("sleep").arg("10").spawn().unwrap();
+        let pid = nix::unistd::Pid::from_raw(child.id() as i32);
+        let mut traced = Traced::attach(pid, Instant::now() + REMOTE_THREAD_TIMEOUT).unwrap();
+        ptrace::cont(pid, None).unwrap();
+        traced.stopped = false;
+        let stopped = Arc::new(Mutex::new(Vec::new()));
+        let seen = stopped.clone();
+        traced.restore = Some(Box::new(move |pid| {
+            seen.lock().unwrap().push(tracing_stopped(pid));
+            Ok(())
+        }));
+        // It stops when nobody waits for that any more.
+        ptrace::interrupt(pid).unwrap();
+        let until = Instant::now() + Duration::from_secs(2);
+        while !tracing_stopped(pid) && Instant::now() < until {
+            thread::sleep(Duration::from_millis(1));
+        }
+        traced.detach_when_stopped();
+        let tracer = proc_status(pid, "TracerPid:");
+        drop(traced);
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(*stopped.lock().unwrap(), [true]);
+        assert_eq!(tracer.as_deref(), Some("0"));
     }
 
     #[test]
