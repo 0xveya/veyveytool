@@ -39,6 +39,8 @@ pub(in crate::app) struct View3d {
     camera: Camera,
     view_of: Option<(Title, u32)>,
     pub(super) overlay: Overlay,
+    /// What the overlay's hitboxes and effects were last computed from.
+    active: Option<view::ActiveAt>,
     drag: Option<(Point<Pixels>, Drag)>,
     last_input: Option<std::time::Instant>,
     focus: Option<FocusHandle>,
@@ -86,6 +88,7 @@ impl Default for View3d {
                 angle_guides: true,
                 ..Overlay::default()
             },
+            active: None,
             drag: None,
             last_input: None,
             focus: None,

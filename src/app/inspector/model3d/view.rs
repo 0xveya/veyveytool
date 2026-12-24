@@ -3,7 +3,40 @@
 use super::scene::{Clip, Scene, clip_length, timing_log};
 use super::*;
 use crate::app::viewports::Viewport;
+use std::sync::Weak;
 use veyveytool_inspector::model::{Active, Mat4, SpriteTextures, root_motion};
+
+/// Everything the hitboxes and effects on the overlay depend on. While nothing
+/// of it changes (a paused clip under a turning camera) they stay as they are.
+pub(super) struct ActiveAt {
+    data: Weak<EnemyData>,
+    model: Weak<Model>,
+    animation: Option<Weak<Animation>>,
+    effects: Option<Weak<Effects>>,
+    clip: Option<u64>,
+    time: f32,
+    hitboxes: bool,
+    label: Option<String>,
+}
+
+impl ActiveAt {
+    fn is_same(&self, other: &Self) -> bool {
+        fn same<T>(a: &Option<Weak<T>>, b: &Option<Weak<T>>) -> bool {
+            match (a, b) {
+                (Some(a), Some(b)) => a.ptr_eq(b),
+                (None, None) => true,
+                _ => false,
+            }
+        }
+        self.data.ptr_eq(&other.data)
+            && self.model.ptr_eq(&other.model)
+            && same(&self.animation, &other.animation)
+            && same(&self.effects, &other.effects)
+            && self.clip == other.clip
+            && self.time.to_bits() == other.time.to_bits()
+            && self.hitboxes == other.hitboxes
+    }
+}
 
 fn notice(text: String) -> AnyElement {
     column().p_4().child(muted(text)).into_any_element()
@@ -172,25 +205,41 @@ impl Desktop {
             None
         };
         let show_hitboxes = self.inspector.view3d.show_hitboxes;
-        let mut active = if show_hitboxes || effects.is_some() {
-            active_at(data, model, clip, effects.as_deref())
-        } else {
-            Active::default()
+        let mut at = ActiveAt {
+            data: Arc::downgrade(data),
+            model: Arc::downgrade(model),
+            animation: clip.animation.as_ref().map(Arc::downgrade),
+            effects: effects.as_ref().map(Arc::downgrade),
+            clip: clip.id,
+            time: clip.time,
+            hitboxes: show_hitboxes,
+            label: None,
         };
-        if !show_hitboxes {
-            active = Active {
-                sprites: active.sprites,
-                ..Active::default()
+        let shown = self.inspector.view3d.active.as_ref();
+        if !shown.is_some_and(|shown| shown.is_same(&at)) {
+            let mut active = if show_hitboxes || effects.is_some() {
+                active_at(data, model, clip, effects.as_deref())
+            } else {
+                Active::default()
             };
+            if !show_hitboxes {
+                active = Active {
+                    sprites: active.sprites,
+                    ..Active::default()
+                };
+            }
+            at.label = (!active.labels.is_empty()).then(|| active.labels.join(" · "));
+            let view = &mut self.inspector.view3d;
+            view.overlay.hitboxes = active.hitboxes;
+            view.overlay.blasts = active.blasts;
+            view.overlay.sprites = active.sprites;
+            view.active = Some(at);
         }
         // Where the act on screen can be picked: the act chosen in the fight
         // tree, else the one whose attack is playing.
         let zones = self.ground_zones(title, self.inspector.encounters[title].tree.focus, clip.id);
         let player = &self.inspector.encounters[title].player;
         let overlay = &mut self.inspector.view3d.overlay;
-        overlay.hitboxes = active.hitboxes;
-        overlay.blasts = active.blasts;
-        overlay.sprites = active.sprites;
         if let Some(effects) = &effects
             && !Arc::ptr_eq(&overlay.sprite_textures.0, &effects.textures)
         {
@@ -201,7 +250,7 @@ impl Desktop {
         overlay.background = hex3(SURFACE);
         overlay.line = hex3(0x3a3f4a);
         overlay.accent = hex3(self.ui.appearance.accent());
-        (!active.labels.is_empty()).then(|| active.labels.join(" · "))
+        self.inspector.view3d.active.as_ref()?.label.clone()
     }
 
     fn scene(
