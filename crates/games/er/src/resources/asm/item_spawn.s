@@ -18,7 +18,7 @@ skip_quantity_adjust:
 movabs rcx, OFFSET map_item_man_impl
 mov rcx, QWORD PTR [rcx]
 lea rdx, [rbx+0x40]
-lea r8, [rbx+0xe4]
+movabs r8, OFFSET output
 xor r9d, r9d
 movabs rax, OFFSET fn_item_spawn
 call rax

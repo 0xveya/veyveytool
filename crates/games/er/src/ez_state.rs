@@ -23,7 +23,7 @@ fn create_npc_talk(ctor: u64) -> AsmFunction {
 
 #[repr(C)]
 #[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
-struct Value {
+pub(crate) struct Value {
     int: i32,
     high: i32,
     tag: i32,

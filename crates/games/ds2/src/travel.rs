@@ -22,7 +22,7 @@ const DEFAULT_SPAWN_ANIM: u32 = 3;
 
 #[repr(C, packed)]
 #[derive(Clone, Copy, bytemuck::NoUninit)]
-struct WarpRequest {
+pub(crate) struct WarpRequest {
     kind: u32,
     transition_mode: u32,
     map_id: u32,

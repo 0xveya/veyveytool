@@ -21,6 +21,11 @@ pub const fn bytes(size: u64) -> Extent {
     Extent { before: 0, size }
 }
 
+/// A slot a `T` is written to.
+pub const fn value<T>() -> Extent {
+    bytes(size_of::<T>() as u64)
+}
+
 /// A slot remote calls run from with up to `code` bytes of code, plus the
 /// running flag before it and the completion tail after it.
 pub const fn remote_code(code: u64) -> Extent {

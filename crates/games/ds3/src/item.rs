@@ -84,7 +84,7 @@ impl ItemSpawnRequest {
 
 #[repr(C, packed)]
 #[derive(Clone, Copy, bytemuck::NoUninit)]
-struct ItemArgs {
+pub(crate) struct ItemArgs {
     adjust_quantity: u32,
     max_quantity: u32,
     _item_struct_start: u32,

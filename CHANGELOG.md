@@ -20,6 +20,8 @@ since your build.
 - A 3D map's list of maps keeps your search when its pane moves to another window.
 - What a loading screen takes away is set again even when the player couldn't be
   found right after it.
+- Elden Ring: spawning items no longer lets the game write next to where dialogs
+  keep theirs.
 
 ## 0.5.24 — 2026-12-24
 

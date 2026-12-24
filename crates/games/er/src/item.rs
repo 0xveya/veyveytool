@@ -137,6 +137,7 @@ fn itemspawn(
     fun.patch::<POINTER>("fn_get_item_quantity", Function::GetPlayerItemQuantityById);
     fun.patch::<POINTER>("max_quantity", CaveAddr::MaxQuantity);
     fun.patch::<POINTER>("map_item_man_impl", BasePointer::MapItemManImpl);
+    fun.patch::<POINTER>("output", CaveAddr::ItemSpawnOutput);
     fun.patch::<POINTER>("fn_item_spawn", Function::ItemSpawn);
 
     write::<u8>(CaveAddr::ShouldCheckQuantity, is_quantity_adjustable as u8)?;

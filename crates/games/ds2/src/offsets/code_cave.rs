@@ -6,7 +6,7 @@ pub enum CaveAddr {
     ForceActFlag = 0x24,       // u8
     SavedActBuffer = 0x25,     // 0x50
 
-    ItemArgs = 0x100,       // 0x23
+    ItemArgs = 0x100,       // 0x24
     ItemSpawnStack = 0x130, // 0x300
 
     WarpRequestStruct = 0x430,     // 0x40
@@ -57,7 +57,7 @@ mod tests {
     use {
         super::CaveAddr::{self, *},
         crate::resources::{SCHOLAR_ASM, VANILLA_ASM},
-        veyveytool_game::cave::{self, Extent, bytes},
+        veyveytool_game::cave::{self, Extent, bytes, value},
     };
 
     /// Data slots with the most bytes the code writes there.
@@ -67,9 +67,9 @@ mod tests {
         (ForceActId, bytes(0x4)),
         (ForceActFlag, bytes(0x1)),
         (SavedActBuffer, bytes(0x50)),
-        (ItemArgs, bytes(0x23)),
+        (ItemArgs, value::<crate::item::ItemArgs>()),
         (ItemSpawnStack, bytes(0x300)),
-        (WarpRequestStruct, bytes(0x40)),
+        (WarpRequestStruct, value::<crate::travel::WarpRequest>()),
         (CreditsModifyOnceFlag, bytes(0x1)),
         (OpenMenuArgs, bytes(0x30)),
         (NpcTalkArgs, bytes(0x30)),
@@ -78,7 +78,7 @@ mod tests {
         (NegativeFlag, bytes(0x1)),
         (EzStateParams, bytes(0xc)),
         (LookedUpStateActCtrl, bytes(0x8)),
-        (SpEffectStruct, bytes(0x10)),
+        (SpEffectStruct, value::<crate::speffect::SpEffect>()),
         (DisableAllExceptTarget, bytes(0x1)),
         (DisabledEnemies, bytes(0x104)),
         (StateHandlerFlags, bytes(0x100)),

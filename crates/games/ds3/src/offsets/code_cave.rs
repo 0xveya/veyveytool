@@ -32,7 +32,7 @@ mod tests {
     use {
         super::CaveAddr::{self, *},
         crate::resources::ASM,
-        veyveytool_game::cave::{self, Extent, bytes},
+        veyveytool_game::cave::{self, Extent, bytes, value},
     };
 
     /// Data slots with the most bytes the code writes there.
@@ -40,7 +40,7 @@ mod tests {
         (DllPath, bytes(0x208)),
         (WarpCoords, bytes(0x10)),
         (WarpAngle, bytes(0x10)),
-        (ItemArgs, bytes(0x18)),
+        (ItemArgs, value::<crate::item::ItemArgs>()),
         (ItemSpawnOutput, bytes(0x10)),
         (TalkCommandArgs, bytes(0x10)),
         (SavedTargetPointer, bytes(0x8)),

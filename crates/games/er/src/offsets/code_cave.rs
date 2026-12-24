@@ -30,6 +30,8 @@ pub enum CaveAddr {
 
     WarpEntry = 0x240, // i32
 
+    ItemSpawnOutput = 0x250, // 0x200
+
     StateHandlerFlags = 0xf00, // 0x100
     // Hooks
     SaveTargetHook = 0x1000,        // 0x1D
@@ -71,7 +73,7 @@ mod tests {
     use {
         super::CaveAddr::{self, *},
         crate::resources::ASM,
-        veyveytool_game::cave::{self, Extent, bytes},
+        veyveytool_game::cave::{self, Extent, bytes, value},
     };
 
     /// Data slots with the most bytes the code writes there.
@@ -94,9 +96,10 @@ mod tests {
         (DisableBackstepFlag, bytes(0x1)),
         (TargetViewMaxDist, bytes(0x4)),
         (SavedNpcTalk, bytes(0x70)),
-        (EnvParams, bytes(0x60)),
-        (EnvResult, bytes(0x10)),
+        (EnvParams, value::<[crate::ez_state::Value; 6]>()),
+        (EnvResult, value::<crate::ez_state::Value>()),
         (WarpEntry, bytes(0x4)),
+        (ItemSpawnOutput, bytes(0x200)),
         (StateHandlerFlags, bytes(0x100)),
         (DllPath, bytes(0x208)),
         (CustomFunction, cave::custom_function()),
