@@ -19,6 +19,9 @@ pub mod travel;
 pub mod utility;
 pub mod utils;
 
+#[cfg(test)]
+mod tests;
+
 pub use attach::attach;
 use {
     crate::{

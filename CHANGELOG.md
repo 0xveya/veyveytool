@@ -7,11 +7,15 @@ since your build.
 ## 0.5.9 — 2026-12-24
 
 ### Changed
-
 - Dark Souls Remastered skin colors are now worked out from the game's own face
-  data. They come out closer to the picked color, and the random ones cover the
-  whole color wheel. Characters colored with an older version keep their saved
-  original.
+  data, and the random ones cover the whole color wheel. Characters colored with
+  an older version keep their saved original.
+
+### Fixed
+- Dark Souls II: an enemy whose AI was turned off twice stays on once it's
+  turned back on.
+- Dark Souls II: when lowering a stat fails, the game's level-up code is put
+  back.
 
 ## 0.5.8 — 2026-12-24
 

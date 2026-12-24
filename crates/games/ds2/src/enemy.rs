@@ -106,6 +106,10 @@ pub fn set_disable_chr_ai(chr_ai: Pointer, state: bool) -> SysResult {
     match state {
         true => {
             install_disable_ai_hook()?;
+            // A second entry would keep the AI off when the first is removed.
+            if is_chr_ai_disabled(chr_ai)? {
+                return Ok(());
+            }
 
             if count >= MAX_ENTRIES {
                 buffer.copy_within(12.., 4);

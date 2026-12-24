@@ -454,11 +454,11 @@ impl StatCommand for Stat {
         fun.patch::<POINTER>("buffer", buffer_loc);
         fun.patch::<POINTER>("fn_level_up", Function::LevelUp);
 
-        run_custom_function(fun)?;
-
+        let leveled = run_custom_function(fun);
         if is_negative {
             write::<u8>(negative_patch_loc, 0x84)?;
         }
+        leveled?;
 
         let new_souls = player_stats_entity
             .add_offset(stats_offsets::SOULS)

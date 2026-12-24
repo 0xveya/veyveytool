@@ -96,7 +96,12 @@ fn event_flag_lookup(flag_id: u32) -> SysResult<Option<(Pointer, u8)>> {
 
     let mut node_ptr = read_pointer(event_flag_man + first_node_offset)?;
 
-    while node_ptr != 0x0 {
+    // A few hundred groups in 31 lists: a longer one is a list changing while
+    // it's read.
+    for _ in 0..1024 {
+        if node_ptr == 0x0 {
+            break;
+        }
         let node = Node::read_at(node_ptr)?;
         if node.key == group {
             let byte_index = bit_index >> 3;
