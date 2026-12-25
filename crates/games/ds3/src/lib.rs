@@ -3,7 +3,7 @@ use {
     veyveytool_game::command_registry::{CommandRegistration, CommandRegistry},
 };
 
-mod attach;
+pub mod attach;
 pub mod camera;
 pub mod chr_ins;
 pub mod esd;

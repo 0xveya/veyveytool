@@ -1,5 +1,5 @@
 use {
-    crate::{target, utility},
+    crate::{player, target, utility},
     std::time::Duration,
     veyveytool_game::command::ToggleCommand,
     veyveytool_game::config::attach::{AttachEntry, apply_attach_entries},
@@ -30,11 +30,32 @@ pub async fn attach() -> anyhow::Result<()> {
     Ok(())
 }
 
-macro_rules! _impl_attach_field_bool {
+macro_rules! impl_attach_field_bool {
     ($struct_name:ident, $module_name:ident) => {
         veyveytool_game::impl_attach_field_bool!($struct_name, $module_name, dark_souls_3);
     };
 }
+
+macro_rules! impl_attach_field_option {
+    ($struct_name:ident, $module_name:ident, $t:ty) => {
+        veyveytool_game::impl_attach_field_option!($struct_name, $module_name, dark_souls_3, $t);
+    };
+}
+
+impl_attach_field_bool!(NoDeath, player);
+impl_attach_field_bool!(NoDamage, player);
+impl_attach_field_bool!(NoHit, player);
+impl_attach_field_bool!(InfinitePoise, player);
+impl_attach_field_bool!(OneShot, player);
+impl_attach_field_bool!(Hidden, player);
+impl_attach_field_bool!(Silent, player);
+impl_attach_field_bool!(InfiniteStamina, player);
+impl_attach_field_bool!(InfiniteFp, player);
+impl_attach_field_bool!(InfiniteConsumables, player);
+impl_attach_field_bool!(InfiniteArrows, player);
+impl_attach_field_option!(FpsCap, utility, f32);
+impl_attach_field_option!(GameSpeed, utility, f32);
+impl_attach_field_bool!(AccessFullShops, utility);
 
 #[linkme::distributed_slice]
 static DARK_SOULS_3_ATTACH_ENTRIES: [&'static dyn AttachEntry];

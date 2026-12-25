@@ -483,7 +483,8 @@ pub fn attach_options(game: Game) -> &'static [Command] {
         Game::DarkSouls2 => DS2_ATTACH,
         Game::Bloodborne => BB_ATTACH,
         Game::EldenRing => ER_ATTACH,
-        Game::DarkSouls1 | Game::DarkSouls3 => &[],
+        Game::DarkSouls3 => DS3_ATTACH,
+        Game::DarkSouls1 => &[],
     }
 }
 
@@ -505,6 +506,23 @@ const DS2_ATTACH: &[Command] = &[
     Command::Toggle(&darksouls2::attach::SkipIvoryKingGauntlet),
     Command::Toggle(&darksouls2::attach::DisableLoyceKnights),
     Command::Toggle(&darksouls2::attach::StartEventLogger),
+];
+
+const DS3_ATTACH: &[Command] = &[
+    Command::Toggle(&darksouls3::attach::NoDeath),
+    Command::Toggle(&darksouls3::attach::NoDamage),
+    Command::Toggle(&darksouls3::attach::NoHit),
+    Command::Toggle(&darksouls3::attach::InfinitePoise),
+    Command::Toggle(&darksouls3::attach::OneShot),
+    Command::Toggle(&darksouls3::attach::Hidden),
+    Command::Toggle(&darksouls3::attach::Silent),
+    Command::Toggle(&darksouls3::attach::InfiniteStamina),
+    Command::Toggle(&darksouls3::attach::InfiniteFp),
+    Command::Toggle(&darksouls3::attach::InfiniteConsumables),
+    Command::Toggle(&darksouls3::attach::InfiniteArrows),
+    Command::Option(OptCmd::F32(&darksouls3::attach::FpsCap)),
+    Command::Option(OptCmd::F32(&darksouls3::attach::GameSpeed)),
+    Command::Toggle(&darksouls3::attach::AccessFullShops),
 ];
 
 const BB_ATTACH: &[Command] = &[Command::Toggle(&bloodborne::attach::NoDeath)];

@@ -22,6 +22,8 @@ since your build.
   taken per type, active effects and the attack it does, so "Live" lights up its
   attacks too.
 - Maps show where you are in Dark Souls III.
+- Dark Souls III has attach options: switches that turn on by themselves when
+  the game is found.
 
 ### Fixed
 
