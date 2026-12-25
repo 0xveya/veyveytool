@@ -32,6 +32,8 @@ since your build.
   plain box.
 - 3D maps no longer open right under a ceiling or inside a tree. The Depths,
   New Londo Ruins and parts of the open world did.
+- Dark Souls II: Stamina showed a number in the billions. It's now the one the
+  game's own menu shows.
 
 ## 0.6.0 — 2026-12-25
 
