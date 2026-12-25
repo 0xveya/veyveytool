@@ -2,7 +2,7 @@
 mod import;
 mod share;
 
-pub use import::import;
+pub use import::{decode, import};
 use serde::{Deserialize, Serialize};
 use veyveytool_links::Link;
 

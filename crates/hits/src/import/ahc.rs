@@ -16,6 +16,8 @@ use veyveytool_runs::{Run, Split};
 #[serde(rename_all = "PascalCase", default)]
 struct Profile {
     name: Option<String>,
+    /// Only in a file with exported ones.
+    game_name: Option<String>,
     splits: Option<Vec<Entry>>,
     attempt_count: i64,
     distance_pb: i64,
@@ -26,6 +28,7 @@ impl Default for Profile {
     fn default() -> Self {
         Self {
             name: None,
+            game_name: None,
             splits: None,
             attempt_count: 0,
             distance_pb: -1,
@@ -138,6 +141,28 @@ fn stem(path: &Path) -> String {
     stem.to_string_lossy().into_owned()
 }
 
+/// Profiles that were exported to a file of their own, or a copy of all.
+pub fn file(path: &Path) -> Result<Option<Found>> {
+    let mut found = Found::new(Tool::AutoHitCounter, path);
+    let profiles: serde_json::Value = serde_json::from_str(&text(path)?)
+        .with_context(|| format!("{} isn't from AutoHitCounter", path.display()))?;
+    let games = match profiles {
+        serde_json::Value::Object(games) => games.into_iter().collect(),
+        profiles => vec![(String::new(), profiles)],
+    };
+    for (name, profiles) in games {
+        let profiles: Vec<Profile> = serde_json::from_value(profiles)
+            .with_context(|| format!("{} isn't from AutoHitCounter", path.display()))?;
+        found
+            .sets
+            .extend(profiles.into_iter().filter_map(|mut profile| {
+                let own = profile.game_name.take();
+                set(own.as_deref().unwrap_or(&name), profile, false)
+            }));
+    }
+    Ok(found.some())
+}
+
 /// `Name=value` lines.
 fn settings(folder: &Path) -> HashMap<String, String> {
     let text = text(&folder.join("settings.txt")).unwrap_or_default();
@@ -188,7 +213,7 @@ fn set(game_name: &str, profile: Profile, is_old: bool) -> Option<Set> {
     let mut run = Run::with(name, splits);
     id.clone_into(&mut run.game);
     if id.is_empty() {
-        run.name = format!("{game_name} {}", run.name);
+        run.name = format!("{game_name} {}", run.name).trim().to_owned();
     }
 
     let mut tally = Tally {
@@ -467,6 +492,24 @@ mod tests {
         assert_eq!(found.designs.len(), 1);
         assert_eq!(found.designs[0].name, "Default");
         assert_eq!(found.designs[0].style["ShowPb"], true);
+    }
+
+    #[test]
+    fn exported_profiles_say_their_game() {
+        let place = tempfile::tempdir().unwrap();
+        let path = place.path().join("any.json");
+        let text = r#"[{"Name": "Any%", "GameName": "Dark Souls 3", "AttemptCount": 2,
+            "Splits": [{"Name": "Gundyr", "Type": 1, "PersonalBest": 1}]},
+            {"Name": "bueno", "GameName": "Sekiro", "Splits": [{"Name": "Ogre", "Type": 1}]}]"#;
+        fs::write(&path, text).unwrap();
+        let found = file(&path).unwrap().unwrap();
+        let names: Vec<_> = (found.sets.iter())
+            .map(|set| (set.run.name.as_str(), set.run.game.as_str()))
+            .collect();
+        assert_eq!(names, [("Any%", "dark-souls-3"), ("Sekiro bueno", "")]);
+        assert_eq!(found.sets[0].tally.best_hits(&found.sets[0].run), Some(1));
+        fs::write(&path, r#"{"name": "npm"}"#).unwrap();
+        assert!(file(&path).is_err());
     }
 
     #[test]

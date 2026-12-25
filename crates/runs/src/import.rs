@@ -6,9 +6,23 @@ use std::path::Path;
 /// The runs in a file of splits; see the crate's description for the formats.
 pub fn import(path: &Path) -> Result<Vec<Run>> {
     let bytes = std::fs::read(path).with_context(|| format!("couldn't read {}", path.display()))?;
-    let text = String::from_utf8_lossy(&bytes);
+    let text = decode(&bytes);
     let name = path.file_stem().unwrap_or_default().to_string_lossy();
     parse(&text, &name).with_context(|| format!("couldn't use {}", path.display()))
+}
+
+/// The text in a file. Programs for Windows may write UTF-16.
+pub fn decode(bytes: &[u8]) -> String {
+    let wide = |unit: fn([u8; 2]) -> u16| {
+        let (pairs, _) = bytes.as_chunks::<2>();
+        String::from_utf16_lossy(&pairs.iter().copied().map(unit).collect::<Vec<_>>())
+    };
+    let text = match bytes {
+        [0xff, 0xfe, ..] => wide(u16::from_le_bytes),
+        [0xfe, 0xff, ..] => wide(u16::from_be_bytes),
+        _ => String::from_utf8_lossy(bytes).into_owned(),
+    };
+    text.trim_start_matches('\u{feff}').to_owned()
 }
 
 fn parse(text: &str, name: &str) -> Result<Vec<Run>> {
@@ -141,6 +155,16 @@ mod tests {
 
     fn names(run: &Run) -> Vec<&str> {
         run.splits.iter().map(|split| split.name.as_str()).collect()
+    }
+
+    #[test]
+    fn wide_text_is_read_too() {
+        let wide: Vec<_> = "\u{feff}Ogre ♻\nBull".encode_utf16().collect();
+        let little: Vec<_> = wide.iter().flat_map(|unit| unit.to_le_bytes()).collect();
+        let big: Vec<_> = wide.iter().flat_map(|unit| unit.to_be_bytes()).collect();
+        for bytes in [&little[..], &big, "\u{feff}Ogre ♻\nBull".as_bytes()] {
+            assert_eq!(super::decode(bytes), "Ogre ♻\nBull");
+        }
     }
 
     #[test]
