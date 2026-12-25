@@ -9,31 +9,68 @@ use veyveytool_hits::import::Found;
 
 pub(in crate::app) type Source = Rc<Found>;
 
+/// The run in a code someone shared, as a row that adds it.
+fn shared_run(text: &str, from: &str) -> Option<PickItem> {
+    let run = Run::from_code(text).ok()?;
+    let game = match run.games().as_slice() {
+        [game] => picker::game_name(game),
+        [] => String::new(),
+        games => format!("{} games", games.len()),
+    };
+    let about = [from.into(), game, view::splits(run.splits.len())];
+    let about: Vec<_> = about.into_iter().filter(|part| !part.is_empty()).collect();
+    Some(PickItem {
+        title: run.name.clone(),
+        detail: about.join(" · "),
+        action: Action::Hits(HitsAction::AddShared(Rc::new(run))),
+        game: None,
+    })
+}
+
 impl Desktop {
+    /// Copies a run for others to add. Saves, counts and links that are only
+    /// of use here stay out of it.
+    pub(super) fn share_run(&mut self, key: &str, with_notes: bool, cx: &mut Context<Self>) {
+        let Some(run) = self.saves.runs.get(key) else {
+            return;
+        };
+        match run.code(with_notes) {
+            Ok(code) => {
+                let note = veyveytool_core::share::size_note(&code);
+                let done = format!("Copied {} as a code · {note}", run.name);
+                cx.write_to_clipboard(ClipboardItem::new_string(code));
+                self.set_status(done, false);
+            }
+            Err(error) => self.set_status(format!("Share the run: {error:#}"), true),
+        }
+    }
+
     /// Offers what was found on this computer, and a file of one's own.
     pub(super) fn find_counters(&mut self, cx: &mut Context<Self>) {
         let search = cx.background_spawn(async { find() });
         cx.spawn(async move |this, cx| {
             let found = search.await;
             let _ = this.update(cx, |this, cx| {
-                let mut items: Vec<_> = (found.into_iter())
-                    .map(|found| {
-                        let place = veyveytool_saves::paths::short(&found.at);
-                        PickItem {
-                            title: found.tool.name().into(),
-                            detail: format!("{} · {place}", detail(&found)),
-                            action: Action::Hits(HitsAction::Import(Rc::new(found), None)),
-                            game: None,
-                        }
-                    })
-                    .collect();
+                let text = cx.read_from_clipboard().and_then(|item| item.text());
+                let shared = text.and_then(|text| shared_run(&text, "Clipboard"));
+                let found = found.into_iter().map(|found| {
+                    let place = veyveytool_saves::paths::short(&found.at);
+                    PickItem {
+                        title: found.tool.name().into(),
+                        detail: format!("{} · {place}", detail(&found)),
+                        action: Action::Hits(HitsAction::Import(Rc::new(found), None)),
+                        game: None,
+                    }
+                });
+                let mut items: Vec<_> = shared.into_iter().chain(found).collect();
                 items.push(PickItem {
                     title: "Choose a file…".into(),
                     detail: "AutoHitCounter, HitCounterManager, LiveSplit or text".into(),
                     action: Action::Hits(HitsAction::ImportSplits),
                     game: None,
                 });
-                this.offer_items(items, "Import from…", cx);
+                let typed = |text: &str| shared_run(text, "Shared run");
+                this.offer_items(items, "Import from, or paste a code…", typed, cx);
             });
         })
         .detach();
@@ -66,13 +103,14 @@ impl Desktop {
             item(set.run.name.clone(), detail, Some(at))
         });
         let items = std::iter::once(all).chain(runs).collect();
-        self.offer_items(items, "Import…", cx);
+        self.offer_items(items, "Import…", |_| None, cx);
     }
 
     fn offer_items(
         &mut self,
         items: Vec<PickItem>,
         placeholder: &'static str,
+        typed: impl Fn(&str) -> Option<PickItem> + 'static,
         cx: &mut Context<Self>,
     ) {
         let desktop = cx.entity();
@@ -80,7 +118,7 @@ impl Desktop {
         cx.defer(move |cx| {
             let _ = window.update(cx, |_, window, cx| {
                 desktop.update(cx, |this, cx| {
-                    this.open_picker(items, placeholder, window, cx);
+                    this.open_combo(items, placeholder, typed, window, cx);
                     cx.notify();
                 });
             });
