@@ -1,0 +1,62 @@
+= All bosses
+# Undead Asylum
+Asylum Demon
+# Undead Burg
+Taurus Demon
+Capra Demon
+# Undead Parish
+Bell Gargoyles
+# Depths
+Gaping Dragon
+# Blighttown
+Quelaag = Chaos Witch Quelaag
+# Undead Asylum again
+Stray Demon
+# Darkroot
+Butterfly = Moonlight Butterfly
+Sif = Great Grey Wolf Sif
+# Sen's Fortress
+Iron Golem
+# Anor Londo
+Ornstein and Smough
+Gwyndolin = Dark Sun Gwyndolin
+# Painted World
+Priscilla = Crossbreed Priscilla
+# Catacombs
+Pinwheel
+# Tomb of the Giants
+Nito = Gravelord Nito
+# New Londo Ruins
+Four Kings
+# Duke's Archives
+Seath = Seath the Scaleless
+# Demon Ruins
+Ceaseless = Ceaseless Discharge
+Firesage = Demon Firesage
+Centipede = Centipede Demon
+# Lost Izalith
+Bed of Chaos
+# Oolacile
+Sanctuary Guardian
+Artorias = Knight Artorias
+Kalameet = Black Dragon Kalameet
+Manus = Manus, Father of the Abyss
+# Kiln of the First Flame
+Gwyn = Gwyn, Lord of Cinder
+
+= Story
+Asylum Demon
+Bell Gargoyles
+Quelaag = Chaos Witch Quelaag
+Iron Golem
+Ornstein and Smough
+Sif = Great Grey Wolf Sif
+Four Kings
+Pinwheel
+Nito = Gravelord Nito
+Ceaseless = Ceaseless Discharge
+Firesage = Demon Firesage
+Centipede = Centipede Demon
+Bed of Chaos
+Seath = Seath the Scaleless
+Gwyn = Gwyn, Lord of Cinder
