@@ -4,7 +4,7 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
-## 0.6.3 — unreleased
+## 0.6.3 — 2026-12-25
 
 ### Added
 
@@ -27,6 +27,8 @@ since your build.
 
 - The free camera waits until the game has loaded. Turned on during a loading
   screen, it started somewhere far away from the map.
+- The numbers of a camera path's keyframes are above their markers in the game,
+  not under them.
 
 ## 0.6.2 — 2026-12-25
 

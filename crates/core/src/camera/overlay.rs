@@ -110,7 +110,7 @@ fn frame(markers: &[Marker], tint: Option<[u8; 4]>, camera: RemoteCamera) -> Fra
                 style: s,
             } => {
                 let (color, _) = style(*s);
-                let p = mirror(*position + Vec3::Y * 0.08);
+                let p = mirror(*position + Vec3::Y * 0.3);
                 f.text_3d(p, label, color, 20.);
             }
         }
