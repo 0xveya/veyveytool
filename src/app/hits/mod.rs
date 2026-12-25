@@ -1,5 +1,6 @@
 //! The Hits tab: the splits of a run with the hits in each, counted by the
 //! game, keys or clicks.
+mod import;
 mod look;
 mod overlay;
 mod picker;
@@ -34,6 +35,10 @@ pub(super) enum HitsAction {
     Runs(PickerAction),
     NewRun,
     ImportSplits,
+    /// Look for other hit counters on this computer.
+    FindCounters,
+    /// Take over what one of those has, or only one of its runs.
+    Import(import::Source, Option<usize>),
     Rename(String),
     Duplicate(String),
     Delete(String),
@@ -409,6 +414,8 @@ impl Desktop {
                 self.saves.for_hits = true;
                 self.import_splits(cx);
             }
+            HitsAction::FindCounters => self.find_counters(cx),
+            HitsAction::Import(found, run) => self.import_counter(&found, run, cx),
             HitsAction::Rename(key) => {
                 if let Some(name) = self.saves.runs.get(&key).map(|run| run.name.clone()) {
                     self.ask_for_hits(Prompt::RenameRun(key), &name, window, cx);

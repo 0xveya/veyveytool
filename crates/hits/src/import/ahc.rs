@@ -163,6 +163,23 @@ pub fn file(path: &Path) -> Result<Option<Found>> {
     Ok(found.some())
 }
 
+/// The profiles it comes with, by game.
+const SHIPPED: [(&str, &str); 13] = [
+    ("Bloodborne", "Any%"),
+    ("Dark Souls 2", "All Bosses"),
+    ("Dark Souls 3", "Any%"),
+    ("Dark Souls Remastered", "All Bosses"),
+    ("Elden Ring", "All Great Runes"),
+    ("Elden Ring", "All Legends"),
+    ("Elden Ring", "All Main Game Remembrances"),
+    ("Elden Ring", "All Remembrances"),
+    ("Elden Ring", "Any%"),
+    ("Elden Ring", "Any% (Iron Ball Route)"),
+    ("Elden Ring", "Any% (Serpent-Hunter Route)"),
+    ("Nightreign", "Expedition"),
+    ("Sekiro", "ABMB"),
+];
+
 /// `Name=value` lines.
 fn settings(folder: &Path) -> HashMap<String, String> {
     let text = text(&folder.join("settings.txt")).unwrap_or_default();
@@ -210,6 +227,7 @@ fn set(game_name: &str, profile: Profile, is_old: bool) -> Option<Set> {
         return None;
     }
     let name = profile.name.unwrap_or_else(|| "Unnamed".into());
+    let is_shipped = SHIPPED.contains(&(game_name, name.as_str()));
     let mut run = Run::with(name, splits);
     id.clone_into(&mut run.game);
     if id.is_empty() {
@@ -244,7 +262,11 @@ fn set(game_name: &str, profile: Profile, is_old: bool) -> Option<Set> {
         progress(&run, &mut tally, &marks, at);
         tally.now.time_ms = u64::try_from(saved.igt_milliseconds).unwrap_or(0);
     }
-    Some(Set { run, tally })
+    Some(Set {
+        is_shipped: is_shipped && tally.is_unused(&run),
+        run,
+        tally,
+    })
 }
 
 /// Profiles from before AutoHitCounter 4 have some flags of its first tries.
@@ -442,7 +464,7 @@ mod tests {
 
         let found = read(place.path(), &[]).unwrap().unwrap();
         assert_eq!((found.sets.len(), found.current), (2, Some(0)));
-        let Set { run, tally } = &found.sets[0];
+        let Set { run, tally, .. } = &found.sets[0];
         assert_eq!(
             (run.name.as_str(), run.game.as_str()),
             ("Any%", "elden-ring")

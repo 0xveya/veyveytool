@@ -60,9 +60,18 @@ impl Prefix {
 
     /// Where Windows apps keep settings, for each user in the prefix.
     pub fn local_folders(&self) -> Vec<PathBuf> {
+        self.app_data("Local")
+    }
+
+    /// `%APPDATA%`, which others use.
+    pub fn roaming_folders(&self) -> Vec<PathBuf> {
+        self.app_data("Roaming")
+    }
+
+    fn app_data(&self, kind: &str) -> Vec<PathBuf> {
         let users = fs::read_dir(self.0.join("drive_c/users"));
         (users.into_iter().flatten().flatten())
-            .map(|user| user.path().join("AppData/Local"))
+            .map(|user| user.path().join("AppData").join(kind))
             .filter(|folder| folder.is_dir())
             .collect()
     }

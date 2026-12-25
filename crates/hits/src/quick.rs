@@ -20,10 +20,11 @@ pub enum To {
 
 impl Quick {
     /// Every form a hotkey can be bound to, and what to call it.
-    pub const ALL: [(&str, &str); 10] = [
+    pub const ALL: [(&str, &str); 11] = [
         ("add", "Add a hit"),
         ("remove", "Remove a hit"),
         ("add-on-the-way", "Add a hit on the way"),
+        ("remove-on-the-way", "Remove a hit on the way"),
         ("next", "Next split"),
         ("previous", "Previous split"),
         ("undo", "Undo the last hit or split"),
@@ -43,6 +44,7 @@ impl Quick {
                 "add" => Step::Hit(Hit::Any, 1),
                 "remove" => Step::Hit(Hit::Any, -1),
                 "add-on-the-way" => Step::Hit(Hit::OnTheWay, 1),
+                "remove-on-the-way" => Step::Hit(Hit::OnTheWay, -1),
                 "next" | "split" => Step::Next,
                 "previous" | "prev" => Step::Previous,
                 "undo" => return Ok(Self::Undo),

@@ -8394,6 +8394,7 @@ dependencies = [
  "veyveytool-fuzzy",
  "veyveytool-gpu",
  "veyveytool-hits",
+ "veyveytool-hotkeys",
  "veyveytool-inspector",
  "veyveytool-labels",
  "veyveytool-names",

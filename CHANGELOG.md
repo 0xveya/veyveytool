@@ -29,6 +29,10 @@ since your build.
   AutoHitCounter and peepoRun, each with its own colors from a color wheel,
   font, sizes and areas that fold. HTML designs made for AutoHitCounter or
   HitCounterManager can be added as they are.
+- Import from AutoHitCounter, HitCounterManager and peepoRun: runs with their
+  splits, areas, attempts and best hits, plus hotkeys and overlays. The app and
+  the setup find them by themselves, or open one of their files. Their own files
+  stay as they are, and importing again only adds what's new.
 
 ## 0.5.54 — 2026-12-25
 

@@ -90,6 +90,8 @@ pub struct Design {
 pub struct Set {
     pub run: Run,
     pub tally: Tally,
+    /// The tool came with it, and it was never played.
+    pub is_shipped: bool,
 }
 
 /// What one tool has.

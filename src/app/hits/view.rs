@@ -364,7 +364,7 @@ impl Desktop {
                         "Ready-made runs…".into(),
                         HitsAction::Runs(PickerAction::OpenReady),
                     ))
-                    .item(item("Import splits…".into(), HitsAction::ImportSplits))
+                    .item(item("Import…".into(), HitsAction::FindCounters))
                     .item(Self::menu_action(
                         &desktop,
                         "Hotkeys…",
@@ -431,11 +431,7 @@ impl Desktop {
                         .when(!has_runs, |button| button.primary()),
                     )
                     .child(button("hits-new", "New run…", HitsAction::NewRun))
-                    .child(button(
-                        "hits-import",
-                        "Import splits…",
-                        HitsAction::ImportSplits,
-                    )),
+                    .child(button("hits-import", "Import…", HitsAction::FindCounters)),
             )
             .into_any_element()
     }
