@@ -18,8 +18,7 @@ pub enum Axis {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-/// Speeds are per 60 Hz frame. Smoothing factors range from 0 to 1,
-/// with 1 giving immediate response. Shake frequencies are in Hz.
+/// Speeds are per 60 Hz frame, shake frequencies in Hz.
 pub struct Settings {
     pub device: Device,
     pub movement_speed: f32,
@@ -30,9 +29,13 @@ pub struct Settings {
     pub mouse_sensitivity: f32,
     pub invert_y: bool,
     pub zoom_speed: f32,
-    pub movement_smoothing: f32,
-    pub rotation_smoothing: f32,
-    pub zoom_smoothing: f32,
+    /// Seconds in which flying gets most of the way to a new speed; 0 follows
+    /// the keys at once.
+    pub movement_glide: f32,
+    /// The same for turning and tilting.
+    pub rotation_glide: f32,
+    /// The same for the field of view.
+    pub zoom_glide: f32,
     pub shake_frequency_movement: f32,
     pub shake_frequency_rotation: f32,
     pub shake_movement_strength: f32,
@@ -60,9 +63,9 @@ impl Default for Settings {
             mouse_sensitivity: 0.2,
             invert_y: false,
             zoom_speed: 0.002,
-            movement_smoothing: 1.,
-            rotation_smoothing: 1.,
-            zoom_smoothing: 1.,
+            movement_glide: 0.12,
+            rotation_glide: 0.06,
+            zoom_glide: 0.12,
             shake_frequency_movement: 0.,
             shake_frequency_rotation: 0.,
             shake_movement_strength: 0.,

@@ -6,7 +6,15 @@ since your build.
 
 ## 0.6.1 — 2026-12-25
 
+### Changed
+
+- The free camera starts, stops and turns smoothly instead of at once. Quarter
+  tilts and the way back upright glide, too.
+
 ### Fixed
+
+- Free camera: while tilted, left is left and up is up on your screen. Flying
+  diagonally is no longer faster than straight ahead.
 
 - Elden Ring's 3D map with textures drew some ground bright red and purple, for
   example around the Black Blade Kindred in Greyoll's Dragonbarrow.
