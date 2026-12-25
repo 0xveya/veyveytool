@@ -11,6 +11,9 @@ since your build.
 - A save can be read-only: right-click it. Once it's loaded the game can't save
   over it, and loading another save lets it again.
 - A button for a new folder next to Import.
+- Shift+click a selector, such as the map's areas or a save's game, to search
+  it instead of opening its list.
+- `Ctrl+D` and `Ctrl+U` go half a page down and up in lists and searches.
 
 ### Changed
 

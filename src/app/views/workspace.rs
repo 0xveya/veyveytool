@@ -426,32 +426,22 @@ impl Desktop {
     }
 
     fn custom_game_menu(&self, id: u64, game: Option<Game>, cx: &Context<Self>) -> AnyElement {
-        let desktop = cx.entity();
-        Button::new("custom-game")
+        let mut choices = vec![
+            Choice::new("Any game", Action::SetWorkspaceGame(id, None)).checked(game.is_none()),
+        ];
+        choices.extend(veyveytool_core::custom::GAMES.map(|other| {
+            let action = Action::SetWorkspaceGame(id, Some(other));
+            Choice::new(other.to_string(), action).checked(game == Some(other))
+        }));
+        let button = Button::new("custom-game")
             .ghost()
             .small()
             .label(
                 game.map(|g| veyveytool_core::custom::game_label(g).to_string())
                     .unwrap_or_else(|| "Any game".into()),
             )
-            .dropdown_caret(true)
-            .tooltip("Which game this workspace appears for")
-            .dropdown_menu(move |mut menu, _, _| {
-                menu = menu.item(Desktop::menu_action(
-                    &desktop,
-                    "Any game",
-                    Action::SetWorkspaceGame(id, None),
-                ));
-                for game in veyveytool_core::custom::GAMES {
-                    menu = menu.item(Desktop::menu_action(
-                        &desktop,
-                        game.to_string(),
-                        Action::SetWorkspaceGame(id, Some(game)),
-                    ));
-                }
-                menu
-            })
-            .into_any_element()
+            .tooltip("Which game this workspace appears for");
+        Self::choose_with(button, Anchor::TopLeft, choices, cx)
     }
 
     fn custom_arrangement_menu(

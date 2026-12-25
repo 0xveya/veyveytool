@@ -298,10 +298,10 @@ impl Desktop {
         let button = Button::new(id)
             .label(name.to_owned())
             .accessibility_label(format!("{what}: {name}"))
-            .tooltip(tooltip)
-            .dropdown_caret(true);
+            .tooltip(tooltip);
         if is_long {
             return button
+                .dropdown_caret(true)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.saves_action(SavesAction::Search(list), window, cx);
                 }))
@@ -335,23 +335,13 @@ impl Desktop {
                 std::iter::once(all).chain(runs).collect()
             }
         };
-        let desktop = cx.entity();
-        let extras = self.list_actions(list);
-        button
-            .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
-                let item = |text: &str, action: &SavesAction| {
-                    Self::menu_action(&desktop, text.to_owned(), Action::Saves(action.clone()))
-                };
-                for (name, action, open) in &rows {
-                    menu = menu.item(item(name, action).checked(*open));
-                }
-                menu = menu.separator();
-                for (name, action) in &extras {
-                    menu = menu.item(item(name, action));
-                }
-                menu
-            })
-            .into_any_element()
+        let mut choices: Vec<_> = (rows.into_iter())
+            .map(|(name, action, open)| Choice::new(name, Action::Saves(action)).checked(open))
+            .collect();
+        choices.push(Choice::Line);
+        let extras = self.list_actions(list).into_iter();
+        choices.extend(extras.map(|(name, action)| Choice::new(name, Action::Saves(action))));
+        Self::choose_with(button, Anchor::TopLeft, choices, cx)
     }
 
     /// What can be done with a list besides opening something in it.

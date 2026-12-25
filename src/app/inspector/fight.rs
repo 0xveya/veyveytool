@@ -2,7 +2,6 @@
 //! that picks its acts, the situation it is asked about, and what it is told
 //! to assume.
 use super::*;
-use gpui::component::menu::PopupMenu;
 use veyveytool_inspector::Situation;
 use veyveytool_inspector::fight::human;
 
@@ -125,24 +124,19 @@ impl Desktop {
             let next = EncounterAction::Memory(index, next_memory_value(value));
             (format!("Memory {text}"), value != 0.0, next)
         });
-        let choices: Vec<_> = questions.chain(remembered).collect();
-        let desktop = cx.entity();
-        let menu = move |mut menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
-            for (text, on, action) in &choices {
-                let action = Action::Inspector(action.clone().of(title));
-                menu = menu.item(Self::menu_action(&desktop, text.clone(), action).checked(*on));
-            }
-            menu.scrollable(true)
-        };
+        let choices = (questions.chain(remembered))
+            .map(|(text, on, action)| {
+                Choice::new(text, Action::Inspector(action.of(title))).checked(on)
+            })
+            .collect();
         let button = Button::new("assume")
             .label(match by_hand {
                 0 => "Assume".to_owned(),
                 set => format!("Assume · {set}"),
             })
             .small()
-            .ghost()
-            .dropdown_caret(true)
-            .dropdown_menu(menu);
+            .ghost();
+        let button = Self::choose_with(button, Anchor::TopLeft, choices, cx);
         let clear = Button::new("assume-nothing")
             .icon(icon("close"))
             .tooltip("Assume nothing")

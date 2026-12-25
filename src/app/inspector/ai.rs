@@ -433,27 +433,12 @@ fn choice_menu(
     title: Title,
     cx: &Context<Desktop>,
 ) -> AnyElement {
-    let desktop = cx.entity();
-    button
-        .small()
-        .ghost()
-        .dropdown_caret(true)
-        .dropdown_menu(move |mut menu, _, _| {
-            for (i, (name, action)) in choices.iter().enumerate() {
-                let (desktop, action) = (desktop.clone(), action.clone());
-                menu = menu.item(
-                    PopupMenuItem::new(name.clone())
-                        .checked(i == selected)
-                        .on_click(move |_, window, cx| {
-                            desktop.update(cx, |this, cx| {
-                                this.inspector_action(action.clone().of(title), window, cx);
-                            })
-                        }),
-                );
-            }
-            menu
+    let choices = (choices.into_iter().enumerate())
+        .map(|(index, (name, action))| {
+            Choice::new(name, Action::Inspector(action.of(title))).checked(index == selected)
         })
-        .into_any_element()
+        .collect();
+    Desktop::choose_with(button.small().ghost(), Anchor::TopLeft, choices, cx)
 }
 
 fn names_menu(cx: &Context<Desktop>) -> impl IntoElement {

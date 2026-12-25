@@ -91,11 +91,16 @@ enum KeyCommand {
     MovePane,
 }
 
+/// What Ctrl+D and Ctrl+U move by in lists, like in bawa and in vim.
+const HALF_PAGE: isize = 5;
+
 /// The rows a key moves the palette's selection by: those of bawa's fuzzy
 /// finder, and pages.
 fn palette_step(Pressed { key, modifiers }: Pressed) -> Option<isize> {
     match key {
         "n" if modifiers == Modifiers::CTRL => Some(1),
+        "d" if modifiers == Modifiers::CTRL => Some(HALF_PAGE),
+        "u" if modifiers == Modifiers::CTRL => Some(-HALF_PAGE),
         "p" if modifiers == Modifiers::CTRL => Some(-1),
         "tab" if modifiers == Modifiers::SHIFT => Some(-1),
         "down" | "tab" if modifiers.is_empty() => Some(1),
@@ -448,10 +453,17 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if event.keystroke.modifiers != gpui::Modifiers::default() || Self::typing(window) {
+        let modifiers = event.keystroke.modifiers;
+        let is_half_page = modifiers == gpui::Modifiers::control();
+        if (modifiers != gpui::Modifiers::default() && !is_half_page) || Self::typing(window) {
             return;
         }
-        let key = event.keystroke.key.as_str();
+        let key = match event.keystroke.key.as_str() {
+            key @ ("d" | "u") if is_half_page => key,
+            _ if is_half_page => return,
+            "d" | "u" => return,
+            key => key,
+        };
         if key == "/" {
             if self.has_local_search() {
                 self.focus_field(Field::Filter, window, cx);
@@ -466,6 +478,8 @@ impl Desktop {
             "down" => 1,
             "pageup" => -6,
             "pagedown" => 6,
+            "u" => -HALF_PAGE,
+            "d" => HALF_PAGE,
             _ => return,
         };
         if self.workspace.location.tab != Tab::Practice {

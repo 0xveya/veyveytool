@@ -9,6 +9,7 @@ mod palette;
 mod camera;
 mod canvas;
 mod capture;
+mod choices;
 mod error_log;
 #[cfg(feature = "inspector")]
 mod inspector;
@@ -56,6 +57,7 @@ use veyveytool_core::{
 };
 
 use app_icon::{APP_ICON, default_app_icon, install_desktop_icon, load_app_icon, stored_app_icon};
+use choices::Choice;
 use palette::{Chosen, Palette, PickItem};
 use scale::dp;
 

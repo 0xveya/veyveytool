@@ -120,41 +120,27 @@ impl Desktop {
             .filter(|i| !hidden.contains(icon_name(**i)))
             .count();
         let edition = geometry.game;
-        let desktop = cx.entity();
-        Button::new("map-categories")
+        let mut choices = vec![
+            Choice::new("Show all", Action::Map(MapAction::ShowAll(game))),
+            Choice::Line,
+        ];
+        choices.extend(present.iter().map(|icon| {
+            let name = icon_name(*icon);
+            let action = Action::Map(MapAction::Category(game, name));
+            Choice::new(icon_label(*icon, edition), action).checked(!hidden.contains(name))
+        }));
+        choices.push(Choice::Line);
+        choices.extend(present.iter().map(|icon| {
+            Choice::new(
+                format!("Only {}", icon_label(*icon, edition).to_lowercase()),
+                Action::Map(MapAction::Only(game, icon_name(*icon))),
+            )
+        }));
+        let button = Button::new("map-categories")
             .small()
             .ghost()
-            .label(categories_button_label(shown, present.len()))
-            .dropdown_caret(true)
-            .dropdown_menu(move |mut menu, _, _| {
-                menu = menu.item(Desktop::menu_action(
-                    &desktop,
-                    "Show all",
-                    Action::Map(MapAction::ShowAll(game)),
-                ));
-                menu = menu.separator();
-                for icon in &present {
-                    let name = icon_name(*icon);
-                    menu = menu.item(
-                        Desktop::menu_action(
-                            &desktop,
-                            icon_label(*icon, edition),
-                            Action::Map(MapAction::Category(game, name)),
-                        )
-                        .checked(!hidden.contains(name)),
-                    );
-                }
-                menu = menu.separator();
-                for icon in &present {
-                    menu = menu.item(Desktop::menu_action(
-                        &desktop,
-                        format!("Only {}", icon_label(*icon, edition).to_lowercase()),
-                        Action::Map(MapAction::Only(game, icon_name(*icon))),
-                    ));
-                }
-                menu.min_w(dp(220.))
-            })
-            .into_any_element()
+            .label(categories_button_label(shown, present.len()));
+        Self::choose_with(button, Anchor::TopLeft, choices, cx)
     }
 
     fn map_areas_menu(
@@ -171,35 +157,17 @@ impl Desktop {
                 .map(|a| (a.id.as_str(), a.name.as_str())),
         );
         let area_label = selected_area_label(area.as_deref(), &area_names);
-        let desktop = cx.entity();
-        Button::new("map-area")
-            .small()
-            .ghost()
-            .label(area_label)
-            .dropdown_caret(true)
-            .dropdown_menu(move |mut menu, _, _| {
-                menu = menu.item(
-                    Desktop::menu_action(
-                        &desktop,
-                        "Whole world",
-                        Action::Map(MapAction::Area(game, None)),
-                    )
-                    .checked(area.is_none()),
-                );
-                menu = menu.separator();
-                for (id, name) in &area_names {
-                    menu = menu.item(
-                        Desktop::menu_action(
-                            &desktop,
-                            name.clone(),
-                            Action::Map(MapAction::Area(game, Some(id.clone()))),
-                        )
-                        .checked(area.as_ref() == Some(id)),
-                    );
-                }
-                menu.max_h(dp(420.)).min_w(dp(220.))
-            })
-            .into_any_element()
+        let mut choices = vec![
+            Choice::new("Whole world", Action::Map(MapAction::Area(game, None)))
+                .checked(area.is_none()),
+            Choice::Line,
+        ];
+        choices.extend(area_names.into_iter().map(|(id, name)| {
+            let on = area.as_ref() == Some(&id);
+            Choice::new(name, Action::Map(MapAction::Area(game, Some(id)))).checked(on)
+        }));
+        let button = Button::new("map-area").small().ghost().label(area_label);
+        Self::choose_with(button, Anchor::TopLeft, choices, cx)
     }
 
     fn map_marks_segments(&self, game: Game, marks: Marks, cx: &Context<Self>) -> Div {
@@ -263,52 +231,30 @@ impl Desktop {
             .active(edition)
             .map(|i| (i.id, i.name.clone()));
         let active_id = active.as_ref().map(|a| a.0);
-        let desktop = cx.entity();
-        Button::new("map-instance")
+        let mut choices: Vec<_> = (instances.into_iter())
+            .map(|(id, label)| {
+                let action = Action::Map(MapAction::Instance(game, id));
+                Choice::new(label, action).checked(Some(id) == active_id)
+            })
+            .collect();
+        if !choices.is_empty() {
+            choices.push(Choice::Line);
+        }
+        let new = Action::Map(MapAction::NewInstance(game));
+        choices.push(Choice::new("New instance for a run", new).glyph("add"));
+        if let Some(id) = active_id {
+            let edit = Action::EditScope(ScopeTarget::MapInstance(id));
+            let delete = Action::Map(MapAction::DeleteInstance(id));
+            choices.push(Choice::new("Run, category and tags", edit));
+            choices.push(Choice::new("Delete this instance", delete));
+        }
+        let button = Button::new("map-instance")
             .small()
             .ghost()
             .icon(icon("dashboard").size(dp(14.)))
             .label(active.map_or("Default".to_string(), |a| a.1))
-            .tooltip("Map instance: marks, goals and notes for a run or category")
-            .dropdown_caret(true)
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
-                for (id, label) in &instances {
-                    menu = menu.item(
-                        Desktop::menu_action(
-                            &desktop,
-                            label.clone(),
-                            Action::Map(MapAction::Instance(game, *id)),
-                        )
-                        .checked(Some(*id) == active_id),
-                    );
-                }
-                if !instances.is_empty() {
-                    menu = menu.separator();
-                }
-                menu = menu.item(
-                    Desktop::menu_action(
-                        &desktop,
-                        "New instance for a run…",
-                        Action::Map(MapAction::NewInstance(game)),
-                    )
-                    .icon(icon("add")),
-                );
-                if let Some(id) = active_id {
-                    menu = menu
-                        .item(Desktop::menu_action(
-                            &desktop,
-                            "Run, category and tags…",
-                            Action::EditScope(ScopeTarget::MapInstance(id)),
-                        ))
-                        .item(Desktop::menu_action(
-                            &desktop,
-                            "Delete this instance",
-                            Action::Map(MapAction::DeleteInstance(id)),
-                        ));
-                }
-                menu.min_w(dp(240.))
-            })
-            .into_any_element()
+            .tooltip("Map instance: marks, goals and notes for a run or category");
+        Self::choose_with(button, Anchor::TopRight, choices, cx)
     }
 }
 

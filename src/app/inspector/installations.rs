@@ -434,7 +434,6 @@ impl Desktop {
     }
 
     pub(super) fn installation_selector(&self, title: Title, cx: &Context<Self>) -> AnyElement {
-        let desktop = cx.entity();
         let installs: Vec<_> = self
             .inspector
             .installations
@@ -448,26 +447,20 @@ impl Desktop {
             .chosen_installation(title)
             .map(|install| place(&install))
             .unwrap_or_else(|| "Choose game folder".into());
-        Button::new("inspector-installation")
+        let mut choices: Vec<_> = (installs.into_iter())
+            .map(|install| {
+                let text = place(&install);
+                Choice::new(text, Action::GameFolder(FolderAction::Use(install.id)))
+            })
+            .collect();
+        choices.push(Choice::Line);
+        let settings = Action::Go(Destination::Settings("Game folders"));
+        choices.push(Choice::new("Game folders", settings));
+        let button = Button::new("inspector-installation")
             .xsmall()
             .ghost()
-            .label(label)
-            .dropdown_caret(true)
-            .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
-                for install in &installs {
-                    menu = menu.item(Desktop::menu_action(
-                        &desktop,
-                        place(install),
-                        Action::GameFolder(FolderAction::Use(install.id.clone())),
-                    ));
-                }
-                menu.item(Desktop::menu_action(
-                    &desktop,
-                    "Game folders…",
-                    Action::Go(Destination::Settings("Game folders")),
-                ))
-            })
-            .into_any_element()
+            .label(label);
+        Self::choose_with(button, Anchor::TopLeft, choices, cx)
     }
 }
 
