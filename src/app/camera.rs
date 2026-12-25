@@ -8,7 +8,7 @@ use bindings::BindingEdit;
 pub(super) use bindings::Choice;
 use gpui::component::slider::{Slider, SliderEvent, SliderState, SliderValue};
 use panes::{TILE, Tile};
-use veyveytool_camera::{Action as A, Bindings as CameraBindings, CameraPath, Channel, Slot};
+use veyveytool_camera::{Action as A, Bindings as CameraBindings, CameraPath, Channel, Feel, Slot};
 use veyveytool_core::{
     camera::{Capabilities, Command as C, Snapshot as View},
     workspace::CameraPane,
@@ -43,6 +43,9 @@ enum Track {
     Sun,
     Tension,
     KeyFov,
+    Flying,
+    Turning,
+    Smoothness,
 }
 
 /// Lighting presets for the time-of-day slider.
@@ -285,6 +288,12 @@ impl Desktop {
             Track::Sun => ("Time", 0., 23.99, 0.01),
             Track::Tension => ("Tension", 0., 1., 0.01),
             Track::KeyFov => ("FoV", 1., 179., 0.1),
+            Track::Flying => ("Speed", Feel::SPEED[0], Feel::SPEED[1], 0.1),
+            Track::Turning => ("Turning", Feel::TURNING[0], Feel::TURNING[1], 0.1),
+            Track::Smoothness => {
+                let [min, max] = Feel::SMOOTHNESS;
+                ("Smooth", min, max, 0.01)
+            }
         };
         let (state, _) = self.camera.sliders.entry(track).or_insert_with(|| {
             let state = cx.new(|_| {
@@ -305,6 +314,18 @@ impl Desktop {
                     Track::Speed => C::Speed(*v),
                     Track::Fov => C::Fov(*v),
                     Track::Sun => C::TimeOfDay(Some(*v)),
+                    Track::Flying => C::Feel(Feel {
+                        speed: *v,
+                        ..view.feel
+                    }),
+                    Track::Turning => C::Feel(Feel {
+                        turning: *v,
+                        ..view.feel
+                    }),
+                    Track::Smoothness => C::Feel(Feel {
+                        smoothness: *v,
+                        ..view.feel
+                    }),
                     Track::Tension | Track::KeyFov => {
                         let Some(path) = &view.path else {
                             return;
@@ -332,6 +353,8 @@ impl Desktop {
             Track::Fov | Track::KeyFov => format!("{value:.1}°"),
             Track::Sun => clock_text(value),
             Track::Tension => format!("{value:.2}"),
+            Track::Flying | Track::Turning => format!("{value:.1}×"),
+            Track::Smoothness => format!("{value:.2} s"),
         };
         row()
             .gap_3()
@@ -419,6 +442,7 @@ impl Desktop {
             let fov = self.photo_slider(Track::Fov, v.pose.fov.to_degrees(), window, cx);
             body = body.child(section("View").child(fov).child(position));
         }
+        body = body.child(self.photo_feel(v.feel, window, cx));
 
         if caps.speed {
             body = self.photo_speed(body, c, window, cx);
@@ -427,6 +451,28 @@ impl Desktop {
             body = self.photo_time(body, c, caps.simulated_lighting, window, cx);
         }
         self.photo_library(context, v, body, window, cx)
+    }
+
+    fn photo_feel(&mut self, feel: Feel, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let invert = Feel {
+            invert_y: !feel.invert_y,
+            ..feel
+        };
+        section("Flying")
+            .child(self.photo_slider(Track::Flying, feel.speed, window, cx))
+            .child(self.photo_slider(Track::Turning, feel.turning, window, cx))
+            .child(self.photo_slider(Track::Smoothness, feel.smoothness, window, cx))
+            .child(
+                self.tile_button(
+                    "camera-invert",
+                    "Invert up and down",
+                    Tile::Switch(feel.invert_y),
+                    command(C::Feel(invert)),
+                    true,
+                    cx,
+                )
+                .tooltip("Looking up and down is the other way round"),
+            )
     }
 
     fn photo_speed(

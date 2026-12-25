@@ -10,36 +10,55 @@ pub struct Controller {
     velocity: Vec3,
     angular: Vec3,
     zoom: f32,
+    /// What is left of a quarter tilt or of tilting back upright.
+    roll: f32,
+    /// Movement too small for the position to take in yet: far from the origin
+    /// a slow step is less than a coordinate can tell apart.
+    rest: Vec3,
     elapsed: f64,
 }
 
-// Integrate a first-order low-pass filter exactly over a constant input interval.
-// One nominal frame retains (1-factor) of the previous velocity.
-fn integrate<T>(value: &mut T, target: T, factor: f32, frames: f32) -> T
+/// Bring `value` closer to `target` and return the way covered meanwhile: an
+/// exact first-order low-pass filter over a constant input interval, the same
+/// at every frame rate. After `glide` seconds, 63% of the way is done.
+fn integrate<T>(value: &mut T, target: T, glide: f32, frames: f32) -> T
 where
     T: Copy + std::ops::Sub<Output = T> + std::ops::Mul<f32, Output = T> + std::ops::AddAssign,
 {
-    if factor >= 1. {
-        *value = target;
-        return target * frames;
-    }
     if frames <= 0. {
         return target * 0.;
     }
-    let rate = -(-factor.max(0.000001)).ln_1p();
-    let delta = (target - *value) * -(-rate * frames).exp_m1();
+    let glide = glide * 60.;
+    if glide.is_nan() || glide <= 0.001 {
+        *value = target;
+        return target * frames;
+    }
+    let delta = (target - *value) * -(-frames / glide).exp_m1();
     *value += delta;
-    target * frames - delta * rate.recip()
+    target * frames - delta * glide
 }
 
 /// How close to straight up or down the camera may look. Past the pole
 /// yaw would turn the picture upside down and the controls would invert.
 const POLE: f32 = 0.9998;
 
-/// Turn `orientation` by `yaw` around world up, then `pitch` around its own
-/// right axis, stopping short of the poles so the camera never flips over.
+/// How far the camera is tilted to its left.
+fn tilt(orientation: Quat) -> f32 {
+    orientation.to_euler(glam::EulerRot::YXZ).2
+}
+
+/// Turn `orientation` left by `yaw` and up by `pitch`, as seen on screen, so
+/// left stays left while the camera is tilted. The tilt itself doesn't change,
+/// and the camera stops short of the poles so it never flips over.
 pub fn look(orientation: Quat, yaw: f32, pitch: f32) -> Quat {
-    let mut q = (Quat::from_rotation_y(yaw) * orientation).normalize();
+    if yaw == 0. && pitch == 0. {
+        return orientation;
+    }
+    let tilt = tilt(orientation);
+    let (sin, cos) = tilt.sin_cos();
+    let (yaw, pitch) = (yaw * cos + pitch * sin, pitch * cos - yaw * sin);
+    let upright = orientation * Quat::from_rotation_z(-tilt);
+    let mut q = (Quat::from_rotation_y(yaw) * upright).normalize();
     let height = |q: Quat| (q * Vec3::NEG_Z).y.abs();
     // Small steps so a fast flick can't jump across the pole.
     let steps = (pitch.abs() / 0.01).ceil().clamp(1., 10_000.);
@@ -51,7 +70,7 @@ pub fn look(orientation: Quat, yaw: f32, pitch: f32) -> Quat {
         }
         q = next;
     }
-    q
+    (q * Quat::from_rotation_z(tilt)).normalize()
 }
 
 /// Turning slows down as the lens zooms in, so the picture moves at the
@@ -62,9 +81,10 @@ fn zoom_scale(fov: f32, reference: f32) -> f32 {
 }
 
 /// Smoothing decays exponentially and never reaches zero by itself; stop
-/// the residue so a released stick leaves the camera completely still.
-fn settle(v: &mut Vec3) {
-    if v.length_squared() < 1e-12 {
+/// the residue so a released stick leaves the camera completely still. A slow
+/// start is just as small, but on its way to a `target`.
+fn settle(v: &mut Vec3, target: Vec3) {
+    if target == Vec3::ZERO && v.length_squared() < 1e-12 {
         *v = Vec3::ZERO;
     }
 }
@@ -84,6 +104,8 @@ impl Controller {
             velocity: Vec3::ZERO,
             angular: Vec3::ZERO,
             zoom: 0.,
+            roll: 0.,
+            rest: Vec3::ZERO,
             elapsed: 0.,
         }
     }
@@ -96,6 +118,22 @@ impl Controller {
         self.velocity = Vec3::ZERO;
         self.angular = Vec3::ZERO;
         self.zoom = 0.;
+        self.roll = 0.;
+        self.rest = Vec3::ZERO;
+    }
+
+    /// Seconds in which a quarter tilt or a reset gets most of the way.
+    const ROLL_GLIDE: f32 = 0.08;
+
+    /// The part of the pending tilt due in `dt` seconds.
+    fn roll(&mut self, dt: f32) -> f32 {
+        let part = self.roll * -(-dt.max(0.) / Self::ROLL_GLIDE).exp_m1();
+        self.roll -= part;
+        // Arrive exactly upright, not almost.
+        if self.roll.abs() < 0.002 {
+            return part + std::mem::take(&mut self.roll);
+        }
+        part
     }
 
     pub fn update(&mut self, input: &Input, actions: &Actions, s: &Settings, dt: f32) -> Pose {
@@ -143,38 +181,34 @@ impl Controller {
                 let look = stick_deadzone(pad.sticks[s.look_stick as usize], s.stick_deadzone);
                 turn += Vec3::new(look.y, -look.x, 0.);
             }
-            movement.y *= s.up_multiplier;
+            // Two keys at once don't fly faster than one.
+            let flat = Vec2::new(movement.x, movement.z).clamp_length_max(1.);
+            movement = Vec3::new(flat.x, movement.y * s.up_multiplier, flat.y);
+            if turn.z != 0. {
+                self.roll = 0.;
+            }
             if s.invert_y {
                 turn.x *= -1.;
             }
-            let movement = integrate(
-                &mut self.velocity,
-                movement * speed * s.movement_speed,
-                s.movement_smoothing,
-                frames,
-            );
-            let rotation = integrate(
-                &mut self.angular,
-                turn * s.rotation_speed
-                    * zoom_scale(self.pose.fov, self.reset_fov)
-                    * if slow { speed } else { 1. },
-                s.rotation_smoothing,
-                frames,
-            );
-            settle(&mut self.velocity);
-            settle(&mut self.angular);
+            let velocity = movement * speed * s.movement_speed;
+            let movement = integrate(&mut self.velocity, velocity, s.movement_glide, frames);
+            let angular = turn
+                * s.rotation_speed
+                * zoom_scale(self.pose.fov, self.reset_fov)
+                * if slow { speed } else { 1. };
+            let rotation = integrate(&mut self.angular, angular, s.rotation_glide, frames);
+            settle(&mut self.velocity, velocity);
+            settle(&mut self.angular, angular);
             let q = self.pose.orientation;
-            self.pose.position += q * Vec3::new(movement.x, 0., movement.z) + Vec3::Y * movement.y;
+            let step = q * Vec3::new(movement.x, 0., movement.z) + Vec3::Y * movement.y + self.rest;
+            let position = self.pose.position + step;
+            self.rest = step - (position - self.pose.position);
+            self.pose.position = position;
             self.pose.orientation =
                 (look(q, rotation.y, rotation.x) * Quat::from_rotation_z(rotation.z)).normalize();
             let zoom = axis(IncreaseFov, DecreaseFov);
             self.pose.fov = (self.pose.fov
-                + integrate(
-                    &mut self.zoom,
-                    zoom * s.zoom_speed,
-                    s.zoom_smoothing,
-                    frames,
-                ))
+                + integrate(&mut self.zoom, zoom * s.zoom_speed, s.zoom_glide, frames))
             .clamp(0.001, PI - 0.001);
         }
         if down(ResetFov) {
@@ -183,14 +217,17 @@ impl Controller {
         }
         let quarter_turns = axis(QuarterRollLeft, QuarterRollRight);
         if !self.locked && quarter_turns != 0. {
-            self.pose.orientation *=
-                Quat::from_rotation_z(quarter_turns * std::f32::consts::FRAC_PI_2);
+            self.roll += quarter_turns * std::f32::consts::FRAC_PI_2;
             self.angular.z = 0.;
         }
         if down(ResetTilt) {
-            let (yaw, pitch, _) = self.pose.orientation.to_euler(glam::EulerRot::YXZ);
-            self.pose.orientation = Quat::from_euler(glam::EulerRot::YXZ, yaw, pitch, 0.);
+            self.roll = -tilt(self.pose.orientation);
             self.angular.z = 0.;
+        }
+        let roll = self.roll(dt);
+        if roll != 0. {
+            self.pose.orientation =
+                (self.pose.orientation * Quat::from_rotation_z(roll)).normalize();
         }
         self.output(s, dt)
     }

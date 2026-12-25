@@ -71,6 +71,8 @@ pub(super) enum HitsAction {
     EditSplits(bool),
     /// Tie the selected split to other things.
     Split(SplitEdit),
+    /// Do it to this split of a run.
+    SplitOf(Box<(String, String, SplitEdit)>),
     /// Show this split of a run.
     OpenSplit(String, String),
     /// Show the details of this split, or none.
@@ -583,6 +585,10 @@ impl Desktop {
                 }
             }
             HitsAction::Split(edit) => self.edit_split(edit, window, cx),
+            HitsAction::SplitOf(edit) => {
+                let (run, split, edit) = *edit;
+                self.edit_split_of(&run, &split, edit, window, cx);
+            }
             HitsAction::OpenSplit(run, split) => self.open_split(&run, split, cx),
             HitsAction::Select(split) => self.hits.selected = split,
             HitsAction::Preferences(preferences) => self.set_hit_preferences(preferences, cx),

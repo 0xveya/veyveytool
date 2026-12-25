@@ -18,8 +18,7 @@ pub enum Axis {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-/// Speeds are per 60 Hz frame. Smoothing factors range from 0 to 1,
-/// with 1 giving immediate response. Shake frequencies are in Hz.
+/// Speeds are per 60 Hz frame, shake frequencies in Hz.
 pub struct Settings {
     pub device: Device,
     pub movement_speed: f32,
@@ -30,9 +29,13 @@ pub struct Settings {
     pub mouse_sensitivity: f32,
     pub invert_y: bool,
     pub zoom_speed: f32,
-    pub movement_smoothing: f32,
-    pub rotation_smoothing: f32,
-    pub zoom_smoothing: f32,
+    /// Seconds in which flying gets most of the way to a new speed; 0 follows
+    /// the keys at once.
+    pub movement_glide: f32,
+    /// The same for turning and tilting.
+    pub rotation_glide: f32,
+    /// The same for the field of view.
+    pub zoom_glide: f32,
     pub shake_frequency_movement: f32,
     pub shake_frequency_rotation: f32,
     pub shake_movement_strength: f32,
@@ -60,9 +63,9 @@ impl Default for Settings {
             mouse_sensitivity: 0.2,
             invert_y: false,
             zoom_speed: 0.002,
-            movement_smoothing: 1.,
-            rotation_smoothing: 1.,
-            zoom_smoothing: 1.,
+            movement_glide: 0.12,
+            rotation_glide: 0.06,
+            zoom_glide: 0.12,
             shake_frequency_movement: 0.,
             shake_frequency_rotation: 0.,
             shake_movement_strength: 0.,
@@ -75,6 +78,56 @@ impl Default for Settings {
             stick_deadzone: 0.18,
             trigger_deadzone: 0.08,
         }
+    }
+}
+
+/// How flying feels: the part of [`Settings`] people adjust.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Feel {
+    /// Flying speed, 1 being the usual one.
+    pub speed: f32,
+    /// Turning speed, 1 being the usual one.
+    pub turning: f32,
+    /// Seconds in which flying gets most of the way to a new speed.
+    pub smoothness: f32,
+    pub invert_y: bool,
+}
+
+impl Feel {
+    pub const SPEED: [f32; 2] = [0.1, 5.];
+    pub const TURNING: [f32; 2] = [0.1, 3.];
+    pub const SMOOTHNESS: [f32; 2] = [0., 1.];
+}
+
+impl Settings {
+    pub fn feel(&self) -> Feel {
+        let usual = Self::default();
+        Feel {
+            speed: self.movement_speed / usual.movement_speed,
+            turning: self.rotation_speed / usual.rotation_speed,
+            smoothness: self.movement_glide,
+            invert_y: self.invert_y,
+        }
+    }
+
+    /// Turning and zooming get smoother along with flying.
+    pub fn set_feel(&mut self, feel: Feel) {
+        let usual = Self::default();
+        let within = |value: f32, [min, max]: [f32; 2], other: f32| {
+            if value.is_finite() {
+                value.clamp(min, max)
+            } else {
+                other
+            }
+        };
+        self.movement_speed = usual.movement_speed * within(feel.speed, Feel::SPEED, 1.);
+        self.rotation_speed = usual.rotation_speed * within(feel.turning, Feel::TURNING, 1.);
+        let glide = within(feel.smoothness, Feel::SMOOTHNESS, usual.movement_glide);
+        self.movement_glide = glide;
+        let ratio = glide / usual.movement_glide;
+        self.rotation_glide = usual.rotation_glide * ratio;
+        self.zoom_glide = usual.zoom_glide * ratio;
+        self.invert_y = feel.invert_y;
     }
 }
 

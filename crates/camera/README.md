@@ -13,9 +13,9 @@ tab UI). Depends on `veyveytool-controller` for normalized gamepad `Button`s.
   quaternion orientation and vertical FoV (radians); `Transform::apply` and
   `Transform::relative` map between world and player-relative frames.
 - **Free camera (`Controller`)**: integrates keyboard, mouse and gamepad
-  movement, rotation and FoV with first-order low-pass smoothing normalized to
-  60 Hz frames, camera lock, quarter-roll / tilt reset and output-only camera
-  shake.
+  movement, rotation and FoV with first-order low-pass smoothing that is the
+  same at every frame rate, turning as seen on screen while tilted, camera
+  lock, gliding quarter-roll / tilt reset and output-only camera shake.
 - **Paths (`CameraPath`, `Node`, `Frame`, `Mode`, `Playback`, `State`)**:
   keyframe timelines in `Mode::World` or `Mode::PlayerRelative` space.
   Evaluates centripetal Catmull-Rom position splines, unit-sphere quaternion

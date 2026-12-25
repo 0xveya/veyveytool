@@ -180,10 +180,12 @@ pub fn agent(game: Game, args: &str, player_fallback: Option<[f32; 3]>) -> Resul
             status_json(&overlay)?
         }
         "input" => {
+            // The camera may be sampling it already, and goes on.
+            let before = overlay.control();
             overlay.update_control(p::CONTROL_SAMPLE_INPUT, true)?;
             std::thread::sleep(Duration::from_millis(200));
             let input = overlay.input()?;
-            overlay.update_control(p::CONTROL_SAMPLE_INPUT, false)?;
+            overlay.set_control(before)?;
             match input {
                 None => json!({ "input": null }),
                 Some(s) => json!({

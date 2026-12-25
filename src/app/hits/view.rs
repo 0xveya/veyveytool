@@ -1,6 +1,6 @@
 use super::{look::paint, *};
 use gpui::component::ElementExt as _;
-use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
 use std::collections::BTreeSet;
 use veyveytool_hits::{Area, Areas, Column, Hit, Paint, Total};
 
@@ -885,6 +885,7 @@ impl Desktop {
             color(Paint::Row)
         };
         let key = split.key.clone();
+        let (desktop, run_key) = (cx.entity(), run.key.clone());
         row()
             .id(("hit-split", at))
             .relative()
@@ -959,6 +960,10 @@ impl Desktop {
                 this.hits.selected = Some(key.clone());
                 cx.notify();
             }))
+            .context_menu({
+                let key = split.key.clone();
+                move |menu, _, cx| Self::split_menu(&desktop, &run_key, &key, menu, cx)
+            })
             .into_any_element()
     }
 

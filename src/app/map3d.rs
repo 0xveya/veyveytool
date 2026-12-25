@@ -506,7 +506,8 @@ fn fit_map(bounds: (Vec3, Vec3)) -> Camera {
 }
 
 /// [`fit_map`] for a loaded scene, steepened or pulled in when geometry
-/// (DS2's valley cliffs, a cave ceiling) sits between the view and the map.
+/// (DS2's valley cliffs) sits between the view and the map. Under a cave
+/// ceiling or a tree that would show next to nothing: then from outside.
 fn fit_scene(scene: &MapScene) -> Camera {
     let mut camera = fit_map(scene.framing_bounds());
     let center = game_to_view(camera.target);
@@ -534,8 +535,12 @@ fn fit_scene(scene: &MapScene) -> Camera {
             Some(_) => {}
         }
     }
+    if best.0 < camera.distance * 0.25 {
+        camera.pitch = 0.75;
+        return camera;
+    }
     camera.pitch = best.1;
-    camera.distance = (best.0 * 0.9).max(MIN_DISTANCE * 10.0);
+    camera.distance = best.0 * 0.9;
     camera
 }
 
@@ -665,9 +670,10 @@ fn fuzzy_filter_maps(maps: &[MapInfo], query: &str) -> Vec<usize> {
 mod tests {
     use super::{
         Camera, Game, Map3dSelection, Map3dState, MapDetail, MapDisplay, MapInfo, MapScene,
-        MapShading, Title, Vec3, aim_camera, fit_map, frame_player, fuzzy_filter_maps,
-        game_to_view,
+        MapShading, Mat4, Title, Vec3, aim_camera, fit_map, fit_scene, frame_player,
+        fuzzy_filter_maps, game_to_view,
     };
+    use veyveytool_inspector::map3d::{MapInstance, MapLayers, MapMesh};
 
     #[test]
     fn fuzzy_map_picker_ranks_prefixes_subsequences_and_ids() {
@@ -725,6 +731,52 @@ mod tests {
         let center = (bounds.0 + bounds.1) * 0.5;
         assert!(screen_center_offset(&camera, center) < 1e-3);
         assert_eq!(game_to_view(game_to_view(center)), center);
+    }
+
+    /// A 200 m cube of a map with a wide roof this far above its middle.
+    fn roofed(height: f32) -> MapScene {
+        let y = 100.0 + height;
+        let corners = [
+            [-900.0, y, -900.0],
+            [900.0, y, -900.0],
+            [900.0, y, 900.0],
+            [-900.0, y, 900.0],
+        ];
+        let aabb = (Vec3::from(corners[0]), Vec3::from(corners[2]));
+        MapScene {
+            map_id: "m30_00_00_00".into(),
+            detail: MapDetail::Simplified,
+            meshes: vec![MapMesh {
+                positions: corners.to_vec(),
+                uvs: Vec::new(),
+                triangles: vec![[0, 1, 2], [0, 2, 3]],
+                aabb,
+                texture: None,
+                layer: MapLayers::MAP_PIECES,
+            }],
+            instances: vec![MapInstance {
+                mesh: 0,
+                layer: MapLayers::MAP_PIECES,
+                transform: Mat4::IDENTITY,
+                world_aabb: aabb,
+                color: [1.0; 4],
+                name: String::new(),
+            }],
+            enemies: Vec::new(),
+            regions: Vec::new(),
+            bounds: (Vec3::ZERO, Vec3::splat(200.0)),
+            stats: Default::default(),
+        }
+    }
+
+    #[test]
+    fn a_low_roof_is_seen_from_outside_and_a_high_one_from_below() {
+        let whole = fit_map((Vec3::ZERO, Vec3::splat(200.0)));
+        let low = fit_scene(&roofed(20.0));
+        assert_eq!((low.distance, low.pitch), (whole.distance, whole.pitch));
+        let high = fit_scene(&roofed(200.0));
+        assert!(high.distance < whole.distance);
+        assert!(high.eye().y < 300.0);
     }
 
     #[test]

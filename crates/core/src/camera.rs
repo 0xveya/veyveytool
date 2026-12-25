@@ -66,7 +66,13 @@ pub fn supported(game: Game) -> bool {
 pub fn key(game: Game) -> &'static str {
     crate::route::game_id(game)
 }
-const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 180);
+/// Time between ticks while the game's own camera runs.
+const IDLE_TICK: Duration = Duration::from_nanos(1_000_000_000 / 180);
+/// Time between ticks while the camera flies. The game reads the camera once
+/// per frame, at no fixed distance from our writes, so the steps it shows
+/// differ by up to one tick: a third of a 60 fps frame at 180 Hz, a visible
+/// hitch.
+const FLYING_TICK: Duration = Duration::from_millis(1);
 
 /// Gamepad input read outside the game. Keyboard and mouse come from the
 /// in-game overlay (see `overlay.rs`), which also blocks them.
@@ -135,6 +141,7 @@ pub struct Snapshot {
     pub path: Option<CameraPath>,
     pub playback: Playback,
     pub bindings: Bindings,
+    pub feel: Feel,
     pub markers: Vec<Marker>,
     /// The player in camera space, for placing paths on maps.
     pub player: Option<Transform>,
@@ -176,6 +183,7 @@ pub enum Command {
     Duration(f32),
     Seek(f32),
     Bindings(Bindings),
+    Feel(Feel),
     /// Light the world for an hour (0..24), or follow the game clock again.
     TimeOfDay(Option<f32>),
     /// Move keyframe `n` in time without selecting it.
@@ -299,6 +307,7 @@ impl Session {
             path: self.tool.active_path().cloned(),
             playback: self.tool.playback.clone(),
             bindings: self.tool.config.bindings.clone(),
+            feel: self.tool.config.settings.feel(),
             markers: self.backend.markers.clone(),
             player: self.backend.player().ok().flatten(),
         }
@@ -318,6 +327,11 @@ impl Session {
         if let Some(path) = self.tool.active_path() {
             self.pending.push(Write::Path(path.clone()));
         }
+    }
+    /// A slider changes it many times before it is written once.
+    fn save_config(&mut self) {
+        self.pending.retain(|w| !matches!(w, Write::Config(_)));
+        self.pending.push(Write::Config(self.tool.config.clone()));
     }
     fn take_unsaved(&mut self) -> Unsaved {
         Unsaved {
@@ -344,7 +358,11 @@ impl Session {
             Enable(on) => self.tool.set_enabled(&mut self.backend, on)?,
             Bindings(bindings) => {
                 self.tool.config.bindings = bindings;
-                self.pending.push(Write::Config(self.tool.config.clone()));
+                self.save_config();
+            }
+            Feel(feel) => {
+                self.tool.config.settings.set_feel(feel);
+                self.save_config();
             }
             Pause => {
                 let paused = self.backend.paused()?;
@@ -608,6 +626,7 @@ impl Worker {
                 let mut block = None;
                 loop {
                     let start = Instant::now();
+                    let tick;
                     let input = reader
                         .as_mut()
                         .map_or_else(|| Ok(Input::default()), |source| source.sample(block));
@@ -626,8 +645,13 @@ impl Worker {
                             state.error = Some(format!("{error:#}"));
                         }
                         block = state.backend.blocked;
+                        tick = if state.tool.enabled() {
+                            FLYING_TICK
+                        } else {
+                            IDLE_TICK
+                        };
                     }
-                    std::thread::sleep(FRAME.saturating_sub(start.elapsed()));
+                    std::thread::sleep(tick.saturating_sub(start.elapsed()));
                 }
             })?;
         Ok(Self { session, thread })

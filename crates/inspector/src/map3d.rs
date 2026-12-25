@@ -318,13 +318,28 @@ impl MapScene {
     }
 
     /// Remove distant-scenery shells (DS2 wraps maps in kilometers-wide
-    /// backdrops) that would enclose the camera and hide the playable area.
+    /// backdrops) that would enclose the camera and hide the playable area,
+    /// and the plain boxes Dark Souls puts around whole levels.
     fn drop_backdrops(&mut self) {
+        /// Shells have up to 29 triangles, the simplest real levels 100.
+        const SHELL_TRIANGLES: usize = 40;
         let (lo, hi) = self.framing_bounds();
         let limit = ((hi - lo).length() * 4.0).max(800.0);
+        let slack = (hi - lo) * 0.2;
         let before = self.instances.len();
+        let meshes = &self.meshes;
         self.instances.retain(|i| {
-            i.layer == MapLayers::ENEMIES || (i.world_aabb.1 - i.world_aabb.0).length() <= limit
+            let (min, max) = i.world_aabb;
+            // With a few pieces, one of them may well be the level.
+            let shell = || {
+                before > 8
+                    && min.cmple(lo + slack).all()
+                    && max.cmpge(hi - slack).all()
+                    && meshes
+                        .get(i.mesh)
+                        .is_some_and(|m| m.triangles.len() <= SHELL_TRIANGLES)
+            };
+            i.layer == MapLayers::ENEMIES || ((max - min).length() <= limit && !shell())
         });
         if self.instances.len() == before {
             return;
@@ -566,6 +581,52 @@ mod alias_tests {
         assert_eq!(scene.pick_region_edge(vp, viewport, mid, 9.0), Some(0));
         // Far corner of the viewport should not hit.
         assert_eq!(scene.pick_region_edge(vp, viewport, [5.0, 5.0], 9.0), None);
+    }
+
+    #[test]
+    fn a_plain_box_around_the_level_is_left_out() {
+        use super::{MapDetail, MapInstance, MapLayers, MapLoadStats, MapMesh, MapScene};
+        use veyveytool_viewport::glam::{Mat4, Vec3};
+        let piece = |mesh, min: Vec3, max: Vec3| MapInstance {
+            mesh,
+            layer: MapLayers::MAP_PIECES,
+            transform: Mat4::IDENTITY,
+            world_aabb: (min, max),
+            color: [1.0; 4],
+            name: String::new(),
+        };
+        let mesh = |triangles| MapMesh {
+            positions: Vec::new(),
+            uvs: Vec::new(),
+            triangles: vec![[0, 1, 2]; triangles],
+            aabb: (Vec3::ZERO, Vec3::ONE),
+            texture: None,
+            layer: MapLayers::MAP_PIECES,
+        };
+        // Twenty rooms in a row, inside one piece as large as all of them.
+        let kept = |outer: usize, rooms: usize| {
+            let mut instances: Vec<_> = (0..rooms)
+                .map(|i| Vec3::X * (i as f32 * 10.0))
+                .map(|at| piece(0, at, at + Vec3::splat(10.0)))
+                .collect();
+            instances.push(piece(1, Vec3::splat(-5.0), Vec3::new(205.0, 15.0, 15.0)));
+            let mut scene = MapScene {
+                map_id: "m10_00_00_00".into(),
+                detail: MapDetail::Simplified,
+                meshes: vec![mesh(12), mesh(outer)],
+                instances,
+                enemies: Vec::new(),
+                regions: Vec::new(),
+                bounds: (Vec3::ZERO, Vec3::new(200.0, 10.0, 10.0)),
+                stats: MapLoadStats::default(),
+            };
+            scene.drop_backdrops();
+            scene.instances.len()
+        };
+        assert_eq!(kept(4, 20), 20);
+        // A detailed piece is the level's own floor and walls.
+        assert_eq!(kept(395, 20), 21);
+        assert_eq!(kept(4, 2), 3);
     }
 
     #[test]

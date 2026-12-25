@@ -4,7 +4,7 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
-## 0.7.0 — 2026-12-25
+## 0.6.2 — 2026-12-25
 
 ### Added
 
@@ -76,13 +76,42 @@ since your build.
 - Map, Camera and Bosses & AI keep the arrangement of their panes after a
   restart, like the other pages.
 - Small pictures of attacks are smooth instead of grainy.
+- A rare SQLite bug that could damage the file with your notes, workspaces and
+  settings while two veyveytool windows were writing to it.
 
 ## 0.6.1 — 2026-12-25
 
+### Added
+
+- Camera: sliders for how fast the free camera flies and turns and how smooth it
+  is, and a switch to invert looking up and down.
+- Right click a split in Hits or in a run to load its saves, warp to its boss or
+  show it on the map, open what's linked to it, make it the current one or tie
+  more to it.
+
+### Changed
+
+- The free camera starts, stops and turns smoothly instead of at once. Quarter
+  tilts and the way back upright glide, too.
+
 ### Fixed
 
-- A rare SQLite bug that could damage the file with your notes, workspaces and
-  settings while two veyveytool windows were writing to it.
+- Free camera: while tilted, left is left and up is up on your screen. Flying
+  diagonally is no longer faster than straight ahead.
+- Free camera: flying and turning no longer stutter. A frame was skipped about
+  twice a second.
+- Free camera: looking around with the mouse did nothing in games that keep
+  putting the pointer back in the middle, like Elden Ring.
+- Free camera: while you fly, your character no longer walks, attacks or uses
+  items from the keys, buttons and mouse you fly with.
+- Elden Ring's 3D map with textures drew some ground bright red and purple, for
+  example around the Black Blade Kindred in Greyoll's Dragonbarrow.
+- The 3D maps of the Depths, Sen's Fortress and New Londo Ruins were hidden in a
+  plain box.
+- 3D maps no longer open right under a ceiling or inside a tree. The Depths,
+  New Londo Ruins and parts of the open world did.
+- Dark Souls II: Stamina showed a number in the billions. It's now the one the
+  game's own menu shows.
 
 ## 0.6.0 — 2026-12-25
 

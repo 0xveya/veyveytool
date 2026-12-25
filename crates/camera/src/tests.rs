@@ -6,6 +6,15 @@ use std::f32::consts::FRAC_PI_2;
 fn near(a: f32, b: f32) {
     assert!((a - b).abs() < 0.0001, "{a} != {b}")
 }
+/// The camera follows the controls at once.
+fn direct() -> Settings {
+    Settings {
+        movement_glide: 0.,
+        rotation_glide: 0.,
+        zoom_glide: 0.,
+        ..Settings::default()
+    }
+}
 fn frame(x: f32) -> Frame {
     Frame {
         pose: Pose {
@@ -84,7 +93,7 @@ fn pad_chord_suppresses_navigation() {
 
 #[test]
 fn modifiers_and_gamepad_axes() {
-    let s = Settings::default();
+    let s = direct();
     for (modifier, scale) in [(PLAIN, 1.), (ALT, 5.), (CTRL, 0.1)] {
         let mut c = Controller::new(Pose::default());
         let p = c.update(
@@ -116,9 +125,9 @@ fn modifiers_and_gamepad_axes() {
 #[test]
 fn smoothing_integrates_independently_of_frame_rate() {
     let s = Settings {
-        movement_smoothing: 0.1,
-        rotation_smoothing: 0.2,
-        zoom_smoothing: 0.3,
+        movement_glide: 0.16,
+        rotation_glide: 0.07,
+        zoom_glide: 0.05,
         ..Settings::default()
     };
     let run = |fps| {
@@ -147,7 +156,7 @@ fn lock_mouse_inversion_roll_and_zoom_reset() {
     });
     let s = Settings {
         invert_y: true,
-        ..Settings::default()
+        ..direct()
     };
     let input = Input {
         mouse_delta: Vec2::Y * 10.,
@@ -458,6 +467,7 @@ fn press(tool: &mut CameraTool, b: &mut MockBackend, k: Key, m: Modifiers) -> Ve
 #[test]
 fn enable_save_move_recall_and_restore_input() {
     let mut tool = CameraTool::default();
+    tool.config.settings = direct();
     let mut b = MockBackend {
         game_pose: frame(10.).pose,
         ..Default::default()
@@ -514,6 +524,7 @@ fn game_actions_work_without_free_camera() {
 #[test]
 fn record_navigate_play_and_delete() {
     let mut tool = CameraTool::default();
+    tool.config.settings = direct();
     let mut b = MockBackend {
         time: Some(23.),
         ..Default::default()
@@ -625,11 +636,14 @@ fn quarter_roll_is_edge_triggered() {
     let mut b = MockBackend::default();
     tool.set_enabled(&mut b, true).unwrap();
     b.input = keys(Num(1), ALT);
-    for _ in 0..3 {
+    for _ in 0..60 {
         tool.tick(&mut b, 1. / 60.).unwrap();
     }
     near((b.pose.orientation * Vec3::X).y, 1.);
     press(&mut tool, &mut b, Num(2), PLAIN);
+    for _ in 0..60 {
+        tool.tick(&mut b, 1. / 60.).unwrap();
+    }
     near(b.pose.orientation.dot(Quat::IDENTITY), 1.);
 }
 
@@ -897,8 +911,8 @@ fn deadzone_rescales_to_full_tilt() {
 #[test]
 fn smoothed_motion_comes_to_a_complete_stop() {
     let s = Settings {
-        movement_smoothing: 0.05,
-        rotation_smoothing: 0.05,
+        movement_glide: 0.33,
+        rotation_glide: 0.33,
         ..Settings::default()
     };
     let mut c = Controller::new(Pose::default());
@@ -1087,6 +1101,7 @@ fn keymap_presets_fly_with_numpad_or_wasd() {
     assert_eq!(Bindings::default().keymap(), Some(Keymap::Numpad));
     let mut tool = CameraTool::default();
     tool.config.bindings = Bindings::preset(Keymap::Wasd);
+    tool.config.settings = direct();
     let mut b = MockBackend::default();
     press(&mut tool, &mut b, F(6), PLAIN);
     assert!(b.enabled);
@@ -1108,7 +1123,7 @@ fn keymap_presets_fly_with_numpad_or_wasd() {
 
 #[test]
 fn looking_down_stops_at_the_pole_instead_of_flipping() {
-    let s = Settings::default();
+    let s = direct();
     let mut c = Controller::default();
     let down = [TurnDown].into();
     for _ in 0..600 {
@@ -1186,4 +1201,151 @@ fn a_layout_only_uses_keys_that_reach_the_camera() {
 fn letters_picked_as_lowercase_still_work() {
     let key: Key = serde_json::from_str(r#"{"Char":"w"}"#).unwrap();
     assert_eq!(key, Key::Char('W'));
+}
+
+#[test]
+fn two_directions_at_once_are_as_fast_as_one() {
+    let way = |actions: &[Action]| {
+        let mut c = Controller::new(Pose::default());
+        let actions = actions.iter().copied().collect();
+        c.update(&Input::default(), &actions, &direct(), 1. / 60.);
+        c.pose().position.length()
+    };
+    near(way(&[MoveForward, MoveRight]), way(&[MoveForward]));
+}
+
+#[test]
+fn left_stays_left_and_up_stays_up_at_every_tilt() {
+    for tilt in [0., 0.6, 1.57, 3.1, -2.2] {
+        let start = Quat::from_rotation_y(2.) * Quat::from_rotation_z(tilt);
+        let seen = |q: Quat| start.inverse() * (q * Vec3::NEG_Z);
+        let left = seen(look(start, 0.01, 0.));
+        assert!(left.x < -0.0099 && left.y.abs() < 1e-4, "{tilt}: {left}");
+        let up = seen(look(start, 0., 0.01));
+        assert!(up.y > 0.0099 && up.x.abs() < 1e-4, "{tilt}: {up}");
+    }
+}
+
+#[test]
+fn turning_in_circles_never_jumps_or_changes_the_tilt() {
+    let euler = |q: Quat| q.to_euler(glam::EulerRot::YXZ);
+    for (pitch, tilt) in [(0., 0.), (0.9, 0.), (-1.2, 0.)] {
+        let mut q =
+            Quat::from_rotation_y(0.3) * Quat::from_rotation_x(pitch) * Quat::from_rotation_z(tilt);
+        for _ in 0..3 * 628 {
+            let next = look(q, 0.01, 0.);
+            near(euler(Quat::from_rotation_y(-0.01) * next).0, euler(q).0);
+            q = next;
+        }
+        assert!((euler(q).1 - pitch).abs() < 1e-3);
+        assert!((euler(q).2 - tilt).abs() < 1e-3);
+    }
+    // Tilted, going around leads past the poles and back, still without a jump.
+    let mut q = Quat::from_rotation_z(0.8);
+    for _ in 0..3 * 628 {
+        let next = look(q, 0.01, 0.);
+        assert!(q.angle_between(next) < 0.05, "{q} to {next}");
+        assert!((euler(next).2 - 0.8).abs() < 1e-2);
+        q = next;
+    }
+}
+
+#[test]
+fn quarter_tilts_and_resets_glide_and_end_exactly() {
+    let tilt = |c: &Controller| c.pose().orientation.to_euler(glam::EulerRot::YXZ).2;
+    let mut c = Controller::new(Pose::default());
+    let step = |c: &mut Controller, actions: &[Action]| {
+        let actions = actions.iter().copied().collect();
+        c.update(&Input::default(), &actions, &direct(), 1. / 60.);
+    };
+    step(&mut c, &[QuarterRollLeft]);
+    assert!(tilt(&c) > 0.1 && tilt(&c) < 0.6, "{}", tilt(&c));
+    for _ in 0..60 {
+        step(&mut c, &[]);
+    }
+    near(tilt(&c), std::f32::consts::FRAC_PI_2);
+    step(&mut c, &[ResetTilt]);
+    assert!(tilt(&c) > 0.9 && tilt(&c) < 1.5, "{}", tilt(&c));
+    // Turning meanwhile doesn't disturb it.
+    for _ in 0..60 {
+        step(&mut c, &[TurnRight]);
+    }
+    near(tilt(&c), 0.);
+    // A tilt by hand takes over.
+    step(&mut c, &[QuarterRollRight]);
+    step(&mut c, &[TiltLeft]);
+    let held = tilt(&c);
+    step(&mut c, &[]);
+    near(tilt(&c), held);
+}
+
+#[test]
+fn the_slowest_flight_gets_as_far_in_small_steps_far_from_the_origin() {
+    let mut s = Settings::default();
+    s.set_feel(Feel {
+        speed: Feel::SPEED[0],
+        turning: Feel::TURNING[0],
+        smoothness: Feel::SMOOTHNESS[1],
+        invert_y: false,
+    });
+    let far = Vec3::new(3000., 500., -3000.);
+    let actions = [MoveRight, Slower].into_iter().collect();
+    let way = |steps: u32, dt: f32| {
+        let mut c = Controller::new(Pose {
+            position: far,
+            ..Pose::default()
+        });
+        for _ in 0..steps {
+            c.update(&Input::default(), &actions, &s, dt);
+        }
+        c.pose().position.x - far.x
+    };
+    // Ten seconds, one of them lost to the soft start.
+    let expected = s.movement_speed * s.slow_multiplier * 60. * 9.;
+    for (steps, dt) in [(600, 1. / 60.), (10_000, 1. / 1000.)] {
+        let way = way(steps, dt);
+        assert!((way - expected).abs() < 0.002, "{way} for {expected}");
+    }
+}
+
+#[test]
+fn flying_starts_and_stops_softly_without_being_asked() {
+    let s = Settings::default();
+    let mut c = Controller::new(Pose::default());
+    let mut step = |actions: &[Action]| {
+        let before = c.pose().position;
+        let actions = actions.iter().copied().collect();
+        c.update(&Input::default(), &actions, &s, 1. / 60.);
+        c.pose().position.distance(before)
+    };
+    let first = step(&[MoveForward]);
+    assert!(first > 0. && first < s.movement_speed * 0.2, "{first}");
+    let full = (0..60).map(|_| step(&[MoveForward])).last().unwrap();
+    assert!((full - s.movement_speed).abs() < 0.0005, "{full}");
+    let after = step(&[]);
+    assert!(after < full && after > full * 0.8, "{after}");
+}
+
+#[test]
+fn the_feel_of_flying_round_trips_within_its_limits() {
+    let mut s = Settings::default();
+    let usual = s.feel();
+    near(usual.speed, 1.);
+    near(usual.turning, 1.);
+    s.set_feel(usual);
+    near(s.movement_speed, Settings::default().movement_speed);
+    near(s.rotation_glide, Settings::default().rotation_glide);
+    s.set_feel(Feel {
+        speed: 1000.,
+        turning: f32::NAN,
+        smoothness: 0.,
+        invert_y: true,
+    });
+    near(s.feel().speed, Feel::SPEED[1]);
+    near(s.feel().turning, 1.);
+    assert_eq!(
+        (s.movement_glide, s.rotation_glide, s.zoom_glide),
+        (0., 0., 0.)
+    );
+    assert!(s.invert_y);
 }

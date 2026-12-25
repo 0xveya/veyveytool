@@ -72,12 +72,14 @@ impl ChrCtrl {
         read::<i32>(self.base + offsets::chr_ctrl::HOLLOWED_MAX_HEALTH)
     }
 
+    /// As the game's menu shows it: it counts in tenths.
     pub fn stamina(&mut self) -> SysResult<i32> {
-        read::<i32>(self.base + offsets::chr_ctrl::STAMINA)
+        let tenths = read::<f32>(self.base + offsets::chr_ctrl::STAMINA)?;
+        Ok((tenths / 10.).round() as i32)
     }
 
     pub fn set_stamina(&mut self, val: i32) -> SysResult {
-        write::<i32>(self.base + offsets::chr_ctrl::STAMINA, val)
+        write::<f32>(self.base + offsets::chr_ctrl::STAMINA, val as f32 * 10.)
     }
 
     /// How fast it moves, 1.0 is normal.
