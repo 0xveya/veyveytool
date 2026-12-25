@@ -10,6 +10,8 @@
 pub mod blows;
 mod catalog;
 #[cfg(feature = "viewer3d")]
+mod common_effects;
+#[cfg(feature = "viewer3d")]
 pub mod effects;
 mod encounters;
 #[cfg(feature = "viewer3d")]

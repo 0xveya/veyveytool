@@ -8374,7 +8374,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "veyveytool"
-version = "0.5.41"
+version = "0.5.42"
 dependencies = [
  "anyhow",
  "clap",
@@ -8703,6 +8703,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
+ "flate2",
  "memchr",
  "rayon",
  "rustc-hash 2.1.3",

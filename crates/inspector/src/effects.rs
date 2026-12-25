@@ -1,8 +1,8 @@
 //! Elden Ring effects for one enemy: the FXR files its animations and
 //! bullets start, the effects those reference and the textures they draw
-//! with, read once from the sfx binders (the common binder is ~370 MB
-//! unpacked, so it is indexed lazily once per `Catalog` and only what the
-//! enemy uses is parsed and kept).
+//! with. They are in the enemy's own sfx binder and in
+//! [`crate::common_effects`].
+use crate::common_effects::CommonEffects;
 use crate::{Catalog, Title};
 use anyhow::Result;
 use rayon::prelude::*;
@@ -27,80 +27,24 @@ pub struct Effects {
     pub notes: Vec<String>,
 }
 
-/// Cached decompressed common-effects binders + zero-copy `(offset, len, flags)` index.
-/// Avoids copying ~370+ MB into thousands of `Vec<u8>`s on every enemy switch.
-pub(crate) struct CommonEffectsCache {
-    /// Decompressed raw binder buffers (0 = commoneffects, 1 = commoneffects_dlc02).
-    buffers: Vec<Vec<u8>>,
-    /// FXR id -> (buffer_idx, offset, len, flags)
-    fxr: FxHashMap<i32, (u8, usize, usize, u8)>,
-    /// Texture id (`sNNNNN_a.tpf`) -> (buffer_idx, offset, len, flags)
-    tpf: FxHashMap<i32, (u8, usize, usize, u8)>,
-    notes: Vec<String>,
-}
+/// The largest width and height of an effect's texture.
+pub(crate) const TEXTURE_SIDE: u32 = 256;
 
-impl CommonEffectsCache {
-    fn load(src: &dyn crate::Source) -> Self {
-        let paths = [
-            "/sfx/sfxbnd_commoneffects.ffxbnd.dcx",
-            "/sfx/sfxbnd_commoneffects_dlc02.ffxbnd.dcx",
-        ];
-        // Decompress both common binders in parallel.
-        let loaded: Vec<(usize, &str, Result<Vec<u8>>)> = paths
-            .par_iter()
-            .enumerate()
-            .filter_map(|(idx, &path)| {
-                let raw = src.read(path).ok()?;
-                Some((idx, path, dcx::decompress(&raw)))
-            })
-            .collect();
-
-        let mut buffers = Vec::with_capacity(loaded.len());
-        let mut fxr = FxHashMap::default();
-        let mut tpf = FxHashMap::default();
-        let mut notes = Vec::new();
-        for (_, path, res) in loaded {
-            match res {
-                Ok(buf) => {
-                    let buf_idx = buffers.len() as u8;
-                    let base = buf.as_ptr() as usize;
-                    match bnd::BinderView::parse(&buf) {
-                        Ok(view) => {
-                            for e in view.entries {
-                                let off = e.raw_data.as_ptr() as usize - base;
-                                let len = e.raw_data.len();
-                                if let Some(id) = parse_fxr_id(e.raw_name) {
-                                    fxr.entry(id).or_insert((buf_idx, off, len, e.flags));
-                                } else if let Some(id) = parse_tpf_tex_id(e.raw_name) {
-                                    tpf.entry(id).or_insert((buf_idx, off, len, e.flags));
-                                }
-                            }
-                            buffers.push(buf);
-                        }
-                        Err(e) => notes.push(format!("{path}: {e:#}")),
-                    }
-                }
-                Err(e) => notes.push(format!("{path}: {e:#}")),
-            }
-        }
-        Self {
-            buffers,
-            fxr,
-            tpf,
-            notes,
-        }
-    }
-
-    #[inline]
-    fn get_slice(&self, loc: (u8, usize, usize, u8)) -> (&[u8], u8) {
-        let buf = &self.buffers[loc.0 as usize];
-        (&buf[loc.1..loc.1 + loc.2], loc.3)
+/// A binder entry without its own compression, if it has any.
+pub(crate) fn unpacked<'a>(
+    entry: &bnd::BinderEntry<'a>,
+    arena: &'a veyveytool_arena::Arena,
+) -> Result<dcx::MaybeArena<'a>> {
+    if entry.is_compressed() {
+        dcx::decompress_in(entry.raw_data, arena)
+    } else {
+        Ok(dcx::MaybeArena::Borrowed(entry.raw_data))
     }
 }
 
 /// Zero-alloc parser for `fNNNNNNNNN.fxr` from raw binder entry names.
 #[inline]
-fn parse_fxr_id(raw: bnd::RawName<'_>) -> Option<i32> {
+pub(crate) fn parse_fxr_id(raw: bnd::RawName<'_>) -> Option<i32> {
     if !raw.ends_with_ascii_ci(b".fxr") {
         return None;
     }
@@ -115,7 +59,7 @@ fn parse_fxr_id(raw: bnd::RawName<'_>) -> Option<i32> {
 
 /// Zero-alloc-filtered parser for `sNNNNN_a.tpf` from raw binder entry names.
 #[inline]
-fn parse_tpf_tex_id(raw: bnd::RawName<'_>) -> Option<i32> {
+pub(crate) fn parse_tpf_tex_id(raw: bnd::RawName<'_>) -> Option<i32> {
     if !raw.ends_with_ascii_ci(b"_a.tpf") {
         return None;
     }
@@ -219,9 +163,14 @@ pub fn event_effects(events: &[veyveytool_tae::Event]) -> impl Iterator<Item = (
 }
 
 impl Catalog {
-    fn common_effects(&self) -> &CommonEffectsCache {
-        self.common_effects
-            .get_or_init(|| CommonEffectsCache::load(self.source()))
+    fn common_effects(&self) -> &CommonEffects {
+        self.common_effects.get_or_init(|| {
+            CommonEffects::open(
+                self.source(),
+                crate::catalog::cache_key(self.title, &self.dir),
+                dirs::cache_dir().map(|dir| dir.join("veyveytool/effects")),
+            )
+        })
     }
 
     /// Read effects `ids` and everything they need. Elden Ring only; other
@@ -233,7 +182,7 @@ impl Catalog {
         }
         let src = self.source();
         let common = self.common_effects();
-        out.notes.extend(common.notes.iter().cloned());
+        out.notes.extend(common.notes().iter().cloned());
 
         // Read enemy's own sfx binder into a scratch arena (usually small) and index lazily.
         let chr_path = format!("/sfx/sfxbnd_c{chr:04}.ffxbnd.dcx");
@@ -270,22 +219,16 @@ impl Catalog {
                 if out.fxr.contains_key(&id) || out.fxr.len() > 400 {
                     continue;
                 }
-                let raw_entry: Option<(&[u8], u8)> = chr_fxr
-                    .get(&id)
-                    .map(|e| (e.raw_data, e.flags))
-                    .or_else(|| common.fxr.get(&id).map(|&loc| common.get_slice(loc)));
-                let Some((raw_bytes, flags)) = raw_entry else {
-                    continue;
+                let read = match chr_fxr.get(&id) {
+                    Some(entry) => veyveytool_arena::scratch_small(|arena| {
+                        veyveytool_fxr::read(&unpacked(entry, arena)?)
+                    }),
+                    None => match common.fxr(id) {
+                        Some(data) => data.and_then(|data| veyveytool_fxr::read(&data)),
+                        None => continue,
+                    },
                 };
-                let parsed = veyveytool_arena::scratch_small(|entry_arena| {
-                    let data = if flags & 1 != 0 || dcx::is_compressed(raw_bytes) {
-                        dcx::decompress_in(raw_bytes, entry_arena)?
-                    } else {
-                        dcx::MaybeArena::Borrowed(raw_bytes)
-                    };
-                    veyveytool_fxr::read(&data)
-                });
-                match parsed {
+                match read {
                     Ok(fxr) => {
                         let (tex, refs) = veyveytool_sfx::resources(&fxr);
                         textures.extend(tex);
@@ -296,33 +239,23 @@ impl Catalog {
                 }
             }
 
-            // Collect raw TPF slices for every referenced texture and decode in parallel!
-            let tex_jobs: Vec<(i32, (&[u8], u8))> = textures
-                .into_iter()
-                .filter_map(|id| {
-                    let raw_entry = chr_tpf
-                        .get(&id)
-                        .map(|e| (e.raw_data, e.flags))
-                        .or_else(|| common.tpf.get(&id).map(|&loc| common.get_slice(loc)))?;
-                    Some((id, raw_entry))
-                })
-                .collect();
-
-            let decoded: HashMap<i32, Texture> = tex_jobs
+            let decoded: HashMap<i32, Texture> = textures
                 .into_par_iter()
-                .filter_map(|(id, (raw_bytes, flags))| {
-                    veyveytool_arena::scratch_streaming(|entry_arena| {
-                        let data = if flags & 1 != 0 || dcx::is_compressed(raw_bytes) {
-                            dcx::decompress_in(raw_bytes, entry_arena).ok()?
-                        } else {
-                            dcx::MaybeArena::Borrowed(raw_bytes)
-                        };
-                        let (tex_name, dds) = veyveytool_textures::tpf_first(&data).ok()??;
-                        let mut texture =
-                            veyveytool_textures::decode_dds(&tex_name, &dds, 256).ok()?;
-                        apply_luma_alpha_if_opaque(&mut texture.rgba);
-                        Some((id, texture))
-                    })
+                .filter_map(|id| {
+                    let mut texture = match chr_tpf.get(&id) {
+                        Some(entry) => veyveytool_arena::scratch_streaming(|arena| {
+                            let data = unpacked(entry, arena).ok()?;
+                            let (name, dds) = veyveytool_textures::tpf_first(&data).ok()??;
+                            veyveytool_textures::decode_dds(&name, &dds, TEXTURE_SIDE).ok()
+                        })?,
+                        None => {
+                            let dds = common.texture(id)?.ok()?;
+                            let name = format!("s{id:05}_a");
+                            veyveytool_textures::decode_dds(&name, &dds, TEXTURE_SIDE).ok()?
+                        }
+                    };
+                    apply_luma_alpha_if_opaque(&mut texture.rgba);
+                    Some((id, texture))
                 })
                 .collect();
 

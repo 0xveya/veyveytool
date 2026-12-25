@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.42 — 2026-12-25
+
+### Changed
+
+- Elden Ring bosses need 400 MB less memory, and the first one you open is ready
+  0.7 seconds sooner. For that, 38 MB are kept in the cache folder.
+
 ## 0.5.41 — 2026-12-25
 
 ### Added

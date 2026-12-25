@@ -182,9 +182,9 @@ pub struct Catalog {
     /// Elden Ring material definition -> albedo texture (from MATBINs).
     #[cfg(feature = "viewer3d")]
     pub(crate) matbins: std::sync::OnceLock<std::collections::HashMap<String, String>>,
-    /// Elden Ring cached common-effects binder buffers + lazy FXR/TPF index.
+    /// Elden Ring's effects that many enemies use.
     #[cfg(feature = "viewer3d")]
-    pub(crate) common_effects: std::sync::OnceLock<crate::effects::CommonEffectsCache>,
+    pub(crate) common_effects: std::sync::OnceLock<crate::common_effects::CommonEffects>,
     /// MSB maps in the installation, listed once (the archive listing is slow).
     #[cfg(feature = "viewer3d")]
     pub(crate) maps: std::sync::OnceLock<std::sync::Arc<[crate::map3d::MapInfo]>>,
@@ -202,11 +202,12 @@ struct CachedCatalog {
     esd_models: BTreeSet<u32>,
 }
 
-#[cfg(feature = "sqlite-cache")]
+#[cfg(any(feature = "sqlite-cache", feature = "viewer3d"))]
 const CATALOG_CACHE_VERSION: u32 = 2;
 
-#[cfg(feature = "sqlite-cache")]
-fn catalog_cache_key(title: Title, dir: &Path) -> Option<(String, String)> {
+/// What a cache of the game in `dir` is valid for, and that folder.
+#[cfg(any(feature = "sqlite-cache", feature = "viewer3d"))]
+pub(crate) fn cache_key(title: Title, dir: &Path) -> Option<(String, String)> {
     if std::env::var_os("VEYVEYTOOL_NO_CATALOG_CACHE").is_some() {
         return None;
     }
@@ -266,7 +267,7 @@ impl Catalog {
     pub fn open_as(title: Title, dir: &Path) -> Result<Self> {
         let source = source::open(title, dir)?;
         #[cfg(feature = "sqlite-cache")]
-        let cache_info = catalog_cache_key(title, dir);
+        let cache_info = cache_key(title, dir);
         #[cfg(feature = "sqlite-cache")]
         if let Some((ref key, _)) = cache_info
             && let Ok(session) = veyveytool_storage::session()

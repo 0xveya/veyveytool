@@ -97,8 +97,18 @@ enum Format {
 /// As large as Direct3D 11 allows, which also keeps sizes far below `usize`.
 const MAX_SIDE: u32 = 16384;
 
-/// Decode a DDS to RGBA, using the first mip level no larger than `max` px.
-pub fn decode_dds(name: &str, dds: &[u8], max: u32) -> Result<Texture> {
+/// Where a DDS keeps one of its mip levels.
+struct Level {
+    format: Format,
+    width: u32,
+    height: u32,
+    /// Bytes before the first level.
+    header: usize,
+    data: std::ops::Range<usize>,
+}
+
+/// The first mip level no larger than `max` px.
+fn level_within(dds: &[u8], max: u32) -> Result<Level> {
     let r = Reader::new(dds);
     ensure!(dds.starts_with(b"DDS "), "not a DDS");
     let height = r.u32_at(12)?;
@@ -163,11 +173,36 @@ pub fn decode_dds(name: &str, dds: &[u8], max: u32) -> Result<Texture> {
         level += 1;
     }
     let size = level_size(w, h);
-    let src = dds
-        .get(offset..offset + size)
-        .context("DDS data truncated")?;
-    let (pw, ph) = (w as usize, h as usize);
-    let rgba = match format {
+    let data = offset..offset + size;
+    ensure!(data.end <= dds.len(), "DDS data truncated");
+    Ok(Level {
+        format,
+        width: w,
+        height: h,
+        header: data_at,
+        data,
+    })
+}
+
+/// A DDS of only the first mip level no larger than `max` px.
+/// [`decode_dds`] with the same `max` gives the same picture for it.
+pub fn only_level(dds: &[u8], max: u32) -> Result<Vec<u8>> {
+    let level = level_within(dds, max)?;
+    let mut out = Vec::with_capacity(level.header + level.data.len());
+    out.extend_from_slice(&dds[..level.header]);
+    out[12..16].copy_from_slice(&level.height.to_le_bytes());
+    out[16..20].copy_from_slice(&level.width.to_le_bytes());
+    out[28..32].copy_from_slice(&1u32.to_le_bytes());
+    out.extend_from_slice(&dds[level.data]);
+    Ok(out)
+}
+
+/// Decode a DDS to RGBA, using the first mip level no larger than `max` px.
+pub fn decode_dds(name: &str, dds: &[u8], max: u32) -> Result<Texture> {
+    let level = level_within(dds, max)?;
+    let src = &dds[level.data];
+    let (pw, ph) = (level.width as usize, level.height as usize);
+    let rgba = match level.format {
         Format::Bc(n) => decode_blocks(n, src, pw, ph).with_context(|| format!("decode {name}"))?,
         Format::Rgba8 => src.to_vec(),
         Format::Bgra8 => {
@@ -178,8 +213,8 @@ pub fn decode_dds(name: &str, dds: &[u8], max: u32) -> Result<Texture> {
     };
     Ok(Texture {
         name: name.to_owned(),
-        width: w,
-        height: h,
+        width: level.width,
+        height: level.height,
         rgba,
     })
 }
@@ -451,6 +486,25 @@ mod tests {
             let rgba = make_dds_dx10(28, w, h, &[0; 64]);
             assert!(decode_dds("t", &rgba, 4096).is_err());
         }
+    }
+
+    #[test]
+    fn only_one_level_decodes_to_the_same_picture() {
+        // 16x8, 8x4 and 4x2 of BC1.
+        let data: Vec<u8> = (0..8 * 8 + 2 * 8 + 8).map(|i| (i * 37) as u8).collect();
+        let mut dds = make_dds_fourcc(b"DXT1", 16, 8, &data);
+        dds[28..32].copy_from_slice(&3u32.to_le_bytes());
+        for (max, size) in [(64, 64), (16, 64), (8, 16), (4, 8), (1, 8)] {
+            let small = only_level(&dds, max).unwrap();
+            assert_eq!(small.len(), 128 + size, "at {max}");
+            let (a, b) = (
+                decode_dds("t", &dds, max).unwrap(),
+                decode_dds("t", &small, max).unwrap(),
+            );
+            assert_eq!((a.width, a.height), (b.width, b.height));
+            assert_eq!(a.rgba, b.rgba);
+        }
+        assert!(only_level(&dds[..dds.len() - 1], 4).is_err());
     }
 
     #[test]
