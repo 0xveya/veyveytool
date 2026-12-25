@@ -63,7 +63,7 @@ fn matches(query: &str, texts: &[&str]) -> bool {
 /// Stands for the game of runs through more than one.
 const SEVERAL: &str = "several";
 
-fn game_name(id: &str) -> String {
+pub(super) fn game_name(id: &str) -> String {
     if id == SEVERAL {
         return "Several games".into();
     }

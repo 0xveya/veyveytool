@@ -1,8 +1,10 @@
 //! The Hits tab: the splits of a run with the hits in each, counted by the
 //! game, keys or clicks.
 mod look;
+mod overlay;
 mod picker;
 mod view;
+mod wheel;
 
 use super::*;
 use std::{
@@ -16,7 +18,7 @@ use veyveytool_core::{
 use veyveytool_hits::{Board, Look, Quick, Seen, Step, To, Watcher};
 use veyveytool_runs::Run;
 
-pub(super) use {look::LookEdit, picker::PickerAction};
+pub(super) use {look::LookEdit, overlay::OverlayEdit, picker::PickerAction, wheel::WheelEdit};
 
 /// The time that was played is stored this often while nothing else happens.
 const KEEP_TIME: Duration = Duration::from_secs(30);
@@ -39,11 +41,22 @@ pub(super) enum HitsAction {
     /// Fold an area away, or show it again, by its first split.
     Fold(String),
     FoldAll(bool),
+    /// Open what is beside the splits, or close it.
+    Side(Option<Side>),
     Look(LookEdit),
+    Overlay(OverlayEdit),
+    Wheel(WheelEdit),
     EditSplits(bool),
     /// Show the details of this split, or none.
     Select(Option<String>),
     Preferences(Preferences),
+}
+
+/// What is beside the splits, instead of a split's details.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Side {
+    Look,
+    Overlay,
 }
 
 pub(super) struct Hits {
@@ -53,9 +66,9 @@ pub(super) struct Hits {
     game: Option<String>,
     attached: Option<Game>,
     pub(super) look: Look,
-    /// The panel to change the look is open.
-    tuning: bool,
-    pickers: look::Pickers,
+    side: Option<Side>,
+    pub(super) overlay: overlay::Overlay,
+    wheel: Option<wheel::Wheel>,
     pub(super) picker: Option<picker::Picker>,
     pub(super) preferences: Preferences,
     watcher: Watcher,
@@ -79,8 +92,9 @@ impl Default for Hits {
             game: None,
             attached: None,
             look: Look::default(),
-            tuning: false,
-            pickers: look::Pickers::default(),
+            side: None,
+            overlay: overlay::Overlay::default(),
+            wheel: None,
             picker: None,
             preferences: Preferences::default(),
             watcher: Watcher::default(),
@@ -159,6 +173,7 @@ impl Desktop {
         self.save_now(saver::SaveTarget::Session, cx);
         self.ask_to_count();
         self.show_split(ScrollStrategy::Center);
+        self.feed_overlay();
     }
 
     /// Show another run: the next one of its game, or one by its name.
@@ -237,6 +252,11 @@ impl Desktop {
     pub(super) fn follow_hits(&mut self, cx: &mut Context<Self>) {
         self.follow_game();
         self.ask_to_count();
+        self.take_in_hits(cx);
+        self.feed_overlay();
+    }
+
+    fn take_in_hits(&mut self, cx: &mut Context<Self>) {
         let feed = self.snapshot.hits.clone();
         let run = self.snapshot.game.and_then(|game| {
             let run = self.run_of(game_id(game))?;
@@ -289,6 +309,7 @@ impl Desktop {
         self.hits.stored = Instant::now();
         self.save_now(saver::SaveTarget::Tallies, cx);
         self.show_split(ScrollStrategy::Center);
+        self.feed_overlay();
         cx.notify();
     }
 
@@ -428,7 +449,16 @@ impl Desktop {
                     self.save_now(saver::SaveTarget::Session, cx);
                 }
             }
+            HitsAction::Side(side) => {
+                self.hits.side = side;
+                self.hits.wheel = None;
+                if side == Some(Side::Overlay) {
+                    self.read_designs();
+                }
+            }
             HitsAction::Look(edit) => self.edit_look(edit, cx),
+            HitsAction::Overlay(edit) => self.edit_overlay(edit, window, cx),
+            HitsAction::Wheel(edit) => self.edit_wheel(edit, window, cx),
             HitsAction::Delete(key) => {
                 self.ask_for_hits(Prompt::DeleteRun(key), "", window, cx);
             }
@@ -448,6 +478,7 @@ impl Desktop {
                 Err(error) => self.set_status(format!("Save hit settings: {error:#}"), true),
             },
         }
+        self.feed_overlay();
         cx.notify();
     }
 }

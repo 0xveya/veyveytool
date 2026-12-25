@@ -81,6 +81,13 @@ impl Design {
             .unwrap_or(Value::Null)
     }
 
+    /// The colors of one of ours where none are chosen.
+    pub fn first_colors(&self) -> Option<Colors> {
+        (OWN.iter())
+            .find(|own| self.is_own() && own.id == self.id)
+            .map(|own| own.colors)
+    }
+
     /// The settings a page gets: the first ones where nothing else is chosen.
     pub fn whole_style(&self) -> Value {
         let mut style = self.first_style();
@@ -105,6 +112,31 @@ struct Own {
     html: &'static str,
     /// All of its settings, as they are at first.
     style: &'static str,
+    /// What its empty colors are.
+    colors: Colors,
+}
+
+/// The colors a design has as long as none are chosen, as `#rrggbb`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Colors {
+    pub accent: &'static str,
+    pub back: &'static str,
+    pub hit: &'static str,
+    pub clean: &'static str,
+    /// These two can't be chosen. The current split's is behind it.
+    pub text: &'static str,
+    pub now: &'static str,
+}
+
+const fn colors([accent, back, hit, clean, text, now]: [&'static str; 6]) -> Colors {
+    Colors {
+        accent,
+        back,
+        hit,
+        clean,
+        text,
+        now,
+    }
 }
 
 const LIST: &str = include_str!("../web/list.html");
@@ -113,19 +145,25 @@ const LIST: &str = include_str!("../web/list.html");
 const OWN: [Own; 6] = [
     Own {
         id: "pink",
-        name: "HitCounterManager pink",
+        name: "Pink",
         html: LIST,
         style: r#"{"theme": "pink", "accent": "", "back": "", "hit": "", "clean": "",
             "font": "", "size": 20, "plate": 86, "rows": 12, "areas": "off", "bar": true,
             "title": true, "attempts": true, "ahead": true, "best": true, "time": true}"#,
+        colors: colors([
+            "#ff0099", "#22061a", "#ff6a4d", "#ff80cc", "#ffb8e0", "#c20074",
+        ]),
     },
     Own {
         id: "classic",
-        name: "HitCounterManager classic",
+        name: "Classic",
         html: LIST,
         style: r#"{"theme": "classic", "accent": "", "back": "", "hit": "", "clean": "",
             "font": "", "size": 20, "plate": 86, "rows": 12, "areas": "off", "bar": true,
             "title": true, "attempts": true, "ahead": true, "best": true, "time": true}"#,
+        colors: colors([
+            "#d8d8d8", "#0e100e", "#ff6b5e", "#4fe06c", "#f4f4f4", "#0b6b22",
+        ]),
     },
     Own {
         id: "autohitcounter",
@@ -134,6 +172,9 @@ const OWN: [Own; 6] = [
         style: r#"{"theme": "autohitcounter", "accent": "", "back": "", "hit": "", "clean": "",
             "font": "", "size": 16, "plate": 90, "rows": 14, "areas": "fold", "bar": false,
             "title": false, "attempts": true, "ahead": true, "best": true, "time": true}"#,
+        colors: colors([
+            "#c47fd4", "#101010", "#ff4c4c", "#00cc66", "#e0e0e0", "#0f2219",
+        ]),
     },
     Own {
         id: "peeporun",
@@ -142,6 +183,9 @@ const OWN: [Own; 6] = [
         style: r#"{"theme": "peeporun", "accent": "", "back": "", "hit": "", "clean": "",
             "font": "", "size": 16, "plate": 72, "rows": 0, "areas": "off", "bar": false,
             "title": true, "attempts": false, "ahead": false, "best": true, "time": false}"#,
+        colors: colors([
+            "#ffd400", "#141414", "#ff5f5f", "#5fd75f", "#e4e4e4", "#7fdf7f",
+        ]),
     },
     Own {
         id: "splits",
@@ -150,6 +194,9 @@ const OWN: [Own; 6] = [
         style: r#"{"theme": "splits", "accent": "", "back": "", "hit": "", "clean": "",
             "font": "", "size": 20, "plate": 78, "rows": 12, "areas": "headings", "bar": false,
             "title": true, "attempts": true, "ahead": false, "best": true, "time": false}"#,
+        colors: colors([
+            "#f5a3c7", "#100e10", "#ff7a66", "#8fd6a4", "#c9c4cc", "#302e31",
+        ]),
     },
     Own {
         id: "bar",
@@ -158,6 +205,9 @@ const OWN: [Own; 6] = [
         style: r#"{"accent": "", "back": "", "hit": "", "clean": "",
             "font": "", "size": 24, "plate": 78,
             "attempts": true, "best": true, "time": false}"#,
+        colors: colors([
+            "#f5a3c7", "#100e10", "#ff7a66", "#8fd6a4", "#ffffff", "#302e31",
+        ]),
     },
 ];
 
@@ -525,6 +575,15 @@ mod tests {
         for design in Library::new(folder.path()).list() {
             assert!(design.first_style().is_object(), "{}", design.id);
             assert_eq!(design.whole_style(), design.first_style());
+        }
+        // They're written down twice.
+        for own in &OWN {
+            let Colors {
+                accent, back, hit, ..
+            } = own.colors;
+            for color in [accent, back, hit] {
+                assert!(own.html.contains(color), "{}: {color}", own.id);
+            }
         }
     }
 

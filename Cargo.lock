@@ -8402,6 +8402,7 @@ dependencies = [
  "veyveytool-runs",
  "veyveytool-saves",
  "veyveytool-storage",
+ "veyveytool-stream",
  "veyveytool-thumbnails",
  "veyveytool-unpacker",
  "veyveytool-update",
