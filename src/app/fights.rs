@@ -5,6 +5,7 @@
 //! stored one. The panes draw what was read last.
 mod attacks;
 mod attempts;
+mod behavior;
 mod details;
 mod dodges;
 mod fight;
@@ -601,6 +602,7 @@ impl Desktop {
             return match state.tab {
                 details::Tab::Dodges => state.step_cell(key),
                 details::Tab::Punishes => state.step_punish(key),
+                details::Tab::Behavior => false,
             };
         }
         if pane != FightsPane::Attempts {

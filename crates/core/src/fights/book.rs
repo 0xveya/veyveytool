@@ -1,5 +1,6 @@
 //! What the Boss stats page shows of the recorded fights.
 use super::{
+    behavior::{self, Spot},
     punishes::{self, Hands, Measured, Move, Once, Samples},
     summary::{self, Summary},
 };
@@ -14,11 +15,14 @@ use veyveytool_fights::{
     attempt::{self, Cause, Mark, Noted, Outcome},
     contact::{Contact, PLAYER},
     player::History,
-    record::{self, Category, Event, Kind, Mode, Timed, Value},
+    record::{self, Category, Event, Kind, Mode, Timed, Tool, Value},
     track::Track,
     uses::{self, Next, Use},
 };
-use veyveytool_games::{Game, eldenring};
+use veyveytool_games::{
+    Game,
+    eldenring::{self, motion::FLASK},
+};
 use veyveytool_storage::{Fights, FoughtBoss};
 
 const SECOND: Ticks = 10_000_000;
@@ -50,6 +54,8 @@ pub struct Story {
     pub stamina: Track,
     /// What the player held from some moment on.
     hands: Vec<(Ticks, Hands)>,
+    /// Which act a practice tool made someone pick from some moment on, 0 for none.
+    forced: Vec<(Ticks, u32, i64)>,
     /// The moves of the player that hit a boss.
     pub(super) samples: HashMap<Move, Samples>,
     pub marks: Vec<Noted>,
@@ -70,6 +76,16 @@ impl Story {
         let [distances, stance, stamina] = [Value::Distance, Value::Stance, Value::Stamina]
             .map(|value| Track::new(&events, value));
         let hands = hands(&events);
+        let forced = events.iter().filter_map(|timed| match timed.event {
+            Event::Changed {
+                thing,
+                value: Value::Tool,
+                detail,
+                now,
+            } if detail == Tool::ForcedAct as i64 => Some((timed.at, thing, now)),
+            _ => None,
+        });
+        let forced = forced.collect();
         // They are most of the events, and take far less room there.
         events.retain(|timed| !matches!(timed.event, Event::Changed { .. }));
         let mut story = Self {
@@ -79,6 +95,7 @@ impl Story {
             stance,
             stamina,
             hands,
+            forced,
             samples: HashMap::new(),
             marks: record::for_judging(&events).0,
             events,
@@ -92,6 +109,27 @@ impl Story {
         let changed = self.hands.partition_point(|(from, _)| *from <= at);
         let held = self.hands[..changed].last().or(self.hands.first());
         held.map_or([0; 2], |(_, hands)| *hands)
+    }
+
+    /// Whether a practice tool made the boss pick this.
+    pub fn is_forced(&self, one: &Use) -> bool {
+        let earlier = self.forced.iter().rev();
+        let mut mine = earlier.filter(|(at, thing, _)| *at <= one.picked && *thing == one.thing);
+        mine.next()
+            .is_some_and(|(_, _, act)| *act == i64::from(one.act))
+    }
+
+    /// What the boss picked itself after one of the uses, unless something else came
+    /// in between.
+    pub fn next(&self, place: usize) -> Option<behavior::Next> {
+        let one = self.uses.get(place)?;
+        let mut later = self.uses[place + 1..].iter();
+        let next = later.find(|later| later.thing == one.thing)?;
+        (one.next == Next::Attack && !self.is_forced(next)).then(|| behavior::Next {
+            act: next.act,
+            spot: Spot::new(next.distance, next.angle),
+            drank: self.player.began(FLASK, one.at, next.picked),
+        })
     }
 
     fn measure(&self) -> HashMap<Move, Samples> {

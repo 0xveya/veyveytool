@@ -1,6 +1,6 @@
 use super::*;
 
-use veyveytool_fights::record::Setup;
+use veyveytool_fights::record::{Setup, Tool};
 
 const SECOND: Ticks = 10_000_000;
 
@@ -61,6 +61,15 @@ fn setup(what: Setup, now: i64) -> Event {
     }
 }
 
+fn tool(what: Tool, now: i64) -> Event {
+    Event::Changed {
+        thing: 1,
+        value: Value::Tool,
+        detail: what as i64,
+        now,
+    }
+}
+
 fn timed(events: impl IntoIterator<Item = Event>) -> Vec<Timed> {
     // Two events share each moment, so only the order they came in is certain.
     (0..)
@@ -116,6 +125,8 @@ fn an_attempt_comes_back_as_it_was_added() {
         setup(Setup::RightWeapon, 1),
         setup(Setup::LeftWeapon, 2),
         setup(Setup::Level, 1),
+        tool(Tool::ForcedAct, 14),
+        tool(Tool::NoDeath, 1),
         Event::Missed { hits: 2, frames: 9 },
         Event::Mark(Mark::Cutscene { on: true }),
         Event::Mark(Mark::Cutscene { on: false }),
@@ -157,6 +168,7 @@ fn an_attempt_comes_back_as_it_was_added() {
                     Value::Distance | Value::Stamina | Value::Equipment => {}
                     Value::Stance if *thing != PLAYER => {}
                     Value::Setup if [17, 18].contains(detail) => {}
+                    Value::Tool if *detail == 12 => {}
                     _ => return None,
                 },
                 Event::Thing(thing) if thing.kind != Kind::Projectile => {}

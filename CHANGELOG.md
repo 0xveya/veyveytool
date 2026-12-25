@@ -38,6 +38,8 @@ since your build.
   by what you land after them. "Should fit" lists what you never tried against an
   attack although it is quick enough, reaches far enough and you have the
   stamina, going by how it went against its other attacks or other bosses.
+- Boss stats shows what a boss does after each attack and what makes that more
+  likely, such as drinking, and how often it uses the attack by where you stand.
 - Hotkeys that start and stop recording boss fights, and that switch between
   attempts and practice. A line over the game says what they did. Add them in
   Settings → Global hotkeys.

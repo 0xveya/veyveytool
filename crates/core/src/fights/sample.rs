@@ -3,6 +3,7 @@
 //! The boss does what Morgott can do, with the times and numbers of the game. When, how often and with what result is
 //! made up, and the same every time.
 use anyhow::Result;
+use std::f64::consts::PI;
 use veyveytool_fights::{
     Ticks,
     attempt::Mark,
@@ -261,10 +262,8 @@ enum End {
     Quit,
 }
 
-/// One fight. `skill` is how likely the player avoids a hit.
-fn fight(dice: &mut Dice, skill: f64, practice: bool, wants: &End) -> Vec<Timed> {
-    let mut script = Script { events: Vec::new() };
-    script.mark(0., Mark::Began);
+/// Notes the player and the boss, with what the player is like.
+fn who_takes_part(script: &mut Script) {
     for (number, kind, model, param) in [
         (PLAYER, Kind::Player, 0, 0),
         (BOSS, Kind::Boss, 2130, 21_300_534),
@@ -303,6 +302,13 @@ fn fight(dice: &mut Dice, skill: f64, practice: bool, wants: &End) -> Vec<Timed>
             },
         );
     }
+}
+
+/// One fight. `skill` is how likely the player avoids a hit.
+fn fight(dice: &mut Dice, skill: f64, practice: bool, wants: &End) -> Vec<Timed> {
+    let mut script = Script { events: Vec::new() };
+    script.mark(0., Mark::Began);
+    who_takes_part(&mut script);
     script.animation(0., PLAYER, RUNS, 0.73);
     let bar = |name| Mark::Bar { thing: BOSS, name };
     script.mark(0.2, Mark::CanBeMarked);
@@ -315,6 +321,7 @@ fn fight(dice: &mut Dice, skill: f64, practice: bool, wants: &End) -> Vec<Timed>
     let mut phase = 0;
     let mut at = dice.between(1.5, 3.);
     let quits_at = dice.between(8., 70.);
+    let mut drank = false;
     let over = 'fight: loop {
         let mut pick = dice.between(0., 100.) as u32;
         let next = MOVES
@@ -327,13 +334,19 @@ fn fight(dice: &mut Dice, skill: f64, practice: bool, wants: &End) -> Vec<Timed>
             })
             .unwrap_or(&MOVES[0]);
         let distance = dice.between(1.2, 9.);
+        // It likes to leap at someone who drinks or is far away.
+        let leaps = (drank || distance > 6.) && dice.chance(0.4);
+        let next = MOVES
+            .iter()
+            .find(|one| leaps && one.act == 15)
+            .unwrap_or(next);
         script.note(
             at,
             Event::Act {
                 thing: BOSS,
                 act: next.act,
                 distance: distance as f32,
-                angle: dice.between(-1.5, 1.5) as f32,
+                angle: (dice.between(-PI, PI) * dice.next()) as f32,
                 memory: Vec::new(),
             },
         );
@@ -433,6 +446,11 @@ fn fight(dice: &mut Dice, skill: f64, practice: bool, wants: &End) -> Vec<Timed>
             }
             script.animation(free, PLAYER, RUNS, 0.73);
             free += 0.02;
+        }
+        drank = free < at + length && dice.chance(0.25);
+        if drank {
+            script.animation(free, PLAYER, 50_110, 1.);
+            script.animation(free + 1., PLAYER, RUNS, 0.73);
         }
         at += length + dice.between(0.1, 0.9);
         if boss_hp == 0 {

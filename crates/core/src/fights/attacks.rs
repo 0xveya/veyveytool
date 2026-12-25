@@ -1,5 +1,6 @@
 //! What each attack of a boss did in the fights that count.
 use super::{
+    behavior::{Next, Spot},
     book::{Book, Entry, Fatal},
     punishes::{self, Done, Measured, Move},
 };
@@ -49,6 +50,12 @@ pub struct Used {
     /// The place in the versions. `None` when it was cut short, so what it would
     /// have been isn't known.
     pub version: Option<usize>,
+    /// Whether a practice tool made the boss do it.
+    pub forced: bool,
+    /// Where the player was when the boss picked it.
+    pub spot: Spot,
+    /// What the boss picked itself after it.
+    pub next: Option<Next>,
 }
 
 /// One way in which an act goes on when nothing cuts it short.
@@ -444,6 +451,9 @@ impl<'a> Fought<'a> {
                     story.landed(one.thing, opening.from, opening.until)
                 }),
                 missed: false,
+                forced: story.is_forced(one),
+                spot: Spot::new(one.distance, one.angle),
+                next: story.next(place),
                 punishes: punishes
                     .into_iter()
                     .map(|punish| Done {
@@ -628,13 +638,13 @@ pub fn sorted(attacks: &[Attack], sort: Sort) -> (Vec<usize>, Vec<usize>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fights::book;
+    use crate::fights::{behavior::Why, book};
     use veyveytool_fights::{
         attacks::Window,
         attempt::Mark,
         contact::{Contact, PLAYER},
         punishes::Place,
-        record::{Event, Header, Kind, Mode, Thing, Timed, Value},
+        record::{Event, Header, Kind, Mode, Thing, Timed, Tool, Value},
     };
     use veyveytool_storage::Fights;
 
@@ -659,10 +669,12 @@ mod tests {
         Lands(u32, i32),
         /// The weapon in the player's right hand.
         Holds(i64),
+        /// The act that a practice tool makes someone pick.
+        Forces(u32, i64),
         Stamina(i64),
         Dies,
     }
-    use Does::{Away, Dies, Hits, Holds, Lands, Pick, Plays, Stamina};
+    use Does::{Away, Dies, Forces, Hits, Holds, Lands, Pick, Plays, Stamina};
 
     fn book_of(fights: &[&[(Ticks, Does)]]) -> Book {
         let folder = tempfile::tempdir().unwrap();
@@ -741,6 +753,7 @@ mod tests {
                     Away(thing, now) => changed(thing, Value::Distance, 0, now),
                     // The first right weapon comes after the first left one.
                     Holds(weapon) => changed(PLAYER, Value::Equipment, 1, weapon),
+                    Forces(thing, act) => changed(thing, Value::Tool, Tool::ForcedAct as i64, act),
                     Stamina(now) => changed(PLAYER, Value::Stamina, 0, now),
                     Hits(thing, hp_before) => hit(thing, PLAYER, 100, hp_before),
                     Lands(thing, damage) => hit(PLAYER, thing, damage, 9000),
@@ -1143,6 +1156,48 @@ mod tests {
         };
         let shortest = attack.shortest_possible(Which::All, &form).unwrap();
         assert!(shortest.abs_diff(11 * TENTH) < 100, "{shortest}");
+    }
+
+    #[test]
+    fn what_follows_an_attack_tells_what_made_it_likely() {
+        // Act 9 follows act 7 when the player drinks, act 8 when they don't.
+        let mut fight = Vec::new();
+        for turn in 0..12 {
+            let at = 10 + turn * 40;
+            let drinks = turn % 2 == 0;
+            fight.extend([(at, Pick(1, 7)), (at, Plays(1, 3000))]);
+            if drinks {
+                fight.push((at + 5, Does::Moves(50_110)));
+            }
+            let next = if drinks { 9 } else { 8 };
+            // It walks up to the player first, who can't change its mind any more.
+            fight.extend([(at + 15, Pick(1, next)), (at + 20, Plays(1, 3000))]);
+            if !drinks {
+                fight.push((at + 17, Does::Moves(50_110)));
+            }
+        }
+        let list = lists(&book_of(&[&fight])).remove(0);
+        let followed = list.met[0].followed(Which::All);
+        let half = Share { some: 6, all: 12 };
+        let always = Share { some: 6, all: 6 };
+        let found: Vec<_> = followed
+            .iter()
+            .map(|one| (one.act, one.share, one.why))
+            .collect();
+        assert_eq!(
+            found,
+            [(8, half, None), (9, half, Some((Why::Drank, always)))]
+        );
+        // All were picked with the player right in front.
+        let here = list.positions(7)[0][0];
+        assert_eq!(here, Share { some: 12, all: 24 });
+        // What the player made it do says nothing about what it does.
+        fight.insert(0, (0, Forces(1, 9)));
+        let list = lists(&book_of(&[&fight])).remove(0);
+        let followed = list.met[0].followed(Which::All);
+        assert_eq!((followed.len(), followed[0].share.all), (1, 6));
+        assert_eq!(list.positions(7)[0][0].all, 18);
+        assert_eq!(list.met[2].forced(), 6);
     }
 
     #[test]

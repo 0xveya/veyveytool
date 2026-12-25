@@ -10,11 +10,20 @@ pub(in crate::app) enum Tab {
     #[default]
     Dodges,
     Punishes,
+    Behavior,
 }
 
-const TABS: [(Tab, &str); 2] = [(Tab::Dodges, "Dodges"), (Tab::Punishes, "Punishes")];
-/// Where there is this much room, everything is shown at once.
+const TABS: [(Tab, &str); 3] = [
+    (Tab::Dodges, "Dodges"),
+    (Tab::Punishes, "Punishes"),
+    (Tab::Behavior, "Behavior"),
+];
+/// Where there is this much room, the dodges are beside the other tabs.
 const WIDE: f32 = 940.;
+/// Where there is this much room, everything is shown at once.
+const WIDEST: f32 = 1240.;
+/// How wide the behavior is then.
+const BEHAVIOR: f32 = 300.;
 /// How many versions have a tab. The rest are in a menu.
 const VERSIONS: usize = 3;
 
@@ -126,11 +135,16 @@ impl Desktop {
             .entry("fights-details".into())
             .or_default()
             .clone();
-        let wide = scale::units(bounds.get().size.width) >= WIDE;
-        let chosen = self.fights.tab;
+        let width = scale::units(bounds.get().size.width);
+        let widest = width >= WIDEST;
+        let wide = width >= WIDE;
+        let chosen = match self.fights.tab {
+            Tab::Dodges if wide => Tab::Punishes,
+            chosen => chosen,
+        };
         let shown: Vec<(Tab, AnyElement)> = TABS
             .into_iter()
-            .filter(|(tab, _)| wide || *tab == chosen)
+            .filter(|(tab, _)| widest || *tab == chosen || wide && *tab == Tab::Dodges)
             .map(|(tab, _)| {
                 let view = match tab {
                     Tab::Dodges => {
@@ -139,12 +153,16 @@ impl Desktop {
                             .unwrap_or_else(|| self.parts_view(context, param, met, parts))
                     }
                     Tab::Punishes => self.punishes_view(list, attack, &parts, cx),
+                    Tab::Behavior => self.behavior_view(context, list, attack, cx),
                 };
                 (tab, view)
             })
             .collect();
         let accent = self.ui.appearance.accent();
-        let tabs = TABS.into_iter().map(|(tab, name)| {
+        let choices = TABS
+            .into_iter()
+            .filter(|(tab, _)| !wide || *tab != Tab::Dodges);
+        let tabs = choices.map(|(tab, name)| {
             let on = tab == chosen;
             div()
                 .id(name)
@@ -179,22 +197,34 @@ impl Desktop {
             .border_b_1()
             .border_color(rgb(BORDER))
             .children(tabs.collect::<Vec<_>>());
+        let mut tabs = Some(tabs);
+        let over = (!wide).then(|| tabs.take()).flatten();
         let sections = shown.into_iter().enumerate().map(|(place, (tab, view))| {
             let name = TABS.iter().find(|(other, _)| *other == tab);
             let name = name.map_or("", |(_, name)| *name);
-            column()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .gap_1()
-                .when(place > 0, |s| s.border_l_1().border_color(rgb(BORDER)))
-                .children(wide.then(|| {
-                    label(name)
+            let named = widest || wide && tab == Tab::Dodges;
+            let title = match named {
+                true => {
+                    let name = label(name)
                         .flex_shrink_0()
                         .px_3()
                         .text_size(dp(13.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                }))
+                        .font_weight(FontWeight::SEMIBOLD);
+                    // As high as the tabs beside it.
+                    let name = name.when(!widest, |s| s.h(dp(28.)).flex().items_center());
+                    Some(name)
+                }
+                false => tabs.take(),
+            };
+            column()
+                .map(|s| match widest && tab == Tab::Behavior {
+                    true => s.w(dp(BEHAVIOR)).flex_shrink_0(),
+                    false => s.flex_1().min_w_0(),
+                })
+                .h_full()
+                .gap_1()
+                .when(place > 0, |s| s.border_l_1().border_color(rgb(BORDER)))
+                .children(title)
                 .child(view)
         });
         column()
@@ -207,7 +237,7 @@ impl Desktop {
             })
             .child(title)
             .children(versions)
-            .children((!wide).then_some(tabs))
+            .children(over)
             .child(
                 div()
                     .flex_1()

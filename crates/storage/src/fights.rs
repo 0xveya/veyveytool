@@ -656,11 +656,13 @@ const OUTLINE: &[(&str, ReadEvent)] = &[
         "SELECT seq, at, thing, act, distance, angle, NULL AS memory FROM act WHERE attempt = ?",
         act,
     ),
-    // Equipment, stamina and distance, the stance of everyone else, and which weapon
-    // is in each hand. See [`Value`] and [`veyveytool_fights::record::Setup`].
+    // Equipment, stamina and distance, the stance of everyone else, which weapon is
+    // in each hand, and the act that a boss is made to pick. See [`Value`],
+    // [`veyveytool_fights::record::Setup`] and [`veyveytool_fights::record::Tool`].
     (
         "SELECT * FROM changed WHERE attempt = ? AND (value IN (9, 17, 18) \
-         OR value = 20 AND thing <> 0 OR value = 14 AND detail IN (17, 18))",
+         OR value = 20 AND thing <> 0 OR value = 14 AND detail IN (17, 18) \
+         OR value = 12 AND detail = 12)",
         changed,
     ),
 ];

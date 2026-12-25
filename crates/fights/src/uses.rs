@@ -45,6 +45,8 @@ pub struct Use {
     /// Who does it.
     pub thing: u32,
     pub act: u8,
+    /// When the boss picked it.
+    pub picked: Ticks,
     /// When its first attack began.
     pub at: Ticks,
     /// When `next` began.
@@ -107,7 +109,7 @@ pub fn uses(events: &[Timed]) -> Vec<Use> {
     struct Boss {
         thing: u32,
         /// The last pick that no attack followed yet.
-        picked: Option<(u8, f32, f32)>,
+        picked: Option<(Ticks, u8, f32, f32)>,
         /// Where its unfinished use is in the list.
         open: Option<usize>,
     }
@@ -151,7 +153,7 @@ pub fn uses(events: &[Timed]) -> Vec<Use> {
                 distance,
                 angle,
                 ..
-            } => boss(&mut bosses, thing).picked = Some((act, distance, angle)),
+            } => boss(&mut bosses, thing).picked = Some((*at, act, distance, angle)),
             Event::Animation {
                 thing,
                 id,
@@ -172,13 +174,14 @@ pub fn uses(events: &[Timed]) -> Vec<Use> {
                     continue;
                 }
                 if attack(id).is_some()
-                    && let Some((act, distance, angle)) = boss.picked.take()
+                    && let Some((picked, act, distance, angle)) = boss.picked.take()
                 {
                     close(&mut uses, boss.open.take(), *at, Next::Attack);
                     boss.open = Some(uses.len());
                     uses.push(Use {
                         thing,
                         act,
+                        picked,
                         at: *at,
                         until: *at,
                         next: Next::Nothing,

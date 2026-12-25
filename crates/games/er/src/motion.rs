@@ -8,6 +8,9 @@ use veyveytool_fights::player::{Doing, Motion};
 
 const VERSION: i32 = 1_000_000;
 
+/// What drinking from any flask is called.
+pub const FLASK: &str = "Flask";
+
 /// What an animation of the player is, `None` for one that doesn't change what they
 /// do, such as moving their eyes, taking another weapon or a gesture.
 pub fn motion(animation: i32) -> Option<Motion> {
@@ -56,6 +59,12 @@ pub fn motion(animation: i32) -> Option<Motion> {
         40_000..=44_999 | 45_800..=45_999 => attack("Skill"),
         45_000..=45_799 | 47_000..=48_999 => attack("Spell"),
         145_000..=149_999 | 345_000..=349_999 => attack("Spell"),
+        // Flasks, and the one of wondrous physick.
+        50_110..=50_113 | 50_210 => Some(Motion {
+            doing: UsingItem,
+            name: Some(FLASK),
+            goes_on: false,
+        }),
         50_000..=55_999 | 150_000..=155_999 | 250_000..=250_999 | 350_000..=359_999 => {
             does(UsingItem)
         }

@@ -5,6 +5,7 @@
 //! frame, and [`writer`] stores what that adds, so a slow disk never delays the
 //! reading.
 pub mod attacks;
+pub mod behavior;
 pub mod book;
 pub mod hotkey;
 pub mod punishes;
