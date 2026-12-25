@@ -401,6 +401,9 @@ impl Desktop {
             cx.notify();
             return true;
         }
+        if self.workspace.location.tab == Tab::Hits {
+            return self.close_hits_side(window, cx);
+        }
         if self.workspace.location.tab != Tab::Settings {
             return false;
         }

@@ -14,6 +14,8 @@ pub(in crate::app) enum PathFor {
     ImportFolder,
     SaveFile(Option<GameId>),
     Splits,
+    /// A page for the overlay.
+    Page,
 }
 
 impl PathFor {
@@ -24,6 +26,7 @@ impl PathFor {
     fn answer(&self) -> &'static str {
         match self {
             Self::SaveFile(_) => "Choose",
+            Self::Page => "Add",
             _ => "Import",
         }
     }
@@ -507,6 +510,10 @@ impl Desktop {
             PathFor::Splits => {
                 self.saves.return_to = None;
                 self.splits_chosen(&path, cx);
+            }
+            PathFor::Page => {
+                self.saves.return_to = None;
+                self.add_designs(vec![path], cx);
             }
             PathFor::SaveFile(Some(game)) => {
                 finish_return_to(

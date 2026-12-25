@@ -68,6 +68,30 @@ impl Preferences {
     }
 }
 
+/// The page for streaming software.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Overlay {
+    pub on: bool,
+    /// The id of the chosen design, empty for the first one.
+    pub design: String,
+    /// Another port than the usual one, if that was taken.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+}
+
+impl Overlay {
+    const FILE: &str = "overlay.toml";
+
+    pub fn load() -> Result<Self> {
+        crate::config::load(Self::FILE)
+    }
+
+    pub fn save(&self) -> Result<()> {
+        crate::config::save(Self::FILE, self)
+    }
+}
+
 /// How the Hits tab was left, kept for the next start.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
