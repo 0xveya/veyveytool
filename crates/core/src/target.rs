@@ -1,3 +1,4 @@
+use anyhow::Context as _;
 use veyveytool_games::{Game, bloodborne, darksouls1, darksouls2, darksouls3, eldenring};
 #[derive(Clone, Default)]
 pub struct Target {
@@ -118,7 +119,7 @@ fn around(enemy: [f32; 3], facing: f32, you: [f32; 3]) -> Option<f32> {
 
 /// Whether the enemy you target can be made to repeat an act by its number.
 pub fn repeats(game: Game) -> bool {
-    matches!(game, Game::DarkSouls1 | Game::DarkSouls3 | Game::EldenRing)
+    game != Game::Bloodborne
 }
 
 /// Makes the enemy you target do `act` over and over, or pick by itself again.
@@ -132,6 +133,14 @@ pub fn repeat_act(game: Game, act: Option<u32>) -> anyhow::Result<()> {
         Game::DarkSouls3 => {
             let act = u8::try_from(act.unwrap_or(0))?;
             Ok(darksouls3::target::target()?.repeat_act(act)?)
+        }
+        Game::DarkSouls2 => {
+            use darksouls2::target::{id_of, target};
+            let Some(act) = act else {
+                return target()?.repeat_last_action(false);
+            };
+            let id = id_of(act).context("This isn't an attack")?;
+            Ok(target()?.repeat_action(id)?)
         }
         _ => anyhow::bail!("{game} has no way to repeat an act yet"),
     }
@@ -271,6 +280,31 @@ pub fn read(game: Game) -> Option<Target> {
                     .zip(target.max_posture().ok())
                     .and_then(|(current, max)| Gauge::new(current, max, 0)),
                 last_act: target.last_act().map(|value| value.to_string()),
+                act: target.last_act().and_then(darksouls2::target::attack_of),
+                repeating_act: (target.repeated_action().ok().flatten())
+                    .and_then(darksouls2::target::attack_of),
+                defenses: (target.defenses())
+                    .map(|taken| {
+                        ["Magic", "Lightning", "Fire", "Dark"]
+                            .into_iter()
+                            .zip(taken)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                resistances: (target.resistances())
+                    .map(|meters| {
+                        ["Poison", "Toxic", "Bleed"]
+                            .into_iter()
+                            .zip(meters)
+                            .map(|(label, r)| ResistanceMeter {
+                                label,
+                                kind: None,
+                                gauge: Gauge::new(r.current, r.max, 0),
+                                immune: r.immune,
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
                 distance,
                 ..Target::default()
             })
@@ -374,8 +408,8 @@ mod tests {
     #[test]
     fn only_some_games_can_repeat_an_act_by_number() {
         assert!(repeats(Game::EldenRing) && repeats(Game::DarkSouls1));
-        assert!(!repeats(Game::DarkSouls2));
-        assert!(repeat_act(Game::DarkSouls2, Some(1)).is_err());
+        assert!(!repeats(Game::Bloodborne));
+        assert!(repeat_act(Game::Bloodborne, Some(1)).is_err());
         assert!(repeat_act(Game::EldenRing, Some(1000)).is_err(), "too big");
     }
 }

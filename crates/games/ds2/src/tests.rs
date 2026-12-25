@@ -27,7 +27,7 @@ use veyveytool_memory::{
     address::{Address, Pointer},
     attached::is_32,
     game_version::{DarkSouls2Version, DarkSouls2Version::*, GameVersion},
-    sys::{read, write, write_address},
+    sys::{read, write, write_address, write_bytes},
     testing::{FakeGame, hook_code, without_page},
 };
 
@@ -83,6 +83,16 @@ fn play<R>(version: DarkSouls2Version, f: impl FnOnce() -> R) -> R {
             Patch::MenuTransition.ptr(),
             Patch::NoRoll.ptr(),
             Patch::NoBackstep.ptr(),
+            Patch::NoHit.ptr(),
+            Patch::InfiniteCasts.ptr(),
+            Patch::SoulMemory.ptr(),
+            Patch::SoulMemorySecond.ptr(),
+            Patch::AllNoAi.ptr(),
+            Patch::HideCharacters.ptr(),
+            Patch::HideMap.ptr(),
+            Patch::DropRate.ptr(),
+            Hook::DropCount.ptr(),
+            Hook::DamageDealt.ptr(),
         ]
         .map(|pointer| pointer.address)
     });
@@ -556,4 +566,157 @@ fn distance_is_between_two_characters() {
         assert_eq!(enemy.get_hp_pct().unwrap(), 0., "nothing of nothing");
         assert!(enemy.set_hp_pct(50.).is_err());
     });
+}
+
+/// The game's own code where the switches that check it change it.
+fn put_code() -> [Pointer; 9] {
+    let pick = |vanilla: &'static [u8], scholar: &'static [u8]| match is_32() {
+        true => vanilla,
+        false => scholar,
+    };
+    let places: [(Pointer, &[u8]); 9] = [
+        (
+            Patch::NoHit.ptr(),
+            pick(&[0x83, 0x22, 0xfe], &[0x83, 0x20, 0xfe]),
+        ),
+        (
+            Patch::InfiniteCasts.ptr(),
+            pick(&[0x88, 0x43, 0x18], &[0x88, 0x4d, 0x20]),
+        ),
+        (
+            Patch::SoulMemory.ptr(),
+            pick(&[0x89, 0x81, 0xf0, 0, 0, 0], &[0x89, 0x81, 0xf4, 0, 0, 0]),
+        ),
+        (
+            Patch::SoulMemorySecond.ptr(),
+            pick(&[0x89, 0x91, 0xf8, 0, 0, 0], &[0x89, 0x81, 0xfc, 0, 0, 0]),
+        ),
+        (Patch::AllNoAi.ptr(), &[0x7f]),
+        (Patch::HideCharacters.ptr(), &[0x74, 0x05]),
+        (Patch::HideMap.ptr(), &[0x0f, 0x88]),
+        (
+            Patch::DropRate.ptr(),
+            pick(&[0xf7, 0xf6], &[0x41, 0xf7, 0xf2]),
+        ),
+        (
+            Hook::DamageDealt.ptr(),
+            pick(
+                &[0x53, 0x56, 0x8b, 0x75, 0x0c],
+                &[0x0f, 0x29, 0x74, 0x24, 0x20],
+            ),
+        ),
+    ];
+    for (place, bytes) in places {
+        write_bytes(place, bytes).unwrap();
+    }
+    places.map(|(place, _)| place)
+}
+
+#[test]
+fn switches_only_change_code_they_know() {
+    let toggles: [&dyn ToggleCommand; 8] = [
+        &player::NoHit,
+        &player::InfiniteCasts,
+        &player::NoSoulMemoryGain,
+        &player::OneShot,
+        &utility::AllDisableAi,
+        &utility::HideCharacters,
+        &utility::HideMap,
+        &utility::GuaranteedDrop,
+    ];
+    // Some of it was never looked up in 1.0.1.
+    for version in VERSIONS.into_iter().filter(|v| *v != Scholar1_0_1) {
+        play(version, || {
+            for toggle in toggles {
+                assert!(toggle.set(true).is_err(), "{version}: {toggle}");
+            }
+            let places = put_code();
+            let code = || places.map(|place| read::<[u8; 8]>(place).unwrap());
+            let original = code();
+            for toggle in toggles {
+                assert!(!toggle.is().unwrap(), "{version}: {toggle}");
+                toggle.set(true).unwrap();
+                crate::update();
+                toggle.set(true).unwrap();
+                assert!(toggle.is().unwrap(), "{version}: {toggle}");
+                assert_ne!(code(), original, "{version}: {toggle}");
+                toggle.set(false).unwrap();
+                crate::update();
+                assert!(!toggle.is().unwrap(), "{version}: {toggle}");
+                assert_eq!(code(), original, "{version}: {toggle}");
+            }
+        });
+    }
+}
+
+#[test]
+fn health_keeps_its_hook_while_one_switch_needs_it() {
+    for version in VERSIONS {
+        play(version, || {
+            player::NoDamage.set(false).unwrap();
+            let site = || read::<[u8; 6]>(Hook::PlayerNoDamage).unwrap();
+            let original = site();
+            player::NoDamage.set(true).unwrap();
+            target::NoDamage.set(true).unwrap();
+            player::NoDamage.set(false).unwrap();
+            assert!(!player::NoDamage.is().unwrap() && target::NoDamage.is().unwrap());
+            assert_ne!(site(), original, "{version}");
+            target::NoDamage.set(false).unwrap();
+            assert_eq!(site(), original, "{version}");
+        });
+    }
+}
+
+#[test]
+fn a_place_is_kept_with_its_area() {
+    for version in [Vanilla1_0_12, Scholar1_0_3] {
+        play(version, || {
+            assert!(player::SavePosition.execute().is_err(), "no save");
+            load();
+            assert!(player::RestorePosition2.execute().is_err(), "nothing yet");
+            point(at(PLAYER) + chr::POSITION_CTRL, NODES);
+            write(at(PLAYER) + chr::COORDS, [1f32, 2., 3., 1.]).unwrap();
+            write(at(PLAYER) + chr::FORWARD, [0f32, 0., -1., 0.]).unwrap();
+            player::SavePosition2.execute().unwrap();
+            player::RestorePosition2.execute().unwrap();
+            let put = read::<[f32; 8]>(at(NODES)).unwrap();
+            assert_eq!(put, [1., 2., 3., 1., 0., 0., -1., 0.], "{version}");
+            let flags = at(NODES) + chr::position_ctrl_offsets::FLAGS;
+            assert_eq!(read::<u8>(flags).unwrap(), 3);
+            // Elsewhere it takes a warp, which a made-up game can't do.
+            write::<u32>(Data::MapId, MapId::DarkChasmOfOld as u32).unwrap();
+            write::<u8>(flags, 0).unwrap();
+            assert!(player::RestorePosition2.execute().is_err());
+            assert_eq!(read::<u8>(flags).unwrap(), 0);
+        });
+    }
+}
+
+#[test]
+fn an_enemy_has_meters_and_a_speed() {
+    for version in [Vanilla1_0_12, Scholar1_0_3] {
+        play(version, || {
+            load();
+            put_chr(ENEMY, 1020, 250);
+            point(CaveAddr::SavedTargetPointer, ENEMY);
+            crate::update();
+            let enemy = at(ENEMY);
+            write(enemy + chr::POISON, [10f32, 0., 80., 20., 0., 90.]).unwrap();
+            write(enemy + chr::TOXIC, [30f32, 0., 70.]).unwrap();
+            let params = at(ENEMY + 0x2000) + chr::RESISTANCES;
+            write(params, [20i32, 0, 50, 100, 100, 30]).unwrap();
+            let [poison, toxic, bleed] = target().unwrap().resistances().unwrap();
+            assert_eq!(
+                (poison.current, poison.max, poison.immune),
+                (10., 80., true)
+            );
+            assert_eq!((toxic.current, toxic.max, toxic.immune), (30., 70., true));
+            assert_eq!((bleed.current, bleed.max, bleed.immune), (20., 90., false));
+            let taken = target().unwrap().defenses().unwrap();
+            assert_eq!(taken, [0.8, 1., 0.5, 0.], "{version}");
+            target::Speed.set(0.5).unwrap();
+            assert_eq!(target::Speed.get().unwrap(), 0.5);
+            assert!(target::Speed.set(-1.).is_err());
+        });
+    }
 }

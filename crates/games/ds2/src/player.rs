@@ -2,19 +2,30 @@ pub use crate::obj_refs::player;
 use {
     crate::{
         chr_ctrl::ResolvedChrPtr,
+        code_switch::{CodeSwitch, ensure_known},
         game_state::{self, StateFlag},
+        health,
         mem::*,
         offsets::{
             chr_ctrl::stats_offsets::{self},
             code_cave::CaveAddr,
-            game_manager_imp,
+            game_manager_imp::{
+                self,
+                game_data_manager_offsets::{INVENTORY, SPELL_BAG},
+            },
             module_offsets::{BasePointer, Function, Hook, Patch},
         },
+        place::Place,
+        pointer_cache::ResolvedPtr,
         resources::asm_function,
         speffect,
         utils::player_loaded_check,
     },
-    std::sync::atomic::{AtomicBool, Ordering},
+    anyhow::Context,
+    std::sync::{
+        Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     strum::Display,
     veyveytool_game::{command::StatCommand, toggle_command, unit_command, value_command},
     veyveytool_memory::{
@@ -24,8 +35,7 @@ use {
         slice_ops::*,
         sys::{
             call::{Arg, Convention},
-            ensure_no_late_call, install_hook, install_hook_and_patch_return_offset, may_have_run,
-            read,
+            ensure_no_late_call, install_hook, may_have_run, read,
             sys_error::SysResult,
             write, write_args, write_bytes,
         },
@@ -78,31 +88,38 @@ toggle_command!(NoDeath {
     }
 });
 
-const VANILLA_NO_DAMAGE_ORIGINAL: [u8; 6] = [0x89, 0x8e, 0xfc, 0x00, 0x00, 0x00];
-const SCHOLAR_NO_DAMAGE_ORIGINAL: [u8; 6] = [0x89, 0x83, 0x68, 0x01, 0x00, 0x00];
-toggle_command!(NoDamage {
-    is: {
-        let bytes: &[u8] = match is_32() {
-            true => &VANILLA_NO_DAMAGE_ORIGINAL,
-            false => &SCHOLAR_NO_DAMAGE_ORIGINAL,
-        };
-        read::<[u8; 6]>(Hook::PlayerNoDamage).map(|val| val != bytes)
-    }
+/// A switch the hook where characters lose health looks at.
+macro_rules! health_command {
+    ($name:ident, $flag:path) => {
+        toggle_command!($name {
+            is: { health::is($flag) }
+            set(state): { health::set($flag, state) }
+        });
+    };
+}
+
+health_command!(NoDamage, StateFlag::PlayerNoDamage);
+health_command!(AllNoDamage, StateFlag::AllNoDamage);
+health_command!(AllNoDeath, StateFlag::AllNoDeath);
+
+toggle_command!(OneShot {
+    is: { health::is_one_shot() }
+    set(state): { health::set_one_shot(state) }
+});
+
+toggle_command!(NoHit {
+    is: { Ok(game_state::is_flag(StateFlag::PlayerNoHit)) }
 
     set(state): {
-        let hook_loc = Hook::PlayerNoDamage;
-        let cave_loc = CaveAddr::PlayerNoDamageHook;
-
-        if state {
-            let mut fun = asm_function("player_no_damage");
-            fun.patch::<POINTER>("game_man_imp", BasePointer::GameManagerImp);
-            install_hook_and_patch_return_offset(fun, cave_loc, hook_loc, 6)?;
-        } else {
-            let bytes: &[u8] = match is_32() {
-                true => &VANILLA_NO_DAMAGE_ORIGINAL,
-                false => &SCHOLAR_NO_DAMAGE_ORIGINAL,
-            };
-            write_bytes(hook_loc, bytes)?;
+        // The game would clear the flag in the next frame.
+        const KEEP: CodeSwitch = CodeSwitch {
+            vanilla: (&[0x83, 0x22, 0xfe], &[0x90; 3]),
+            scholar: (&[0x83, 0x20, 0xfe], &[0x90; 3]),
+        };
+        KEEP.set(Patch::NoHit, state)?;
+        game_state::set_flag(StateFlag::PlayerNoHit, state)?;
+        if game_state::is_loaded() {
+            player()?.set_no_hit(state)?;
         }
         Ok(())
     }
@@ -192,6 +209,34 @@ toggle_command!(InfiniteConsumables {
             (false, false) => &[0x66, 0x29, 0x73, 0x20],
         };
         Ok(write_bytes(Patch::InfiniteConsumables, bytes)?)
+    }
+});
+
+const INFINITE_CASTS: CodeSwitch = CodeSwitch {
+    vanilla: (&[0x88, 0x43, 0x18], &[0x90; 3]),
+    scholar: (&[0x88, 0x4d, 0x20], &[0x90; 3]),
+};
+toggle_command!(InfiniteCasts {
+    is: { INFINITE_CASTS.is(Patch::InfiniteCasts) }
+    set(state): { INFINITE_CASTS.set(Patch::InfiniteCasts, state) }
+});
+
+const SOUL_MEMORY: [CodeSwitch; 2] = [
+    CodeSwitch {
+        vanilla: (&[0x89, 0x81, 0xf0, 0x00, 0x00, 0x00], &[0x90; 6]),
+        scholar: (&[0x89, 0x81, 0xf4, 0x00, 0x00, 0x00], &[0x90; 6]),
+    },
+    CodeSwitch {
+        vanilla: (&[0x89, 0x91, 0xf8, 0x00, 0x00, 0x00], &[0x90; 6]),
+        scholar: (&[0x89, 0x81, 0xfc, 0x00, 0x00, 0x00], &[0x90; 6]),
+    },
+];
+toggle_command!(NoSoulMemoryGain {
+    is: { SOUL_MEMORY[0].is(Patch::SoulMemory) }
+
+    set(state): {
+        SOUL_MEMORY[1].set(Patch::SoulMemorySecond, state)?;
+        SOUL_MEMORY[0].set(Patch::SoulMemory, state)
     }
 });
 
@@ -314,6 +359,68 @@ value_command!(Health, i32 {
         Ok(player()?.set_hp(val)?)
     }
 });
+
+value_command!(Stamina, i32 {
+    get: { player()?.stamina() }
+    set(val): { Ok(player()?.set_stamina(val)?) }
+});
+
+value_command!(AnimationSpeed, f32 {
+    get: { player()?.speed() }
+    set(val): { player()?.set_speed(val) }
+});
+
+unit_command!(Heal {
+    let mut player = player()?;
+    let most = player.hollowed_max_hp()?;
+    Ok(player.set_hp(most)?)
+});
+
+unit_command!(Rtsr {
+    // Red Tearstone Ring: just below 30 percent.
+    let mut player = player()?;
+    let most = player.hollowed_max_hp()?;
+    Ok(player.set_hp((most * 30 / 100 - 1).max(1))?)
+});
+
+unit_command!(Die {
+    Ok(player()?.set_hp(0)?)
+});
+
+unit_command!(RestoreCasts {
+    player_loaded_check()?;
+    if !is_32() {
+        ensure_known(Function::RestoreCasts, &[&[0x40, 0x55, 0x53, 0x41, 0x54]])?;
+    }
+    let bag = ResolvedPtr::GameDataManager
+        .get()
+        .read_ptr(INVENTORY)
+        .read_ptr(SPELL_BAG)?;
+    let mut fun = asm_function("restore_casts");
+    fun.patch::<POINTER>("spell_bag", bag);
+    fun.patch::<POINTER>("fn_restore_casts", Function::RestoreCasts);
+    run_custom_function(fun)
+});
+
+static POSITIONS: Mutex<[Option<Place>; 2]> = Mutex::new([None; 2]);
+
+fn save_position(slot: usize) -> anyhow::Result<()> {
+    player_loaded_check()?;
+    let place = Place::of(&mut *player()?)?;
+    POSITIONS.lock().unwrap_or_else(PoisonError::into_inner)[slot] = Some(place);
+    Ok(())
+}
+
+fn restore_position(slot: usize) -> anyhow::Result<()> {
+    player_loaded_check()?;
+    let place = POSITIONS.lock().unwrap_or_else(PoisonError::into_inner)[slot];
+    place.context("No saved position")?.go()
+}
+
+unit_command!(SavePosition { save_position(0) });
+unit_command!(RestorePosition { restore_position(0) });
+unit_command!(SavePosition2 { save_position(1) });
+unit_command!(RestorePosition2 { restore_position(1) });
 
 unit_command!(RestoreHumanity {
     let speffect = speffect::RESTORE_HUMANITY;

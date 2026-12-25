@@ -27,19 +27,22 @@ pub enum CaveAddr {
 
     StateHandlerFlags = 0xf00, // 0x100
     // Hooks
-    PlayerNoDamageHook = 0x1000, // 0x2C
-    InfinitePoiseHook = 0x1030,  // 0x2C
-    SaveTargetHook = 0x1060,     // 0x2D
-    CreditsSkipHook = 0x1090,    // 0x2A
-    FasterMenuHook = 0x10c0,     // 0x1A
-    EventLogHook = 0x10e0,       // 0x41
-    IvorySkipHook = 0x1130,      // 0xC1
-    IvoryKnightsHook = 0x1210,   // 0x24
-    TargetActHook = 0x1240,      // 0x98
-    DisableAiHook = 0x1340,      // asm
+    InfinitePoiseHook = 0x1030, // 0x2C
+    SaveTargetHook = 0x1060,    // 0x2D
+    CreditsSkipHook = 0x1090,   // 0x2A
+    FasterMenuHook = 0x10c0,    // 0x1A
+    EventLogHook = 0x10e0,      // 0x41
+    IvorySkipHook = 0x1130,     // 0xC1
+    IvoryKnightsHook = 0x1210,  // 0x24
+    TargetActHook = 0x1240,     // 0x98
+    DisableAiHook = 0x1340,     // asm
 
     CameraDelta = 0x1400, // asm
     CameraSpeed = 0x1420, // f32
+
+    KeepHealthHook = 0x1430,  // asm
+    DamageDealtHook = 0x14e0, // asm
+    DropCountHook = 0x1530,   // asm
 
     RunThreadAsm = 0x2001, // 0x60
 
@@ -89,7 +92,9 @@ mod tests {
 
     /// Hook slots with the template that is copied there.
     const HOOKS: &[(CaveAddr, &str)] = &[
-        (PlayerNoDamageHook, "player_no_damage"),
+        (KeepHealthHook, "keep_health"),
+        (DamageDealtHook, "one_shot"),
+        (DropCountHook, "drop_count"),
         (InfinitePoiseHook, "infinite_poise_hook"),
         (SaveTargetHook, "save_target_hook"),
         (CreditsSkipHook, "credits_skip"),

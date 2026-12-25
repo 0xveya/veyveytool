@@ -187,14 +187,48 @@ impl Mock {
             _ => None,
         };
         let fight = Fight::at(self.since.elapsed().as_secs_f32(), self.repeating);
-        let acts = matches!(game, Game::EldenRing | Game::DarkSouls3);
+        // Which status effects and damage types it tells about.
+        let (status, taken): (&[_], &[_]) = match game {
+            Game::EldenRing => (
+                &["Poison", "Scarlet Rot", "Bleed", "Frost", "Sleep"],
+                &[
+                    "Standard",
+                    "Slash",
+                    "Strike",
+                    "Thrust",
+                    "Magic",
+                    "Fire",
+                    "Lightning",
+                    "Holy",
+                ],
+            ),
+            Game::DarkSouls3 => (
+                &["Poison", "Toxic", "Bleed", "Frost"],
+                &[
+                    "Standard",
+                    "Slash",
+                    "Strike",
+                    "Thrust",
+                    "Magic",
+                    "Fire",
+                    "Lightning",
+                    "Dark",
+                ],
+            ),
+            Game::DarkSouls2 => (
+                &["Poison", "Toxic", "Bleed"],
+                &["Magic", "Lightning", "Fire", "Dark"],
+            ),
+            _ => (&[], &[]),
+        };
+        let has_effects = matches!(game, Game::EldenRing | Game::DarkSouls3);
         snapshot.target = Some(Target {
             model,
             think_param: None,
             name: "Mock target".into(),
             health: gauge((6000. * fight.health).round(), 6000.),
             poise: gauge(38., 90.),
-            posture: (game == Game::EldenRing)
+            posture: (game == Game::DarkSouls2)
                 .then(|| gauge(120., 300.))
                 .flatten(),
             resistances: if game == Game::DarkSouls1 {
@@ -208,14 +242,8 @@ impl Mock {
                         immune: i == 4,
                     })
                     .collect()
-            } else if acts {
-                let labels: &[_] = if game == Game::EldenRing {
-                    &["Poison", "Scarlet Rot", "Bleed", "Frost", "Sleep"]
-                } else {
-                    &["Poison", "Toxic", "Bleed", "Frost"]
-                };
-                (labels.iter())
-                    .enumerate()
+            } else {
+                (status.iter().enumerate())
                     .map(|(i, label)| ResistanceMeter {
                         label,
                         kind: None,
@@ -223,31 +251,11 @@ impl Mock {
                         immune: i == 4,
                     })
                     .collect()
-            } else {
-                Vec::new()
             },
-            defenses: if acts {
-                vec![
-                    ("Standard", 0.9),
-                    ("Slash", 0.9),
-                    ("Strike", 1.1),
-                    ("Thrust", 0.9),
-                    ("Magic", 0.8),
-                    ("Fire", 1.2),
-                    ("Lightning", 0.8),
-                    (
-                        if game == Game::EldenRing {
-                            "Holy"
-                        } else {
-                            "Dark"
-                        },
-                        0.6,
-                    ),
-                ]
-            } else {
-                Vec::new()
-            },
-            effects: if acts {
+            defenses: (taken.iter().copied())
+                .zip([0.9, 0.7, 1.1, 0.9, 0.8, 1.2, 0.8, 0.6])
+                .collect(),
+            effects: if has_effects {
                 vec![
                     Effect {
                         id: 90020,
@@ -272,8 +280,8 @@ impl Mock {
             repeating_act: self.repeating,
             timer: Some(12.4),
             last_act: Some(fight.act.to_string()),
-            act: acts.then_some(fight.act),
-            animation: acts.then(|| fight.animation.to_string()),
+            act: (!status.is_empty()).then_some(fight.act),
+            animation: has_effects.then(|| fight.animation.to_string()),
             distance: Some(fight.distance),
             // Elden Ring doesn't tell.
             angle: (game != Game::EldenRing).then_some(fight.angle),

@@ -16,7 +16,7 @@ use {
         warp::wait_until,
     },
     veyveytool_memory::{
-        address::{Address, holds_object},
+        address::{Address, Pointer, holds_object},
         appdata::log_failed,
         slice_ops::*,
         sys::{read, sys_error::SysResult, write},
@@ -76,11 +76,18 @@ impl GameState {
 }
 
 /// What a load takes away.
-const AFTER_LOADING: &[Switch] = &[Switch {
-    name: "No Death",
-    is_wanted: || is_flag(StateFlag::PlayerNoDeath),
-    turn_on: || Ok(player::player()?.set_no_death(true)?),
-}];
+const AFTER_LOADING: &[Switch] = &[
+    Switch {
+        name: "No Death",
+        is_wanted: || is_flag(StateFlag::PlayerNoDeath),
+        turn_on: || Ok(player::player()?.set_no_death(true)?),
+    },
+    Switch {
+        name: "No Hit",
+        is_wanted: || is_flag(StateFlag::PlayerNoHit),
+        turn_on: || Ok(player::player()?.set_no_hit(true)?),
+    },
+];
 
 #[derive(Default)]
 pub struct StateFlags {
@@ -138,16 +145,25 @@ pub fn is_flag(flag_offset: StateFlag) -> bool {
 }
 
 pub fn set_flag(flag_offset: StateFlag, state: bool) -> SysResult {
-    write::<u8>(
-        CaveAddr::StateHandlerFlags.ptr() + flag_offset as u64,
-        state as u8,
-    )
+    write::<u8>(flag_offset.address(), state as u8)
 }
 
 #[repr(u64)]
 pub enum StateFlag {
     PlayerNoDeath = 0x0,
     FastQuitout = 0x1,
+    PlayerNoHit = 0x2,
+    // These four are read by the keep_health hook, in this order.
+    PlayerNoDamage = 0x4,
+    TargetNoDamage = 0x5,
+    AllNoDamage = 0x6,
+    AllNoDeath = 0x7,
+}
+
+impl StateFlag {
+    pub fn address(self) -> Pointer {
+        CaveAddr::StateHandlerFlags.ptr() + self as u64
+    }
 }
 
 pub fn is_loaded() -> bool {

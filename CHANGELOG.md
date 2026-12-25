@@ -4,6 +4,24 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.48 — 2026-12-25
+
+### Added
+
+- Dark Souls II catches up. Player: no hit, one shot, infinite casts, no soul
+  gain, no soul memory gain, stamina, animation speed, heal, Red Tearstone HP,
+  die, restore casts, and two saved positions that also work from another area.
+  Target: no damage and speed. Utility: no death, no damage and no AI for
+  everyone, hide characters or the map, guaranteed drops, game speed and save
+  now. Most can be attach options too.
+- The target view in Dark Souls II shows poison, toxic and bleed, damage taken
+  per element, and "Live" lights up the attack it does. Its chart can make the
+  enemy you target repeat an attack.
+
+### Fixed
+
+- The original Dark Souls II read where characters face from the wrong place.
+
 ## 0.5.47 — 2026-12-25
 
 ### Added

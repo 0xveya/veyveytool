@@ -33,6 +33,7 @@ pub enum Function {
     ApplySpeffect,
     TriggerNg,
     ResetEnemy,
+    RestoreCasts,
 }
 
 #[base_address]
@@ -45,6 +46,8 @@ pub enum Hook {
     SetSharedFlag,
     EventLog,
     DisableAi,
+    DamageDealt,
+    DropCount,
 }
 
 #[base_address]
@@ -62,6 +65,13 @@ pub enum Patch {
     MenuTransition,
     NoRoll,
     NoBackstep,
+    NoHit,
+    AllNoAi,
+    SoulMemory,
+    SoulMemorySecond,
+    HideCharacters,
+    HideMap,
+    DropRate,
 }
 
 #[base_address]

@@ -60,6 +60,13 @@ const GROUPS: &[Group] = &[
         ],
     ),
     group(
+        "Souls",
+        &[
+            ("No Soul Gain", "No Gain"),
+            ("No Soul Memory Gain", "No Soul Memory"),
+        ],
+    ),
+    group(
         "Runes",
         &[
             ("No Rune Gain", "No Rune Gain"),

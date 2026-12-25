@@ -54,6 +54,16 @@ pub struct ModuleOffsets {
     pub disable_ai: u64,
     pub trigger_ng: u64,
     pub reset_enemy: u64,
+    pub damage_dealt: u64,
+    pub drop_count: u64,
+    pub drop_rate: u64,
+    pub no_hit: u64,
+    pub all_no_ai: u64,
+    pub soul_memory: u64,
+    pub soul_memory_second: u64,
+    pub hide_characters: u64,
+    pub hide_map: u64,
+    pub restore_casts: u64,
 }
 
 #[inline(always)]

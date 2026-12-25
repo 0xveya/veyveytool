@@ -18,6 +18,25 @@ pub const PLAYER_CTRL: Offset = Offset {
     x64: 0xd0,
 };
 
+pub const SAVE_LOAD_SYSTEM: Offset = Offset {
+    x86: 0x68,
+    x64: 0xb8,
+};
+
+/// Two values that ask for a save together: 2 and 1.
+pub mod save_load_system_offsets {
+    use veyveytool_memory::address::Offset;
+
+    pub const REQUEST: Offset = Offset {
+        x86: 0x3c,
+        x64: 0x68,
+    };
+    pub const REQUESTED: Offset = Offset {
+        x86: 0x166,
+        x64: 0x1a2,
+    };
+}
+
 pub mod event_manager_offsets {
     use veyveytool_memory::address::Offset;
 
@@ -99,6 +118,17 @@ pub fn fe_item_select_menu_chain() -> PointerChain<BasePointer> {
 
 pub mod game_data_manager_offsets {
     use veyveytool_memory::address::Offset;
+
+    pub const INVENTORY: Offset = Offset {
+        x86: 0x8,
+        x64: 0x10,
+    };
+
+    /// The bag of the inventory that has the spells.
+    pub const SPELL_BAG: Offset = Offset {
+        x86: 0x8,
+        x64: 0xd0,
+    };
 
     pub const CLEARCOUNT_PTR: Offset = Offset {
         x86: 0x60,

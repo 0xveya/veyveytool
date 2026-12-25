@@ -1,10 +1,14 @@
 use {
     crate::{
+        camera,
+        code_switch::CodeSwitch,
         game_state::{self, StateFlag},
         mem::*,
         offsets::{
             code_cave::CaveAddr,
-            game_manager_imp::{self, game_data_manager_offsets::clearcount_ptr_offsets},
+            game_manager_imp::{
+                self, game_data_manager_offsets::clearcount_ptr_offsets, save_load_system_offsets,
+            },
             module_offsets::{Data, Function, Hook, Patch},
         },
         pointer_cache::ResolvedPtr,
@@ -15,7 +19,12 @@ use {
     veyveytool_memory::{
         address::{Address, ChainReadExt, POINTER},
         attached::is_32,
-        sys::{call::Convention, install_hook, read, sys_error::SysResult, write, write_bytes},
+        sys::{
+            call::Convention,
+            install_hook, install_hook_and_patch_return_offset, read,
+            sys_error::{SysError, SysResult},
+            write, write_bytes,
+        },
     },
 };
 
@@ -171,6 +180,77 @@ toggle_command!(DisableBackstep {
         let bytes = if state { [0x30, 0xc0, 0x90] } else { DISABLE_BACKSTEP_ORIGINAL };
         Ok(write_bytes(Patch::NoBackstep, &bytes)?)
     }
+});
+
+const ALL_NO_AI: CodeSwitch = CodeSwitch {
+    vanilla: (&[0x7f], &[0xeb]),
+    scholar: (&[0x7f], &[0xeb]),
+};
+toggle_command!(AllDisableAi {
+    is: { ALL_NO_AI.is(Patch::AllNoAi) }
+    set(state): { ALL_NO_AI.set(Patch::AllNoAi, state) }
+});
+
+const HIDE_CHARACTERS: CodeSwitch = CodeSwitch {
+    vanilla: (&[0x74, 0x05], &[0x75, 0x05]),
+    scholar: (&[0x74, 0x05], &[0x75, 0x05]),
+};
+toggle_command!(HideCharacters {
+    is: { HIDE_CHARACTERS.is(Patch::HideCharacters) }
+    set(state): { HIDE_CHARACTERS.set(Patch::HideCharacters, state) }
+});
+
+const HIDE_MAP: CodeSwitch = CodeSwitch {
+    vanilla: (&[0x0f, 0x88], &[0x0f, 0x89]),
+    scholar: (&[0x0f, 0x88], &[0x0f, 0x89]),
+};
+toggle_command!(HideMap {
+    is: { HIDE_MAP.is(Patch::HideMap) }
+    set(state): { HIDE_MAP.set(Patch::HideMap, state) }
+});
+
+const DROP_RATE: CodeSwitch = CodeSwitch {
+    vanilla: (&[0xf7, 0xf6], &[0x90; 2]),
+    scholar: (&[0x41, 0xf7, 0xf2], &[0x90; 3]),
+};
+const VANILLA_DROP_COUNT_ORIGINAL: [u8; 5] = [0x0f, 0xb6, 0x51, 0x01, 0x40];
+const SCHOLAR_DROP_COUNT_ORIGINAL: [u8; 5] = [0x41, 0x0f, 0xb6, 0x47, 0x01];
+toggle_command!(GuaranteedDrop {
+    is: { DROP_RATE.is(Patch::DropRate) }
+
+    set(state): {
+        DROP_RATE.set(Patch::DropRate, state)?;
+        if state {
+            let fun = asm_function("drop_count");
+            install_hook_and_patch_return_offset(fun, CaveAddr::DropCountHook, Hook::DropCount, 5)?;
+        } else {
+            let original = if is_32() {
+                VANILLA_DROP_COUNT_ORIGINAL
+            } else {
+                SCHOLAR_DROP_COUNT_ORIGINAL
+            };
+            write_bytes(Hook::DropCount, &original)?;
+        }
+        Ok(())
+    }
+});
+
+value_command!(GameSpeed, f32 {
+    get: {
+        camera::game_speed().map_err(|error| {
+            (error.downcast()).unwrap_or(SysError::UnsupportedFeature { feature: "Game speed" })
+        })
+    }
+    set(val): { camera::set_game_speed(val) }
+});
+
+unit_command!(ForceSave {
+    player_loaded_check()?;
+    let system = ResolvedPtr::GameManagerImp
+        .get()
+        .read_ptr(game_manager_imp::SAVE_LOAD_SYSTEM)?;
+    write::<i32>(system + save_load_system_offsets::REQUEST, 2)?;
+    Ok(write::<u8>(system + save_load_system_offsets::REQUESTED, 1)?)
 });
 
 pub fn get_area_id() -> SysResult<u32> {

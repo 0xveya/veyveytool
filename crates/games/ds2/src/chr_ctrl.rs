@@ -8,7 +8,7 @@ use {
         },
         speffect::{SpEffect, apply_speffect},
     },
-    anyhow::Context,
+    anyhow::{Context, ensure},
     veyveytool_game::{
         command::NOTHING_TO_REPEAT,
         pointer_cache::{PointerCache, PointerKey},
@@ -22,6 +22,13 @@ use {
 pub struct ChrCtrl {
     pub base: Pointer,
     pub pointers: PointerCache<ResolvedChrPtr>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Resistance {
+    pub current: f32,
+    pub max: f32,
+    pub immune: bool,
 }
 
 impl ChrCtrl {
@@ -58,6 +65,66 @@ impl ChrCtrl {
 
     pub fn max_hp(&mut self) -> SysResult<i32> {
         read::<i32>(self.base + offsets::chr_ctrl::MAX_HEALTH)
+    }
+
+    /// The most health that hollowing leaves.
+    pub fn hollowed_max_hp(&mut self) -> SysResult<i32> {
+        read::<i32>(self.base + offsets::chr_ctrl::HOLLOWED_MAX_HEALTH)
+    }
+
+    pub fn stamina(&mut self) -> SysResult<i32> {
+        read::<i32>(self.base + offsets::chr_ctrl::STAMINA)
+    }
+
+    pub fn set_stamina(&mut self, val: i32) -> SysResult {
+        write::<i32>(self.base + offsets::chr_ctrl::STAMINA, val)
+    }
+
+    /// How fast it moves, 1.0 is normal.
+    pub fn speed(&mut self) -> SysResult<f32> {
+        read::<f32>(self.base + offsets::chr_ctrl::SPEED)
+    }
+
+    pub fn set_speed(&mut self, val: f32) -> anyhow::Result<()> {
+        ensure!(val.is_finite() && val >= 0., "The speed can't be negative");
+        Ok(write::<f32>(self.base + offsets::chr_ctrl::SPEED, val)?)
+    }
+
+    pub fn set_no_hit(&mut self, state: bool) -> SysResult {
+        let flags = self.get_ptr(ResolvedChrPtr::Flags)?;
+        let now = read::<u8>(flags)?;
+        write::<u8>(flags, if state { now | 1 } else { now & !1 })
+    }
+
+    /// Poison, toxic and bleed.
+    pub fn resistances(&mut self) -> SysResult<[Resistance; 3]> {
+        // Each is what's there, a value between, and the most.
+        let [poison, _, max_poison, bleed, _, max_bleed] =
+            read::<[f32; 6]>(self.base + offsets::chr_ctrl::POISON)?;
+        let [toxic, _, max_toxic] = read::<[f32; 3]>(self.base + offsets::chr_ctrl::TOXIC)?;
+        let [.., against_poison, against_bleed] = self.percent_resisted()?;
+        let meter = |current, max, percent| Resistance {
+            current,
+            max,
+            immune: percent == 100,
+        };
+        Ok([
+            meter(poison, max_poison, against_poison),
+            meter(toxic, max_toxic, against_poison),
+            meter(bleed, max_bleed, against_bleed),
+        ])
+    }
+
+    /// Damage taken from magic, lightning, fire and dark, 1.0 is full damage.
+    pub fn defenses(&mut self) -> SysResult<[f32; 4]> {
+        let [magic, lightning, fire, dark, ..] = self.percent_resisted()?;
+        Ok([magic, lightning, fire, dark].map(|percent| 1. - percent as f32 / 100.))
+    }
+
+    fn percent_resisted(&mut self) -> SysResult<[i32; 6]> {
+        self.get_ptr(ResolvedChrPtr::Params)
+            .add_offset(offsets::chr_ctrl::RESISTANCES)
+            .read()
     }
 
     pub fn is_no_death(&mut self) -> bool {
@@ -144,6 +211,14 @@ impl ChrCtrl {
         Ok(())
     }
 
+    /// The id of the attack it is made to repeat.
+    pub fn repeated_action(&mut self) -> SysResult<Option<i32>> {
+        if !self.is_action_repeating()? {
+            return Ok(None);
+        }
+        read::<i32>(CaveAddr::ForceActId).map(Some)
+    }
+
     pub fn is_action_repeating(&mut self) -> SysResult<bool> {
         let chr_ai = self.get_ptr(ResolvedChrPtr::ChrAi)?;
         Ok(read::<u8>(CaveAddr::ForceActFlag).map(|val| val == 0x1)?
@@ -196,6 +271,8 @@ pub enum ResolvedChrPtr {
     ChrAiManipulator,
     ChrAi,
     SpEffectCtrl,
+    Flags,
+    Position,
 }
 
 impl PointerKey for ResolvedChrPtr {
@@ -216,6 +293,8 @@ impl PointerKey for ResolvedChrPtr {
             ResolvedChrPtr::SpEffectCtrl => {
                 read_pointer(base + offsets::chr_ctrl::CHR_SPEFFECT_CTRL)
             }
+            ResolvedChrPtr::Flags => read_pointer(base + offsets::chr_ctrl::FLAGS_PTR),
+            ResolvedChrPtr::Position => read_pointer(base + offsets::chr_ctrl::POSITION_CTRL),
             ResolvedChrPtr::BossOperator => read_pointer(base + offsets::chr_ctrl::BOSS_OPERATOR),
             ResolvedChrPtr::ChrAiManipulator => cache
                 .lookup(ResolvedChrPtr::BossOperator)

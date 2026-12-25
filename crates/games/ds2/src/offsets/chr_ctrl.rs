@@ -13,13 +13,86 @@ pub const PARAMS_PTR: Offset = Offset {
 };
 
 pub const COORDS: Offset = Offset {
-    x86: 0x80,
+    x86: 0x70,
     x64: 0x90,
+};
+
+/// Which way its body stands, as three rows. The last one is [`FORWARD`].
+pub const ROTATION: Offset = Offset {
+    x86: 0x40,
+    x64: 0x60,
+};
+
+/// Its position the way a warp takes it.
+pub const WARP_COORDS: Offset = Offset {
+    x86: 0x80,
+    x64: 0xa0,
+};
+
+/// Where the game moves it from: a position, a direction and flags.
+pub const POSITION_CTRL: Offset = Offset {
+    x86: 0x9c,
+    x64: 0xc8,
+};
+
+pub mod position_ctrl_offsets {
+    use veyveytool_memory::address::Offset;
+
+    pub const POSITION: Offset = Offset { x86: 0x0, x64: 0x0 };
+    pub const FORWARD: Offset = Offset {
+        x86: 0x10,
+        x64: 0x10,
+    };
+    /// The two lowest bits take over what was written.
+    pub const FLAGS: Offset = Offset {
+        x86: 0xdc,
+        x64: 0xfc,
+    };
+}
+
+/// Flags of the character. The lowest bit is "can't be hit".
+pub const FLAGS_PTR: Offset = Offset {
+    x86: 0xa4,
+    x64: 0xd8,
+};
+
+pub const STAMINA: Offset = Offset {
+    x86: 0x140,
+    x64: 0x1ac,
+};
+
+/// Current, something and most of poison, bleed right after it.
+pub const POISON: Offset = Offset {
+    x86: 0x158,
+    x64: 0x1c4,
+};
+
+pub const TOXIC: Offset = Offset {
+    x86: 0x194,
+    x64: 0x200,
+};
+
+pub const SPEED: Offset = Offset {
+    x86: 0x208,
+    x64: 0x2a8,
+};
+
+/// In the parameters: magic, lightning, fire, dark, poison with toxic, and
+/// bleed, in percent.
+pub const RESISTANCES: Offset = Offset {
+    x86: 0xa0,
+    x64: 0xa0,
+};
+
+/// The most health that hollowing leaves.
+pub const HOLLOWED_MAX_HEALTH: Offset = Offset {
+    x86: 0x108,
+    x64: 0x174,
 };
 
 /// The way it faces, a vector of length one.
 pub const FORWARD: Offset = Offset {
-    x86: 0x70,
+    x86: 0x60,
     x64: 0x80,
 };
 

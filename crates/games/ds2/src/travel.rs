@@ -113,6 +113,18 @@ impl Bonfire {
     }
 }
 
+/// A warp to a position in an area.
+pub(crate) fn warp_to(map_id: u32, at: [f32; 4], quaternion: [f32; 4]) -> anyhow::Result<()> {
+    player_loaded_check()?;
+    warp(WarpRequest {
+        kind: WarpKind::Direct as u32,
+        payload: Payload::pos(at),
+        quaternion,
+        map_id,
+        ..Default::default()
+    })
+}
+
 fn warp(request: WarpRequest) -> anyhow::Result<()> {
     write_args(CaveAddr::WarpRequestStruct, &[request])?;
 

@@ -196,6 +196,16 @@ impl Desktop {
         }
         // Only Elden Ring says which effects an enemy has.
         let state = (game == Game::EldenRing).then(|| state(&tree, &target.effects));
+        // Its number is the same with and without a dash.
+        let dash = target.act.filter(|_| game == Game::DarkSouls2);
+        let dash = dash.map(|act| act + 100).filter(|act| {
+            let plain = target.act.is_some_and(|act| tree.acts.contains_key(&act));
+            !plain && tree.acts.contains_key(act)
+        });
+        let target = Target {
+            act: dash.or(target.act),
+            ..target
+        };
         let (act, running) = doing(&tree, &target);
         let before = encounter.now.replace(Now {
             act,
