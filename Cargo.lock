@@ -8985,6 +8985,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-panel"
+version = "0.1.0"
+dependencies = [
+ "veyveytool-overlay",
+]
+
+[[package]]
 name = "veyveytool-params"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,13 @@
+[package]
+name = "veyveytool-panel"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "A small panel over the game: pages of rows to reach with a pad, keyboard or mouse, drawn into the overlay's frames"
+
+[lints]
+workspace = true
+
+[dependencies]
+veyveytool-overlay = { path = "../overlay" }

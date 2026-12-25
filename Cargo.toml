@@ -166,6 +166,7 @@ members = [
     "crates/overlay",
     "crates/overlay-dll",
     "crates/overlay-host",
+    "crates/panel",
 ]
 resolver = "3"
 
