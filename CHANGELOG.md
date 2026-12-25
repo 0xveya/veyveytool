@@ -29,6 +29,7 @@ since your build.
 
 - Elden Ring loadouts spawned the wrong item when several have the same name: a
   spell like Glintblade Phalanx came as the Ash of War.
+- The Cemetery of Ash and Cemetery Shades are spelled right.
 
 ## 0.5.46 — 2026-12-25
 

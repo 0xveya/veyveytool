@@ -8,31 +8,31 @@ pub const BONFIRES: &[Bonfire; 78] = &[
     Bonfire {
         name: "Firelink Shrine",
         bonfire_id: 4001950,
-        main_area: "Cemetary of Ash",
+        main_area: "Cemetery of Ash",
         dlc: 0,
     },
     Bonfire {
         name: "Cemetery of Ash",
         bonfire_id: 4001951,
-        main_area: "Cemetary of Ash",
+        main_area: "Cemetery of Ash",
         dlc: 0,
     },
     Bonfire {
         name: "Iudex Gundyr",
         bonfire_id: 4001952,
-        main_area: "Cemetary of Ash",
+        main_area: "Cemetery of Ash",
         dlc: 0,
     },
     Bonfire {
         name: "Untended Graves",
         bonfire_id: 4001953,
-        main_area: "Cemetary of Ash",
+        main_area: "Cemetery of Ash",
         dlc: 0,
     },
     Bonfire {
         name: "Champion Gundyr",
         bonfire_id: 4001954,
-        main_area: "Cemetary of Ash",
+        main_area: "Cemetery of Ash",
         dlc: 0,
     },
     Bonfire {
