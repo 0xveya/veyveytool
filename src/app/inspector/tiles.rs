@@ -144,8 +144,9 @@ pub(super) fn legend(words: bool) -> Div {
         }))
 }
 
-/// The odds as a bar and a number, with the name before it.
-pub(super) fn caption(name: String, chance: Option<f64>, scale: f32) -> Div {
+/// The odds as a bar and a number, with the name before it and how often it was
+/// seen.
+fn caption(name: String, seen: Option<usize>, chance: Option<f64>, scale: f32) -> Div {
     let odds = chance.unwrap_or_default().clamp(0., 1.) as f32;
     column()
         .flex_shrink_0()
@@ -159,7 +160,13 @@ pub(super) fn caption(name: String, chance: Option<f64>, scale: f32) -> Div {
                 .justify_between()
                 .bg(rgb(0x141417))
                 .text_size(px(12. * scale))
-                .child(div().min_w_0().truncate().child(name))
+                .child(div().flex_1().min_w_0().truncate().child(name))
+                .children(seen.map(|count| {
+                    div()
+                        .flex_shrink_0()
+                        .text_color(rgb(MUTED))
+                        .child(format!("{count}×"))
+                }))
                 .children(chance.map(|chance| {
                     div()
                         .flex_shrink_0()
@@ -282,7 +289,12 @@ pub(super) fn fallback(outcomes: &[veyveytool_inspector::fight::Outcome]) -> Str
 
 impl Desktop {
     /// What a right click on it offers.
-    fn tile_menu(&self, title: Title, tile: &Tile) -> Vec<(&'static str, Action)> {
+    fn tile_menu(
+        &self,
+        title: Title,
+        tile: &Tile,
+        stats: Option<Action>,
+    ) -> Vec<(&'static str, Action)> {
         let act = tile.name.as_ref().map(|(_, act)| *act);
         let mut items = Vec::new();
         #[cfg(feature = "viewer3d")]
@@ -307,6 +319,7 @@ impl Desktop {
         if let Some(act) = act.filter(|_| self.can_repeat(title)) {
             items.push(("Repeat in game", Action::RepeatAct(Some(act))));
         }
+        items.extend(stats.map(|stats| ("Show in Boss stats", stats)));
         items
     }
 
@@ -343,6 +356,14 @@ impl Desktop {
             Some((id, at)) if Some(id) == animation => format!("{tooltip} · hits after {at:.1} s"),
             _ => tooltip,
         };
+        let act = tile.name.as_ref().map(|(_, act)| *act);
+        let (seen, stats) = act.and_then(|act| self.act_stats(title, data, act)).unzip();
+        let seen = seen.filter(|count| *count > 0);
+        let tooltip = match seen {
+            Some(1) => format!("{tooltip}\nSeen once"),
+            Some(count) => format!("{tooltip}\nSeen {count} times"),
+            None => tooltip,
+        };
         let select = tile.select.clone();
         let marks = Mark::all_of(
             data,
@@ -352,7 +373,7 @@ impl Desktop {
                 &tile.chain
             },
         );
-        let menu_items = self.tile_menu(title, &tile);
+        let menu_items = self.tile_menu(title, &tile, stats);
         let desktop = cx.entity();
         // Only where it is known how the enemy's attacks hit.
         let harmless = !data.blows.is_empty()
@@ -425,7 +446,7 @@ impl Desktop {
         } else if small {
             small_words(&tile, scale)
         } else {
-            caption(tile.label.clone(), tile.chance, scale)
+            caption(tile.label.clone(), seen, tile.chance, scale)
         };
         let back = match (grabs, moves && small) {
             (true, _) => GRAB_BACK,

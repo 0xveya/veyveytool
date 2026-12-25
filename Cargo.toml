@@ -1,6 +1,6 @@
 [package]
 name = "veyveytool"
-version = "0.6.1"
+version = "0.6.2"
 edition = "2024"
 publish = false
 license = "GPL-3.0-or-later"
@@ -57,6 +57,7 @@ veyveytool-arena = { path = "crates/arena", optional = true }
 veyveytool-camera = { path = "crates/camera" }
 veyveytool-core = { path = "crates/core", default-features = false }
 veyveytool-update = { path = "crates/update" }
+veyveytool-fights = { path = "crates/fights" }
 veyveytool-fuzzy = { path = "crates/fuzzy" }
 veyveytool-hits = { path = "crates/hits" }
 veyveytool-hit-post = { path = "crates/hit-post" }
@@ -80,6 +81,7 @@ gpui-kit = "0.11.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 dirs = "6"
+jiff = "1"
 tempfile = "3"
 lsp-types = { version = "0.97", optional = true }
 image = { version = "0.25", default-features = false, optional = true }
@@ -122,6 +124,7 @@ members = [
     "crates/viewport",
     "crates/textures",
     "crates/fight",
+    "crates/fights",
     "crates/params",
     "crates/morpheme",
     "crates/esd",

@@ -117,6 +117,26 @@ pub fn write_args<T: NoUninit>(address: impl Address, args: &[T]) -> SysResult {
     write_bytes(address, bytemuck::cast_slice(args))
 }
 
+/// What the game's own code can do with a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Access {
+    /// Read and change it.
+    Write,
+    /// Run code that veyveytool writes there.
+    Execute,
+}
+
+/// Whether the game has `access` to all of `len` bytes at `address`.
+pub fn allows(address: impl Address, len: usize, access: Access) -> SysResult<bool> {
+    address.validate_game()?;
+    let address = address.u64_address();
+    #[cfg(any(test, feature = "testing"))]
+    if let Some(mapped) = crate::testing::mapped(address, len) {
+        return Ok(mapped);
+    }
+    os::allows(address, len as u64, access)
+}
+
 static ASM32: AsmFolder = veyveytool_game_macros::asm_folder!("src/sys/resources/asm32", x86);
 static ASM64: AsmFolder = veyveytool_game_macros::asm_folder!("src/sys/resources/asm64");
 

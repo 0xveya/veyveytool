@@ -105,6 +105,19 @@ pub mod bit_flags {
     pub const NO_DEATH: u8 = 0b00000001;
     pub const NO_DAMAGE: u8 = 0b00000010;
     pub const DISABLE_AI: u8 = 0b00000001;
+    /// In the [`debug_flags`](super::debug_flags).
+    pub const NO_HIT: u8 = 1 << 3;
+    pub const NO_ATTACK: u8 = 1 << 4;
+    pub const NO_MOVE: u8 = 1 << 5;
+}
+
+/// The game's own debug flags of one character.
+pub fn debug_flags() -> i32 {
+    match version::<EldenRingVersion>() {
+        Some(v) if v <= Version1_7_0 => 0x520,
+        Some(v) if v <= Version2_6_2 => 0x530,
+        _ => 0x538,
+    }
 }
 
 pub fn com_manipulator() -> i32 {

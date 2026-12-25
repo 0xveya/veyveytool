@@ -554,6 +554,22 @@ impl GameParams {
         }
     }
 
+    /// Whether an AtkParam_Npc row does anything to who it touches: deals damage,
+    /// makes them flinch or grabs them. True when the layout is unknown.
+    pub fn can_hurt(&self, atk: i32) -> bool {
+        const THROW_TYPE: usize = 0x68;
+        const DAMAGE_LEVEL: usize = 0x72;
+        let Some(row) = self.atk.row(atk) else {
+            return false;
+        };
+        if self.layout != Layout::Er || row.len() != 456 {
+            return true;
+        }
+        self.atk_element(atk).is_some()
+            || row[DAMAGE_LEVEL] > 0
+            || i16_at(row, THROW_TYPE).is_some_and(|kind| kind != 0)
+    }
+
     /// A BulletParam row's raw bytes, for diagnostics.
     pub fn bullet_row(&self, bullet: i32) -> Option<&[u8]> {
         self.bullet.as_ref().and_then(|b| b.row(bullet))

@@ -10,7 +10,7 @@ use {
         is_player_loaded,
         mem::*,
         offsets::{
-            chr_ins::{data_offsets, physics_offsets, ride_offsets},
+            chr_ins::{bit_flags, data_offsets, physics_offsets, ride_offsets},
             code_cave::CaveAddr,
             game_man,
             module_offsets::{BasePointer, Data, Function, Hook, Patch},
@@ -81,8 +81,8 @@ impl_chr_dbg!(AllNoMove, ChrDbgOffset::AllNoMove);
 impl_chr_dbg!(AllDisableAi, ChrDbgOffset::AllDisableAi);
 
 toggle_command!(NoHit {
-    is: { player()?.flags().is_bit_set(1 << 3) }
-    set(state): { Ok(player()?.flags().set_bit(1 << 3, state)?) }
+    is: { player()?.flags().is_bit_set(bit_flags::NO_HIT) }
+    set(state): { Ok(player()?.flags().set_bit(bit_flags::NO_HIT, state)?) }
 });
 
 toggle_command!(NoGravity {

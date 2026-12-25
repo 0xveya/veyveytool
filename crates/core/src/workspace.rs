@@ -79,6 +79,16 @@ pub enum InspectorPane {
     /// The enemy's model posed by the selected animation.
     Model,
 }
+/// Panes of the recorded boss fights.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+pub enum FightsPane {
+    /// Every fight against the boss.
+    Attempts,
+    /// What the boss can do, or one fight from start to end.
+    Attacks,
+    /// One of the attacks.
+    Details,
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub enum CameraPane {
     Controls,
@@ -94,6 +104,7 @@ pub enum Pane {
     Browser(BrowserPane),
     Map(MapPane),
     Inspector(InspectorPane),
+    Fights(FightsPane),
 }
 impl Pane {
     pub fn label(self) -> &'static str {
@@ -123,6 +134,9 @@ impl Pane {
             Self::Inspector(InspectorPane::Animations) => "Attack",
             Self::Inspector(InspectorPane::Notes) => "Notes",
             Self::Inspector(InspectorPane::Model) => "3D model",
+            Self::Fights(FightsPane::Attempts) => "Attempts",
+            Self::Fights(FightsPane::Attacks) => "Attacks",
+            Self::Fights(FightsPane::Details) => "Details",
             _ => "Detached",
         }
     }
@@ -286,6 +300,19 @@ impl Feature {
                 }),
             };
         }
+        if self.context.section == Section::Fights {
+            return Layout::Split {
+                horizontal: true,
+                ratio: 0.27,
+                a: Box::new(pane(Pane::Fights(FightsPane::Attempts))),
+                b: Box::new(Layout::Split {
+                    horizontal: false,
+                    ratio: 0.415,
+                    a: Box::new(pane(Pane::Fights(FightsPane::Attacks))),
+                    b: Box::new(pane(Pane::Fights(FightsPane::Details))),
+                }),
+            };
+        }
         if self.context.section == Section::Map {
             return Layout::Split {
                 horizontal: false,
@@ -386,6 +413,8 @@ impl Feature {
                 .browser
                 .find(&self.layout_key(), &expected)
                 .map(|l| map_layout(l, Pane::Browser))
+        } else if self.has_own_panes() {
+            saved.feature.find(&self.layout_key(), &expected)
         } else {
             let expected: Vec<_> = expected
                 .into_iter()
@@ -400,6 +429,14 @@ impl Feature {
                 .map(|l| map_layout(l, Pane::Control))
         }
         .or(Some(default));
+    }
+    /// Whether the page is made of panes of its own instead of the controls or
+    /// a list with details.
+    fn has_own_panes(&self) -> bool {
+        matches!(
+            self.context.section,
+            Section::Map | Section::Camera | Section::Inspector | Section::Fights
+        )
     }
     /// The key of this feature's saved layout.
     fn layout_key(&self) -> String {
@@ -423,6 +460,8 @@ impl Feature {
                     _ => BrowserPane::Empty,
                 }),
             );
+        } else if self.has_own_panes() {
+            saved.feature.set(self.layout_key(), layout);
         } else {
             saved.control.set(
                 self.layout_key(),
@@ -703,6 +742,8 @@ impl Feature {
 pub struct SavedLayouts {
     browser: Saved<BrowserPane>,
     control: Saved<ControlPane>,
+    /// Pages with panes of their own.
+    feature: Saved<Pane>,
 }
 
 impl SavedLayouts {
@@ -714,6 +755,7 @@ impl SavedLayouts {
         Ok(Self {
             browser: storage.load_list(&veyveytool_storage::BROWSER_LAYOUTS)?,
             control: storage.load_list(&veyveytool_storage::PANE_LAYOUTS)?,
+            feature: storage.load_list(&veyveytool_storage::FEATURE_LAYOUTS)?,
         })
     }
 
@@ -724,6 +766,7 @@ impl SavedLayouts {
 
     pub fn save_to(&self, storage: &veyveytool_storage::Storage) -> anyhow::Result<()> {
         storage.save_list(&veyveytool_storage::BROWSER_LAYOUTS, &self.browser)?;
-        storage.save_list(&veyveytool_storage::PANE_LAYOUTS, &self.control)
+        storage.save_list(&veyveytool_storage::PANE_LAYOUTS, &self.control)?;
+        storage.save_list(&veyveytool_storage::FEATURE_LAYOUTS, &self.feature)
     }
 }

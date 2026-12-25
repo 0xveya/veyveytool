@@ -1,5 +1,6 @@
 use super::frame::PaneFrame;
 use super::*;
+use veyveytool_core::workspace::FightsPane;
 
 /// Where an enemy is picked while none is.
 #[cfg(feature = "inspector")]
@@ -45,7 +46,11 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let fitted = layout.map(|layout| self.fitted(scope, layout, super::fit::narrow(window)));
+        let narrow = super::fit::narrow(window);
+        let fitted = layout.map(|layout| {
+            let layout = self.take_turns(layout, narrow.is_some());
+            self.fitted(scope, layout, narrow)
+        });
         let scrolls = fitted.as_ref().and_then(|fitted| fitted.scrolls);
         let layout = fitted.map(|fitted| fitted.layout);
         let preview = self
@@ -168,6 +173,30 @@ impl Desktop {
         root.into_any_element()
     }
 
+    /// The attacks and the details of recorded fights take turns in a narrow
+    /// window. Beside each other, there would be no room for the names of attacks.
+    fn take_turns(&mut self, layout: Layout<Slot>, is_narrow: bool) -> Layout<Slot> {
+        if !is_narrow {
+            self.fights.set_one_pane(false);
+            return layout;
+        }
+        let mut one_pane = false;
+        let shows_details = self.fights.has_chosen_attack();
+        let layout = layout.one_instead(&mut |a, b| {
+            let pane = |slot: Slot| slot.context().map(|(_, pane)| pane);
+            let is = |slot, kind| pane(slot) == Some(Pane::Fights(kind));
+            let (attacks, details) = match () {
+                () if is(a, FightsPane::Attacks) && is(b, FightsPane::Details) => (a, b),
+                () if is(b, FightsPane::Attacks) && is(a, FightsPane::Details) => (b, a),
+                () => return None,
+            };
+            one_pane = true;
+            Some(if shows_details { details } else { attacks })
+        });
+        self.fights.set_one_pane(one_pane);
+        layout
+    }
+
     /// Panes that are taller than the window, all of them in one page.
     fn scrolling_panes(&mut self, scope: Scope, panes: AnyElement, height: f32) -> AnyElement {
         let key = format!("page-{scope:?}");
@@ -203,6 +232,7 @@ impl Desktop {
             scope,
             slot,
             title: title.into(),
+            controls: None,
             focus: None,
             host,
         };
@@ -225,6 +255,15 @@ impl Desktop {
                 self.pane_frame(plain("Unavailable pane"), body, cx)
             }
         }
+    }
+
+    /// Whether only the header of a pane shows, so the pane above or below it
+    /// gets the rest of the height.
+    fn is_folded(&self, slot: Slot) -> bool {
+        matches!(
+            slot.context(),
+            Some((_, Pane::Fights(FightsPane::Attempts)))
+        ) && self.fights.is_folded()
     }
 
     pub(super) fn split_view(
@@ -258,7 +297,13 @@ impl Desktop {
                 b_path.push(true);
                 let enemy_list = horizontal
                     && matches!(&*a, Layout::Pane { value } if value.context().is_some_and(|(_, pane)| pane == Pane::Inspector(veyveytool_core::workspace::InspectorPane::Enemies)));
+                let folds = |this: &Self, layout: &Layout<Slot>| {
+                    horizontal && matches!(layout, Layout::Pane { value } if this.is_folded(*value))
+                };
+                let (folded, below_folded) = (folds(self, &a), folds(self, &b));
+                self.fights.set_foldable(horizontal);
                 let a = self.split_view(scope, *a, a_path, window, cx);
+                self.fights.set_foldable(horizontal);
                 let b = self.split_view(scope, *b, b_path, window, cx);
                 let handle = div()
                     .id(SharedString::from(key))
@@ -305,16 +350,21 @@ impl Desktop {
                         div()
                             .min_h_0()
                             .min_w_0()
-                            .flex_basis(relative(ratio))
+                            .map(|s| match (folded, below_folded) {
+                                // Its header and border.
+                                (true, _) => s.h(dp(FOLDED_HEIGHT)).flex_shrink_0(),
+                                (_, true) => s.flex_1(),
+                                _ => s.flex_basis(relative(ratio)).flex_shrink_0(),
+                            })
                             .when(enemy_list, |d| d.min_h(dp(260.)))
-                            .flex_shrink_0()
                             .overflow_hidden()
                             .child(a),
                     )
                     .child(handle)
                     .child(
                         div()
-                            .flex_1()
+                            .when(!below_folded, |s| s.flex_1())
+                            .when(below_folded, |s| s.h(dp(FOLDED_HEIGHT)).flex_shrink_0())
                             .min_h_0()
                             .min_w_0()
                             .overflow_hidden()

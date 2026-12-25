@@ -13,11 +13,26 @@ ship.
   It has its own migrations (`migrations/session/`); a damaged one is moved
   aside as `session.sqlite.broken-<time>` and started fresh instead of
   blocking the app. `detached-panes.toml` is imported once.
+- **Fights:** `fights.sqlite` next to it holds recorded boss fights
+  (`fights()`, `Fights`), opened the first time something needs it. It has its
+  own migrations (`migrations/fights/`) and follows the same rules as
+  `data.sqlite`.
+  - `attempt` has one row per fight. What happened in it is in one table per
+    kind of event (`mark`, `thing`, `animation`, `contact`, `act`, `changed`,
+    `missed`), numbered in order by `seq`. Results are worked out from those by
+    `veyveytool-fights`, never stored.
+  - Where everyone was is in `fights/<time>-<id>.move`, one file per attempt in
+    the format of `veyveytool-fights`. A missing file is fine: only what is
+    drawn from it is gone.
+  - `setting` keeps what recording remembers between starts.
+  - Deleting commits to the database first. Files that can't be removed yet
+    are listed in `unwanted_file` and removed the next time.
 - **Location:** `<data dir>/veyveytool/data.sqlite`, which is
   `~/.local/share/veyveytool` on Linux and `%APPDATA%\veyveytool` on Windows.
   Backups go in `backups/` next to it.
 - **Tables:** strategy notes (`note` with ordered `note_target`, `note_media`
-  and `note_tag`), AI symbol names (`symbol_label`), act names (`act_name`),
+  and `note_tag`; `note.strat` is JSON, set for notes about a recorded moment
+  of a boss fight), AI symbol names (`symbol_label`), act names (`act_name`),
   `item`, `event_record`, `pinned_entity`, `camera` and `legacy_import`.
   - `event_record` keeps event-log history per game (`events`,
     `append_events`, `clear_events`, `exclude_event`), pruned to the newest
@@ -29,7 +44,7 @@ ship.
     per workspace, layout preset, saved pane layout or map instance, grouped
     by `Collection` and ordered by `position`.
   - A `List` (`WORKSPACES`, `LAYOUT_PRESETS`, `BROWSER_LAYOUTS`,
-    `PANE_LAYOUTS`, `MAP_INSTANCES`) maps a `{ entries = [...], ..fields }`
+    `PANE_LAYOUTS`, `FEATURE_LAYOUTS`, `MAP_INSTANCES`) maps a `{ entries = [...], ..fields }`
     value onto one item per entry plus a `state` item for the other fields;
     `load_list` and `save_list` read and write it with any serde type.
 - **Migrations:** `migrations/data/NNNN_*.sql`, embedded with `include_str!`

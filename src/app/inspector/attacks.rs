@@ -1,5 +1,14 @@
 use super::*;
 
+/// What names given to the acts of an enemy are kept under, the best one first.
+pub(super) fn act_keys(game: Game, enemy: &veyveytool_inspector::Enemy) -> Vec<String> {
+    let mut keys = vec![enemy.key()];
+    keys.extend(veyveytool_core::acts::model_key(game, None, enemy.chr));
+    keys.extend(enemy.names.iter().cloned());
+    keys.push(enemy.model());
+    keys
+}
+
 impl Desktop {
     /// "3000/3001" for an act of a battle script, loading it in the
     /// background the first time (used by the Target view's act list).
@@ -79,15 +88,7 @@ impl Desktop {
         let Some(title) = title_of(game) else {
             return vec![enemy.into()];
         };
-        let aliases = |encounter: &veyveytool_inspector::Enemy| {
-            let mut keys = vec![encounter.key()];
-            if let Some(legacy) = veyveytool_core::acts::model_key(game, None, encounter.chr) {
-                keys.push(legacy);
-            }
-            keys.extend(encounter.names.iter().cloned());
-            keys.push(encounter.model());
-            keys
-        };
+        let aliases = |encounter: &veyveytool_inspector::Enemy| act_keys(game, encounter);
         if let Some(target) = self
             .snapshot
             .target

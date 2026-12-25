@@ -3,7 +3,7 @@
 //!
 //! The window does them. Another process asks it to, and does what it can by
 //! itself if there's none.
-use crate::{hits, ipc, route, saves};
+use crate::{fights, hits, ipc, route, saves};
 use anyhow::Result;
 use std::{
     sync::{
@@ -26,6 +26,8 @@ pub struct Own {
     pub forms: &'static [(&'static str, &'static str)],
     /// Does it without a window, on `game` or else the one that was open.
     run: fn(Option<Game>, Option<&str>) -> Result<String>,
+    /// The only game it's for, or `None` for all of them.
+    game: Option<Game>,
 }
 
 pub static SAVES: Own = Own {
@@ -34,6 +36,7 @@ pub static SAVES: Own = Own {
     argument: saves::ARGUMENT,
     forms: &veyveytool_saves::quick::Quick::ALL,
     run: saves::run,
+    game: None,
 };
 
 pub static HITS: Own = Own {
@@ -42,9 +45,19 @@ pub static HITS: Own = Own {
     argument: hits::ARGUMENT,
     forms: &veyveytool_hits::Quick::ALL,
     run: |_, _| anyhow::bail!("Open veyveytool to count hits"),
+    game: None,
 };
 
-pub static ALL: [&Own; 2] = [&SAVES, &HITS];
+pub static RECORD: Own = Own {
+    name: fights::hotkey::COMMAND,
+    label: "Record boss fights",
+    argument: fights::hotkey::ARGUMENT,
+    forms: &fights::hotkey::HOTKEYS,
+    run: |_, _| anyhow::bail!("Open veyveytool to record fights"),
+    game: Some(fights::hotkey::GAME),
+};
+
+pub static ALL: [&Own; 3] = [&SAVES, &HITS, &RECORD];
 
 /// The command with this name, if it isn't one of the games'.
 pub fn get(name: &str) -> Option<&'static Own> {
@@ -52,6 +65,10 @@ pub fn get(name: &str) -> Option<&'static Own> {
 }
 
 impl Own {
+    pub fn is_for(&self, game: Game) -> bool {
+        self.game.is_none_or(|only| only == game)
+    }
+
     /// What it does with this value, in a few words.
     pub fn description(&self, value: Option<&str>) -> &'static str {
         let form = self.forms.iter().find(|(form, _)| Some(*form) == value);
@@ -61,6 +78,9 @@ impl Own {
     /// Run it as a hotkey, for `game` or else the one that's open, in the
     /// window if there is one, and make sure it's seen.
     pub fn hotkey(&self, game: Option<Game>, value: Option<&str>) -> Result<()> {
+        if let Some(game) = game {
+            anyhow::ensure!(self.is_for(game), "{} isn't for {game}", self.label);
+        }
         let command = ipc::Command {
             game: game.map_or("", route::game_id).into(),
             pid: None,

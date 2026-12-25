@@ -228,7 +228,7 @@ fn other_library(library: Library) -> Library {
 
 /// The place in `matched` that's `by` rows from the selected entry, or from
 /// the first if that isn't listed, stopping at the ends.
-fn listed_from(matched: &[usize], selected: Option<usize>, by: isize) -> Option<usize> {
+pub(super) fn listed_from(matched: &[usize], selected: Option<usize>, by: isize) -> Option<usize> {
     let last = matched.len().checked_sub(1)?;
     let current = selected
         .and_then(|entry| matched.iter().position(|other| *other == entry))
@@ -397,9 +397,17 @@ impl Desktop {
         cx.notify();
     }
 
-    /// Stop a drag, an edit of a shortcut or the settings, whichever is on top.
+    /// Stop a drag, naming a strat, asking whether to delete fights, an edit of a
+    /// category or shortcut, or the settings, whichever is on top.
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.panes.drag.take().is_some() || self.panes.resize.take().is_some() {
+            cx.notify();
+            return true;
+        }
+        let on_fights = self.workspace.location.tab == Tab::Practice
+            && self.context().section == Section::Fights;
+        if on_fights && self.fights.cancel() {
+            window.focus(&self.ui.focus, cx);
             cx.notify();
             return true;
         }
@@ -496,6 +504,15 @@ impl Desktop {
             cx.stop_propagation();
             return;
         }
+        let practice = self.workspace.location.tab == Tab::Practice;
+        if practice
+            && let Some(Pane::Fights(pane)) = self.workspace.feature().focused
+            && self.fights_key(pane, key)
+        {
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         let amount = match key {
             "up" => -1,
             "down" => 1,
@@ -505,7 +522,7 @@ impl Desktop {
             "d" => HALF_PAGE,
             _ => return,
         };
-        if self.workspace.location.tab != Tab::Practice {
+        if !practice {
             return;
         }
         let context = self.context();

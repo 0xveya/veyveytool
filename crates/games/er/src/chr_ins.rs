@@ -24,8 +24,6 @@ use {
     veyveytool_memory::asm::DWORD,
     veyveytool_memory::{
         address::{ChainReadExt, POINTER, Pointer},
-        attached::version,
-        game_version::EldenRingVersion::{self, Version1_7_0},
         sys::{call::Arg, read, read_pointer, sys_error::SysResult, write_address},
     },
 };
@@ -37,14 +35,7 @@ pub struct ChrIns {
 
 impl ChrIns {
     pub(crate) fn flags(&self) -> SysResult<Pointer> {
-        let version = version::<EldenRingVersion>()
-            .ok_or(veyveytool_memory::sys::sys_error::SysError::NotAttached)?;
-        Ok(self.base
-            + if version <= Version1_7_0 {
-                0x520
-            } else {
-                0x530
-            })
+        Ok(self.base + offsets::chr_ins::debug_flags())
     }
 
     /// The game's live effect chain.
@@ -508,5 +499,27 @@ mod tests {
     fn a_looping_chain_is_an_error() {
         let (effects, _) = game(FIRST).run(|| ChrIns::new(Pointer::from(CHR)).active_effects());
         assert!(effects.is_err());
+    }
+
+    /// The game calls the functions in front of the flags.
+    #[test]
+    fn debug_flags_come_after_the_function_pointers() {
+        for (version, flags) in [
+            (EldenRingVersion::Version2_6_2, 0x530),
+            (EldenRingVersion::Version2_7_0, 0x538),
+            (EldenRingVersion::Version2_7_2, 0x538),
+        ] {
+            let mut game = FakeGame::new(GameVersion::EldenRing(version));
+            game.put(CHR + flags - 8, 0x1_403f_9060u64);
+            game.put(CHR + flags, 0u64);
+            let (set, game) = game.run(|| {
+                let character = ChrIns::new(Pointer::from(CHR));
+                character.flags().set_bit(bit_flags::NO_HIT, true)
+            });
+            set.unwrap();
+            let after = game.bytes(CHR + flags - 8, 16).unwrap();
+            assert_eq!(after[..8], 0x1_403f_9060u64.to_le_bytes(), "{version:?}");
+            assert_eq!(after[8..], 8u64.to_le_bytes(), "{version:?}");
+        }
     }
 }

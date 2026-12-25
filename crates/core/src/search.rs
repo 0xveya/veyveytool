@@ -159,7 +159,7 @@ impl Index {
                 '>',
             );
         }
-        for own in crate::own::ALL {
+        for own in (crate::own::ALL.into_iter()).filter(|own| own.is_for(game)) {
             for (value, _) in own.forms {
                 add(
                     format!("{} {value} (copy CLI)", own.name),

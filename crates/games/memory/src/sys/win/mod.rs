@@ -6,6 +6,7 @@ use {
         address::Address,
         attached,
         sys::{
+            Access,
             sys_error::{AccessType, SysError, SysResult, WriteType},
             write_bytes,
         },
@@ -18,6 +19,11 @@ use {
         Foundation::{HANDLE, WAIT_OBJECT_0},
         System::{
             Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory},
+            Memory::{
+                MEM_COMMIT, MEMORY_BASIC_INFORMATION, PAGE_EXECUTE, PAGE_EXECUTE_READ,
+                PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY, PAGE_READWRITE, PAGE_WRITECOPY,
+                VirtualQueryEx,
+            },
             Threading::{CreateRemoteThread, LPTHREAD_START_ROUTINE, WaitForSingleObject},
         },
     },
@@ -120,6 +126,53 @@ pub(super) fn write_remote(
         ));
     }
     Ok(())
+}
+
+/// Whether the game's code has `access` to all of `len` bytes at `address`.
+pub(super) fn allows(address: u64, len: u64, access: Access) -> SysResult<bool> {
+    let handle = attached::handle()?;
+    let (mut at, end) = (address, address + len);
+    while at < end {
+        let mut info = MEMORY_BASIC_INFORMATION::default();
+        // SAFETY: `info` is a live local of the size passed.
+        let written = unsafe {
+            VirtualQueryEx(
+                handle.raw(),
+                Some(at as *const _),
+                &mut info,
+                size_of::<MEMORY_BASIC_INFORMATION>(),
+            )
+        };
+        if written == 0 {
+            return Err(SysError::io(
+                AccessType::Read("memory map"),
+                at,
+                std::io::Error::last_os_error(),
+            ));
+        }
+        let writable = [
+            PAGE_READWRITE,
+            PAGE_WRITECOPY,
+            PAGE_EXECUTE_READWRITE,
+            PAGE_EXECUTE_WRITECOPY,
+        ];
+        let executable = [
+            PAGE_EXECUTE,
+            PAGE_EXECUTE_READ,
+            PAGE_EXECUTE_READWRITE,
+            PAGE_EXECUTE_WRITECOPY,
+        ];
+        // `WriteProcessMemory` gets past read-only code by itself.
+        let allowed = match access {
+            Access::Write => writable.contains(&info.Protect),
+            Access::Execute => executable.contains(&info.Protect),
+        };
+        if info.State != MEM_COMMIT || !allowed {
+            return Ok(false);
+        }
+        at = info.BaseAddress as u64 + info.RegionSize as u64;
+    }
+    Ok(true)
 }
 
 /// The thread of a remote call.

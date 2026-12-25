@@ -301,6 +301,15 @@ pub(crate) unsafe fn read_pages(addrs: &[u64], bufs: &[*mut u8]) -> Option<usize
     })
 }
 
+/// Whether all of `len` bytes at `address` are mapped.
+pub(crate) fn mapped(address: u64, len: usize) -> Option<bool> {
+    with_pages(|pages| {
+        (address - address % PAGE as u64..address + len as u64)
+            .step_by(PAGE)
+            .all(|at| pages.contains_key(&at))
+    })
+}
+
 pub(crate) fn write(address: u64, data: &[u8]) -> Option<SysResult> {
     with_pages(|pages| {
         for (i, &byte) in data.iter().enumerate() {

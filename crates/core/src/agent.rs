@@ -68,6 +68,25 @@ pub enum Step {
         game: Game,
         ticks: usize,
     },
+    /// Every hit the game works out during some seconds (Elden Ring).
+    Damage {
+        game: Game,
+        time: Duration,
+    },
+    /// Switch recording boss fights on or off, or show how it goes.
+    Record {
+        game: Game,
+        action: Option<String>,
+    },
+    /// The bosses with recorded fights, or the attempts at one of them.
+    Fights {
+        game: Game,
+        boss: Option<String>,
+    },
+    /// Everything noted in one recorded attempt.
+    Fight {
+        id: i64,
+    },
     /// Map places, optionally filtered.
     Places {
         game: Game,
@@ -122,6 +141,13 @@ Batch steps, one per line (# starts a comment):
   facts <game>
   hits <game> on|off
   bench <game> [ticks]              time control and target reads (default 200 ticks)
+  damage <game> [seconds]           every hit the game works out meanwhile (er 2.7.2),
+                                    10 seconds unless given
+  record <game> [on|off|attempt|practice|retry]
+                                    record boss fights (er 2.7.2) while a window or
+                                    `agent serve` stays attached, as attempts or practice
+  fights <game> [boss]              bosses with recorded fights, or the attempts at one
+  fight <number>                    everything noted in one attempt
   places <game> [--kind K] [--query Q] [--limit N]
   wait <game> attached|loaded [seconds]
   focus <game>
@@ -253,6 +279,29 @@ pub fn parse_words(words: &[String]) -> Result<Step> {
         "bench" => Step::Bench {
             game: game()?,
             ticks: words.get(2).map_or(Ok(200), |n| n.parse())?,
+        },
+        "damage" => Step::Damage {
+            game: game()?,
+            time: {
+                let seconds = words.get(2).map_or(Ok(10.), |s| s.parse::<f64>())?;
+                ensure!(seconds.is_finite(), "damage needs a number of seconds");
+                Duration::from_secs_f64(seconds.clamp(0., 300.))
+            },
+        },
+        "record" => {
+            let action = words.get(2).cloned();
+            crate::fights::hotkey::parse(action.as_deref(), &Default::default())?;
+            Step::Record {
+                game: game()?,
+                action,
+            }
+        }
+        "fights" => Step::Fights {
+            game: game()?,
+            boss: (words.len() > 2).then(|| words[2..].join(" ")),
+        },
+        "fight" => Step::Fight {
+            id: arg(1, "the number of an attempt")?.parse()?,
         },
         "places" => {
             let game = game()?;
@@ -529,6 +578,17 @@ impl Session {
             Step::Bench { game, ticks } => {
                 serde_json::from_str(&self.command(*game, "@bench", Some(ticks.to_string()))?)?
             }
+            Step::Damage { game, time } => {
+                let start = format!("start {}", time.as_secs_f32());
+                self.command(*game, "@damage", Some(start))?;
+                std::thread::sleep(*time);
+                serde_json::from_str(&self.command(*game, "@damage", Some("stop".into()))?)?
+            }
+            Step::Record { game, action } => {
+                serde_json::from_str(&self.command(*game, "@record", action.clone())?)?
+            }
+            Step::Fights { game, boss } => crate::fights::report::list(*game, boss.as_deref())?,
+            Step::Fight { id } => crate::fights::report::timeline(*id)?,
             Step::Places {
                 game,
                 kind,
@@ -826,6 +886,19 @@ mod tests {
         assert!(parse("run ds1 'oops").is_err());
         let places = places(Game::DarkSouls1, Some("boss"), Some("asylum"), 5).unwrap();
         assert_eq!(places["places"][0]["name"], "Asylum Demon");
+    }
+
+    #[test]
+    fn fight_steps_parse() {
+        assert_eq!(
+            parse("fights er Morgott, the Omen King").unwrap(),
+            Some(Step::Fights {
+                game: Game::EldenRing,
+                boss: Some("Morgott, the Omen King".into())
+            })
+        );
+        // Refused before anything is attached to.
+        assert!(parse("record er maybe").is_err());
     }
 
     #[test]

@@ -74,6 +74,33 @@ impl<T: Copy + PartialEq> Layout<T> {
             }
         }
     }
+
+    /// Two panes beside each other become the one that `instead` returns for them.
+    pub fn one_instead(&self, instead: &mut impl FnMut(T, T) -> Option<T>) -> Self {
+        match self {
+            Self::Pane { value } => Self::Pane { value: *value },
+            Self::Split {
+                horizontal,
+                ratio,
+                a,
+                b,
+            } => {
+                if !horizontal
+                    && let (Self::Pane { value: a }, Self::Pane { value: b }) = (&**a, &**b)
+                    && let Some(value) = instead(*a, *b)
+                {
+                    return Self::Pane { value };
+                }
+                Self::Split {
+                    horizontal: *horizontal,
+                    ratio: *ratio,
+                    a: Box::new(a.one_instead(instead)),
+                    b: Box::new(b.one_instead(instead)),
+                }
+            }
+        }
+    }
+
     pub fn values(&self) -> Vec<T> {
         match self {
             Self::Pane { value } => vec![*value],
@@ -322,5 +349,25 @@ mod tests {
         assert!(layout.put_back(2, &whole));
         assert_eq!(layout.values(), [1, 2, 3, 4, 5]);
         assert!(!Layout::Pane { value: 9 }.put_back(1, &whole));
+    }
+
+    #[test]
+    fn one_pane_can_stand_in_for_two_beside_each_other() {
+        let split = |horizontal, a, b| Layout::Split {
+            horizontal,
+            ratio: 0.5,
+            a: Box::new(a),
+            b: Box::new(b),
+        };
+        let pane = |value| Layout::<u8>::Pane { value };
+        let layout = split(
+            true,
+            split(false, pane(1), pane(2)),
+            split(false, pane(3), pane(4)),
+        );
+        let one = layout.one_instead(&mut |a, b| (a == 3).then_some(b));
+        assert_eq!(one, split(true, split(false, pane(1), pane(2)), pane(4)));
+        let above = split(true, pane(3), pane(4));
+        assert_eq!(above.one_instead(&mut |_, b| Some(b)), above);
     }
 }

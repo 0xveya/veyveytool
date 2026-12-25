@@ -32,6 +32,8 @@ const PANE_GAP: f32 = 8.;
 /// Smallest size a pane may be resized to, so content never wraps per letter.
 const MIN_PANE_WIDTH: f32 = 240.;
 const MIN_PANE_HEIGHT: f32 = 120.;
+/// Height of a pane of which only the header shows.
+const FOLDED_HEIGHT: f32 = 34.;
 
 /// Minimum extent of a layout subtree along one axis (`vertical` = heights),
 /// keeping its nested split ratios as they are.
@@ -297,37 +299,50 @@ impl Desktop {
             }
             #[cfg(not(feature = "inspector"))]
             Pane::Inspector(_) => muted("Built without the inspector feature.").into_any_element(),
+            Pane::Fights(kind) => {
+                self.fights_pane(context, kind, host == Host::Feature, window, cx)
+            }
             _ => muted("Pane opened in a separate window.").into_any_element(),
         };
         let slot = Slot::pane(context, pane);
+        let (named, controls) = match pane {
+            Pane::Fights(kind) => {
+                let controls = self.fights_controls(kind, cx);
+                // Unless the next pane is told otherwise.
+                self.fights.set_foldable(false);
+                (self.fights_title(kind), controls)
+            }
+            _ => (None, None),
+        };
         let (scope, title): (Scope, SharedString) = match host {
             Host::Custom(id) => {
+                let name = named.unwrap_or_else(|| slot.label());
                 let title = if context.game == self.context().game {
-                    slot.label()
+                    name
                 } else {
                     format!(
-                        "{} · {}",
+                        "{} · {name}",
                         veyveytool_core::custom::game_label(context.game),
-                        slot.label()
                     )
                 };
                 (Scope::Custom(id), title.into())
             }
             _ => {
                 let title = match (pane, context.section) {
-                    (Pane::Browser(BrowserPane::List), Section::Travel) => "Places",
-                    (Pane::Browser(BrowserPane::List), _) => "Items",
+                    (Pane::Browser(BrowserPane::List), Section::Travel) => "Places".into(),
+                    (Pane::Browser(BrowserPane::List), _) => "Items".into(),
                     #[cfg(feature = "inspector")]
-                    _ if host == Host::Feature && self.picks_enemy(context) => "",
-                    _ => pane.label(),
+                    _ if host == Host::Feature && self.picks_enemy(context) => "".into(),
+                    _ => named.map_or_else(|| pane.label().into(), SharedString::from),
                 };
-                (Scope::Feature(context), title.into())
+                (Scope::Feature(context), title)
             }
         };
         let frame = PaneFrame {
             scope,
             slot,
             title,
+            controls,
             focus: Some((context, pane)),
             host,
         };

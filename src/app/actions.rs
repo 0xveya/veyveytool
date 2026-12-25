@@ -52,6 +52,7 @@ impl Desktop {
         }
         match action {
             Action::Camera(edit) => self.camera_edit(edit, cx),
+            Action::Fights(edit) => self.edit_fights(edit, window, cx),
             Action::Go(destination) => self.navigate_destination(destination, window, cx),
             Action::Pin(edit) => {
                 let game = self.context().game;
@@ -193,7 +194,8 @@ impl Desktop {
             | Action::OpenShortcutSettings
             | Action::CopyHotkeyCommands
             | Action::ToggleHotkeyGame(_, _)
-            | Action::ToggleHotkeyFlash => {
+            | Action::ToggleHotkeyFlash
+            | Action::ToggleHotkeyOnScreen => {
                 if !self.global_hotkey_action(action, window, cx) {
                     return;
                 }

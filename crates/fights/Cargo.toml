@@ -1,0 +1,18 @@
+[package]
+name = "veyveytool-fights"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Recorded boss fights: what happened, where everyone was, and how each attempt ended"
+
+[lints]
+workspace = true
+
+[dependencies]
+strum = { version = "0.28", features = ["derive"] }
+anyhow = "1"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+
+[dev-dependencies]
+fastrand = "2"

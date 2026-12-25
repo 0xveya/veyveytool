@@ -32,6 +32,7 @@ pub fn controls(game: Game, section: Section) -> &'static [Command] {
             | Section::Camera
             | Section::Map
             | Section::Inspector
+            | Section::Fights
             | Section::Items
             | Section::Diagnostics
             | Section::Help,

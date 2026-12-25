@@ -1,6 +1,6 @@
 use super::*;
 use veyveytool_labels::{Entry, Key, Kind};
-use veyveytool_notes::{Media, Note, NoteBook, Target};
+use veyveytool_notes::{Deed, Media, Note, NoteBook, Strat, StratPart, Target};
 
 fn note(id: u64, title: &str) -> Note {
     Note {
@@ -35,7 +35,35 @@ fn note(id: u64, title: &str) -> Note {
             },
         ],
         tags: vec!["boss".into(), "parry".into()],
+        strat: (id == 2).then(strat),
         updated: 1_700_000_000,
+    }
+}
+
+fn strat() -> Strat {
+    Strat {
+        boss: "10000850".into(),
+        param: 21_300_014,
+        act: 4,
+        attacks: vec![3000, 3001],
+        category: "No roll".into(),
+        weapon: "Dagger +3".into(),
+        parts: vec![StratPart {
+            from: 0.5,
+            until: 0.75,
+            did: "Jumped".into(),
+            hit: true,
+        }],
+        opening: Some((0.75, 2.0)),
+        deeds: vec![Deed {
+            name: "Jumping R1".into(),
+            from: 1.0,
+            until: 1.5,
+            attack: true,
+        }],
+        damage: 120,
+        began_at: 1_798_100_000_000,
+        at: 30_000_000,
     }
 }
 
@@ -65,6 +93,20 @@ fn notes_round_trip_and_survive_reopening() {
     }
     let storage = Storage::open(dir.path(), None).unwrap();
     assert_eq!(storage.notes().unwrap(), book);
+}
+
+#[test]
+fn a_strat_that_cannot_be_read_does_not_hide_the_notes() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = Storage::open(dir.path(), None).unwrap();
+    storage.notes().unwrap();
+    let mut damaged = note(2, "Godrick");
+    damaged.strat.as_mut().unwrap().opening = Some((0.75, f32::INFINITY));
+    let notes = vec![note(1, "Margit"), damaged.clone()];
+    storage.save_notes(&NoteBook { notes }).unwrap();
+    damaged.strat = None;
+    let stored = Storage::open(dir.path(), None).unwrap().notes().unwrap();
+    assert_eq!(stored.notes, vec![note(1, "Margit"), damaged]);
 }
 
 #[test]
@@ -267,6 +309,16 @@ fn damaged_database_is_not_recreated() {
     );
 }
 
+/// Writes a note like a version that only knew the first tables.
+async fn old_note(conn: &mut sqlx::SqliteConnection) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO note (id, game, title, body, updated) VALUES (1, 'er', 'Margit', 'Roll left', 0)",
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 #[test]
 fn upgrading_backs_up_first() {
     static FIRST: &[(i64, &str, &str)] = &[MIGRATIONS[0]];
@@ -281,7 +333,7 @@ fn upgrading_backs_up_first() {
                 let pool = connect(&path).await?;
                 migrate(&pool, &path, FIRST).await?;
                 let mut conn = pool.acquire().await?;
-                notes::put(&mut conn, &note(1, "Margit"), true).await?;
+                old_note(&mut conn).await?;
                 drop(conn);
                 pool.close().await;
                 Ok(())
@@ -295,7 +347,9 @@ fn upgrading_backs_up_first() {
     drop(Storage::open(dir.path(), None).unwrap());
     // Nothing pending: no second backup.
     let storage = Storage::open(dir.path(), None).unwrap();
-    assert_eq!(storage.notes().unwrap().notes, vec![note(1, "Margit")]);
+    let notes = storage.notes().unwrap().notes;
+    let bodies: Vec<_> = notes.iter().map(|note| (note.id, &*note.body)).collect();
+    assert_eq!(bodies, [(1, "Roll left")]);
     assert!(storage.items(Collection::Workspace).unwrap().is_empty());
     let backups: Vec<_> = std::fs::read_dir(dir.path().join("backups"))
         .unwrap()
@@ -337,7 +391,7 @@ fn a_database_from_a_windows_build_with_crlf_scripts_opens() {
             let pool = connect(&path).await?;
             migrate(&pool, &path, crlf).await?;
             let mut conn = pool.acquire().await?;
-            notes::put(&mut conn, &note(1, "Margit"), true).await?;
+            old_note(&mut conn).await?;
             drop(conn);
             pool.close().await;
             Ok(())
@@ -345,7 +399,9 @@ fn a_database_from_a_windows_build_with_crlf_scripts_opens() {
         .unwrap();
     for _ in 0..2 {
         let storage = Storage::open(dir.path(), None).unwrap();
-        assert_eq!(storage.notes().unwrap().notes, vec![note(1, "Margit")]);
+        let notes = storage.notes().unwrap().notes;
+        let bodies: Vec<_> = notes.iter().map(|note| (note.id, &*note.body)).collect();
+        assert_eq!(bodies, [(1, "Roll left")]);
     }
 }
 

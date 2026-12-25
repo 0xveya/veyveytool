@@ -42,7 +42,7 @@ pub fn list(game: Game) {
             " (off only: no new-game signal yet)"
         }
     );
-    for own in crate::own::ALL {
+    for own in (crate::own::ALL.into_iter()).filter(|own| own.is_for(game)) {
         println!("{:<36} {:<16} {}", own.name, own.argument, own.label);
     }
     let mut entries = commands(game).entries().iter().collect::<Vec<_>>();
@@ -104,6 +104,9 @@ pub fn run_any(games: &[Game], pid: Option<u32>, name: &str, value: Option<Strin
         return Ok(());
     }
     if let Some(own) = crate::own::get(name) {
+        let games: Vec<Game> = (games.iter().copied())
+            .filter(|game| own.is_for(*game))
+            .collect();
         // With several games, prefer the foreground game and refuse ambiguous
         // ones rather than guessing between two running games.
         attached::refresh_processes();
@@ -117,7 +120,7 @@ pub fn run_any(games: &[Game], pid: Option<u32>, name: &str, value: Option<Strin
         } else {
             None
         };
-        let game = match crate::own::resolve_target_game(games, &running, foreground) {
+        let game = match crate::own::resolve_target_game(&games, &running, foreground) {
             crate::own::TargetGame::Known(game) => Some(game),
             crate::own::TargetGame::OpenLibrary => None,
             crate::own::TargetGame::Ambiguous => {

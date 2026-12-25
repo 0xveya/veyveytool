@@ -2,6 +2,7 @@ mod actions;
 mod app_icon;
 mod assets;
 mod fields;
+mod fights;
 mod keyboard;
 mod keyhints;
 mod launch;
@@ -105,6 +106,7 @@ enum LogRow {
 enum Action {
     SettingsPage(views::SettingsPage),
     Camera(camera::Edit),
+    Fights(fights::Edit),
     #[cfg(feature = "inspector")]
     GameFolder(inspector::FolderAction),
     Go(Destination),
@@ -200,6 +202,7 @@ enum Action {
     CopyHotkeyCommands,
     ToggleHotkeyGame(usize, Game),
     ToggleHotkeyFlash,
+    ToggleHotkeyOnScreen,
     MoveWorkspace(u64, isize),
     PanePicker(u64),
     WorkspacePicker,
@@ -241,6 +244,10 @@ enum Field {
     ScopeRun,
     ScopeCategory,
     ScopeTags,
+    /// Of recorded boss fights.
+    CategoryName,
+    #[cfg(feature = "inspector")]
+    StratName,
     ImagePath(u64),
     /// The bar below the save tree.
     Saves,
@@ -275,6 +282,7 @@ pub(super) struct Desktop {
     settings: state::SettingsState,
     practice: state::PracticeState,
     updates: updates::Updates,
+    fights: fights::FightsState,
     maps: map::MapState,
     saves: saves::Saves,
     hits: hits::Hits,
@@ -360,6 +368,7 @@ fn section_icon(section: Section) -> &'static str {
         Section::Map => "map",
         Section::Camera => "videocam",
         Section::Inspector => "flow",
+        Section::Fights => "bars",
         Section::Items => "items",
         Section::Events => "events",
         Section::Utility => "tools",
@@ -405,6 +414,7 @@ impl Desktop {
             settings: state::SettingsState::default(),
             practice: state::PracticeState::default(),
             updates: Default::default(),
+            fights: Default::default(),
             maps: Default::default(),
             saves: Default::default(),
             hits: Default::default(),
@@ -522,7 +532,7 @@ impl Desktop {
         {
             self.save_now(saver::SaveTarget::ActNames, cx);
         }
-        self.hotkey_flash();
+        self.hotkey_ran(cx);
         self.sync_map_watch();
         self.track_player();
         let game = self.context().game;
@@ -1008,13 +1018,18 @@ impl Desktop {
         self.save_now(saver::SaveTarget::Workspaces, cx);
         self.feedback.status = "Updated workspace icon".into();
     }
-    /// Briefly highlight the control a global hotkey just ran, if enabled.
-    fn hotkey_flash(&mut self) {
-        let Some((sequence, name)) = self.snapshot.hotkey.clone() else {
+    /// Show what a global hotkey just did: highlight its control, or say how
+    /// recording fights goes.
+    fn hotkey_ran(&mut self, cx: &mut Context<Self>) {
+        let Some(run) = self.snapshot.hotkey.clone() else {
             return;
         };
-        if self.hotkeys.seen.replace(sequence) == Some(sequence) {
+        if self.hotkeys.seen.replace(run.sequence) == Some(run.sequence) {
             return;
+        }
+        let name = run.name;
+        if name == veyveytool_core::fights::hotkey::COMMAND {
+            return self.announce_recording(run.failed, cx);
         }
         let Some(game) = self.snapshot.game else {
             return;
@@ -1049,7 +1064,10 @@ impl Desktop {
 impl Desktop {
     fn has_local_search(&self) -> bool {
         self.workspace.location.tab == Tab::Practice
-            && !matches!(self.context().section, Section::Diagnostics | Section::Help)
+            && !matches!(
+                self.context().section,
+                Section::Diagnostics | Section::Help | Section::Fights
+            )
     }
 
     fn open_history(&mut self, index: usize) {

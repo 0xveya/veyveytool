@@ -1,0 +1,754 @@
+//! What a boss's attacks could do to the player, and what they did.
+use crate::{
+    Ticks,
+    contact::PLAYER,
+    player::{Did, History},
+    record::{Event, Timed},
+    track::Track,
+    uses::{Use, attack, during},
+};
+use std::collections::HashMap;
+
+const SECOND: f32 = 10_000_000.;
+/// Stretches in which an attack can hit belong to the same part when they begin
+/// this close together, in seconds. One dodge avoids all of them.
+const SAME_PART: f32 = 0.4;
+/// A projectile hits at most this long after the act that shot it.
+const IN_THE_AIR: Ticks = 15 * 10_000_000;
+/// A hit can be noted this much before the part that did it, because hits have
+/// the time their frame began and animations the time it ended.
+const EARLY: Ticks = 500_000;
+
+/// Entries of [`Window::reach`] in a second.
+pub const REACH_RATE: f32 = 30.;
+/// What an attack reaches ends this far from the middle of the player. Recorded
+/// hits were at most this much farther away, apart from a few whose attack isn't
+/// known.
+const BODY: f32 = 0.5;
+/// How long something that was shot is dangerous where it lands.
+const LANDING: Ticks = 1_000_000;
+/// A dodge that began at most this long after an attack got to the player can
+/// still be why it missed.
+const LATE: Ticks = 3_000_000;
+
+/// A stretch of an animation in which it can hit, or in which it shoots
+/// something that can.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Window {
+    /// Seconds into the animation.
+    pub from: f32,
+    pub until: f32,
+    /// What it hits with, in the game's attack parameters.
+    pub attacks: Vec<u32>,
+    /// How far from the boss it can hit, in metres, at each [`REACH_RATE`]th of a
+    /// second after `from`. What is shot flies on after `until`. Empty when it
+    /// isn't known.
+    pub reach: Vec<f32>,
+}
+
+impl Window {
+    /// Seconds into the animation at which its first swing can be seen.
+    pub fn pose(&self) -> f32 {
+        const SWINGING: f32 = 0.08;
+        self.from + SWINGING.min((self.until - self.from) / 2.)
+    }
+
+    /// Whether it still can hit once the boss does something else.
+    fn flies_on(&self) -> bool {
+        self.reach.len() as f32 > (self.until - self.from) * REACH_RATE + 2.
+    }
+
+    fn add(&mut self, other: Self) {
+        let later = ((other.from - self.from) * REACH_RATE).round().max(0.) as usize;
+        if self.reach.is_empty() || other.reach.is_empty() {
+            self.reach.clear();
+        } else {
+            let all = self.reach.len().max(later + other.reach.len());
+            self.reach.resize(all, 0.);
+            for (mine, other) in self.reach[later..].iter_mut().zip(&other.reach) {
+                *mine = mine.max(*other);
+            }
+        }
+        self.until = self.until.max(other.until);
+        self.attacks.extend(other.attacks);
+    }
+}
+
+/// When every animation of a boss can hit, from the game's files.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Moves {
+    parts: HashMap<i32, Vec<Window>>,
+    /// When the boss can begin something else, in seconds.
+    over: HashMap<i32, f32>,
+}
+
+impl Moves {
+    /// `windows` is every animation with all stretches in which it can hit.
+    pub fn new(windows: impl IntoIterator<Item = (i32, Vec<Window>)>) -> Self {
+        let joined = windows
+            .into_iter()
+            .map(|(animation, windows)| (animation, join(windows)));
+        Self {
+            parts: joined.collect(),
+            over: HashMap::new(),
+        }
+    }
+
+    /// `over` is from when on the boss can pick another act in each animation, in
+    /// seconds.
+    pub fn with_ends(mut self, over: impl IntoIterator<Item = (i32, f32)>) -> Self {
+        self.over.extend(over);
+        self
+    }
+
+    /// Seconds between the last part of an animation and when the boss can go on
+    /// with another act. `None` when it can't hit.
+    pub fn rest(&self, animation: i32) -> Option<f32> {
+        let last = self.parts(animation)?.last()?;
+        let over = self
+            .over
+            .get(&animation)
+            .or_else(|| self.over.get(&attack(animation)?))?;
+        Some((over - last.until).max(0.))
+    }
+
+    /// The parts of an animation: separate threats, each with something to avoid.
+    /// `None` when it isn't in the game's files.
+    pub fn parts(&self, animation: i32) -> Option<&[Window]> {
+        // Another phase often only has some animations of its own.
+        let found = self
+            .parts
+            .get(&animation)
+            .or_else(|| self.parts.get(&attack(animation)?))?;
+        Some(found)
+    }
+}
+
+fn join(mut windows: Vec<Window>) -> Vec<Window> {
+    windows.sort_by(|a, b| a.from.total_cmp(&b.from));
+    let mut parts: Vec<Window> = Vec::new();
+    let mut last = f32::NEG_INFINITY;
+    for window in windows {
+        let same = window.from - last <= SAME_PART;
+        last = window.from;
+        match parts.last_mut() {
+            Some(part) if same || window.from <= part.until => {
+                part.add(window);
+            }
+            _ => parts.push(window),
+        }
+    }
+    parts
+}
+
+/// One part of an attack, as it happened in a fight.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Threat {
+    /// Which of the use's attacks it belongs to, and which part of that one.
+    pub attack: usize,
+    pub part: usize,
+    pub from: Ticks,
+    pub until: Ticks,
+    pub hit: Option<Hit>,
+    pub came: Came,
+    /// What the player did about it. `None` when that isn't known.
+    pub answer: Option<Did>,
+}
+
+/// How close a part came to the player.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Came {
+    /// It isn't known when it can hit.
+    Unknown,
+    /// It got to where the player was, whether or not it hit them. `distance` is
+    /// between them and the boss, in metres.
+    Close { at: Ticks, distance: Option<f32> },
+    /// The player was too far away, and closest to the boss at `at`.
+    Short { at: Ticks, distance: f32 },
+}
+
+impl Threat {
+    pub fn could_hit(&self) -> bool {
+        self.hit.is_some() || !matches!(self.came, Came::Short { .. })
+    }
+
+    /// When it can hit the player: while it comes out, or when what it shot lands.
+    pub fn span(&self) -> (Ticks, Ticks) {
+        match self.came {
+            Came::Close { at, .. } if at > self.until => (at, at + LANDING),
+            _ => (self.from, self.until),
+        }
+    }
+
+    /// When it hit or was closest to that, or when it came out if that isn't known.
+    pub fn when(&self) -> Ticks {
+        match (self.hit, self.came) {
+            (Some(hit), _) => hit.at,
+            (None, Came::Close { at, .. } | Came::Short { at, .. }) => at,
+            (None, Came::Unknown) => self.from,
+        }
+    }
+
+    /// For how long the player had been doing what they did when it came, in
+    /// seconds. Negative when they only began afterwards.
+    pub fn lead(&self) -> Option<f32> {
+        let (Some(did), Came::Close { at, .. }) = (self.answer, self.came) else {
+            return None;
+        };
+        Some((at as f32 - did.at as f32) / SECOND)
+    }
+
+    /// How long after it came out it hit, if it wasn't what came out that hit but
+    /// something that it shot or left behind.
+    pub fn delay(&self) -> Option<Ticks> {
+        let hit = self.hit?.at;
+        (hit > self.until + EARLY).then(|| hit - self.from)
+    }
+
+    /// Notes what other uses told about it, unless it hit: that it can hit as far
+    /// as `metres`, and that it does so some time after it came out.
+    pub fn learn(
+        &mut self,
+        metres: f32,
+        delay: Option<Ticks>,
+        player: &History,
+        away: impl Fn(Ticks) -> Option<f32>,
+    ) {
+        if self.hit.is_some() {
+            return;
+        }
+        let (at, distance, close) = match (self.came, delay) {
+            (Came::Unknown, _) => return,
+            (Came::Close { distance, .. }, Some(delay)) => {
+                let at = self.from + delay;
+                (at, away(at).or(distance), true)
+            }
+            (Came::Close { .. }, None) => return,
+            (Came::Short { at, distance }, delay) => {
+                let at = delay.map_or(at, |delay| self.from + delay);
+                let distance = delay.and_then(|_| away(at)).unwrap_or(distance);
+                (at, Some(distance), distance <= metres)
+            }
+        };
+        if close {
+            self.came = Came::Close { at, distance };
+            self.answer = self.answered(player);
+        }
+    }
+
+    /// What the player did about it, when it got to them without a hit.
+    fn answered(&self, player: &History) -> Option<Did> {
+        let Came::Close { at, .. } = self.came else {
+            return None;
+        };
+        // Once it can't hit anymore, there is nothing left to dodge.
+        let late = (at + LATE).min(self.span().1 + EARLY);
+        player.answer(at, late).copied()
+    }
+}
+
+/// What one part did to the player.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hit {
+    /// When it hit first.
+    pub at: Ticks,
+    /// All of its hits together.
+    pub damage: i64,
+}
+
+impl Hit {
+    fn add(hit: &mut Option<Self>, at: Ticks, damage: i32) {
+        hit.get_or_insert(Self { at, damage: 0 }).damage += i64::from(damage);
+    }
+}
+
+/// What came of one use of an act.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tried {
+    /// The parts that came out, in order.
+    pub threats: Vec<Threat>,
+    /// Hits that none of the parts explains.
+    pub other: Option<Hit>,
+    /// All of its hits, as places among all contacts of the fight that hit the player.
+    pub struck: Vec<usize>,
+    /// Whether something else began before the last attack was over with its parts.
+    pub cut: bool,
+}
+
+impl Tried {
+    pub fn hit(&self) -> bool {
+        self.other.is_some() || self.threats.iter().any(|threat| threat.hit.is_some())
+    }
+
+    /// Whether anything came out that could have hit the player.
+    pub fn could_hit(&self) -> bool {
+        self.other.is_some() || self.threats.iter().any(Threat::could_hit)
+    }
+}
+
+/// What there is to know about a fight.
+#[derive(Clone, Copy, Debug)]
+pub struct Fight<'a> {
+    pub events: &'a [Timed],
+    pub uses: &'a [Use],
+    pub player: &'a History,
+    pub distances: &'a Track,
+}
+
+/// What came of each use of a fight. `moves` has the animations of each boss, by
+/// its number in the attempt. Where it has none, every attack is one part.
+pub fn tried<'a>(fight: Fight, moves: impl Fn(u32) -> Option<&'a Moves>) -> Vec<Tried> {
+    let Fight {
+        events,
+        uses,
+        player,
+        distances,
+    } = fight;
+    let mut tried: Vec<Tried> = uses
+        .iter()
+        .map(|one| {
+            let (threats, cut) = threats(one, moves(one.thing), distances);
+            Tried {
+                threats,
+                cut,
+                ..Tried::default()
+            }
+        })
+        .collect();
+    let attacks = |one: usize, threat: &Threat| -> Option<&'a [u32]> {
+        let played = uses[one].attacks().nth(threat.attack)?;
+        let parts = moves(uses[one].thing)?.parts(played.id)?;
+        Some(&parts[threat.part].attacks)
+    };
+    let hits = events.iter().filter_map(|timed| match &timed.event {
+        Event::Contact(contact) if contact.hits_player() => Some((&timed.at, contact)),
+        _ => None,
+    });
+    for (nth, (at, contact)) in hits.enumerate() {
+        let Some(attacker) = contact.attacker.filter(|who| *who != PLAYER) else {
+            continue;
+        };
+        let begun = |threat: &&mut Threat| threat.from <= *at + EARLY;
+        // The game says which attack it was, so what was shot earlier isn't
+        // blamed on what the boss does by now.
+        let last = uses.partition_point(|one| one.at <= *at + EARLY);
+        let named = (0..last)
+            .rev()
+            .filter(|&one| uses[one].thing == attacker)
+            .take_while(|&one| at.saturating_sub(uses[one].until) <= IN_THE_AIR)
+            .find_map(|one| {
+                let place = tried[one].threats.iter().rposition(|threat| {
+                    threat.from <= *at + EARLY
+                        && attacks(one, threat)
+                            .is_some_and(|attacks| attacks.contains(&contact.attack))
+                })?;
+                Some((one, place))
+            });
+        let one = named.map(|(one, _)| one);
+        let Some(one) = one.or_else(|| during(uses, attacker, *at)) else {
+            continue;
+        };
+        let one = &mut tried[one];
+        one.struck.push(nth);
+        let hit = match named {
+            Some((_, place)) => &mut one.threats[place].hit,
+            None => match one.threats.iter_mut().rfind(begun) {
+                Some(threat) => &mut threat.hit,
+                None => &mut one.other,
+            },
+        };
+        Hit::add(hit, *at, contact.damage);
+    }
+    for (one, tried) in uses.iter().zip(&mut tried) {
+        for threat in &mut tried.threats {
+            let Some(hit) = threat.hit else {
+                threat.answer = threat.answered(player);
+                continue;
+            };
+            // Whether the others came close isn't known then, so this one can't be
+            // compared with them.
+            if threat.came != Came::Unknown {
+                threat.came = Came::Close {
+                    at: hit.at,
+                    distance: distances.at(one.thing, hit.at),
+                };
+            }
+            threat.answer = player.at(hit.at).copied();
+        }
+    }
+    tried
+}
+
+/// When a part gets to the player. It can last until `ends`, unless it flies on.
+fn comes(window: &Window, thing: u32, from: Ticks, ends: Ticks, distances: &Track) -> Came {
+    let mut closest: Option<(f32, Ticks)> = None;
+    for (step, reach) in window.reach.iter().enumerate() {
+        let at = from + (step as f32 / REACH_RATE * SECOND) as Ticks;
+        if at >= ends && !window.flies_on() {
+            break;
+        }
+        let Some(distance) = distances.at(thing, at) else {
+            break;
+        };
+        if reach + BODY >= distance {
+            let distance = Some(distance);
+            return Came::Close { at, distance };
+        }
+        if closest.is_none_or(|(least, _)| distance < least) {
+            closest = Some((distance, at));
+        }
+    }
+    match closest {
+        Some((distance, at)) => Came::Short { at, distance },
+        // Without knowing better, it is dangerous as soon as it can hit.
+        None => Came::Close {
+            at: from,
+            distance: distances.at(thing, from),
+        },
+    }
+}
+
+/// The parts of a use that came out before something else began, and whether its
+/// last attack had more.
+fn threats(one: &Use, moves: Option<&Moves>, distances: &Track) -> (Vec<Threat>, bool) {
+    let mut threats = Vec::new();
+    let mut cut = false;
+    let mut place = 0;
+    for (i, played) in one.animations.iter().enumerate() {
+        if attack(played.id).is_none() {
+            continue;
+        }
+        let ends = one.animations.get(i + 1).map_or(one.until, |next| next.at);
+        let begins = |seconds: f32| played.at + ((seconds - played.from).max(0.) * SECOND) as Ticks;
+        match moves.and_then(|moves| moves.parts(played.id)) {
+            Some(parts) => {
+                cut = parts.iter().any(|window| begins(window.from) >= ends);
+                threats.extend(
+                    parts
+                        .iter()
+                        .enumerate()
+                        .map(|(part, window)| {
+                            let from = begins(window.from);
+                            Threat {
+                                attack: place,
+                                part,
+                                from,
+                                until: begins(window.until).min(ends),
+                                hit: None,
+                                came: comes(window, one.thing, from, ends, distances),
+                                answer: None,
+                            }
+                        })
+                        .take_while(|threat| threat.from < ends),
+                );
+            }
+            None => threats.push(Threat {
+                attack: place,
+                part: 0,
+                from: played.at,
+                until: ends,
+                hit: None,
+                came: Came::Unknown,
+                answer: None,
+            }),
+        }
+        place += 1;
+    }
+    (threats, cut)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        contact::{Contact, contact},
+        player::{Doing, Motion},
+        record::Value,
+    };
+    use std::sync::LazyLock;
+
+    const TENTH: Ticks = 1_000_000;
+
+    fn window(from: f32, until: f32, attack: u32) -> Window {
+        Window {
+            from,
+            until,
+            attacks: vec![attack],
+            reach: Vec::new(),
+        }
+    }
+
+    /// Two swings of a combo, a quick flurry, and a slow projectile.
+    fn moves() -> Moves {
+        Moves::new([
+            (3000, vec![window(0.9, 1.1, 10)]),
+            (3001, vec![window(1., 1.2, 11), window(2., 2.2, 12)]),
+            (3002, vec![window(0.1, 0.2, 20)]),
+            (3003, vec![]),
+        ])
+    }
+
+    /// A fight in which the player isn't looked at.
+    fn fight<'a>(events: &'a [Timed], uses: &'a [Use]) -> Fight<'a> {
+        static NOTHING: LazyLock<(History, Track)> = LazyLock::new(Default::default);
+        Fight {
+            events,
+            uses,
+            player: &NOTHING.0,
+            distances: &NOTHING.1,
+        }
+    }
+
+    /// Everyone in these fights is the same boss, and picks act 1 every time.
+    fn events(animations: &[(Ticks, i32)], hits: &[(Ticks, u32)]) -> (Vec<Timed>, Vec<Use>) {
+        let mut events = Vec::new();
+        for &(at, id) in animations {
+            if id < 0 {
+                events.push((
+                    at,
+                    Event::Act {
+                        thing: 1,
+                        act: 1,
+                        distance: 0.,
+                        angle: 0.,
+                        memory: Vec::new(),
+                    },
+                ));
+                continue;
+            }
+            events.push((
+                at,
+                Event::Animation {
+                    thing: 1,
+                    id,
+                    from: 0.,
+                    length: 5.,
+                    over: false,
+                },
+            ));
+        }
+        events.extend(hits.iter().map(|&(at, attack)| {
+            let hit = Contact {
+                attack,
+                ..contact(Some(1), PLAYER, 100)
+            };
+            (at, Event::Contact(hit))
+        }));
+        events.sort_by_key(|(at, _)| *at);
+        let mut events: Vec<Timed> = events
+            .into_iter()
+            .map(|(at, event)| Timed {
+                at: at * TENTH,
+                event,
+            })
+            .collect();
+        events.push(Timed {
+            at: 100 * TENTH,
+            event: Event::Mark(crate::attempt::Mark::Ended),
+        });
+        let uses = crate::uses::uses(&events);
+        (events, uses)
+    }
+
+    /// Which part of which attack hit in each use, with the damage.
+    fn hits(tried: &[Tried]) -> Vec<Vec<(usize, usize, i64)>> {
+        tried
+            .iter()
+            .map(|one| {
+                one.threats
+                    .iter()
+                    .filter_map(|threat| Some((threat.attack, threat.part, threat.hit?.damage)))
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn swings_in_quick_succession_are_one_part() {
+        // Morgott's a003_003029 and a003_003035.
+        let flurry = [1.27, 1.5, 1.73, 1.97, 2.33].map(|from| window(from, from + 0.17, 1));
+        let combo =
+            [0.4, 1.1, 1.37, 1.63, 1.83, 2.5, 2.83].map(|from| window(from, from + 0.15, 1));
+        let moves = Moves::new([(3029, flurry.to_vec()), (3035, combo.to_vec())]);
+        let starts = |animation| -> Vec<f32> {
+            let parts = moves.parts(animation).unwrap();
+            parts.iter().map(|part| part.from).collect()
+        };
+        assert_eq!(starts(3029), [1.27]);
+        assert_eq!(starts(3035), [0.4, 1.1, 2.5]);
+        // Phase 2 has no windows of its own for it.
+        assert_eq!(starts(1_003_029), [1.27]);
+    }
+
+    #[test]
+    fn only_parts_that_came_out_were_tried() {
+        let moves = moves();
+        // The second attack is cut off before its second swing by the next one.
+        let (events, uses) = events(&[(0, -1), (0, 3000), (12, 3001), (30, -1), (30, 3003)], &[]);
+        let tried = tried(fight(&events, &uses), |_| Some(&moves));
+        let threats: Vec<_> = tried[0]
+            .threats
+            .iter()
+            .map(|threat| (threat.attack, threat.part, threat.from / TENTH))
+            .collect();
+        assert_eq!(threats, [(0, 0, 9), (1, 0, 22)]);
+        assert!(!tried[1].could_hit());
+    }
+
+    #[test]
+    fn a_projectile_belongs_to_the_act_that_shot_it() {
+        let moves = moves();
+        let (events, uses) = events(
+            &[(0, -1), (0, 3002), (20, -1), (20, 3000)],
+            &[(28, 20), (30, 10)],
+        );
+        let tried = tried(fight(&events, &uses), |_| Some(&moves));
+        assert_eq!(hits(&tried), [vec![(0, 0, 100)], vec![(0, 0, 100)]]);
+        assert_eq!([&tried[0].struck, &tried[1].struck], [&[0], &[1]]);
+    }
+
+    #[test]
+    fn several_hits_of_one_part_are_one_hit_with_all_their_damage() {
+        let moves = moves();
+        let (events, uses) = events(&[(0, -1), (0, 3001)], &[(10, 11), (11, 11), (21, 12)]);
+        let tried = tried(fight(&events, &uses), |_| Some(&moves));
+        assert_eq!(hits(&tried), [[(0, 0, 200), (0, 1, 100)]]);
+        assert_eq!(tried[0].threats[0].hit.unwrap().at, 10 * TENTH);
+    }
+
+    #[test]
+    fn an_attack_that_no_part_has_goes_to_what_was_going_on() {
+        let moves = moves();
+        let animations = [(0, -1), (0, 3001)];
+        let (events, uses) = events(&animations, &[(5, 99), (15, 99)]);
+        let known = tried(fight(&events, &uses), |_| Some(&moves));
+        // Before anything of the attack could hit, then after its first swing.
+        assert!(known[0].other.is_some());
+        assert_eq!(hits(&known), [[(0, 0, 100)]]);
+        // Without the game's files the attack is one part from its start.
+        let unknown = tried(fight(&events, &uses), |_| None);
+        assert_eq!(hits(&unknown), [[(0, 0, 200)]]);
+        assert!(unknown[0].other.is_none());
+        // A hit alone doesn't tell when the others came.
+        assert_eq!(unknown[0].threats[0].came, Came::Unknown);
+    }
+
+    /// The player rolls at 2.0 s and otherwise walks. The boss is `metres` away.
+    fn player(metres: i64) -> (History, Track) {
+        let rolls = [(0, 1, Doing::Walking), (20, 2, Doing::Rolling)];
+        let animations = rolls.map(|(at, id, _)| Timed {
+            at: at * TENTH,
+            event: Event::Animation {
+                thing: PLAYER,
+                id,
+                from: 0.,
+                length: 1.,
+                over: false,
+            },
+        });
+        let motion = |animation| {
+            let (_, _, doing) = rolls.into_iter().find(|(_, id, _)| *id == animation)?;
+            Some(Motion {
+                doing,
+                name: None,
+                goes_on: false,
+            })
+        };
+        let away = Timed {
+            at: 0,
+            event: Event::Changed {
+                thing: 1,
+                value: Value::Distance,
+                detail: 0,
+                now: metres * 100,
+            },
+        };
+        (
+            History::new(&animations, motion),
+            Track::new(std::slice::from_ref(&away), Value::Distance),
+        )
+    }
+
+    /// When the only part of an attack at 0 s got to the player, and what they did.
+    fn met(window: Window, metres: i64) -> (Came, Option<Doing>) {
+        let moves = Moves::new([(3000, vec![window])]);
+        let (events, uses) = events(&[(0, -1), (0, 3000), (30, -1), (30, 3000)], &[]);
+        let (player, distances) = player(metres);
+        let fight = Fight {
+            events: &events,
+            uses: &uses,
+            player: &player,
+            distances: &distances,
+        };
+        let threat = &tried(fight, |_| Some(&moves))[0].threats[0];
+        (threat.came, threat.answer.map(|did| did.doing))
+    }
+
+    #[test]
+    fn an_attack_comes_when_it_gets_as_far_as_the_player() {
+        // It sweeps outwards from 1.8 s on, a metre in every tenth.
+        let sweep = Window {
+            reach: (0..12).map(|step| 1. + step as f32 / 3.).collect(),
+            ..window(1.8, 2.2, 10)
+        };
+        let (came, did) = met(sweep.clone(), 1);
+        assert!(matches!(came, Came::Close { at, .. } if at == 18 * TENTH));
+        // The roll began 0.2 s after it, soon enough to be why it missed.
+        assert_eq!(did, Some(Doing::Rolling));
+        // Here it was over by then.
+        let quick = Window {
+            until: 1.9,
+            ..sweep.clone()
+        };
+        assert_eq!(met(quick, 1).1, Some(Doing::Walking));
+        // At 3 m, half a metre of which the body fills, it comes 0.15 s later.
+        let (came, did) = met(sweep.clone(), 3);
+        let Came::Close { at, .. } = came else {
+            panic!("{came:?}");
+        };
+        assert!((19 * TENTH..20 * TENTH).contains(&at), "{at}");
+        assert_eq!(did, Some(Doing::Rolling));
+        let (came, did) = met(sweep, 8);
+        assert!(matches!(came, Came::Short { distance: 8., .. }));
+        assert_eq!(did, None, "nobody dodged it");
+    }
+
+    #[test]
+    fn a_projectile_comes_when_it_has_flown_to_the_player() {
+        let shot = Window {
+            // Ten metres a second, and still there when the boss goes on.
+            reach: (0..60).map(|step| step as f32 / 3.).collect(),
+            ..window(1.5, 1.6, 10)
+        };
+        let (came, _) = met(shot, 18);
+        let Came::Close { at, .. } = came else {
+            panic!("{came:?}");
+        };
+        assert!((32 * TENTH..34 * TENTH).contains(&at), "{at}");
+    }
+
+    #[test]
+    fn an_attack_reaches_as_far_as_it_ever_hit() {
+        let short = Window {
+            reach: vec![2.; 5],
+            ..window(1.9, 2., 10)
+        };
+        let moves = Moves::new([(3000, vec![short])]);
+        let (events, uses) = events(&[(0, -1), (0, 3000)], &[]);
+        let (player, distances) = player(6);
+        let fight = Fight {
+            events: &events,
+            uses: &uses,
+            player: &player,
+            distances: &distances,
+        };
+        let mut tried = tried(fight, |_| Some(&moves));
+        let threat = &mut tried[0].threats[0];
+        threat.learn(5., None, &player, |_| None);
+        assert!(!threat.could_hit());
+        threat.learn(6.5, None, &player, |_| None);
+        assert!(threat.could_hit());
+        assert_eq!(threat.answer.map(|did| did.doing), Some(Doing::Rolling));
+        assert!((threat.lead().unwrap() + 0.1).abs() < 0.001);
+    }
+}

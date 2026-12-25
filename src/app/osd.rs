@@ -17,6 +17,7 @@ pub(super) struct Osd {
 struct Line {
     text: SharedString,
     is_error: bool,
+    icon: &'static str,
     accent: u32,
     /// Counts what was shown, so the same text twice lights up twice.
     count: usize,
@@ -40,7 +41,7 @@ impl Render for Line {
             .shadow_lg()
             .overflow_hidden()
             .child(
-                icon(if self.is_error { "close" } else { "saves" })
+                icon(if self.is_error { "close" } else { self.icon })
                     .size(px(16.))
                     .flex_shrink_0()
                     .text_color(color),
@@ -86,7 +87,14 @@ fn kind() -> WindowKind {
 }
 
 impl Desktop {
-    pub(super) fn show_osd(&mut self, text: String, is_error: bool, cx: &mut Context<Self>) {
+    /// `icon` says what it is about, and gives way to a cross for an error.
+    pub(super) fn show_osd(
+        &mut self,
+        icon: &'static str,
+        text: String,
+        is_error: bool,
+        cx: &mut Context<Self>,
+    ) {
         let accent = self.ui.appearance.accent();
         if let Some(osd) = &mut self.ui.osd {
             if let Some(window) = osd.window {
@@ -94,6 +102,7 @@ impl Desktop {
                     osd.line.update(cx, |line, _| {
                         line.text = text.clone().into();
                         line.is_error = is_error;
+                        line.icon = icon;
                         line.accent = accent;
                         line.count += 1;
                     });
@@ -109,6 +118,7 @@ impl Desktop {
                 osd.line.update(cx, |line, cx| {
                     line.text = text.clone().into();
                     line.is_error = is_error;
+                    line.icon = icon;
                     line.accent = accent;
                     line.count += 1;
                     cx.notify();
@@ -120,6 +130,7 @@ impl Desktop {
         let line = cx.new(|_| Line {
             text: text.clone().into(),
             is_error,
+            icon,
             accent,
             count: 0,
         });

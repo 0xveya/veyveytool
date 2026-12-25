@@ -24,6 +24,7 @@ mod signals;
 pub mod source;
 mod states;
 mod title;
+mod windows;
 
 pub use catalog::{Act, Catalog, Enemy, EnemyData, Script, SearchMatch, act_number};
 pub use signals::{Started, tie_follow_ups};
@@ -37,3 +38,4 @@ pub use veyveytool_luadec::{self as luadec, Attack, FunctionView, Graph};
 pub use veyveytool_params::overworld::{self, Overworld};
 pub use veyveytool_tae::{self as tae, describe};
 pub use veyveytool_tae::{Animation, Category, Event, Flavor, Tae};
+pub use windows::{HitWindow, REACH_RATE};

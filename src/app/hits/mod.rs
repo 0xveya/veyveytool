@@ -452,7 +452,7 @@ impl Desktop {
             self.set_status(text.clone(), true);
         }
         if self.hits.preferences.on_screen || is_error {
-            self.show_osd(text.clone(), is_error, cx);
+            self.show_osd("hits", text.clone(), is_error, cx);
         }
         answer
     }

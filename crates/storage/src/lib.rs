@@ -21,7 +21,7 @@
 //! another process added in the meantime survive.
 use anyhow::{Context, Result, bail};
 use sqlx::{
-    SqlitePool,
+    AssertSqlSafe, SqlSafeStr, SqlitePool,
     migrate::{Migration, MigrationType, Migrator},
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
@@ -30,7 +30,7 @@ use std::{
     collections::HashMap,
     future::Future,
     path::{Path, PathBuf},
-    sync::{Mutex, OnceLock},
+    sync::{Mutex, OnceLock, PoisonError},
     time::Duration,
 };
 
@@ -39,6 +39,7 @@ mod cache;
 mod camera;
 pub use camera::CameraData;
 mod events;
+mod fights;
 mod items;
 mod labels;
 mod legacy;
@@ -49,9 +50,10 @@ mod session;
 pub use acts::ActName;
 pub use cache::{CacheKindStats, CacheStats, DEFAULT_CACHE_BUDGET_BYTES};
 pub use events::{EVENT_HISTORY_LIMIT, EventRow};
+pub use fights::{Attempt, FIGHTS_FILE, Fights, FoughtBoss, any_fights, fights, fights_if_any};
 pub use items::{
-    BROWSER_LAYOUTS, Collection, Item, LAYOUT_PRESETS, List, ListKey, MAP_INSTANCES, PANE_LAYOUTS,
-    RUNS, STATE, TALLIES, WORKSPACES, preset_key,
+    BROWSER_LAYOUTS, Collection, FEATURE_LAYOUTS, Item, LAYOUT_PRESETS, List, ListKey,
+    MAP_INSTANCES, PANE_LAYOUTS, RUNS, STATE, TALLIES, WORKSPACES, preset_key,
 };
 pub use session::{SESSION_FILE, Session, session};
 
@@ -96,6 +98,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "names are compiled in",
         include_str!("../migrations/data/0007_drop_names.sql"),
     ),
+    (
+        8,
+        "strats",
+        include_str!("../migrations/data/0008_note_strat.sql"),
+    ),
 ];
 
 fn migrator(migrations: &'static [(i64, &'static str, &'static str)]) -> Migrator {
@@ -108,7 +115,7 @@ fn migrator(migrations: &'static [(i64, &'static str, &'static str)]) -> Migrato
                         version,
                         Cow::Borrowed(description),
                         MigrationType::Simple,
-                        Cow::Borrowed(sql),
+                        sql.into_sql_str(),
                         false,
                     )
                 })
@@ -406,7 +413,7 @@ async fn accept_crlf(
             version,
             migration.description.clone(),
             migration.migration_type,
-            Cow::Owned(migration.sql.replace('\n', "\r\n")),
+            AssertSqlSafe(migration.sql.as_str().replace('\n', "\r\n")).into_sql_str(),
             migration.no_tx,
         );
         if *found == *crlf.checksum {

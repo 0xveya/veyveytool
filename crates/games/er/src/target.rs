@@ -3,7 +3,10 @@ use {
     crate::{
         chr_ins::ResolvedChrPtr,
         offsets::{
-            chr_ins::CHR_RESIST_MODULE, code_cave::CaveAddr, lock_tgt_man_imp, module_offsets::Hook,
+            chr_ins::{CHR_RESIST_MODULE, bit_flags},
+            code_cave::CaveAddr,
+            lock_tgt_man_imp,
+            module_offsets::Hook,
         },
         phase_transition,
         pointer_cache::ResolvedPtr,
@@ -175,13 +178,13 @@ value_command!(Speed, f32 (cli_name = "target-speed") {
 });
 
 toggle_command!(NoAttack (cli_name = "target-no-attack") {
-    is: { target()?.flags().is_bit_set(1 << 4) }
-    set(state): { Ok(target()?.flags().set_bit(1 << 4, state)?) }
+    is: { target()?.flags().is_bit_set(bit_flags::NO_ATTACK) }
+    set(state): { Ok(target()?.flags().set_bit(bit_flags::NO_ATTACK, state)?) }
 });
 
 toggle_command!(NoMove (cli_name = "target-no-move") {
-    is: { target()?.flags().is_bit_set(1 << 5) }
-    set(state): { Ok(target()?.flags().set_bit(1 << 5, state)?) }
+    is: { target()?.flags().is_bit_set(bit_flags::NO_MOVE) }
+    set(state): { Ok(target()?.flags().set_bit(bit_flags::NO_MOVE, state)?) }
 });
 
 fn targeting_flags() -> SysResult<veyveytool_memory::address::Pointer> {

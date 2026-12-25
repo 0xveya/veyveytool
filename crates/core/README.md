@@ -31,6 +31,10 @@ bindings and command catalog exposed here.
   `data.sqlite`, and (with feature `overlay`) publishing world-space keyframe
   markers and sampling/blocking in-game keyboard and mouse input through
   `veyveytool-overlay-host`.
+- `fights`: records boss fights in Elden Ring once per frame while recording is
+  on (`Control`, `Action`, `Status`) into `veyveytool-storage`'s `Fights`, and
+  sums stored attempts up (`summary`). The format and the rules for how an
+  attempt went are in `veyveytool-fights`.
 - `overlay` (feature `overlay`): in-game drawing helpers and test patterns
   behind `veyveytool agent overlay <game> ...`.
 - `agent`: the JSON-per-step automation CLI behind `veyveytool agent`

@@ -6,6 +6,10 @@ Strategy notes attached to bosses, acts and attacks, with clickable references
 bundle (images embedded) for export and import that merges by note id and
 update time.
 
+A note can be a strat: a moment of a recorded boss fight, with its own copy of
+the timing, what the player did and the damage (`Strat`), so it doesn't need the
+recording. `NoteBook::strats` lists those against one boss.
+
 Media helpers: `store_media` keeps image bytes in a media folder under a
 content-hash name (`img-<hash>.<ext>`, written through a temporary file, the
 same picture stored once), `import_image` copies an image file in, and

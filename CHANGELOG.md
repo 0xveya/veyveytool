@@ -4,6 +4,85 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.6.2 — 2026-12-25
+
+Boss stats, recording boss fights and the fixes in this version are by
+[sarowish](https://github.com/sarowish), who also makes
+[bawa](https://github.com/sarowish/bawa).
+
+### Added
+
+- Elden Ring 2.7.2: `veyveytool agent damage er` lists every hit during some
+  seconds, with the attack, who landed it and its full damage, even with No
+  Death on.
+- Elden Ring 2.7.2: record boss fights with `veyveytool agent record er on`
+  while a veyveytool window is attached. Every fight keeps what the boss did,
+  every hit, and how it ended. `veyveytool agent fights er` lists them.
+- Practice has a new page for Elden Ring, Boss stats (`Alt+Shift+B`). Its Record
+  button records every boss fight from then on, as attempts or as practice.
+  The page charts your fights against a boss by how far you got or how long
+  they took. Click one to see it from start to end: what the boss did, what hit
+  you and what you landed. The status line of every page says what is being
+  recorded.
+- Boss stats lists every attack of the boss with how often it hit you, sorted by
+  what hits you most, how likely it hits, how often it is used, or how many
+  attempts it ended. An attack opens to its parts: when each one comes, how
+  often it hit you, and how the numbers differ between the ways a combo can go
+  on. Attacks you haven't met and bosses you haven't fought are there too, read
+  from the installed game.
+- Boss stats tells what worked against each part of an attack: how often it hit
+  you while you rolled, jumped, ducked, attacked or walked, with every try in a
+  chart by how early you dodged or how far away you were. A try opens its fight
+  at that attack. Attacks that never got near you don't count.
+- Boss stats measures the opening after each attack: how long it usually is,
+  how short it ever was, and which ones you let pass although something you did
+  before would have fit. Every punish you tried is listed with how often it
+  landed, its damage, stance damage and damage per second, how often you were
+  hit, and a timeline of how it fits. Attacks can be sorted by their opening and
+  by what you land after them. "Should fit" lists what you never tried against an
+  attack although it is quick enough, reaches far enough and you have the
+  stamina, going by how it went against its other attacks or other bosses.
+- Boss stats shows what a boss does after each attack and what makes that more
+  likely, such as drinking, and how often it uses the attack by where you stand.
+- Boss stats keeps fights in categories, each with its own numbers. A category
+  has a name, fails on death or on the first hit, and can have rules: no roll,
+  jump, sprint, Ashes of War, status effects, buffs or talismans. Fights say
+  which rules they broke, and "Should fit" leaves out what the rules forbid.
+  Several categories can be shown combined, and a fight can be moved to another
+  one.
+- Boss stats has filters: only fights with some weapons, only what you did before
+  an attempt failed, and without fights that had No Death on or where hits may be
+  missing. Each filter that is on shows beside the menu and goes away with a
+  click.
+- Boss stats can show the attacks of one phase of Morgott and Maliketh, with
+  numbers from that phase only.
+- Boss stats has a list for each boss of a fight against several, such as the
+  Godskin Duo, and can show only what they did while both were alive, or alone.
+- Boss stats can save a dodge, a punish or any moment of a fight as a strat: click
+  its star and name it. A strat is a strategy note with a timeline of what the
+  boss and you did, so it still makes sense in an exported note or without the
+  recording. The star above the attacks lists every strat against the boss. The
+  notes in Bosses & AI can show only strats, or leave them out.
+- An attack in Boss stats opens in Bosses & AI, where it plays in 3D and on its
+  timeline. Bosses & AI says how often you met each act in recorded fights, and
+  leads back to its numbers.
+- Drag along the chart of Boss stats to count only the fights in that range.
+- An opened fight in Boss stats says how long you spent hitting, chasing the boss
+  and waiting.
+- Hotkeys that start and stop recording boss fights, and that switch between
+  attempts and practice. A line over the game says what they did. Add them in
+  Settings → Global hotkeys.
+
+### Fixed
+
+- Elden Ring 1.17: No Hit, and No Attack and No Move of the target, work again.
+  They changed the wrong place in the game's memory, which could crash it.
+- Map, Camera and Bosses & AI keep the arrangement of their panes after a
+  restart, like the other pages.
+- Small pictures of attacks are smooth instead of grainy.
+- A rare SQLite bug that could damage the file with your notes, workspaces and
+  settings while two veyveytool windows were writing to it.
+
 ## 0.6.1 — 2026-12-25
 
 ### Added

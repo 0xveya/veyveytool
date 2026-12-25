@@ -102,11 +102,11 @@ impl Storage {
 pub(crate) async fn put(conn: &mut SqliteConnection, note: &Note, replace: bool) -> Result<bool> {
     let id = to_i64(note.id, "Note id")?;
     let sql = if replace {
-        "INSERT INTO note (id, game, title, body, updated) VALUES (?, ?, ?, ?, ?)
+        "INSERT INTO note (id, game, title, body, updated, strat) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET game = excluded.game, title = excluded.title,
-         body = excluded.body, updated = excluded.updated"
+         body = excluded.body, updated = excluded.updated, strat = excluded.strat"
     } else {
-        "INSERT INTO note (id, game, title, body, updated) VALUES (?, ?, ?, ?, ?)
+        "INSERT INTO note (id, game, title, body, updated, strat) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO NOTHING"
     };
     let written = sqlx::query(sql)
@@ -115,6 +115,7 @@ pub(crate) async fn put(conn: &mut SqliteConnection, note: &Note, replace: bool)
         .bind(&note.title)
         .bind(&note.body)
         .bind(to_i64(note.updated, "Note time")?)
+        .bind(note.strat.as_ref().map(serde_json::to_string).transpose()?)
         .execute(&mut *conn)
         .await?
         .rows_affected();
@@ -211,13 +212,21 @@ async fn load(pool: &SqlitePool) -> Result<NoteBook> {
 }
 
 async fn read(conn: &mut SqliteConnection) -> Result<NoteBook> {
-    let rows = sqlx::query("SELECT id, game, title, body, updated FROM note ORDER BY id")
+    let rows = sqlx::query("SELECT id, game, title, body, updated, strat FROM note ORDER BY id")
         .fetch_all(&mut *conn)
         .await?;
     let mut notes = Vec::with_capacity(rows.len());
     let mut index = HashMap::with_capacity(rows.len());
     for row in rows {
         let id: i64 = row.get("id");
+        let strat: Option<String> = row.get("strat");
+        // The rest of the note, and all others, are worth more than one that can't be
+        // read.
+        let strat = strat.and_then(|strat| {
+            let read = serde_json::from_str(&strat);
+            read.inspect_err(|error| eprintln!("Read the strat of note {id}: {error}"))
+                .ok()
+        });
         index.insert(id, notes.len());
         notes.push(Note {
             id: u64::try_from(id).context("Stored note id is negative")?,
@@ -227,6 +236,7 @@ async fn read(conn: &mut SqliteConnection) -> Result<NoteBook> {
             targets: Vec::new(),
             media: Vec::new(),
             tags: Vec::new(),
+            strat,
             updated: u64::try_from(row.get::<i64, _>("updated")).unwrap_or(0),
         });
     }

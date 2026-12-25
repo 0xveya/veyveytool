@@ -81,6 +81,7 @@ impl State {
             }
             Request::ErFlask(action) => self.open_flask(action)?,
             Request::CancelSpawn => self.cancel_spawn(),
+            Request::Fights(action) => self.fights.apply(action)?,
             Request::StartupSpawn(game, change) => return self.startup_spawn(game, change),
             Request::Preset(game, command) => return self.preset(game, command),
             Request::Ds1Practice(action) => {
@@ -111,12 +112,23 @@ impl State {
                     .await
                     .map_err(|error| format!("{error:#}"));
                 let _ = reply.send(result.clone());
-                result.map_err(anyhow::Error::msg)?;
                 // Agent queries ("@state") are not hotkeys and do not flash.
-                if !name.starts_with('@') {
-                    let sequence = self.snapshot.hotkey.as_ref().map_or(0, |(s, _)| s + 1);
-                    self.snapshot.hotkey = Some((sequence, name));
+                let failed = result.as_ref().err().cloned();
+                if !name.starts_with('@')
+                    && (failed.is_none() || name == crate::fights::hotkey::COMMAND)
+                {
+                    let sequence = self
+                        .snapshot
+                        .hotkey
+                        .as_ref()
+                        .map_or(0, |last| last.sequence + 1);
+                    self.snapshot.hotkey = Some(super::HotkeyRun {
+                        sequence,
+                        name,
+                        failed,
+                    });
                 }
+                result.map_err(anyhow::Error::msg)?;
             }
             Request::RepeatAct(act) => {
                 self.ensure_attached()?;
@@ -206,6 +218,9 @@ impl State {
         self.cancel_spawn();
         self.let_go_of_settings();
         self.stop_hits();
+        // Takes its hook out while the game is still attached.
+        self.damage = None;
+        self.fights.release();
         attached::detach();
         self.ds1.reset();
         self.snapshot.connection = None;

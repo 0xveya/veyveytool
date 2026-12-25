@@ -2,7 +2,7 @@ use super::*;
 
 impl State {
     /// Agent commands: `@state`, `@progress`, `@hits on|off`, `@facts`, `@warp <target>`, `@flag <id> [on|off]`
-    /// `@item <quantity> <name or id>` and `@overlay <action>` (`@camera` runs in
+    /// `@item <quantity> <name or id>`, `@damage start <seconds>|stop`, `@record [toggle|on|…]` and `@overlay <action>` (`@camera` runs in
     /// `serialized`, which owns the camera lock).
     async fn agent(&mut self, command: &crate::ipc::Command) -> Result<String> {
         let game: crate::maps::GameEdition = self.game.into();
@@ -117,6 +117,28 @@ impl State {
                     .spawn()?;
                 serde_json::json!({ "spawned": item.name, "id": item.id, "quantity": quantity })
             }
+            "@damage" => match command.value.as_deref() {
+                Some("stop") => self
+                    .damage
+                    .take()
+                    .context("No hits are being collected")?
+                    .finish()?,
+                Some(value) if value.starts_with("start ") => {
+                    self.ensure_ready()?;
+                    let seconds = value["start ".len()..].parse()?;
+                    let time = std::time::Duration::try_from_secs_f32(seconds)?;
+                    // One that was interrupted never says stop.
+                    self.damage.take_if(|damage| damage.is_abandoned());
+                    ensure!(self.damage.is_none(), "Another agent is collecting hits");
+                    self.damage = Some(crate::damage::Collector::start(self.game, time)?);
+                    serde_json::json!({ "collecting": true })
+                }
+                _ => anyhow::bail!("Use start <seconds> or stop"),
+            },
+            "@record" => {
+                self.record(command.value.as_deref())?;
+                crate::fights::report::status(&self.fights.status())
+            }
             "@bench" => {
                 self.ensure_ready()?;
                 let ticks: usize = command.value.as_deref().unwrap_or("200").parse()?;
@@ -157,6 +179,16 @@ impl State {
             other => anyhow::bail!("Unknown agent command {other}"),
         };
         Ok(value.to_string())
+    }
+
+    /// Switch recording fights as told, at once instead of with the next poll.
+    fn record(&mut self, value: Option<&str>) -> Result<()> {
+        if let Some(action) = crate::fights::hotkey::parse(value, &self.fights.status())? {
+            self.fights.apply(action)?;
+            let attached = self.snapshot.connection.is_some();
+            self.fights.poll(attached.then_some(self.game));
+        }
+        Ok(())
     }
 
     /// Whether an event flag is set, after setting it to `state`.
@@ -206,6 +238,12 @@ impl State {
         if command.name == crate::startup_spawn::COMMAND {
             let change = crate::startup_spawn::Change::parse(command.value.as_deref())?;
             return self.startup_spawn(self.game, change);
+        }
+        if command.name == crate::fights::hotkey::COMMAND
+            && self.game == crate::fights::hotkey::GAME
+        {
+            self.record(Some(command.value.as_deref().unwrap_or("toggle")))?;
+            return Ok(crate::fights::hotkey::announcement(&self.fights.status()).0);
         }
         ensure!(
             self.game != Game::DarkSouls1 || self.ds1.settings.global_hotkeys,

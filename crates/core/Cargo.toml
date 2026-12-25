@@ -30,12 +30,14 @@ fastrand = "2"
 dirs = "6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+veyveytool-fights = { path = "../fights" }
 veyveytool-hits = { path = "../hits" }
 veyveytool-hotkeys = { path = "../hotkeys" }
 veyveytool-fuzzy = { path = "../fuzzy" }
 veyveytool-map-macros = { path = "../map-macros" }
 veyveytool-names = { path = "../names" }
 veyveytool-ipc = { path = "../ipc" }
+veyveytool-notes = { path = "../notes" }
 veyveytool-runs = { path = "../runs" }
 veyveytool-saves = { path = "../saves" }
 veyveytool-storage = { path = "../storage" }

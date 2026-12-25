@@ -11,6 +11,7 @@ use std::ops::{Index, IndexMut};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
+use veyveytool_core::fights::{attacks::Form, book::Met};
 use veyveytool_inspector::blows::Travel;
 use veyveytool_inspector::{Catalog, EnemyData, Title};
 
@@ -38,12 +39,24 @@ pub(in crate::app) struct InspectorState {
     pub(super) thumbnails: thumbnails::Thumbnails,
 }
 
+/// How often the acts of an enemy were met in recorded fights.
+pub(super) struct Counted {
+    /// How often those had changed until then.
+    pub(super) changes: (u64, u64),
+    /// `None` when they can't be recorded, or until they are counted.
+    pub(super) met: Option<Arc<Met>>,
+}
+
 /// The enemy catalogs, the selected enemy of each game and the list's filters.
 pub(in crate::app) struct EnemyState {
     pub(super) catalogs: HashMap<Title, Load<Arc<Catalog>>>,
     pub(super) data: HashMap<(Title, u32), Load<Arc<EnemyData>>>,
     /// How far each attack of an enemy takes it, once its model is loaded.
     pub(super) travels: HashMap<(Title, u32), Arc<BTreeMap<u64, Travel>>>,
+    /// What recorded fights are compared with, kept when the enemy itself is
+    /// forgotten.
+    pub(super) forms: HashMap<(Title, u32), Load<Arc<Form>>>,
+    pub(super) met: HashMap<(Title, u32), Counted>,
     pub(super) selected: HashMap<Title, u32>,
     /// The enemies used last, the latest first.
     pub(super) recent: Vec<(Title, u32)>,
@@ -65,6 +78,8 @@ impl Default for EnemyState {
             catalogs: HashMap::new(),
             data: HashMap::new(),
             travels: HashMap::new(),
+            forms: HashMap::new(),
+            met: HashMap::new(),
             selected: HashMap::new(),
             recent: Vec::new(),
             pinned: HashMap::new(),
@@ -200,7 +215,7 @@ impl Default for PlayerState {
 
 /// How many enemies stay in memory besides those selected, to go back to them
 /// at once.
-const KEPT: usize = 4;
+pub(super) const KEPT: usize = 4;
 
 impl EnemyState {
     /// Notes that an enemy is used now, and forgets those that weren't for

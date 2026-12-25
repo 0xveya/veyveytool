@@ -1,0 +1,154 @@
+//! When the attacks of an enemy can hit, from its animation events and the
+//! game's attack parameters.
+use crate::{Catalog, EnemyData, Event};
+use rayon::prelude::*;
+use veyveytool_params::{Behavior, GameParams};
+
+/// A stretch of an animation in which it can hit, or in which it shoots
+/// something that can.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HitWindow {
+    /// Seconds into the animation.
+    pub from: f32,
+    pub until: f32,
+    /// Rows of AtkParam_Npc, with those of what is shot.
+    pub attacks: Vec<i32>,
+    /// How far from the enemy it can hit, in metres along the ground, at each
+    /// [`REACH_RATE`]th of a second after `from`. What is shot flies on after
+    /// `until`. Empty when it isn't known.
+    pub reach: Vec<f32>,
+}
+
+/// Entries of [`HitWindow::reach`] in a second.
+pub const REACH_RATE: f32 = 30.;
+
+impl EnemyData {
+    /// From how many seconds on the enemy can begin another act in each animation
+    /// that leads to one. Checked against recorded fights in Elden Ring.
+    pub fn next_acts(&self) -> impl Iterator<Item = (u64, f32)> {
+        /// What an animation event of the first kind allows while it lasts.
+        const ANOTHER_ACT: i32 = 86;
+        let animations = self.tae.iter().flat_map(|tae| &tae.animations);
+        animations.filter_map(|animation| {
+            let allows =
+                |event: &&Event| event.kind == 0 && event.param_i32(0) == Some(ANOTHER_ACT);
+            let from = animation
+                .events
+                .iter()
+                .filter(allows)
+                .map(|event| event.start);
+            Some((animation.id, from.min_by(f32::total_cmp)?))
+        })
+    }
+}
+
+impl Catalog {
+    /// Every animation of an enemy with its windows, `None` when the game's
+    /// parameters can't be read. Contacts that do nothing, such as the push of a
+    /// leaping body, are left out. Poses the enemy in every one of them, which can
+    /// take a second.
+    pub fn hit_windows(&self, data: &EnemyData) -> Option<Vec<(u64, Vec<HitWindow>)>> {
+        let params = self.params()?;
+        let variation = data.enemy.behavior_variation?;
+        #[cfg(feature = "viewer3d")]
+        let model = self.bare_model(data.enemy.chr).ok();
+        let windows = |animation: &veyveytool_tae::Animation| -> Vec<HitWindow> {
+            #[cfg(feature = "viewer3d")]
+            let motion = std::cell::LazyCell::new(|| {
+                let model = model.as_ref()?;
+                Some((model, model.animation(animation.id).ok()??))
+            });
+            let window = |event: &Event| {
+                let attacks = attacks(&params, variation, event);
+                let long = event.start.is_finite() && event.end >= event.start;
+                (long && !attacks.is_empty()).then(|| HitWindow {
+                    from: event.start,
+                    until: event.end,
+                    attacks,
+                    #[cfg(feature = "viewer3d")]
+                    reach: motion.as_ref().map_or(Vec::new(), |(model, motion)| {
+                        reach(model, motion, event, variation)
+                    }),
+                    #[cfg(not(feature = "viewer3d"))]
+                    reach: Vec::new(),
+                })
+            };
+            animation.events.iter().filter_map(window).collect()
+        };
+        let animations = &data.tae.as_ref()?.animations;
+        Some(
+            animations
+                .par_iter()
+                .map(|animation| (animation.id, windows(animation)))
+                .collect(),
+        )
+    }
+}
+
+/// See [`HitWindow::reach`].
+#[cfg(feature = "viewer3d")]
+fn reach(
+    model: &crate::model::Model,
+    motion: &crate::model::Animation,
+    event: &Event,
+    variation: i32,
+) -> Vec<f32> {
+    /// Projectiles that fly on aren't followed any further.
+    const LONGEST: f32 = 5.;
+    use veyveytool_viewport::glam::Vec3Swizzles;
+    let mut reach = Vec::new();
+    for step in 0..=(LONGEST * REACH_RATE) as usize {
+        let time = event.start + step as f32 / REACH_RATE;
+        let out = model.active_at(
+            std::slice::from_ref(event),
+            Some(motion),
+            time,
+            Some(variation),
+            None,
+        );
+        if out.hitboxes.is_empty() && out.blasts.is_empty() && time > event.end {
+            break;
+        }
+        let bones = model.rig.bones_at(Some(motion), time);
+        let body = out.hitboxes.iter().flat_map(|hit| {
+            [hit.dmy1, hit.dmy2]
+                .into_iter()
+                .filter(|dummy| *dummy >= 0)
+                .flat_map(|dummy| model.rig.dummies(&bones, dummy % 1000))
+                .map(|at| at.xz().length() + hit.radius)
+        });
+        let shot = out
+            .blasts
+            .iter()
+            .map(|blast| blast.center.xz().length() + blast.radius);
+        reach.push(body.chain(shot).fold(0., f32::max));
+    }
+    // Where not even the hitboxes could be found, nothing is known.
+    if reach.iter().all(|metres| *metres == 0.) {
+        reach.clear();
+    }
+    reach
+}
+
+/// What an animation event can hit the player with.
+fn attacks(params: &GameParams, variation: i32, event: &Event) -> Vec<i32> {
+    let behavior = match event.kind {
+        1 | 2 => event
+            .param_i32(2)
+            .and_then(|judge| params.behavior(variation, judge)),
+        5 => event
+            .param_i32(1)
+            .and_then(|judge| params.common_behavior(variation, judge)),
+        _ => None,
+    };
+    let mut attacks: Vec<i32> = match behavior {
+        Some(Behavior::Attack { atk, .. }) => vec![atk],
+        Some(Behavior::Bullet(bullet)) => {
+            let bullets = params.bullet_tree(bullet);
+            bullets.into_iter().filter_map(|node| node.atk).collect()
+        }
+        _ => Vec::new(),
+    };
+    attacks.retain(|&atk| params.can_hurt(atk));
+    attacks
+}

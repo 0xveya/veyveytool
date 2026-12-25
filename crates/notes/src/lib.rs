@@ -95,6 +95,80 @@ impl Media {
     }
 }
 
+/// A recorded moment of a boss fight that a strategy is about. It has everything
+/// there is to show of it, so it still makes sense without the recording.
+///
+/// Times are in seconds since the boss began the attack.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Strat {
+    /// What fights against the boss are recorded under.
+    pub boss: String,
+    /// The NPC parameter of the boss that attacked, and the act that it used.
+    pub param: u32,
+    pub act: u8,
+    /// The animations of its attacks.
+    #[serde(default)]
+    pub attacks: Vec<i32>,
+    /// The names of the category and of the weapons.
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub weapon: String,
+    #[serde(default)]
+    pub parts: Vec<StratPart>,
+    /// From when until when the player could attack after the last part.
+    #[serde(default)]
+    pub opening: Option<(f32, f32)>,
+    /// What the player did meanwhile, in order.
+    #[serde(default)]
+    pub deeds: Vec<Deed>,
+    /// What the player did to the boss.
+    #[serde(default)]
+    pub damage: i64,
+    /// When the fight began, in Unix milliseconds, and when the attack did, in the
+    /// time of the recording.
+    #[serde(default)]
+    pub began_at: i64,
+    #[serde(default)]
+    pub at: u64,
+}
+
+impl Strat {
+    /// Whether every time in it is one that an attack can have. A damaged one can be
+    /// too large to be stored.
+    fn is_possible(&self) -> bool {
+        const LONGEST: f32 = 3600.;
+        let parts = self.parts.iter().map(|part| (part.from, part.until));
+        let deeds = self.deeds.iter().map(|deed| (deed.from, deed.until));
+        let mut spans = parts.chain(deeds).chain(self.opening);
+        spans.all(|(from, until)| from.abs() <= LONGEST && until.abs() <= LONGEST)
+    }
+}
+
+/// One part of the attack of a [`Strat`].
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct StratPart {
+    /// When it could hit.
+    pub from: f32,
+    pub until: f32,
+    /// What the player did about it, such as "Rolled".
+    pub did: String,
+    /// Whether it hit the player.
+    #[serde(default)]
+    pub hit: bool,
+}
+
+/// Something the player did in a [`Strat`].
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Deed {
+    pub name: String,
+    pub from: f32,
+    pub until: f32,
+    /// Whether it was an attack.
+    #[serde(default)]
+    pub attack: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Note {
     pub id: u64,
@@ -109,6 +183,9 @@ pub struct Note {
     pub media: Vec<Media>,
     #[serde(default)]
     pub tags: Vec<String>,
+    /// Set for a note about a recorded moment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strat: Option<Strat>,
     /// Unix seconds.
     #[serde(default)]
     pub updated: u64,
@@ -327,6 +404,7 @@ impl NoteBook {
             targets,
             media: Vec::new(),
             tags: Vec::new(),
+            strat: None,
             updated: now(),
         });
         id
@@ -365,6 +443,18 @@ impl NoteBook {
             .collect();
         notes.sort_by_key(|n| std::cmp::Reverse(n.updated));
         notes.into_iter()
+    }
+
+    /// The strategies against the boss whose fights are recorded under `boss`, in the
+    /// order in which they were made.
+    pub fn strats<'a>(
+        &'a self,
+        game: &'a str,
+        boss: &'a str,
+    ) -> impl Iterator<Item = (&'a Note, &'a Strat)> {
+        let notes = self.notes.iter().filter(move |note| note.game == game);
+        let strats = notes.filter_map(|note| Some((note, note.strat.as_ref()?)));
+        strats.filter(move |(_, strat)| strat.boss == boss)
     }
 
     /// Notes scoped to one encounter.
@@ -453,6 +543,11 @@ impl NoteBook {
                 "the note \"{}\" has a damaged id or time",
                 note.title
             );
+            ensure!(
+                note.strat.as_ref().is_none_or(Strat::is_possible),
+                "the strat \"{}\" has a damaged time",
+                note.title
+            );
         }
         let mut renamed = std::collections::HashMap::new();
         for file in &bundle.files {
@@ -476,7 +571,14 @@ impl NoteBook {
                     };
                 }
             }
-            match self.notes.iter_mut().find(|n| n.id == note.id) {
+            let existing = self.notes.iter_mut().find(|n| n.id == note.id);
+            // Versions that don't know strats leave them out.
+            if let Some(existing) = &existing
+                && note.strat.is_none()
+            {
+                note.strat.clone_from(&existing.strat);
+            }
+            match existing {
                 Some(existing) if *existing == note => {}
                 Some(existing) if note.updated > existing.updated => {
                     *existing = note;
@@ -905,6 +1007,28 @@ mod tests {
         );
     }
 
+    /// Versions that don't know strats drop them when they pass a note on.
+    #[test]
+    fn a_strat_survives_an_import_that_lost_it() {
+        let media = tempfile::tempdir().unwrap();
+        let mut ours = NoteBook::default();
+        let id = ours.create("er", "Roll left", Vec::new());
+        let strat = super::Strat {
+            boss: "1".into(),
+            ..super::Strat::default()
+        };
+        ours.edit(id, |note| note.strat = Some(strat.clone()));
+        let mut theirs = ours.export(&[], &[]).unwrap();
+        theirs.notes[0].strat = None;
+        assert_eq!(ours.import(theirs.clone(), media.path()).unwrap(), 0);
+        theirs.notes[0].body = "Then R1".into();
+        theirs.notes[0].updated += 1;
+        assert_eq!(ours.import(theirs, media.path()).unwrap(), 1);
+        assert_eq!(ours.notes.len(), 1);
+        assert_eq!(ours.notes[0].body, "Then R1");
+        assert_eq!(ours.notes[0].strat, Some(strat));
+    }
+
     #[test]
     fn a_file_is_not_a_web_address() {
         let video = |source: &str| Media::Video {
@@ -976,6 +1100,13 @@ mod tests {
         for damage in [
             |note: &mut super::Note| note.id = u64::MAX,
             |note: &mut super::Note| note.updated = 1 << 63,
+            // The text of a bundle can have numbers that are too large.
+            |note: &mut super::Note| {
+                note.strat = Some(super::Strat {
+                    opening: Some((0., f32::INFINITY)),
+                    ..super::Strat::default()
+                });
+            },
         ] {
             let mut bundle = bundle.clone();
             let mut note = bundle.notes[0].clone();

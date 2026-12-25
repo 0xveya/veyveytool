@@ -68,6 +68,7 @@ impl Desktop {
             A::View3d(action) => self.view3d_action(action, cx),
             A::OpenNote(id) => self.inspector.notes.open = Some(id),
             A::CloseNote => self.inspector.notes.open = None,
+            A::NoteKind(kind) => self.inspector.notes.kind = kind,
             A::DeleteNote(id) => self.delete_note(id, cx),
             A::Attach(id, target) => {
                 self.inspector.notes.book.edit(id, |n| {
@@ -148,6 +149,7 @@ impl Desktop {
             }
             A::AiMode(mode) => ai.mode = mode,
             A::PlaySequence(list) => playback.play(list),
+            A::Show(id, act, attacks) => self.show_act(title, id, act, attacks, window, cx),
             #[cfg(feature = "viewer3d")]
             A::CopyGif(animations) => self.copy_gif(title, animations, cx),
             A::Combo(path) => {
@@ -366,6 +368,49 @@ impl Desktop {
         true
     }
 
+    /// Goes to Bosses & AI of a game from anywhere.
+    pub(super) fn show_page(&mut self, title: Title, window: &mut Window, cx: &mut Context<Self>) {
+        let page = Destination::Feature(Section::Inspector);
+        let game = game_of(title).map(Destination::Game);
+        for destination in game.into_iter().chain([page]) {
+            self.action(Action::Go(destination), window, cx);
+        }
+    }
+
+    /// Goes to an act of an enemy and plays its attacks.
+    fn show_act(
+        &mut self,
+        title: Title,
+        id: u32,
+        act: u32,
+        attacks: Vec<u64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_page(title, window, cx);
+        self.inspector.live = false;
+        if self.inspector.enemies.selected.get(&title) != Some(&id) {
+            self.select_enemy(title, id, cx);
+        }
+        let data = self.current(title);
+        let encounter = &mut self.inspector.encounters[title];
+        let found = data.iter().flat_map(|data| data.scripts.iter().enumerate());
+        let mut found = found.filter_map(|(place, script)| {
+            let act = script.acts.iter().find(|one| one.number == act)?;
+            Some((place, act.function))
+        });
+        if let Some((script, function)) = found.next() {
+            encounter.ai.script = script;
+            encounter.ai.function = Some(function);
+        }
+        if encounter.ai.mode == AiMode::Attacks {
+            encounter.ai.mode = AiMode::Fight;
+        }
+        encounter.tree.focus = Some(act);
+        encounter.tree.combo.clear();
+        encounter.playback.play(attacks);
+    }
+
     fn create_note(
         &mut self,
         title: Title,
@@ -401,6 +446,7 @@ impl Desktop {
     fn delete_note(&mut self, id: u64, cx: &mut Context<Self>) {
         self.inspector.notes.book.remove(id);
         self.inspector.notes.bodies.remove(&id);
+        self.close_strat(id);
         if self.inspector.notes.open == Some(id) {
             self.inspector.notes.open = None;
         }

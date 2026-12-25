@@ -198,6 +198,7 @@ impl Launch {
         desktop.read_sending();
         desktop.listen_for_own_hotkeys(cx);
         desktop.open_storage(self.stored, cx);
+        fights::keep_time(cx);
         desktop
     }
 }
