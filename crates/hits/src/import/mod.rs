@@ -170,12 +170,18 @@ pub fn find(places: &Places) -> Vec<Result<Found>> {
 /// What is in a file or folder someone chose or dropped.
 pub fn read(path: &Path) -> Result<Found> {
     ensure!(path.exists(), "{} isn't there", path.display());
+    let is_kind = |kind: &str| path.is_file() && path.extension().is_some_and(|own| own == kind);
     let folder = if path.is_dir() {
         path
     } else {
         path.parent().context("It's in no folder")?
     };
-    let found = if folder.join(hcm::SAVE).is_file() {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let found = if is_kind("xml") && name != hcm::SAVE {
+        hcm::file(path)?
+    } else if is_kind("json") && !name.ends_with("Profiles.json") {
+        ahc::file(path)?
+    } else if folder.join(hcm::SAVE).is_file() {
         hcm::read(folder)?
     } else if ["Profiles.json", "DefaultProfiles.json"]
         .iter()
@@ -233,8 +239,7 @@ fn text(path: &Path) -> Result<String> {
         fs::read(path)
     };
     let bytes = read().with_context(|| format!("Couldn't read {}", path.display()))?;
-    let text = String::from_utf8_lossy(&bytes);
-    Ok(text.trim_start_matches('\u{feff}').to_owned())
+    Ok(veyveytool_runs::decode(&bytes))
 }
 
 /// The id of the game someone means, empty if none of ours.
