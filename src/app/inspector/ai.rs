@@ -172,6 +172,20 @@ impl Desktop {
         let script = self.shown_script(title, &data);
         let fightless = fightless(&data);
         let states = script.is_some_and(ScriptRef::is_state_machine);
+        let stats = self.met_acts(title, &data, cx).map(|met| {
+            let ai = &self.inspector.encounters[title].ai;
+            let act = match mode {
+                AiMode::Fight => self.inspector.encounters[title].tree.focus,
+                AiMode::Attacks => None,
+                _ => script.and_then(|script| {
+                    let mut acts = script.get().acts.iter();
+                    let chosen = acts.find(|act| Some(act.function) == ai.function)?;
+                    Some(chosen.number)
+                }),
+            };
+            let link = Self::stats_link(&met, &data, act);
+            self.icon_button("boss-stats", "bars", "Show in Boss stats", link, true, cx)
+        });
         let assume = script.filter(|_| mode == AiMode::Fight && !states);
         let assume = assume
             .and_then(|script| self.script_with_acts(script))
@@ -181,6 +195,7 @@ impl Desktop {
         })
         .children(assume)
         .child(div().flex_1())
+        .children(stats)
         .children(
             script
                 .filter(|_| data.scripts.len() > 1)

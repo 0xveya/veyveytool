@@ -100,6 +100,16 @@ impl Desktop {
                 cx,
             )
         });
+        let version = match which {
+            Which::Version(place) => attack.versions.get(place),
+            _ => attack.versions.first(),
+        };
+        let chain = version.map_or(&attack.known, |version| &version.attacks);
+        let act = BossAct {
+            param,
+            act: attack.act,
+        };
+        let inspect = self.inspect_button(context, act, chain, cx);
         let hit = attack.hit;
         let title = row()
             .flex_shrink_0()
@@ -127,7 +137,8 @@ impl Desktop {
                     .text_size(dp(13.))
                     .child(muted("Hit you"))
                     .child(label(numbers).font_weight(FontWeight::SEMIBOLD))
-            }));
+            }))
+            .children(inspect);
         let versions = self.versions_view(context, param, attack, which, cx);
         let bounds = self
             .ui
@@ -246,6 +257,30 @@ impl Desktop {
                     .children(sections.collect::<Vec<_>>()),
             )
             .into_any_element()
+    }
+
+    /// Shows the attack in Bosses & AI.
+    fn inspect_button(
+        &self,
+        context: FeatureContext,
+        BossAct { param, act }: BossAct,
+        attacks: &[i32],
+        cx: &Context<Self>,
+    ) -> Option<Button> {
+        #[cfg(feature = "inspector")]
+        {
+            let wanted = self.wanted_boss(context, self.fights.book.as_deref()?)?;
+            let action = self.boss_link(wanted, param, act, attacks)?;
+            let tooltip = "Show in Bosses & AI";
+            let action = Action::Inspector(action);
+            let button = self.icon_button("fights-inspect", "flow", tooltip, action, true, cx);
+            Some(button.xsmall())
+        }
+        #[cfg(not(feature = "inspector"))]
+        {
+            let _ = (context, param, act, attacks, cx);
+            None
+        }
     }
 
     /// The parts of an attack when it isn't known what the player did about them.

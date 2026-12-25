@@ -131,6 +131,8 @@ pub(super) enum EncounterAction {
     AiMode(AiMode),
     /// Play these animations one after another (an act's attack chain).
     PlaySequence(Vec<u64>),
+    /// Shows an act of another enemy with these attacks.
+    Show(u32, u32, Vec<u64>),
     #[cfg(feature = "viewer3d")]
     CopyGif(Vec<u64>),
     /// Select and play an act (its follow-ups light up in the chart).

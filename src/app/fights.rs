@@ -118,6 +118,9 @@ pub(super) enum Edit {
     Reload,
     /// Goes to the page from anywhere.
     ShowPage,
+    /// Shows a boss there, by its key, and one of its attacks.
+    #[cfg(feature = "inspector")]
+    ShowBoss(String, Option<BossAct>),
 }
 
 /// What was read.
@@ -314,6 +317,23 @@ impl Desktop {
                 let page = Destination::Feature(Section::Fights);
                 for destination in [Destination::Game(Game::EldenRing), page] {
                     self.action(Action::Go(destination), window, cx);
+                }
+            }
+            #[cfg(feature = "inspector")]
+            Edit::ShowBoss(boss, act) => {
+                self.action(Action::Fights(Edit::ShowPage), window, cx);
+                let shown = self
+                    .fights
+                    .book
+                    .as_ref()
+                    .and_then(|book| book.boss.as_ref());
+                if shown.is_none_or(|shown| shown.key != boss) {
+                    self.action(Action::Fights(Edit::Boss(boss)), window, cx);
+                }
+                self.fights.strats.close();
+                self.fights.opened = None;
+                if let Some(act) = act {
+                    self.action(Action::Fights(Edit::AttackOf(act)), window, cx);
                 }
             }
             Edit::Record => self.request(Request::Fights(Command::Record(!status.is_on()))),
@@ -629,6 +649,26 @@ impl Desktop {
             });
         })
         .detach();
+    }
+
+    /// Counts how often the acts of the enemy with these NPC parameters and names
+    /// were met, in the background.
+    #[cfg(feature = "inspector")]
+    pub(super) fn count_acts(
+        &self,
+        game: Game,
+        param: u32,
+        names: Vec<String>,
+        cx: &Context<Self>,
+    ) -> gpui::Task<anyhow::Result<Option<book::Met>>> {
+        let invented = self.mock.is_some();
+        let book = self.fights.book.clone();
+        cx.background_executor().spawn(async move {
+            match store(invented)? {
+                Some(fights) => book::met(fights, game_id(game), (param, &names), book.as_deref()),
+                None => Ok(None),
+            }
+        })
     }
 
     pub(super) fn fights_pane(

@@ -1,9 +1,12 @@
 //! What the Boss stats page needs to know about a boss from the game's files.
 use super::attacks::act_keys;
-use super::state::KEPT;
+use super::state::{Counted, KEPT};
 use super::*;
 use std::collections::HashSet;
-use veyveytool_core::fights::attacks::Form;
+use veyveytool_core::fights::{
+    attacks::Form,
+    book::{BossAct, Met},
+};
 use veyveytool_fights::attacks::{Moves, Window as Stretch};
 use veyveytool_inspector::Enemy;
 
@@ -183,7 +186,6 @@ impl Desktop {
     }
 
     /// What was read of a form of the boss, while it is in memory.
-    #[cfg(feature = "viewer3d")]
     fn boss_data(&self, wanted: Wanted, param: u32) -> Option<(Title, &Arc<EnemyData>)> {
         let (title, enemy) = self.boss_enemy(wanted, param)?;
         match self.inspector.enemies.data.get(&(title, enemy.id))? {
@@ -198,6 +200,87 @@ impl Desktop {
             Some((_, enemy)) => act_keys(wanted.game, enemy),
             None => self.inspector_act_keys(wanted.game, wanted.name),
         }
+    }
+
+    /// What shows an act of a form of the boss with these attacks.
+    pub(in crate::app) fn boss_link(
+        &self,
+        wanted: Wanted,
+        param: u32,
+        act: u8,
+        attacks: &[i32],
+    ) -> Option<InspectorAction> {
+        let (title, data) = self.boss_data(wanted, param)?;
+        let attacks = attacks.iter().filter_map(|id| u64::try_from(*id).ok());
+        let show = EncounterAction::Show(data.enemy.id, u32::from(act), attacks.collect());
+        Some(show.of(title))
+    }
+
+    /// How often the acts of an enemy were met in recorded fights. Counts them again
+    /// when there are new ones.
+    pub(super) fn met_acts(
+        &mut self,
+        title: Title,
+        data: &EnemyData,
+        cx: &mut Context<Self>,
+    ) -> Option<Arc<Met>> {
+        let param = u32::try_from(data.enemy.npc_param?).ok()?;
+        let game = game_of(title).filter(|game| *game == Game::EldenRing)?;
+        let id = data.enemy.id;
+        let changes = self.snapshot.fights.changes;
+        let known = self.inspector.enemies.met.get(&(title, id));
+        let met = known.and_then(|counted| counted.met.clone());
+        if known.is_some_and(|counted| counted.changes == changes) {
+            return met;
+        }
+        let counting = Counted {
+            changes,
+            met: met.clone(),
+        };
+        self.inspector.enemies.met.insert((title, id), counting);
+        let count = self.count_acts(game, param, data.enemy.names.clone(), cx);
+        cx.spawn(async move |this, cx| {
+            let counted = count.await;
+            let _ = this.update(cx, |this, cx| match counted {
+                Ok(met) => {
+                    let met = met.map(Arc::new);
+                    let counted = Counted { changes, met };
+                    this.inspector.enemies.met.insert((title, id), counted);
+                    cx.notify();
+                }
+                Err(error) => this.set_status(format!("Count recorded acts: {error:#}"), true),
+            });
+        })
+        .detach();
+        met
+    }
+
+    /// How often an act of an enemy was met, and what shows it on the Boss stats
+    /// page. `None` until that is counted.
+    pub(super) fn act_stats(
+        &self,
+        title: Title,
+        data: &EnemyData,
+        act: u32,
+    ) -> Option<(usize, Action)> {
+        let counted = self.inspector.enemies.met.get(&(title, data.enemy.id))?;
+        let met = counted.met.as_deref()?;
+        let count = met.acts.get(&u8::try_from(act).ok()?);
+        Some((
+            count.copied().unwrap_or(0),
+            Self::stats_link(met, data, Some(act)),
+        ))
+    }
+
+    /// What shows an enemy, at one of its acts, on the Boss stats page.
+    pub(super) fn stats_link(met: &Met, data: &EnemyData, act: Option<u32>) -> Action {
+        let act = act.and_then(|act| {
+            Some(BossAct {
+                param: u32::try_from(data.enemy.npc_param?).ok()?,
+                act: u8::try_from(act).ok()?,
+            })
+        });
+        Action::Fights(fights::Edit::ShowBoss(met.boss.clone(), act))
     }
 
     /// The boss some seconds into an animation, small enough for a row of a list.

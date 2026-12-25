@@ -145,12 +145,7 @@ impl Desktop {
                 else {
                     return;
                 };
-                self.action(Action::Fights(Edit::ShowPage), window, cx);
-                let book = self.fights.book.as_ref();
-                let shown = book.and_then(|book| Some(&book.boss.as_ref()?.key));
-                if shown != Some(&boss) {
-                    self.action(Action::Fights(Edit::Boss(boss)), window, cx);
-                }
+                self.action(Action::Fights(Edit::ShowBoss(boss, None)), window, cx);
                 self.open_strat(id, window, cx);
             }
             Change::Name(spot, moment, name) => {

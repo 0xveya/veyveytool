@@ -59,6 +59,9 @@ since your build.
   boss and you did, so it still makes sense in an exported note or without the
   recording. The star above the attacks lists every strat against the boss. The
   notes in Bosses & AI can show only strats, or leave them out.
+- An attack in Boss stats opens in Bosses & AI, where it plays in 3D and on its
+  timeline. Bosses & AI says how often you met each act in recorded fights, and
+  leads back to its numbers.
 - Hotkeys that start and stop recording boss fights, and that switch between
   attempts and practice. A line over the game says what they did. Add them in
   Settings → Global hotkeys.

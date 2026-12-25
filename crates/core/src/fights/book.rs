@@ -295,6 +295,16 @@ impl Story {
         }
     }
 
+    /// Adds how often the boss with these NPC parameters picked each act itself.
+    fn count_acts(&self, param: u32, acts: &mut HashMap<u8, usize>) {
+        for one in self.uses.iter().filter(|one| !self.is_forced(one)) {
+            let BossAct { param: whose, act } = self.act(one);
+            if whose == param {
+                *acts.entry(act).or_default() += 1;
+            }
+        }
+    }
+
     fn fatal(&self, at: Ticks, contact: &Contact) -> Fatal {
         match contact.attacker {
             None => Fatal::Hazard,
@@ -596,6 +606,47 @@ fn others(
         }
     }
     Ok(all)
+}
+
+/// What is known from all recorded fights about the acts of one NPC.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Met {
+    /// The key of the boss that it is, or is a part of.
+    pub boss: String,
+    /// How often it used each act, without those that a practice tool picked.
+    pub acts: HashMap<u8, usize>,
+}
+
+/// How often the boss with these NPC parameters and one of these names used its acts,
+/// if it is one that can be recorded. `book` has fights that were read already.
+pub fn met(
+    fights: &Fights,
+    game: &str,
+    (param, names): (u32, &[String]),
+    book: Option<&Book>,
+) -> Result<Option<Met>> {
+    // The known parameters lack some, and some of them are of another boss.
+    let likely = |boss: &eldenring::fight::Known| {
+        let has_param = boss.params().any(|one| one == param);
+        let has_name = names.iter().any(|name| name == boss.name);
+        (has_param || has_name).then_some((has_param && has_name, has_param))
+    };
+    let known = eldenring::fight::bosses().filter(|_| game == game_id(Game::EldenRing));
+    let known = known.filter_map(|boss| Some((likely(&boss)?, boss)));
+    let Some((_, boss)) = known.max_by_key(|(likely, _)| *likely) else {
+        return Ok(None);
+    };
+    let entries = book.iter().flat_map(|book| &book.entries);
+    let read: HashMap<i64, &Arc<Story>> = entries.map(|one| (one.id, &one.story)).collect();
+    let boss = boss.key();
+    let mut acts = HashMap::new();
+    for attempt in fights.attempts(game, &boss)? {
+        match read.get(&attempt.id) {
+            Some(story) if attempt.complete => story.count_acts(param, &mut acts),
+            _ => Story::new(fights.outline(attempt.id)?).count_acts(param, &mut acts),
+        }
+    }
+    Ok(Some(Met { boss, acts }))
 }
 
 /// The key and the name of every boss, those who were fought first.
@@ -974,6 +1025,26 @@ mod tests {
         let last = book.entries.last().unwrap().id;
         let without = load(&fights, "elden-ring", None, Some(last), Some(&book)).unwrap();
         assert_eq!(without.entries, book.entries[..book.entries.len() - 1]);
+    }
+
+    #[test]
+    fn acts_count_for_the_boss_that_picked_them_itself() {
+        use crate::fights::attacks::tests::{Does, ONE, TENTH, book_of};
+        let act = |at, thing, act| [(at, Does::Pick(thing, act)), (at, Does::Plays(thing, 3000))];
+        let fight = [
+            act(10, 1, 7),
+            act(20, 2, 7),
+            [(30, Does::Forces(1, 7)), (35, Does::Moves(27_100))],
+            act(40, 1, 7),
+            [(50, Does::Forces(1, 0)), (55, Does::Moves(27_100))],
+            act(60, 1, 8),
+            act(70, 1, 7),
+        ];
+        let book = book_of(&[&fight.concat()]);
+        assert_eq!(book.entries[0].story.uses[1].at, 20 * TENTH);
+        let mut acts = HashMap::new();
+        book.entries[0].story.count_acts(ONE, &mut acts);
+        assert_eq!(acts, HashMap::from([(7, 2), (8, 1)]));
     }
 
     #[test]
