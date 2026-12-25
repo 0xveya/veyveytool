@@ -177,7 +177,11 @@ pub fn query(e: &Expr) -> Option<String> {
             n(a.get(2)),
             dir(a.get(1))
         ),
-        "IsInsideObserve" => format!("someone is in its watch area #{}", n(a.first())),
+        // It can have several, counted from 0.
+        "IsInsideObserve" => match n(a.first()).parse::<u32>() {
+            Ok(area @ 1..) => format!("someone is in its watch area {}", area + 1),
+            _ => "someone is in its watch area".into(),
+        },
         "IsEventFlag" => format!("event flag {} is on", n(a.first())),
         "SpaceCheck" => format!("there is room for {} m at {}°", n(a.get(1)), n(a.first())),
         "IsExistMeshOnLine" | "IsOnNearMeshByPos" => format!(
