@@ -42,6 +42,9 @@ overlay = ["veyveytool-core/overlay-bundle"]
 # plays them. Without it there are the built-in icons, and emotes chosen in
 # another build are kept but not drawn.
 emotes = ["dep:veyveytool-emotes", "dep:veyveytool-avif", "dep:image"]
+# The same with the AV1 decoder's assembly, which takes a quarter of the time
+# but needs `nasm` to build on x86-64. Published binaries have it.
+emotes-asm = ["emotes", "veyveytool-avif/asm"]
 # Compile BinderKeys' archive keys and filename dictionaries into the binary.
 bundled-keys = ["veyveytool-unpacker?/bundled-keys", "veyveytool-inspector?/bundled-keys"]
 
