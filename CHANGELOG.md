@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.6.7 — 2026-12-26
+
+### Changed
+
+- Unpacking Elden Ring's files for a map or a model takes about a fifth less
+  time.
+
 ## 0.6.6 — 2026-12-25
 
 ### Added

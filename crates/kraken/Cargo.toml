@@ -1,0 +1,10 @@
+[package]
+name = "veyveytool-kraken"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Unpacks Oodle Kraken data, which Sekiro's and Elden Ring's files are packed with, fast and without unsafe code"
+
+[lints]
+workspace = true

@@ -11,8 +11,8 @@ workspace = true
 
 [features]
 default = ["oodle", "zstd"]
-# Pure-Rust Kraken (Oodle) decompression for Sekiro/Elden Ring DCX_KRAK files.
-oodle = ["dep:oozextract", "dep:rayon"]
+# Kraken (Oodle) decompression for Sekiro/Elden Ring DCX_KRAK files.
+oodle = ["dep:veyveytool-kraken", "dep:rayon"]
 # Pure-Rust Zstandard for DCX_ZSTD (current Elden Ring regulation.bin).
 zstd = ["dep:ruzstd"]
 
@@ -21,7 +21,7 @@ anyhow = "1"
 encoding_rs = "0.8"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 memchr = "2"
-oozextract = { version = "0.5", optional = true }
 rayon = { version = "1", optional = true }
 ruzstd = { version = "0.8", optional = true }
 veyveytool-arena = { path = "../arena" }
+veyveytool-kraken = { path = "../kraken", optional = true }

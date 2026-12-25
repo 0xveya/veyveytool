@@ -36,8 +36,9 @@ References, libraries, and data:
 | [reflink-copy](https://github.com/cargo-bins/reflink-copy) (MIT/Apache-2.0) | Copies that share their data on Btrfs, XFS and ReFS (`crates/clone`) |
 | [Smithbox](https://github.com/vawser/Smithbox) (GPL-3.0) | Character and map names (`crates/names`) |
 | [ESDLang](https://github.com/thefifthmatt/ESDLang) | ESD bytecode opcode reference (`crates/esd`) |
+| [ooz](https://github.com/powzix/ooz) (GPL-3.0), [oozextract](https://github.com/lvlvllvlvllvlvl/oozextract) (MIT) | How Oodle Kraken and LZB16 data is packed (`crates/kraken`) |
 | [hudhook](https://github.com/veeenu/hudhook), [Dear ImGui](https://github.com/ocornut/imgui) / [imgui-rs](https://github.com/imgui-rs/imgui-rs) (MIT) | In-game DX11/DX12 overlay (`crates/overlay-dll`) |
-| [texture2ddecoder](https://crates.io/crates/texture2ddecoder), [oozextract](https://crates.io/crates/oozextract), [ruzstd](https://crates.io/crates/ruzstd), [zlib-rs](https://crates.io/crates/zlib-rs), [allocator-api2](https://crates.io/crates/allocator-api2), [hashbrown](https://crates.io/crates/hashbrown), [memchr](https://crates.io/crates/memchr), [rayon](https://crates.io/crates/rayon), [glam](https://crates.io/crates/glam) | Format decoding, compression, arena allocator, SIMD, and parallelism (MIT/Apache-2.0) |
+| [texture2ddecoder](https://crates.io/crates/texture2ddecoder), [ruzstd](https://crates.io/crates/ruzstd), [zlib-rs](https://crates.io/crates/zlib-rs), [allocator-api2](https://crates.io/crates/allocator-api2), [hashbrown](https://crates.io/crates/hashbrown), [memchr](https://crates.io/crates/memchr), [rayon](https://crates.io/crates/rayon), [glam](https://crates.io/crates/glam) | Format decoding, compression, arena allocator, SIMD, and parallelism (MIT/Apache-2.0) |
 
 ## Licenses of bundled code and data
 

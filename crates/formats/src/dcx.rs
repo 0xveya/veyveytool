@@ -1,6 +1,6 @@
 //! DCX/DCP compressed containers. Deflate is decoded with `flate2` (`zlib-rs`
 //! SIMD backend with reusable decoder state), Zstandard with `ruzstd`, and
-//! Oodle Kraken (KRAK, Sekiro/Elden Ring) with pure-Rust `oozextract` when the
+//! Oodle Kraken (KRAK, Sekiro/Elden Ring) with `veyveytool-kraken` when the
 //! `oodle` feature is on.
 use crate::reader::Reader;
 use anyhow::{Context, Result, bail, ensure};
@@ -10,9 +10,9 @@ use std::cell::RefCell;
 use std::io::Read;
 use std::mem::MaybeUninit;
 use std::ops::{Deref, DerefMut, Range};
-#[cfg(feature = "oodle")]
-use std::panic::AssertUnwindSafe;
 use veyveytool_arena::{Arena, ArenaVec};
+#[cfg(feature = "oodle")]
+use veyveytool_kraken::{BLOCK, Block, Kraken};
 
 /// Byte slice that is either borrowed from the input or backed by a scratch [`Arena`].
 pub enum MaybeArena<'a> {
@@ -156,7 +156,7 @@ enum From<'a> {
     },
     /// Any block at any time: the ones that weren't unpacked yet.
     #[cfg(feature = "oodle")]
-    Blocks(Vec<Option<&'a [u8]>>),
+    Blocks(Vec<Option<Block<'a>>>),
 }
 
 impl<'a> Part<'a> {
@@ -176,7 +176,10 @@ impl<'a> Part<'a> {
             },
             #[cfg(feature = "oodle")]
             b"KRAK" => {
-                let blocks = independent_blocks(payload, len)?;
+                let blocks = blocks(payload, len).ok()?;
+                if !are_independent(&blocks) {
+                    return None;
+                }
                 From::Blocks(blocks.into_iter().map(Some).collect())
             }
             _ => return None,
@@ -255,7 +258,7 @@ trait Output: DerefMut<Target = [u8]> {
     fn reserve(&mut self, more: usize);
     #[cfg(any(feature = "oodle", feature = "zstd"))]
     fn resize(&mut self, len: usize);
-    #[cfg(any(feature = "oodle", feature = "zstd"))]
+    #[cfg(feature = "zstd")]
     fn truncate(&mut self, len: usize);
     fn spare(&mut self) -> &mut [MaybeUninit<u8>];
     /// # Safety
@@ -273,7 +276,7 @@ macro_rules! impl_output {
             fn resize(&mut self, len: usize) {
                 self.resize(len, 0);
             }
-            #[cfg(any(feature = "oodle", feature = "zstd"))]
+            #[cfg(feature = "zstd")]
             fn truncate(&mut self, len: usize) {
                 self.truncate(len);
             }
@@ -455,109 +458,60 @@ fn zstd(_payload: &[u8], _expected: usize, _out: &mut impl Output) -> Result<()>
 
 #[cfg(feature = "oodle")]
 thread_local! {
-    static KRAKEN: RefCell<oozextract::Extractor> = RefCell::new(oozextract::Extractor::new());
+    static KRAKEN: RefCell<Kraken> = RefCell::default();
 }
 
-/// Oodle packs this much at a time.
+/// Splits Kraken data for `expected` bytes into its blocks.
 #[cfg(feature = "oodle")]
-const BLOCK: usize = 0x40000;
-
-/// Splits Kraken data for `expected` bytes into its blocks, if none of them
-/// needs an earlier one. The games' files are all like that.
-#[cfg(feature = "oodle")]
-fn independent_blocks(payload: &[u8], expected: usize) -> Option<Vec<&[u8]>> {
+fn blocks(mut payload: &[u8], expected: usize) -> Result<Vec<Block<'_>>> {
     let mut blocks = Vec::new();
-    let (mut rest, mut left) = (payload, expected);
+    let mut left = expected;
     while left > 0 {
-        // 0x80: starts anew. 0x40: stored as it is.
-        let (&head, &decoder) = (rest.first()?, rest.get(1)?);
-        if head & 0x8F != 0x8C || decoder & 0x7F != 6 {
-            return None;
-        }
         let size = left.min(BLOCK);
-        let len = 2 + if head & 0x40 != 0 {
-            size
-        } else {
-            let [a, b, c] = *rest.get(2..)?.first_chunk()?;
-            let packed = u32::from_be_bytes([0, a, b, c]) as usize & 0x3FFFF;
-            let checksum = if decoder & 0x80 != 0 { 3 } else { 0 };
-            match packed {
-                // One byte over and over.
-                0x3FFFF => 4,
-                _ => 3 + checksum + packed + 1,
-            }
-        };
-        let (block, next) = rest.split_at_checked(len)?;
+        let block;
+        (block, payload) = Block::split(payload, size)?;
         blocks.push(block);
-        rest = next;
         left -= size;
     }
-    Some(blocks)
+    Ok(blocks)
 }
 
-/// Unpacks independent blocks at the same time. `false` if one is damaged.
+/// Whether none of them needs an earlier one. The games' files are all like
+/// that.
 #[cfg(feature = "oodle")]
-fn kraken_parallel(blocks: &[&[u8]], expected: usize, out: &mut impl Output) -> bool {
-    use rayon::prelude::*;
-    out.reserve(expected);
-    let unpacked = out.spare()[..expected]
-        .par_chunks_mut(BLOCK)
-        .zip(blocks)
-        .all(|(out, block)| kraken_block(block, out).is_ok());
-    if unpacked {
-        // SAFETY: all `expected` bytes were written.
-        unsafe { out.advance(expected) };
-    }
-    unpacked
+fn are_independent(blocks: &[Block]) -> bool {
+    blocks.iter().all(|block| block.is_first)
 }
 
 /// Unpacks an independent block and fills `out` with it.
 #[cfg(feature = "oodle")]
-fn kraken_block(block: &[u8], out: &mut [MaybeUninit<u8>]) -> Result<()> {
+fn kraken_block(block: Block, out: &mut [MaybeUninit<u8>]) -> Result<()> {
     out.fill(MaybeUninit::new(0));
     // SAFETY: every byte was just written.
     let out = unsafe { &mut *(std::ptr::from_mut(out) as *mut [u8]) };
-    let written = kraken_blocks(block, out)?;
-    ensure!(written == out.len(), "a Kraken block ends too soon");
+    KRAKEN.with_borrow_mut(|kraken| kraken.block(block, out, 0))?;
     Ok(())
 }
 
 #[cfg(feature = "oodle")]
 fn kraken(payload: &[u8], expected: usize, out: &mut impl Output) -> Result<()> {
-    if expected > BLOCK
-        && let Some(blocks) = independent_blocks(payload, expected)
-        && kraken_parallel(&blocks, expected, out)
-    {
-        return Ok(());
+    use rayon::prelude::*;
+    // A header that lies about the size has too few blocks for it.
+    let blocks = blocks(payload, expected)?;
+    if !are_independent(&blocks) {
+        out.resize(expected);
+        return Ok(KRAKEN.with_borrow_mut(|kraken| kraken.unpack(payload, out))?);
     }
-    // Oodle wants the output's size up front and reads on in blocks, so a
-    // header that lies about it is found out by a part of it.
-    let mut size = reserve(payload, expected).next_multiple_of(BLOCK);
-    loop {
-        size = size.min(expected);
-        out.resize(size);
-        let written = kraken_blocks(payload, out)?;
-        if written < size || size == expected {
-            out.truncate(written);
-            return Ok(());
-        }
-        size *= 8;
+    out.reserve(expected);
+    let spare = &mut out.spare()[..expected];
+    match *blocks {
+        [block] => kraken_block(block, spare)?,
+        _ => (spare.par_chunks_mut(BLOCK).zip(blocks))
+            .try_for_each(|(out, block)| kraken_block(block, out))?,
     }
-}
-
-#[cfg(feature = "oodle")]
-fn kraken_blocks(payload: &[u8], out: &mut [u8]) -> Result<usize> {
-    KRAKEN.with_borrow_mut(|extractor| {
-        // It has assertions that damaged data fails.
-        let read = AssertUnwindSafe(|| extractor.read_from_slice(payload, out));
-        match std::panic::catch_unwind(read) {
-            Ok(read) => read.map_err(|e| anyhow::anyhow!("Kraken decompression failed: {e:?}")),
-            Err(_) => {
-                *extractor = oozextract::Extractor::new();
-                bail!("Kraken decompression failed: the data is damaged")
-            }
-        }
-    })
+    // SAFETY: all `expected` bytes were written.
+    unsafe { out.advance(expected) };
+    Ok(())
 }
 
 #[cfg(not(feature = "oodle"))]
@@ -647,8 +601,6 @@ mod tests {
 #[cfg(all(test, feature = "oodle"))]
 mod kraken_tests {
     use super::*;
-
-    const BLOCK: usize = 0x40000;
 
     fn dcx(payload: &[u8], uncompressed: usize) -> Vec<u8> {
         let mut data = compress_dflt(b"");
