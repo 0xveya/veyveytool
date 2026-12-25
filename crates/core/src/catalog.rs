@@ -333,6 +333,9 @@ mod bloodborne_controls {
     pub const PLAYER: &[Command] = &[
         Command::Toggle(&bloodborne::player::NoDeath),
         Command::Toggle(&bloodborne::player::InfiniteStamina),
+        Command::Toggle(&bloodborne::player::AllNoDead),
+        Command::Toggle(&bloodborne::player::AllNoDamage),
+        Command::Toggle(&bloodborne::player::AllNoHit),
         Command::Toggle(&bloodborne::player::AllNoAttack),
         Command::Toggle(&bloodborne::player::AllNoMove),
         Command::Value(ValCmd::I32(&bloodborne::player::Health)),

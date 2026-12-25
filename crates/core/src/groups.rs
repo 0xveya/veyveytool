@@ -77,6 +77,7 @@ const GROUPS: &[Group] = &[
         "Everyone",
         &[
             ("All No Death", "No Death"),
+            ("All No Dead", "No Death"),
             ("All No Damage", "No Damage"),
             ("All No Hit", "No Hit"),
             ("All No Attack", "No Attack"),

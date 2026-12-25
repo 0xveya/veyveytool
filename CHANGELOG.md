@@ -18,6 +18,7 @@ since your build.
   per element, and "Live" lights up the attack it does. Its chart can make the
   enemy you target repeat an attack.
 - Dark Souls Remastered has a game speed outside the camera.
+- Bloodborne: no death, no damage and no hit for everyone.
 
 ### Fixed
 
