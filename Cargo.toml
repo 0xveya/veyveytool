@@ -150,6 +150,7 @@ members = [
     "crates/saves",
     "crates/avif",
     "crates/icons",
+    "crates/emotes",
     "crates/fxr",
     "crates/sfx",
     "crates/overlay",

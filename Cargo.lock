@@ -8588,6 +8588,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-emotes"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "veyveytool-avif",
+ "veyveytool-fuzzy",
+ "veyveytool-icons",
+]
+
+[[package]]
 name = "veyveytool-er"
 version = "0.0.1"
 dependencies = [
