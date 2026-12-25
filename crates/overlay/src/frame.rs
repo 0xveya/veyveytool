@@ -465,11 +465,23 @@ impl Frame {
     }
 
     pub fn text(&mut self, position: Vec2, text: &str, color: Color, size: f32) -> &mut Self {
+        self.text_with(position, text, color, size, 0)
+    }
+
+    /// Text with `CENTERED`, `RIGHT` and `PLAIN` of [`crate::protocol`].
+    pub fn text_with(
+        &mut self,
+        position: Vec2,
+        text: &str,
+        color: Color,
+        size: f32,
+        flags: u32,
+    ) -> &mut Self {
         let text = truncate_text(text);
         self.record(Kind::Text)
             .u32(color.0)
             .f32(size)
-            .u32(0)
+            .u32(flags)
             .v2(position)
             .u32(text.len() as u32)
             .bytes(text.as_bytes())

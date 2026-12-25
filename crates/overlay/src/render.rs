@@ -28,7 +28,7 @@ pub trait Painter {
         filled: bool,
     );
     /// `position` is the top-left corner of the text.
-    fn text(&mut self, position: Vec2, color: Color, size: f32, text: &str);
+    fn text(&mut self, position: Vec2, color: Color, size: f32, text: &str, shadow: bool);
     /// Size of `text` in pixels, for centering.
     fn text_size(&self, size: f32, text: &str) -> Vec2 {
         [text.chars().count() as f32 * size * 0.5, size]
@@ -475,10 +475,12 @@ pub fn render(
                     let s = text_size(size);
                     let at = if flags & p::CENTERED != 0 {
                         centered(painter, position, s, text)
+                    } else if flags & p::RIGHT != 0 {
+                        [position[0] - painter.text_size(s, text)[0], position[1]]
                     } else {
                         position
                     };
-                    painter.text(at, color, s, text);
+                    painter.text(at, color, s, text, flags & p::PLAIN == 0);
                 }
                 ok
             }
@@ -603,7 +605,7 @@ fn draw_world(
             } else {
                 at
             };
-            painter.text(at, color, s, text);
+            painter.text(at, color, s, text, true);
         }
         Prim::Point3 { position } => {
             let Some(at) = finite3(position)

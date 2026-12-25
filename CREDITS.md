@@ -48,6 +48,7 @@ References, libraries, and data:
 - [BinderKeys](https://github.com/JKAnderson/BinderKeys) (Apache-2.0): [`crates/unpacker/data/binder-keys/LICENSE`](crates/unpacker/data/binder-keys/LICENSE)
 - [Material Symbols](https://fonts.google.com/icons) icons (Apache-2.0): [`assets/icons/LICENSE`](assets/icons/LICENSE)
 - [HitCounterManager](https://github.com/topeterk/HitCounterManager) and [peepoRun](https://github.com/cometpuppy/peeporun) (MIT), like AutoHitCounter: `LICENSE.*` in [`crates/stream/web`](crates/stream/web)
+- [Inter](https://github.com/rsms/inter) font, the letters the in-game overlay needs (OFL-1.1): [`crates/overlay-dll/fonts/LICENSE.Inter`](crates/overlay-dll/fonts/LICENSE.Inter)
 - [Fontdiner Swanky](https://fonts.google.com/specimen/Fontdiner+Swanky) font (Apache-2.0): [`crates/stream/web/fonts/LICENSE.FontdinerSwanky`](crates/stream/web/fonts/LICENSE.FontdinerSwanky)
 - [Smithbox](https://github.com/vawser/Smithbox) name aliases (GPL-3.0): [`crates/names/data/SOURCE`](crates/names/data/SOURCE)
 - Enemy name tables in `crates/inspector/data/` (DS1–DS3, ER) and original map pin icons in `assets/map-icons/` are GPL-3.0.

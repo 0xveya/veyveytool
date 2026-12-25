@@ -19,6 +19,10 @@ since your build.
 - Dark Souls III: "Stutter Fix", like the one in Elden Ring.
 - Elden Ring: "No Achievements".
 
+### Changed
+
+- What veyveytool writes over the game uses the font of the app.
+
 ### Fixed
 
 - The free camera waits until the game has loaded. Turned on during a loading

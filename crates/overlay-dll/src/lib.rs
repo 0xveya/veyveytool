@@ -205,10 +205,11 @@ impl Painter for DrawPainter<'_> {
             .build();
     }
 
-    fn text(&mut self, position: Vec2, color: Color, size: f32, text: &str) {
+    fn text(&mut self, position: Vec2, color: Color, size: f32, text: &str, has_shadow: bool) {
         let range = text.as_bytes().as_ptr_range();
         let shadow = Color::BLACK.with_alpha(color.to_rgba()[3] / 4 * 3);
-        for (offset, c) in [([1., 1.], shadow), ([0., 0.], color)] {
+        let passes = [([1., 1.], shadow), ([0., 0.], color)];
+        for (offset, c) in &passes[usize::from(!has_shadow)..] {
             let pos = sys::ImVec2 {
                 x: position[0] + offset[0],
                 y: position[1] + offset[1],
@@ -249,6 +250,13 @@ impl Painter for DrawPainter<'_> {
         [out.x, out.y]
     }
 }
+
+/// What the bundled font has: first and last character of each range, ended
+/// by a 0.
+const GLYPHS: &[u32] = &[
+    0x20, 0x7e, 0xa0, 0x17f, 0x2013, 0x201e, 0x2022, 0x2022, 0x2026, 0x2026, 0x2190, 0x2193,
+    0x2212, 0x2212, 0,
+];
 
 struct Overlay {
     backend: Backend,
@@ -469,9 +477,11 @@ impl ImguiRenderLoop for Overlay {
             imgui::ConfigFlags::NO_MOUSE | imgui::ConfigFlags::NO_MOUSE_CURSOR_CHANGE;
         io.mouse_draw_cursor = false;
         // One larger atlas font scales down cleanly to any text size.
-        ctx.fonts().add_font(&[imgui::FontSource::DefaultFontData {
+        ctx.fonts().add_font(&[imgui::FontSource::TtfData {
+            data: include_bytes!("../fonts/Inter-Medium.ttf"),
+            size_pixels: 26.,
             config: Some(imgui::FontConfig {
-                size_pixels: 26.,
+                glyph_ranges: imgui::FontGlyphRanges::from_slice(GLYPHS),
                 ..Default::default()
             }),
         }]);

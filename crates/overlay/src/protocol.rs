@@ -298,6 +298,10 @@ pub const FILLED: u32 = 1;
 pub const CLOSED: u32 = 2;
 /// Text is centered on its position instead of starting there.
 pub const CENTERED: u32 = 4;
+/// Text ends at its position instead of starting there.
+pub const RIGHT: u32 = 8;
+/// Text has no shadow, for text on something drawn under it.
+pub const PLAIN: u32 = 16;
 
 /// Largest record, from its 16-bit size field (rounded down to 4).
 pub const MAX_RECORD: usize = 0xfffc;

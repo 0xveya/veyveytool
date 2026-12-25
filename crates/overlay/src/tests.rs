@@ -60,7 +60,7 @@ impl Painter for Recorder {
     fn rect(&mut self, _: Vec2, _: Vec2, _: Color, _: f32, _: f32, filled: bool) {
         self.calls.push(format!("rect {filled}"));
     }
-    fn text(&mut self, at: Vec2, _: Color, _: f32, text: &str) {
+    fn text(&mut self, at: Vec2, _: Color, _: f32, text: &str, _: bool) {
         self.calls
             .push(format!("text {:.0},{:.0} {text}", at[0], at[1]));
     }
@@ -199,6 +199,7 @@ fn frames_publish_and_render_through_the_buffer() {
     frame.set_camera(&camera());
     frame
         .text([10., 10.], "veyveytool", Color::WHITE, 18.)
+        .text_with([100., 40.], "four", Color::WHITE, 10., p::RIGHT | p::PLAIN)
         .line([0., 0.], [100., 100.], Color::RED, 2.)
         .fill_rect([5., 5.], [50., 50.], Color::BLACK.with_alpha(128), 4.)
         .circle([200., 200.], 20., Color::GREEN, 2.)
@@ -223,13 +224,14 @@ fn frames_publish_and_render_through_the_buffer() {
     };
     let mut painter = Recorder::default();
     let drawn = render::render(image, Some(&m), VIEWPORT, &mut painter).unwrap();
-    assert_eq!(drawn, 9);
+    assert_eq!(drawn, 10);
     assert!(
         painter.calls.contains(&"circle 960,540 6 true".to_string()),
         "{:?}",
         painter.calls
     );
     assert!(painter.calls.contains(&"text 10,10 veyveytool".to_string()));
+    assert!(painter.calls.contains(&"text 80,40 four".to_string()));
     // 12 box edges + 1 line; sphere rings and the clipped polyline are polylines.
     assert_eq!(painter.lines.len(), 13);
     assert_eq!(
@@ -245,7 +247,7 @@ fn frames_publish_and_render_through_the_buffer() {
     let mut painter = Recorder::default();
     assert_eq!(
         render::render(image, None, VIEWPORT, &mut painter).unwrap(),
-        4
+        5
     );
 
     // A second publish goes to the other slot and is picked up.
