@@ -13,23 +13,27 @@
 - Repeat a boss's attack, and set its health.
 - See which attacks a boss can pick from where you stand, with its AI, animations and hitboxes.
 - Save organizer that shares its library with [bawa](https://github.com/sarowish/bawa).
-- Import saves from the SoulsSpeedruns and Sekiro save organizers.
+- Saves that bring settings along, like always No Death.
+- Hit counter that counts on its own, with an overlay for OBS.
+- Import saves from the SoulsSpeedruns and Sekiro save organizers, and runs from AutoHitCounter, HitCounterManager and peepoRun.
 - 2D maps, and a 3D view of the game's levels.
 - Free camera with saved spots and paths.
 - Notes, and layouts you can build yourself.
 - Global hotkeys for keyboard and controller.
 
-| Game | Practice | Saves | Bosses | 3D map | Free camera |
-| --- | :---: | :---: | :---: | :---: | :---: |
-| Dark Souls Remastered | ✔️ | ✔️ | ✔️ | ✔️ | ✔️ |
-| Dark Souls II: SotFS | ✔️ | ✔️ | ✔️ | ✔️ | ✔️ |
-| Dark Souls III | ✔️ | ✔️ | ✔️ | ✔️ | ✔️ |
-| Elden Ring | ✔️ | ✔️ | ✔️ | ✔️ | ✔️ |
-| Sekiro | ❌ | ✔️ | ❌ | ❌ | ❌ |
-| Bloodborne (shadPS4) | not done | ❌ | ❌ | ❌ | ❌ |
+| Game | Practice | Saves | Hits | Bosses | 3D map | Free camera |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Dark Souls Remastered | ✔️ | ✔️ | ✔️ | ✔️ | ✔️ | ✔️ |
+| Dark Souls II: SotFS | ✔️ | ✔️ | ✔️ | ✔️ | ✔️ | ✔️ |
+| Dark Souls III | ✔️ | ✔️ | ✔️ | ✔️ | ✔️ | ✔️ |
+| Elden Ring | ✔️ | ✔️ | ✔️ | ✔️ | ✔️ | ✔️ |
+| Sekiro | ❌ | ✔️ | by key | ❌ | ❌ | ❌ |
+| Bloodborne (shadPS4) | not done | ❌ | by key | ❌ | ❌ | ❌ |
 
 Tested in Dark Souls Remastered 1.03.1, Dark Souls II: SotFS 1.03, Dark Souls III 1.15.2 and Elden Ring 1.17.2.
 Older versions are supported too, but are mostly untested.
+
+Hits that count on their own were tried in Dark Souls Remastered 1.03.1 and Dark Souls III 1.15.2 so far.
 
 > [!WARNING]
 > Only use it offline. It changes the running game, which can get you banned.

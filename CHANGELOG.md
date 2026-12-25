@@ -4,9 +4,10 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
-## Unreleased
+## 0.6.0 — 2026-12-25
 
 ### Added
+
 - Hits: a new tab that counts the hits you take in each split of a run. It
   keeps the best attempt, the shortest times and what happened in earlier
   attempts, and shows how you're doing against the best. It works as a pane in
