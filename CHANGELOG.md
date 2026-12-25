@@ -25,6 +25,7 @@ since your build.
 - Click a run's name to switch to another one: search, favorites, how each one
   went, and ready-made runs for every game, such as all bosses or only the
   story. Pick several games to play them in a row.
+- Hits opens up in the sidebar too, to jump to a run or to another game's runs.
 - "Look" in the Hits tab changes the splits: colors, alternating rows, columns
   and their order, sizes, and areas as a column or as headings that fold.
 - Splits know what they're about: the boss that ends them, places, items and

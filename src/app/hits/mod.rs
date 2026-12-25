@@ -5,6 +5,7 @@ mod import;
 mod look;
 mod overlay;
 mod picker;
+mod sidebar;
 mod timer;
 mod view;
 mod wheel;

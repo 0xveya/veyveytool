@@ -101,24 +101,35 @@ impl Desktop {
         }
     }
 
+    /// Every run under the id of its game, in the order they were made.
+    pub(super) fn runs_by_game(&self) -> Vec<(&'static str, Vec<&Run>)> {
+        let ids = (GAMES.into_iter().map(game_id)).chain([SEVERAL, ""]);
+        ids.map(|id| {
+            let runs =
+                (self.saves.runs.entries.iter()).filter(|run| match run.games().as_slice() {
+                    [] => id.is_empty(),
+                    [game] => *game == id,
+                    _ => id == SEVERAL,
+                });
+            (id, runs.collect::<Vec<_>>())
+        })
+        .filter(|(_, runs)| !runs.is_empty())
+        .collect()
+    }
+
     /// The runs that match, under their games: the one that's shown first, and
     /// in each the starred ones and then those that were open last.
     fn known_runs(&self, query: &str) -> Vec<(String, Vec<Known>)> {
         let open = self.hits_game();
-        let mut ids: Vec<&str> = GAMES.into_iter().map(game_id).collect();
-        ids.sort_by_key(|id| *id != open);
-        ids.insert(1, SEVERAL);
-        ids.push("");
         let kept = &self.hits.kept;
-        (ids.into_iter())
-            .filter_map(|id| {
-                let mut runs: Vec<_> = (self.saves.runs.entries.iter())
-                    .filter(|run| match run.games().as_slice() {
-                        [] => id.is_empty(),
-                        [game] => *game == id,
-                        _ => id == SEVERAL,
-                    })
-                    .collect();
+        let mut games = self.runs_by_game();
+        games.sort_by_key(|(id, _)| match *id {
+            id if id == open => 0,
+            SEVERAL => 1,
+            _ => 2,
+        });
+        (games.into_iter())
+            .filter_map(|(id, mut runs)| {
                 runs.sort_by_key(|run| {
                     let recent = kept.recent.iter().position(|key| *key == run.key);
                     (

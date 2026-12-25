@@ -1,9 +1,7 @@
 //! The games and profiles below "Saves" in the sidebar.
 use super::*;
 use veyveytool_core::sidebar::Group;
-use views::below;
-
-const ROW: f32 = 30.;
+use views::{Entry, below};
 
 impl Desktop {
     /// Saves with its games below it, and the profiles of the open one.
@@ -40,43 +38,22 @@ impl Desktop {
             } else {
                 &[]
             };
-            let show = SavesAction::Game(game.id);
-            let here = active && open && profiles.is_empty();
-            rows.push(self.sidebar_saves_of(&game.name, 0., here, show, cx));
+            let mut add = |name: &str, nested, here, show: SavesAction| {
+                let entry = Entry {
+                    id: format!("{show:?}"),
+                    name,
+                    nested,
+                    here: active && here,
+                };
+                rows.push(self.sidebar_entry(Tab::Saves, entry, Action::Saves(show), cx));
+            };
+            let here = open && profiles.is_empty();
+            add(&game.name, false, here, SavesAction::Game(game.id));
             for profile in profiles {
-                let here = active && view.profile == Some(profile.id);
-                let show = SavesAction::Profile(profile.id);
-                rows.push(self.sidebar_saves_of(&profile.name, 14., here, show, cx));
+                let here = view.profile == Some(profile.id);
+                add(&profile.name, true, here, SavesAction::Profile(profile.id));
             }
         }
         rows
-    }
-
-    fn sidebar_saves_of(
-        &self,
-        name: &str,
-        inset: f32,
-        here: bool,
-        show: SavesAction,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        let accent = self.ui.appearance.accent();
-        row()
-            .id(SharedString::from(format!("sidebar-{show:?}")))
-            .h(dp(ROW))
-            .pl(dp(8. + inset))
-            .pr_2()
-            .rounded_md()
-            .cursor_pointer()
-            .hover(|row| row.bg(rgb(HOVER)))
-            .when(here, |row| row.bg(rgb(HOVER)).text_color(rgb(accent)))
-            .child(label(name.to_owned()).truncate())
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.action(Action::Go(Destination::Tab(Tab::Saves)), window, cx);
-                if !here {
-                    this.action(Action::Saves(show.clone()), window, cx);
-                }
-            }))
-            .into_any_element()
     }
 }

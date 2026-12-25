@@ -26,6 +26,8 @@ pub enum Group {
     Practice,
     /// The games and profiles with saves, folded at first.
     Saves,
+    /// The runs whose hits are counted, folded at first.
+    Hits,
     Workspaces,
 }
 
@@ -38,6 +40,8 @@ pub struct Sidebar {
     collapsed: Vec<Group>,
     /// Saves is unfolded.
     saves: bool,
+    /// Hits is unfolded.
+    hits: bool,
     /// The sidebar is collapsed to icons only.
     rail: bool,
 }
@@ -49,6 +53,7 @@ impl Default for Sidebar {
             hidden: Vec::new(),
             collapsed: Vec::new(),
             saves: false,
+            hits: false,
             rail: false,
         }
     }
@@ -75,6 +80,7 @@ impl Sidebar {
     pub fn is_collapsed(&self, group: Group) -> bool {
         match group {
             Group::Saves => !self.saves,
+            Group::Hits => !self.hits,
             _ => self.collapsed.contains(&group),
         }
     }
@@ -120,6 +126,7 @@ impl Sidebar {
                 }
             }
             Edit::Collapse(Group::Saves) => self.saves = !self.saves,
+            Edit::Collapse(Group::Hits) => self.hits = !self.hits,
             Edit::Collapse(group) => {
                 if self.collapsed.contains(&group) {
                     self.collapsed.retain(|other| *other != group);
@@ -165,15 +172,19 @@ mod tests {
     }
 
     #[test]
-    fn saves_stay_unfolded() {
-        let mut sidebar = Sidebar::default();
-        sidebar.edit(Edit::Collapse(Group::Saves), Game::EldenRing);
-        assert!(!sidebar.is_collapsed(Group::Saves));
-        assert!(!sidebar.is_collapsed(Group::Practice));
-        let again: Sidebar = toml::from_str(&toml::to_string(&sidebar).unwrap()).unwrap();
-        assert!(!again.is_collapsed(Group::Saves));
-        sidebar.edit(Edit::Collapse(Group::Saves), Game::EldenRing);
-        assert!(sidebar.is_collapsed(Group::Saves));
+    fn saves_and_hits_stay_unfolded() {
+        for group in [Group::Saves, Group::Hits] {
+            let mut sidebar = Sidebar::default();
+            assert!(sidebar.is_collapsed(group));
+            sidebar.edit(Edit::Collapse(group), Game::EldenRing);
+            let again: Sidebar = toml::from_str(&toml::to_string(&sidebar).unwrap()).unwrap();
+            for other in [Group::Practice, Group::Saves, Group::Hits] {
+                let is_folded = other != Group::Practice && other != group;
+                assert_eq!(again.is_collapsed(other), is_folded, "{other:?}");
+            }
+            sidebar.edit(Edit::Collapse(group), Game::EldenRing);
+            assert!(sidebar.is_collapsed(group));
+        }
     }
 
     #[test]

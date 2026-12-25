@@ -5,6 +5,16 @@ use panes::arrange::Arrange;
 pub(in crate::app) use reorder::Reorder;
 use veyveytool_core::custom::CustomWorkspace;
 
+/// Something that's listed below a destination.
+pub(in crate::app) struct Entry<'a> {
+    pub(in crate::app) id: String,
+    pub(in crate::app) name: &'a str,
+    /// It belongs to the one above.
+    pub(in crate::app) nested: bool,
+    /// It's what is open.
+    pub(in crate::app) here: bool,
+}
+
 impl Desktop {
     /// Sidebar width: an icon rail when collapsed.
     pub(in crate::app) fn sidebar_width(&self, window: &Window) -> f32 {
@@ -98,6 +108,40 @@ impl Desktop {
                     )
                 },
             )
+    }
+
+    /// Something of `tab` that's listed below it. A click shows it there.
+    pub(in crate::app) fn sidebar_entry(
+        &self,
+        tab: Tab,
+        entry: Entry,
+        show: Action,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let Entry {
+            id,
+            name,
+            nested,
+            here,
+        } = entry;
+        let accent = self.ui.appearance.accent();
+        row()
+            .id(SharedString::from(format!("sidebar-{tab:?}-{id}")))
+            .h(dp(30.))
+            .pl(dp(if nested { 22. } else { 8. }))
+            .pr_2()
+            .rounded_md()
+            .cursor_pointer()
+            .hover(|row| row.bg(rgb(HOVER)))
+            .when(here, |row| row.bg(rgb(HOVER)).text_color(rgb(accent)))
+            .child(label(name.to_owned()).truncate())
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.action(Action::Go(Destination::Tab(tab)), window, cx);
+                if !here {
+                    this.action(show.clone(), window, cx);
+                }
+            }))
+            .into_any_element()
     }
 
     /// Hides `page`, and switches any page on or off.
