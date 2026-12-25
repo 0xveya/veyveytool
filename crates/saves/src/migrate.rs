@@ -39,7 +39,10 @@ pub fn migrate(
                 there += imported.there;
                 unread.append(&mut source.unread);
                 unread.extend(imported.failed.into_iter().map(|(file, _)| file));
-                games.push((source.game, organizer.has_save_file(imported.game)));
+                // Several organizers can have saves of one game.
+                if !games.iter().any(|(game, _)| *game == source.game) {
+                    games.push((source.game, organizer.has_save_file(imported.game)));
+                }
                 migrated.done.push(source.id);
             }
             Err(error) => {
