@@ -28,14 +28,6 @@ pub(super) fn counted(count: usize, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
 }
 
-pub(super) fn size(bytes: u64) -> String {
-    match bytes {
-        0..1024 => format!("{bytes} B"),
-        1024..1_048_576 => format!("{:.0} KB", bytes as f64 / 1024.),
-        _ => format!("{:.1} MB", bytes as f64 / 1_048_576.),
-    }
-}
-
 /// A name as the tree shows it.
 pub(super) fn shown_name(node: &veyveytool_saves::Node, config: &Config) -> String {
     if config.hide_extensions
@@ -705,14 +697,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Config, fixture::Library, shown_name, size};
-
-    #[test]
-    fn sizes_change_unit_at_their_edges() {
-        assert_eq!(size(1023), "1023 B");
-        assert_eq!(size(1024), "1 KB");
-        assert_eq!(size(1_048_576), "1.0 MB");
-    }
+    use super::{Config, fixture::Library, shown_name};
 
     #[test]
     fn only_the_extension_of_a_save_is_hidden() {

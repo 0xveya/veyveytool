@@ -10,6 +10,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail};
 use std::{
+    collections::BTreeSet,
     fs::{self, File},
     io::{self, Read},
     path::{Component, Path, PathBuf},
@@ -43,8 +44,53 @@ pub struct Source {
     pub unread: Vec<PathBuf>,
     /// Why it can't be imported like this.
     pub problem: Option<String>,
+    /// What its copies would take, once [`measured`](Self::measure).
+    pub space: Option<Space>,
     layout: Layout,
     not: Option<Foreign>,
+}
+
+/// The space that importing takes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Space {
+    /// At most, in bytes; none if the copies share the originals' data.
+    pub takes: u64,
+    /// What the disk has left for them.
+    pub free: Option<u64>,
+}
+
+impl std::iter::Sum for Space {
+    fn sum<I: Iterator<Item = Self>>(spaces: I) -> Self {
+        spaces.fold(Self::default(), |all, space| Self {
+            takes: all.takes + space.takes,
+            free: all.free.or(space.free),
+        })
+    }
+}
+
+/// Like "takes up to 1.2 GB", and what is left if that's more than there is.
+impl std::fmt::Display for Space {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.takes == 0 {
+            return out.write_str("takes no extra space");
+        }
+        write!(out, "takes up to {}", size(self.takes))?;
+        match self.free {
+            Some(free) if free < self.takes => write!(out, ", {} left", size(free)),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// A file size, as people read it.
+#[must_use]
+pub fn size(bytes: u64) -> String {
+    match bytes {
+        0..1024 => format!("{bytes} B"),
+        1024..1_048_576 => format!("{:.0} KB", bytes as f64 / 1024.),
+        1_048_576..1_073_741_824 => format!("{:.1} MB", bytes as f64 / 1_048_576.),
+        _ => format!("{:.1} GB", bytes as f64 / 1_073_741_824.),
+    }
 }
 
 /// How an organizer keeps saves in its folder.
@@ -97,6 +143,7 @@ impl Source {
             fits: Vec::new(),
             unread: Vec::new(),
             problem: None,
+            space: None,
             layout,
             not: None,
         }
@@ -109,6 +156,20 @@ impl Source {
     pub fn bytes(&self) -> u64 {
         let files = self.profiles.iter().flat_map(|p| &p.files);
         files.map(|file| file.bytes).sum()
+    }
+
+    /// Finds out how much space importing it into the library takes.
+    pub fn measure(&mut self, library: &Path) {
+        let mut files = self.profiles.iter().flat_map(|profile| &profile.files);
+        // An empty one says nothing.
+        let first = files.find(|file| file.bytes > 0);
+        self.space = Some(match first {
+            Some(file) if !veyveytool_clone::is_free(&file.from, library) => Space {
+                takes: self.bytes(),
+                free: veyveytool_clone::free_space(library),
+            },
+            _ => Space::default(),
+        });
     }
 
     /// Whether it can be imported without asking anything.
@@ -871,45 +932,72 @@ pub(crate) fn copy(file: &Copy, folder: &Path) -> Result<bool> {
     Ok(true)
 }
 
+/// What a copy is called until it's whole.
+const STAGED: (&str, &str) = (".veyveytool-", ".tmp");
+
+/// Removes what an import that was cut off left where `profile` goes.
+pub(crate) fn remove_cut_off(profile: &Profile, folder: &Path) {
+    // One that runs elsewhere right now keeps its own.
+    let is_old = |path: &Path| {
+        let changed = path.metadata().and_then(|meta| meta.modified());
+        let age = changed.ok().and_then(|time| time.elapsed().ok());
+        age.is_some_and(|age| age.as_secs() > 3600)
+    };
+    let folders: BTreeSet<_> = (profile.files.iter())
+        .filter_map(|file| file.to.parent())
+        .collect();
+    let items = (folders.iter()).filter_map(|inner| fs::read_dir(folder.join(inner)).ok());
+    for item in items.flatten().flatten() {
+        let name = item.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(STAGED.0) && name.ends_with(STAGED.1) && is_old(&item.path()) {
+            let _ = fs::remove_file(item.path());
+        }
+    }
+}
+
 /// Whether an error from [`copy`] would also happen to every other save.
 pub(crate) fn is_final(error: &anyhow::Error) -> bool {
+    is_full(error) || is_caused_by(error, &[io::ErrorKind::ReadOnlyFilesystem])
+}
+
+/// Whether an error from [`copy`] is about space.
+pub(crate) fn is_full(error: &anyhow::Error) -> bool {
     use io::ErrorKind as Kind;
+    is_caused_by(error, &[Kind::StorageFull, Kind::QuotaExceeded])
+}
+
+fn is_caused_by(error: &anyhow::Error, kinds: &[io::ErrorKind]) -> bool {
     (error.chain())
         .filter_map(|cause| cause.downcast_ref::<io::Error>())
-        .any(|error| {
-            matches!(
-                error.kind(),
-                Kind::StorageFull | Kind::QuotaExceeded | Kind::ReadOnlyFilesystem
-            )
-        })
+        .any(|error| kinds.contains(&error.kind()))
 }
 
 /// Copies to a file that doesn't exist, which only appears once it's whole.
 fn copy_new(from: &Path, to: &Path) -> io::Result<()> {
     let folder = to.parent().ok_or(io::ErrorKind::NotFound)?;
     // Hidden, so a copy that was cut short is never taken for a save.
-    let staged = folder.join(format!(".veyveytool-{:016x}.tmp", fastrand::u64(..)));
+    let staged = folder.join(format!(
+        "{}{:016x}{}",
+        STAGED.0,
+        fastrand::u64(..),
+        STAGED.1
+    ));
     let result = (|| {
-        let mut source = File::open(from)?;
-        let mut copy = File::create_new(&staged)?;
-        io::copy(&mut source, &mut copy)?;
+        // Never a link: the other organizer or its game may write to the file.
+        veyveytool_clone::copy(from, &staged)?;
         // Permissions aren't copied: a read-only save couldn't be replaced.
-        if let Ok(time) = source.metadata().and_then(|meta| meta.modified()) {
+        let copy = File::options().write(true).open(&staged)?;
+        if let Ok(time) = from.metadata().and_then(|meta| meta.modified()) {
             let _ = copy.set_modified(time);
         }
+        copy.sync_all()?;
         drop(copy);
         fs::hard_link(&staged, to).or_else(|error| match error.kind() {
             io::ErrorKind::AlreadyExists => Err(error),
             // No links on this filesystem. A rename could replace a file that
             // was just made; this can't.
-            _ => {
-                let mut target = File::create_new(to)?;
-                io::copy(&mut File::open(&staged)?, &mut target)
-                    .map(|_| ())
-                    .inspect_err(|_| {
-                        let _ = fs::remove_file(to);
-                    })
-            }
+            _ => veyveytool_clone::copy(&staged, to).map(|_| ()),
         })
     })();
     let _ = fs::remove_file(&staged);
@@ -1196,6 +1284,28 @@ mod tests {
             assert_eq!(found[0].game, "Lies of P");
             assert_eq!(targets(&found[0]), ["Any%/one"]);
         }
+    }
+
+    #[test]
+    fn the_space_it_takes_is_told() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), &["from/Any%/a.sl2"]);
+        let mut source = folder(&dir.path().join("from"), &[]).unwrap().remove(0);
+        source.measure(&dir.path().join("library/not/there"));
+        let space = source.space.unwrap();
+        assert!([0, source.bytes()].contains(&space.takes));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        let copied = Space {
+            takes: 3 << 30,
+            free: Some(5 << 30),
+        };
+        assert_eq!(copied.to_string(), "takes up to 3.0 GB");
+        let all: Space = [copied, copied].into_iter().sum();
+        assert_eq!(all.to_string(), "takes up to 6.0 GB, 5.0 GB left");
+        assert_eq!(Space::default().to_string(), "takes no extra space");
+        assert_eq!(size(1023), "1023 B");
+        assert_eq!(size(1024), "1 KB");
+        assert_eq!(size(1_048_576), "1.0 MB");
     }
 
     #[test]

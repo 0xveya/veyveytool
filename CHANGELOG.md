@@ -45,6 +45,11 @@ since your build.
 - Setup's import in the app: Settings → General → Import… (or search for a
   tool's name with Ctrl+K) looks for other save organizers and hit counters and
   brings along what you tick.
+- Saves imported from another organizer take no extra space on Btrfs, XFS and
+  Windows' Dev Drives. On other disks only what's really in a save is copied,
+  which is about a quarter of an Elden Ring save, and even less on Windows. The
+  import says how much it takes before it starts and never fills up the disk.
+  Your copies and the other organizer's files never change each other.
 
 ## 0.5.51 — 2026-12-25
 

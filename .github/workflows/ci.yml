@@ -62,6 +62,18 @@ jobs:
           key: ${{ matrix.name }}-${{ matrix.os }}
           # Only master's cache helps other branches, and all of them share 10 GB.
           save: ${{ github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch' }}
+      # The runners' own disks can't share data between files.
+      - name: Add a disk with ReFS
+        if: runner.os == 'Windows' && matrix.name == 'Tests'
+        shell: pwsh
+        run: |
+          $disk = "$env:RUNNER_TEMP\clones.vhdx"
+          "create vdisk file=$disk maximum=10240 type=expandable`nselect vdisk file=$disk`nattach vdisk" |
+            Set-Content "$disk.txt"
+          diskpart /s "$disk.txt"
+          $volume = Get-DiskImage $disk | Get-Disk | Initialize-Disk -PartitionStyle GPT -PassThru |
+            New-Partition -AssignDriveLetter -UseMaximumSize | Format-Volume -FileSystem ReFS
+          "VEYVEYTOOL_TEST_CLONES=$($volume.DriveLetter):\" >> $env:GITHUB_ENV
       - run: mise run --jobs 1 ${{ matrix.tasks }}
         env:
           # Mesa draws in software here, so a skipped GPU test is a mistake.
