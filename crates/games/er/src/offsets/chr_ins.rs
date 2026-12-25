@@ -58,12 +58,12 @@ pub mod speffect_offsets {
     pub const HEAD: i32 = 0x8;
 }
 
-pub mod speffect_entry {
-    pub const ID: i32 = 0x8;
-    pub const NEXT: i32 = 0x30;
-    pub const TIME_LEFT: i32 = 0x40;
-    pub const DURATION: i32 = 0x48;
-}
+pub const SPEFFECT_ENTRY: veyveytool_game::effects::Layout = veyveytool_game::effects::Layout {
+    id: 0x8,
+    next: 0x30,
+    time_left: 0x40,
+    duration: 0x48,
+};
 
 pub mod ai_think_offsets {
     use veyveytool_memory::{

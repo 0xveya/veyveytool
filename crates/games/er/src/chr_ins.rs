@@ -18,6 +18,7 @@ use {
     std::time::Duration,
     veyveytool_game::{
         command::NOTHING_TO_REPEAT,
+        effects::{self, ActiveEffect},
         pointer_cache::{PointerCache, PointerKey},
     },
     veyveytool_memory::asm::DWORD,
@@ -25,7 +26,6 @@ use {
         address::{ChainReadExt, POINTER, Pointer},
         attached::version,
         game_version::EldenRingVersion::{self, Version1_7_0},
-        slice_ops::read_from_slice,
         sys::{call::Arg, read, read_pointer, sys_error::SysResult, write_address},
     },
 };
@@ -33,14 +33,6 @@ use {
 pub struct ChrIns {
     pub base: Pointer,
     pub pointers: PointerCache<ResolvedChrPtr>,
-}
-
-/// One active effect and its remaining time.
-#[derive(Clone, Copy, Debug)]
-pub struct ActiveEffect {
-    pub id: u32,
-    pub time_left: f32,
-    pub duration: f32,
 }
 
 impl ChrIns {
@@ -55,8 +47,7 @@ impl ChrIns {
             })
     }
 
-    /// The game's live effect chain, one read per node. A chain that loops
-    /// back on itself (a node freed mid-walk) is an error, not a hang.
+    /// The game's live effect chain.
     pub fn active_effects(&mut self) -> anyhow::Result<Vec<ActiveEffect>> {
         let mut effects = Vec::new();
         self.any_effect(|effect| {
@@ -66,40 +57,11 @@ impl ChrIns {
         Ok(effects)
     }
 
-    fn any_effect(
-        &mut self,
-        mut matches: impl FnMut(ActiveEffect) -> bool,
-    ) -> anyhow::Result<bool> {
-        let mut node = self
+    fn any_effect(&mut self, matches: impl FnMut(ActiveEffect) -> bool) -> anyhow::Result<bool> {
+        let first = self
             .get_ptr(ResolvedChrPtr::SpecialEffect)
             .read_ptr(speffect_offsets::HEAD)?;
-        // A node to come back to in a loop, replaced after 1, 2, 4, … steps.
-        let mut mark = 0;
-        for step in 1u32.. {
-            if node.is_null() {
-                break;
-            }
-            ensure!(
-                step <= 1024 && node.address != mark,
-                "Invalid special effect chain"
-            );
-            if step.is_power_of_two() {
-                mark = node.address;
-            }
-            let data = read::<[u8; 0x4c]>(node)?;
-            if matches(ActiveEffect {
-                id: read_from_slice(&data, speffect_entry::ID as u64)?,
-                time_left: read_from_slice(&data, speffect_entry::TIME_LEFT as u64)?,
-                duration: read_from_slice(&data, speffect_entry::DURATION as u64)?,
-            }) {
-                return Ok(true);
-            }
-            node = Pointer::new(
-                read_from_slice(&data, speffect_entry::NEXT as u64)?,
-                node.game,
-            );
-        }
-        Ok(false)
+        effects::any::<0x4c>(first, &SPEFFECT_ENTRY, matches)
     }
 
     pub fn get_current_hp(&mut self) -> SysResult<i32> {
@@ -504,10 +466,10 @@ mod tests {
         game.put(CHR + offsets::chr_ins::SPECIAL_EFFECT as u64, EFFECTS)
             .put(EFFECTS + speffect_offsets::HEAD as u64, FIRST);
         for (node, id, next) in [(FIRST, 10u32, SECOND), (SECOND, 20, last_next)] {
-            game.put(node + speffect_entry::ID as u64, id)
-                .put(node + speffect_entry::NEXT as u64, next)
-                .put(node + speffect_entry::TIME_LEFT as u64, 1.5f32)
-                .put(node + speffect_entry::DURATION as u64, 3.0f32);
+            game.put(node + SPEFFECT_ENTRY.id, id)
+                .put(node + SPEFFECT_ENTRY.next, next)
+                .put(node + SPEFFECT_ENTRY.time_left, 1.5f32)
+                .put(node + SPEFFECT_ENTRY.duration, 3.0f32);
         }
         game
     }

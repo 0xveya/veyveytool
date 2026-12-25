@@ -3,6 +3,7 @@ pub mod cave;
 pub mod command;
 pub mod command_registry;
 pub mod config;
+pub mod effects;
 pub mod event_flags;
 pub mod event_log;
 pub mod health;
