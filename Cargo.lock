@@ -8532,6 +8532,7 @@ dependencies = [
  "veyveytool-names",
  "veyveytool-notes",
  "veyveytool-overlay-host",
+ "veyveytool-panel",
  "veyveytool-runs",
  "veyveytool-saves",
  "veyveytool-storage",

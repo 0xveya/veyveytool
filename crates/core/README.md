@@ -35,6 +35,9 @@ bindings and command catalog exposed here.
   on (`Control`, `Action`, `Status`) into `veyveytool-storage`'s `Fights`, and
   sums stored attempts up (`summary`). The format and the rules for how an
   attempt went are in `veyveytool-fights`.
+- `game_overlay`, `game_panel` (feature `overlay`): the one link to the
+  overlay in each game, shared by layers, and the panel of
+  `veyveytool-panel` on a thread of its own.
 - `overlay` (feature `overlay`): in-game drawing helpers and test patterns
   behind `veyveytool agent overlay <game> ...`.
 - `agent`: the JSON-per-step automation CLI behind `veyveytool agent`

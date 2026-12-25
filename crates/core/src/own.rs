@@ -57,7 +57,22 @@ pub static RECORD: Own = Own {
     game: Some(fights::hotkey::GAME),
 };
 
-pub static ALL: [&Own; 3] = [&SAVES, &HITS, &RECORD];
+/// The panel over the game, and the page it opens at.
+pub static PANEL: Own = Own {
+    name: "panel",
+    label: "Game panel",
+    argument: "toggle|practice|saves|hits",
+    forms: &[
+        ("toggle", "Open or close the panel"),
+        ("practice", "Open Practice"),
+        ("saves", "Open Saves"),
+        ("hits", "Open Hits"),
+    ],
+    run: |_, _| anyhow::bail!("Open veyveytool to use its panel in the game"),
+    game: None,
+};
+
+pub static ALL: [&Own; 4] = [&SAVES, &HITS, &RECORD, &PANEL];
 
 /// The command with this name, if it isn't one of the games'.
 pub fn get(name: &str) -> Option<&'static Own> {

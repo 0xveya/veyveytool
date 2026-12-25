@@ -185,7 +185,7 @@ pub(super) struct Saves {
     count: Count,
     /// Where what's dragged over the tree or the run would go.
     drop: Option<drag::Drop>,
-    view: Arc<View>,
+    pub(super) view: Arc<View>,
     tree: Tree,
     /// The trees of profiles shown before.
     trees: HashMap<ProfileId, Tree>,
@@ -497,7 +497,10 @@ impl Desktop {
 
     fn saves_event(&mut self, event: Event, cx: &mut Context<Self>) {
         match event {
-            Event::View(view) => self.show_library(view, cx),
+            Event::View(view) => {
+                self.show_library(view, cx);
+                self.fill_panel(cx);
+            }
             Event::Select(entry) => {
                 let from_reveal = self.saves.revealing.take() == Some(entry);
                 let view = self.saves.view.clone();

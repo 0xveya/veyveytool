@@ -26,9 +26,10 @@ pub const BLOCK_ALL: u32 = p::CONTROL_BLOCK_ALL;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layer {
     Camera,
+    Panel,
 }
 
-const LAYERS: usize = 1;
+const LAYERS: usize = 2;
 
 pub type Shared = Arc<Mutex<GameOverlay>>;
 
@@ -99,6 +100,30 @@ impl GameOverlay {
 
     pub fn status(&self) -> &str {
         &self.status
+    }
+
+    /// Why there's no overlay, if it was tried.
+    pub fn problem(&self) -> Option<&str> {
+        matches!(self.link, Link::Idle(Some(_))).then_some(self.status.as_str())
+    }
+
+    /// Tries it again at once, for someone who asks for it.
+    pub fn retry(&mut self) {
+        if let Link::Idle(retry) = &mut self.link {
+            *retry = None;
+        }
+    }
+
+    /// How big the game's picture is.
+    pub fn display(&mut self) -> Option<[f32; 2]> {
+        let status = self.poll()?.status();
+        match status {
+            Ok(status) => Some(status.display).filter(|sides| sides.iter().all(|side| *side > 0.)),
+            Err(error) => {
+                self.fail(&error.into());
+                None
+            }
+        }
     }
 
     /// Goes on connecting in the background, if it isn't yet.
@@ -289,6 +314,12 @@ mod tests {
     fn inputs_stay_blocked_as_long_as_a_layer_wants_it() {
         let mut overlay = GameOverlay::new(Game::EldenRing);
         overlay.block(Layer::Camera, p::CONTROL_BLOCK_MOUSE);
+        assert_eq!(
+            overlay.control,
+            p::CONTROL_BLOCK_MOUSE | p::CONTROL_SAMPLE_INPUT
+        );
+        overlay.block(Layer::Panel, BLOCK_ALL);
+        overlay.release(Layer::Panel);
         assert_eq!(
             overlay.control,
             p::CONTROL_BLOCK_MOUSE | p::CONTROL_SAMPLE_INPUT

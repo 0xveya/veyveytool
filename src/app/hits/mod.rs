@@ -156,7 +156,7 @@ impl Desktop {
     }
 
     /// The run whose hits are counted in this game.
-    fn run_of(&self, game: &str) -> Option<&Run> {
+    pub(super) fn run_of(&self, game: &str) -> Option<&Run> {
         let run = self.saves.runs.get(self.hits.kept.runs.get(game)?)?;
         run.is_in(game).then_some(run)
     }
@@ -386,11 +386,12 @@ impl Desktop {
         self.save_now(saver::SaveTarget::Tallies, cx);
         self.show_split(ScrollStrategy::Center);
         self.feed_overlay();
+        self.fill_panel(cx);
         cx.notify();
     }
 
     /// Do something to a run; `false` if that changed nothing.
-    fn change_run(&mut self, run: &Run, change: Quick, cx: &mut Context<Self>) -> bool {
+    pub(super) fn change_run(&mut self, run: &Run, change: Quick, cx: &mut Context<Self>) -> bool {
         let is_changed = match change {
             Quick::Step(step) => self.hits.board.apply(run, step, now_ms()),
             Quick::Undo => self.hits.board.undo(run),
