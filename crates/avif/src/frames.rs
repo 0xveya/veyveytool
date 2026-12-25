@@ -1,7 +1,10 @@
 //! Decoding, one frame at a time.
-use crate::{Avif, MAX_PIXELS, MAX_SIDE, color::Colors, color::Scaler};
+use crate::{
+    Avif, MAX_PIXELS, MAX_SIDE,
+    color::{AlphaPlane, Colors, Scaler},
+};
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use rav1d::{Decoder, Picture, Rav1dError, Settings};
+use rav1d::{Decoder, Picture, PlanarImageComponent as Plane, Rav1dError, Settings};
 use std::{
     ops::Range,
     panic::{AssertUnwindSafe, catch_unwind},
@@ -34,6 +37,21 @@ struct Decoders {
     alpha: Option<Decoder>,
 }
 
+/// Tracks whether an animation's alpha track is identical across every frame of
+/// its first loop so the alpha decoder (~750 KB) can be dropped afterwards.
+enum AlphaTrack {
+    /// Varying alpha or no alpha track.
+    Normal,
+    /// First loop: every frame seen so far is completely opaque (all 255).
+    TrackingOpaque,
+    /// First loop: every frame seen so far matches this packed alpha plane.
+    TrackingConstant(Box<[u8]>),
+    /// Confirmed over a full loop: every frame is opaque; alpha decoder dropped.
+    FixedOpaque,
+    /// Confirmed over a full loop: every frame uses this alpha plane; decoder dropped.
+    FixedConstant(Box<[u8]>),
+}
+
 /// An animation while it plays, over and over. It holds what the decoders need
 /// for the next frame, and none of the frames before.
 pub struct Frames {
@@ -41,8 +59,41 @@ pub struct Frames {
     height: u32,
     next: usize,
     scaler: Option<Scaler>,
+    alpha_track: AlphaTrack,
     /// `None` once a frame couldn't be decoded.
     decoders: Option<Decoders>,
+}
+
+fn alpha_is_opaque(pic: &Picture) -> bool {
+    let (w, h) = (pic.width() as usize, pic.height() as usize);
+    let stride = pic.stride(Plane::Y) as usize;
+    let plane = pic.plane(Plane::Y);
+    (0..h).all(|row| {
+        plane[row * stride..row * stride + w]
+            .iter()
+            .all(|&b| b == 255)
+    })
+}
+
+fn alpha_copy(pic: &Picture) -> Box<[u8]> {
+    let (w, h) = (pic.width() as usize, pic.height() as usize);
+    let stride = pic.stride(Plane::Y) as usize;
+    let plane = pic.plane(Plane::Y);
+    let mut out = Vec::with_capacity(w * h);
+    for row in 0..h {
+        out.extend_from_slice(&plane[row * stride..row * stride + w]);
+    }
+    out.into_boxed_slice()
+}
+
+fn alpha_matches(pic: &Picture, saved: &[u8]) -> bool {
+    let (w, h) = (pic.width() as usize, pic.height() as usize);
+    if saved.len() != w * h {
+        return false;
+    }
+    let stride = pic.stride(Plane::Y) as usize;
+    let plane = pic.plane(Plane::Y);
+    (0..h).all(|row| plane[row * stride..row * stride + w] == saved[row * w..(row + 1) * w])
 }
 
 fn decoder() -> Result<Decoder> {
@@ -82,6 +133,11 @@ impl Frames {
             height,
             next: 0,
             scaler: None,
+            alpha_track: if separate_alpha {
+                AlphaTrack::TrackingOpaque
+            } else {
+                AlphaTrack::Normal
+            },
             decoders: Some(Decoders {
                 color: decoder()?,
                 alpha: separate_alpha.then(decoder).transpose()?,
@@ -95,6 +151,7 @@ impl Frames {
             height,
             next: 0,
             scaler: None,
+            alpha_track: AlphaTrack::Normal,
             decoders: Some(Decoders {
                 color: decoder()?,
                 alpha: None,
@@ -142,9 +199,10 @@ impl Frames {
         let sample = &self.avif.samples[self.next];
         let bytes = |range: &Range<usize>| &self.avif.file[range.clone()];
         let color = decode(&mut decoders.color, bytes(&sample.color))?;
-        let alpha = match (&mut decoders.alpha, &sample.alpha) {
-            (Some(decoder), Some(range)) => Some(decode(decoder, bytes(range))?),
-            (None, Some(range)) => {
+        let decoded_alpha = match (&self.alpha_track, &mut decoders.alpha, &sample.alpha) {
+            (AlphaTrack::FixedOpaque | AlphaTrack::FixedConstant(_), _, _) => None,
+            (_, Some(decoder), Some(range)) => Some(decode(decoder, bytes(range))?),
+            (_, None, Some(range)) => {
                 decoders.color.flush();
                 let picture = decode(&mut decoders.color, bytes(range))?;
                 // Drop alpha references before the next call on a looping still.
@@ -163,11 +221,101 @@ impl Frames {
             }
         };
         let colors = self.avif.colors.unwrap_or_else(|| Colors::of(&color));
-        scaler.pixels_into(&color, alpha.as_ref(), colors, pixels)?;
+        let alpha_plane = match (&self.alpha_track, &decoded_alpha) {
+            (AlphaTrack::FixedOpaque, _) => None,
+            (AlphaTrack::FixedConstant(buf), _) => Some(AlphaPlane::Packed(buf)),
+            (_, Some(pic)) => Some(AlphaPlane::Picture(pic)),
+            (_, None) => None,
+        };
+        scaler.pixels_into(&color, alpha_plane, colors, pixels)?;
+        let (width, height, lasts) = (scaler.to.0 as u32, scaler.to.1 as u32, sample.lasts);
+        self.observe_alpha(decoders, decoded_alpha.as_ref());
         Ok(FrameInfo {
-            width: scaler.to.0 as u32,
-            height: scaler.to.1 as u32,
-            lasts: sample.lasts,
+            width,
+            height,
+            lasts,
         })
+    }
+
+    fn observe_alpha(&mut self, decoders: &mut Decoders, alpha: Option<&Picture>) {
+        if !matches!(
+            self.alpha_track,
+            AlphaTrack::TrackingOpaque | AlphaTrack::TrackingConstant(_)
+        ) {
+            return;
+        }
+        let Some(pic) = alpha else {
+            self.alpha_track = AlphaTrack::Normal;
+            return;
+        };
+        if self.next == 0 {
+            if !alpha_is_opaque(pic) {
+                self.alpha_track = AlphaTrack::TrackingConstant(alpha_copy(pic));
+            }
+        } else {
+            match &self.alpha_track {
+                AlphaTrack::TrackingOpaque if !alpha_is_opaque(pic) => {
+                    self.alpha_track = AlphaTrack::Normal;
+                }
+                AlphaTrack::TrackingConstant(saved) if !alpha_matches(pic, saved) => {
+                    self.alpha_track = AlphaTrack::Normal;
+                }
+                _ => {}
+            }
+        }
+        if self.next + 1 == self.avif.samples.len() {
+            match std::mem::replace(&mut self.alpha_track, AlphaTrack::Normal) {
+                AlphaTrack::TrackingOpaque => {
+                    decoders.alpha = None;
+                    self.alpha_track = AlphaTrack::FixedOpaque;
+                }
+                AlphaTrack::TrackingConstant(saved) => {
+                    decoders.alpha = None;
+                    self.alpha_track = AlphaTrack::FixedConstant(saved);
+                }
+                other => self.alpha_track = other,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn constant_alpha_drops_alpha_decoder_after_first_loop() {
+        let still = Avif::read(include_bytes!("../tests/files/still.avif").as_slice()).unwrap();
+        let sample = still.samples[0].clone();
+        let repeated = Avif {
+            file: still.file,
+            samples: [sample.clone(), sample].into(),
+            colors: still.colors,
+        };
+        let mut frames = repeated.frames(16).unwrap();
+        assert!(frames.decoders.as_ref().unwrap().alpha.is_some());
+        let first = frames.next().unwrap();
+        let second = frames.next().unwrap();
+        assert_eq!(second, first);
+        assert!(frames.decoders.as_ref().unwrap().alpha.is_none());
+        assert!(matches!(frames.alpha_track, AlphaTrack::FixedConstant(_)));
+        assert_eq!(frames.next().unwrap(), first);
+        assert_eq!(frames.next().unwrap(), first);
+    }
+
+    #[test]
+    fn varying_alpha_keeps_alpha_decoder() {
+        let moving = Avif::read(include_bytes!("../tests/files/moving.avif").as_slice()).unwrap();
+        let mut frames = moving.frames(16).unwrap();
+        let loop0 = [
+            frames.next().unwrap(),
+            frames.next().unwrap(),
+            frames.next().unwrap(),
+        ];
+        assert!(frames.decoders.as_ref().unwrap().alpha.is_some());
+        assert!(matches!(frames.alpha_track, AlphaTrack::Normal));
+        for expected in loop0 {
+            assert_eq!(frames.next().unwrap(), expected);
+        }
     }
 }

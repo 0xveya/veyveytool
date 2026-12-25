@@ -184,6 +184,13 @@ impl<'a> Rows<'a> {
     }
 }
 
+/// Alpha source for [`Scaler::pixels_into`]: either a decoded picture plane or
+/// a tightly-packed cached plane (stride == width).
+#[derive(Clone, Copy)]
+pub(crate) enum AlphaPlane<'a> {
+    Picture(&'a Picture),
+    Packed(&'a [u8]),
+}
 #[derive(Clone, Copy)]
 pub(crate) struct Source<'a> {
     y: Rows<'a>,
@@ -246,16 +253,25 @@ impl Scaler {
     pub(crate) fn pixels_into(
         &self,
         picture: &Picture,
-        alpha: Option<&Picture>,
+        alpha: Option<AlphaPlane<'_>>,
         colors: Colors,
         pixels: &mut Vec<u8>,
     ) -> Result<()> {
         let fits = |picture: &Picture| size_of(picture) == self.from;
-        ensure!(
-            fits(picture) && alpha.is_none_or(fits),
-            "Its frames differ in size"
-        );
-        let alpha = alpha.map(|alpha| Rows::new(alpha, Plane::Y, (0, 0)));
+        let alpha_fits = match alpha {
+            None => true,
+            Some(AlphaPlane::Picture(pic)) => fits(pic),
+            Some(AlphaPlane::Packed(buf)) => buf.len() == self.from.0 * self.from.1,
+        };
+        ensure!(fits(picture) && alpha_fits, "Its frames differ in size");
+        let alpha = alpha.map(|alpha| match alpha {
+            AlphaPlane::Picture(pic) => Rows::new(pic, Plane::Y, (0, 0)),
+            AlphaPlane::Packed(buf) => Rows {
+                pixels: buf,
+                stride: self.from.0,
+                shift: (0, 0),
+            },
+        });
         let y = Rows::new(picture, Plane::Y, (0, 0));
         let chroma = match picture.pixel_layout() {
             PixelLayout::I400 => None,
