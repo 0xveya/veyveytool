@@ -17,6 +17,8 @@ since your build.
   splits. Escape puts things back, on a canvas too.
 - In Items and Travel the first result is selected already, so searching and
   pressing Spawn or Warp is enough.
+- Looking at many bosses no longer keeps all of them in memory, only the last
+  few. After twelve it's about 45 % less.
 
 ### Fixed
 

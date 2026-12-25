@@ -43,6 +43,8 @@ pub(in crate::app) struct EnemyState {
     /// How far each attack of an enemy takes it, once its model is loaded.
     pub(super) travels: HashMap<(Title, u32), Arc<BTreeMap<u64, Travel>>>,
     pub(super) selected: HashMap<Title, u32>,
+    /// The enemies used last, the latest first.
+    pub(super) recent: Vec<(Title, u32)>,
     pub(super) pinned: HashMap<Title, BTreeSet<String>>,
     pub(super) pinned_loaded: HashSet<Title>,
     pub(super) bosses_only: bool,
@@ -62,6 +64,7 @@ impl Default for EnemyState {
             data: HashMap::new(),
             travels: HashMap::new(),
             selected: HashMap::new(),
+            recent: Vec::new(),
             pinned: HashMap::new(),
             pinned_loaded: HashSet::new(),
             bosses_only: true,
@@ -191,6 +194,29 @@ impl Default for PlayerState {
     }
 }
 
+/// How many enemies stay in memory besides those selected, to go back to them
+/// at once.
+const KEPT: usize = 4;
+
+impl EnemyState {
+    /// Notes that an enemy is used now, and forgets those that weren't for
+    /// long.
+    pub(super) fn used(&mut self, enemy: (Title, u32)) {
+        if self.recent.first() == Some(&enemy) {
+            return;
+        }
+        self.recent.retain(|other| *other != enemy);
+        self.recent.insert(0, enemy);
+        self.recent.truncate(KEPT);
+        let (recent, selected) = (&self.recent, &self.selected);
+        let kept = |enemy: &(Title, u32)| {
+            recent.contains(enemy) || selected.get(&enemy.0) == Some(&enemy.1)
+        };
+        self.data.retain(|enemy, _| kept(enemy));
+        self.travels.retain(|enemy, _| kept(enemy));
+    }
+}
+
 impl InspectorState {
     #[cfg(feature = "viewer3d")]
     pub(in crate::app) fn cancel_3d_drag(&mut self) {
@@ -223,8 +249,34 @@ impl InspectorState {
 
 #[cfg(test)]
 mod tests {
-    use super::{Encounters, EnemyData, InspectorState, Playback, ScriptRef, Title};
+    use super::{
+        Encounters, EnemyData, EnemyState, InspectorState, KEPT, Load, Playback, ScriptRef, Title,
+    };
     use std::sync::Arc;
+
+    #[test]
+    fn the_last_enemies_and_those_selected_stay_in_memory() {
+        let mut enemies = EnemyState::default();
+        let ring = |id| (Title::EldenRing, id);
+        let elsewhere = (Title::DarkSouls3, 100);
+        let open = |enemies: &mut EnemyState, enemy: (Title, u32)| {
+            enemies.selected.insert(enemy.0, enemy.1);
+            enemies.used(enemy);
+            enemies.data.insert(enemy, Load::Loading);
+        };
+        open(&mut enemies, elsewhere);
+        for id in 0..10 {
+            open(&mut enemies, ring(id));
+        }
+        // Back to one that's still there.
+        open(&mut enemies, ring(7));
+        let mut kept: Vec<_> = enemies.data.keys().copied().collect();
+        kept.sort();
+        let mut expected: Vec<_> = (6..10).map(ring).chain([elsewhere]).collect();
+        expected.sort();
+        assert_eq!(kept, expected);
+        assert_eq!(enemies.recent.len(), KEPT);
+    }
 
     #[test]
     fn documents_and_geometry_distinguish_encounters_scripts_and_installations() {

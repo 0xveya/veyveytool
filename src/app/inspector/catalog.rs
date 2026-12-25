@@ -154,6 +154,7 @@ impl Desktop {
     }
 
     pub(in crate::app) fn ensure_enemy(&mut self, title: Title, chr: u32, cx: &mut Context<Self>) {
+        self.inspector.enemies.used((title, chr));
         if self.inspector.enemies.data.contains_key(&(title, chr)) {
             return;
         }

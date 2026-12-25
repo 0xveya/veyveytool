@@ -64,6 +64,7 @@ impl Desktop {
         let catalog = catalog.clone();
         let quality = self.inspector.view3d.quality;
         let source = catalog.clone();
+        self.forget_models((title, chr), cx);
         self.inspector
             .view3d
             .models
@@ -92,6 +93,30 @@ impl Desktop {
             });
         })
         .detach();
+    }
+
+    /// Forgets the models of enemies that aren't kept anymore, but for `shown`.
+    fn forget_models(&mut self, shown: (Title, u32), cx: &mut Context<Self>) {
+        let kept: Vec<_> = (self.inspector.enemies.data.iter())
+            .filter_map(|((title, _), data)| match data {
+                Load::Ready(data) => Some((*title, data.enemy.chr)),
+                _ => None,
+            })
+            .chain([shown])
+            .collect();
+        let v = &mut self.inspector.view3d;
+        v.anims.retain(|(t, chr, _), _| kept.contains(&(*t, *chr)));
+        v.rest_focus
+            .retain(|(t, chr, _), _| kept.contains(&(*t, *chr)));
+        v.effects
+            .retain(|(t, chr, _), _| kept.contains(&(*t, *chr)));
+        let old: Vec<_> = (v.models)
+            .extract_if(|model, _| !kept.contains(model))
+            .collect();
+        // It takes a moment to free their textures.
+        cx.background_executor()
+            .spawn(async move { drop(old) })
+            .detach();
     }
 
     /// How far the selected enemy's attacks go, for their names.
