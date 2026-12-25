@@ -360,7 +360,7 @@ impl Painter<'_> {
                             mesh.vertices[k].uv,
                         ],
                         tex,
-                        shade_k * 1.3,
+                        shade_k * rig.light,
                         cutout,
                     ),
                     None => t.triangle(a.xyz(), b.xyz(), c.xyz(), shade(overlay.model, shade_k)),

@@ -17,6 +17,20 @@ pub struct Rig {
     twists: Vec<Option<usize>>,
     /// Albedo texture per mesh.
     pub textures: Vec<Option<Arc<Texture>>>,
+    /// How strongly the textures are lit, more for a dark model.
+    pub light: f32,
+}
+
+/// The light on a model that is bright enough by itself.
+const LIGHT: f32 = 1.3;
+/// How bright the textures of such a model are on average, at least.
+const BRIGHT: f32 = 75.;
+/// The most light, so that what is meant to be dark still looks like it.
+const MOST_LIGHT: f32 = 3.;
+
+/// The light for textures with this average brightness.
+fn light_for(brightness: f32) -> f32 {
+    (LIGHT * BRIGHT / brightness.max(1.)).clamp(LIGHT, MOST_LIGHT)
 }
 
 /// The groups up to the first gap: forms start at round numbers, such as
@@ -84,6 +98,7 @@ impl Rig {
             parents,
             twists,
             textures,
+            light: LIGHT,
         }
     }
 
@@ -198,7 +213,33 @@ impl Rig {
                 .iter()
                 .find_map(|name| decoded.entry(name).or_insert_with(|| decode(name)).clone());
         }
+        self.light = self.brightness().map_or(LIGHT, light_for);
         self.textures.iter().flatten().count()
+    }
+
+    /// How bright the textures are where the model shows them. They often have
+    /// black parts that nothing uses.
+    fn brightness(&self) -> Option<f32> {
+        /// Triangles looked at, out of as many.
+        const EVERY: usize = 8;
+        let masks = self.default_masks();
+        let (mut sum, mut count) = (0., 0.);
+        for (mesh, texture) in self.flver.meshes.iter().zip(&self.textures) {
+            let Some(texture) = texture else { continue };
+            if mesh.mask().is_some_and(|mask| !masks.contains(&mask)) {
+                continue;
+            }
+            for corners in mesh.triangles.iter().step_by(EVERY) {
+                let [a, b, c] = corners.map(|at| mesh.vertices[at as usize].uv);
+                let middle = [0, 1].map(|axis| (a[axis] + b[axis] + c[axis]) / 3.);
+                let [r, g, b, a] = texture.sample(middle[0], middle[1]).map(f32::from);
+                if a >= 96. {
+                    sum += r * 0.3 + g * 0.6 + b * 0.1;
+                    count += 1.;
+                }
+            }
+        }
+        (count > 0.).then_some(sum / count)
     }
 
     /// Model-space positions of every dummy poly.
@@ -425,7 +466,14 @@ pub fn root_motion(anim: Option<&Animation>, time: f32) -> Mat4 {
 
 #[cfg(test)]
 mod tests {
-    use super::first_form;
+    use super::{LIGHT, MOST_LIGHT, first_form, light_for};
+
+    #[test]
+    fn only_dark_models_get_more_light() {
+        assert_eq!(light_for(120.), LIGHT);
+        assert!(light_for(50.) > LIGHT && light_for(50.) < MOST_LIGHT);
+        assert_eq!(light_for(0.), MOST_LIGHT);
+    }
 
     #[test]
     fn the_first_form_ends_at_a_gap() {

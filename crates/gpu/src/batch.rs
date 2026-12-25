@@ -84,7 +84,14 @@ impl Batch {
                 .flatten()
                 .filter(|_| overlay.textures);
             skinned.clear();
-            batch.push_mesh(mesh, &skin, root, &mut skinned, overlay.model, texture);
+            batch.push_mesh(
+                mesh,
+                &skin,
+                root,
+                &mut skinned,
+                (overlay.model, rig.light),
+                texture,
+            );
         }
         for (layer, zone) in overlay.zones.iter().enumerate() {
             batch.push_zone(zone, layer, zone.tint(overlay));
@@ -98,7 +105,7 @@ impl Batch {
         skin: &[Mat4],
         root: Mat4,
         skinned: &mut Vec<Vec3>,
-        color: [u8; 3],
+        (color, light): ([u8; 3], f32),
         texture: Option<Arc<Texture>>,
     ) {
         skin_into(mesh, skin, root, skinned);
@@ -115,7 +122,7 @@ impl Batch {
             indices: start..self.indices.len() as u32,
             material: Material {
                 color: opaque(color),
-                k: 1.3,
+                k: light,
                 cutout: f32::from(u8::from(is_cutout(&mesh.material, &mesh.mtd))),
                 textured: f32::from(u8::from(texture.is_some())),
                 unlit: 0.0,
