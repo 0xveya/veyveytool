@@ -25,6 +25,9 @@ since your build.
 - Splits know what they're about: the boss that ends them, places, items and
   workspaces, their saves with a Load button, and a note with `[[links]]`. Each
   opens where it belongs, and a boss or place on the map lists its splits.
+- Share a run as a code: "Share" in its menu copies it, and Import… adds the one
+  you copied. Saves, hits and other links stay with you, notes only go along if
+  you choose that.
 - An overlay for OBS: put one address into a browser source and leave it there.
   The app chooses the design, and hits, runs and colors change on stream right
   away. It comes with looks after HitCounterManager's pink and classic designs,

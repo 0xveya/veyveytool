@@ -168,8 +168,11 @@ impl Desktop {
             let named = (all > 1)
                 .then(|| veyveytool_saves::games::in_title(&run.name)?.game)
                 .flatten();
-            run.game = named.unwrap_or(game).to_owned();
-            if run.game == game {
+            // Shared runs say it themselves.
+            if run.games().is_empty() {
+                run.game = named.unwrap_or(game).to_owned();
+            }
+            if all == 1 || run.is_in(game) {
                 here += 1;
                 first.get_or_insert_with(|| run.key.clone());
             }

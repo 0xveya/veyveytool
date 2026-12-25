@@ -51,6 +51,7 @@ struct Known {
     about: String,
     is_starred: bool,
     is_open: bool,
+    has_notes: bool,
 }
 
 /// Whether every word is in one of the texts.
@@ -58,6 +59,10 @@ fn matches(query: &str, texts: &[&str]) -> bool {
     let texts: Vec<_> = texts.iter().map(|text| text.to_lowercase()).collect();
     (query.to_lowercase().split_whitespace())
         .all(|word| texts.iter().any(|text| text.contains(word)))
+}
+
+pub(super) fn has_notes(run: &Run) -> bool {
+    run.splits.iter().any(|split| !split.note.trim().is_empty())
 }
 
 /// Stands for the game of runs through more than one.
@@ -92,6 +97,7 @@ impl Desktop {
             about: about.join(" · "),
             is_starred: self.hits.kept.starred.contains(&run.key),
             is_open: self.hit_run().is_some_and(|open| open.key == run.key),
+            has_notes: has_notes(run),
         }
     }
 
@@ -465,6 +471,7 @@ impl Desktop {
     fn run_actions(&self, run: &Known, cx: &Context<Self>) -> AnyElement {
         let desktop = cx.entity();
         let key = run.key.clone();
+        let has_notes = run.has_notes;
         div()
             .id(SharedString::from(format!("hit-run-menu-{key}")))
             // The row under it is not meant.
@@ -482,6 +489,11 @@ impl Desktop {
                         };
                         menu.item(item("Rename…", HitsAction::Rename(key.clone())))
                             .item(item("Duplicate", HitsAction::Duplicate(key.clone())))
+                            .item(item("Share", HitsAction::Share(key.clone(), false)))
+                            .when(has_notes, |menu| {
+                                let share = HitsAction::Share(key.clone(), true);
+                                menu.item(item("Share with notes", share))
+                            })
                             .separator()
                             .item(item("Delete…", HitsAction::Delete(key.clone())))
                     }),
