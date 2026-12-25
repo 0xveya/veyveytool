@@ -46,6 +46,10 @@ pub(super) enum HitsAction {
     Rename(String),
     Duplicate(String),
     Delete(String),
+    /// Copy a run as a code for others, maybe with the notes on its splits.
+    Share(String, bool),
+    /// Add a run someone shared.
+    AddShared(Rc<Run>),
     Star(String),
     /// Fold an area away, or show it again, by its first split.
     Fold(String),
@@ -437,6 +441,11 @@ impl Desktop {
                 if let Some(copy) = copy {
                     self.add_run(copy, cx);
                 }
+            }
+            HitsAction::Share(key, with_notes) => self.share_run(&key, with_notes, cx),
+            HitsAction::AddShared(run) => {
+                self.set_status(format!("Added {}", run.name), false);
+                self.add_run(run.copy(run.name.clone()), cx);
             }
             HitsAction::Star(key) => {
                 let starred = &mut self.hits.kept.starred;

@@ -346,6 +346,7 @@ impl Desktop {
             (
                 is_counted,
                 has_areas && self.hits.look.areas == Areas::Headings,
+                (!run.splits.is_empty()).then(|| (run.key.clone(), picker::has_notes(run))),
             )
         });
         Button::new("hits-more")
@@ -369,7 +370,7 @@ impl Desktop {
                         "Hotkeys…",
                         Action::Go(Destination::Settings("Hits")),
                     ));
-                if let Some((is_counted, has_areas)) = run {
+                if let Some((is_counted, has_areas, shared)) = &run {
                     menu = menu
                         .separator()
                         .item(item("Edit splits".into(), HitsAction::EditSplits(true)))
@@ -380,7 +381,14 @@ impl Desktop {
                             )
                             .disabled(!is_counted),
                         );
-                    if has_areas {
+                    if let Some((key, has_notes)) = shared {
+                        let share = |notes| HitsAction::Share(key.clone(), notes);
+                        menu = menu.item(item("Share".into(), share(false)));
+                        if *has_notes {
+                            menu = menu.item(item("Share with notes".into(), share(true)));
+                        }
+                    }
+                    if *has_areas {
                         menu = menu
                             .separator()
                             .item(item("Fold all areas".into(), HitsAction::FoldAll(true)))
