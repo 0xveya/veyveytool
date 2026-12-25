@@ -40,16 +40,16 @@ pub(in crate::app) enum Column {
 const COLUMNS: [(Column, &str, f32, &str); 7] = [
     (Column::Name, "Punish", 0., ""),
     (Column::Where, "Where", 76., ""),
-    (Column::Landed, "Landed", 54., ""),
-    (Column::Damage, "Damage", 62., "Average, misses count as 0"),
-    (Column::Stance, "Stance", 50., "Average stance damage"),
+    (Column::Landed, "Landed", 62., ""),
+    (Column::Damage, "Damage", 70., "Average, misses count as 0"),
+    (Column::Stance, "Stance", 62., "Average stance damage"),
     (
         Column::Rate,
         "Per second",
-        78.,
+        84.,
         "Damage per second, from the start of the attack until you are free",
     ),
-    (Column::Hit, "Hit you", 54., ""),
+    (Column::Hit, "Hit you", 64., ""),
 ];
 
 /// The order of a table of punishes.
