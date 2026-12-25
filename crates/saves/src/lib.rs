@@ -9,6 +9,7 @@
 //! publishes immutable [`View`]s a UI can draw from without waiting for a disk.
 pub mod filter;
 pub mod games;
+pub mod icons;
 pub mod import;
 pub mod in_use;
 pub mod keys;

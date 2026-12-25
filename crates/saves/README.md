@@ -19,6 +19,8 @@ and one set of locks, so they can be used side by side.
   stays a link.
 - `filter`: the filter above the tree (`boss:sif -#wip level:<40`).
 - `meta`: what a save is bound to, in bawa's per-entry metadata.
+- `icons`: what the icons of saves, folders and profiles are kept under. They
+  aren't in the library, so other apps never see them.
 - `import`: other organizers' saves. Originals are only read, and importing again
   adds only what's new.
 - `prefix`: Wine and Proton prefixes, where Windows organizers may be.
