@@ -16,6 +16,11 @@ since your build.
 - `veyveytool agent item` gives items in every game that has the Items page, not
   only in Dark Souls Remastered.
 
+### Changed
+
+- The shortest ready-made run of each game is called Any% now, not Story. That
+  goes for the ones you already have, too.
+
 ## 0.6.5 — 2026-12-25
 
 ### Fixed

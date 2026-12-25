@@ -44,7 +44,7 @@ Manus = Manus, Father of the Abyss
 # Kiln of the First Flame
 Gwyn = Gwyn, Lord of Cinder
 
-= Story
+= Any%
 Asylum Demon
 Bell Gargoyles
 Quelaag = Chaos Witch Quelaag

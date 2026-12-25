@@ -1,6 +1,6 @@
 //! The details of the selected save or folder.
 use super::{
-    about::{field_name, field_value},
+    about::{field_name, field_value, pair_of},
     prompt::{Place, Prompt},
     runs::RunRow,
     view::{DETAILS, counted, shown_name},
@@ -461,7 +461,11 @@ impl Desktop {
     fn save_runs(&self, id: EntryId, meta: &Meta, cx: &Context<Self>) -> Div {
         let rows = meta.runs.iter().enumerate().map(|(index, pair)| {
             let edit = Edit::Pair(pair.clone(), false);
-            let exists = self.saves.runs.get(&pair.run).is_some();
+            let run = self.saves.runs.get(&pair.run);
+            // The names it has now, as the save may still have older ones.
+            let now = run.map(|run| pair_of(run, run.split(&pair.split)));
+            let now = now.filter(|now| now.split == pair.split);
+            let name = now.as_ref().unwrap_or(pair).label();
             row()
                 .gap_1()
                 .child(
@@ -469,21 +473,21 @@ impl Desktop {
                         format!("save-run-{index}"),
                         "",
                         Action::Saves(SavesAction::ShowRun(Some(pair.run.clone()))),
-                        exists,
+                        run.is_some(),
                         cx,
                     )
                     .ghost()
                     .small()
                     .flex_1()
                     .min_w_0()
-                    .accessibility_label(pair.label())
-                    .child(row().w_full().child(label(pair.label()).truncate())),
+                    .accessibility_label(name.clone())
+                    .child(row().w_full().child(label(name.clone()).truncate())),
                 )
                 .child(
                     self.icon_button(
                         format!("save-unpair-{index}"),
                         "close",
-                        format!("Remove from {}", pair.label()),
+                        format!("Remove from {name}"),
                         Action::Saves(SavesAction::Edit(Rc::new([id]), Rc::new([edit]))),
                         true,
                         cx,

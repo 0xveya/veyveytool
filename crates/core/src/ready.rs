@@ -1,6 +1,7 @@
 //! Runs to start from: every boss of a game in the order most meet them, or
-//! only those the story needs. Names and flags are those of the travel tables.
-use crate::{maps::tracking::StatusBinding, route::game_id};
+//! only those that have to die (Any%). Names and flags are those of the travel
+//! tables.
+use crate::{custom::GAMES, maps::tracking::StatusBinding, route::game_id};
 use veyveytool_games::{Game, darksouls3, eldenring};
 use veyveytool_runs::{Run, Split};
 
@@ -165,6 +166,24 @@ pub fn runs(game: Game) -> Vec<Run> {
     runs
 }
 
+/// What Any% was called before 0.6.6.
+const OLD_ANY: &str = "Story";
+const ANY: &str = "Any%";
+
+/// Gives the runs that were started from Any% under its old name the new one.
+/// Those with other splits by now keep theirs.
+pub fn rename_old(runs: &mut [Run]) {
+    let flags = |run: &Run| -> Vec<_> { run.splits.iter().map(|split| split.flag).collect() };
+    for run in runs.iter_mut().filter(|run| run.name == OLD_ANY) {
+        let game = GAMES.into_iter().find(|game| game_id(*game) == run.game);
+        let Some(game) = game else { continue };
+        let ready = self::runs(game).into_iter().find(|ready| ready.name == ANY);
+        if ready.is_some_and(|ready| flags(&ready) == flags(run)) {
+            ANY.clone_into(&mut run.name);
+        }
+    }
+}
+
 /// Several runs in a row as one, each with its own game.
 pub fn in_a_row(name: &str, runs: &[Run]) -> Run {
     if let [run] = runs {
@@ -187,7 +206,6 @@ pub fn in_a_row(name: &str, runs: &[Run]) -> Run {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::custom::GAMES;
     use std::collections::BTreeSet;
 
     #[test]
@@ -220,6 +238,19 @@ mod tests {
             let added = added.map_or(0, |run| run.splits.len());
             let splits: usize = read.iter().map(|run| run.splits.len()).sum();
             assert_eq!(splits, lines.count() + added, "{game:?}");
+        }
+    }
+
+    #[test]
+    fn any_percent_loses_its_old_name_only_while_it_is_the_same() {
+        for game in GAMES {
+            let ready = runs(game).into_iter().find(|run| run.name == ANY).unwrap();
+            let mut other = ready.copy(OLD_ANY);
+            other.splits.pop();
+            let mut own = [ready.copy(OLD_ANY), other, Run::new(OLD_ANY, [])];
+            own[1].game.clone_from(&ready.game);
+            rename_old(&mut own);
+            assert_eq!(own.map(|run| run.name), [ANY, OLD_ANY, OLD_ANY], "{game:?}");
         }
     }
 

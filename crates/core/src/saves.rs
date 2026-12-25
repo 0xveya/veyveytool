@@ -40,7 +40,9 @@ pub fn run(game: Option<Game>, value: Option<&str>) -> Result<String> {
 }
 
 pub fn load_runs() -> Result<Runs> {
-    veyveytool_storage::global()?.load_list(&veyveytool_storage::RUNS)
+    let mut runs: Runs = veyveytool_storage::global()?.load_list(&veyveytool_storage::RUNS)?;
+    crate::ready::rename_old(&mut runs.entries);
+    Ok(runs)
 }
 
 pub fn save_runs(runs: &Runs) -> Result<()> {
