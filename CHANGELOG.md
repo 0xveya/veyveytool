@@ -9,6 +9,7 @@ since your build.
 ### Changed
 
 - Dark enemies are lit more in 3D and in pictures, so that you can see them.
+- Pictures of attacks are finer, and take a quarter of the memory.
 
 ## 0.5.42 — 2026-12-25
 

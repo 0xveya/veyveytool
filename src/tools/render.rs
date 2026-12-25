@@ -198,7 +198,7 @@ pub(super) fn render_sheet(
             &mut frames,
             &mut r,
             &model,
-            &anim,
+            Some(&anim),
             time,
             &camera,
             &overlay,

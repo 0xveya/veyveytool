@@ -4,17 +4,26 @@ pub mod export;
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 pub use veyveytool_gpu::Frames;
-use veyveytool_inspector::model::{Animation, Camera, Model, Overlay, Renderer, root_motion};
-use veyveytool_inspector::{Catalog, Category, EnemyData};
+use veyveytool_inspector::model::{Animation, Camera, Model, Overlay, Renderer, Vec3, root_motion};
+use veyveytool_inspector::{Catalog, Category, Enemy, EnemyData};
 
 /// Bump when rendering, framing, resolution or the background changes.
-pub const RENDERER_VERSION: u32 = 3;
+pub const RENDERER_VERSION: u32 = 4;
+/// What is drawn. A still is drawn finer and keeps only the part with the body.
 pub const WIDTH: u32 = 480;
 pub const HEIGHT: u32 = 300;
+/// The widest a still is kept.
+const STILL_WIDTH: u32 = 320;
+/// How much finer stills are drawn, so that thin parts don't turn into dots.
+const FINER: u32 = 2;
+/// How bright the body of a still is on average, at least.
+const BRIGHT: f32 = 80.;
+/// How long the worker keeps models nobody asks a picture of.
+const IDLE: Duration = Duration::from_secs(10);
 /// Flat backdrop behind every still (RGB). Pixels that differ belong to the subject.
 pub const BACKGROUND: [u8; 3] = [17, 17, 20];
 
@@ -22,6 +31,8 @@ pub const BACKGROUND: [u8; 3] = [17, 17, 20];
 pub enum Moment {
     Milliseconds(u32),
     Permille(u16),
+    /// Standing there, seen from the front.
+    Portrait,
 }
 
 /// Poses looked at to find the part of the picture a whole clip needs.
@@ -32,6 +43,7 @@ impl Moment {
         match self {
             Self::Milliseconds(ms) => ms as f32 / 1000.,
             Self::Permille(p) => duration * f32::from(p) / 1000.,
+            Self::Portrait => 0.,
         }
         .clamp(0., duration.max(0.))
     }
@@ -88,6 +100,17 @@ impl Key {
         }
     }
 
+    /// An enemy as it stands there.
+    pub fn portrait(catalog: &Catalog, enemy: &Enemy) -> Self {
+        Self {
+            root: catalog.dir.clone(),
+            model: enemy.chr,
+            animation: 0,
+            moment: Moment::Portrait,
+            parts: catalog.own_parts(enemy),
+        }
+    }
+
     fn filename(&self) -> String {
         self.filename_version(RENDERER_VERSION)
     }
@@ -106,6 +129,7 @@ impl Key {
                 hash.update([1]);
                 hash.update(t.to_le_bytes());
             }
+            Moment::Portrait => hash.update([3]),
         }
         hash.update(self.root.as_os_str().as_encoded_bytes());
         if let Some(parts) = &self.parts {
@@ -123,14 +147,14 @@ pub fn draw_frame(
     frames: &mut Frames,
     renderer: &mut Renderer,
     model: &Model,
-    animation: &Animation,
+    animation: Option<&Animation>,
     time: f32,
     camera: &Camera,
     overlay: &Overlay,
 ) {
-    let bones = model.rig.bones_at(Some(animation), time);
-    let root = root_motion(Some(animation), time);
-    let rest = model.rig.rest_focus(Some(animation));
+    let bones = model.rig.bones_at(animation, time);
+    let root = root_motion(animation, time);
+    let rest = model.rig.rest_focus(animation);
     let focus = model.rig.focus(&bones, root);
     frames.draw(
         renderer,
@@ -144,6 +168,8 @@ pub fn draw_frame(
 
 /// Pixels use the viewport renderer's BGRA order.
 pub struct Thumbnail {
+    pub width: u32,
+    pub height: u32,
     pub bgra: Vec<u8>,
     /// Tight `[x, y, w, h]` box around the posed body, padded and widened to
     /// 4:3, so small thumbnails can zoom in instead of showing a speck.
@@ -151,10 +177,90 @@ pub struct Thumbnail {
 }
 
 impl Thumbnail {
-    pub fn new(bgra: Vec<u8>) -> Self {
-        let subject = subject_bounds(&bgra, WIDTH, HEIGHT);
-        Self { bgra, subject }
+    /// Only the body of a drawn picture, no bigger than a tile needs it.
+    fn still(bgra: &[u8]) -> Option<Self> {
+        let [all, high] = [WIDTH, HEIGHT].map(|side| side * FINER);
+        let [x, y, width, height] = subject_bounds(bgra, all, high);
+        let rows = bgra.chunks_exact(all as usize * 4);
+        let row = x as usize * 4..(x + width) as usize * 4;
+        let body: Vec<u8> = (rows.skip(y as usize).take(height as usize))
+            .flat_map(|line| &line[row.clone()])
+            .copied()
+            .collect();
+        let mut body = image::RgbaImage::from_raw(width, height, body)?;
+        if width > STILL_WIDTH {
+            let height = (height * STILL_WIDTH / width).max(1);
+            body = image::imageops::thumbnail(&body, STILL_WIDTH, height);
+        }
+        brighten(&mut body);
+        Some(Self::whole(body))
     }
+
+    fn whole(image: image::RgbaImage) -> Self {
+        let (width, height) = image.dimensions();
+        Self {
+            width,
+            height,
+            bgra: image.into_raw(),
+            subject: [0, 0, width, height],
+        }
+    }
+}
+
+/// How much a pixel is part of the body: an edge is some of both.
+fn share_of_body(pixel: &[u8; 4]) -> f32 {
+    let [r, g, b] = BACKGROUND;
+    let far = pixel[0].abs_diff(b);
+    let far = far.max(pixel[1].abs_diff(g)).max(pixel[2].abs_diff(r));
+    (f32::from(far) / 24.).min(1.)
+}
+
+fn is_empty(bgra: &[u8]) -> bool {
+    let pixels = bgra.as_chunks::<4>().0;
+    pixels.iter().all(|pixel| share_of_body(pixel) == 0.)
+}
+
+/// Makes a dark body easier to see, and leaves the backdrop as it is.
+fn brighten(bgra: &mut [u8]) {
+    let pixels = bgra.as_chunks_mut::<4>().0;
+    let (mut light, mut body) = (0., 0.);
+    for pixel in pixels.iter() {
+        let share = share_of_body(pixel);
+        let [b, g, r, _] = pixel.map(f32::from);
+        light += (r * 0.3 + g * 0.6 + b * 0.1) * share;
+        body += share;
+    }
+    let gain = (BRIGHT * body / f32::max(light, 1.)).clamp(1., 2.5);
+    for pixel in pixels {
+        let share = share_of_body(pixel);
+        for value in &mut pixel[..3] {
+            // Nearly `gain` times as bright, but never brighter than white.
+            let old = f32::from(*value);
+            let new = 255. * (1. - (1. - old / 255.).powf(gain));
+            *value = (old + (new - old) * share).round() as u8;
+        }
+    }
+}
+
+/// This camera, moved so that `subject` of its picture fills the picture.
+fn closer(camera: &Camera, [x, y, w, h]: [u32; 4]) -> Camera {
+    let mut camera = *camera;
+    if w >= WIDTH || h >= HEIGHT {
+        // It may go on outside of the picture.
+        camera.distance *= 1.6;
+        return camera;
+    }
+    let forward = (camera.target - camera.eye()).normalize_or_zero();
+    let right = forward.cross(Vec3::Y).normalize_or_zero();
+    let up = right.cross(forward);
+    // Half of the picture's height, where the target is.
+    let half = (camera.fov * 0.5).tan() * camera.distance;
+    let middle = |at: u32, size: u32, all: u32| {
+        (at as f32 + (size as f32 - all as f32) / 2.) / (HEIGHT as f32 / 2.) * half
+    };
+    camera.target += right * middle(x, w, WIDTH) - up * middle(y, h, HEIGHT);
+    camera.distance *= (w as f32 / WIDTH as f32).max(h as f32 / HEIGHT as f32);
+    camera
 }
 
 /// The smallest box around both `[x, y, w, h]` boxes.
@@ -244,6 +350,16 @@ struct State {
 }
 
 impl State {
+    /// What became of a request. A picture is only given once, as whoever
+    /// asks for it keeps it.
+    fn take(&mut self, key: &Key) -> Option<Status> {
+        let value = self.cache.get(key)?;
+        if matches!(value, Status::Ready(_)) {
+            self.cache.entries.retain(|(known, _)| known != key);
+        }
+        Some(value)
+    }
+
     fn begin(&mut self, key: &Key) -> bool {
         self.cache.get(key).is_none() && self.pending.insert(key.clone())
     }
@@ -295,14 +411,14 @@ impl Studio {
 
     fn draw(
         &mut self,
-        model: &(Model, Camera),
+        (model, camera): (&Model, &Camera),
         parts: Option<&Vec<u8>>,
-        animation: &Animation,
+        animation: Option<&Animation>,
         time: f32,
     ) {
-        let parts = parts.filter(|parts| model.0.rig.shows(parts));
+        let parts = parts.filter(|parts| model.rig.shows(parts));
         let overlay = Overlay {
-            masks: parts.unwrap_or(&model.0.default_masks).clone(),
+            masks: parts.unwrap_or(&model.default_masks).clone(),
             rings: Vec::new(),
             front_cone: false,
             grid: false,
@@ -312,24 +428,47 @@ impl Studio {
         draw_frame(
             &mut self.frames,
             &mut self.renderer,
-            &model.0,
+            model,
             animation,
             time,
-            &model.1,
+            camera,
             &overlay,
         );
     }
 
     fn still(&mut self, key: &Key, catalog: &Catalog) -> Option<Thumbnail> {
-        let model = self.model(key, catalog)?;
-        let animation = model.0.animation(key.animation).ok().flatten()?;
-        self.draw(
-            &model,
-            key.parts.as_ref(),
-            &animation,
-            key.moment.seconds(animation.duration),
-        );
-        Some(Thumbnail::new(self.renderer.color.clone()))
+        let posed = self.model(key, catalog)?;
+        let (model, camera) = &*posed;
+        let animation = model.animation(key.animation).ok().flatten();
+        let mut camera = *camera;
+        let time = if key.moment == Moment::Portrait {
+            (camera.yaw, camera.pitch) = (0.6, 0.1);
+            0.
+        } else {
+            key.moment.seconds(animation.as_ref()?.duration)
+        };
+        let mut parts = key.parts.as_ref();
+        // As near as all of it is in view.
+        for _ in 0..3 {
+            self.draw((model, &camera), parts, animation.as_ref(), time);
+            if parts.is_some() && is_empty(&self.renderer.color) {
+                // It only shows itself later in the fight.
+                parts = None;
+                self.draw((model, &camera), parts, animation.as_ref(), time);
+            }
+            let subject = subject_bounds(&self.renderer.color, WIDTH, HEIGHT);
+            camera = closer(&camera, subject);
+        }
+        self.size(FINER);
+        self.draw((model, &camera), parts, animation.as_ref(), time);
+        let still = Thumbnail::still(&self.renderer.color);
+        self.size(1);
+        still.filter(|still| !is_empty(&still.bgra))
+    }
+
+    fn size(&mut self, finer: u32) {
+        let [width, height] = [WIDTH, HEIGHT].map(|side| (side * finer) as usize);
+        self.renderer.resize(width, height);
     }
 
     /// The clip `elapsed` seconds in, over and over at the speed it has in
@@ -345,7 +484,12 @@ impl Studio {
             let mut subject = None;
             for sample in 0..CLIP_SAMPLES {
                 let time = animation.duration * sample as f32 / CLIP_SAMPLES as f32;
-                self.draw(&model, key.parts.as_ref(), &animation, time);
+                self.draw(
+                    (&model.0, &model.1),
+                    key.parts.as_ref(),
+                    Some(&animation),
+                    time,
+                );
                 let bounds = subject_bounds(&self.renderer.color, WIDTH, HEIGHT);
                 subject = Some(subject.map_or(bounds, |all| around(all, bounds)));
             }
@@ -353,12 +497,14 @@ impl Studio {
         }
         let (key, model, animation, subject) = self.clip.take()?;
         self.draw(
-            &model,
+            (&model.0, &model.1),
             key.parts.as_ref(),
-            &animation,
+            Some(&animation),
             looped(elapsed, animation.duration),
         );
         let image = Thumbnail {
+            width: WIDTH,
+            height: HEIGHT,
             bgra: self.renderer.color.clone(),
             subject,
         };
@@ -389,7 +535,8 @@ pub struct Worker {
 
 impl Worker {
     pub fn user_cache() -> Option<PathBuf> {
-        dirs::cache_dir().map(|p| p.join("veyveytool/thumbnails"))
+        let name = format!("veyveytool/thumbnails/{RENDERER_VERSION}");
+        dirs::cache_dir().map(|cache| cache.join(name))
     }
 
     pub fn new(capacity: usize, directory: Option<PathBuf>) -> std::io::Result<Self> {
@@ -405,13 +552,29 @@ impl Worker {
         std::thread::Builder::new()
             .name("attack-thumbnails".into())
             .spawn(move || {
+                if let Some(directory) = &directory {
+                    clear_older(directory);
+                }
                 let mut studio = Studio {
                     models: Cache::new(2),
                     renderer: Renderer::new(WIDTH as usize, HEIGHT as usize),
                     frames: Frames::new("Attack thumbnails"),
                     clip: None,
                 };
-                for still in receiver {
+                loop {
+                    let still = match receiver.recv_timeout(IDLE) {
+                        Ok(still) => still,
+                        Err(mpsc::RecvTimeoutError::Timeout) => {
+                            studio.models.entries.clear();
+                            studio.clip = None;
+                            // Nothing more to give back until somebody asks.
+                            match receiver.recv() {
+                                Ok(still) => still,
+                                Err(_) => break,
+                            }
+                        }
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    };
                     // What somebody watches goes before the stills that wait.
                     let wanted = watched.lock().ok().and_then(|mut live| live.wanted.take());
                     if let Some((key, catalog, elapsed)) = wanted {
@@ -471,11 +634,12 @@ impl Worker {
             .unwrap_or(Status::Pending)
     }
 
+    /// A still, which is only given once.
     pub fn request(&self, key: Key, catalog: Arc<Catalog>) -> Status {
         let Ok(mut state) = self.state.lock() else {
             return Status::Failed;
         };
-        if let Some(value) = state.cache.get(&key) {
+        if let Some(value) = state.take(&key) {
             return value;
         }
         if state.begin(&key) && self.sender.try_send(Some((key.clone(), catalog))).is_err() {
@@ -503,16 +667,29 @@ fn timing() -> bool {
     std::env::var_os("VEYVEYTOOL_THUMBNAIL_TIMING").is_some()
 }
 
-fn read_png(path: &Path) -> Option<Thumbnail> {
-    let image = image::open(path).ok()?.into_rgba8();
-    if image.dimensions() != (WIDTH, HEIGHT) {
-        return None;
+/// Removes the stills of earlier versions, which were beside this one's folder.
+fn clear_older(directory: &Path) {
+    let files = directory.parent().and_then(|all| all.read_dir().ok());
+    for file in files.into_iter().flatten().flatten() {
+        let path = file.path();
+        let name = path.file_stem().unwrap_or_default().as_encoded_bytes();
+        let ours = name.len() == 64 && name.iter().all(u8::is_ascii_hexdigit);
+        if ours && path.extension().is_some_and(|end| end == "png") {
+            let _ = std::fs::remove_file(path);
+        }
     }
-    let mut bgra = image.into_raw();
-    for pixel in bgra.as_chunks_mut::<4>().0 {
+}
+
+fn read_png(path: &Path) -> Option<Thumbnail> {
+    let mut image = image::open(path).ok()?.into_rgba8();
+    swap_red_and_blue(&mut image);
+    Some(Thumbnail::whole(image))
+}
+
+fn swap_red_and_blue(pixels: &mut [u8]) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
-    Some(Thumbnail::new(bgra))
 }
 
 fn write_png(path: &Path, image: &Thumbnail) {
@@ -521,15 +698,13 @@ fn write_png(path: &Path, image: &Thumbnail) {
         return;
     }
     let mut rgba = image.bgra.clone();
-    for pixel in rgba.as_chunks_mut::<4>().0 {
-        pixel.swap(0, 2);
-    }
+    swap_red_and_blue(&mut rgba);
     let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
     if image::save_buffer_with_format(
         &temporary,
         &rgba,
-        WIDTH,
-        HEIGHT,
+        image.width,
+        image.height,
         image::ColorType::Rgba8,
         image::ImageFormat::Png,
     )
@@ -622,6 +797,101 @@ mod tests {
         assert!(w < WIDTH / 4, "zooms in on a small subject");
     }
 
+    /// A finely drawn picture with a body in this box.
+    fn picture([x, y, w, h]: [u32; 4]) -> Vec<u8> {
+        let [r, g, b] = BACKGROUND;
+        let mut bgra = [b, g, r, 255].repeat((WIDTH * HEIGHT * FINER * FINER) as usize);
+        for y in y..y + h {
+            let from = ((y * WIDTH * FINER + x) * 4) as usize;
+            bgra[from..from + w as usize * 4].fill(200);
+        }
+        bgra
+    }
+
+    #[test]
+    fn only_dark_bodies_get_brighter() {
+        let [r, g, b] = BACKGROUND;
+        let brightened = |value: u8| {
+            let mut pixels = [[b, g, r, 255], [value, value, value, 255]].concat();
+            brighten(&mut pixels);
+            assert_eq!(pixels[..4], [b, g, r, 255]);
+            pixels[4]
+        };
+        assert_eq!(brightened(120), 120);
+        assert!((75..=85).contains(&brightened(50)));
+        assert!(brightened(2) < 10, "not all that is dark becomes gray");
+        assert_eq!(brightened(255), 255);
+    }
+
+    #[test]
+    fn a_still_is_only_the_body_and_not_big() {
+        let small = Thumbnail::still(&picture([200, 100, 60, 60])).unwrap();
+        assert!(small.width < 120 && small.height < 90);
+        assert_eq!(small.subject, [0, 0, small.width, small.height]);
+        assert_eq!(small.bgra.len() as u32, small.width * small.height * 4);
+        let middle = (small.height / 2 * small.width + small.width / 2) as usize * 4;
+        assert_eq!(small.bgra[middle], 200);
+        let wide = Thumbnail::still(&picture([20, 40, 900, 500])).unwrap();
+        assert_eq!(wide.width, STILL_WIDTH);
+        assert!((wide.width as f32 / wide.height as f32 - 4. / 3.).abs() < 0.3);
+    }
+
+    #[test]
+    fn a_picture_is_given_once() {
+        let mut state = State {
+            cache: Cache::new(2),
+            pending: HashSet::new(),
+        };
+        let still = Thumbnail::still(&picture([200, 100, 60, 60])).unwrap();
+        state.finish(key(), Status::Ready(Arc::new(still)));
+        assert!(matches!(state.take(&key()), Some(Status::Ready(_))));
+        assert!(state.take(&key()).is_none());
+        // One that can't be drawn isn't tried again.
+        state.finish(key(), Status::Failed);
+        assert!(matches!(state.take(&key()), Some(Status::Failed)));
+        assert!(matches!(state.take(&key()), Some(Status::Failed)));
+    }
+
+    #[test]
+    fn the_camera_moves_to_the_body() {
+        let camera = Camera::fit((Vec3::splat(-1.), Vec3::splat(1.)));
+        // Where a point is in the picture.
+        let place = |camera: &Camera, at: Vec3| {
+            let at = camera
+                .view_proj(WIDTH as f32 / HEIGHT as f32)
+                .project_point3(at * Vec3::new(1., 1., -1.));
+            (
+                (at.x + 1.) / 2. * WIDTH as f32,
+                (1. - at.y) / 2. * HEIGHT as f32,
+            )
+        };
+        let body = camera.target + Vec3::new(0.5, 0.7, 0.);
+        let (x, y) = place(&camera, body);
+        let subject = [x as u32 - 40, y as u32 - 30, 80, 60];
+        let near = closer(&camera, subject);
+        assert!(near.distance < camera.distance / 4.);
+        let (x, y) = place(&near, body);
+        assert!((x - WIDTH as f32 / 2.).abs() < 40., "{x}");
+        assert!((y - HEIGHT as f32 / 2.).abs() < 40., "{y}");
+        let whole = closer(&camera, [0, 0, WIDTH, 100]);
+        assert!(whole.distance > camera.distance);
+    }
+
+    #[test]
+    fn only_stills_of_earlier_versions_are_cleared() {
+        let all = tempfile::tempdir().unwrap();
+        let ours = all.path().join("4");
+        std::fs::create_dir(&ours).unwrap();
+        let old = all.path().join(key().filename());
+        let new = ours.join(key().filename());
+        let other = all.path().join("notes.png");
+        for file in [&old, &new, &other] {
+            std::fs::write(file, b"").unwrap();
+        }
+        clear_older(&ours);
+        assert!(!old.exists() && new.exists() && other.exists());
+    }
+
     #[test]
     fn moments_are_clamped_to_the_clip() {
         assert_eq!(Moment::Permille(400).seconds(2.), 0.8);
@@ -644,9 +914,15 @@ mod tests {
     fn png_cache_preserves_bgra_and_ignores_corruption() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join(key().filename());
-        let thumbnail = Thumbnail::new([12, 34, 56, 255].repeat((WIDTH * HEIGHT) as usize));
+        let thumbnail = Thumbnail::whole(image::RgbaImage::from_pixel(
+            40,
+            30,
+            image::Rgba([12, 34, 56, 255]),
+        ));
         write_png(&path, &thumbnail);
-        assert_eq!(read_png(&path).unwrap().bgra, thumbnail.bgra);
+        let read = read_png(&path).unwrap();
+        assert_eq!((read.width, read.height), (40, 30));
+        assert_eq!(read.bgra, thumbnail.bgra);
         std::fs::write(&path, b"incomplete png").unwrap();
         assert!(read_png(&path).is_none());
     }

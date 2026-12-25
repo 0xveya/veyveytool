@@ -1,7 +1,7 @@
 //! GPUI presentation and visibility gate for the independent thumbnail worker.
 use super::*;
 use std::{cell::RefCell, collections::VecDeque, rc::Rc, time::Instant};
-use veyveytool_thumbnails::{HEIGHT, Key, Status, Thumbnail, WIDTH, Worker, representative};
+use veyveytool_thumbnails::{Key, Status, Thumbnail, Worker, representative};
 
 type Images = Rc<RefCell<VecDeque<(Key, Arc<RenderImage>, [u32; 4])>>>;
 const CAPACITY: usize = 256;
@@ -67,7 +67,8 @@ fn live_image(
 }
 
 fn render_image(thumbnail: &Thumbnail) -> Option<Arc<RenderImage>> {
-    let buffer = image::RgbaImage::from_raw(WIDTH, HEIGHT, thumbnail.bgra.clone())?;
+    let Thumbnail { width, height, .. } = *thumbnail;
+    let buffer = image::RgbaImage::from_raw(width, height, thumbnail.bgra.clone())?;
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
 }
 
@@ -169,6 +170,17 @@ impl Desktop {
                         .is_none_or(|worker| !matches!(worker.status(key), Status::Failed))
                 })
         });
+        self.picture(catalog, key, fallback)
+    }
+
+    /// A picture that is drawn once it is in view and plays under the mouse.
+    fn picture(
+        &self,
+        catalog: Option<Arc<Catalog>>,
+        key: Option<Key>,
+        fallback: &str,
+    ) -> Stateful<Div> {
+        let worker = self.inspector.thumbnails.worker.clone();
         let failed = key.as_ref().is_none_or(|key| {
             worker
                 .as_ref()
@@ -220,9 +232,13 @@ impl Desktop {
                             px((width - sw as f32 * scale) / 2. - sx as f32 * scale),
                             px((height - sh as f32 * scale) / 2. - sy as f32 * scale),
                         );
+                        let whole = image.size(0);
                         let frame = Bounds::new(
                             bounds.origin + offset,
-                            size(px(WIDTH as f32 * scale), px(HEIGHT as f32 * scale)),
+                            size(
+                                px(whole.width.0 as f32 * scale),
+                                px(whole.height.0 as f32 * scale),
+                            ),
                         );
                         let _ = window.paint_image(
                             bounds,

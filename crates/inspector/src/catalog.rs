@@ -487,10 +487,7 @@ impl Catalog {
         let effects = (self.params().zip(enemy.npc_param))
             .map(|(params, npc)| params.starting_effects(npc))
             .unwrap_or_default();
-        let parts = self.params().and_then(|params| {
-            let own = params.draw_mask_of(enemy.npc_param?)?;
-            (!own.is_empty() && Some(&own) != params.draw_mask(chr).as_ref()).then_some(own)
-        });
+        let parts = self.own_parts(&enemy);
         let mut data = EnemyData {
             enemy,
             blows: Default::default(),
@@ -508,6 +505,14 @@ impl Catalog {
             data.blows = crate::blows::read(tae, &params, variation);
         }
         Ok(data)
+    }
+
+    /// The parts of its model an enemy shows, if not the usual ones.
+    pub fn own_parts(&self, enemy: &Enemy) -> Option<Vec<u8>> {
+        let params = self.params()?;
+        let own = params.draw_mask_of(enemy.npc_param?)?;
+        let usual = params.draw_mask(enemy.chr);
+        (!own.is_empty() && Some(&own) != usual.as_ref()).then_some(own)
     }
 
     /// The AI scripts of an encounter, with the ones they use.
