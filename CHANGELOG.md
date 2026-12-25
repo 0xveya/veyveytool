@@ -47,9 +47,10 @@ since your build.
   brings along what you tick.
 - Import hotkeys from other practice tools: TarnishedTool, SilkySouls 1 to 3,
   ERTool, DS3Tool, johndisandonato's tools for Elden Ring and Dark Souls III,
-  DSR-Gadget and DS2S META. What TarnishedTool switches on from the start becomes
-  attach options. Keys you type with get Alt or Ctrl+Alt here, since hotkeys
-  work everywhere, and the list shows which.
+  DSR-Gadget and DS2S META. Keys that make something faster or slower come along
+  too. What TarnishedTool switches on from the start becomes attach options.
+  Keys you type with get Alt or Ctrl+Alt here, since hotkeys work everywhere,
+  and the list shows which.
 - The import, in the app and in setup, lists all that comes along and what stays
   behind, and only replaces what you've set here if you tick that. A file or
   folder it doesn't find by itself can be chosen.
