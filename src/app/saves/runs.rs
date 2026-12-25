@@ -571,12 +571,7 @@ impl Desktop {
                     grab: px(0.),
                 });
                 line.pl(dp(48.))
-                    .child(
-                        icon("saves")
-                            .size(dp(16.))
-                            .flex_shrink_0()
-                            .text_color(rgb(if active { accent } else { MUTED })),
-                    )
+                    .child(self.entry_icon(*save, false, active))
                     .child(label(path).truncate().when(active, |this| {
                         this.text_color(rgb(accent)).font_weight(FontWeight::MEDIUM)
                     }))

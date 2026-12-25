@@ -108,10 +108,12 @@ impl Desktop {
         if palette.icons {
             return self.choice_icon(&action, index == palette.selected, cx);
         }
-        let Action::OpenCustom(id) = action else {
-            return None;
+        let thing = match action {
+            Action::Saves(action) => self.saves_thing(&action)?,
+            Action::OpenCustom(id) => icons::workspace(id),
+            _ => return None,
         };
-        self.chosen_icon(&icons::workspace(id), 24.)
+        self.chosen_icon(&thing, 24.)
     }
 
     /// The keys that work in the palette, with what they do.

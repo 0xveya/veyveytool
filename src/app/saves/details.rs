@@ -51,7 +51,11 @@ fn entry_state(
 }
 
 /// The parts of the details that aren't shown, as nothing is in them yet.
-fn missing_details(meta: &Meta, can_switch: bool) -> Vec<(&'static str, SavesAction)> {
+fn missing_details(
+    meta: &Meta,
+    can_switch: bool,
+    has_icon: bool,
+) -> Vec<(&'static str, SavesAction)> {
     [
         (
             meta.fields().is_empty(),
@@ -74,6 +78,7 @@ fn missing_details(meta: &Meta, can_switch: bool) -> Vec<(&'static str, SavesAct
             "Setting when loaded",
             SavesAction::PickSwitch,
         ),
+        (!has_icon, "Icon", SavesAction::About(Extra::Icon)),
     ]
     .into_iter()
     .filter_map(|(is_missing, text, action)| is_missing.then_some((text, action)))
@@ -153,12 +158,17 @@ impl Desktop {
         let title = column()
             .flex_1()
             .gap_1()
-            .child(match name {
-                Some(name) => name.into_any_element(),
-                None => card_title(shown_name(node, &self.saves.config))
-                    .truncate()
-                    .into_any_element(),
-            })
+            .child(
+                row()
+                    .gap_2()
+                    .children(self.icon_of_details(id, cx))
+                    .child(match name {
+                        Some(name) => name.into_any_element(),
+                        None => card_title(shown_name(node, &self.saves.config))
+                            .truncate()
+                            .into_any_element(),
+                    }),
+            )
             .children(state.map(|text| muted(text).text_size(dp(12.))));
         let meta = node.meta.clone().unwrap_or_default();
         let has_fields = !meta.fields().is_empty();
@@ -191,6 +201,24 @@ impl Desktop {
                 )
             });
         Some(self.details_pane(body))
+    }
+
+    /// The icon of the entry, which changes it.
+    fn icon_of_details(&self, id: EntryId, cx: &Context<Self>) -> Option<Button> {
+        let shown = self.chosen_entry_icon(id, 26.)?;
+        let key = self.saves.config.extra_key(Extra::Icon);
+        let tooltip = key.map_or("Change icon".to_owned(), |key| {
+            format!("Change icon · {key}")
+        });
+        let change = Action::Saves(SavesAction::About(Extra::Icon));
+        Some(
+            self.button("save-icon", "", change, true, cx)
+                .ghost()
+                .small()
+                .child(shown)
+                .accessibility_label("Change icon")
+                .tooltip(tooltip),
+        )
     }
 
     /// Whether the attached game is the one the saves are of.
@@ -234,7 +262,9 @@ impl Desktop {
     /// that asks the game.
     fn add_details(&self, node: &Node, meta: &Meta, cx: &Context<Self>) -> Option<Div> {
         let id = node.id;
-        let missing = missing_details(meta, self.has_switches());
+        let has_icon = veyveytool_saves::icons::entry(&self.saves.view, id)
+            .is_some_and(|thing| self.icons.all.has(&thing));
+        let missing = missing_details(meta, self.has_switches(), has_icon);
         let can_read = meta.fields().is_empty() && !node.is_folder && self.is_attached_to_library();
         if missing.is_empty() && !can_read {
             return None;
@@ -663,24 +693,25 @@ mod tests {
 
     #[test]
     fn only_empty_parts_are_offered_to_add() {
-        let names = |meta: &Meta| {
-            let missing = missing_details(meta, true).into_iter();
+        let names = |meta: &Meta, has_icon| {
+            let missing = missing_details(meta, true, has_icon).into_iter();
             missing.map(|(text, _)| text).collect::<Vec<_>>()
         };
         let mut meta = Meta::default();
         assert_eq!(
-            names(&meta),
+            names(&meta, false),
             [
                 "Detail",
                 "Tag",
                 "Run split",
                 "Link to a place or item",
-                "Setting when loaded"
+                "Setting when loaded",
+                "Icon"
             ]
         );
         meta.tags = ["hitless".to_owned()].into_iter().collect();
         meta.runs = vec![Pair::default()];
         meta.settings = vec![Setting::new("no-death", true)];
-        assert_eq!(names(&meta), ["Detail", "Link to a place or item"]);
+        assert_eq!(names(&meta, true), ["Detail", "Link to a place or item"]);
     }
 }
