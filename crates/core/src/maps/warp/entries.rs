@@ -20,6 +20,8 @@ struct Place {
     frame: NativeFrame,
     /// Where exactly to land, when the table has it.
     landing: Option<([f32; 3], Orientation)>,
+    /// Where it is, if it isn't landed at.
+    at: Option<[f32; 3]>,
     map: Option<[u8; 4]>,
     automatic: Option<StatusBinding>,
 }
@@ -31,7 +33,8 @@ impl Place {
         } else {
             (DestinationKind::Checkpoint, "checkpoint")
         };
-        let (coordinates, orientation) = self.landing.unzip();
+        let (landing, orientation) = self.landing.unzip();
+        let coordinates = landing.or(self.at);
         Entry {
             destination: Destination {
                 id: self.id,
@@ -92,6 +95,7 @@ fn dark_souls() -> Vec<Entry> {
                 name: p.name,
                 frame: checkpoint(p.bonfire.into()),
                 landing: p.coords.map(|coords| (coords, yaw(p.angle))),
+                at: None,
                 map: Some(bonfire_map(p.bonfire)),
                 automatic: (boss.then(|| ds1_boss_flag(p.name)).flatten()).map(death_flag),
             };
@@ -114,6 +118,7 @@ fn dark_souls_2() -> (Vec<Place>, Vec<Place>) {
                     xyzw: p.quaternion.map(f64::from),
                 },
             )),
+            at: None,
             map: Some(map),
             automatic: Some(death_flag(p.death_flag)),
         }
@@ -125,6 +130,7 @@ fn dark_souls_2() -> (Vec<Place>, Vec<Place>) {
             name: p.name,
             frame: checkpoint(bonfire_id.into()),
             landing: None,
+            at: None,
             map: Some((p.map_id as u32).to_be_bytes()),
             automatic: Some(StatusBinding::Ds2Bonfire { bonfire_id }),
         }
@@ -138,6 +144,7 @@ fn dark_souls_3() -> (Vec<Place>, Vec<Place>) {
         name: p.name,
         frame: checkpoint(p.bonfire_id.into()),
         landing: Some((p.coords, yaw(p.angle))),
+        at: None,
         map: Some(bonfire_map(p.bonfire_id)),
         automatic: Some(death_flag(p.death_flag)),
     });
@@ -148,6 +155,7 @@ fn dark_souls_3() -> (Vec<Place>, Vec<Place>) {
             name: p.name,
             frame: checkpoint(p.bonfire_id.into()),
             landing: None,
+            at: None,
             map: Some(bonfire_map(p.bonfire_id)),
             automatic: p.flag.map(checkpoint_flag),
         });
@@ -160,6 +168,7 @@ fn bloodborne() -> (Vec<Place>, Vec<Place>) {
         name: p.name,
         frame: checkpoint(p.bonfire_id.into()),
         landing: Some((p.coords, yaw(p.angle))),
+        at: None,
         map: None,
         automatic: Some(death_flag(p.death_flag)),
     });
@@ -170,6 +179,7 @@ fn bloodborne() -> (Vec<Place>, Vec<Place>) {
             name: p.name,
             frame: checkpoint(p.id.into()),
             landing: None,
+            at: None,
             map: None,
             automatic: None,
         });
@@ -189,6 +199,7 @@ fn elden_ring() -> (Vec<Place>, Vec<Place>) {
             name: p.name,
             frame: NativeFrame::Map { id: map },
             landing: Some((p.coords, yaw(p.angle))),
+            at: None,
             map: Some(map),
             automatic: p.flags.first().map(|(flag, _)| death_flag(*flag)),
         }
@@ -198,7 +209,8 @@ fn elden_ring() -> (Vec<Place>, Vec<Place>) {
         name: p.name,
         frame: checkpoint(p.grace_entity_id as u64),
         landing: None,
-        map: None,
+        at: Some(p.coords),
+        map: Some(p.map),
         automatic: Some(checkpoint_flag(p.flag_id)),
     });
     (bosses.collect(), graces.collect())

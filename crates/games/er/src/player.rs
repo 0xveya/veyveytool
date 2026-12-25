@@ -415,6 +415,11 @@ pub fn map_coords() -> SysResult<[f32; 3]> {
     read::<[f32; 3]>(player()?.base + world_chr_man::player_ins_offsets::current_map_coords())
 }
 
+/// The map block the player is in, and where in it.
+pub fn position() -> SysResult<(u32, [f32; 3])> {
+    Ok((player()?.block_id()?, map_coords()?))
+}
+
 /// The player's physics position: the space the camera (`camera::camera`)
 /// lives in, unlike the map-block coordinates of [`map_coords`].
 pub fn physics_coords() -> SysResult<[f32; 3]> {

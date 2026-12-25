@@ -219,11 +219,11 @@ impl Geometry {
         checkpoint: Option<&str>,
     ) -> Option<usize> {
         const NEAR: f64 = 40.;
-        let here = || (self.anchors.iter()).filter(|(_, d)| d.map == Some(player.map));
+        let here = || (self.anchors.iter()).filter(|(_, d)| within(player, d).is_some());
         let nearest = here()
             .filter_map(|(place, d)| {
                 let at = d.coordinates?;
-                let squared: f64 = (at.iter().zip(player.coords))
+                let squared: f64 = (at.iter().zip(within(player, d)?))
                     .map(|(a, b)| (a - f64::from(b)).powi(2))
                     .sum();
                 Some((*place, squared.sqrt()))
@@ -247,20 +247,18 @@ impl Geometry {
     /// player's native map by inverse distance; with no coordinates in that
     /// map it falls back to the middle of the map's places.
     fn locate(&self, player: &maps::tracking::PlayerPosition) -> Option<([f32; 2], usize)> {
-        let here: Vec<&(usize, maps::warp::Destination)> = self
-            .anchors
-            .iter()
-            .filter(|(_, d)| d.map == Some(player.map))
+        let here: Vec<(usize, &maps::warp::Destination, [f32; 3])> = (self.anchors.iter())
+            .filter_map(|(i, d)| Some((*i, d, within(player, d)?)))
             .collect();
         if here.is_empty() {
             return None;
         }
         let with_coords: Vec<(usize, f64)> = here
             .iter()
-            .filter_map(|(i, d)| {
+            .filter_map(|(i, d, player)| {
                 let c = d.coordinates?;
                 let distance = (0..3)
-                    .map(|k| (c[k] - f64::from(player.coords[k])).powi(2))
+                    .map(|k| (c[k] - f64::from(player[k])).powi(2))
                     .sum::<f64>()
                     .sqrt();
                 Some((*i, distance))
@@ -268,7 +266,7 @@ impl Geometry {
             .collect();
         if with_coords.is_empty() {
             let n = here.len() as f32;
-            let sum = here.iter().fold([0f32; 2], |acc, (i, _)| {
+            let sum = here.iter().fold([0f32; 2], |acc, (i, ..)| {
                 [acc[0] + self.places[*i][0], acc[1] + self.places[*i][1]]
             });
             return Some(([sum[0] / n, sum[1] / n], here[0].0));
@@ -280,18 +278,19 @@ impl Geometry {
         // With two or more coordinate anchors, fit native X/Z → schematic X/Z
         // as a similarity (rotation, uniform scale, translation; mirrored if
         // that fits better) so the marker follows the player's movement.
+        // The areas are drawn apart from each other, so only one counts.
+        let area = |i: usize| &self.pack.places[i].area_id;
         let pairs: Vec<([f64; 2], [f64; 2])> = here
             .iter()
-            .filter_map(|(i, d)| {
+            .filter(|(i, ..)| area(*i) == area(nearest))
+            .filter_map(|(i, d, player)| {
                 let c = d.coordinates?;
                 let s = self.places[*i];
-                Some(([c[0], c[2]], [f64::from(s[0]), f64::from(s[1])]))
+                let from_player = [0, 2].map(|k| c[k] - f64::from(player[k]));
+                Some((from_player, s.map(f64::from)))
             })
             .collect();
-        if let Some(at) = similarity(
-            &pairs,
-            [f64::from(player.coords[0]), f64::from(player.coords[2])],
-        ) {
+        if let Some(at) = similarity(&pairs, [0.; 2]) {
             return Some(([at[0] as f32, at[1] as f32], nearest));
         }
         let (mut total, mut point) = (0f64, [0f64; 2]);
@@ -339,6 +338,14 @@ impl Geometry {
             (min, max)
         }
     }
+}
+
+/// Where the player is as the coordinates of `destination` say it.
+fn within(
+    player: &maps::tracking::PlayerPosition,
+    destination: &maps::warp::Destination,
+) -> Option<[f32; 3]> {
+    player.within(destination.map?)
 }
 
 /// Least-squares similarity transform from `pairs` (native → schematic),
@@ -680,6 +687,35 @@ mod tests {
                 Some("location:1022960:checkpoint")
             ),
             Some("bonfire-firelink-shrine")
+        );
+    }
+
+    #[test]
+    fn standing_at_a_place_in_elden_ring_shows_you_there() {
+        let geometry = Geometry::build(GameEdition::EldenRing).unwrap();
+        let width = |area: &str| {
+            let area = geometry.areas.iter().find(|other| other.id == area);
+            let xs = area.unwrap().outline.iter().map(|point| point[0]);
+            xs.clone().fold(f32::MIN, f32::max) - xs.fold(f32::MAX, f32::min)
+        };
+        let mut off: Vec<f32> = (geometry.anchors.iter())
+            .map(|(place, destination)| {
+                let coords = destination.coordinates.unwrap().map(|at| at as f32);
+                let map = destination.map.unwrap();
+                let player = veyveytool_core::maps::tracking::PlayerPosition { coords, map };
+                let ([x, z], _) = geometry.locate(&player).unwrap();
+                let [place_x, place_z] = geometry.places[*place];
+                let area = &geometry.pack.places[*place].area_id;
+                (x - place_x).hypot(z - place_z) / width(area)
+            })
+            .collect();
+        off.sort_by(f32::total_cmp);
+        // The map is drawn by hand, and a few areas have parts moved apart.
+        assert!(off[off.len() / 2] < 0.01, "{}", off[off.len() / 2]);
+        assert!(
+            off[off.len() * 9 / 10] < 0.05,
+            "{}",
+            off[off.len() * 9 / 10]
         );
     }
 }

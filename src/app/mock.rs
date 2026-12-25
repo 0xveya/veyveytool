@@ -8,7 +8,7 @@ use super::*;
 use std::collections::HashMap;
 use veyveytool_core::maps::{
     PlaceRef, ProgressState,
-    tracking::{LiveSnapshot, Observation, ObservationState, StatusBinding},
+    tracking::{LiveSnapshot, Observation, ObservationState, PlayerPosition, StatusBinding},
     warp,
 };
 use veyveytool_core::{
@@ -192,6 +192,12 @@ impl Mock {
         snapshot.player_effects = (effects.iter())
             .map(|&(id, time_left)| Effect { id, time_left })
             .collect();
+        // Walking up and down at the Church of Elleh.
+        let way = 90. * (self.since.elapsed().as_secs_f32() / 8.).sin();
+        snapshot.player = (game == Game::EldenRing).then_some(PlayerPosition {
+            coords: [-14., 100., 20. + way],
+            map: [60, 42, 36, 0],
+        });
         snapshot.logging = self.logging;
         snapshot.events = self.events.clone();
         snapshot.values = Section::ALL

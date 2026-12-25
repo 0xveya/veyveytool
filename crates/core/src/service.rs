@@ -669,6 +669,15 @@ impl State {
                         map: block.to_be_bytes(),
                     });
         }
+        if self.snapshot.player_loaded && self.game == Game::EldenRing {
+            self.snapshot.player =
+                veyveytool_games::eldenring::player::position()
+                    .ok()
+                    .map(|(block, coords)| crate::maps::tracking::PlayerPosition {
+                        coords,
+                        map: block.to_be_bytes(),
+                    });
+        }
         if self.game == Game::DarkSouls1 {
             self.snapshot.ds1_ready =
                 darksouls1::state::snapshot().is_ok_and(|snapshot| snapshot.ready);

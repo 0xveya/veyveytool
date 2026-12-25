@@ -10,6 +10,8 @@ since your build.
 
 - "Live" lights up the attack an enemy does in Dark Souls Remastered too, and the
   target view shows its animation.
+- Elden Ring: "You are here" on the 2D and 3D map, with your trail, and
+  saves note the place they were made at. The 3D map has pins for the graces.
 
 ## 0.5.50 — 2026-12-25
 

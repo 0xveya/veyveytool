@@ -34,15 +34,6 @@ fn map_timings(load_stats: &MapLoadStats, full_res: bool, render_stats: MapRende
 }
 
 /// The attached player's coordinates while they stand in the shown map.
-fn live_player_coords(
-    player: &Option<veyveytool_core::maps::tracking::PlayerPosition>,
-    map: Option<[u8; 4]>,
-) -> Option<[f32; 3]> {
-    let p = player.as_ref()?;
-    let target = map?;
-    (p.map == target || (p.map[0] == target[0] && p.map[1] == target[1])).then_some(p.coords)
-}
-
 /// The only text of a viewport that has no map to show.
 fn centered_message(text: impl Into<SharedString>) -> Div {
     column()
@@ -79,7 +70,8 @@ impl Desktop {
 
         self.map3d_tick_edge_pan(window);
 
-        let live_player = live_player_coords(&attached_player, parse_map_id(&scene.map_id));
+        let live_player = (attached_player.zip(parse_map_id(&scene.map_id)))
+            .and_then(|(player, map)| player.within(map));
         let camera_scene = self.map3d_camera_scene(game, live_player);
         let pins = self.map3d_pins(game, &scene, live_player, camera_scene.as_ref(), cx);
         let map = &self.maps.map3d;
@@ -217,7 +209,7 @@ impl Map3dState {
 
 #[cfg(test)]
 mod tests {
-    use super::{Map3dState, MapInfo, PlayerPosition, Title, live_player_coords};
+    use super::{Map3dState, MapInfo, PlayerPosition, Title};
 
     fn maps() -> [MapInfo; 2] {
         ["m10_00_00_00", "m10_01_00_00"].map(|id| MapInfo {
@@ -252,15 +244,5 @@ mod tests {
         let map = state.selected_or_initial_map(Title::EldenRing, &maps(), player([60, 9, 9, 0]));
         assert_eq!(map, "m10_00_00_00");
         assert!(state.pending_focus.is_none());
-    }
-
-    #[test]
-    fn the_player_shows_only_in_their_own_area_and_block() {
-        let shown = Some([10, 1, 0, 0]);
-        assert!(live_player_coords(&player([10, 1, 0, 0]), shown).is_some());
-        assert!(live_player_coords(&player([10, 1, 2, 3]), shown).is_some());
-        assert!(live_player_coords(&player([10, 2, 0, 0]), shown).is_none());
-        assert!(live_player_coords(&player([10, 1, 0, 0]), None).is_none());
-        assert!(live_player_coords(&None, shown).is_none());
     }
 }

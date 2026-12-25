@@ -119,11 +119,10 @@ fn of_bosses(
     let near = || {
         let player = player?;
         (bosses.iter())
-            .filter(|(boss, state)| {
-                boss.map == Some(player.map) && *state != Some(ProgressState::Dead)
-            })
+            .filter(|(_, state)| *state != Some(ProgressState::Dead))
             .filter_map(|(boss, _)| {
-                let squared: f64 = (boss.coordinates?.iter().zip(player.coords))
+                let here = player.within(boss.map?)?;
+                let squared: f64 = (boss.coordinates?.iter().zip(here))
                     .map(|(a, b)| (a - f64::from(b)).powi(2))
                     .sum();
                 Some((&boss.name, squared.sqrt()))

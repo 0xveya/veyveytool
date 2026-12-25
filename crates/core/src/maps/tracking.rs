@@ -13,6 +13,29 @@ pub struct PlayerPosition {
     pub map: [u8; 4],
 }
 
+impl PlayerPosition {
+    /// Where the player is as the coordinates of `map` say it, if the two are
+    /// in the same place at all.
+    pub fn within(&self, map: [u8; 4]) -> Option<[f32; 3]> {
+        /// The lands of Elden Ring and its DLC, which are cut into tiles.
+        const OVERWORLDS: [u8; 2] = [60, 61];
+        const TILE: f32 = 256.;
+        let [area, x, z, kind] = map;
+        let [own_area, own_x, own_z, _] = self.map;
+        if area != own_area {
+            return None;
+        }
+        if OVERWORLDS.contains(&area) {
+            // The others are larger tiles for what is seen from far away.
+            let is_tile = kind % 10 == 0;
+            let tiles = |own: u8, other: u8| TILE * (f32::from(own) - f32::from(other));
+            let [at_x, at_y, at_z] = self.coords;
+            return is_tile.then(|| [at_x + tiles(own_x, x), at_y, at_z + tiles(own_z, z)]);
+        }
+        (x == own_x).then_some(self.coords)
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum StatusBinding {
@@ -215,5 +238,32 @@ pub(crate) fn observe(game: GameEdition, pid: u32, watches: &[Watch]) -> LiveSna
         pid,
         observed_at_unix_ms,
         observations,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PlayerPosition;
+
+    #[test]
+    fn a_position_is_told_as_another_tile_of_the_same_land_says_it() {
+        let player = PlayerPosition {
+            coords: [10., 5., -20.],
+            map: [60, 42, 36, 0],
+        };
+        assert_eq!(player.within([60, 42, 36, 0]), Some([10., 5., -20.]));
+        assert_eq!(player.within([60, 41, 38, 0]), Some([266., 5., -532.]));
+        assert_eq!(player.within([60, 42, 36, 10]), Some([10., 5., -20.]));
+        // The same numbers mean larger tiles there.
+        assert_eq!(player.within([60, 10, 9, 2]), None);
+        assert_eq!(player.within([61, 42, 36, 0]), None);
+        assert_eq!(player.within([10, 1, 0, 0]), None);
+
+        let inside = PlayerPosition {
+            coords: [1., 2., 3.],
+            map: [10, 1, 0, 0],
+        };
+        assert_eq!(inside.within([10, 1, 2, 3]), Some([1., 2., 3.]));
+        assert_eq!(inside.within([10, 2, 0, 0]), None);
     }
 }

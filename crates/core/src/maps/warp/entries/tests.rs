@@ -26,13 +26,12 @@ fn every_entry_points_at_its_own_library_row() {
 }
 
 #[test]
-fn only_places_with_coordinates_have_an_orientation() {
+fn what_has_an_orientation_has_coordinates() {
     for game in GameEdition::ALL {
         for entry in entries(game) {
             let d = &entry.destination;
-            assert_eq!(
-                d.coordinates.is_some(),
-                d.orientation.is_some(),
+            assert!(
+                d.coordinates.is_some() || d.orientation.is_none(),
                 "{game:?} {}",
                 d.id
             );
