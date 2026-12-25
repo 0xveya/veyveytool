@@ -405,7 +405,7 @@ impl Desktop {
                         }
                         Selection::Preset(shelf) => {
                             if let Some(name) = value.clone() {
-                                this.presets.chosen.insert(shelf, name.to_string());
+                                this.choose_preset(shelf, name.to_string());
                             }
                         }
                         Selection::Covenant => {

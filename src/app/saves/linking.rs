@@ -132,7 +132,7 @@ impl Desktop {
                 if !self.preset_names(shelf).contains(&link.id) {
                     return self.set_status(gone, true);
                 }
-                self.presets.chosen.insert(shelf, link.id.clone());
+                self.choose_preset(shelf, link.id.clone());
                 self.go(Location {
                     tab: Tab::Practice,
                     context: FeatureContext { game, section },

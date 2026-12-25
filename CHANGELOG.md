@@ -4,6 +4,12 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## Unreleased
+
+### Fixed
+
+- Importing a loadout or a preset selects the one you imported.
+
 ## 0.5.51 — 2026-12-25
 
 ### Added

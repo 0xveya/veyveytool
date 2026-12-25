@@ -38,15 +38,31 @@ impl Desktop {
         self.stored(shelf).names(shelf.kind)
     }
 
-    /// The preset shown of `shelf`: the last one chosen, else the first.
+    /// The preset shown of `shelf`: the one just imported, the last one chosen,
+    /// else the first.
     fn current_preset(&self, shelf: Shelf) -> Option<String> {
         let names = self.preset_names(shelf);
+        if let Some((_, before)) = (self.presets.importing.as_ref()).filter(|(s, _)| *s == shelf)
+            && let Some(new) = names.iter().find(|name| !before.contains(name))
+        {
+            return Some(new.clone());
+        }
         self.presets
             .chosen
             .get(&shelf)
             .filter(|name| names.contains(name))
             .cloned()
             .or_else(|| names.into_iter().next())
+    }
+
+    pub(in crate::app) fn choose_preset(&mut self, shelf: Shelf, name: String) {
+        self.presets.importing = None;
+        self.presets.chosen.insert(shelf, name);
+    }
+
+    fn import_presets(&mut self, shelf: Shelf, text: String) {
+        self.presets.importing = Some((shelf, self.preset_names(shelf)));
+        self.preset_edit(shelf.game, Edit::Import(shelf.kind, text));
     }
 
     fn preset_edit(&mut self, game: Game, edit: Edit) {
@@ -79,7 +95,7 @@ impl Desktop {
                     .take()
                     .map(|(_, name)| name.trim().to_owned())
                     .unwrap_or_default();
-                self.presets.chosen.insert(shelf, name.clone());
+                self.choose_preset(shelf, name.clone());
                 self.preset_edit(shelf.game, Edit::Create(shelf.kind, name));
             }
             PresetAction::Add(context, shelf) => {
@@ -129,6 +145,7 @@ impl Desktop {
                 }
                 self.presets.deleting = None;
                 self.presets.chosen.remove(&shelf);
+                self.presets.importing = None;
                 self.preset_edit(shelf.game, Edit::Delete(shelf.kind, name));
             }
             PresetAction::Paste(shelf) => {
@@ -139,7 +156,7 @@ impl Desktop {
                 if text.trim().is_empty() {
                     self.set_status("Clipboard is empty".into(), true);
                 } else {
-                    self.preset_edit(shelf.game, Edit::Import(shelf.kind, text));
+                    self.import_presets(shelf, text);
                 }
             }
             PresetAction::Copy(shelf) => match self.stored(shelf).export(shelf.kind) {
@@ -164,10 +181,7 @@ impl Desktop {
                             Ok(Ok(Some(paths))) => {
                                 if let Some(file) = paths.into_iter().next() {
                                     match std::fs::read_to_string(&file) {
-                                        Ok(text) => this.preset_edit(
-                                            shelf.game,
-                                            Edit::Import(shelf.kind, text),
-                                        ),
+                                        Ok(text) => this.import_presets(shelf, text),
                                         Err(error) => this.set_status(
                                             format!("Read {}: {error}", file.display()),
                                             true,

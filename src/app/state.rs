@@ -238,6 +238,8 @@ pub(super) struct PresetState {
     pub(super) name: Option<String>,
     /// The loadout or grace preset shown in each preset pane.
     pub(super) chosen: HashMap<veyveytool_core::library::presets::Shelf, String>,
+    /// The names there were before an import: the first new one is shown.
+    pub(super) importing: Option<(veyveytool_core::library::presets::Shelf, Vec<String>)>,
     /// A new preset's name while it is typed.
     pub(super) draft: Option<(veyveytool_core::library::presets::Shelf, String)>,
     /// The preset waiting for a second click to delete it.
