@@ -172,6 +172,10 @@ impl Desktop {
                 .cleanable(true),
             );
         let mut toolbar = row().flex_wrap().gap_2();
+        // Instead of the search, which has nothing to do with it.
+        if self.presets.name.is_some() {
+            return toolbar.child(self.practice_preset_save_bar(context, window, cx));
+        }
         let segment = |this: &Self, id: &'static str, text: &str, action: Action, on: bool| {
             this.button(id, text.to_owned(), action, true, cx)
                 .ghost()
@@ -224,9 +228,6 @@ impl Desktop {
             }
             Section::Diagnostics | Section::Help => {}
             _ => toolbar = toolbar.child(search),
-        }
-        if self.presets.name.is_some() {
-            toolbar = toolbar.child(self.practice_preset_save_bar(context, window, cx));
         }
         toolbar
     }
