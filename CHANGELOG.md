@@ -10,6 +10,8 @@ since your build.
 
 - Elden Ring's 3D map with textures drew some ground bright red and purple, for
   example around the Black Blade Kindred in Greyoll's Dragonbarrow.
+- The 3D maps of the Depths, Sen's Fortress and New Londo Ruins were hidden in a
+  plain box.
 
 ## 0.6.0 — 2026-12-25
 
