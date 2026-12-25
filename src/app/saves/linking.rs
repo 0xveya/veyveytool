@@ -17,22 +17,30 @@ impl Desktop {
         }
     }
 
-    /// Everything a save can be bound to: places and items of its game,
-    /// workspaces, loadouts and presets.
+    /// Everything a save can be bound to, as rows that bind what's selected
+    /// now, whatever is by the time one is picked.
     pub(super) fn link_items(&self) -> Vec<PickItem> {
-        let editions = self.saves_editions();
-        // What's selected now, whatever is by the time one is picked.
         let entries = self.edited();
-        let item = |link: Link, detail: String, game: Option<Game>| PickItem {
-            title: link.name.clone(),
-            detail,
-            action: Action::Saves(SavesAction::Edit(
-                entries.clone(),
-                Rc::new([Edit::Link(link, true)]),
-            )),
-            game,
-        };
-        let mut items: Vec<_> = links::catalog(&editions)
+        (self.link_targets(&self.saves_editions()).into_iter())
+            .map(|(link, detail, game)| PickItem {
+                title: link.name.clone(),
+                detail,
+                action: Action::Saves(SavesAction::Edit(
+                    entries.clone(),
+                    Rc::new([Edit::Link(link, true)]),
+                )),
+                game,
+            })
+            .collect()
+    }
+
+    /// Places and items of these games, workspaces, loadouts and presets,
+    /// each with what kind of thing it is.
+    pub(in crate::app) fn link_targets(
+        &self,
+        editions: &[GameEdition],
+    ) -> Vec<(Link, String, Option<Game>)> {
+        let mut found: Vec<_> = links::catalog(editions)
             .into_iter()
             .map(|target| {
                 let game = target.game();
@@ -41,49 +49,40 @@ impl Desktop {
                     // Catalog positions change between versions, names don't.
                     links::Target::Item { name, .. } => ("item", name.clone()),
                 };
-                item(
-                    Link {
-                        kind: kind.into(),
-                        game: game_id(game).into(),
-                        id,
-                        name: target.name().to_owned(),
-                    },
-                    kind_of(&target),
-                    Some(game),
-                )
+                let link = Link {
+                    kind: kind.into(),
+                    game: game_id(game).into(),
+                    id,
+                    name: target.name().to_owned(),
+                };
+                (link, kind_of(&target), Some(game))
             })
             .collect();
-        items.extend(self.workspaces.store.entries.iter().map(|workspace| {
-            item(
-                Link {
-                    kind: "workspace".into(),
-                    game: String::new(),
-                    id: workspace.id.to_string(),
-                    name: workspace.name.clone(),
-                },
-                "workspace".into(),
-                workspace.game(),
-            )
+        found.extend(self.workspaces.store.entries.iter().map(|workspace| {
+            let link = Link {
+                kind: "workspace".into(),
+                game: String::new(),
+                id: workspace.id.to_string(),
+                name: workspace.name.clone(),
+            };
+            (link, "workspace".into(), workspace.game())
         }));
         let games = (LINK_GAMES.into_iter()).filter(|game| editions.contains(&(*game).into()));
         for game in games {
             for (kind, id) in [(Kind::Loadout, "loadout"), (Kind::Graces, "graces")] {
                 let shelf = Shelf { game, kind };
-                items.extend(self.preset_names(shelf).into_iter().map(|name| {
-                    item(
-                        Link {
-                            kind: id.into(),
-                            game: game_id(game).into(),
-                            id: name.clone(),
-                            name,
-                        },
-                        shelf.noun().into(),
-                        Some(game),
-                    )
+                found.extend(self.preset_names(shelf).into_iter().map(|name| {
+                    let link = Link {
+                        kind: id.into(),
+                        game: game_id(game).into(),
+                        id: name.clone(),
+                        name,
+                    };
+                    (link, shelf.noun().into(), Some(game))
                 }));
             }
         }
-        items
+        found
     }
 
     pub(super) fn open_save_link(

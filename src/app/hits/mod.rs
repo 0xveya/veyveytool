@@ -1,5 +1,6 @@
 //! The Hits tab: the splits of a run with the hits in each, counted by the
 //! game, keys or clicks.
+mod details;
 mod import;
 mod look;
 mod overlay;
@@ -19,7 +20,10 @@ use veyveytool_core::{
 use veyveytool_hits::{Board, Look, Quick, Seen, Step, To, Watcher};
 use veyveytool_runs::Run;
 
-pub(super) use {look::LookEdit, overlay::OverlayEdit, picker::PickerAction, wheel::WheelEdit};
+pub(super) use {
+    details::SplitEdit, look::LookEdit, overlay::OverlayEdit, picker::PickerAction,
+    wheel::WheelEdit,
+};
 
 /// The time that was played is stored this often while nothing else happens.
 const KEEP_TIME: Duration = Duration::from_secs(30);
@@ -52,6 +56,10 @@ pub(super) enum HitsAction {
     Overlay(OverlayEdit),
     Wheel(WheelEdit),
     EditSplits(bool),
+    /// Tie the selected split to other things.
+    Split(SplitEdit),
+    /// Show this split of a run.
+    OpenSplit(String, String),
     /// Show the details of this split, or none.
     Select(Option<String>),
     Preferences(Preferences),
@@ -83,6 +91,7 @@ pub(super) struct Hits {
     pub(super) editing: bool,
     /// The split whose details are shown.
     selected: Option<String>,
+    note: Option<details::SplitNote>,
     /// How big the tab or its pane is.
     room: Rc<std::cell::Cell<gpui::Size<Pixels>>>,
     started: Instant,
@@ -106,6 +115,7 @@ impl Default for Hits {
             asked: None,
             editing: false,
             selected: None,
+            note: None,
             room: Rc::default(),
             started: Instant::now(),
             stored: Instant::now(),
@@ -476,6 +486,8 @@ impl Desktop {
                     window.focus(&self.ui.focus, cx);
                 }
             }
+            HitsAction::Split(edit) => self.edit_split(edit, window, cx),
+            HitsAction::OpenSplit(run, split) => self.open_split(&run, split, cx),
             HitsAction::Select(split) => self.hits.selected = split,
             HitsAction::Preferences(preferences) => match preferences.save() {
                 Ok(()) => {

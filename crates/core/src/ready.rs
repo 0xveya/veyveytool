@@ -81,6 +81,12 @@ fn bosses(game: Game) -> Vec<Boss> {
     }
 }
 
+/// The bosses whose death the game tells by an event flag: their name, area and
+/// that flag.
+pub fn boss_flags(game: Game) -> impl Iterator<Item = (String, &'static str, u32)> {
+    (bosses(game).into_iter()).filter_map(|boss| Some((boss.name, boss.area, boss.flag?)))
+}
+
 fn lists(game: Game) -> &'static str {
     match game {
         Game::DarkSouls1 => include_str!("ready/ds1.txt"),

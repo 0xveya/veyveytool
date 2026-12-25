@@ -688,14 +688,13 @@ impl Desktop {
         )
     }
 
-    /// Choose a save for the selected split.
-    pub(super) fn pick_for_split(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(run) = self.open_run() else {
-            return;
+    /// The saves of the open game, as rows that pair one with a split.
+    pub(in crate::app) fn saves_for(&self, run: &str, split: &str) -> Vec<PickItem> {
+        let Some(run) = self.saves.runs.get(run) else {
+            return Vec::new();
         };
-        let split = (self.saves.run_list.split.as_deref()).and_then(|key| run.split(key));
-        let pair = pair_of(run, split);
-        let items = (self.save_items(true).into_iter())
+        let pair = pair_of(run, run.split(split));
+        (self.save_items(true).into_iter())
             .map(|mut item| {
                 if let Action::Saves(SavesAction::Reveal(entry)) = item.action {
                     let edits = [Edit::Pair(pair.clone(), true)];
@@ -704,7 +703,16 @@ impl Desktop {
                 }
                 item
             })
-            .collect();
+            .collect()
+    }
+
+    /// Choose a save for the selected split.
+    pub(super) fn pick_for_split(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(run) = self.open_run() else {
+            return;
+        };
+        let split = self.saves.run_list.split.as_deref().unwrap_or_default();
+        let items = self.saves_for(&run.key, split);
         self.open_picker(items, "Find a save…", window, cx);
     }
 }

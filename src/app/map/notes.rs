@@ -110,6 +110,7 @@ impl Desktop {
         };
         let game = geometry.game.backend();
         let mut found = self.saves.linked_to_place(game, &place.id);
+        found.extend(self.splits_at_place(game, &place.id, &place.name));
         let workspaces: Vec<(u64, String, String, Vec<GameEdition>)> = self
             .workspaces
             .store
