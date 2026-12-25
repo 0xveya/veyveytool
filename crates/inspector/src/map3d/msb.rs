@@ -54,7 +54,9 @@ struct Layout {
     region_shape: usize,
     region_position: usize,
     region_shape_data: usize,
-    region_entity: Option<usize>,
+    /// Where the offset of a region's own data is, and the place of its
+    /// number in there: Dark Souls III put the part it belongs to first.
+    region_entity: Option<(usize, usize)>,
 }
 
 impl Layout {
@@ -69,7 +71,7 @@ impl Layout {
             region_shape: 12,
             region_position: 16,
             region_shape_data: 0x30,
-            region_entity: Some(0x34),
+            region_entity: Some((0x34, 0)),
         };
         let ds3 = Self {
             wide: true,
@@ -79,7 +81,7 @@ impl Layout {
             region_shape: 16,
             region_position: 20,
             region_shape_data: 0x48,
-            region_entity: Some(0x50),
+            region_entity: Some((0x50, 4)),
             ..narrow
         };
         match title {
@@ -284,11 +286,12 @@ impl<'a> Msb<'a> {
     }
 
     fn entity_id(&self, base: usize) -> Option<u32> {
-        let rel = self.offset(base + self.layout.region_entity?).ok()?;
+        let (at, field) = self.layout.region_entity?;
+        let rel = self.offset(base + at).ok()?;
         if rel == 0 {
             return None;
         }
-        let id = u32_at(self.data, base.saturating_add(rel)).ok()?;
+        let id = u32_at(self.data, base.saturating_add(rel + field)).ok()?;
         (id > 0 && id < i32::MAX as u32).then_some(id)
     }
 }
@@ -418,9 +421,9 @@ mod tests {
                     for (i, v) in size.into_iter().enumerate() {
                         bytes[0x80 + i * 4..][..4].copy_from_slice(&v.to_le_bytes());
                     }
-                    if let Some(at) = self.layout.region_entity {
+                    if let Some((at, field)) = self.layout.region_entity {
                         self.put_offset(&mut bytes, at, 0x90);
-                        bytes[0x90..0x94].copy_from_slice(&entity.to_le_bytes());
+                        bytes[0x90 + field..][..4].copy_from_slice(&entity.to_le_bytes());
                     }
                     for i in 0..6 {
                         let at = self.layout.region_position + i * 4;

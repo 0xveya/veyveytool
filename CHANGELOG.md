@@ -24,6 +24,9 @@ since your build.
 - Search and the layouts are beside the page's name.
 - Menus and open lists stand out from what is behind them.
 
+### Fixed
+- 3D map: regions of Dark Souls III and Elden Ring show their own number.
+
 ## 0.5.37 — 2026-12-25
 
 ### Added
