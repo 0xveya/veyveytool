@@ -6,6 +6,10 @@ since your build.
 
 ## 0.6.2 — 2026-12-25
 
+Boss stats, recording boss fights and the fixes in this version are by
+[sarowish](https://github.com/sarowish), who also makes
+[bawa](https://github.com/sarowish/bawa).
+
 ### Added
 
 - Elden Ring 2.7.2: `veyveytool agent damage er` lists every hit during some
