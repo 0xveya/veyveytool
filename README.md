@@ -5,7 +5,7 @@
 
 **veyveytool** is a practice tool and save organizer for Souls games, for Windows and Linux.
 
-![Moving a pane on a canvas, playing an attack from Malenia's behavior tree, then her 3D model, notes, saves and a 3D map, and sharing the layout as a code](assets/demo.webp)
+![Malenia's AI as a flowchart, one of her attacks in 3D with its hitboxes and timing, workspaces for a boss, a run and Stormveil Castle, a save for every split of a run, a hit in Elden Ring that is counted in the game, in the OBS overlay and in the app, and the panel over the game](assets/demo.webp)
 
 ## Features
 
