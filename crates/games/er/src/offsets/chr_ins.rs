@@ -45,6 +45,8 @@ pub mod super_armor_offsets {
 }
 
 pub mod physics_offsets {
+    /// A quaternion.
+    pub const ORIENTATION: i32 = 0x50;
     pub const COORDS: i32 = 0x70;
     pub const NO_GRAVITY: i32 = 0x1d6;
     pub const HURT_CAPSULE_RADIUS: i32 = 0x344;

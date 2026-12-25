@@ -232,6 +232,15 @@ impl ChrIns {
             .read::<[f32; 3]>()
     }
 
+    /// The angle it faces, where 0 is -Z. It's the player's map angle too.
+    pub fn facing(&mut self) -> SysResult<f32> {
+        let [_, y, _, w] = self
+            .get_ptr(ResolvedChrPtr::PhysicsModule)
+            .add_offset(offsets::chr_ins::physics_offsets::ORIENTATION)
+            .read::<[f32; 4]>()?;
+        Ok(2. * y.atan2(w))
+    }
+
     pub fn hurtbox_radius(&mut self) -> SysResult<f32> {
         self.get_ptr(ResolvedChrPtr::PhysicsModule)
             .add_offset(offsets::chr_ins::physics_offsets::HURT_CAPSULE_RADIUS)
@@ -476,6 +485,23 @@ mod tests {
         assert_eq!(effects.iter().map(|e| e.id).collect::<Vec<_>>(), [10, 20]);
         assert_eq!(effects[1].time_left, 1.5);
         assert_eq!(effects[1].duration, 3.0);
+    }
+
+    #[test]
+    fn its_orientation_gives_the_angle_it_faces() {
+        use offsets::chr_ins::{CHR_PHYSICS_MODULE, MODULES, physics_offsets};
+        const MODULE_LIST: u64 = 0x6100_0000;
+        const PHYSICS: u64 = 0x6200_0000;
+        let mut game = game(0);
+        let half = 1.735f32 / 2.;
+        game.put(CHR + MODULES as u64, MODULE_LIST)
+            .put(MODULE_LIST + CHR_PHYSICS_MODULE as u64, PHYSICS)
+            .put(
+                PHYSICS + physics_offsets::ORIENTATION as u64,
+                [0f32, half.sin(), 0., half.cos()],
+            );
+        let (facing, _) = game.run(|| ChrIns::new(Pointer::from(CHR)).facing());
+        assert!((facing.unwrap() - 1.735).abs() < 1e-5);
     }
 
     #[test]

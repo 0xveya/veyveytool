@@ -69,6 +69,8 @@ since your build.
 ### Fixed
 
 - "Kill All But Target" works in Elden Ring 1.17.2.
+- "Live" shows on which side of the enemy you stand in Elden Ring too. It always
+  said you were in front.
 
 ## 0.5.54 — 2026-12-25
 

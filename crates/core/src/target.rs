@@ -361,9 +361,17 @@ pub fn read(game: Game) -> Option<Target> {
         }
         Game::EldenRing => {
             let mut target = eldenring::target::target().ok()?;
-            let distance = eldenring::player::player()
+            let you = eldenring::player::player().ok().map(|mut you| {
+                let distance = target.get_distance(&mut you).ok();
+                (distance, you.local_coords().ok())
+            });
+            let (distance, here) = you.unwrap_or_default();
+            let angle = (target
+                .local_coords()
                 .ok()
-                .and_then(|mut player| target.get_distance(&mut player).ok());
+                .zip(target.facing().ok())
+                .zip(here))
+            .and_then(|((there, facing), here)| around(there, facing, here));
             let effects = elden_ring_effects(&mut target).unwrap_or_default();
             let model = target.chr_id().ok().and_then(|id| id.try_into().ok());
             let mut info = Target {
@@ -389,6 +397,7 @@ pub fn read(game: Game) -> Option<Target> {
                     .ok()
                     .map(|value| value.to_string()),
                 distance,
+                angle,
                 effects,
                 ..Target::default()
             };
