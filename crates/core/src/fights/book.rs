@@ -28,11 +28,18 @@ use veyveytool_storage::{Fights, FoughtBoss};
 
 const SECOND: Ticks = 10_000_000;
 
+/// Several bosses can have acts with the same number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BossAct {
+    /// The NPC parameter of the boss.
+    pub param: u32,
+    pub act: u8,
+}
+
 /// What made an attempt fail.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fatal {
-    /// An act of the boss.
-    Act(u8),
+    Act(BossAct),
     /// An attack of a character whose act isn't known, by the game's ID.
     Attack(u32),
     /// Something nobody owned, such as fire on the ground.
@@ -62,6 +69,8 @@ pub struct Story {
     /// The moves of the player that hit a boss.
     pub(super) samples: HashMap<Move, Samples>,
     pub(super) broken: Broken,
+    /// Each boss with a time from when until when it was alive, in order.
+    alive: Vec<(u32, Ticks, Ticks)>,
     /// Whether the player had No Death on at any time.
     pub no_death: bool,
     /// Whether hits happened that weren't read.
@@ -109,6 +118,7 @@ impl Story {
         let broken = rules::broken(&events, &player);
         // They are most of the events, and take far less room there.
         events.retain(|timed| !matches!(timed.event, Event::Changed { .. }));
+        let marks = record::for_judging(&events).0;
         let mut story = Self {
             uses: uses::uses(&events),
             player,
@@ -120,9 +130,10 @@ impl Story {
             forced,
             samples: HashMap::new(),
             broken,
+            alive: alive(&events, &marks),
             no_death,
             missing,
-            marks: record::for_judging(&events).0,
+            marks,
             events,
         };
         story.samples = story.measure();
@@ -140,6 +151,23 @@ impl Story {
         let changed = self.hands.partition_point(|(from, _)| *from <= at);
         let held = self.hands[..changed].last().or(self.hands.first());
         held.map_or([0; 2], |(_, hands)| *hands)
+    }
+
+    /// Whether another boss was alive when one of them began this.
+    pub(super) fn has_company(&self, one: &Use) -> bool {
+        let mut others = self.alive.iter().filter(|(thing, ..)| *thing != one.thing);
+        others.any(|(_, from, until)| (*from..*until).contains(&one.at))
+    }
+
+    /// How many bosses were alive at the same time, at most.
+    fn most_alive(&self) -> usize {
+        let at = |at| {
+            self.alive
+                .iter()
+                .filter(move |(_, from, until)| (*from..*until).contains(&at))
+        };
+        let counts = self.alive.iter().map(|(_, from, _)| at(*from).count());
+        counts.max().unwrap_or(0)
     }
 
     /// Whether a practice tool made the boss pick this.
@@ -257,16 +285,64 @@ impl Story {
         })
     }
 
+    pub(super) fn act(&self, one: &Use) -> BossAct {
+        let mut bosses = self.bosses();
+        BossAct {
+            param: bosses
+                .find(|(thing, _)| *thing == one.thing)
+                .map_or(0, |(_, param)| param),
+            act: one.act,
+        }
+    }
+
     fn fatal(&self, at: Ticks, contact: &Contact) -> Fatal {
         match contact.attacker {
             None => Fatal::Hazard,
             Some(PLAYER) => Fatal::Death,
             Some(attacker) => uses::during(&self.uses, attacker, at)
                 .map_or(Fatal::Attack(contact.attack), |place| {
-                    Fatal::Act(self.uses[place].act)
+                    Fatal::Act(self.act(&self.uses[place]))
                 }),
         }
     }
+}
+
+/// When each boss was alive. A form can go away with health left when the next one
+/// comes, and then it does nothing anymore.
+fn alive(events: &[Timed], marks: &[Noted]) -> Vec<(u32, Ticks, Ticks)> {
+    let mut acted: HashMap<u32, Ticks> = HashMap::new();
+    for timed in events {
+        if let Event::Act { thing, .. } | Event::Animation { thing, .. } = timed.event {
+            acted.insert(thing, timed.at);
+        }
+    }
+    let mut came: Vec<(u32, Ticks)> = Vec::new();
+    let mut alive: Vec<(u32, Ticks, Ticks)> = Vec::new();
+    for noted in marks {
+        match noted.mark {
+            Mark::Bar { thing, .. } if came.iter().all(|(other, _)| *other != thing) => {
+                came.push((thing, noted.at));
+                alive.push((thing, noted.at, Ticks::MAX));
+            }
+            Mark::Down { thing, down } => {
+                let last = alive.iter_mut().rfind(|(other, ..)| *other == thing);
+                match last {
+                    Some((_, _, until)) if down => *until = noted.at.min(*until),
+                    Some(_) if !down => alive.push((thing, noted.at, Ticks::MAX)),
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    for (thing, from, until) in &mut alive {
+        let last = acted.get(thing).copied().unwrap_or(*from).max(*from);
+        let next = came.iter().find(|(other, at)| other != thing && *at > last);
+        if let Some((_, next)) = next {
+            *until = next.min(until).to_owned();
+        }
+    }
+    alive
 }
 
 /// One recorded fight in the list.
@@ -342,6 +418,8 @@ pub struct Book {
     /// The NPC parameter of the form it has in each of them, when that is another one
     /// every time.
     pub phase_forms: Option<Vec<u32>>,
+    /// How many bosses were alive at the same time in any of the fights, at most.
+    pub together: usize,
     /// The moves of the player in the last fights against others, apart for each of
     /// those bosses.
     pub others: Arc<HashMap<Move, Vec<Samples>>>,
@@ -478,6 +556,9 @@ pub fn load(
         category_sizes: fights.category_sizes()?,
         phases,
         phase_forms: phase_forms(&entries, phases),
+        together: (entries.iter().map(|entry| entry.story.most_alive()))
+            .max()
+            .unwrap_or(0),
         entries,
         others,
         size: (database + movement, movement),
@@ -591,8 +672,8 @@ pub struct Setup {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum What {
-    /// The boss used an act.
-    Act(u8),
+    /// A boss used an act.
+    Act(BossAct),
     /// The boss was staggered and couldn't do anything.
     Stagger,
     /// The boss didn't attack.
@@ -742,7 +823,7 @@ fn moments(events: &[Timed], entry: &Entry) -> Vec<Moment> {
         .enumerate()
         .map(|(place, one)| Moment {
             used: Some(place),
-            ..line(one.at, What::Act(one.act))
+            ..line(one.at, What::Act(entry.story.act(one)))
         })
         .collect();
     // What happened after each use and before the next one, by its place.
@@ -1034,7 +1115,7 @@ mod tests {
         assert_eq!(
             lines,
             [
-                (2, What::Act(7), 1, 100),
+                (2, What::Act(BossAct { param: 1, act: 7 }), 1, 100),
                 (4, What::Stagger, 1, 500),
                 (6, What::Left, 0, 0),
             ]

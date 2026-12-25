@@ -3,7 +3,7 @@ use super::{
     book::{Book, Entry},
     punishes::Hands,
 };
-use veyveytool_fights::{Ticks, record::Mode};
+use veyveytool_fights::{Ticks, record::Mode, uses::Use};
 
 /// What the reader leaves out. At first that is nothing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -28,6 +28,17 @@ pub struct Scope {
     pub filters: Filters,
     /// Only what happened in this phase, the first one is 0.
     pub phase: Option<usize>,
+    pub company: Company,
+}
+
+/// Which attacks count of a boss that fights together with others.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Company {
+    #[default]
+    Any,
+    /// Those that began while another one was alive.
+    Together,
+    Alone,
 }
 
 impl Filters {
@@ -59,11 +70,16 @@ impl Filters {
 }
 
 impl Scope {
-    /// Whether an attack that began at `at` in one of the fights counts.
-    pub(super) fn has(&self, place: usize, entry: &Entry, at: Ticks) -> bool {
+    /// Whether an attack of one of the fights counts.
+    pub(super) fn has(&self, place: usize, entry: &Entry, one: &Use) -> bool {
         self.fights.get(place) == Some(&true)
-            && self.filters.has_use(entry, at)
-            && self.phase.is_none_or(|phase| phase == entry.phase(at))
+            && self.filters.has_use(entry, one.at)
+            && self.phase.is_none_or(|phase| phase == entry.phase(one.at))
+            && match self.company {
+                Company::Any => true,
+                Company::Together => entry.story.has_company(one),
+                Company::Alone => !entry.story.has_company(one),
+            }
     }
 
     /// How many attacks there are for which it counts what the player did.

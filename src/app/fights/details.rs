@@ -86,7 +86,7 @@ impl Desktop {
             return div().into_any_element();
         };
         let param = list.param;
-        let name = self.act_names(context, Some(param))(attack.act);
+        let name = self.act_names(context, param)(attack.act);
         let met = !attack.uses.is_empty();
         let which = self.fights.shown_uses(attack);
         let (parts, other) = attack.shown_threats(which, &list.form);

@@ -102,6 +102,7 @@ impl FightsState {
             fights: counted(&book.entries, &shown, &self.days, self.period),
             filters: self.filters,
             phase: self.phase,
+            company: self.company,
         }
     }
 
@@ -500,7 +501,7 @@ impl Desktop {
                 .filter_map(|(entry, counts)| counts.then_some(entry)),
         )
         .best;
-        let act_name = self.act_names(context, None);
+        let act_name = self.all_act_names(context);
         let bars: Vec<AnyElement> = visible(&chart.bars, from, from + room)
             .map(|place| {
                 let entry = entries[place];
@@ -663,7 +664,7 @@ impl Desktop {
             .rev()
             .filter(|place| counts[*place])
             .collect();
-        let act_name = self.act_names(context, None);
+        let act_name = self.all_act_names(context);
         let shown_at = self.fights.shown_at();
         let accent = self.ui.appearance.accent();
         let scroll = self
@@ -864,7 +865,7 @@ fn attempt_bar(
         }))
 }
 
-fn tooltip(book: &Book, entry: &Entry, act_name: &impl Fn(u8) -> String) -> String {
+fn tooltip(book: &Book, entry: &Entry, act_name: &impl Fn(BossAct) -> String) -> String {
     let mut parts = vec![format!("#{} · {}", entry.number, result(entry))];
     if let (Some(fatal), Some(after)) = (entry.fatal, entry.summary.failed_after) {
         parts.push(format!(

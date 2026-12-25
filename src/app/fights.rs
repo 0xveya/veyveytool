@@ -11,6 +11,7 @@ mod details;
 mod dodges;
 mod fight;
 mod filters;
+mod forms;
 mod punishes;
 mod record;
 
@@ -26,9 +27,9 @@ use veyveytool_core::{
     fights::{
         Action as Command, State,
         attacks::{Attacks, Sort, Which},
-        book::{self, Book, Entry, Fatal, Fight},
+        book::{self, Book, BossAct, Entry, Fatal, Fight},
         choose_category,
-        scope::{Filters, Scope},
+        scope::{Company, Filters, Scope},
     },
     route::game_id,
     workspace::FightsPane,
@@ -71,8 +72,12 @@ pub(super) enum Edit {
     Form(u32),
     /// Shows only what happened in this phase, or in all of them.
     Phase(Option<usize>),
+    /// Shows only what bosses did together or alone.
+    Company(Company),
     /// Shows the details of an act.
     Attack(u8),
+    /// Shows those of an act of any boss of the fight.
+    AttackOf(BossAct),
     /// Shows only some uses of that act.
     Which(Which),
     /// Shows the tries of something the player did about a part.
@@ -147,6 +152,7 @@ pub(super) struct FightsState {
     filter_menu: bool,
     /// The phase that the attacks are from, the first one is 0.
     phase: Option<usize>,
+    company: Company,
     measure: Measure,
     view: View,
     folded: bool,
@@ -321,6 +327,7 @@ impl Desktop {
                 // Another one was maybe never fought with them.
                 state.filters.hands = None;
                 state.phase = None;
+                state.company = Company::Any;
                 self.ui.scrolls.remove("fights-attacks");
             }
             Edit::Period(period) => self.fights.period = period,
@@ -372,11 +379,24 @@ impl Desktop {
                 self.fights.phase = phase;
                 self.fights.tried = None;
             }
+            Edit::Company(company) => {
+                self.fights.company = company;
+                self.fights.tried = None;
+            }
             Edit::Attack(act) => {
                 if self.fights.attack().map(|attack| attack.act) != Some(act) {
                     self.fights.forget_choices();
                 }
                 self.fights.attack = Some(act);
+            }
+            Edit::AttackOf(BossAct { param, act }) => {
+                let shown = self.fights.form().map(|list| list.param);
+                let list = self.fights.list_of(param).map(|list| list.param);
+                if list != shown {
+                    self.fights.form = list;
+                    self.fights.forget_choices();
+                }
+                self.action(Action::Fights(Edit::Attack(act)), window, cx);
             }
             Edit::Which(which) => {
                 self.fights.forget_choices();
@@ -727,11 +747,17 @@ impl Desktop {
             FightsPane::Attempts => Some(self.attempts_controls(cx)),
             FightsPane::Attacks if self.fights.opened.is_some() => self.fight_menu(cx),
             FightsPane::Attacks => {
-                let phases = self.phase_buttons(cx);
-                let forms = self.form_menu(cx);
-                (phases.is_some() || forms.is_some()).then(|| {
-                    let both = row().flex_shrink_0().gap_2();
-                    both.children(forms).children(phases).into_any_element()
+                let switches: Vec<AnyElement> = [
+                    self.form_switch(cx),
+                    self.phase_switch(cx).map(IntoElement::into_any_element),
+                    self.company_menu(cx),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
+                (!switches.is_empty()).then(|| {
+                    let all = row().flex_shrink_0().gap_2();
+                    all.children(switches).into_any_element()
                 })
             }
             FightsPane::Details => None,
@@ -739,10 +765,10 @@ impl Desktop {
     }
 
     /// Buttons of which one is on, in one track.
-    fn segments(
+    fn segments<Text: Into<SharedString>>(
         &self,
         id: &'static str,
-        choices: impl IntoIterator<Item = (&'static str, bool, Edit)>,
+        choices: impl IntoIterator<Item = (Text, bool, Edit)>,
         cx: &Context<Self>,
     ) -> Div {
         let choices = choices.into_iter();
@@ -754,10 +780,10 @@ impl Desktop {
     }
 
     /// Choices with how much there is of each.
-    fn counted_segments(
+    fn counted_segments<Text: Into<SharedString>>(
         &self,
         id: &'static str,
-        choices: impl IntoIterator<Item = (&'static str, Option<usize>, bool, Edit)>,
+        choices: impl IntoIterator<Item = (Text, Option<usize>, bool, Edit)>,
         cx: &Context<Self>,
     ) -> Div {
         row()
@@ -768,10 +794,11 @@ impl Desktop {
             .bg(rgb(TRACK))
             .children(choices.into_iter().map(|(text, count, on, edit)| {
                 let desktop = cx.entity();
+                let text: SharedString = text.into();
                 div()
                     .id(SharedString::from(format!("{id}-{text}")))
                     .role(Role::RadioButton)
-                    .aria_label(text)
+                    .aria_label(text.clone())
                     .aria_selected(on)
                     .px_2()
                     .rounded(dp(4.))
@@ -793,13 +820,22 @@ impl Desktop {
             }))
     }
 
-    /// What the acts of a form of the shown boss are called, or of the one whose
-    /// attacks are listed.
-    fn act_names(
-        &self,
-        context: FeatureContext,
-        param: Option<u32>,
-    ) -> impl Fn(u8) -> String + use<> {
+    /// What the acts of every form of the shown boss are called.
+    fn all_act_names(&self, context: FeatureContext) -> impl Fn(BossAct) -> String + use<> {
+        let book = self.fights.book.as_ref();
+        let params = book.map_or(&[][..], |book| &book.params);
+        let names: HashMap<u32, _> = params
+            .iter()
+            .map(|param| (*param, self.act_names(context, *param)))
+            .collect();
+        move |BossAct { param, act }| {
+            let names = names.get(&param);
+            names.map_or_else(|| format!("Act {act}"), |name| name(act))
+        }
+    }
+
+    /// What the acts of a form of the shown boss are called.
+    fn act_names(&self, context: FeatureContext, param: u32) -> impl Fn(u8) -> String + use<> {
         let boss = self
             .fights
             .book
@@ -810,11 +846,7 @@ impl Desktop {
         let mut keys = {
             let book = self.fights.book.as_deref();
             let wanted = book.and_then(|book| self.wanted_boss(context, book));
-            let param = param.or_else(|| Some(self.fights.form()?.param));
-            match wanted.zip(param) {
-                Some((wanted, param)) => self.boss_act_keys(wanted, param),
-                None => Vec::new(),
-            }
+            wanted.map_or(Vec::new(), |wanted| self.boss_act_keys(wanted, param))
         };
         #[cfg(not(feature = "inspector"))]
         let mut keys = {
@@ -837,7 +869,7 @@ impl Desktop {
 }
 
 /// What made an attempt fail, in a few words.
-fn fatal_name(fatal: Fatal, act_name: &impl Fn(u8) -> String) -> String {
+fn fatal_name(fatal: Fatal, act_name: &impl Fn(BossAct) -> String) -> String {
     match fatal {
         Fatal::Act(act) => act_name(act),
         Fatal::Attack(attack) => format!("Attack {attack}"),

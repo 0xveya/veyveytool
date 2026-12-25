@@ -52,6 +52,8 @@ since your build.
   click.
 - Boss stats can show the attacks of one phase of Morgott and Maliketh, with
   numbers from that phase only.
+- Boss stats has a list for each boss of a fight against several, such as the
+  Godskin Duo, and can show only what they did while both were alive, or alone.
 - Hotkeys that start and stop recording boss fights, and that switch between
   attempts and practice. A line over the game says what they did. Add them in
   Settings → Global hotkeys.

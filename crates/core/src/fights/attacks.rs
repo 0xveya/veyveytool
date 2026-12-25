@@ -30,6 +30,15 @@ pub struct Form {
     pub acts: BTreeMap<u8, Vec<i32>>,
 }
 
+impl Form {
+    /// Whether everything that is known about the attacks of both is the same.
+    fn attacks_like(&self, other: &Self) -> bool {
+        (self.moves.is_some() || !self.acts.is_empty())
+            && self.moves == other.moves
+            && self.acts == other.acts
+    }
+}
+
 /// One use of an act.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Used {
@@ -356,6 +365,8 @@ impl Attack {
 pub struct Attacks {
     /// Its NPC parameter.
     pub param: u32,
+    /// Those of others with the same attacks, which are here too.
+    pub also: Vec<u32>,
     pub form: Arc<Form>,
     /// Those that were met, by act.
     pub met: Vec<Attack>,
@@ -368,7 +379,8 @@ pub struct Attacks {
 
 /// What every form of the boss did in what `scope` has. `forms` has what is
 /// known about each from the game's files, by NPC parameter. The one that hit
-/// most often comes first. Without any fight these are all known forms.
+/// most often comes first. Without any fight these are all known forms. Those with
+/// the same attacks share one list.
 ///
 /// What only the boss decides is learned from the fights that don't count as well: when
 /// its parts come, how far they reach and which versions there are. `rules` are what
@@ -379,21 +391,21 @@ pub fn list(
     forms: &HashMap<u32, Arc<Form>>,
     rules: &[Rule],
 ) -> Vec<Attacks> {
+    let same = same_attacks(book, forms);
     let mut fights: Vec<Fought> = book
         .entries
         .iter()
         .enumerate()
-        .map(|(place, entry)| Fought::new(place, entry, forms))
+        .map(|(place, entry)| Fought::new(place, entry, forms, &same))
         .collect();
     learn(&mut fights);
     let (mut met, mut others) = (Met::new(), Met::new());
     for fight in fights {
         fight.add(scope, &mut met, &mut others);
     }
-    let known = others
-        .keys()
-        .chain(forms.keys().filter(|_| book.entries.is_empty()));
-    for param in known {
+    let known = forms.keys().filter(|_| book.entries.is_empty());
+    let known = known.map(|param| same.get(param).unwrap_or(param));
+    for param in others.keys().chain(known) {
         met.entry(*param).or_default();
     }
     let measured = Arc::new(punishes::measured(book, rules));
@@ -429,6 +441,10 @@ pub fn list(
             }
             Attacks {
                 param,
+                also: (same.iter())
+                    .filter(|(other, first)| **first == param && **other != param)
+                    .map(|(other, _)| *other)
+                    .collect(),
                 form,
                 met: met.into_values().collect(),
                 unseen,
@@ -441,6 +457,25 @@ pub fn list(
     lists
 }
 
+/// The form that stands for another one with the same attacks, by the NPC parameter
+/// of that one.
+fn same_attacks(book: &Book, forms: &HashMap<u32, Arc<Form>>) -> HashMap<u32, u32> {
+    // Phases are told apart by their form.
+    if book.phase_forms.is_some() {
+        return HashMap::new();
+    }
+    let sorted: BTreeMap<u32, &Arc<Form>> = forms.iter().map(|(id, form)| (*id, form)).collect();
+    let first = |form: &Form| {
+        let mut all = sorted.iter();
+        all.find(|(_, other)| other.attacks_like(form))
+            .map(|(param, _)| *param)
+    };
+    let found = sorted.iter().map(|(param, form)| (*param, first(form)));
+    found
+        .filter_map(|(param, first)| Some((param, first?)))
+        .collect()
+}
+
 /// The acts of every form, by its NPC parameter.
 type Met = HashMap<u32, BTreeMap<u8, Attack>>;
 
@@ -449,16 +484,25 @@ struct Fought<'a> {
     /// Its place in the book.
     place: usize,
     entry: &'a Entry,
-    /// The NPC parameter of each boss, by its number.
+    /// The NPC parameter of each boss, by its number, or that of another one with the
+    /// same attacks.
     bosses: HashMap<u32, u32>,
     /// For each use of the story.
     tried: Vec<Tried>,
 }
 
 impl<'a> Fought<'a> {
-    fn new(place: usize, entry: &'a Entry, forms: &HashMap<u32, Arc<Form>>) -> Self {
+    fn new(
+        place: usize,
+        entry: &'a Entry,
+        forms: &HashMap<u32, Arc<Form>>,
+        same: &HashMap<u32, u32>,
+    ) -> Self {
         let story = &entry.story;
-        let bosses: HashMap<u32, u32> = story.bosses().collect();
+        let bosses = story.bosses();
+        let bosses: HashMap<u32, u32> = bosses
+            .map(|(thing, param)| (thing, same.get(&param).copied().unwrap_or(param)))
+            .collect();
         let moves = |thing| forms.get(bosses.get(&thing)?)?.moves.as_ref();
         let fight = Fight {
             events: &story.events,
@@ -493,7 +537,7 @@ impl<'a> Fought<'a> {
             let Some(&param) = self.bosses.get(&one.thing) else {
                 continue;
             };
-            let found = match scope.has(self.place, entry, one.at) {
+            let found = match scope.has(self.place, entry, one) {
                 true => &mut *met,
                 false => &mut *others,
             };
@@ -531,19 +575,18 @@ impl<'a> Fought<'a> {
                 version: (!one.interrupted).then_some(0),
             });
         }
-        if let Some(Fatal::Act(act)) = entry.fatal
+        if let Some(Fatal::Act(fatal)) = entry.fatal
             && let Some((at, _)) = entry.summary.verdict.failed
         {
-            // Several bosses can have the same act.
             let by = story.uses.iter().rev().find(|one| {
-                one.act == act
+                story.act(one) == fatal
                     && (one.at..=one.until).contains(&at)
                     && self.bosses.contains_key(&one.thing)
             });
-            let by = by.filter(|one| scope.has(self.place, entry, one.at));
+            let by = by.filter(|one| scope.has(self.place, entry, one));
             let ended = by
                 .and_then(|one| met.get_mut(&self.bosses[&one.thing]))
-                .and_then(|attacks| attacks.get_mut(&act));
+                .and_then(|attacks| attacks.get_mut(&fatal.act));
             if let Some(attack) = ended {
                 attack.ended += 1;
             }
@@ -759,7 +802,11 @@ pub fn sorted(attacks: &[Attack], sort: Sort) -> (Vec<usize>, Vec<usize>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fights::{behavior::Why, book, scope::Filters};
+    use crate::fights::{
+        behavior::Why,
+        book,
+        scope::{Company, Filters},
+    };
     use veyveytool_fights::{
         attacks::Window,
         attempt::Mark,
@@ -797,6 +844,10 @@ mod tests {
         Loses(u32),
         /// The name on someone's health bar changes.
         Renames(u32),
+        /// Someone's health bar appears, which otherwise is there from the start.
+        Comes(u32),
+        /// Someone's health reaches 0.
+        Falls(u32),
         /// Someone switches No Death on.
         Cheats,
         Dies,
@@ -842,7 +893,10 @@ mod tests {
                     thing: number,
                     name: 1,
                 };
-                events.push((0, Event::Mark(bar)));
+                let comes = fight
+                    .iter()
+                    .find(|(_, does)| matches!(does, Does::Comes(thing) if *thing == number));
+                events.push((comes.map_or(0, |(at, _)| *at), Event::Mark(bar)));
             }
             let hit = |attacker, victim, damage, hp_before| {
                 Event::Contact(Contact {
@@ -868,6 +922,7 @@ mod tests {
             };
             for &(at, does) in *fight {
                 let event = match does {
+                    Does::Comes(_) => continue,
                     Pick(thing, act) => Event::Act {
                         thing,
                         act,
@@ -899,11 +954,13 @@ mod tests {
                     Does::Loses(hits) => Event::Missed { hits, frames: 1 },
                     Does::Cheats => changed(PLAYER, Value::Tool, Tool::NoDeath as i64, 1),
                     Does::Renames(thing) => Event::Mark(Mark::Bar { thing, name: 2 }),
+                    Does::Falls(thing) => Event::Mark(Mark::Down { thing, down: true }),
                     Dies => Event::Mark(Mark::PlayerDied),
                 };
                 events.push((at, event));
             }
             events.push((500, Event::Mark(Mark::PlayerLeft)));
+            events.sort_by_key(|(at, _)| *at);
             let events = events.into_iter().map(|(at, event)| Timed {
                 at: at * TENTH,
                 event,
@@ -938,6 +995,74 @@ mod tests {
             &HashMap::new(),
             &[],
         )
+    }
+
+    #[test]
+    fn a_boss_is_alone_once_the_other_one_fell() {
+        let use_ = |at, thing| [(at, Pick(thing, 7)), (at, Plays(thing, 3000))];
+        let fight = [
+            &use_(10, 1)[..],
+            &use_(20, 2),
+            &[(30, Does::Falls(2))],
+            &use_(40, 1),
+            &use_(60, 1),
+        ];
+        let book = book_of(&[&fight.concat()]);
+        assert_eq!(book.together, 2);
+        let uses = |company| {
+            let scope = Scope {
+                company,
+                ..all_of(&[true])
+            };
+            let lists = list(&book, &scope, &HashMap::new(), &[]);
+            [ONE, OTHER].map(|param| {
+                let list = lists.iter().find(|list| list.param == param).unwrap();
+                list.met.iter().map(|one| one.uses.len()).sum::<usize>()
+            })
+        };
+        assert_eq!(uses(Company::Any), [3, 1]);
+        assert_eq!(uses(Company::Together), [1, 1]);
+        assert_eq!(uses(Company::Alone), [2, 0]);
+    }
+
+    /// The first one goes away with health left.
+    #[test]
+    fn a_form_that_follows_another_one_is_never_with_it() {
+        let fight = [
+            (10, Pick(1, 7)),
+            (10, Plays(1, 3000)),
+            (100, Does::Comes(2)),
+            (110, Pick(2, 7)),
+            (110, Plays(2, 3000)),
+        ];
+        assert_eq!(book_of(&[&fight]).together, 1);
+    }
+
+    #[test]
+    fn bosses_with_the_same_attacks_share_a_list() {
+        let fight = [
+            (10, Pick(1, 7)),
+            (10, Plays(1, 3000)),
+            (12, Hits(1, 500)),
+            (30, Pick(2, 7)),
+            (30, Plays(2, 3000)),
+        ];
+        let book = book_of(&[&fight]);
+        let form = |attack| {
+            let acts = BTreeMap::from([(7, vec![attack])]);
+            Arc::new(Form {
+                acts,
+                ..Form::default()
+            })
+        };
+        let lists = |other| {
+            let forms = HashMap::from([(ONE, form(3000)), (OTHER, form(other))]);
+            let lists = list(&book, &all_of(&[true]), &forms, &[]);
+            let uses = |list: &Attacks| (list.param, list.met[0].uses.len());
+            lists.iter().map(uses).collect::<Vec<_>>()
+        };
+        assert_eq!(lists(3000), [(ONE, 2)]);
+        assert_eq!(lists(3001), [(ONE, 1), (OTHER, 1)]);
     }
 
     #[test]
@@ -1076,7 +1201,7 @@ mod tests {
         let scope = |fights: [bool; 3], filters| Scope {
             fights: fights.to_vec(),
             filters,
-            phase: None,
+            ..Scope::default()
         };
         // How often it was used, and how often it and its two parts hit.
         let numbers = |scope: &Scope| {

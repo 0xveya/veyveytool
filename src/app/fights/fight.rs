@@ -4,7 +4,9 @@ use gpui::component::menu::DropdownMenu as _;
 use veyveytool_core::fights::book::{Moment, What};
 
 /// Rows with something the boss or the player did, and the lines between them.
-fn moment_view(moment: &Moment, act_name: &impl Fn(u8) -> String) -> Div {
+///
+/// `boss` names who did it, in a fight against several.
+fn moment_view(moment: &Moment, act_name: &impl Fn(BossAct) -> String, boss: Option<&str>) -> Div {
     let (text, color) = match moment.what {
         What::Act(act) => (act_name(act), TEXT),
         What::Stagger => ("Staggered".into(), MUTED),
@@ -33,7 +35,16 @@ fn moment_view(moment: &Moment, act_name: &impl Fn(u8) -> String) -> Div {
         return fight_row(muted(clock(moment.at)), text, None);
     }
     let numbers = [label(taken).text_color(rgb(FAILED)), label(landed)];
-    fight_row(muted(clock(moment.at)), text, Some(numbers))
+    let boss = boss.map(|boss| muted(boss.to_owned()).min_w_0().truncate());
+    let what = match boss {
+        Some(boss) => row()
+            .min_w_0()
+            .gap_2()
+            .child(text.flex_shrink_0())
+            .child(boss),
+        None => text,
+    };
+    fight_row(muted(clock(moment.at)), what, Some(numbers))
 }
 
 fn fight_row(at: Div, what: Div, numbers: Option<[Div; 2]>) -> Div {
@@ -46,7 +57,7 @@ fn fight_row(at: Div, what: Div, numbers: Option<[Div; 2]>) -> Div {
         .text_size(dp(13.))
         .child(at.w(dp(40.)).flex_shrink_0())
         .child(what.flex_1())
-        .children(numbers.map(|number| number.w(dp(90.)).flex_shrink_0().text_right()))
+        .children(numbers.map(|number| number.w(dp(64.)).flex_shrink_0().text_right()))
 }
 
 impl Desktop {
@@ -102,7 +113,12 @@ impl Desktop {
         else {
             return div().into_any_element();
         };
-        let act_name = self.act_names(context, None);
+        let act_name = self.all_act_names(context);
+        let bosses: HashMap<u32, String> = self.boss_names().into_iter().collect();
+        let boss = move |state: &FightsState, param| {
+            let list = state.list_of(param).filter(|_| bosses.len() > 1)?;
+            bosses.get(&list.param).cloned()
+        };
         let scroll = self
             .ui
             .lists
@@ -137,7 +153,8 @@ impl Desktop {
         let list = uniform_list(
             "fight-moments",
             fight.moments.len(),
-            cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+            cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                let listed = this.fights.form();
                 range
                     .map(|place| {
                         let moment = &fight.moments[place];
@@ -145,20 +162,28 @@ impl Desktop {
                             What::Act(act) => Some(act),
                             _ => None,
                         };
-                        moment_view(moment, &act_name)
+                        let boss = act.and_then(|act| boss(&this.fights, act.param));
+                        let is_chosen = act.is_some_and(|act| {
+                            let list = this.fights.list_of(act.param);
+                            Some(act.act) == chosen
+                                && list.map(|list| list.param) == listed.map(|list| list.param)
+                        });
+                        moment_view(moment, &act_name, boss.as_deref())
                             .id(place)
                             .h(dp(28.))
                             .when(place % 2 == 1, |s| s.bg(rgb(SURFACE)))
-                            .when(act.is_some() && act == chosen, |s| {
-                                s.bg(rgba((accent << 8) | 0x1c))
-                            })
+                            .when(is_chosen, |s| s.bg(rgba((accent << 8) | 0x1c)))
                             .when(asked.is_some() && moment.used == asked, |s| {
                                 s.bg(rgba((accent << 8) | 0x40))
                             })
                             .when_some(act, |s, act| {
                                 s.cursor_pointer().hover(|s| s.bg(rgb(HOVER))).on_click(
                                     cx.listener(move |this, _, window, cx| {
-                                        this.action(Action::Fights(Edit::Attack(act)), window, cx);
+                                        this.action(
+                                            Action::Fights(Edit::AttackOf(act)),
+                                            window,
+                                            cx,
+                                        );
                                     }),
                                 )
                             })

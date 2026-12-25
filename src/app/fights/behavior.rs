@@ -119,7 +119,7 @@ impl Desktop {
                 .child(title)
                 .child(muted("Too few to tell").text_size(dp(13.)));
         }
-        let names = self.act_names(context, Some(list.param));
+        let names = self.act_names(context, list.param);
         let most = followed[0].share.some as f32;
         let line = |one: &Followed| {
             let act = one.act;
