@@ -24,6 +24,9 @@ since your build.
   to where it was.
 - Naming a layout no longer squashes the top of the page.
 - The 3D view of an enemy cuts nothing off in a narrow pane.
+- A boss's fight fits in a narrow pane of a workspace: the bar above it isn't
+  half the pane, the chart gets smaller and the legend stays clear of the
+  circle.
 
 ## 0.5.43 — 2026-12-25
 

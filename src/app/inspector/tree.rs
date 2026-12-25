@@ -593,7 +593,7 @@ impl Desktop {
                     .flex_1()
                     .min_h_0()
                     .child(chart)
-                    .child(self.chart_legend(title, cx))
+                    .child(self.chart_legend(title, width >= 560., cx))
                     .children(circle),
             )
             .into_any_element()
@@ -651,7 +651,7 @@ impl Desktop {
     }
 
     /// What the dots mean.
-    fn chart_legend(&self, title: Title, cx: &Context<Self>) -> AnyElement {
+    fn chart_legend(&self, title: Title, words: bool, cx: &Context<Self>) -> AnyElement {
         use position::Shown;
         let hidden = self.inspector.encounters[title].tree.circle == Shown::Hidden;
         let circle = Button::new("chart-circle")
@@ -668,7 +668,7 @@ impl Desktop {
                 *circle = if hidden { Shown::Small } else { Shown::Hidden };
                 cx.notify();
             }));
-        (tiles::legend().child(circle))
+        (tiles::legend(words).child(circle))
             .absolute()
             .left_3()
             .bottom_3()

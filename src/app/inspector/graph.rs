@@ -130,8 +130,13 @@ fn auto_fit(size: [f32; 2], graph: [f32; 2], tree: bool) -> (f32, [f32; 2]) {
     let fit = ((size[0] - 24.).max(1.) / graph[0].max(1.))
         .min((size[1] - 24.).max(1.) / graph[1].max(1.))
         .min(1.);
+    if tree {
+        // As wide as its pane, as long as it can be read.
+        let scale = ((size[0] - 24.) / graph[0].max(1.)).clamp(0.62, 1.);
+        return (scale, [12.; 2]);
+    }
     // Large graphs start at a readable size; the rest is reached by panning.
-    if tree || fit < 0.85 {
+    if fit < 0.85 {
         (1., [12.; 2])
     } else {
         (
@@ -423,9 +428,16 @@ mod tests {
     #[test]
     fn automatic_fit_preserves_readable_text() {
         assert_eq!(auto_fit([440., 300.], [400., 180.], true), (1., [12.; 2]));
-        for tree in [true, false] {
-            assert_eq!(auto_fit([440., 300.], [1200., 1800.], tree), (1., [12.; 2]));
-        }
+        // A chart gets smaller in a narrow pane, but not too small to read.
+        assert_eq!(auto_fit([536., 300.], [640., 1800.], true), (0.8, [12.; 2]));
+        assert_eq!(
+            auto_fit([300., 300.], [640., 1800.], true),
+            (0.62, [12.; 2])
+        );
+        assert_eq!(
+            auto_fit([440., 300.], [1200., 1800.], false),
+            (1., [12.; 2])
+        );
         let (scale, _) = auto_fit([440., 300.], [460., 180.], false);
         assert!((0.85..=1.).contains(&scale));
     }

@@ -115,8 +115,8 @@ impl Mark {
     }
 }
 
-/// What the dots mean.
-pub(super) fn legend() -> Div {
+/// What the dots mean, in a tooltip if there's no room for words.
+pub(super) fn legend(words: bool) -> Div {
     row()
         .gap_3()
         .px_3()
@@ -125,9 +125,17 @@ pub(super) fn legend() -> Div {
         .bg(rgb(SURFACE))
         .children(Mark::ALL.map(|mark| {
             row()
+                .id(mark.label())
                 .gap_1p5()
                 .child(mark.dot(dp(8.)))
-                .child(muted(mark.label()).text_size(dp(11.)))
+                .map(|row| {
+                    if words {
+                        return row.child(muted(mark.label()).text_size(dp(11.)));
+                    }
+                    row.tooltip(move |window, cx| {
+                        gpui::component::tooltip::Tooltip::new(mark.label()).build(window, cx)
+                    })
+                })
         }))
 }
 
@@ -212,7 +220,7 @@ fn chip_words(tile: &Tile, scale: f32) -> Div {
         .text_size(px(12. * scale))
         .line_height(px(16. * scale))
         .when(!number.is_empty(), |line| {
-            line.child(muted(number).flex_shrink_0())
+            line.child(label(number).text_color(rgb(MUTED)).flex_shrink_0())
         })
         .child(
             div()

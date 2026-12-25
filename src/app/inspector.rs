@@ -186,7 +186,10 @@ impl Desktop {
         if !matches!(pane, InspectorPane::Ai | InspectorPane::Enemies)
             && !self.inspector.enemies.selected.contains_key(&title)
         {
-            return div().into_any_element();
+            return column()
+                .p_4()
+                .child(muted("No enemy selected"))
+                .into_any_element();
         }
         match pane {
             InspectorPane::Enemies => self.enemies_view(title, window, cx),

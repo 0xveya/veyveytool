@@ -40,6 +40,7 @@ impl Desktop {
         }
         let bar = (!in_tab).then(|| {
             self.encounter_bar(title, window, cx)
+                .flex_none()
                 .p_2()
                 .border_b_1()
                 .border_color(rgb(DIVIDER))
