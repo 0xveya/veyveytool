@@ -11,7 +11,8 @@ DSR, single-file archive reads for the rest via `veyveytool-unpacker`).
 - `Catalog`: opens a game installation via parallel `rayon` passes across
   `GameFiles`, MSB enemy placements, battle script indexes, and regulation
   params (`load_params`); `load` decompiles battle scripts (following sub-goal
-  scripts; Dark Souls II's ezstate AI via `veyveytool-esd`) and reads the TAE.
+  scripts; Dark Souls II's ezstate AI via `veyveytool-esd` and
+  `veyveytool-statefight`) and reads the TAE.
   Uses lazy `BinderView` scans to skip decompressing unrelated archive entries.
 - `model` (feature `viewer3d`): FLVER model, textures (TPFs, DS1 split
   binders, Elden Ring MATBINs in parallel), Havok skeleton (with pre-parsed
@@ -25,9 +26,12 @@ DSR, single-file archive reads for the rest via `veyveytool-unpacker`).
   damage it deals.
 - `effects` (feature `viewer3d`, Elden Ring): `Catalog::effects` loads the
   effects an enemy's animations and bullets spawn (the chr's own binder plus
-  cached `CommonEffectsCache` common and DLC binders, following references)
+  common and DLC binders, repacked once into a small file in the cache folder,
+  following references)
   with their textures; `Model::active_at` plays them as particles on their
   dummy polys and bullets.
+- `blows`: what an attack is in words ("Slash", "2 fire shots"), read from its
+  hits.
 - `map3d` (feature `viewer3d`): 3D map/environment scene loader across DSR,
   DS2, DS3 and Elden Ring. Reads MSB placements and trigger regions, batches
   archive reads sorted by `(archive, offset)` via `Source::read_batch`, and
@@ -43,8 +47,9 @@ DSR, single-file archive reads for the rest via `veyveytool-unpacker`).
   [veyveytool-names](../names/README.md) (Smithbox tables).
 
 Examples: `inspect <game dir> [enemy]` (`DUMP=1` for pseudo-Lua), `model <game
-dir> <chr>`, `sfx`, and `format_bench` (real-game format parser and AI-tab
-benchmark suite). The CLI equivalent is `veyveytool inspect … [--check | --tree | --render ID | --gif ID,… | --extract PATH]`.
+dir> <chr>`, `sfx`, `format_bench` (real-game format parser and AI-tab
+benchmark suite) and `damage` (damages game files and reads them with every
+parser). The CLI equivalent is `veyveytool inspect … [--check | --tree | --render ID | --gif ID,… | --extract PATH]`.
 
 ## Credits
 

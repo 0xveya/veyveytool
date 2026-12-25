@@ -6,10 +6,13 @@ DX11 or DX12 from the game executable's PE imports first (because Proton loads
 `d3d12.dll` into DX11 games too), falling back to loaded modules — and every
 frame redraws the newest valid frame from its exported buffer
 (`VEYVEYTOOL_OVERLAY`, see [`veyveytool-overlay`](../overlay/README.md)) on
-Dear ImGui's background draw list.
+Dear ImGui's background draw list. Text is in the app's font, Inter
+(`fonts/Inter-Medium.ttf`, only the letters it needs).
 
 - Passive: no ImGui windows, `NoMouse` / no cursor changes, no `.ini` file.
-  Window messages pass through untouched unless the app sets a block flag.
+  Input reaches the game untouched unless the app sets a block flag. Then the
+  game's window messages, DirectInput, XInput and key states say that nothing is
+  pressed (`block`), and a low-level hook sees the mouse move (`mouse`).
 - Defensive: frames are fully validated before drawing; game memory for the
   remote camera is read with `ReadProcessMemory` on its own process, so a bad
   pointer draws nothing instead of crashing; the render callback is wrapped in

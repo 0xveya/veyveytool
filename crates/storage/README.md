@@ -41,12 +41,13 @@ ship.
   - `camera` stores per-game camera paths, saved poses, quick slots and config
     (`CameraData`, `camera`, `save_camera_*`, `delete_camera_*`).
   - `item` holds app-shaped state the app serializes itself as JSON: one row
-    per workspace, layout preset, saved pane layout or map instance, grouped
-    by `Collection` and ordered by `position`.
+    per workspace, layout preset, saved pane layout, map instance, run, tally
+    of a run or icon, grouped by `Collection` and ordered by `position`.
   - A `List` (`WORKSPACES`, `LAYOUT_PRESETS`, `BROWSER_LAYOUTS`,
-    `PANE_LAYOUTS`, `FEATURE_LAYOUTS`, `MAP_INSTANCES`) maps a `{ entries = [...], ..fields }`
-    value onto one item per entry plus a `state` item for the other fields;
-    `load_list` and `save_list` read and write it with any serde type.
+    `PANE_LAYOUTS`, `FEATURE_LAYOUTS`, `MAP_INSTANCES`, `RUNS`, `TALLIES`,
+    `ICONS`) maps a `{ entries = [...], ..fields }` value onto one item per
+    entry plus a `state` item for the other fields; `load_list` and `save_list` read
+    and write it with any serde type.
 - **Migrations:** `migrations/data/NNNN_*.sql`, embedded with `include_str!`
   and applied in order by SQLx's migrator.
   - Before applying new ones to an existing database, the crate takes a

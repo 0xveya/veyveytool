@@ -11,6 +11,7 @@ Dark Souls III, from the launch patch through 1.15.2.
 - **Camera (`camera`, `camera.tsv`)**: free camera, HUD toggle and Hide player.
   On 1.13 and newer the player model is faded out; on 1.12 and older Hide player
   makes enemies unable to see or hear you instead.
+- **Debug draws (`debug_draw`)**: what the game can draw for its developers.
 - `utils`: shops, menus and talk scripts.
 - **Counting hits (`hits`)**: which places in the game to hook so that hits on
   the player are counted, for 1.03.1 to 1.15.2 (`src/hits.tsv`, routines in

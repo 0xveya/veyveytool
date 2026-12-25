@@ -125,7 +125,8 @@ Notes, layouts and settings are in these folders:
 ## Limits
 
 - Bloodborne isn't done and hasn't been tested yet.
-- The original Dark Souls and Sekiro only have saves.
+- The original Dark Souls and Sekiro have no practice tools.
+- Boss fights can only be recorded in Elden Ring 1.17.2.
 - On Linux, global hotkeys work on niri, Hyprland, GNOME and KDE Plasma.
 - The Windows setup isn't signed.
 

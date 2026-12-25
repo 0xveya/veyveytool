@@ -1,7 +1,7 @@
 # veyveytool-saves
 
 The save organizer behind the Saves tab, on
-[bawa-core](https://github.com/sarowish/bawa/tree/main/bawa-core), the library
+[bawa-core](https://github.com/sarowish/bawa/tree/master/bawa-core), the library
 [bawa](https://github.com/sarowish/bawa) itself runs on. Both apps share one
 folder (`~/.local/state/bawa` on Linux, `%AppData%\bawa` on Windows), one format
 and one set of locks, so they can be used side by side.
@@ -40,6 +40,7 @@ Keys under `veyveytool.`; everything else is shown and never changed.
 | `veyveytool.fields` | Details that were set by hand, by name; these come before detected ones |
 | `veyveytool.tags` | `["hitless", "pb"]` |
 | `veyveytool.runs` | The runs and splits it's paired with, by their keys, see [veyveytool-runs](../runs/) |
+| `veyveytool.read_only` | `true` when the game may not save over it once it's loaded |
 | `veyveytool.settings` | `[{ "command", "value" }]`: what is turned on or off when it's loaded, like `no-death`. A folder's count for everything in it, and the closest one wins |
 
 ## Organizers
