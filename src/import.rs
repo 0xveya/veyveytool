@@ -1,10 +1,15 @@
 //! What other programs on this computer have that veyveytool can take over.
 //! `veyveytool import`, setup and Settings all offer what [`find`] finds.
 pub mod hits;
+pub mod tools;
 
 use anyhow::{Result, ensure};
 use serde::Serialize;
-use std::{collections::BTreeSet, path::Path, sync::atomic::AtomicBool};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+    sync::atomic::AtomicBool,
+};
 use veyveytool_saves::{
     default_state_dir,
     import::{self as saves, Source},
@@ -18,6 +23,8 @@ pub enum Found {
     Saves(Box<Source>),
     /// What another hit counter has.
     Hits(Box<veyveytool_hits::import::Found>),
+    /// The hotkeys and options of another practice tool.
+    Tool(Box<veyveytool_practice_tools::Found>),
 }
 
 /// What taking something over would do, before it's done.
@@ -60,14 +67,76 @@ pub fn find(from: Option<&Path>) -> Result<Vec<Found>> {
     if let Some(library) = default_state_dir() {
         (sources.iter_mut()).for_each(|source| source.measure(&library));
     }
-    let counters = match from {
-        None => hits::find(),
+    let settings = match from {
+        None => find_settings(),
         // It may be something else.
-        Some(path) => veyveytool_hits::import::read(path).into_iter().collect(),
+        Some(path) => {
+            let counter = veyveytool_hits::import::read(path).into_iter();
+            let tools = veyveytool_practice_tools::read(path).unwrap_or_default();
+            let tools = tools.into_iter().map(Box::new).map(Found::Tool);
+            (counter.map(Box::new).map(Found::Hits))
+                .chain(tools)
+                .collect()
+        }
     };
     let saves = sources.into_iter().map(Box::new).map(Found::Saves);
-    let counters = counters.into_iter().map(Box::new).map(Found::Hits);
-    Ok(saves.chain(counters).collect())
+    Ok(saves.chain(settings).collect())
+}
+
+/// Everything on this computer but the saves.
+pub fn find_settings() -> Vec<Found> {
+    let folders = Folders::all();
+    let counters = hits::find(&folders).into_iter().map(Box::new);
+    let tools = tools::find(&folders).into_iter().map(Box::new);
+    (counters.map(Found::Hits))
+        .chain(tools.map(Found::Tool))
+        .collect()
+}
+
+/// Where other programs may be or keep something, here and in every Windows
+/// that games run in.
+pub struct Folders {
+    /// Programs' own folders are in these.
+    settings: Vec<PathBuf>,
+    /// `%LOCALAPPDATA%`, where only some Windows programs keep settings.
+    local: Vec<PathBuf>,
+    /// Folders someone may have unpacked a program in.
+    likely: Vec<PathBuf>,
+}
+
+impl Folders {
+    pub fn all() -> Self {
+        let prefixes = veyveytool_saves::prefix::all();
+        let settings = (dirs::config_dir().into_iter())
+            .chain(dirs::home_dir().map(|home| home.join(".config")))
+            .chain(prefixes.iter().flat_map(|prefix| prefix.roaming_folders()))
+            .collect();
+        let local = (dirs::data_local_dir().into_iter())
+            .chain(prefixes.iter().flat_map(|prefix| prefix.local_folders()))
+            .collect();
+        let home = dirs::home_dir().unwrap_or_default();
+        let own = ["Games", "Applications", "Tools", "Programs"].map(|name| home.join(name));
+        let on_disk = prefixes.iter().flat_map(|prefix| {
+            ["C:/Program Files", "C:/Games", "C:/Tools"].map(|at| prefix.path(at))
+        });
+        // Not every desktop on Linux says which folders these are.
+        let likely = [
+            (dirs::download_dir(), "Downloads"),
+            (dirs::desktop_dir(), "Desktop"),
+            (dirs::document_dir(), "Documents"),
+        ];
+        let likely = (likely.into_iter())
+            .map(|(folder, name)| folder.unwrap_or_else(|| home.join(name)))
+            .chain(own)
+            .chain(on_disk)
+            .filter(|folder| folder.is_dir())
+            .collect();
+        Self {
+            settings,
+            local,
+            likely,
+        }
+    }
 }
 
 impl Found {
@@ -80,6 +149,7 @@ impl Found {
                     .unwrap_or_default(),
                 ..hits::offer(found)
             },
+            Self::Tool(found) => tools::offer(found, tools::Here::load().unwrap_or_default()),
         }
     }
 }
@@ -92,11 +162,12 @@ pub fn import(
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<Imported> {
     let mut imported = Imported::default();
-    let (mut sources, mut counters) = (Vec::new(), Vec::new());
+    let (mut sources, mut counters, mut tools) = (Vec::new(), Vec::new(), Vec::new());
     for (found, may_replace) in found {
         match found {
             Found::Saves(source) => sources.push(*source),
             Found::Hits(found) => counters.push((*found, may_replace)),
+            Found::Tool(found) => tools.push((*found, may_replace)),
         }
     }
     if !sources.is_empty() {
@@ -104,6 +175,9 @@ pub fn import(
     }
     if !counters.is_empty() {
         hits::import(&counters, &mut imported)?;
+    }
+    if !tools.is_empty() {
+        tools::import(&tools, &mut imported)?;
     }
     Ok(imported)
 }
@@ -124,15 +198,16 @@ fn import_saves(
     Ok(())
 }
 
+fn counted(count: usize, one: &str) -> String {
+    let more = if count == 1 { "" } else { "s" };
+    format!("{count} {one}{more}")
+}
+
 fn saves_offer(source: &Source) -> Offer {
-    let counted = |saves: usize| match saves {
-        1 => "1 save".to_owned(),
-        saves => format!("{saves} saves"),
-    };
     let space = source.space.map(|space| format!(", {space}"));
     let detail = format!(
         "{} from {}{}",
-        counted(source.saves()),
+        counted(source.saves(), "save"),
         source.organizer,
         space.unwrap_or_default()
     );
@@ -143,7 +218,7 @@ fn saves_offer(source: &Source) -> Offer {
         title: source.game.clone(),
         detail,
         brings: profiles
-            .map(|profile| format!("{}, {}", profile.name, counted(profile.files.len())))
+            .map(|profile| format!("{}, {}", profile.name, counted(profile.files.len(), "save")))
             .collect(),
         replaces: Vec::new(),
         left: unread

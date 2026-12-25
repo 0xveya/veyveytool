@@ -1,7 +1,7 @@
 //! Runs, hits, hotkeys and overlays from other hit counters.
-use super::{Imported, Offer};
+use super::{Folders, Imported, Offer, counted};
 use anyhow::Result;
-use std::{collections::BTreeMap, path::PathBuf};
+use std::collections::BTreeMap;
 use veyveytool_core::{
     custom::GAMES,
     desktop_hotkeys::{Hotkey, Hotkeys, games_with},
@@ -57,36 +57,15 @@ pub fn library() -> Result<Library> {
 }
 
 /// Everything other hit counters left on this computer.
-pub fn find() -> Vec<Found> {
+pub fn find(folders: &Folders) -> Vec<Found> {
+    let places = Places {
+        settings: folders.settings.clone(),
+        likely: folders.likely.clone(),
+    };
     // One that can't be read is no reason to hide the others.
-    (import::find(&places()).into_iter())
+    (import::find(&places).into_iter())
         .filter_map(Result::ok)
         .collect()
-}
-
-fn places() -> Places {
-    let prefixes = veyveytool_saves::prefix::all();
-    let settings = dirs::config_dir().into_iter();
-    let settings = settings
-        .chain(dirs::home_dir().map(|home| home.join(".config")))
-        .chain(prefixes.iter().flat_map(|prefix| prefix.roaming_folders()))
-        .collect();
-    let home = dirs::home_dir().unwrap_or_default();
-    let own = ["Games", "Applications", "Tools", "Programs"].map(|name| home.join(name));
-    let on_disk = prefixes
-        .iter()
-        .flat_map(|prefix| ["C:/Program Files", "C:/Games", "C:/Tools"].map(|at| prefix.path(at)));
-    let likely = [
-        dirs::download_dir(),
-        dirs::desktop_dir(),
-        dirs::document_dir(),
-    ];
-    let likely = (likely.into_iter().flatten())
-        .chain(own)
-        .chain(on_disk)
-        .filter(|folder| folder.is_dir())
-        .collect::<Vec<PathBuf>>();
-    Places { settings, likely }
 }
 
 fn is_ours(id: &str) -> bool {
@@ -106,11 +85,6 @@ pub fn wanted(found: &Found) -> Vec<usize> {
         none if none.is_empty() => is(|set| is_ours(&set.run.game)),
         own => own,
     }
-}
-
-fn counted(count: usize, one: &str) -> String {
-    let more = if count == 1 { "" } else { "s" };
-    format!("{count} {one}{more}")
 }
 
 /// What a tool has, in a few words.
