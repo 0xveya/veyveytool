@@ -14,6 +14,8 @@ since your build.
 ### Fixed
 
 - Importing a loadout or a preset selects the one you imported.
+- A popped-out pane opens as large as what's in it and can be made as small as a
+  single bar. Its status line no longer takes room of its own.
 
 ## 0.5.51 — 2026-12-25
 

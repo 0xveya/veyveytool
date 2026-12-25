@@ -241,12 +241,17 @@ impl Render for PaneWindow {
                     cx.notify();
                 }))
                 .capture_key_down(cx.listener(Desktop::key))
-                .child(
-                    column()
-                        .size_full()
-                        .child(column().flex_1().child(content))
-                        .children(desktop.status_line(cx)),
-                )
+                .child(column().size_full().child(content))
+                // Above the pane: a message shouldn't take a small one's room.
+                .children((desktop.status_line(cx)).map(|line| {
+                    div()
+                        .absolute()
+                        .bottom_0()
+                        .left_0()
+                        .right_0()
+                        .bg(rgb(BG))
+                        .child(line)
+                }))
                 .children(desktop.palette_view(window, cx))
         })
     }

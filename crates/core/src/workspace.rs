@@ -636,6 +636,9 @@ pub struct WindowRecord {
     pub position: Option<[f32; 2]>,
 }
 impl WindowRecord {
+    /// A pane's window may be as small as a header and one line.
+    pub const LEAST: [f32; 2] = [160., 64.];
+
     pub fn context(&self) -> Option<Context> {
         let game = crate::game::GAMES
             .into_iter()
@@ -648,12 +651,12 @@ impl WindowRecord {
     pub fn size(&self) -> [f32; 2] {
         [
             if self.width.is_finite() {
-                self.width.clamp(280., 4096.)
+                self.width.clamp(Self::LEAST[0], 4096.)
             } else {
                 480.
             },
             if self.height.is_finite() {
-                self.height.clamp(220., 2160.)
+                self.height.clamp(Self::LEAST[1], 2160.)
             } else {
                 420.
             },

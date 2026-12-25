@@ -1,5 +1,8 @@
 use super::*;
 
+/// The header of a pane and the air around what is in it.
+const PANE_HEADER: f32 = 48.;
+
 impl Desktop {
     /// The detached pane shown in `window`, if it is a pane window.
     pub(in crate::app) fn detached_in(&self, window: &Window) -> Option<(FeatureContext, Pane)> {
@@ -17,7 +20,19 @@ impl Desktop {
         pane: Pane,
         cx: &mut Context<Self>,
     ) {
-        self.open_pane(context, pane, (size(px(480.), px(420.)), None), cx);
+        // As tall as what is in it, once that was drawn.
+        let drawn = matches!(pane, Pane::Control(_))
+            .then(|| self.ui.contents.get(&(context, pane)))
+            .flatten()
+            .map(|measured| measured.get().0)
+            .filter(|drawn| drawn.height > px(0.));
+        let size = drawn.map_or(size(px(480.), px(420.)), |drawn| {
+            size(
+                drawn.width.clamp(px(280.), px(480.)),
+                (drawn.height + px(PANE_HEADER) * scale::factor()).min(px(640.)),
+            )
+        });
+        self.open_pane(context, pane, (size, None), cx);
     }
 
     pub(super) fn open_pane(
@@ -70,7 +85,10 @@ impl Desktop {
                                 .map(|origin| Bounds { origin, size })
                                 .unwrap_or_else(|| Bounds::centered(None, size, cx)),
                         )),
-                        window_min_size: Some(gpui::size(px(280.), px(220.))),
+                        window_min_size: Some({
+                            let [width, height] = WindowRecord::LEAST;
+                            gpui::size(px(width), px(height))
+                        }),
                         titlebar: Some(TitlebarOptions {
                             title: Some(
                                 format!("{} · {} · veyveytool", context.game, pane.label()).into(),
