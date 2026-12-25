@@ -12,7 +12,7 @@ use {
                 self, CHR_BEHAVIOR_MODULE, CHR_DATA_MODULE, CHR_PHYSICS_MODULE, CHR_RESIST_MODULE,
                 CHR_RIDE_MODULE, CHR_SUPER_ARMOR_MODULE, CHR_TIME_ACT_MODULE, ai_think_offsets,
                 behavior_offsets, bit_flags, com_manipulator, data_flags, data_offsets,
-                physics_offsets, ride_offsets,
+                debug_flags, physics_offsets, ride_offsets,
             },
             code_cave::CaveAddr,
             cs_flipper_imp, game_data_man, lock_tgt_man_imp,
@@ -63,9 +63,6 @@ const CUTSCENE_FLAG: u32 = 2200;
 const MOST_CHARACTERS: u64 = 1024;
 const MOST_PROJECTILES: usize = 128;
 const MOST_EFFECTS: usize = 128;
-
-/// In a `ChrIns`: bits that practice tools set.
-const CHEATS: u64 = 0x530;
 
 /// How many slots [`Player::equipment`] has: six weapons, four kinds of ammo,
 /// armor and talismans, with unused ones between.
@@ -256,14 +253,14 @@ pub fn character(address: u64) -> SysResult<Character> {
     let data = read::<[u8; 0x30]>(module(CHR_DATA_MODULE) + data_offsets::HEALTH as u64)?;
     let data = |at: i32| field::<i32>(&data, (at - data_offsets::HEALTH) as usize);
     let own = read::<u8>(module(CHR_DATA_MODULE) + data_flags() as u64)?;
-    let flags = read::<u8>(address + CHEATS)?;
+    let flags = read::<u8>(address + debug_flags() as u64)?;
     let control = pointer(field::<u64>(&head, chr_ins::CHR_CTRL as usize) + 0xc8)?;
     let cheats = Cheats {
         no_death: own & bit_flags::NO_DEATH != 0,
         no_damage: own & bit_flags::NO_DAMAGE != 0,
-        no_hit: flags & 1 << 3 != 0,
-        no_attack: flags & 1 << 4 != 0,
-        no_move: flags & 1 << 5 != 0,
+        no_hit: flags & bit_flags::NO_HIT != 0,
+        no_attack: flags & bit_flags::NO_ATTACK != 0,
+        no_move: flags & bit_flags::NO_MOVE != 0,
         no_ai: read::<u8>(control + 0x24)? & bit_flags::DISABLE_AI != 0,
         speed: read(module(CHR_BEHAVIOR_MODULE) + behavior_offsets::ANIMATION_SPEED as u64)?,
     };
