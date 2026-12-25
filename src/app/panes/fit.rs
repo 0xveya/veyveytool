@@ -22,11 +22,13 @@ struct Need {
 
 /// What a pane needs to be of use while its contents aren't measured.
 fn least(pane: Option<Pane>) -> f32 {
-    use veyveytool_core::workspace::InspectorPane;
+    use veyveytool_core::workspace::{CameraPane, InspectorPane};
     match pane {
         Some(Pane::Inspector(InspectorPane::Ai) | Pane::Map(_)) => 440.,
         Some(Pane::Inspector(InspectorPane::Model) | Pane::Browser(BrowserPane::List)) => 320.,
         Some(Pane::Inspector(InspectorPane::Animations) | Pane::Browser(_)) => 260.,
+        Some(Pane::Camera(CameraPane::Controls)) => 620.,
+        Some(Pane::Camera(CameraPane::Bindings)) => 380.,
         None => 320.,
         _ => 150.,
     }

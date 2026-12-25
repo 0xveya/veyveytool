@@ -180,21 +180,31 @@ impl Desktop {
                 }),
             );
         }
-        let mut body = column().child(
+        // The name gives way last.
+        let columns = |name: Div, key: Div, pad: Div| {
             row()
-                .justify_between()
-                .child(layouts)
-                .child(muted("Gamepad"))
-                .child(
-                    self.button(
-                        "restore-bindings",
-                        "Reset all",
-                        command(C::Bindings(defaults.clone())),
-                        v.bindings != defaults,
-                        cx,
-                    )
-                    .small(),
-                ),
+                .w_full()
+                .gap_2()
+                .child(name.flex_1().min_w(dp(96.)).truncate())
+                .child(key.w(dp(102.)).flex_shrink_1().truncate().text_right())
+                .child(pad.w(dp(60.)).flex_shrink_0().text_right())
+        };
+        let mut body = column().child(
+            row().justify_between().child(layouts).child(
+                self.button(
+                    "restore-bindings",
+                    "Reset all",
+                    command(C::Bindings(defaults.clone())),
+                    v.bindings != defaults,
+                    cx,
+                )
+                .small(),
+            ),
+        );
+        body = body.child(
+            columns(div(), muted("Keyboard"), muted("Gamepad"))
+                .px_2()
+                .py_1(),
         );
         for action in actions {
             let edit = BindingEdit::new(action, &v.bindings);
@@ -224,14 +234,7 @@ impl Desktop {
                 .ghost()
                 .w_full()
                 .selected(active.is_some())
-                .child(
-                    row()
-                        .w_full()
-                        .gap_2()
-                        .child(label(name).flex_1().truncate())
-                        .child(muted(key).w(dp(102.)).text_right())
-                        .child(muted(pad).w(dp(54.)).text_right()),
-                ),
+                .child(columns(label(name), muted(key), muted(pad))),
             );
             if let Some(e) = active {
                 let keys: Vec<Key> = Key::all().collect();

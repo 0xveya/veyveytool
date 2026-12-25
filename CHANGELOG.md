@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.45 — 2026-12-25
+
+### Fixed
+
+- Camera: in a small window the page scrolls and shows all of it, and the list
+  of keys says which column is the gamepad.
+
 ## 0.5.44 — 2026-12-25
 
 ### Added
