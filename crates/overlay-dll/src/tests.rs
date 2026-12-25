@@ -146,20 +146,41 @@ fn the_wheel_is_counted_between_two_presents() {
     assert_eq!(app.input().unwrap().unwrap().wheel, [0., 0.]);
 }
 
+/// The window messages the game doesn't get after its next present.
+fn filter_of(game: &mut Game) -> u32 {
+    game.present();
+    let overlay = &game.overlay;
+    overlay.message_filter(game.context.io_mut()).bits()
+}
+
 #[test]
 fn the_game_keeps_its_input_unless_the_app_blocks_it() {
     let _turn = fresh();
     let (mut app, mut game) = (connect(), Game::new());
     let mut filter = |control| {
         app.set_control(control).unwrap();
-        let overlay = &game.overlay;
-        overlay.message_filter(game.context.io_mut()).bits()
+        app.beat().unwrap();
+        filter_of(&mut game)
     };
     let mouse = MessageFilter::InputMouse | MessageFilter::InputRaw;
     assert_eq!(filter(0), 0);
     let keyboard = MessageFilter::InputKeyboard;
     assert_eq!(filter(p::CONTROL_BLOCK_KEYBOARD), keyboard.bits());
     assert_eq!(filter(p::CONTROL_BLOCK_MOUSE), mouse.bits());
+}
+
+#[test]
+fn the_game_gets_its_input_back_when_the_app_is_gone() {
+    let _turn = fresh();
+    let (mut app, mut game) = (connect(), Game::new());
+    app.set_control(p::CONTROL_BLOCK_KEYBOARD).unwrap();
+    app.beat().unwrap();
+    assert_ne!(filter_of(&mut game), 0);
+    game.overlay.beat.1 -= Duration::from_millis(p::BEAT_MS);
+    assert_eq!(filter_of(&mut game), 0);
+    // It only hung.
+    app.beat().unwrap();
+    assert_ne!(filter_of(&mut game), 0);
 }
 
 #[test]

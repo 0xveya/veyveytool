@@ -264,6 +264,10 @@ struct Overlay {
     frames: u32,
     /// When the current frame was first seen, for its TTL.
     seen: Option<((u32, u32), Instant)>,
+    /// The app's last sign of life, and when it came.
+    beat: (u32, Instant),
+    /// The `CONTROL_BLOCK_*` flags in force.
+    blocks: u32,
     input_seq: u32,
     last_cursor: Option<[f32; 2]>,
     pad_index: Option<u32>,
@@ -284,6 +288,8 @@ impl Overlay {
             reader: Reader::new(),
             frames: 0,
             seen: None,
+            beat: (read_u32(header::BEAT), Instant::now()),
+            blocks: 0,
             input_seq: 0,
             last_cursor: None,
             pad_index: None,
@@ -292,6 +298,19 @@ impl Overlay {
             module: module.0 as usize,
             mouse: mouse::Mouse::default(),
             blocker: block::Blocker::default(),
+        }
+    }
+
+    /// What to keep from the game: nothing once the app is gone.
+    fn wanted_blocks(&mut self, control: u32) -> u32 {
+        let beat = read_u32(header::BEAT);
+        if beat != self.beat.0 {
+            self.beat = (beat, Instant::now());
+        }
+        if self.beat.1.elapsed() < Duration::from_millis(p::BEAT_MS) {
+            control & p::CONTROL_BLOCK_ALL
+        } else {
+            0
         }
     }
 
@@ -318,11 +337,10 @@ impl Overlay {
             RAW_DY.swap(0, Ordering::Relaxed),
         );
         let is_raw = RAW_SEEN.load(Ordering::Relaxed);
-        let has_mouse = control & p::CONTROL_BLOCK_MOUSE != 0;
+        let has_mouse = self.blocks & p::CONTROL_BLOCK_MOUSE != 0;
         let module = HINSTANCE(self.module as _);
         (self.mouse).follow(module, has_mouse && !is_raw);
-        let blocks = p::CONTROL_BLOCK_KEYBOARD | p::CONTROL_BLOCK_MOUSE | p::CONTROL_BLOCK_GAMEPAD;
-        self.blocker.block(module, control & blocks);
+        self.blocker.block(module, self.blocks);
         if is_raw {
             state.flags |= p::INPUT_MOUSE_RAW;
             state.mouse_delta = [dx, dy];
@@ -504,6 +522,7 @@ impl ImguiRenderLoop for Overlay {
                 hudhook::eject();
                 return;
             }
+            self.blocks = self.wanted_blocks(control);
             self.sample_input(ui.io(), control);
             self.draw(ui);
         }));
@@ -556,12 +575,11 @@ impl ImguiRenderLoop for Overlay {
     }
 
     fn message_filter(&self, _io: &Io) -> MessageFilter {
-        let control = read_u32(header::CONTROL);
         let mut filter = MessageFilter::empty();
-        if control & p::CONTROL_BLOCK_KEYBOARD != 0 {
+        if self.blocks & p::CONTROL_BLOCK_KEYBOARD != 0 {
             filter |= MessageFilter::InputKeyboard;
         }
-        if control & p::CONTROL_BLOCK_MOUSE != 0 {
+        if self.blocks & p::CONTROL_BLOCK_MOUSE != 0 {
             filter |= MessageFilter::InputMouse | MessageFilter::InputRaw;
         }
         filter

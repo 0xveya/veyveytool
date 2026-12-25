@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.6.4 — 2026-12-25
+
+### Fixed
+
+- The game gets keyboard, mouse and controller back when veyveytool crashes or
+  is closed while the free camera has them.
+
 ## 0.6.3 — 2026-12-25
 
 ### Added

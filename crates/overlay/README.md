@@ -31,9 +31,11 @@ the DLL and the tests share it. Depended on by `veyveytool-overlay-dll` and
   input counts when the game window receives `WM_INPUT`, otherwise cursor
   pixels), wheel, and — when the app sets `CONTROL_SAMPLE_INPUT` — all 256
   virtual keys (`GetAsyncKeyState`), mouse buttons and the first XInput pad.
-  Control flags `CONTROL_BLOCK_KEYBOARD` / `CONTROL_BLOCK_MOUSE` swallow the
-  game window's keyboard / mouse and raw-input messages; gamepad blocking is
-  reserved (not implemented).
+  Control flags `CONTROL_BLOCK_KEYBOARD` / `CONTROL_BLOCK_MOUSE` /
+  `CONTROL_BLOCK_GAMEPAD` keep a device from the game: its window messages,
+  raw input, DirectInput, XInput and the key states Windows tells. That lasts
+  only while the app calls `beat`, so a crashed app never leaves a game
+  without input.
 
 Conventions: matrices are row-major and multiply column vectors; clip space is
 Direct3D's (`0 ≤ z ≤ w`); screen space is pixels from the window's top left.

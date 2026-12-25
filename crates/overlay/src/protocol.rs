@@ -63,6 +63,9 @@ pub mod header {
     pub const DLL_DRAWN: usize = 52;
     /// u32, [`super::SLOTS_OFFSET`].
     pub const SLOTS_OFFSET: usize = 56;
+    /// u32 the app counts up at least once every [`super::BEAT_MS`] while it
+    /// blocks input.
+    pub const BEAT: usize = 60;
 }
 
 /// Byte offsets in the input block (DLL → app, sequence-locked like a slot).
@@ -155,6 +158,11 @@ pub const CONTROL_BLOCK_KEYBOARD: u32 = 2;
 pub const CONTROL_BLOCK_MOUSE: u32 = 4;
 /// Keep gamepads from the game: XInput and DirectInput.
 pub const CONTROL_BLOCK_GAMEPAD: u32 = 8;
+pub const CONTROL_BLOCK_ALL: u32 =
+    CONTROL_BLOCK_KEYBOARD | CONTROL_BLOCK_MOUSE | CONTROL_BLOCK_GAMEPAD;
+/// Without a new [`header::BEAT`] for this long, the game gets its input back:
+/// the app crashed or was closed.
+pub const BEAT_MS: u64 = 2000;
 /// Sample keyboard (all 256 virtual keys), mouse buttons and the XInput pad
 /// every present. Off by default because polling costs time each frame.
 pub const CONTROL_SAMPLE_INPUT: u32 = 16;

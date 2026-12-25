@@ -46,6 +46,7 @@ pub struct Overlay<M: RemoteMemory> {
     active: Option<u32>,
     seq: [u32; 2],
     control: u32,
+    beat: u32,
 }
 
 fn invalid(message: &str) -> Error {
@@ -89,6 +90,7 @@ impl<M: RemoteMemory> Overlay<M> {
             active: ((active as usize) < p::SLOT_COUNT).then_some(active),
             seq,
             control: u32_at(&head, header::CONTROL),
+            beat: u32_at(&head, header::BEAT),
         })
     }
 
@@ -165,12 +167,20 @@ impl<M: RemoteMemory> Overlay<M> {
         })
     }
 
-    /// Set the `CONTROL_*` flags (input blocking, sampling, eject).
+    /// Set the `CONTROL_*` flags (input blocking, sampling, eject). Blocking
+    /// lasts as long as [`Self::beat`] is called.
     pub fn set_control(&mut self, control: u32) -> Result<()> {
         self.memory
             .write(self.base + header::CONTROL as u64, &control.to_le_bytes())?;
         self.control = control;
         Ok(())
+    }
+
+    /// Tell the DLL that the app is still there, so that blocked input stays
+    /// blocked.
+    pub fn beat(&mut self) -> Result<()> {
+        self.beat = self.beat.wrapping_add(1);
+        (self.memory).write(self.base + header::BEAT as u64, &self.beat.to_le_bytes())
     }
 
     pub fn control(&self) -> u32 {

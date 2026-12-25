@@ -20,8 +20,7 @@ pub const KEEPALIVE: Duration = Duration::from_millis(250);
 const TTL: Duration = Duration::from_secs(1);
 pub const MIN_INTERVAL: Duration = Duration::from_millis(1000 / 90);
 const RETRY: Duration = Duration::from_secs(5);
-pub const BLOCK_ALL: u32 =
-    p::CONTROL_BLOCK_KEYBOARD | p::CONTROL_BLOCK_MOUSE | p::CONTROL_BLOCK_GAMEPAD;
+pub const BLOCK_ALL: u32 = p::CONTROL_BLOCK_ALL;
 
 /// From bottom to top.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +67,8 @@ pub struct GameOverlay {
     status: String,
     layers: [Drawn; LAYERS],
     control: u32,
+    /// When the game last heard that its input stays blocked.
+    beat: Option<Instant>,
 }
 
 /// Everything that is still fresh, from bottom to top.
@@ -92,6 +93,7 @@ impl GameOverlay {
             status: "Not loaded".into(),
             layers: Default::default(),
             control: p::CONTROL_SAMPLE_INPUT,
+            beat: None,
         }
     }
 
@@ -153,10 +155,26 @@ impl GameOverlay {
             }
             None => {}
         }
+        if let Err(error) = self.beat() {
+            self.fail(&error);
+        }
         match &mut self.link {
             Link::Ready(overlay) => Some(overlay),
             _ => None,
         }
+    }
+
+    /// Blocked input stays blocked only as long as the game hears of it.
+    fn beat(&mut self) -> anyhow::Result<()> {
+        let is_due = (self.beat).is_none_or(|last| last.elapsed() >= KEEPALIVE);
+        if let Link::Ready(overlay) = &mut self.link
+            && self.control & BLOCK_ALL != 0
+            && is_due
+        {
+            overlay.beat()?;
+            self.beat = Some(Instant::now());
+        }
+        Ok(())
     }
 
     fn fail(&mut self, error: &anyhow::Error) {
@@ -174,10 +192,13 @@ impl GameOverlay {
             return;
         }
         self.control = control;
-        if let Link::Ready(overlay) = &mut self.link
-            && let Err(error) = overlay.set_control(control)
-        {
-            self.fail(&error.into());
+        self.beat = None;
+        let result = match &mut self.link {
+            Link::Ready(overlay) => overlay.set_control(control).map_err(Into::into),
+            _ => return,
+        };
+        if let Err(error) = result.and_then(|()| self.beat()) {
+            self.fail(&error);
         }
     }
 
