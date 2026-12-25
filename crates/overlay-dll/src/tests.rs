@@ -51,7 +51,7 @@ impl Game {
             .fonts()
             .add_font(&[imgui::FontSource::DefaultFontData { config: None }]);
         context.fonts().build_rgba32_texture();
-        let overlay = Overlay::new(Backend::Dx12);
+        let overlay = Overlay::new(Backend::Dx12, HINSTANCE::default());
         Self { context, overlay }
     }
 

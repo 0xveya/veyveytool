@@ -34,6 +34,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
+mod mouse;
 #[cfg(test)]
 mod tests;
 
@@ -259,10 +260,12 @@ struct Overlay {
     pad_index: Option<u32>,
     next_pad_probe: Instant,
     qpc_frequency: i64,
+    module: usize,
+    mouse: mouse::Mouse,
 }
 
 impl Overlay {
-    fn new(backend: Backend) -> Self {
+    fn new(backend: Backend, module: HINSTANCE) -> Self {
         let mut frequency = 0;
         // SAFETY: plain out-parameter call.
         let _ = unsafe { QueryPerformanceFrequency(&mut frequency) };
@@ -276,6 +279,8 @@ impl Overlay {
             pad_index: None,
             next_pad_probe: Instant::now(),
             qpc_frequency: frequency,
+            module: module.0 as usize,
+            mouse: mouse::Mouse::default(),
         }
     }
 
@@ -301,9 +306,15 @@ impl Overlay {
             RAW_DX.swap(0, Ordering::Relaxed),
             RAW_DY.swap(0, Ordering::Relaxed),
         );
-        if RAW_SEEN.load(Ordering::Relaxed) {
+        let is_raw = RAW_SEEN.load(Ordering::Relaxed);
+        let has_mouse = control & p::CONTROL_BLOCK_MOUSE != 0;
+        let module = HINSTANCE(self.module as _);
+        (self.mouse).follow(module, has_mouse && !is_raw);
+        if is_raw {
             state.flags |= p::INPUT_MOUSE_RAW;
             state.mouse_delta = [dx, dy];
+        } else if self.mouse.is_following() {
+            state.mouse_delta = self.mouse.take();
         } else if let (Some(now), Some(last), true) = (cursor, self.last_cursor, io.mouse_down[1]) {
             // Without raw input the cursor is the only source, and games warp it
             // back to the centre every frame; only a right-button drag counts as
@@ -470,6 +481,8 @@ impl ImguiRenderLoop for Overlay {
             let control = read_u32(header::CONTROL);
             if control & p::CONTROL_EJECT != 0 {
                 write(header::MAGIC, &[0; 8]);
+                // Its code goes away with the module.
+                self.mouse.follow(HINSTANCE(self.module as _), false);
                 hudhook::eject();
                 return;
             }
@@ -612,9 +625,9 @@ fn start(module: HINSTANCE) {
     let builder = hudhook::Hudhook::builder().with_hmodule(module);
     let builder = match backend {
         Backend::Dx12 => {
-            builder.with::<hudhook::hooks::dx12::ImguiDx12Hooks>(Overlay::new(backend))
+            builder.with::<hudhook::hooks::dx12::ImguiDx12Hooks>(Overlay::new(backend, module))
         }
-        _ => builder.with::<hudhook::hooks::dx11::ImguiDx11Hooks>(Overlay::new(backend)),
+        _ => builder.with::<hudhook::hooks::dx11::ImguiDx11Hooks>(Overlay::new(backend, module)),
     };
     if builder.build().apply().is_err() {
         write(header::MAGIC, &[0; 8]);

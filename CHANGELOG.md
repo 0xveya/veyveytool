@@ -22,6 +22,8 @@ since your build.
   diagonally is no longer faster than straight ahead.
 - Free camera: flying and turning no longer stutter. A frame was skipped about
   twice a second.
+- Free camera: looking around with the mouse did nothing in games that keep
+  putting the pointer back in the middle, like Elden Ring.
 - Elden Ring's 3D map with textures drew some ground bright red and purple, for
   example around the Black Blade Kindred in Greyoll's Dragonbarrow.
 - The 3D maps of the Depths, Sen's Fortress and New Londo Ruins were hidden in a
