@@ -53,6 +53,8 @@ pub struct Snapshot {
     pub ds2_transform: Option<[f32; 16]>,
     /// What the hit counter counts from.
     pub hits: std::sync::Arc<crate::hits::Feed>,
+    /// What the loaded save changed last, which the player should see too.
+    pub save_settings: Option<Notification>,
 }
 
 /// A status event, ordered by when it happened rather than its source.
@@ -121,6 +123,8 @@ pub enum Request {
     Event(events::Action),
     /// Count hits in the attached game, or stop it.
     CountHits(bool),
+    /// A save of this game was loaded, which comes with these settings.
+    SaveSettings(Game, Vec<crate::save_settings::Setting>),
     Utility(utility::Tool, usize),
     ErFlask(flask::Action),
     Covenant(u8),
@@ -176,7 +180,9 @@ impl Request {
             }
             Self::Library(action) => action.acknowledgement(),
             Self::MapWarp(_) => "Map warp requested".into(),
-            Self::WatchMap(_) | Self::Facts(_) | Self::CountHits(_) => String::new(),
+            Self::WatchMap(_) | Self::Facts(_) | Self::CountHits(_) | Self::SaveSettings(..) => {
+                String::new()
+            }
             Self::Event(action) => format!("Event log: {action:?}"),
             Self::Utility(tool, _) => format!("Opened {}", tool.label()),
             Self::ErFlask(action) => match action {
@@ -305,6 +311,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                     snapshot: Snapshot::default(),
                     events: events::Events::new(game),
                     hits: crate::hits::Watch::default(),
+                    keeper: Default::default(),
                     acts_error: None,
                     startup_spawn_modified: crate::startup_spawn::Settings::modified(),
                     presets_modified: library::presets::Shelves::modified(),
@@ -344,7 +351,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                                 &request,
                                 Request::External { command, .. } if command.name.starts_with('@')
                             );
-                            let watch = matches!(request, Request::WatchMap(_) | Request::Facts(_) | Request::CountHits(_) | Request::Camera(_) | Request::OpenCamera { .. });
+                            let watch = matches!(request, Request::WatchMap(_) | Request::Facts(_) | Request::CountHits(_) | Request::SaveSettings(..) | Request::Camera(_) | Request::OpenCamera { .. });
                             // Closing the app doesn't wait for a loading screen.
                             let done = tokio::select! {
                                 done = state.serialized(request) => done,
@@ -393,6 +400,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                     eprintln!("Restore camera: {error:#}");
                 }
                 if state.snapshot.connection.is_some() {
+                    state.let_go_of_settings();
                     state.stop_hits();
                     attached::detach();
                 }
@@ -427,6 +435,7 @@ struct State {
     snapshot: Snapshot,
     events: Option<events::Events>,
     hits: crate::hits::Watch,
+    keeper: crate::save_settings::Keeper,
     /// The last target-acts error shown (it is polled, so shown once).
     acts_error: Option<String>,
     ds1: crate::ds1_practice::Runtime,
@@ -755,6 +764,7 @@ impl State {
             self.snapshot.player_effects.clear();
             self.snapshot.values.clear();
             self.hits.reset();
+            self.keeper.forget();
             if let Some(events) = &mut self.events {
                 events.forget();
             }
@@ -788,6 +798,7 @@ impl State {
                 self.snapshot.events = history;
             }
         }
+        self.poll_save_settings();
         self.poll_hits();
         self.poll_map();
         self.snapshot.diagnostics = vec![
@@ -823,6 +834,31 @@ impl State {
                 .into(),
             ),
         ];
+    }
+
+    /// Turn on and off what the loaded save comes with.
+    fn poll_save_settings(&mut self) {
+        use crate::save_settings::{Character, InGame};
+        let is_ready = self.game != Game::DarkSouls1 || self.snapshot.ds1_ready;
+        let character = match self.snapshot.player_loaded {
+            false => Character::Away,
+            true if is_ready => Character::Ready,
+            true => Character::Arriving,
+        };
+        let now = std::time::Instant::now();
+        let changes = (self.keeper).poll(self.game, character, now, &mut InGame(self.game));
+        if !changes.is_empty() {
+            let has_failed = !changes.failed.is_empty();
+            let text = changes.describe(self.game);
+            self.snapshot.save_settings = Some(Notification::new(text, has_failed));
+            self.refresh_values();
+        }
+    }
+
+    /// Put back what saves changed, while the game can still be reached.
+    fn let_go_of_settings(&mut self) {
+        let mut switches = crate::save_settings::InGame(self.game);
+        self.keeper.let_go(&mut switches);
     }
 
     fn poll_hits(&mut self) {

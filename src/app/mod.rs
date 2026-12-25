@@ -487,6 +487,7 @@ impl Desktop {
         }
         self.sync_status();
         let previous = self.snapshot.notification.as_ref().map(|n| n.at);
+        let told = self.snapshot.save_settings.as_ref().map(|told| told.at);
         let ds1_hotkeys_changed = self.snapshot.ds1_settings.global_hotkeys
             != snapshot.ds1_settings.global_hotkeys
             || self.snapshot.ds1_settings.hotkeys != snapshot.ds1_settings.hotkeys;
@@ -501,6 +502,11 @@ impl Desktop {
             let notice = notice.clone();
             self.set_status(notice.message.clone(), notice.error);
             self.feedback.notification = Some(notice);
+        }
+        if let Some(changes) = &self.snapshot.save_settings
+            && told != Some(changes.at)
+        {
+            self.saves_notice(changes.message.clone(), changes.error, cx);
         }
         self.send_queued();
         self.send_queued_skin();

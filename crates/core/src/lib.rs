@@ -28,6 +28,7 @@ pub mod own;
 pub mod presets;
 pub mod ready;
 pub mod route;
+pub mod save_settings;
 pub mod saves;
 pub mod target;
 pub use veyveytool_games as game;
