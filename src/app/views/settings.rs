@@ -251,7 +251,7 @@ impl Desktop {
                                 .item(
                                     Desktop::menu_action(
                                         &desktop,
-                                        "Choose a file…",
+                                        "Choose a file",
                                         Action::EditImage(APP_ICON),
                                     )
                                     .icon(icon("image")),

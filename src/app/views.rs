@@ -314,7 +314,7 @@ fn workspace_menu(
         ))
         .item(Desktop::menu_action(
             &desktop,
-            "Delete…",
+            "Delete",
             Action::DeleteCustom(id),
         ))
     }

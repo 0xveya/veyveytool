@@ -220,7 +220,7 @@ impl Desktop {
                             Ok(Ok(None)) => {}
                             error => {
                                 this.inspector.installations.error = Some(format!(
-                                    "Folder picker unavailable: {error:?}. Use Enter path…"
+                                    "Folder picker unavailable: {error:?}. Use Enter path"
                                 ));
                             }
                         }
@@ -308,7 +308,7 @@ impl Desktop {
             .action(
                 self.button(
                     "folder-path",
-                    "Enter path…",
+                    "Enter path",
                     Action::GameFolder(FolderAction::EnterPath),
                     self.inspector.installations.writable,
                     cx,
@@ -319,7 +319,7 @@ impl Desktop {
             .action(
                 self.button(
                     "folder-add",
-                    "Add folder…",
+                    "Add folder",
                     Action::GameFolder(FolderAction::Add),
                     self.inspector.installations.ready
                         && !self.inspector.installations.busy

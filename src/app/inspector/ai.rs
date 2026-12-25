@@ -451,12 +451,12 @@ fn names_menu(cx: &Context<Desktop>) -> impl IntoElement {
         .dropdown_menu(move |menu, _, _| {
             menu.item(Desktop::menu_action(
                 &desktop,
-                "Export names…",
+                "Export names",
                 Action::Inspector(InspectorAction::Label(labels::Edit::Export)),
             ))
             .item(Desktop::menu_action(
                 &desktop,
-                "Import names…",
+                "Import names",
                 Action::Inspector(InspectorAction::Label(labels::Edit::Import)),
             ))
         })

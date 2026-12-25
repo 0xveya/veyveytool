@@ -276,7 +276,7 @@ impl Desktop {
             controls = controls.child(
                 self.button(
                     format!("saves-offer-folder-{index}"),
-                    "Choose folder…",
+                    "Choose folder",
                     import(ImportAction::Relocate(id.clone())),
                     idle,
                     cx,

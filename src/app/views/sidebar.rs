@@ -328,7 +328,7 @@ impl Desktop {
                     .separator()
                     .item(Desktop::menu_action(
                         &desktop,
-                        "Save current layout…",
+                        "Save current layout",
                         Action::SavePreset,
                     ))
                     .item(Desktop::menu_action(

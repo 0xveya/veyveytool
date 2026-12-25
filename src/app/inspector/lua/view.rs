@@ -148,12 +148,12 @@ fn code_menu(
         .separator();
     let Some(key) = symbol else {
         return menu
-            .item(PopupMenuItem::new("Rename…").disabled(true))
+            .item(PopupMenuItem::new("Rename").disabled(true))
             .item(PopupMenuItem::new("Reset name").disabled(true));
     };
     menu.item(Desktop::menu_action(
         desktop,
-        "Rename…",
+        "Rename",
         Action::Inspector(InspectorAction::Label(labels::Edit::Rename(key.clone()))),
     ))
     .item(Desktop::menu_action(

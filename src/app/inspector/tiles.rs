@@ -452,7 +452,7 @@ impl Desktop {
                     menu = menu.item(Self::menu_action(
                         &desktop,
                         if choose.is_some() {
-                            "Copy GIF · choose an outcome…"
+                            "Copy GIF · choose an outcome"
                         } else {
                             "Copy GIF"
                         },
@@ -469,7 +469,7 @@ impl Desktop {
                 if let Some((key, act)) = &name {
                     menu = menu.item(Self::menu_action(
                         &desktop,
-                        "Name…",
+                        "Name",
                         Action::Inspector(EncounterAction::NameAct(key.clone(), *act).of(title)),
                     ));
                 }
