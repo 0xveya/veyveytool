@@ -47,14 +47,6 @@ impl<T: Copy + PartialEq> Layout<T> {
         Ok(())
     }
 
-    /// Exactly the same panes as `other` (each once), in any arrangement.
-    pub fn same_panes(&self, other: &Self) -> bool {
-        let (a, b) = (self.values(), other.values());
-        a.len() == b.len()
-            && a.iter().all(|p| b.iter().filter(|q| *q == p).count() == 1)
-            && b.iter().all(|p| a.iter().filter(|q| *q == p).count() == 1)
-    }
-
     /// Fit columns to a narrow viewport without changing the persisted arrangement.
     pub fn fit_width(&self, width: f32, min_pane_width: f32) -> Self {
         match self {
@@ -215,10 +207,5 @@ mod tests {
             deep = split(0.5, Box::new(deep), pane(v));
         }
         assert!(deep.validate().is_err(), "too deep");
-        // [X, X, Y] must not count as the same panes as [X, Y, Z].
-        let twice = split(0.5, pane(1), Box::new(split(0.5, pane(1), pane(2))));
-        let three = split(0.5, pane(1), Box::new(split(0.5, pane(2), pane(3))));
-        assert!(!twice.same_panes(&three));
-        assert!(three.same_panes(&split(0.3, pane(3), Box::new(split(0.6, pane(1), pane(2))))));
     }
 }
