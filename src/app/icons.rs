@@ -62,6 +62,11 @@ fn workspace_id(thing: &Thing) -> Option<u64> {
     thing.id("workspace")?.parse().ok()
 }
 
+/// A run saves and hits are for.
+pub(super) fn run(key: &str) -> Thing {
+    Thing::new("run", key)
+}
+
 /// The menu entry that changes an icon.
 pub(super) fn change_icon(desktop: &Entity<Desktop>, thing: Thing) -> PopupMenuItem {
     Desktop::menu_action(
@@ -156,7 +161,6 @@ mod tests {
     use super::{BUILT_IN, workspace, workspace_id};
     use crate::app::assets::Assets;
     use gpui_kit::AssetSource as _;
-    use veyveytool_icons::Thing;
 
     #[test]
     fn every_built_in_icon_is_there() {
@@ -169,6 +173,6 @@ mod tests {
     #[test]
     fn a_workspace_is_known_by_its_thing() {
         assert_eq!(workspace_id(&workspace(7)), Some(7));
-        assert_eq!(workspace_id(&Thing::new("run", 7)), None);
+        assert_eq!(workspace_id(&super::run("7")), None);
     }
 }

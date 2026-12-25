@@ -279,8 +279,10 @@ impl Desktop {
         }
         let name = open.map_or("Choose a run", |run| &run.name).to_owned();
         let action = Action::Hits(HitsAction::Runs(PickerAction::Open));
+        let chosen = open.and_then(|run| self.chosen_icon(&icons::run(&run.key), 22.));
+        let button = self.button("hits-run", "", action, true, cx);
         Some(
-            self.button("hits-run", name.clone(), action, true, cx)
+            icons::named(button, chosen, &name)
                 .ghost()
                 .text_size(dp(15.))
                 .font_weight(FontWeight::SEMIBOLD)

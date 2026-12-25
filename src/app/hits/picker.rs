@@ -452,6 +452,7 @@ impl Desktop {
                             }
                         })
                         .child(star)
+                        .children(self.chosen_icon(&icons::run(&run.key), 26.))
                         .child(
                             column()
                                 .flex_1()
@@ -499,6 +500,7 @@ impl Desktop {
                             Self::menu_action(&desktop, text, Action::Hits(action))
                         };
                         menu.item(item("Rename…", HitsAction::Rename(key.clone())))
+                            .item(icons::change_icon(&desktop, icons::run(&key)))
                             .item(item("Duplicate", HitsAction::Duplicate(key.clone())))
                             .item(item("Share", HitsAction::Share(key.clone(), false)))
                             .when(has_notes, |menu| {
