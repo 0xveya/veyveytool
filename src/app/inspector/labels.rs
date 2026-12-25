@@ -131,6 +131,7 @@ impl Desktop {
     }
 
     fn labels_changed(&mut self) {
+        self.acts.changes += 1;
         self.inspector.lua.clear();
         self.inspector.graphs.flows.clear();
     }

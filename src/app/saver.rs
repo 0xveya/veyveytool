@@ -432,6 +432,7 @@ impl Desktop {
                 match stored.acts {
                     Ok(acts) => {
                         self.acts.book = acts;
+                        self.acts.changes += 1;
                         self.acts.loaded = true;
                     }
                     Err(error) => {

@@ -7,14 +7,19 @@ mod geometry;
 mod position;
 use super::fight::percent;
 use super::*;
-use geometry::{Geometry, LINE_HEIGHT, Level, Node, connectors};
+use geometry::{Geometry, LINE_HEIGHT, Level, Node, Part, What, connectors};
 use gpui::component::menu::ContextMenuExt as _;
 use std::{cell::Cell, rc::Rc};
 use veyveytool_inspector::Situation;
 use veyveytool_inspector::fight::{Outcome, Phase, Step, Tree};
 
 /// Color of the lines between a chart's parts.
-const LINE: u32 = 0x3f3f46;
+const LINE: u32 = 0x4b4b55;
+/// What it does where it picks no act.
+const NO_ACT: &str = "No act";
+
+/// The parts of a fight that there are, and their names.
+type Parts = Arc<[(Part, String)]>;
 
 /// The tree on screen, its selected act and how its acts are named.
 pub(super) struct TreeView<'a> {
@@ -34,15 +39,16 @@ pub(super) struct TreeView<'a> {
 pub(super) struct State {
     /// The tree's key, then the tree once it is built.
     pub cache: Option<(String, Option<Arc<Tree>>)>,
-    pub look: tiles::Look,
+    /// The part of the fight on screen.
+    pub part: Part,
+    parts: Option<(String, Parts)>,
     /// The selected act.
     pub focus: Option<u32>,
     /// The attacks chosen to follow it, in order.
     pub combo: Vec<Vec<u64>>,
     /// Where the list of what can follow starts on screen.
     pub combos_at: Rc<Cell<Pixels>>,
-    /// The circle is out of the way.
-    pub circle_hidden: bool,
+    pub circle: position::Shown,
     /// You are being dragged around the circle.
     pub standing: bool,
     /// Bring the row for the player's place into view.
@@ -54,6 +60,8 @@ pub(super) struct State {
 impl State {
     pub fn clear(&mut self) {
         self.cache = None;
+        self.parts = None;
+        self.part = Part::default();
         self.geometry.clear();
     }
 }
@@ -189,17 +197,13 @@ impl Desktop {
         &self,
         view: &TreeView<'_>,
         id: String,
-        (act, chance): (u32, f64),
+        (act, chance): (u32, Option<f64>),
         (look, scale): (tiles::Look, f32),
         cx: &Context<Self>,
     ) -> AnyElement {
         let ScriptRef { title, data, .. } = view.script;
         let node = view.tree.acts.get(&act);
         let plans = node.map(|node| node.plan.as_slice()).unwrap_or_default();
-        let script_attacks: Vec<u32> = (view.script.get().acts.iter())
-            .find(|source| source.number == act)
-            .map(|source| source.attacks.iter().map(|a| a.animation).collect())
-            .unwrap_or_default();
         let chain = plans.first().map(anims).unwrap_or_default();
         self.act_tile(
             title,
@@ -210,8 +214,8 @@ impl Desktop {
                 label: self.act_words(view.script, view.tree, &view.key, act),
                 number: format!("Act {act}"),
                 since: view.since.get(&act).cloned(),
-                chance: Some(chance),
-                preview: collect_preview_animations(plans, &script_attacks),
+                chance,
+                preview: view.preview(act),
                 fallback: tiles::fallback(plans),
                 chain: chain.clone(),
                 ambiguous: plans.len() > 1,
@@ -225,29 +229,46 @@ impl Desktop {
         )
     }
 
+    /// Text of the chart with the names of this script's numbers.
+    fn chart_text(&self, view: &TreeView<'_>, text: &str) -> String {
+        let named = self.named_text(&view.scope, text);
+        after_attack(&named, view.tree).unwrap_or(named)
+    }
+
     fn tree_node(
         &self,
         view: &TreeView<'_>,
         (index, node): (usize, &Node),
-        here: bool,
+        lit: bool,
         scale: f32,
         cx: &Context<Self>,
     ) -> AnyElement {
         let title = view.script.title;
         let (x, y, w, h) = node.rect;
-        let state = node.level == Level::State;
-        let text = self.named_text(&view.scope, &node.text);
-        let text = after_attack(&text, view.tree).unwrap_or(text);
+        let text = node.text.clone();
         let tooltip = match &node.detail {
             Some(detail) => format!("{text} · {detail}"),
-            None if text == node.text => text.clone(),
-            None => format!("{text}\n{}", node.text),
+            None if text == node.raw => text.clone(),
+            None => format!("{text}\n{}", node.raw),
         };
         let place = node.place;
         let cause = node.special.and_then(|index| {
             let special = view.tree.specials.get(index)?;
             Some(special.cause.clone())
         });
+        let boxed = matches!(node.level, Level::First | Level::Special);
+        let question = node.level == Level::Question;
+        let grab = |d: Stateful<Div>| {
+            d.cursor_pointer()
+                .hover(|s| s.bg(rgb(BORDER)))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                        this.grab_graph(e);
+                        cx.stop_propagation();
+                    }),
+                )
+        };
         div()
             .id(SharedString::from(format!("tree-node-{index}")))
             .absolute()
@@ -258,64 +279,53 @@ impl Desktop {
             .flex()
             .items_center()
             .overflow_hidden()
-            .rounded(px(8. * scale))
+            .rounded(px(if boxed { 8. } else { 4. } * scale))
             .text_size(px(13. * scale))
             .line_height(px(LINE_HEIGHT * scale))
-            .when(!state, |d| d.px(px(10. * scale)))
-            .when(state, |d| d.font_weight(FontWeight::SEMIBOLD).truncate())
-            .when(node.level == Level::Distance, |d| d.bg(rgb(0x18181b)))
-            .when(
-                matches!(node.level, Level::Side | Level::First | Level::Special),
-                |d| d.bg(rgb(0x26262b)).font_weight(FontWeight::SEMIBOLD),
-            )
-            .when(here, |d| {
-                d.text_color(rgb(self.ui.appearance.accent()))
-                    .font_weight(FontWeight::SEMIBOLD)
+            .when(question, |d| {
+                d.text_center()
+                    .whitespace_nowrap()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgb(0xe9d5f5))
             })
-            .child(div().min_w_0().when(state, |d| d.truncate()).child(text))
-            .tooltip(move |window, cx| {
-                gpui::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
+            .when(boxed, |d| d.px(px(10. * scale)).bg(rgb(SURFACE)))
+            .when(!boxed && !question, |d| {
+                d.text_color(rgb(if lit {
+                    self.ui.appearance.accent()
+                } else {
+                    TEXT
+                }))
+            })
+            .child(div().w_full().min_w_0().child(text))
+            .when(!question && !node.text.is_empty(), |d| {
+                d.tooltip(move |window, cx| {
+                    gpui::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
+                })
             })
             .when_some(place, |d, place| {
-                d.cursor_pointer()
-                    .hover(|s| s.bg(rgb(BORDER)))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, e: &MouseDownEvent, _, cx| {
-                            this.grab_graph(e);
-                            cx.stop_propagation();
-                        }),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let player = &mut this.inspector.encounters[title].player;
-                        player.angle = place.angle.unwrap_or(player.angle);
-                        player.distance = place.distance.unwrap_or(player.distance);
-                        cx.notify();
-                    }))
+                grab(d).on_click(cx.listener(move |this, _, _, cx| {
+                    let player = &mut this.inspector.encounters[title].player;
+                    player.angle = place.angle.unwrap_or(player.angle);
+                    player.distance = place.distance.unwrap_or(player.distance);
+                    cx.notify();
+                }))
             })
             .when_some(cause, |d, cause| {
-                d.cursor_pointer()
-                    .hover(|s| s.bg(rgb(BORDER)))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, e: &MouseDownEvent, _, cx| {
-                            this.grab_graph(e);
-                            cx.stop_propagation();
-                        }),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let player = &mut this.inspector.encounters[title].player;
-                        let mut assumed = Situation {
-                            numbers: std::mem::take(&mut player.memory),
-                            flags: std::mem::take(&mut player.flags),
-                            ..Situation::default()
-                        };
-                        cause.apply(&mut assumed);
-                        (player.memory, player.flags) = (assumed.numbers, assumed.flags);
-                        cx.notify();
-                    }))
+                grab(d).on_click(cx.listener(move |this, _, _, cx| {
+                    let encounter = &mut this.inspector.encounters[title];
+                    let player = &mut encounter.player;
+                    let mut assumed = Situation {
+                        numbers: std::mem::take(&mut player.memory),
+                        flags: std::mem::take(&mut player.flags),
+                        ..Situation::default()
+                    };
+                    cause.apply(&mut assumed);
+                    (player.memory, player.flags) = (assumed.numbers, assumed.flags);
+                    encounter.tree.part = Part::default();
+                    cx.notify();
+                }))
             })
-            .context_menu(self.symbol_menu(view.scope.clone(), node.text.clone(), cx))
+            .context_menu(self.symbol_menu(view.scope.clone(), node.raw.clone(), cx))
             .into_any_element()
     }
 
@@ -368,28 +378,48 @@ impl Desktop {
     }
 
     /// Where it picks no act.
-    fn tree_wait_tile(look: tiles::Look, chance: f64, scale: f32) -> Div {
-        if look == tiles::Look::Small {
-            return row()
-                .size_full()
-                .items_center()
-                .px(px(8. * scale))
-                .gap(px(8. * scale))
-                .rounded(px(8. * scale))
-                .bg(rgb(SURFACE))
-                .text_size(px(12. * scale))
-                .text_color(rgb(MUTED))
-                .child("No act")
-                .child(percent(chance));
-        }
-        column()
+    fn tree_wait_tile(chance: f64, scale: f32) -> Div {
+        row()
             .size_full()
+            .px(px(8. * scale))
+            .gap(px(6. * scale))
             .rounded(px(8. * scale))
             .bg(rgb(SURFACE))
             .text_size(px(12. * scale))
             .text_color(rgb(MUTED))
-            .child(div().flex_1())
-            .child(tiles::caption("No act".into(), Some(chance), scale))
+            .child(div().flex_1().child(NO_ACT))
+            .child(percent(chance))
+    }
+
+    /// What a chip says, and whether it has a picture.
+    fn chip_name(&self, view: &TreeView<'_>, what: &What) -> (String, bool) {
+        let ScriptRef { title, data, .. } = view.script;
+        match what {
+            What::Act(act) => {
+                let name = self.act_words(view.script, view.tree, &view.key, *act);
+                let since = view
+                    .since
+                    .get(act)
+                    .map_or(String::new(), |hp| format!("  {hp}"));
+                let name = format!("A{act} {name}{since}");
+                (name, !view.preview(*act).is_empty())
+            }
+            What::Nothing => (NO_ACT.into(), false),
+            What::Steps(steps) => {
+                let outcome = Outcome {
+                    chance: 1.,
+                    steps: steps.to_vec(),
+                };
+                let chain = anims(&outcome);
+                let name = match chain.first() {
+                    None => tiles::fallback(&[outcome]),
+                    Some(first) => {
+                        format!("a{first} {}", self.attack_words(title, data, &chain))
+                    }
+                };
+                (name, !chain.is_empty())
+            }
+        }
     }
 
     fn tree_chart(
@@ -399,13 +429,12 @@ impl Desktop {
         camera: graph::Camera,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let encounter = &self.inspector.encounters[view.script.title];
-        let look = encounter.tree.look;
-        let (angle, distance) = (encounter.player.angle, encounter.player.distance);
+        let player = &self.inspector.encounters[view.script.title].player;
+        let (angle, distance) = (player.angle, player.distance);
         let here: Vec<&geometry::Row> = (geometry.rows.iter())
             .filter(|row| row.contains(angle, distance))
             .collect();
-        let lit = |node: usize| here.iter().any(|row| row.node == node);
+        let lit: Vec<usize> = here.iter().flat_map(|row| row.path.clone()).collect();
         let accent = self.ui.appearance.accent();
         let scale = camera.scale;
         let mut chart = div()
@@ -420,32 +449,33 @@ impl Desktop {
                     .top(px(y * scale))
                     .w(px(w * scale))
                     .h(px(h * scale))
-                    .rounded(px(12. * scale))
+                    .rounded(px(10. * scale))
                     .bg(rgba((accent << 8) | 0x1c)),
             );
         }
-        chart = chart.child(connectors(geometry.clone(), scale));
+        chart = chart.child(connectors(geometry.clone(), lit.clone(), accent, scale));
         for (index, node) in geometry.nodes.iter().enumerate() {
             if self.graph_visible(&camera, node.rect) {
-                chart = chart.child(self.tree_node(view, (index, node), lit(index), scale, cx));
+                let lit = lit.contains(&index);
+                chart = chart.child(self.tree_node(view, (index, node), lit, scale, cx));
             }
         }
+        let look = tiles::Look::Chip;
         for (i, pick) in geometry.picks.iter().enumerate() {
             if !self.graph_visible(&camera, pick.rect) {
                 continue;
             }
             let (x, y, w, h) = pick.rect;
             let tile = match &pick.what {
-                geometry::What::Act(act) => {
-                    let (act, chance) = (*act, pick.chance.unwrap_or(1.));
+                What::Act(act) => {
                     let id = format!("pick-{i}");
-                    self.tree_act_tile(view, id, (act, chance), (look, scale), cx)
+                    self.tree_act_tile(view, id, (*act, pick.chance), (look, scale), cx)
                 }
-                geometry::What::Nothing => {
+                What::Nothing => {
                     let chance = pick.chance.unwrap_or(1.);
-                    Self::tree_wait_tile(look, chance, scale).into_any_element()
+                    Self::tree_wait_tile(chance, scale).into_any_element()
                 }
-                geometry::What::Steps(steps) => {
+                What::Steps(steps) => {
                     let id = format!("follow-{i}");
                     self.tree_steps_tile(view, id, (steps, pick.chance), (look, scale), cx)
                 }
@@ -507,15 +537,33 @@ impl Desktop {
             .0
             .clone();
         let window_id = window.window_handle().window_id();
-        let view_key = format!("tree/{source}/{hp}/{window_id:?}");
-        let look = self.inspector.encounters[title].tree.look;
+        let parts = self.chart_parts(title, &source, hp, &tree);
+        let state = &mut self.inspector.encounters[title].tree;
+        if !parts.iter().any(|(part, _)| *part == state.part) {
+            state.part = parts.first().map(|(part, _)| *part).unwrap_or_default();
+        }
+        let part = state.part;
+        let view_key = format!("tree/{source}/{hp}/{part:?}/{window_id:?}");
         let width = (self.graph_width(&view_key) - 24.).round();
-        let geometry = self.inspector.encounters[title]
-            .tree
-            .geometry
-            .entry(format!("{source}/{hp}/{width}/{look:?}"))
-            .or_insert_with(|| Arc::new(Geometry::new(&tree, hp, width, look)))
-            .clone();
+        let view = TreeView::new(script, &tree, key, self.focused_act(title, &tree));
+        // The names of attacks need the enemy's data and its model, which are
+        // read later.
+        let travels = &self.inspector.enemies.travels;
+        let moves = travels.contains_key(&(title, script.data.enemy.id));
+        let known = (self.acts.changes, Arc::as_ptr(script.data), moves);
+        let geometry_key = format!("{source}/{hp}/{width}/{part:?}/{known:?}");
+        let known = (self.inspector.encounters[title].tree.geometry)
+            .get(&geometry_key)
+            .cloned();
+        let geometry = known.unwrap_or_else(|| {
+            let words = geometry::Words {
+                chip: &|what| self.chip_name(&view, what),
+                text: &|text| self.chart_text(&view, text),
+            };
+            let geometry = Arc::new(Geometry::new(&tree, hp, width, part, words));
+            (self.inspector.encounters[title].tree.geometry).insert(geometry_key, geometry.clone());
+            geometry
+        });
         let camera = self.graph_camera(view_key.clone(), geometry.size, cx);
         if std::mem::take(&mut self.inspector.encounters[title].tree.reveal) {
             let player = &self.inspector.encounters[title].player;
@@ -527,12 +575,17 @@ impl Desktop {
                 self.graph_reveal(&view_key, (x, y, w, h + 50.));
             }
         }
-        let view = TreeView::new(script, &tree, key, self.focused_act(title, &tree));
         let chart = self.tree_chart(&view, &geometry, camera, cx);
+        let circle = (part != Part::Specials
+            && self.inspector.encounters[title].tree.circle != position::Shown::Hidden)
+            .then(|| self.position_circle(&view, cx));
         column()
             .size_full()
             .when(tree.incomplete, |c| {
                 c.child(muted("Incomplete branches").text_size(px(11.)).px_2())
+            })
+            .when(parts.len() > 1, |c| {
+                c.child(self.part_tabs(&view, &parts, part, cx))
             })
             .child(
                 div()
@@ -541,35 +594,60 @@ impl Desktop {
                     .min_h_0()
                     .child(chart)
                     .child(self.chart_legend(title, cx))
-                    .when(!self.inspector.encounters[title].tree.circle_hidden, |d| {
-                        d.child(self.position_circle(title, cx))
-                    }),
+                    .children(circle),
             )
             .into_any_element()
     }
 
-    /// What the dots mean, and how big the pictures are.
+    /// The parts of the fight, kept as long as the tree and the HP are.
+    fn chart_parts(&mut self, title: Title, source: &str, hp: f32, tree: &Tree) -> Parts {
+        let state = &mut self.inspector.encounters[title].tree;
+        let key = format!("{source}/{hp}");
+        match &state.parts {
+            Some((known, parts)) if *known == key => parts.clone(),
+            _ => {
+                let parts: Parts = geometry::parts(tree, hp).into();
+                state.parts = Some((key, parts.clone()));
+                parts
+            }
+        }
+    }
+
+    /// The usual fight, what it does when something is so, and the rest.
+    fn part_tabs(
+        &self,
+        view: &TreeView<'_>,
+        parts: &Parts,
+        shown: Part,
+        cx: &Context<Self>,
+    ) -> Div {
+        let title = view.script.title;
+        let menus = parts.iter().enumerate().map(|(index, (part, text))| {
+            let part = *part;
+            let text = geometry::brief(&self.chart_text(view, text));
+            Button::new(SharedString::from(format!("chart-part-{index}")))
+                .label(text)
+                .small()
+                .ghost()
+                .selected(part == shown)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.inspector.encounters[title].tree.part = part;
+                    cx.notify();
+                }))
+        });
+        row()
+            .flex_shrink_0()
+            .flex_wrap()
+            .gap_1()
+            .px_3()
+            .py_1p5()
+            .children(menus)
+    }
+
+    /// What the dots mean.
     fn chart_legend(&self, title: Title, cx: &Context<Self>) -> AnyElement {
-        let small = self.inspector.encounters[title].tree.look == tiles::Look::Small;
-        let tip = if small {
-            "Big pictures"
-        } else {
-            "Small pictures"
-        };
-        let size = Button::new("chart-look")
-            .icon(icon("image"))
-            .tooltip(tip)
-            .xsmall()
-            .ghost()
-            .on_click(cx.listener(move |this, _, _, cx| {
-                let look = &mut this.inspector.encounters[title].tree.look;
-                *look = match look {
-                    tiles::Look::Small => tiles::Look::Picture,
-                    tiles::Look::Picture => tiles::Look::Small,
-                };
-                cx.notify();
-            }));
-        let hidden = self.inspector.encounters[title].tree.circle_hidden;
+        use position::Shown;
+        let hidden = self.inspector.encounters[title].tree.circle == Shown::Hidden;
         let circle = Button::new("chart-circle")
             .icon(icon("person"))
             .tooltip(if hidden {
@@ -580,11 +658,11 @@ impl Desktop {
             .xsmall()
             .ghost()
             .on_click(cx.listener(move |this, _, _, cx| {
-                let hidden = &mut this.inspector.encounters[title].tree.circle_hidden;
-                *hidden = !*hidden;
+                let circle = &mut this.inspector.encounters[title].tree.circle;
+                *circle = if hidden { Shown::Small } else { Shown::Hidden };
                 cx.notify();
             }));
-        (tiles::legend().child(size).child(circle))
+        (tiles::legend().child(circle))
             .absolute()
             .left_3()
             .bottom_3()
@@ -618,6 +696,16 @@ impl<'a> TreeView<'a> {
                 .map(|node| node.next.iter().map(|(act, _)| *act).collect())
                 .unwrap_or_default(),
         }
+    }
+
+    /// The animations that show an act.
+    fn preview(&self, act: u32) -> Vec<u64> {
+        let plans = self.tree.acts.get(&act).map(|node| node.plan.as_slice());
+        let source = self.script.get().acts.iter().find(|a| a.number == act);
+        let attacks: Vec<u32> = (source.into_iter().flat_map(|source| &source.attacks))
+            .map(|attack| attack.animation)
+            .collect();
+        collect_preview_animations(plans.unwrap_or_default(), &attacks)
     }
 }
 

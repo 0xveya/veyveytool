@@ -80,7 +80,13 @@ impl Desktop {
                 .join(", ");
             let next = node.next.iter().take(8).map(|(next, chance)| {
                 let id = format!("next-{act}-{next}");
-                self.tree_act_tile(view, id, (*next, *chance), (tiles::Look::Small, 1.), cx)
+                self.tree_act_tile(
+                    view,
+                    id,
+                    (*next, Some(*chance)),
+                    (tiles::Look::Small, 1.),
+                    cx,
+                )
             });
             detail = detail.child(
                 section("Goes on with")

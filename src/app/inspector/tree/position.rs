@@ -1,41 +1,70 @@
 //! The circle over the chart: the boss from above and you around it. Drag
 //! yourself and the row for that place lights up.
 use super::super::*;
+use super::{Part, TreeView};
 use std::{cell::Cell, rc::Rc};
 use veyveytool_inspector::fight::Phase;
 
-const RADIUS: f32 = 92.;
 const MARGIN: f32 = 18.;
-const SIZE: f32 = 2. * (RADIUS + MARGIN);
 const RING: u32 = 0x3f3f46;
+/// An attack's picture in the big circle.
+const SPOT: f32 = 36.;
+/// Smaller ones show nothing.
+const LEAST_SPOT: f32 = 22.;
 
-/// Meters from the boss to the edge. Close distances get more room than far
-/// ones, since that's where most of the differences are.
-#[derive(Clone, Copy)]
+/// How much of the circle there is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(in crate::app::inspector) enum Shown {
+    #[default]
+    Small,
+    /// With the likeliest attacks in it.
+    Big,
+    Hidden,
+}
+
+impl Shown {
+    fn radius(self) -> f32 {
+        if self == Self::Big { 200. } else { 92. }
+    }
+}
+
+/// Where in the circle a distance is. The boss tells some distances apart, and
+/// each stretch between two of them gets the same room, however long it is.
 struct Scale {
-    edge: f32,
+    /// Those distances from 0 on, with the one at the edge.
+    cuts: Vec<f32>,
 }
 
 impl Scale {
     fn new(phase: Option<&Phase>) -> Self {
-        let farthest = phase
-            .into_iter()
+        let mut cuts: Vec<f32> = (phase.into_iter())
             .flat_map(|phase| &phase.sides)
             .flat_map(|side| &side.ranges)
-            .map(|range| range.to.unwrap_or(range.from))
-            .fold(0., f32::max);
-        Self {
-            edge: (farthest * 1.4).clamp(6., 30.),
-        }
+            .flat_map(|range| [Some(range.from), range.to])
+            .flatten()
+            .collect();
+        cuts.push(0.);
+        cuts.sort_by(f32::total_cmp);
+        cuts.dedup();
+        let farthest = cuts.last().copied().unwrap_or_default();
+        cuts.push((farthest * 1.4).max(6.));
+        Self { cuts }
     }
 
     /// Fraction of the circle's radius at `distance`.
-    fn radius(self, distance: f32) -> f32 {
-        (distance.max(0.) / self.edge).sqrt().min(1.)
+    fn radius(&self, distance: f32) -> f32 {
+        let stretches = self.cuts.len() - 1;
+        let within = (self.cuts.windows(2).enumerate())
+            .find(|(_, cut)| distance < cut[1])
+            .map(|(index, cut)| index as f32 + (distance - cut[0]).max(0.) / (cut[1] - cut[0]));
+        within.map_or(1., |at| at / stretches as f32)
     }
 
-    fn distance(self, radius: f32) -> f32 {
-        radius.clamp(0., 1.).powi(2) * self.edge
+    fn distance(&self, radius: f32) -> f32 {
+        let at = radius.clamp(0., 1.) * (self.cuts.len() - 1) as f32;
+        let index = (at as usize).min(self.cuts.len() - 2);
+        let (from, to) = (self.cuts[index], self.cuts[index + 1]);
+        from + (to - from) * (at - index as f32)
     }
 }
 
@@ -76,7 +105,7 @@ fn outline(mut path: PathBuilder, points: &[[f32; 2]], middle: Point<Pixels>) ->
     path
 }
 
-/// The rings and slices of a phase around the boss, and you in it.
+/// The rings and slices of a phase around the boss.
 struct Picture {
     phase: Option<Phase>,
     scale: Scale,
@@ -116,14 +145,6 @@ impl Picture {
         }
         let boss = [[0., -9.], [7., 7.], [0., 3.], [-7., 7.]];
         fill(outline(PathBuilder::fill(), &boss, middle), rgb(NO));
-        let [x, y] = offset(self.angle, at(self.distance));
-        let you = middle + point(px(x), px(y));
-        for (radius, color) in [(7., TEXT), (5.5, ATTACK)] {
-            fill(
-                outline(PathBuilder::fill(), &slice((0., 360.), (0., radius)), you),
-                rgb(color),
-            );
-        }
     }
 }
 
@@ -133,8 +154,8 @@ impl Desktop {
         let scale = Scale::new(self.shown_phase(title).as_ref());
         let from_middle = pointer - bounds.center();
         let (angle, out) = polar([f32::from(from_middle.x), f32::from(from_middle.y)]);
-        let edge = f32::from(dp(RADIUS));
         let encounter = &mut self.inspector.encounters[title];
+        let edge = f32::from(dp(encounter.tree.circle.radius()));
         encounter.player.distance = scale.distance(out / edge);
         // Right on the boss there is no direction: keep the last one.
         if out > 2. {
@@ -143,20 +164,52 @@ impl Desktop {
         encounter.tree.reveal = true;
     }
 
-    /// The phase the boss is in with the chosen HP, as in the usual fight.
+    /// The phase the boss is in with the chosen HP, in the part on screen.
     fn shown_phase(&self, title: Title) -> Option<Phase> {
         let encounter = &self.inspector.encounters[title];
         let (_, tree) = encounter.tree.cache.as_ref()?;
-        let phases = &tree.as_ref()?.states.first()?.phases;
+        let state = match encounter.tree.part {
+            Part::State(index) => index,
+            Part::Specials | Part::Follows => 0,
+        };
+        let phases = &tree.as_ref()?.states.get(state)?.phases;
         let hp = encounter.player.boss_hp;
         phases.iter().find(|phase| phase.contains(hp)).cloned()
     }
 
-    pub(super) fn position_circle(&self, title: Title, cx: &Context<Self>) -> AnyElement {
-        let player = &self.inspector.encounters[title].player;
+    pub(super) fn position_circle(&self, view: &TreeView<'_>, cx: &Context<Self>) -> AnyElement {
+        let title = view.script.title;
+        let encounter = &self.inspector.encounters[title];
+        let player = &encounter.player;
         let phase = self.shown_phase(title);
+        let big = encounter.tree.circle == Shown::Big;
+        let radius = encounter.tree.circle.radius();
+        let size = 2. * (radius + MARGIN);
+        let scale = Scale::new(phase.as_ref());
+        let pictures = (phase.iter().filter(|_| big))
+            .flat_map(|phase| places(phase, &scale, radius, |act| !view.preview(act).is_empty()))
+            .flat_map(|zone| self.zone_pictures(view, &zone, size))
+            .collect::<Vec<_>>();
+        let you = {
+            let [x, y] = offset(player.angle, scale.radius(player.distance) * radius);
+            self.standing_mark([size / 2. + x, size / 2. + y])
+        };
+        let cuts = scale.cuts[1..scale.cuts.len() - 1].iter().filter(|_| big);
+        let meters: Vec<Div> = (cuts)
+            .map(|cut| {
+                muted(format!("{} m", (cut * 10.).round() / 10.))
+                    .whitespace_nowrap()
+                    .absolute()
+                    .left(dp(size / 2. + scale.radius(*cut) * radius - 34.))
+                    .top(dp(size / 2. - 7.))
+                    .w(dp(32.))
+                    .text_right()
+                    .text_size(dp(10.))
+                    .line_height(dp(14.))
+            })
+            .collect();
         let picture = Picture {
-            scale: Scale::new(phase.as_ref()),
+            scale,
             phase,
             angle: player.angle,
             distance: player.distance,
@@ -171,20 +224,33 @@ impl Desktop {
                 .text_size(dp(11.))
                 .line_height(dp(14.))
         };
+        let resize = Button::new("circle-size")
+            .icon(icon(if big { "fullscreen-exit" } else { "fullscreen" }).size(dp(14.)))
+            .tooltip(if big {
+                "Smaller"
+            } else {
+                "Bigger, with attacks"
+            })
+            .xsmall()
+            .ghost()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let circle = &mut this.inspector.encounters[title].tree.circle;
+                *circle = if big { Shown::Small } else { Shown::Big };
+                cx.notify();
+            }));
         div()
             .absolute()
             .right_3()
             .bottom_3()
             .rounded_lg()
-            .border_1()
-            .border_color(rgb(BORDER))
+            .shadow_lg()
             .bg(rgb(SURFACE))
             .occlude()
             .child(
                 div()
                     .id(SharedString::from(format!("position-{title:?}")))
                     .relative()
-                    .size(dp(SIZE))
+                    .size(dp(size))
                     .cursor_pointer()
                     .on_mouse_down(
                         MouseButton::Left,
@@ -208,12 +274,15 @@ impl Desktop {
                         canvas(
                             move |bounds, _, _| painted.set(bounds),
                             move |bounds, (), window, _| {
-                                picture.paint(bounds.center(), f32::from(dp(RADIUS)), window);
+                                picture.paint(bounds.center(), f32::from(dp(radius)), window);
                             },
                         )
                         .absolute()
                         .inset_0(),
                     )
+                    .children(pictures)
+                    .children(meters)
+                    .child(you)
                     .child(name("Front").top(dp(2.)).left_0().w_full().text_center())
                     .child(
                         name("Behind")
@@ -231,13 +300,113 @@ impl Desktop {
                             .line_height(dp(14.)),
                     ),
             )
+            .child(
+                div()
+                    .absolute()
+                    .top_1()
+                    .right_1()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(resize),
+            )
             .into_any_element()
     }
+
+    /// You, on top of the pictures.
+    fn standing_mark(&self, [x, y]: [f32; 2]) -> Div {
+        const SIZE: f32 = 14.;
+        div()
+            .absolute()
+            .left(dp(x - SIZE / 2.))
+            .top(dp(y - SIZE / 2.))
+            .size(dp(SIZE))
+            .rounded_full()
+            .border_2()
+            .border_color(rgb(TEXT))
+            .bg(rgb(ATTACK))
+    }
+
+    /// The likeliest attacks of a zone, beside each other around its middle.
+    fn zone_pictures(&self, view: &TreeView<'_>, zone: &Zone, size: f32) -> Vec<AnyElement> {
+        let ScriptRef { title, data, .. } = view.script;
+        let Zone {
+            at: [x, y], spot, ..
+        } = *zone;
+        let left = size / 2. + x - zone.acts.len() as f32 * spot / 2.;
+        (zone.acts.iter().enumerate())
+            .map(|(index, act)| {
+                let preview = view.preview(*act);
+                let picture = div()
+                    .absolute()
+                    .left(dp(left + index as f32 * spot))
+                    .top(dp(size / 2. + y - spot / 2.))
+                    .size(dp(spot));
+                #[cfg(feature = "viewer3d")]
+                let picture = picture.child(
+                    self.act_preview(title, data, &preview, "")
+                        .size_full()
+                        .bg(gpui::transparent_black()),
+                );
+                #[cfg(not(feature = "viewer3d"))]
+                let _ = (title, data, preview);
+                picture.into_any_element()
+            })
+            .collect()
+    }
+}
+
+/// The likeliest attacks of one zone of the circle.
+struct Zone {
+    /// Their middle, from the boss.
+    at: [f32; 2],
+    acts: Vec<u32>,
+    /// How big each is.
+    spot: f32,
+}
+
+/// What each zone shows: as many of the likeliest attacks as there is room
+/// for, without those that have no picture.
+fn places(phase: &Phase, scale: &Scale, radius: f32, pictured: impl Fn(u32) -> bool) -> Vec<Zone> {
+    let mut out = Vec::new();
+    for side in &phase.sides {
+        for range in &side.ranges {
+            let near = scale.radius(range.from) * radius;
+            let far = range.to.map_or(radius, |to| scale.radius(to) * radius);
+            // The boss is in the middle.
+            let near = near.max(10.);
+            let spot = (far - near).min(SPOT);
+            if spot < LEAST_SPOT {
+                continue;
+            }
+            let out_at = (near + far) / 2.;
+            let mut acts: Vec<_> = (range.acts.iter())
+                .filter(|(act, _)| pictured(*act))
+                .copied()
+                .collect();
+            acts.sort_by(|(_, a), (_, b)| b.total_cmp(a));
+            for (from, to) in &side.spans {
+                let turn = match (to - from).rem_euclid(360.) {
+                    0. => 360.,
+                    turn => turn,
+                };
+                let angle = if turn >= 359. { 0. } else { from + turn / 2. };
+                // What fits between the edges of the zone.
+                let wide = 2. * out_at * (turn.min(120.) / 2.).to_radians().sin();
+                let room = ((wide / spot) as usize).min(3);
+                let acts: Vec<u32> = acts.iter().take(room).map(|(act, _)| *act).collect();
+                if !acts.is_empty() {
+                    let at = offset(angle, out_at);
+                    out.push(Zone { at, acts, spot });
+                }
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Scale, offset, polar, slice};
+    use super::{Phase, Scale, offset, places, polar, slice};
+    use veyveytool_inspector::fight::{Range, Side};
 
     #[test]
     fn pointing_at_a_place_gives_that_place_back() {
@@ -248,11 +417,43 @@ mod tests {
         }
         // The front is up, and right is right.
         assert!(offset(0., 1.)[1] < 0. && offset(90., 1.)[0] > 0.);
-        let scale = Scale { edge: 20. };
+        let scale = Scale {
+            cuts: vec![0., 2., 10., 20.],
+        };
+        assert!((scale.radius(6.) - 0.5).abs() < 0.01);
         for distance in [0., 1.5, 5., 20.] {
             assert!((scale.distance(scale.radius(distance)) - distance).abs() < 0.01);
         }
         assert_eq!(scale.radius(50.), 1.);
+    }
+
+    #[test]
+    fn zones_show_the_likeliest_attacks_that_fit() {
+        let range = |from, to| Range {
+            from,
+            to,
+            acts: vec![(1, 0.1), (2, 0.5), (3, 0.2), (4, 0.2)],
+            none: 0.,
+        };
+        let phase = Phase {
+            hp_from: 0.,
+            hp_to: 1.,
+            first: vec![],
+            sides: vec![Side {
+                spans: vec![(315., 45.)],
+                ranges: vec![
+                    range(0., Some(10.)),
+                    range(10., Some(10.2)),
+                    range(10.2, None),
+                ],
+            }],
+        };
+        let scale = Scale::new(Some(&phase));
+        let found = places(&phase, &scale, 200., |act| act != 4);
+        assert_eq!(found.len(), 3, "even the thin zone has room");
+        assert_eq!(found[2].acts, [2, 3, 1]);
+        assert!(found.iter().all(|zone| zone.at[1] < 0.), "in front");
+        assert!(places(&phase, &scale, 40., |_| true).is_empty());
     }
 
     #[test]

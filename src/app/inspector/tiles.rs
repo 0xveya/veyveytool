@@ -12,16 +12,22 @@ const ODDS: f32 = 3.;
 pub(super) const HEIGHT: f32 = PICTURE + ODDS + CAPTION;
 const SMALL_WIDTH: f32 = 145.;
 const SMALL_HEIGHT: f32 = 48.;
+/// How tall a line of the chart is, and how wide its picture.
+pub(super) const CHIP: f32 = 34.;
 /// Behind what grabs you, and behind what only moves.
 const GRAB_BACK: u32 = 0x331a26;
 const MOVE_BACK: u32 = 0x13242b;
+/// From which HP on an attack comes.
+const SINCE: u32 = 0xe0b030;
 
 /// How an attack is drawn.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Look {
     /// A small picture beside the name.
-    #[default]
     Small,
+    /// A line of the chart: a tiny picture, the name and the odds. As wide as
+    /// what it is in.
+    Chip,
     Picture,
 }
 
@@ -29,6 +35,7 @@ impl Look {
     pub(super) fn size(self) -> [f32; 2] {
         match self {
             Self::Small => [SMALL_WIDTH, SMALL_HEIGHT],
+            Self::Chip => [CHIP, CHIP],
             Self::Picture => [WIDTH, HEIGHT],
         }
     }
@@ -191,6 +198,45 @@ fn small_words(tile: &Tile, scale: f32) -> Div {
         )
 }
 
+/// The number and name in a line of the chart, and its odds at the end.
+fn chip_words(tile: &Tile, scale: f32) -> Div {
+    let number = match tile.number.strip_prefix("Act ") {
+        Some(act) => format!("A{act}"),
+        None => tile.number.clone(),
+    };
+    row()
+        .flex_1()
+        .min_w_0()
+        .px(px(8. * scale))
+        .gap(px(5. * scale))
+        .text_size(px(12. * scale))
+        .line_height(px(16. * scale))
+        .when(!number.is_empty(), |line| {
+            line.child(muted(number).flex_shrink_0())
+        })
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(tile.label.clone()),
+        )
+        .children(tile.since.clone().map(|since| {
+            div()
+                .flex_shrink_0()
+                .text_size(px(11. * scale))
+                .text_color(rgb(SINCE))
+                .child(since)
+        }))
+        .children(tile.chance.map(|chance| {
+            div()
+                .flex_shrink_0()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(ATTACK))
+                .child(percent(chance))
+        }))
+}
+
 pub(super) struct Tile {
     pub id: String,
     pub look: Look,
@@ -279,13 +325,14 @@ impl Desktop {
         let harmless = !data.blows.is_empty()
             && !(tile.chain.iter().chain(&tile.preview)).any(|id| data.blows.contains_key(id))
             && tile.number.contains(|c: char| c.is_ascii_digit());
-        let small = tile.look == Look::Small;
+        let chip = tile.look == Look::Chip;
+        let small = chip || tile.look == Look::Small;
         let [width, height] = tile.look.size().map(|side| px(side * scale));
         // What only moves has no picture worth showing small.
         let moves = tile.chain.is_empty() && tile.preview.is_empty();
         let (picture_width, picture_height) = match (small, moves) {
             (true, true) => (px(0.), height),
-            (true, false) => (px(SMALL_HEIGHT * scale), height),
+            (true, false) => (height, height),
             (false, _) => (width, px(PICTURE * scale)),
         };
         #[cfg(feature = "viewer3d")]
@@ -310,7 +357,11 @@ impl Desktop {
         };
         let grabs = marks.contains(&Mark::Grab);
         let dot = px(if small { 6. } else { 9. } * scale);
-        let edge = px(if small { 4. } else { 6. } * scale);
+        let edge = px(match tile.look {
+            Look::Chip => 3.,
+            Look::Small => 4.,
+            Look::Picture => 6.,
+        } * scale);
         let preview = preview.child(
             row()
                 .absolute()
@@ -321,7 +372,7 @@ impl Desktop {
         );
         let preview = preview
             .when(small, |d| d.bg(gpui::transparent_black()))
-            .children((tile.since.clone()).map(|since| {
+            .children((tile.since.clone()).filter(|_| !chip).map(|since| {
                 div()
                     .absolute()
                     .bottom(px(2. * scale))
@@ -331,10 +382,12 @@ impl Desktop {
                     .bg(rgba(0x0000_00b0))
                     .text_size(px(9.5 * scale))
                     .line_height(px(13. * scale))
-                    .text_color(rgb(0xe0b030))
+                    .text_color(rgb(SINCE))
                     .child(since)
             }));
-        let words = if small {
+        let words = if chip {
+            chip_words(&tile, scale)
+        } else if small {
             small_words(&tile, scale)
         } else {
             caption(tile.label.clone(), tile.chance, scale)
@@ -349,8 +402,13 @@ impl Desktop {
             .id(SharedString::from(tile.id.clone()))
             .relative()
             .flex_shrink_0()
-            .w(width)
-            .h(height)
+            .map(|d| {
+                if chip {
+                    d.size_full()
+                } else {
+                    d.w(width).h(height)
+                }
+            })
             .rounded(px(8. * scale))
             .overflow_hidden()
             .bg(rgb(back))

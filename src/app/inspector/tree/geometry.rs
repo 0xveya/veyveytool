@@ -1,37 +1,71 @@
-//! Where the fight chart's parts go: for each state a heading, then its
-//! questions from left to right and what it picks behind the last answer.
+//! Where the fight chart's parts go. A question is a six-sided check, its
+//! answers hang on a line beside or below it, and behind the last answer is
+//! what the boss picks there. One part of the fight is shown at a time.
 use super::super::*;
 use super::LINE;
-use tiles::Look;
-use veyveytool_inspector::fight::{Follow, Place as Where, Plan, Range, Side, State, Step, Tree};
+use tiles::CHIP;
+use veyveytool_inspector::fight::{
+    Cause, First, Follow, Phase, Place as Where, Plan, Range, Side, State, Step, Tree,
+};
 
-const LABEL_WIDTH: f32 = 102.;
+/// The states something follows in.
+const STATES_WIDTH: f32 = 156.;
 /// A side and a distance in one.
 const PLACE_WIDTH: f32 = 158.;
-/// Between a node and the next column, where the lines run.
-const GAP_X: f32 = 18.;
-/// Between act tiles.
+/// What makes other moves take over.
+const CAUSE_WIDTH: f32 = 250.;
+/// A chip's name, at most.
+const NAME_WIDTH: f32 = 190.;
+const ODDS_WIDTH: f32 = 32.;
+const QUESTION: f32 = 30.;
+/// From an edge of a question to its points.
+const POINT: f32 = 11.;
+/// Between a line and what it leads to.
+const ARROW: f32 = 18.;
+/// The attacks something follows, beside each other up to here.
+const AFTER_WIDTH: f32 = 300.;
+/// Between chips.
 const GAP: f32 = 6.;
 const ROW_GAP: f32 = 12.;
-/// Between the answers to the first question.
-const GROUP_GAP: f32 = 14.;
-const HEADING: f32 = 34.;
+/// Between the parts that don't belong to each other.
+const GROUP_GAP: f32 = 18.;
 /// A narrower chart than this scrolls sideways.
 const MIN_WIDTH: f32 = 640.;
-/// Text of a node, for how many lines it takes.
-const CHAR_WIDTH: f32 = 6.6;
 const PADDING: f32 = 20.;
 pub(super) const LINE_HEIGHT: f32 = 18.;
 /// Room under the last row, so it can be moved out from under the circle.
 const BOTTOM: f32 = 260.;
 
+/// The part of the fight on screen.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub(in crate::app::inspector) enum Part {
+    /// One of the tree's states: the usual fight, or when something is so.
+    State(usize),
+    Specials,
+    Follows,
+}
+
+impl Default for Part {
+    fn default() -> Self {
+        Self::State(0)
+    }
+}
+
+/// The parts there are with `hp` left, and what they are called.
+pub(super) fn parts(tree: &Tree, hp: f32) -> Vec<(Part, String)> {
+    let states = (tree.states.iter().enumerate())
+        .filter(|(_, state)| state.phases.iter().any(|phase| phase.contains(hp)))
+        .map(|(index, state)| (Part::State(index), state.label()));
+    let specials = (!tree.specials.is_empty()).then(|| (Part::Specials, "Special cases".into()));
+    let follows = (!tree.follows(hp).is_empty()).then(|| (Part::Follows, "Follow-ups".into()));
+    states.chain(specials).chain(follows).collect()
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Level {
-    /// A state of its own ("When you are guarding").
-    State,
-    Side,
-    Distance,
-    /// What it does once, when a phase begins.
+    Question,
+    Answer,
+    /// What it does once, when a phase begins, or a state it has to be in.
     First,
     /// Something that makes other moves take over.
     Special,
@@ -47,6 +81,8 @@ pub(super) struct Place {
 pub(super) struct Node {
     pub rect: graph::Rect,
     pub text: String,
+    /// The text before its numbers got names.
+    pub raw: String,
     /// The angles, which the text rounds to a side.
     pub detail: Option<String>,
     pub level: Level,
@@ -71,14 +107,34 @@ pub(super) enum What {
     Steps(Arc<[Step]>),
 }
 
+/// How things are called.
+#[derive(Clone, Copy)]
+pub(super) struct Words<'a> {
+    /// The name of what it does, and whether there is a picture of it.
+    pub chip: &'a dyn Fn(&What) -> (String, bool),
+    /// A text of the fight, with the names of its numbers.
+    pub text: &'a dyn Fn(&str) -> String,
+}
+
+/// A state's label without the words every one of them has.
+pub(super) fn brief(label: &str) -> String {
+    let Some(rest) = label.strip_prefix("When ") else {
+        return label.to_owned();
+    };
+    let rest = (rest.strip_prefix("it has special ")).unwrap_or(rest);
+    let mut chars = rest.chars();
+    let first = chars.next().map(|c| c.to_uppercase().to_string());
+    first.unwrap_or_default() + chars.as_str()
+}
+
 /// Follow-ups are numbered in their plan: the steps behind the numbers.
 type Chains = [Arc<[Step]>];
 
 /// What it picks after the last answer.
 pub(super) struct Row {
     pub rect: graph::Rect,
-    /// The node of that answer.
-    pub node: usize,
+    /// The questions and answers on the way to it.
+    pub path: Vec<usize>,
     place: Answers,
 }
 
@@ -133,98 +189,221 @@ impl Answers {
     }
 }
 
+/// A line that ends in an arrow, and the node it is lit with.
+struct Line {
+    points: Vec<[f32; 2]>,
+    node: usize,
+}
+
 #[derive(Default)]
 pub(super) struct Geometry {
     pub nodes: Vec<Node>,
     pub picks: Vec<Pick>,
     pub rows: Vec<Row>,
-    lines: Vec<([f32; 2], [f32; 2])>,
+    lines: Vec<Line>,
     pub size: [f32; 2],
 }
 
-/// What a plan's acts are and how they are drawn.
+/// What a plan's acts are and what they are called.
 #[derive(Clone, Copy)]
 struct Kind<'a> {
-    look: Look,
+    words: Words<'a>,
     /// For follow-ups.
     chains: Option<&'a Chains>,
 }
 
-/// Height of a node this wide with `text` wrapped in it.
-fn node_height(text: &str, width: f32) -> f32 {
-    let fits = ((width - PADDING) / CHAR_WIDTH).max(1.);
-    let mut lines = 1;
+/// A question's place in the chart.
+struct Asked<'a> {
+    at: (f32, f32),
+    /// Its answers go below it instead of beside it.
+    first: bool,
+    /// How tall the line it is on is at least.
+    lead: f32,
+    path: &'a [usize],
+}
+
+struct Answer<'a> {
+    text: String,
+    here: Answers,
+    then: Then<'a>,
+}
+
+/// What comes after an answer.
+enum Then<'a> {
+    Pick(&'a Range),
+    Ask(Question<'a>),
+}
+
+struct Question<'a> {
+    text: &'static str,
+    answers: Vec<Answer<'a>>,
+}
+
+impl<'a> Question<'a> {
+    fn new(so_far: &Answers, answers: &'a [(Where, Plan)]) -> Self {
+        let text = match answers.first() {
+            Some((Where::Side(_), _)) => "Where are you?",
+            _ => "How far away?",
+        };
+        let answers = answers.iter().map(|(place, plan)| {
+            let here = so_far.and(place);
+            Answer {
+                text: place.label(),
+                then: match plan {
+                    Plan::Pick(range) => Then::Pick(range),
+                    Plan::Ask(answers) => Then::Ask(Question::new(&here, answers)),
+                },
+                here,
+            }
+        });
+        Self {
+            text,
+            answers: answers.collect(),
+        }
+    }
+
+    fn label_width(&self) -> f32 {
+        (self.answers.iter())
+            .map(|answer| text_width(&answer.text, 13.) + 4.)
+            .fold(0., f32::max)
+            .min(PLACE_WIDTH)
+    }
+}
+
+impl Answer<'_> {
+    /// How tall the first line of what comes after it is.
+    fn lead(&self, width: f32) -> f32 {
+        let own = text_height(&self.text, width).max(CHIP);
+        match &self.then {
+            Then::Ask(next) => {
+                (next.answers.first()).map_or(own, |first| own.max(first.lead(next.label_width())))
+            }
+            Then::Pick(_) => own,
+        }
+    }
+}
+
+/// About how wide text of this size is in the font of the app.
+fn text_width(text: &str, size: f32) -> f32 {
+    let units: f32 = (text.chars())
+        .map(|c| match c {
+            'i' | 'j' | 'l' | 'I' | '.' | ',' | ':' | '\'' | '|' | '!' => 0.3,
+            '0'..='9' => 0.64,
+            'f' | 't' | 'r' | ' ' | '(' | ')' | '-' => 0.4,
+            'm' | 'w' | 'M' | 'W' | '%' | '→' => 0.92,
+            c if c.is_uppercase() => 0.68,
+            _ => 0.56,
+        })
+        .sum();
+    (units * size).ceil()
+}
+
+/// Height of `text` wrapped to this width.
+fn text_height(text: &str, width: f32) -> f32 {
+    let mut lines = 1.;
     let mut used = 0.;
     for word in text.split_whitespace() {
-        let length = word.chars().count() as f32;
-        if used > 0. && used + 1. + length > fits {
-            lines += 1;
+        let word = text_width(word, 13.);
+        if used > 0. && used + 5. + word > width {
+            lines += 1.;
             used = 0.;
         }
         // A word longer than the line breaks in itself.
-        lines += ((length / fits).ceil() as usize).saturating_sub(1);
-        used += length + if used > 0. { 1. } else { 0. };
+        lines += ((word / width.max(1.)).ceil() - 1.).max(0.);
+        used += word + if used > 0. { 5. } else { 0. };
     }
-    lines as f32 * LINE_HEIGHT + 16.
+    lines * LINE_HEIGHT
+}
+
+/// Height of a box this wide with `text` wrapped in it.
+fn node_height(text: &str, width: f32) -> f32 {
+    text_height(text, width - PADDING) + 14.
+}
+
+fn node_bottom((_, y, _, h): graph::Rect) -> f32 {
+    y + h
+}
+
+/// How wide what it does is drawn: picture, name and odds.
+fn chip_width((name, picture): &(String, bool), chance: bool) -> f32 {
+    let picture = if *picture { CHIP } else { 0. };
+    let odds = if chance { ODDS_WIDTH } else { 0. };
+    picture + 8. + (text_width(name, 12.) + 8.).min(NAME_WIDTH) + odds + 8.
 }
 
 /// The middle of a range, and a little into an open one.
-fn middle(from: f32, to: Option<f32>) -> f32 {
+pub(super) fn middle(from: f32, to: Option<f32>) -> f32 {
     to.map_or(from + 2., |to| (from + to) / 2.)
 }
 
 /// The middle of the first of the spans, which may wrap.
-fn middle_angle(side: &Side) -> Option<f32> {
+pub(super) fn middle_angle(side: &Side) -> Option<f32> {
     let (from, to) = side.spans.first().filter(|_| !side.is_all_around())?;
     Some((from + (to - from).rem_euclid(360.) / 2.).rem_euclid(360.))
 }
 
 impl Geometry {
-    /// A node with its middle at `y`.
-    fn node(&mut self, (x, y): (f32, f32), width: f32, text: String, level: Level) -> graph::Rect {
-        let height = node_height(&text, width);
-        let rect = (x, y - height / 2., width, height);
+    /// A node with its middle at `y`. Returns its number.
+    fn node(&mut self, (x, y): (f32, f32), [w, h]: [f32; 2], text: String, level: Level) -> usize {
         self.nodes.push(Node {
-            rect,
+            rect: (x, y - h / 2., w, h),
+            raw: text.clone(),
             text,
             detail: None,
             level,
             place: None,
             special: None,
         });
-        rect
+        self.nodes.len() - 1
     }
 
-    fn connect(&mut self, from: graph::Rect, to: graph::Rect) {
-        self.lines.push((
-            [from.0 + from.2, from.1 + from.3 / 2.],
-            [to.0, to.1 + to.3 / 2.],
-        ));
+    fn boxed(&mut self, at: (f32, f32), width: f32, text: String, level: Level) -> usize {
+        let width = width.min(text_width(&text, 13.) + PADDING + 4.);
+        let height = node_height(&text, width);
+        self.node(at, [width, height], text, level)
     }
 
-    /// The acts from `x`, `y` on, in as many rows as the width needs.
-    /// Returns their height.
-    fn tiles(
+    fn right_of(&self, node: usize) -> [f32; 2] {
+        let (x, y, w, h) = self.nodes[node].rect;
+        [x + w + 4., y + h / 2.]
+    }
+
+    fn arrow(&mut self, points: Vec<[f32; 2]>, node: usize) {
+        self.lines.push(Line { points, node });
+    }
+
+    /// Chips from `x`, `y` on, in as many lines as the width needs. Returns
+    /// their height.
+    fn chips(
         &mut self,
-        (x, y): (f32, f32),
-        look: Look,
+        at: (f32, f32),
+        kind: Kind<'_>,
         picks: impl Iterator<Item = (What, Option<f64>)>,
     ) -> f32 {
-        let [width, height] = look.size();
-        let fits = (self.size[0] - x + GAP) / (width + GAP);
-        let columns = (fits as usize).max(1);
-        let mut bottom: f32 = 0.;
-        for (index, (what, chance)) in picks.enumerate() {
-            let left = x + (index % columns) as f32 * (width + GAP);
-            let top = (index / columns) as f32 * (height + GAP);
+        self.chips_until(self.size[0], at, kind, picks)
+    }
+
+    fn chips_until(
+        &mut self,
+        right: f32,
+        (left, y): (f32, f32),
+        kind: Kind<'_>,
+        picks: impl Iterator<Item = (What, Option<f64>)>,
+    ) -> f32 {
+        let (mut x, mut top) = (left, 0.);
+        for (what, chance) in picks {
+            let width = chip_width(&(kind.words.chip)(&what), chance.is_some());
+            if x > left && x + width > right {
+                (x, top) = (left, top + CHIP + GAP);
+            }
             self.picks.push(Pick {
-                rect: (left, y + top, width, height),
+                rect: (x, y + top, width, CHIP),
                 what,
                 chance,
             });
-            bottom = bottom.max(top + height);
+            x += width + GAP;
         }
-        bottom
+        top + CHIP
     }
 
     /// What it picks in one place. Returns the height.
@@ -238,293 +417,346 @@ impl Geometry {
         let acts = (range.acts.iter())
             .filter_map(|(act, chance)| Some((what(*act)?, Some(*chance))))
             .chain(waits.then_some((What::Nothing, Some(range.none))));
-        self.tiles(at, kind.look, acts)
+        self.chips(at, kind, acts)
     }
 
-    /// A question's answers under each other and what comes of them to the
-    /// right. Returns the height and the nodes of the answers.
-    fn ask(
-        &mut self,
-        (x, y): (f32, f32),
-        kind: Kind<'_>,
-        answers: &[(Where, Plan)],
-        so_far: &Answers,
-    ) -> (f32, Vec<graph::Rect>) {
-        let next_x = x + LABEL_WIDTH + GAP_X;
-        let mut nodes = Vec::new();
-        let mut top = y;
-        for (place, plan) in answers {
-            let here = so_far.and(place);
-            let text = place.label();
-            let height = node_height(&text, LABEL_WIDTH);
-            // Beside the first tiles, where the eye starts to read.
-            let first = height.max(kind.look.size()[1].min(height + 28.));
-            let level = match place {
-                Where::Side(_) => Level::Side,
-                Where::Distance { .. } => Level::Distance,
-            };
-            let rect = self.node((x, top + first / 2.), LABEL_WIDTH, text, level);
-            let index = self.nodes.len() - 1;
-            if let Some(node) = self.nodes.last_mut() {
-                node.place = Some(match place {
-                    Where::Side(side) => {
-                        node.detail = Some(side.degrees());
-                        Place {
-                            angle: middle_angle(side),
-                            distance: None,
-                        }
-                    }
-                    Where::Distance { from, to } => Place {
-                        angle: so_far.side.as_ref().and_then(middle_angle),
-                        distance: Some(middle(*from, *to)),
-                    },
-                });
+    /// A question with its answers and what comes of them. Returns the height.
+    fn ask(&mut self, asked: &Asked<'_>, kind: Kind<'_>, question: &Question<'_>) -> f32 {
+        let (x, y) = asked.at;
+        let width = text_width(question.text, 13.) + 2. * POINT + 8.;
+        let size = [width, QUESTION];
+        let middle = y + if asked.first { QUESTION } else { asked.lead } / 2.;
+        let check = self.node((x, middle), size, question.text.into(), Level::Question);
+        let mut path = asked.path.to_vec();
+        path.push(check);
+        let (start, mut top) = if asked.first {
+            ([x + 16., y + QUESTION], y + QUESTION + ROW_GAP)
+        } else {
+            ([x + width, middle], y)
+        };
+        let trunk = if asked.first {
+            x + 16.
+        } else {
+            x + width + 10.
+        };
+        let label_x = trunk + ARROW;
+        let label_width = question.label_width();
+        for (index, answer) in question.answers.iter().enumerate() {
+            let Answer { text, here, then } = answer;
+            let mut line = answer.lead(label_width);
+            if index == 0 && !asked.first {
+                line = line.max(asked.lead);
             }
-            let used = match plan {
-                Plan::Pick(range) => {
-                    let used = self.pick((next_x, top), kind, range).max(first);
-                    self.connect(rect, (next_x - 6., rect.1, 0., rect.3));
+            let size = [
+                label_width.min(text_width(text, 13.) + 4.),
+                text_height(text, label_width),
+            ];
+            let to = top + line / 2.;
+            let node = self.node((label_x, to), size, text.clone(), Level::Answer);
+            self.stand(node, here);
+            self.arrow(
+                vec![start, [trunk, start[1]], [trunk, to], [label_x - 5., to]],
+                node,
+            );
+            let mut way = path.clone();
+            way.push(node);
+            let used = match then {
+                Then::Pick(range) => {
+                    let above = (line - CHIP) / 2.;
+                    let at = (label_x + label_width + 12., top + above);
+                    let used = (self.pick(at, kind, range) + above).max(line);
                     self.rows.push(Row {
-                        rect: (x - 6., top - 5., self.size[0] - x + 12., used + 10.),
-                        node: index,
-                        place: here,
+                        rect: (
+                            label_x - 4.,
+                            top - 5.,
+                            self.size[0] - label_x + 8.,
+                            used + 10.,
+                        ),
+                        path: way,
+                        place: here.clone(),
                     });
                     used
                 }
-                Plan::Ask(answers) => {
-                    let (used, below) = self.ask((next_x, top), kind, answers, &here);
-                    for answer in below {
-                        self.connect(rect, answer);
-                    }
-                    used.max(first)
+                Then::Ask(next) => {
+                    let next_x = label_x + label_width + ARROW + 10.;
+                    let check = self.nodes.len();
+                    let asked = Asked {
+                        at: (next_x, top),
+                        first: false,
+                        lead: line,
+                        path: &way,
+                    };
+                    let used = self.ask(&asked, kind, next);
+                    self.arrow(vec![self.right_of(node), [next_x - 2., to]], check);
+                    used
                 }
             };
-            nodes.push(rect);
             top += used + ROW_GAP;
         }
-        (top - ROW_GAP - y, nodes)
+        top - ROW_GAP - y
     }
 
-    /// The moves that take over when one thing is different, from `y` on.
-    /// Returns where they end.
-    fn special_cases(&mut self, mut y: f32, tree: &Tree, look: Look) -> f32 {
-        y = self.heading(y, "Special cases");
-        let label_width = 2. * LABEL_WIDTH + GAP_X;
-        let next_x = label_width + GAP_X;
+    /// A click on this node puts you there.
+    fn stand(&mut self, node: usize, here: &Answers) {
+        let node = &mut self.nodes[node];
+        node.detail = here.side.as_ref().map(Side::degrees);
+        node.place = Some(Place {
+            angle: here.side.as_ref().and_then(middle_angle),
+            distance: (here.from > 0. || here.to.is_some()).then(|| middle(here.from, here.to)),
+        });
+    }
+
+    /// What it does once, when a phase begins. Returns where it ends.
+    fn begin(&mut self, y: f32, first: &First, kind: Kind<'_>) -> f32 {
+        let raw = first.label();
+        let label = (kind.words.text)(&raw);
+        let height = node_height(&label, CAUSE_WIDTH).max(CHIP);
+        let label = self.boxed((0., y + height / 2.), CAUSE_WIDTH, label, Level::First);
+        self.nodes[label].raw = raw;
+        let from = self.right_of(label);
+        let x = from[0] + ARROW + 4.;
+        self.arrow(vec![from, [x - 4., from[1]]], label);
+        let used = match first.act {
+            Some(act) => {
+                let at = (x, y + (height - CHIP) / 2.);
+                self.chips(at, kind, std::iter::once((What::Act(act), None)))
+            }
+            None => {
+                let raw = first.describe();
+                let text = (kind.words.text)(&raw);
+                let width = self.size[0] - x;
+                let used = node_height(&text, width);
+                let does = self.boxed((x, y + height / 2.), width, text, Level::First);
+                self.nodes[does].raw = raw;
+                used
+            }
+        };
+        y + height.max(used) + GROUP_GAP
+    }
+
+    fn fight(&mut self, phase: &Phase, kind: Kind<'_>) -> f32 {
+        let mut y = 0.;
+        for first in &phase.first {
+            y = self.begin(y, first, kind);
+        }
+        y + match phase.plan() {
+            Plan::Pick(range) => {
+                let used = self.pick((0., y), kind, &range);
+                self.rows.push(Row {
+                    rect: (-6., y - 5., self.size[0] + 12., used + 10.),
+                    path: Vec::new(),
+                    place: Answers::default(),
+                });
+                used
+            }
+            Plan::Ask(answers) => {
+                let asked = Asked {
+                    at: (0., y),
+                    first: true,
+                    lead: QUESTION,
+                    path: &[],
+                };
+                let question = Question::new(&Answers::default(), &answers);
+                self.ask(&asked, kind, &question)
+            }
+        }
+    }
+
+    /// The moves that take over when one thing is different. Returns where
+    /// they end.
+    fn special_cases(&mut self, tree: &Tree, kind: Kind<'_>) -> f32 {
+        let mut y = 0.;
+        let next_x = CAUSE_WIDTH + ARROW + 8.;
         for (index, special) in tree.specials.iter().enumerate() {
-            let mut text = special.cause.label();
-            let others: Vec<String> = special.or.iter().map(|cause| cause.label()).collect();
+            let raw = special.cause.label();
+            let named = |cause: &Cause| (kind.words.text)(&cause.label());
+            let mut text = named(&special.cause);
+            let others: Vec<String> = special.or.iter().map(named).collect();
             let more = others.iter().filter(|other| **other != text).count();
             if more > 0 {
                 text = format!("{text} (or {more} more)");
             }
-            let acts = special
-                .acts
-                .iter()
-                .map(|(act, chance)| (What::Act(*act), Some(*chance)));
-            let height = node_height(&text, label_width);
-            let used = self.tiles((next_x, y), look, acts).max(height);
-            let label = self.node((0., y + used / 2.), label_width, text, Level::Special);
-            if let Some(node) = self.nodes.last_mut() {
-                node.special = Some(index);
-                node.detail = (more > 0).then(|| others.join(", "));
-            }
-            self.connect(label, (next_x - 6., y, 0., used));
-            y += used + ROW_GAP;
+            let acts = (special.acts.iter()).map(|(act, chance)| (What::Act(*act), Some(*chance)));
+            let line = node_height(&text, CAUSE_WIDTH).max(CHIP);
+            let used = self.chips((next_x, y + (line - CHIP) / 2.), kind, acts);
+            let middle = y + line / 2.;
+            let node = self.boxed((0., middle), CAUSE_WIDTH, text, Level::Special);
+            self.nodes[node].raw = raw;
+            self.nodes[node].special = Some(index);
+            self.nodes[node].detail = (more > 0).then(|| others.join(", "));
+            self.arrow(vec![self.right_of(node), [next_x - 4., middle]], node);
+            y += used.max(line) + ROW_GAP;
         }
-        y
+        y - ROW_GAP
     }
 
-    fn heading(&mut self, y: f32, text: &str) -> f32 {
-        self.nodes.push(Node {
-            rect: (0., y, self.size[0], HEADING - 8.),
-            text: text.to_owned(),
-            detail: None,
-            level: Level::State,
-            place: None,
-            special: None,
-        });
-        y + HEADING
-    }
-
-    /// What can follow which attacks, from `y` on. Returns where it ends.
+    /// What can follow which attacks. Returns where it ends.
     fn follow_ups(
         &mut self,
-        y: f32,
         tree: &Tree,
         follows: &[Follow],
-        look: Look,
         states: usize,
+        words: Words<'_>,
     ) -> f32 {
-        let mut y = self.heading(y, "Follow-ups");
-        let [width, height] = look.size();
+        let mut y = 0.;
+        let step = |attack: u32| {
+            let goal = String::new();
+            What::Steps([Step::Attack { anim: attack, goal }].into())
+        };
+        let kind = Kind {
+            words,
+            chains: None,
+        };
         for follow in follows {
             let chains: Vec<Arc<[Step]>> = follow.chains.iter().cloned().map(Arc::from).collect();
-            // The attacks it follows under each other, then what comes.
-            for (index, attack) in (0u8..).zip(&follow.after) {
-                let step = Step::Attack {
-                    anim: *attack,
-                    goal: String::new(),
-                };
-                self.picks.push(Pick {
-                    rect: (0., y + f32::from(index) * (height + GAP), width, height),
-                    what: What::Steps([step].into()),
-                    chance: None,
-                });
-            }
-            let attacks = follow.after.len() as f32 * (height + GAP) - GAP;
-            let from = (width - GAP_X / 2., y, GAP_X / 2., height);
-            let mut x = width + GAP_X;
-            let mut from = from;
+            let first = self.picks.len();
+            let after = follow.after.iter().map(|attack| (step(*attack), None));
+            let attacks = self.chips_until(AFTER_WIDTH, (0., y), kind, after);
+            let right = (self.picks[first..].iter())
+                .filter(|pick| pick.rect.1 <= y)
+                .map(|pick| pick.rect.0 + pick.rect.2)
+                .fold(0., f32::max);
+            let mut from = [right + 4., y + CHIP / 2.];
+            let mut stated = y;
             // Only in some of the states: say in which.
             if follow.states.len() < states {
-                let names = follow
-                    .states
-                    .iter()
-                    .filter_map(|state| tree.states.get(*state));
-                let names: Vec<String> = names.map(State::label).collect();
-                let at = (x, y + height / 2.);
-                let node = self.node(at, LABEL_WIDTH, names.join(", "), Level::First);
-                self.connect(from, node);
-                from = node;
-                x += LABEL_WIDTH + GAP_X;
+                let names = (follow.states.iter()).filter_map(|state| tree.states.get(*state));
+                let names: Vec<String> = names
+                    .map(|state| brief(&(words.text)(&state.label())))
+                    .collect();
+                let names = names.join(", ");
+                let width = STATES_WIDTH;
+                let x = AFTER_WIDTH + ARROW;
+                // Its arrow comes in at the first line.
+                let middle = y + node_height(&names, width).max(CHIP) / 2.;
+                let node = self.boxed((x, middle), width, names, Level::First);
+                self.arrow(vec![from, [x - 4., from[1]]], node);
+                stated = node_bottom(self.nodes[node].rect);
+                from = [self.right_of(node)[0], from[1]];
             }
             let kind = Kind {
-                look,
+                words,
                 chains: Some(&chains),
             };
+            let trunk = from[0].max(AFTER_WIDTH) + 10.;
+            let x = trunk + ARROW;
             let mut top = y;
             for (place, range) in Answers::default().places(&follow.plan) {
+                let text = place.label();
+                let label = text.as_ref().map(|text| text_height(text, PLACE_WIDTH));
+                let line = label.unwrap_or(CHIP).max(CHIP);
+                let to = top + line / 2.;
+                let size = [PLACE_WIDTH, label.unwrap_or_default()];
+                let node = self.node((x, to), size, text.unwrap_or_default(), Level::Answer);
+                self.arrow(
+                    vec![from, [trunk, from[1]], [trunk, to], [x - 5., to]],
+                    node,
+                );
                 let mut at = x;
-                let mut first = height;
-                match place.label() {
-                    None => self.connect(from, (x - 6., from.1, 0., from.3)),
-                    Some(text) => {
-                        first = node_height(&text, PLACE_WIDTH).max(height);
-                        let middle = (x, top + first / 2.);
-                        let node = self.node(middle, PLACE_WIDTH, text, Level::Distance);
-                        self.connect(from, node);
-                        if let Some(node) = self.nodes.last_mut() {
-                            node.detail = place.side.as_ref().map(Side::degrees);
-                            node.place = Some(Place {
-                                angle: place.side.as_ref().and_then(middle_angle),
-                                distance: Some(self::middle(place.from, place.to)),
-                            });
-                        }
-                        at = x + PLACE_WIDTH + GAP_X;
-                        self.connect(node, (at - 6., node.1, 0., node.3));
-                    }
+                if label.is_some() {
+                    self.stand(node, &place);
+                    at += PLACE_WIDTH + 12.;
                 }
-                let used = self.pick((at, top), kind, range);
-                top += used.max(first) + GAP;
+                let used = self
+                    .pick((at, top + (line - CHIP) / 2.), kind, range)
+                    .max(line);
+                self.rows.push(Row {
+                    rect: (x - 4., top - 5., self.size[0] - x + 8., used + 10.),
+                    path: vec![node],
+                    place,
+                });
+                top += used + ROW_GAP;
             }
-            let used = top - GAP - y;
-            y += used.max(attacks) + 2. * GROUP_GAP;
+            y += (top - ROW_GAP - y).max(attacks).max(stated - y) + GROUP_GAP;
         }
-        y
+        y - GROUP_GAP
     }
 
-    /// The chart with `hp` left, 0–1, as wide as it may be.
-    pub fn new(tree: &Tree, hp: f32, width: f32, look: Look) -> Self {
+    /// One part of the fight with `hp` left, 0–1, as wide as it may be.
+    pub fn new(tree: &Tree, hp: f32, width: f32, part: Part, words: Words<'_>) -> Self {
         let width = width.max(MIN_WIDTH) - 12.;
         let mut out = Self {
             size: [width, 0.],
             ..Self::default()
         };
-        let shown: Vec<_> = (tree.states.iter())
-            .filter_map(|state| Some((state, state.phases.iter().find(|p| p.contains(hp))?)))
-            .collect();
-        let kind = Kind { look, chains: None };
-        let mut y = 0.;
-        for (state, phase) in &shown {
-            if tree.states.len() > 1 {
-                out.nodes.push(Node {
-                    rect: (0., y, width, HEADING - 8.),
-                    text: state.label(),
-                    detail: None,
-                    level: Level::State,
-                    place: None,
-                    special: None,
-                });
-                y += HEADING;
+        let kind = Kind {
+            words,
+            chains: None,
+        };
+        let shown = |state: &State| state.phases.iter().any(|phase| phase.contains(hp));
+        let end = match part {
+            Part::State(index) => (tree.states.get(index))
+                .and_then(|state| state.phases.iter().find(|phase| phase.contains(hp)))
+                .map_or(0., |phase| out.fight(phase, kind)),
+            Part::Specials => out.special_cases(tree, kind),
+            Part::Follows => {
+                let states = tree.states.iter().filter(|state| shown(state)).count();
+                out.follow_ups(tree, &tree.follows(hp), states, words)
             }
-            for first in &phase.first {
-                // The question can be long: it gets the room of two.
-                let label = first.label();
-                let label_width = if first.until.is_some() {
-                    2. * LABEL_WIDTH + GAP_X
-                } else {
-                    LABEL_WIDTH
-                };
-                let next_x = label_width + GAP_X;
-                let needed = node_height(&label, label_width);
-                let height = match first.act {
-                    Some(act) => out
-                        .tiles(
-                            (next_x, y),
-                            look,
-                            std::iter::once((What::Act(act), Some(1.))),
-                        )
-                        .max(needed),
-                    None => needed.max(node_height(&first.describe(), width - next_x)),
-                };
-                let at = y + height / 2.;
-                let label = out.node((0., at), label_width, label, Level::First);
-                let does = if first.act.is_none() {
-                    let text = first.describe();
-                    out.node((next_x, at), width - next_x, text, Level::Distance)
-                } else {
-                    (next_x, y, 0., height)
-                };
-                out.connect(label, does);
-                y += height + GROUP_GAP;
-            }
-            let used = match phase.plan() {
-                Plan::Pick(range) => {
-                    let used = out.pick((0., y), kind, &range);
-                    out.rows.push(Row {
-                        rect: (-6., y - 5., width + 12., used + 10.),
-                        node: usize::MAX,
-                        place: Answers::default(),
-                    });
-                    used
-                }
-                Plan::Ask(answers) => out.ask((0., y), kind, &answers, &Answers::default()).0,
-            };
-            y += used.max(0.) + 2. * GROUP_GAP;
-        }
-        if !tree.specials.is_empty() {
-            y = out.special_cases(y, tree, look);
-        }
-        let follows = tree.follows(hp);
-        if !follows.is_empty() {
-            y = out.follow_ups(y + GROUP_GAP, tree, &follows, look, shown.len());
-        }
-        out.size = [width + 12., y + BOTTOM];
+        };
+        out.size = [width + 12., end.max(0.) + BOTTOM];
         out
     }
 }
 
-pub(super) fn connectors(geometry: Arc<Geometry>, scale: f32) -> AnyElement {
+/// Behind a question.
+const CHECK: u32 = 0x432f4f;
+
+/// The lines, with those on the way to where you stand on top, and the
+/// shapes of the questions.
+pub(super) fn connectors(
+    geometry: Arc<Geometry>,
+    lit: Vec<usize>,
+    accent: u32,
+    scale: f32,
+) -> AnyElement {
     canvas(
         move |bounds, _, _| bounds,
         move |bounds, _, window, _| {
-            let at = |p: [f32; 2]| {
-                point(
-                    bounds.origin.x + px(p[0] * scale),
-                    bounds.origin.y + px(p[1] * scale),
-                )
-            };
-            let mut line = PathBuilder::stroke(px((1.5 * scale).max(0.5)));
-            for (from, to) in &geometry.lines {
-                line.move_to(at(*from));
-                let middle = (from[0] + to[0]) / 2.;
-                line.line_to(at([middle, from[1]]));
-                line.line_to(at([middle, to[1]]));
-                line.line_to(at(*to));
+            let at = |[x, y]: [f32; 2]| bounds.origin + point(px(x * scale), px(y * scale));
+            for on in [false, true] {
+                let color = rgb(if on { accent } else { LINE });
+                let mut line = PathBuilder::stroke(px((1.5 * scale).max(0.5)));
+                let mut heads = PathBuilder::fill();
+                for Line { points, .. } in
+                    (geometry.lines.iter()).filter(|line| lit.contains(&line.node) == on)
+                {
+                    let mut points = points.iter().copied();
+                    if let Some(first) = points.next() {
+                        line.move_to(at(first));
+                    }
+                    let mut tip = [0.; 2];
+                    for next in points {
+                        line.line_to(at(next));
+                        tip = next;
+                    }
+                    let [x, y] = tip;
+                    heads.move_to(at([x + 1., y]));
+                    heads.line_to(at([x - 6., y - 3.5]));
+                    heads.line_to(at([x - 6., y + 3.5]));
+                    heads.close();
+                }
+                for path in [line.build(), heads.build()].into_iter().flatten() {
+                    window.paint_path(path, color);
+                }
             }
-            if let Ok(path) = line.build() {
-                window.paint_path(path, rgb(LINE));
+            let mut shapes = PathBuilder::fill();
+            let questions = (geometry.nodes.iter()).filter(|node| node.level == Level::Question);
+            for (x, y, w, h) in questions.map(|node| node.rect) {
+                shapes.move_to(at([x, y + h / 2.]));
+                for point in [
+                    [x + POINT, y],
+                    [x + w - POINT, y],
+                    [x + w, y + h / 2.],
+                    [x + w - POINT, y + h],
+                    [x + POINT, y + h],
+                ] {
+                    shapes.line_to(at(point));
+                }
+                shapes.close();
+            }
+            if let Ok(path) = shapes.build() {
+                window.paint_path(path, rgb(CHECK));
             }
         },
     )
@@ -535,7 +767,7 @@ pub(super) fn connectors(geometry: Arc<Geometry>, scale: f32) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{Geometry, Level, Look, Tree, What, node_height};
+    use super::{Geometry, Level, Part, Tree, What, Words, brief, node_height, parts};
     use veyveytool_inspector::fight::{First, Phase, Range, Side, State};
 
     fn phase(hp_from: f32, hp_to: f32, sides: Vec<Side>) -> Phase {
@@ -573,6 +805,14 @@ mod tests {
         }
     }
 
+    fn chart(tree: &Tree, hp: f32, width: f32) -> Geometry {
+        let words = Words {
+            chip: &|_| ("Two slashes".to_owned(), true),
+            text: &str::to_owned,
+        };
+        Geometry::new(tree, hp, width, Part::State(0), words)
+    }
+
     fn acts(geometry: &Geometry) -> Vec<Option<u32>> {
         (geometry.picks.iter())
             .map(|pick| match pick.what {
@@ -595,7 +835,7 @@ mod tests {
             steps: vec![],
             until: None,
         }];
-        let geometry = Geometry::new(&tree(vec![all]), 1., 640., Look::Picture);
+        let geometry = chart(&tree(vec![all]), 1., 640.);
         assert_eq!(acts(&geometry), [9, 1, 2, 3, 4, 5, 6].map(Some));
         let nodes = geometry.nodes.iter().map(|node| node.rect);
         let rects: Vec<_> = nodes.chain(geometry.picks.iter().map(|p| p.rect)).collect();
@@ -618,27 +858,24 @@ mod tests {
             phase(0.5, 1., all_around(1)),
             phase(0., 0.5, all_around(2)),
         ]);
-        assert_eq!(
-            acts(&Geometry::new(&tree, 1., 700., Look::Small)),
-            [Some(1)]
-        );
-        assert_eq!(
-            acts(&Geometry::new(&tree, 0.3, 700., Look::Small)),
-            [Some(2)]
-        );
+        assert_eq!(acts(&chart(&tree, 1., 700.)), [Some(1)]);
+        assert_eq!(acts(&chart(&tree, 0.3, 700.)), [Some(2)]);
     }
 
     #[test]
     fn only_questions_that_matter_are_asked() {
         let levels = |sides| {
             let tree = tree(vec![phase(0., 1., sides)]);
-            let geometry = Geometry::new(&tree, 1., 700., Look::Small);
+            let geometry = chart(&tree, 1., 700.);
             geometry.nodes.iter().map(|n| n.level).collect::<Vec<_>>()
         };
         let near = |act| vec![range(0., None, &[act])];
         assert_eq!(levels(vec![side(0., 360., near(1))]), []);
         let sides = vec![side(315., 45., near(1)), side(45., 315., near(2))];
-        assert_eq!(levels(sides), [Level::Side, Level::Side]);
+        assert_eq!(
+            levels(sides),
+            [Level::Question, Level::Answer, Level::Answer]
+        );
     }
 
     #[test]
@@ -648,7 +885,7 @@ mod tests {
             ..range(0., None, &[])
         };
         let tree = tree(vec![phase(0., 1., vec![side(0., 360., vec![empty])])]);
-        let geometry = Geometry::new(&tree, 1., 700., Look::Small);
+        let geometry = chart(&tree, 1., 700.);
         assert_eq!(acts(&geometry), [None]);
         assert_eq!(geometry.picks[0].chance, Some(1.));
     }
@@ -658,7 +895,7 @@ mod tests {
         let ranges = || vec![range(0., Some(5.), &[1]), range(5., None, &[2])];
         let behind = vec![range(0., Some(5.), &[3]), range(5., None, &[4])];
         let sides = vec![side(315., 45., ranges()), side(45., 315., behind)];
-        let geometry = Geometry::new(&tree(vec![phase(0., 1., sides)]), 1., 700., Look::Small);
+        let geometry = chart(&tree(vec![phase(0., 1., sides)]), 1., 700.);
         let at = |angle, distance| {
             let rows = geometry.rows.iter().enumerate();
             rows.filter(|(_, row)| row.contains(angle, distance))
@@ -668,6 +905,40 @@ mod tests {
         assert_eq!(at(0., 2.), [0]);
         assert_eq!(at(350., 9.), [1]);
         assert_eq!(at(180., 5.), [3]);
+    }
+
+    #[test]
+    fn a_row_lights_the_questions_and_answers_on_the_way() {
+        let ranges = || vec![range(0., Some(5.), &[1]), range(5., None, &[2])];
+        let behind = vec![range(0., Some(5.), &[3]), range(5., None, &[4])];
+        let sides = vec![side(315., 45., ranges()), side(45., 315., behind)];
+        let geometry = chart(&tree(vec![phase(0., 1., sides)]), 1., 900.);
+        for row in &geometry.rows {
+            let levels = row.path.iter().map(|node| geometry.nodes[*node].level);
+            let questions = levels.filter(|level| *level == Level::Question).count();
+            assert_eq!((row.path.len(), questions), (4, 2));
+        }
+    }
+
+    #[test]
+    fn only_the_parts_there_are_with_this_hp_are_offered() {
+        let mut tree = tree(vec![phase(0., 1., vec![])]);
+        tree.states.push(State {
+            when: vec![("guarding".into(), true)],
+            phases: vec![phase(0., 0.5, vec![])],
+        });
+        assert_eq!(parts(&tree, 1.), [(Part::State(0), "Usually".into())]);
+        let low = parts(&tree, 0.4);
+        assert_eq!(low.len(), 2);
+        assert_eq!(low[1].0, Part::State(1));
+    }
+
+    #[test]
+    fn states_are_called_by_what_is_different() {
+        assert_eq!(brief("Usually"), "Usually");
+        assert_eq!(brief("When it has special effect 18000"), "Effect 18000");
+        assert_eq!(brief("When you are guarding"), "You are guarding");
+        assert_eq!(brief("After a3024"), "After a3024");
     }
 
     #[test]
@@ -683,7 +954,7 @@ mod tests {
         let sides = vec![side(0., 360., vec![range(0., None, &acts)])];
         let tree = tree(vec![phase(0., 1., sides)]);
         let in_a_row = |width| {
-            let geometry = Geometry::new(&tree, 1., width, Look::Small);
+            let geometry = chart(&tree, 1., width);
             (geometry.picks.iter())
                 .filter(|pick| pick.rect.1 == 0.)
                 .count()

@@ -522,6 +522,7 @@ impl Desktop {
                 } else if let Some((game, enemy, act, name)) = self.acts.edit.clone() {
                     match self.acts.book.set(game, &enemy, act, &name) {
                         Ok(()) => {
+                            self.acts.changes += 1;
                             self.save_now(saver::SaveTarget::ActNames, cx);
                             self.feedback.status = if name.trim().is_empty() {
                                 format!("Cleared the name of act {act}")
@@ -556,6 +557,7 @@ impl Desktop {
                 } else {
                     match self.acts.book.import(&text) {
                         Ok((game, added)) => {
+                            self.acts.changes += 1;
                             self.save_now(saver::SaveTarget::ActNames, cx);
                             (
                                 format!(

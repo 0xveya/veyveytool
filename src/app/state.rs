@@ -246,6 +246,8 @@ pub(super) struct PresetState {
 #[derive(Default)]
 pub(super) struct ActState {
     pub(super) book: veyveytool_core::acts::ActBook,
+    /// Counts up when a name in the scripts or of an act changes.
+    pub(super) changes: u32,
     pub(super) edit: Option<(Game, String, u32, String)>,
     /// Act names arrived from storage (edits wait for them).
     pub(super) loaded: bool,

@@ -17,6 +17,11 @@ since your build.
 - Bosses & AI: the wheel button pans the charts, and a drag may start on an
   attack.
 - Bosses & AI: the floor below the 3D model reaches as far as the attack does.
+- Bosses & AI: the flowchart fits far more on the screen. Questions, arrows and
+  one line per attack with its picture, name and odds; special cases and
+  follow-ups are tabs above it.
+- Bosses & AI: the circle can grow, and then shows the likeliest attacks where
+  they happen.
 - Bosses & AI: places have words instead of numbers, such as "You are on the
   balcony", in Dark Souls, Dark Souls III and Elden Ring. The usual fight is
   the one in the boss room.
