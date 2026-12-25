@@ -13,6 +13,7 @@ since your build.
 - Memory that reading game files needed is given back a few seconds later, in
   every game.
 - Elden Ring's and Sekiro's game files are unpacked on every processor core.
+- Textures of the newer games are decoded several times faster.
 
 ## 0.5.41 — 2026-12-25
 

@@ -1,10 +1,11 @@
 //! TPF texture packs (PC) and their DDS textures, decoded to RGBA at a capped
 //! size by picking a small enough mip level. TPF layout follows SoulsFormats
-//! (GPL-3.0); BC1 to BC5 have their own decoders in `bc`,
-//! BC6H uses `bcdec_rs` and BC7 `texture2ddecoder`, whose BC6H loses the
-//! colours of blocks with 16-bit endpoints.
+//! (GPL-3.0). BC1 to BC5 have their own decoders in `bc`, BC7 in `bc7`. BC6H uses
+//! `bcdec_rs`, because `texture2ddecoder` loses the colours of blocks with
+//! 16-bit endpoints.
 #![allow(clippy::needless_range_loop, clippy::chunks_exact_to_as_chunks)]
 use anyhow::{Context, Result, anyhow, bail, ensure};
+use rayon::prelude::*;
 use veyveytool_formats::reader::{Reader, decode_utf16le, utf16le_contains_ascii};
 use veyveytool_formats::{budget::Budget, dcx::MAX_DECOMPRESSED};
 
@@ -48,7 +49,12 @@ pub fn tpf_first(data: &[u8]) -> Result<Option<(String, Vec<u8>)>> {
 /// The first `limit` supported textures of a TPF, without copying the rest.
 fn read_tpf(data: &[u8], limit: usize) -> Result<Vec<(String, Vec<u8>)>> {
     let data = veyveytool_formats::dcx::decompress_cow(data)?;
-    let r = Reader::new(&data);
+    let entries = tpf_entries(&data, limit)?;
+    Ok(entries.into_iter().map(|(n, d)| (n, d.to_vec())).collect())
+}
+
+fn tpf_entries(data: &[u8], limit: usize) -> Result<Vec<(String, &[u8])>> {
+    let r = Reader::new(data);
     ensure!(data.starts_with(b"TPF\0"), "not a TPF");
     let count = r.table(0x10, r.u32_at(8)? as usize, 20)?;
     let platform = r.u8_at(0x0C)?;
@@ -80,13 +86,14 @@ fn read_tpf(data: &[u8], limit: usize) -> Result<Vec<(String, Vec<u8>)>> {
             r.sjis_at(name_at).unwrap_or_default()
         };
         budget.take(name.len() + size)?;
-        out.push((name, r.slice(offset, size)?.to_vec()));
+        out.push((name, r.slice(offset, size)?));
     }
     Ok(out)
 }
 
 #[cfg(target_arch = "x86_64")]
 mod bc;
+mod bc7;
 
 enum Format {
     Bc(u8),
@@ -221,21 +228,43 @@ pub fn decode_dds(name: &str, dds: &[u8], max: u32) -> Result<Texture> {
 
 /// Decodes a block-compressed level to RGBA.
 fn decode_blocks(bc: u8, src: &[u8], w: usize, h: usize) -> Result<Vec<u8>> {
+    /// Rows of pixels a thread decodes at a time. Smaller pictures aren't worth
+    /// waking one.
+    const STRIP: usize = 128;
+    let mut rgba = vec![0; w * h * 4];
+    if w * h <= 512 * STRIP {
+        decode_strip(bc, src, w, h, &mut rgba)?;
+        return Ok(rgba);
+    }
+    let block = if matches!(bc, 1 | 4) { 8 } else { 16 };
+    rgba.par_chunks_mut(STRIP * w * 4)
+        .zip(src.par_chunks(STRIP / 4 * w.div_ceil(4) * block))
+        .try_for_each(|(rgba, src)| decode_strip(bc, src, w, rgba.len() / (w * 4), rgba))?;
+    Ok(rgba)
+}
+
+fn decode_strip(bc: u8, src: &[u8], w: usize, h: usize, rgba: &mut [u8]) -> Result<()> {
     #[cfg(target_arch = "x86_64")]
     if (1..=5).contains(&bc) && is_x86_feature_detected!("ssse3") {
         // SAFETY: SSSE3 was just detected.
-        return Ok(unsafe {
+        unsafe {
             match bc {
-                1 => bc::decode_bc1(src, w, h),
-                2 => bc::decode_bc2(src, w, h),
-                3 => bc::decode_bc3(src, w, h),
-                4 => bc::decode_bc4(src, w, h),
-                _ => bc::decode_bc5(src, w, h),
+                1 => bc::decode_bc1(src, w, h, rgba),
+                2 => bc::decode_bc2(src, w, h, rgba),
+                3 => bc::decode_bc3(src, w, h, rgba),
+                4 => bc::decode_bc4(src, w, h, rgba),
+                _ => bc::decode_bc5(src, w, h, rgba),
             }
-        });
+        }
+        return Ok(());
     }
     if bc == 6 {
-        return Ok(decode_bc6h(src, w, h));
+        decode_bc6h(src, w, h, rgba);
+        return Ok(());
+    }
+    if bc == 7 {
+        bc7::decode(src, w, rgba);
+        return Ok(());
     }
     let mut pixels = vec![0u32; w * h];
     match bc {
@@ -243,21 +272,19 @@ fn decode_blocks(bc: u8, src: &[u8], w: usize, h: usize) -> Result<Vec<u8>> {
         2 => texture2ddecoder::decode_bc2(src, w, h, &mut pixels),
         3 => texture2ddecoder::decode_bc3(src, w, h, &mut pixels),
         4 => texture2ddecoder::decode_bc4(src, w, h, &mut pixels),
-        5 => texture2ddecoder::decode_bc5(src, w, h, &mut pixels),
-        _ => texture2ddecoder::decode_bc7(src, w, h, &mut pixels),
+        _ => texture2ddecoder::decode_bc5(src, w, h, &mut pixels),
     }
     .map_err(|e| anyhow!("{e}"))?;
-    let mut rgba = vec![0u8; w * h * 4];
     for (out, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().zip(&pixels) {
         *out = pixel.to_le_bytes();
     }
-    swap_red_and_blue(&mut rgba);
-    Ok(rgba)
+    swap_red_and_blue(rgba);
+    Ok(())
 }
 
 /// Colours brighter than white become white.
-fn decode_bc6h(src: &[u8], w: usize, h: usize) -> Vec<u8> {
-    let mut rgba = vec![255; w * h * 4];
+fn decode_bc6h(src: &[u8], w: usize, h: usize, rgba: &mut [u8]) {
+    rgba.fill(255);
     let mut block = [0.0f32; 4 * 4 * 3];
     for (i, compressed) in src.as_chunks::<16>().0.iter().enumerate() {
         let (left, top) = (i % w.div_ceil(4) * 4, i / w.div_ceil(4) * 4);
@@ -272,7 +299,6 @@ fn decode_bc6h(src: &[u8], w: usize, h: usize) -> Vec<u8> {
             }
         }
     }
-    rgba
 }
 
 /// Turns BGRA into RGBA and back.
@@ -469,6 +495,37 @@ mod tests {
             texture2ddecoder::decode_bc7(&data16, pw, ph, &mut ref_px).unwrap();
             let tex = decode_dds("bc7", &make_dds_dx10(98, w, h, &data16), 1024).unwrap();
             assert_eq!(tex.rgba, ref_swizzle(&ref_px, pw * ph), "BC7 {w}x{h}");
+        }
+    }
+
+    #[test]
+    fn every_bc7_mode_is_bit_exact_with_texture2ddecoder() {
+        for mode in 0..=8 {
+            let (w, h) = (4 * 32, 4 * 64);
+            let mut data = synthetic_blocks(32 * 64, 16);
+            for block in data.as_chunks_mut::<16>().0 {
+                // As many zeros as the mode's number, then a one.
+                block[0] = ((u32::from(block[0]) << 1 | 1) << mode) as u8;
+            }
+            let mut expected = vec![0u32; w * h];
+            texture2ddecoder::decode_bc7(&data, w, h, &mut expected).unwrap();
+            let mut rgba = vec![0; w * h * 4];
+            bc7::decode(&data, w, &mut rgba);
+            assert!(rgba == ref_swizzle(&expected, w * h), "mode {mode}");
+        }
+    }
+
+    #[test]
+    fn big_pictures_are_decoded_in_strips() {
+        // Neither side is a multiple of what is decoded at a time.
+        let (w, h) = (513, 391);
+        let blocks = (w as usize).div_ceil(4) * (h as usize).div_ceil(4);
+        for (bc, dxgi, size) in [(1, 71, 8), (3, 77, 16), (7, 98, 16)] {
+            let data = synthetic_blocks(blocks, size);
+            let tex = decode_dds("t", &make_dds_dx10(dxgi, w, h, &data), 1024).unwrap();
+            let mut whole = vec![0; tex.rgba.len()];
+            decode_strip(bc, &data, w as usize, h as usize, &mut whole).unwrap();
+            assert!(tex.rgba == whole, "BC{bc}");
         }
     }
 

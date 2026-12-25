@@ -7,10 +7,9 @@ type Rows = [__m128i; 4];
 /// Generates a decoder for a whole image from one for a `$size`-byte block.
 macro_rules! image_decoder {
     ($name:ident, $size:literal, $rows:ident) => {
-        /// `src` must hold every block of a `w` by `h` image.
+        /// `src` must hold every block of a `w` by `h` image, `rgba` its pixels.
         #[target_feature(enable = "ssse3")]
-        pub(super) fn $name(src: &[u8], w: usize, h: usize) -> Vec<u8> {
-            let mut rgba = vec![0u8; w * h * 4];
+        pub(super) fn $name(src: &[u8], w: usize, h: usize, rgba: &mut [u8]) {
             let blocks_wide = w.div_ceil(4).max(1);
             for (i, block) in src.as_chunks::<$size>().0.iter().enumerate() {
                 let (x, y) = (i % blocks_wide * 4, i / blocks_wide * 4);
@@ -29,7 +28,6 @@ macro_rules! image_decoder {
                     }
                 }
             }
-            rgba
         }
     };
 }

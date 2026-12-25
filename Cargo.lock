@@ -8965,6 +8965,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bcdec_rs",
+ "rayon",
  "texture2ddecoder",
  "veyveytool-formats",
 ]
