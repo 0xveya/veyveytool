@@ -1,5 +1,6 @@
 #![doc = include_str!("../README.md")]
 pub mod import;
+mod look;
 mod quick;
 mod tally;
 mod watch;
@@ -7,7 +8,8 @@ mod watch;
 use std::collections::BTreeMap;
 use veyveytool_runs::Run;
 pub use {
-    quick::Quick,
+    look::{Area, Areas, Color, Column, Look, Paint, Total},
+    quick::{Quick, To},
     tally::{Attempt, Best, Hit, Mark, PAST_LIMIT, Past, Tally},
     watch::{Rules, Seen, Step, Watcher},
 };

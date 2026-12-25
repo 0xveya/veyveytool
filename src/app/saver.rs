@@ -24,6 +24,8 @@ pub(super) enum SaveTarget {
     Runs,
     /// The hits counted in the runs.
     Tallies,
+    /// How the splits look in the Hits tab.
+    HitLook,
     /// Detached windows and canvas views in session.sqlite.
     Session,
     ActNames,
@@ -61,8 +63,7 @@ struct SessionItems {
     run: Option<String>,
     /// Other organizers' saves that were imported or dismissed.
     imported: std::collections::BTreeSet<String>,
-    /// The run whose hits are counted, by game.
-    hit_runs: std::collections::BTreeMap<String, String>,
+    hits: veyveytool_core::hits::Kept,
 }
 
 impl SessionItems {
@@ -72,7 +73,7 @@ impl SessionItems {
             cameras: session.load("canvas-cameras")?.unwrap_or_default(),
             run: session.load("saves-run")?,
             imported: session.load("saves-imported")?.unwrap_or_default(),
-            hit_runs: session.load("hit-runs")?.unwrap_or_default(),
+            hits: session.load("hits")?.unwrap_or_default(),
         })
     }
 
@@ -81,7 +82,7 @@ impl SessionItems {
         session.set("canvas-cameras", &self.cameras)?;
         session.set("saves-run", &self.run)?;
         session.set("saves-imported", &self.imported)?;
-        session.set("hit-runs", &self.hit_runs)
+        session.set("hits", &self.hits)
     }
 }
 
@@ -180,6 +181,7 @@ impl SaveTarget {
             Self::Workspaces => "workspaces",
             Self::Sidebar => "the sidebar",
             Self::Scale => "the size",
+            Self::HitLook => "how hits look",
             Self::Layouts => "pane layouts",
             Self::Pages => "how pages are arranged",
             Self::Presets => "saved layouts",
@@ -330,7 +332,7 @@ impl Desktop {
                     cameras: self.camera_snapshot(),
                     run: (self.saves.run.clone()).or_else(|| self.persistence.unread_run.clone()),
                     imported: self.saves.sources.handled.clone(),
-                    hit_runs: self.hits.runs.clone(),
+                    hits: self.hits.kept.clone(),
                 };
                 Box::new(move || {
                     items.save(veyveytool_storage::session()?)?;
@@ -348,6 +350,10 @@ impl Desktop {
             SaveTarget::Tallies => {
                 let tallies = self.hits.board.tallies().clone();
                 Box::new(move || veyveytool_core::hits::save_tallies(tallies).map(|()| Vec::new()))
+            }
+            SaveTarget::HitLook => {
+                let look = self.hits.look.clone();
+                Box::new(move || veyveytool_core::hits::save_look(&look).map(|()| Vec::new()))
             }
             SaveTarget::Workspaces => {
                 let workspaces = self.workspaces.store.clone();
@@ -501,7 +507,7 @@ impl Desktop {
         }
         // Still there when the runs weren't read, for the next start.
         self.persistence.unread_run = session.run;
-        self.hits.runs = session.hit_runs;
+        self.hits.kept = session.hits;
         self.restore_cameras(session.cameras);
         self.saves.sources.handled.extend(session.imported);
         self.persistence.stores_loaded = true;
@@ -697,7 +703,10 @@ mod tests {
                 run,
                 cameras: [(3, [1.5, -2.0])].into(),
                 imported: ["organizer".to_owned()].into(),
-                hit_runs: [("dark-souls-3".to_owned(), "any%".to_owned())].into(),
+                hits: veyveytool_core::hits::Kept {
+                    runs: [("dark-souls-3".to_owned(), "any%".to_owned())].into(),
+                    ..Default::default()
+                },
                 ..Default::default()
             };
             items.save(&session).unwrap();
@@ -705,7 +714,7 @@ mod tests {
             assert_eq!(read.run, items.run);
             assert_eq!(read.cameras, items.cameras);
             assert_eq!(read.imported, items.imported);
-            assert_eq!(read.hit_runs, items.hit_runs);
+            assert_eq!(read.hits, items.hits);
         }
     }
 }

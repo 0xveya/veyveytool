@@ -153,7 +153,7 @@ impl Desktop {
     /// The game that runs are made for now.
     fn new_runs_game(&self) -> Option<Game> {
         if self.saves.for_hits {
-            Some(self.context().game)
+            (GAMES.into_iter()).find(|game| game_id(*game) == self.hits_game())
         } else {
             self.saves_game()
         }
@@ -600,7 +600,8 @@ impl Desktop {
     ) -> AnyElement {
         if (self.saves.run_list.editor.as_ref()).is_none_or(|editor| editor.run != run.key) {
             let state = cx.new(|cx| {
-                let mut state = TextareaState::new(window, cx).placeholder("One split per line");
+                let mut state = TextareaState::new(window, cx)
+                    .placeholder("One split per line, # before an area");
                 state.set_value(run.text(), window, cx);
                 state.focus(window, cx);
                 state

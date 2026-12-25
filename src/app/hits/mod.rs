@@ -1,22 +1,27 @@
 //! The Hits tab: the splits of a run with the hits in each, counted by the
 //! game, keys or clicks.
+mod look;
+mod picker;
 mod view;
 
 use super::*;
 use std::{
-    collections::BTreeMap,
     rc::Rc,
     time::{Duration, SystemTime},
 };
 use veyveytool_core::{
-    hits::{Counting, Preferences},
+    hits::{Counting, Kept, Preferences},
     route::game_id,
 };
-use veyveytool_hits::{Board, Quick, Seen, Step, Watcher};
+use veyveytool_hits::{Board, Look, Quick, Seen, Step, To, Watcher};
 use veyveytool_runs::Run;
+
+pub(super) use {look::LookEdit, picker::PickerAction};
 
 /// The time that was played is stored this often while nothing else happens.
 const KEEP_TIME: Duration = Duration::from_secs(30);
+/// How many runs are remembered as the last ones.
+const RECENT: usize = 20;
 
 #[derive(Clone, Debug)]
 pub(super) enum HitsAction {
@@ -24,11 +29,17 @@ pub(super) enum HitsAction {
     Step(Step),
     /// Count in this run.
     Show(String),
-    FindRun,
+    Runs(PickerAction),
     NewRun,
     ImportSplits,
     Rename(String),
+    Duplicate(String),
     Delete(String),
+    Star(String),
+    /// Fold an area away, or show it again, by its first split.
+    Fold(String),
+    FoldAll(bool),
+    Look(LookEdit),
     EditSplits(bool),
     /// Show the details of this split, or none.
     Select(Option<String>),
@@ -37,8 +48,15 @@ pub(super) enum HitsAction {
 
 pub(super) struct Hits {
     pub(super) board: Board,
-    /// The run whose hits are counted, by the game's id.
-    pub(super) runs: BTreeMap<String, String>,
+    pub(super) kept: Kept,
+    /// Id of the game whose run is shown, if that's not the open one's.
+    game: Option<String>,
+    attached: Option<Game>,
+    pub(super) look: Look,
+    /// The panel to change the look is open.
+    tuning: bool,
+    pickers: look::Pickers,
+    pub(super) picker: Option<picker::Picker>,
     pub(super) preferences: Preferences,
     watcher: Watcher,
     /// The process that was asked to count, or not to.
@@ -50,14 +68,20 @@ pub(super) struct Hits {
     /// How big the tab or its pane is.
     room: Rc<std::cell::Cell<gpui::Size<Pixels>>>,
     started: Instant,
-    kept: Instant,
+    stored: Instant,
 }
 
 impl Default for Hits {
     fn default() -> Self {
         Self {
             board: Board::default(),
-            runs: BTreeMap::new(),
+            kept: Kept::default(),
+            game: None,
+            attached: None,
+            look: Look::default(),
+            tuning: false,
+            pickers: look::Pickers::default(),
+            picker: None,
             preferences: Preferences::default(),
             watcher: Watcher::default(),
             asked: None,
@@ -65,7 +89,7 @@ impl Default for Hits {
             selected: None,
             room: Rc::default(),
             started: Instant::now(),
-            kept: Instant::now(),
+            stored: Instant::now(),
         }
     }
 }
@@ -85,35 +109,103 @@ impl Desktop {
 
     /// The run whose hits are counted in this game.
     fn run_of(&self, game: &str) -> Option<&Run> {
-        let run = self.saves.runs.get(self.hits.runs.get(game)?)?;
+        let run = self.saves.runs.get(self.hits.kept.runs.get(game)?)?;
         run.is_in(game).then_some(run)
     }
 
-    /// The run of the game that's open.
-    fn hit_run(&self) -> Option<&Run> {
-        self.run_of(game_id(self.context().game))
+    /// Id of the game whose run is shown.
+    pub(super) fn hits_game(&self) -> &str {
+        (self.hits.game.as_deref()).unwrap_or_else(|| game_id(self.context().game))
     }
 
-    /// Count in this run from now on.
+    /// The run that's shown.
+    pub(super) fn hit_run(&self) -> Option<&Run> {
+        self.run_of(self.hits_game())
+    }
+
+    /// Show this run and count in it from now on. The one before stays as it
+    /// is.
     pub(super) fn count_run(&mut self, key: &str, cx: &mut Context<Self>) {
         self.finish_splits(cx);
-        let Some(run) = self.saves.runs.get(key) else {
+        let Some(run) = self.saves.runs.get(key).cloned() else {
             return;
         };
         // Splits first, hits after.
         self.hits.editing = run.splits.is_empty();
-        let game = game_id(self.context().game).to_owned();
-        self.hits.runs.insert(game, key.to_owned());
+        let open = game_id(self.context().game);
+        let mut games = run.games();
+        if games.is_empty() {
+            games.push(self.hits_game());
+        }
+        let game = if games.contains(&open) {
+            open
+        } else {
+            games[0]
+        };
+        let is_kept = game != open || !self.hits.preferences.follow_game;
+        let (game, games) = (
+            is_kept.then(|| game.to_owned()),
+            games.into_iter().map(ToOwned::to_owned).collect::<Vec<_>>(),
+        );
+        self.hits.game = game;
+        let kept = &mut self.hits.kept;
+        for game in games {
+            kept.runs.insert(game, key.to_owned());
+        }
+        kept.recent.retain(|recent| recent != key);
+        kept.recent.insert(0, key.to_owned());
+        kept.recent.truncate(RECENT);
         self.hits.selected = None;
         self.save_now(saver::SaveTarget::Session, cx);
         self.ask_to_count();
         self.show_split(ScrollStrategy::Center);
     }
 
+    /// Show another run: the next one of its game, or one by its name.
+    fn switch_run(&mut self, to: &To, cx: &mut Context<Self>) -> Result<String, String> {
+        let game = self.hits_game().to_owned();
+        let runs: Vec<_> = self.saves.runs.of(&game).collect();
+        let by = |by: isize| {
+            let at = (self.hit_run()).and_then(|open| runs.iter().position(|r| r.key == open.key));
+            let at = at.map_or(0, |at| at as isize + by);
+            runs.get(at.rem_euclid(runs.len().max(1) as isize) as usize)
+                .copied()
+        };
+        let run = match to {
+            To::Next => by(1),
+            To::Previous => by(-1),
+            To::Named(name) => (runs.iter().copied())
+                .chain(&self.saves.runs.entries)
+                .find(|run| run.key == *name || run.name.eq_ignore_ascii_case(name)),
+        };
+        let (key, name) = match (run, to) {
+            (Some(run), _) => (run.key.clone(), run.name.clone()),
+            (None, To::Named(name)) => return Err(format!("There's no run called {name}")),
+            (None, _) => return Err("There are no runs yet".into()),
+        };
+        self.count_run(&key, cx);
+        cx.notify();
+        Ok(name)
+    }
+
+    /// The game's run is shown when it's attached.
+    fn follow_game(&mut self) {
+        let attached = (self.snapshot.game).filter(|_| self.snapshot.connection.is_some());
+        if self.hits.attached != attached {
+            self.hits.attached = attached;
+            if attached.is_some() && self.hits.preferences.follow_game {
+                self.hits.game = None;
+            }
+        }
+    }
+
     /// A run was deleted.
     pub(super) fn forget_run(&mut self, key: &str, cx: &mut Context<Self>) {
         self.hits.board.remove(key);
-        self.hits.runs.retain(|_, run| run != key);
+        let kept = &mut self.hits.kept;
+        kept.runs.retain(|_, run| run != key);
+        kept.recent.retain(|run| run != key);
+        kept.starred.remove(key);
         self.save_now(saver::SaveTarget::Tallies, cx);
         self.save_now(saver::SaveTarget::Session, cx);
     }
@@ -143,6 +235,7 @@ impl Desktop {
 
     /// Take in what the game counted since the last look.
     pub(super) fn follow_hits(&mut self, cx: &mut Context<Self>) {
+        self.follow_game();
         self.ask_to_count();
         let feed = self.snapshot.hits.clone();
         let run = self.snapshot.game.and_then(|game| {
@@ -175,8 +268,8 @@ impl Desktop {
         if is_changed {
             self.hits_changed(cx);
         } else if is_later {
-            if self.hits.kept.elapsed() >= KEEP_TIME {
-                self.hits.kept = Instant::now();
+            if self.hits.stored.elapsed() >= KEEP_TIME {
+                self.hits.stored = Instant::now();
                 self.save_now(saver::SaveTarget::Tallies, cx);
             } else {
                 self.mark_unsaved(saver::SaveTarget::Tallies);
@@ -184,8 +277,16 @@ impl Desktop {
         }
     }
 
+    /// Keep a new run and count in it.
+    pub(super) fn add_run(&mut self, run: Run, cx: &mut Context<Self>) {
+        let key = run.key.clone();
+        self.saves.runs.entries.push(run);
+        self.save_now(saver::SaveTarget::Runs, cx);
+        self.count_run(&key, cx);
+    }
+
     fn hits_changed(&mut self, cx: &mut Context<Self>) {
-        self.hits.kept = Instant::now();
+        self.hits.stored = Instant::now();
         self.save_now(saver::SaveTarget::Tallies, cx);
         self.show_split(ScrollStrategy::Center);
         cx.notify();
@@ -196,6 +297,7 @@ impl Desktop {
         let is_changed = match change {
             Quick::Step(step) => self.hits.board.apply(run, step, now_ms()),
             Quick::Undo => self.hits.board.undo(run),
+            Quick::Run(_) => false,
         };
         if is_changed {
             self.hits_changed(cx);
@@ -211,19 +313,24 @@ impl Desktop {
         value: Option<&str>,
         cx: &mut Context<Self>,
     ) -> Result<String, String> {
-        let game = game.unwrap_or_else(|| game_id(self.context().game).to_owned());
+        let game = game.unwrap_or_else(|| self.hits_game().to_owned());
         let answer = Quick::parse(value.unwrap_or_default())
             .map_err(|error| format!("{error:#}"))
             .and_then(|change| {
+                if let Quick::Run(to) = &change {
+                    return self.switch_run(to, cx);
+                }
                 let run = (self.run_of(&game).cloned())
                     .ok_or_else(|| "Choose a run in the Hits tab first".to_owned())?;
                 if run.splits.is_empty() {
                     return Err(format!("{} has no splits yet", run.name));
                 }
+                let is_undo = change == Quick::Undo;
                 if !self.change_run(&run, change, cx) {
-                    return Ok(match change {
-                        Quick::Undo => "Nothing to undo".into(),
-                        Quick::Step(_) => "Nothing to change".into(),
+                    return Ok(if is_undo {
+                        "Nothing to undo".into()
+                    } else {
+                        "Nothing to change".into()
                     });
                 }
                 let tally = self.hits.board.get(&run.key);
@@ -253,6 +360,16 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         use saves::Prompt;
+        if matches!(
+            action,
+            HitsAction::NewRun
+                | HitsAction::ImportSplits
+                | HitsAction::Rename(_)
+                | HitsAction::Duplicate(_)
+                | HitsAction::Delete(_)
+        ) {
+            self.hits.picker = None;
+        }
         match action {
             HitsAction::Do(change) => {
                 if let Some(run) = self.hit_run().cloned() {
@@ -265,17 +382,7 @@ impl Desktop {
                 }
             }
             HitsAction::Show(run) => self.count_run(&run, cx),
-            HitsAction::FindRun => {
-                let items = (self.saves.runs.of(game_id(self.context().game)))
-                    .map(|run| PickItem {
-                        title: run.name.clone(),
-                        detail: view::splits(run.splits.len()),
-                        action: Action::Hits(HitsAction::Show(run.key.clone())),
-                        game: None,
-                    })
-                    .collect();
-                self.open_picker(items, "Find a run…", window, cx);
-            }
+            HitsAction::Runs(action) => self.picker_action(action, window, cx),
             HitsAction::NewRun => self.ask_for_hits(Prompt::NewRun, "", window, cx),
             HitsAction::ImportSplits => {
                 self.saves.for_hits = true;
@@ -286,6 +393,42 @@ impl Desktop {
                     self.ask_for_hits(Prompt::RenameRun(key), &name, window, cx);
                 }
             }
+            HitsAction::Duplicate(key) => {
+                let copy =
+                    (self.saves.runs.get(&key)).map(|run| run.copy(format!("{} (copy)", run.name)));
+                if let Some(copy) = copy {
+                    self.add_run(copy, cx);
+                }
+            }
+            HitsAction::Star(key) => {
+                let starred = &mut self.hits.kept.starred;
+                if !starred.remove(&key) {
+                    starred.insert(key);
+                }
+                self.save_now(saver::SaveTarget::Session, cx);
+            }
+            HitsAction::Fold(split) => {
+                let folded = &mut self.hits.kept.folded;
+                if !folded.remove(&split) {
+                    folded.insert(split);
+                }
+                self.save_now(saver::SaveTarget::Session, cx);
+            }
+            HitsAction::FoldAll(is_folded) => {
+                if let Some(run) = self.hit_run().cloned() {
+                    let splits = run.splits.iter().map(|split| &split.key);
+                    if is_folded {
+                        self.hits.kept.folded.extend(splits.cloned());
+                    } else {
+                        for split in splits {
+                            self.hits.kept.folded.remove(split);
+                        }
+                    }
+                    self.show_split(ScrollStrategy::Center);
+                    self.save_now(saver::SaveTarget::Session, cx);
+                }
+            }
+            HitsAction::Look(edit) => self.edit_look(edit, cx),
             HitsAction::Delete(key) => {
                 self.ask_for_hits(Prompt::DeleteRun(key), "", window, cx);
             }
