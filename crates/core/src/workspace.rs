@@ -241,21 +241,22 @@ impl Feature {
         use ControlPane::*;
         let pane = |value| Layout::Pane { value };
         if self.context.section == Section::Camera {
+            // The controls have the most in them, so they are full height.
             return Layout::Split {
-                horizontal: true,
-                ratio: 0.58,
-                a: Box::new(Layout::Split {
-                    horizontal: false,
-                    ratio: 0.32,
-                    a: Box::new(pane(Pane::Camera(CameraPane::Controls))),
-                    b: Box::new(Layout::Split {
+                horizontal: false,
+                ratio: 0.32,
+                a: Box::new(pane(Pane::Camera(CameraPane::Controls))),
+                b: Box::new(Layout::Split {
+                    horizontal: true,
+                    ratio: 0.58,
+                    a: Box::new(Layout::Split {
                         horizontal: false,
                         ratio: 0.58,
                         a: Box::new(pane(Pane::Camera(CameraPane::Paths))),
                         b: Box::new(pane(Pane::Camera(CameraPane::Bindings))),
                     }),
+                    b: Box::new(pane(Pane::Camera(CameraPane::Timeline))),
                 }),
-                b: Box::new(pane(Pane::Camera(CameraPane::Timeline))),
             };
         }
         if self.context.section == Section::Inspector {

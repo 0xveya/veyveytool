@@ -12,7 +12,7 @@ const TILE_WIDTH: f32 = 164.;
 /// Events have longer names.
 const CARD_TILE_WIDTH: f32 = 180.;
 const TILE_HEIGHT: f32 = 40.;
-const TILE: u32 = 0x17171b;
+pub(in crate::app) const TILE: u32 = 0x17171b;
 const BUTTON: u32 = 0x2a2930;
 const GROUP_TITLE: u32 = 0xd8d4de;
 const GAP: f32 = 8.;
@@ -22,6 +22,14 @@ const CARD_PADDING: f32 = 12.;
 type At = (FeatureContext, ControlPane, Scope);
 /// More than this many groups never share a line.
 const PER_LINE: usize = 3;
+
+/// What a tile is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::app) enum Tile {
+    /// Lights up while it's on.
+    Switch(bool),
+    Button,
+}
 
 /// How wide a tile is when `columns` of them share `width` with the gaps
 /// between tiles and between the groups of a line.
@@ -154,7 +162,66 @@ impl Desktop {
             }))
     }
 
-    fn group_title(&self, title: &'static str, on: usize) -> Div {
+    /// A button that looks like a tile, as wide as what it's in.
+    pub(in crate::app) fn tile_button(
+        &self,
+        id: impl Into<SharedString>,
+        name: impl Into<SharedString>,
+        look: Tile,
+        action: Action,
+        ready: bool,
+        cx: &Context<Self>,
+    ) -> Button {
+        let name = name.into();
+        let accent = self.ui.appearance.accent();
+        let is_switch = matches!(look, Tile::Switch(_));
+        let on = look == Tile::Switch(true);
+        let color = if !ready {
+            MUTED
+        } else if is_harmful(&name) {
+            0xfca5a5
+        } else {
+            TEXT
+        };
+        let content = row()
+            .w_full()
+            .gap_2()
+            .px_1()
+            .text_color(rgb(color))
+            .when(!is_switch, |s| s.justify_center())
+            .when(on, |s| s.font_weight(FontWeight::MEDIUM))
+            .child(label(name.clone()).truncate())
+            .when(is_switch, |s| s.child(div().flex_1()))
+            .when(on, |s| {
+                s.child(
+                    div()
+                        .flex_shrink_0()
+                        .size(dp(8.))
+                        .rounded_full()
+                        .bg(rgb(accent)),
+                )
+            });
+        Button::new(id.into())
+            .ghost()
+            .w_full()
+            .h(dp(TILE_HEIGHT))
+            .rounded(dp(8.))
+            .accessibility_label(name)
+            .when(is_switch, |button| button.toggled(on))
+            .selected(on)
+            .bg(if on {
+                rgba((accent << 8) | 0x2b)
+            } else {
+                rgb(if is_switch { TILE } else { BUTTON })
+            })
+            .disabled(!ready)
+            .child(content)
+            .on_click(
+                cx.listener(move |this, _, window, cx| this.action(action.clone(), window, cx)),
+            )
+    }
+
+    pub(in crate::app) fn group_title(&self, title: &'static str, on: usize) -> Div {
         row()
             .h(dp(18.))
             .gap_2()
@@ -184,55 +251,25 @@ impl Desktop {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let (index, name) = (*index, name.clone());
-        let accent = self.ui.appearance.accent();
         let command = shown.iter().find(|shown| shown.index == index);
         let switch = command.is_some_and(|shown| matches!(shown.command, Command::Toggle(_)));
         let on = is_on(shown, index);
         let full = command.map_or_else(|| name.clone(), |shown| shown.command.to_string());
-        let color = if !ready {
-            MUTED
-        } else if is_harmful(&name) {
-            0xfca5a5
+        let look = if switch {
+            Tile::Switch(on)
         } else {
-            TEXT
+            Tile::Button
         };
-        let content = row()
-            .w_full()
-            .gap_2()
-            .px_1()
-            .text_color(rgb(color))
-            .when(!switch, |s| s.justify_center())
-            .when(on, |s| s.font_weight(FontWeight::MEDIUM))
-            .child(label(name).truncate())
-            .when(switch, |s| s.child(div().flex_1()))
-            .when(on, |s| {
-                s.child(
-                    div()
-                        .flex_shrink_0()
-                        .size(dp(8.))
-                        .rounded_full()
-                        .bg(rgb(accent)),
-                )
-            });
-        let action = Action::Control(context, index, false);
-        let button = Button::new(SharedString::from(format!("control-{index}")))
-            .ghost()
-            .w_full()
-            .h(dp(TILE_HEIGHT))
-            .rounded(dp(8.))
-            .accessibility_label(full)
-            .when(switch, |button| button.toggled(on))
-            .selected(on)
-            .bg(if on {
-                rgba((accent << 8) | 0x2b)
-            } else {
-                rgb(if switch { TILE } else { BUTTON })
-            })
-            .disabled(!ready)
-            .child(content)
-            .on_click(
-                cx.listener(move |this, _, window, cx| this.action(action.clone(), window, cx)),
-            );
+        let button = self
+            .tile_button(
+                format!("control-{index}"),
+                name,
+                look,
+                Action::Control(context, index, false),
+                ready,
+                cx,
+            )
+            .accessibility_label(full);
         let copy = command.and_then(|shown| self.copied_command(context, shown.command));
         let desktop = cx.entity();
         div()

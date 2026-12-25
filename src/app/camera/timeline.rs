@@ -160,11 +160,18 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Div {
         let Some(path) = self.timeline_path(v).filter(|p| !p.nodes().is_empty()) else {
-            return column().p_3().child(muted(if v.path.is_some() {
-                "Add keys to start the timeline."
-            } else {
-                "Create a path to start a timeline."
-            }));
+            let (name, start) = match v.path {
+                Some(_) => ("Add key", A::AddNode),
+                None => ("New path", A::AddPath),
+            };
+            return column().p_3().items_start().child(self.button(
+                "timeline-start",
+                name,
+                command(C::Edit(start)),
+                // A key is where the free camera is.
+                v.path.is_none() || v.enabled,
+                cx,
+            ));
         };
         let on = v.enabled;
         let playing = v.playback.state == State::Playing;

@@ -18,6 +18,7 @@ pub(super) use frame::HEADER_HEIGHT;
 use frame::PaneFrame;
 use gpui::component::ElementExt as _;
 use std::{cell::Cell, rc::Rc};
+pub(super) use tiles::{TILE, Tile};
 use veyveytool_core::game::Command;
 use veyveytool_core::{
     custom::Slot,

@@ -12,6 +12,11 @@ since your build.
   to another one, because of a second Steam account or Seamless Co-op, it says
   so and switches to it with a click.
 
+### Changed
+
+- The Camera page looks like the other ones: switches light up as tiles, what
+  belongs together is in named groups, and the controls have the full height.
+
 ### Fixed
 
 - A damaged settings file could keep veyveytool from starting, or its settings

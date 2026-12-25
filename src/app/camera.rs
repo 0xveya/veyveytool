@@ -7,6 +7,7 @@ use super::*;
 use bindings::BindingEdit;
 pub(super) use bindings::Choice;
 use gpui::component::slider::{Slider, SliderEvent, SliderState, SliderValue};
+use panes::{TILE, Tile};
 use veyveytool_camera::{Action as A, Bindings as CameraBindings, CameraPath, Channel, Slot};
 use veyveytool_core::{
     camera::{Capabilities, Command as C, Snapshot as View},
@@ -76,12 +77,21 @@ fn bar() -> Div {
     row().flex_wrap().gap_2()
 }
 fn section(title: &'static str) -> Div {
-    column()
-        .gap_2()
-        .pt_3()
-        .border_t_1()
-        .border_color(rgb(DIVIDER))
-        .child(card_title(title))
+    column().gap_2().child(section_title(title))
+}
+fn section_title(title: &'static str) -> Div {
+    row()
+        .h(dp(20.))
+        .child(card_title(title).text_size(dp(13.)))
+        .child(div().flex_1())
+}
+/// Choices beside each other, of which one is picked.
+fn choices() -> Div {
+    row().gap_1().p_1().rounded(dp(8.)).bg(rgb(TILE))
+}
+/// Tiles beside each other, all of one width.
+fn tiles() -> Div {
+    div().grid().grid_cols(2).gap_2()
 }
 
 /// Save the camera as a new spot, or give `renaming` its new name.
@@ -232,7 +242,7 @@ impl Desktop {
             .overflow_y_scrollbar()
             .child(
                 body.p_3()
-                    .when(kind != CameraPane::Bindings, |body| body.gap_3()),
+                    .when(kind == CameraPane::Paths, |body| body.gap_3()),
             )
             .into_any_element()
     }
@@ -344,120 +354,70 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Div {
         let c = v.controls;
-        let mut head = row()
-            .gap_2()
-            .child(
-                self.button(
-                    "camera-enable",
-                    if v.enabled {
-                        "Free camera on"
-                    } else {
-                        "Free camera"
-                    },
-                    command(C::Enable(!v.enabled)),
-                    true,
-                    cx,
-                )
-                .icon(icon("videocam"))
-                .when(v.enabled, |b| b.primary())
-                .tooltip(if v.enabled {
-                    "Give the camera back to the game"
-                } else {
-                    "Take over the game camera"
-                }),
-            )
-            .child(div().flex_1());
-        if v.enabled {
-            let p = v.pose.position;
-            head = head.child(muted(format!("{:.1}  {:.1}  {:.1}", p.x, p.y, -p.z)));
-        }
         let caps: Capabilities = v.capabilities;
-        let mut toggles = bar();
+        let on = |on| (Tile::Switch(on), true);
+        let when = |ready| (Tile::Button, ready);
+        let mut shown = Vec::new();
         if caps.pause {
-            toggles = toggles
-                .child(
-                    self.button("photo-pause", "Freeze", command(C::Pause), true, cx)
-                        .small()
-                        .icon(icon("pause"))
-                        .selected(c.paused)
-                        .when(c.paused, |b| b.primary())
-                        .tooltip("Stop the game world; the free camera keeps moving"),
-                )
-                .child(
-                    self.icon_button(
-                        "photo-step",
-                        "skip-next",
-                        "Advance one frame",
-                        command(C::Advance),
-                        c.paused,
-                        cx,
-                    )
-                    .small(),
-                );
+            let tip = "Stop the game world; the free camera keeps moving";
+            shown.push(("photo-pause", "Freeze", on(c.paused), C::Pause, tip));
+            let tip = "Advance one frame while frozen";
+            shown.push(("photo-step", "Next frame", when(c.paused), C::Advance, tip));
         }
         if caps.hud {
-            toggles = toggles.child(
-                self.button("photo-hud", "Hide HUD", command(C::Hud), true, cx)
-                    .small()
-                    .selected(!c.hud)
-                    .when(!c.hud, |b| b.primary()),
-            );
-        }
-        if caps.hide_model && c.model_available {
-            toggles = toggles.child(
-                self.button("photo-model", "Hide model", command(C::HideModel), true, cx)
-                    .small()
-                    .selected(c.model_hidden)
-                    .when(c.model_hidden, |b| b.primary())
-                    .tooltip("Fade your character out of the shot"),
-            );
+            let tip = "Take the game's interface out of the shot";
+            shown.push(("photo-hud", "Hide HUD", on(!c.hud), C::Hud, tip));
         }
         if caps.stealth {
-            toggles = toggles.child(
-                self.button("photo-stealth", "Stealth", command(C::Stealth), true, cx)
-                    .small()
-                    .selected(c.stealth)
-                    .when(c.stealth, |b| b.primary())
-                    .tooltip("Enemies can't see or hear you"),
-            );
-        }
-        if caps.noclip {
-            toggles = toggles.child(
-                self.button("photo-noclip", "Noclip", command(C::NoClip), v.enabled, cx)
-                    .small()
-                    .selected(c.noclip)
-                    .when(c.noclip, |b| b.primary())
-                    .tooltip("Your character follows the camera through walls"),
-            );
+            let tip = "Enemies can't see or hear you";
+            shown.push(("photo-stealth", "Stealth", on(c.stealth), C::Stealth, tip));
         }
         if caps.move_player {
-            toggles = toggles
-                .child(
-                    self.button(
-                        "photo-player-here",
-                        "Player to camera",
-                        command(C::PlayerToCamera),
-                        true,
-                        cx,
-                    )
-                    .small()
-                    .tooltip("Move your character to where the camera is"),
-                )
-                .child(
-                    self.button(
-                        "photo-player-back",
-                        "Player back",
-                        command(C::PlayerBack),
-                        c.player_moved,
-                        cx,
-                    )
-                    .small()
-                    .tooltip("Return your character to where it stood"),
-                );
+            let (id, name) = ("photo-player-here", "Player to camera");
+            let tip = "Move your character to where the camera is";
+            shown.push((id, name, when(true), C::PlayerToCamera, tip));
+            let (id, name) = ("photo-player-back", "Player back");
+            let tip = "Return your character to where it stood";
+            shown.push((id, name, when(c.player_moved), C::PlayerBack, tip));
         }
-        let mut body = column().gap_3().child(head).child(toggles);
+        if caps.noclip {
+            let look = (Tile::Switch(c.noclip), v.enabled);
+            let tip = "Your character follows the camera through walls";
+            shown.push(("photo-noclip", "Noclip", look, C::NoClip, tip));
+        }
+        if caps.hide_model && c.model_available {
+            let look = on(c.model_hidden);
+            let tip = "Fade your character out of the shot";
+            shown.push(("photo-model", "Hide model", look, C::HideModel, tip));
+        }
+        let free = self
+            .tile_button(
+                "camera-enable",
+                "Free camera",
+                Tile::Switch(v.enabled),
+                command(C::Enable(!v.enabled)),
+                true,
+                cx,
+            )
+            .tooltip(if v.enabled {
+                "Give the camera back to the game"
+            } else {
+                "Take over the game camera"
+            });
+        let tiles = tiles().children(shown.into_iter().map(
+            |(id, name, (look, ready), change, tip)| {
+                self.tile_button(id, name, look, command(change), ready, cx)
+                    .tooltip(tip)
+            },
+        ));
+        let mut body = column()
+            .gap_5()
+            .child(column().gap_2().child(free).child(tiles));
         if v.enabled {
-            body = body.child(self.photo_slider(Track::Fov, v.pose.fov.to_degrees(), window, cx));
+            let p = v.pose.position;
+            let position = muted(format!("{:.1}  {:.1}  {:.1}", p.x, p.y, -p.z));
+            let fov = self.photo_slider(Track::Fov, v.pose.fov.to_degrees(), window, cx);
+            body = body.child(section("View").child(fov).child(position));
         }
 
         if caps.speed {
@@ -476,7 +436,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut speed_presets = bar();
+        let mut speed_presets = choices();
         for (i, preset) in [0.1f32, 0.25, 0.5, 1.].into_iter().enumerate() {
             speed_presets = speed_presets.child(
                 self.button(
@@ -488,29 +448,25 @@ impl Desktop {
                 )
                 .small()
                 .ghost()
+                .flex_1()
                 .selected(c.speed_enabled && (c.speed - preset).abs() < 0.001),
             );
         }
         body = body.child(
-            section("Game speed")
+            column()
+                .gap_2()
                 .child(
-                    row().gap_2().child(speed_presets.flex_1()).child(
-                        self.button(
-                            "photo-speed",
-                            if c.speed_enabled {
-                                "Override"
-                            } else {
-                                "Normal"
-                            },
-                            command(C::ToggleSpeed),
-                            true,
-                            cx,
-                        )
-                        .small()
-                        .selected(c.speed_enabled)
-                        .tooltip("Toggle the speed override"),
+                    section_title("Game speed").child(
+                        scale::switch("photo-speed")
+                            .accessibility_label("Override the game's speed")
+                            .tooltip("Override the game's speed")
+                            .checked(c.speed_enabled)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.action(command(C::ToggleSpeed), window, cx);
+                            })),
                     ),
                 )
+                .child(speed_presets)
                 .child(self.photo_slider(Track::Speed, c.speed, window, cx)),
         );
         body
@@ -526,7 +482,7 @@ impl Desktop {
     ) -> Div {
         let clock_hour = c.clock.map(|(h, m)| h as f32 + m as f32 / 60.);
         let hour = c.sun.or(clock_hour).unwrap_or(12.);
-        let mut time_presets = bar();
+        let mut time_presets = choices();
         for (i, (name, preset)) in TIME_PRESETS.iter().enumerate() {
             time_presets = time_presets.child(
                 self.button(
@@ -538,6 +494,7 @@ impl Desktop {
                 )
                 .small()
                 .ghost()
+                .flex_1()
                 .selected(c.sun.is_some_and(|h| (h - preset).abs() < 0.01))
                 .tooltip(clock_text(*preset)),
             );
@@ -547,7 +504,6 @@ impl Desktop {
             // No sun or clock to change: grade or tint the picture instead.
             return body.child(
                 section("Time of day")
-                    .child(self.photo_slider(Track::Sun, hour, window, cx))
                     .child(
                         row().gap_2().child(time_presets.flex_1()).child(
                             self.button(
@@ -562,7 +518,8 @@ impl Desktop {
                             .selected(!overriding)
                             .tooltip("Give the area its own light back"),
                         ),
-                    ),
+                    )
+                    .child(self.photo_slider(Track::Sun, hour, window, cx)),
             );
         }
         let clock = c
@@ -570,8 +527,8 @@ impl Desktop {
             .map_or("--:--".into(), |(h, m)| format!("{h:02}:{m:02}"));
         body = body.child(
             section("Time of day")
-                .child(self.photo_slider(Track::Sun, hour, window, cx))
                 .child(time_presets)
+                .child(self.photo_slider(Track::Sun, hour, window, cx))
                 .child(
                     row()
                         .gap_2()
