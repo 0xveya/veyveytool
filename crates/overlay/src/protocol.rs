@@ -148,11 +148,12 @@ pub mod slot {
 
 /// Unhook and unload the DLL.
 pub const CONTROL_EJECT: u32 = 1;
-/// Swallow keyboard window messages so the game does not react to them.
+/// Keep the keyboard from the game: window messages, DirectInput and the key
+/// states Windows tells.
 pub const CONTROL_BLOCK_KEYBOARD: u32 = 2;
-/// Swallow mouse window messages.
+/// Keep the mouse from the game, the same way.
 pub const CONTROL_BLOCK_MOUSE: u32 = 4;
-/// Reserved: XInput cannot be blocked without hooking it (not implemented).
+/// Keep gamepads from the game: XInput and DirectInput.
 pub const CONTROL_BLOCK_GAMEPAD: u32 = 8;
 /// Sample keyboard (all 256 virtual keys), mouse buttons and the XInput pad
 /// every present. Off by default because polling costs time each frame.

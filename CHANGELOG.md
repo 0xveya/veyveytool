@@ -24,6 +24,8 @@ since your build.
   twice a second.
 - Free camera: looking around with the mouse did nothing in games that keep
   putting the pointer back in the middle, like Elden Ring.
+- Free camera: while you fly, your character no longer walks, attacks or uses
+  items from the keys, buttons and mouse you fly with.
 - Elden Ring's 3D map with textures drew some ground bright red and purple, for
   example around the Black Blade Kindred in Greyoll's Dragonbarrow.
 - The 3D maps of the Depths, Sen's Fortress and New Londo Ruins were hidden in a

@@ -34,6 +34,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
+mod block;
 mod mouse;
 #[cfg(test)]
 mod tests;
@@ -262,6 +263,7 @@ struct Overlay {
     qpc_frequency: i64,
     module: usize,
     mouse: mouse::Mouse,
+    blocker: block::Blocker,
 }
 
 impl Overlay {
@@ -281,6 +283,7 @@ impl Overlay {
             qpc_frequency: frequency,
             module: module.0 as usize,
             mouse: mouse::Mouse::default(),
+            blocker: block::Blocker::default(),
         }
     }
 
@@ -310,6 +313,8 @@ impl Overlay {
         let has_mouse = control & p::CONTROL_BLOCK_MOUSE != 0;
         let module = HINSTANCE(self.module as _);
         (self.mouse).follow(module, has_mouse && !is_raw);
+        let blocks = p::CONTROL_BLOCK_KEYBOARD | p::CONTROL_BLOCK_MOUSE | p::CONTROL_BLOCK_GAMEPAD;
+        self.blocker.block(module, control & blocks);
         if is_raw {
             state.flags |= p::INPUT_MOUSE_RAW;
             state.mouse_delta = [dx, dy];
@@ -333,7 +338,8 @@ impl Overlay {
             state.flags |= p::INPUT_SAMPLED;
             for vk in 1..=254u8 {
                 // SAFETY: plain call.
-                if unsafe { GetAsyncKeyState(vk as i32) } as u16 & 0x8000 != 0 {
+                let held = block::unblocked(|| unsafe { GetAsyncKeyState(vk as i32) });
+                if held as u16 & 0x8000 != 0 {
                     state.set_key(vk, true);
                 }
             }
@@ -356,7 +362,8 @@ impl Overlay {
         let poll = |index: u32| {
             let mut state = XINPUT_STATE::default();
             // SAFETY: plain out-parameter call.
-            (unsafe { XInputGetState(index, &mut state) } == 0).then_some(state)
+            let answer = block::unblocked(|| unsafe { XInputGetState(index, &mut state) });
+            (answer == 0).then_some(state)
         };
         let found = match self.pad_index {
             Some(index) => poll(index).map(|s| (index, s)),
@@ -483,6 +490,7 @@ impl ImguiRenderLoop for Overlay {
                 write(header::MAGIC, &[0; 8]);
                 // Its code goes away with the module.
                 self.mouse.follow(HINSTANCE(self.module as _), false);
+                self.blocker.stop();
                 hudhook::eject();
                 return;
             }
