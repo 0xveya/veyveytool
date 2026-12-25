@@ -3,10 +3,10 @@ use {
     veyveytool_game::{
         command::ToggleCommand,
         event_log::{EventLog, EventLogger},
-        toggle_command, unit_command,
+        map_flags, toggle_command, unit_command,
     },
     veyveytool_memory::{
-        address::{Address, ChainReadExt},
+        address::ChainReadExt,
         attached,
         game_version::DarkSouls1Version,
         sys::{self, call::Arg},
@@ -27,24 +27,36 @@ pub fn set_event(id: u32, state: bool) -> anyhow::Result<()> {
     )
 }
 
+/// The maps with flags, in the order the game numbers them.
+const FLAG_MAPS: [(u32, u32); 17] = [
+    (10, 0),
+    (10, 1),
+    (10, 2),
+    (11, 0),
+    (12, 0),
+    (12, 1),
+    (13, 0),
+    (13, 1),
+    (13, 2),
+    (14, 0),
+    (14, 1),
+    (15, 0),
+    (15, 1),
+    (16, 0),
+    (17, 0),
+    (18, 0),
+    (18, 1),
+];
+
+/// Reads a flag where the game itself looks for it.
 pub fn get_event(id: u32) -> anyhow::Result<bool> {
     mem::ensure_game()?;
     let manager = mem::non_null(sys::read_pointer(Offset::EventFlagMan.get()?))?;
-    mem::with_cave(|cave| {
-        let result = cave + 0xa00u64;
-        // Capture AL before the thread returns.
-        let mut code = vec![0x48, 0x83, 0xec, 0x28, 0x48, 0xb9];
-        code.extend_from_slice(&manager.address.to_le_bytes());
-        code.push(0xba);
-        code.extend_from_slice(&id.to_le_bytes());
-        code.extend_from_slice(&[0x48, 0xb8]);
-        code.extend_from_slice(&Offset::GetEvent.get()?.u64_address().to_le_bytes());
-        code.extend_from_slice(&[0xff, 0xd0, 0x48, 0xb9]);
-        code.extend_from_slice(&result.address.to_le_bytes());
-        code.extend_from_slice(&[0x88, 0x01, 0x48, 0x83, 0xc4, 0x28, 0xc3]);
-        mem::run_code(cave, &code)?;
-        Ok(sys::read::<u8>(result)? != 0)
-    })
+    let number = |area, block| {
+        let map = FLAG_MAPS.iter().position(|map| *map == (area, block));
+        Ok(map.and_then(|map| map.try_into().ok()))
+    };
+    Ok(map_flags::is_on(manager.address, id, number)?)
 }
 
 fn event_stop() -> sys::sys_error::SysResult<veyveytool_memory::address::Pointer> {
@@ -201,3 +213,42 @@ const HOOK_TEMPLATE: &[u8] = &[
     0x02, 0x41, 0xc7, 0x42, 0x04, 0x00, 0x00, 0x00, 0x00, 0x41, 0x5b, 0x41, 0x5a, 0x58, 0x9d, 0xe9,
     0x00, 0x00, 0x00, 0x00,
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use veyveytool_memory::{game_version::GameVersion, testing::FakeGame};
+
+    const FLAGS: u64 = 0x3000_0000;
+    const KINDS: u64 = FLAGS + 0x1000;
+    const GROUPS: u64 = FLAGS + 0x2000;
+    const WORDS: u64 = FLAGS + 0x4000;
+
+    #[test]
+    fn flags_are_read_where_the_game_looks() {
+        // DSR-Gadget knows these by their distance from the first group: a
+        // group is 0x500 bytes, a thousand 0x80.
+        for (id, group, thousand) in [
+            (16, 0, 0),
+            (11_010_902, 2, 0),
+            (11_210_001, 6, 0),
+            (11_810_900, 17, 0),
+        ] {
+            let version = GameVersion::DarkSouls1(DarkSouls1Version::Version1_0_3_1);
+            let (manager, mut game) =
+                FakeGame::new(version).run(|| Offset::EventFlagMan.get().unwrap().address);
+            let kind = u64::from(id / 10_000_000);
+            let bit = u64::from(id % 1000);
+            game.put(manager, FLAGS)
+                .put(FLAGS + 0x218, KINDS)
+                .put(KINDS + kind * 0x18, GROUPS)
+                .put(GROUPS + group * 0xa8 + thousand * 0x10, WORDS)
+                .put(WORDS + bit / 32 * 4, 1u32 << (31 - bit % 32));
+            game.run(|| {
+                assert!(get_event(id).unwrap(), "{id}");
+                assert!(!get_event(id + 1).unwrap(), "{id}");
+                assert!(!get_event(11_910_000).unwrap(), "no such map");
+            });
+        }
+    }
+}

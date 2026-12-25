@@ -1,6 +1,6 @@
 [package]
 name = "veyveytool"
-version = "0.5.48"
+version = "0.5.49"
 edition = "2024"
 publish = false
 license = "GPL-3.0-or-later"

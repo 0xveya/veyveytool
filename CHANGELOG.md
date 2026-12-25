@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.49 — 2026-12-25
+
+### Changed
+
+- Dark Souls Remastered: checking which bosses are dead no longer runs anything
+  inside the game.
+
 ## 0.5.48 — 2026-12-25
 
 ### Added
