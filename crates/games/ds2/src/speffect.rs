@@ -35,22 +35,20 @@ pub fn apply_speffect(chr_speffect_ctrl: Pointer, speffect: SpEffect) -> anyhow:
     run_game_function(Function::ApplySpeffect, &args, Convention::Thiscall)
 }
 
-pub const RESTORE_HUMANITY: SpEffect = SpEffect {
-    effect_id: 60151000,
-    quantity: 1,
-    float_value: -1.0,
-    effect_type: 0x19,
-    param_1: 0x2,
-    param_2: 0x0,
-    param_3: 0x0,
-};
+impl SpEffect {
+    /// One the way items and bonfires give it.
+    pub const fn new(effect_id: u32) -> Self {
+        Self {
+            effect_id,
+            quantity: 1,
+            float_value: -1.0,
+            effect_type: 0x19,
+            param_1: 0x2,
+            param_2: 0x0,
+            param_3: 0x0,
+        }
+    }
+}
 
-pub const REST: SpEffect = SpEffect {
-    effect_id: 110000010,
-    quantity: 1,
-    float_value: -1.0,
-    effect_type: 0x19,
-    param_1: 0x2,
-    param_2: 0x0,
-    param_3: 0x0,
-};
+pub const RESTORE_HUMANITY: SpEffect = SpEffect::new(60151000);
+pub const REST: SpEffect = SpEffect::new(110000010);

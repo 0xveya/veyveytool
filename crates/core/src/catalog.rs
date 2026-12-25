@@ -199,6 +199,7 @@ mod darksouls2_controls {
         Command::Unit(&darksouls2::player::Die),
         Command::Unit(&darksouls2::player::RestoreCasts),
         Command::Unit(&darksouls2::player::RestoreHumanity),
+        Command::Value(ValCmd::U32(&darksouls2::player::ApplyEffect)),
         Command::Unit(&darksouls2::player::Rest),
         Command::Unit(&darksouls2::player::SavePosition),
         Command::Unit(&darksouls2::player::RestorePosition),

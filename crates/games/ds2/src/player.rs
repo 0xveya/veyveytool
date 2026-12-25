@@ -27,7 +27,9 @@ use {
         atomic::{AtomicBool, Ordering},
     },
     strum::Display,
-    veyveytool_game::{command::StatCommand, toggle_command, unit_command, value_command},
+    veyveytool_game::{
+        command::StatCommand, toggle_command, unit_command, value_command, value_command_set,
+    },
     veyveytool_memory::{
         address::{Address, ChainReadExt, Offset, POINTER},
         attached::{is_32, version},
@@ -430,6 +432,10 @@ unit_command!(RestoreHumanity {
 unit_command!(Rest {
     let speffect = speffect::REST;
     player()?.apply_speffect(speffect)
+});
+
+value_command_set!(ApplyEffect, u32 {
+    set(id): { player()?.apply_speffect(speffect::SpEffect::new(id)) }
 });
 
 #[repr(C)]

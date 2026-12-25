@@ -11,6 +11,8 @@ since your build.
 - Dark Souls Remastered shows the active effects of your character and of the
   target, with the time they have left. Give yourself one by its number, or
   take one away.
+- Dark Souls II: give yourself an effect by its number. An item's effect has the
+  number of the item, like 60010000 for the healing of a Lifegem.
 
 ## 0.6.5 — 2026-12-25
 
