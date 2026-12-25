@@ -10,6 +10,8 @@ since your build.
 
 - Camera: in a small window the page scrolls and shows all of it, and the list
   of keys says which column is the gamepad.
+- The search for a boss is no longer squeezed by the game's folder in a small
+  window.
 
 ## 0.5.44 — 2026-12-25
 

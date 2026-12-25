@@ -321,7 +321,8 @@ impl Desktop {
                         !bosses_only,
                         cx,
                     ))
-                    .when(is_gallery, |s| {
+                    // Below the list where the search needs the room.
+                    .when(is_gallery && width >= f32::from(dp(820.)), |s| {
                         s.child(div().flex_1()).children(installation.take())
                     }),
             )
