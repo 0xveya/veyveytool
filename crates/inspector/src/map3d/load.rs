@@ -373,8 +373,9 @@ fn full_mesh(
         return None;
     }
     let (positions, uvs) = usable_vertices(&mesh)?;
-    let albedo =
-        albedo_stem(&mesh.textures).or_else(|| matbins.and_then(|m| m.get(&material).cloned()));
+    let albedo = named_albedo(&mesh.textures)
+        .or_else(|| matbins.and_then(|m| m.get(&material).cloned()))
+        .or_else(|| any_color(&mesh.textures));
     let mesh = map_mesh(positions, uvs, mesh.triangles, layer)?;
     Some(LoadedMesh { mesh, albedo })
 }
@@ -424,15 +425,22 @@ fn usable_vertices(mesh: &Mesh) -> Option<Vertices> {
     Some((positions, uvs))
 }
 
-/// The diffuse/albedo texture of a material's (kind, path) list, or its first
-/// one.
-fn albedo_stem(textures: &[(String, String)]) -> Option<String> {
+/// The diffuse/albedo texture of a material's (kind, path) list.
+fn named_albedo(textures: &[(String, String)]) -> Option<String> {
     textures
         .iter()
         .find(|(kind, path)| {
             !path.is_empty() && (kind.contains("Diffuse") || kind.contains("Albedo"))
         })
-        .or_else(|| textures.iter().find(|(_, path)| !path.is_empty()))
+        .map(|(_, path)| texture_stem(path))
+}
+
+/// The first texture of a material that isn't a mask. Masks blend layers of
+/// ground, one per color channel, and look bright red and purple.
+fn any_color(textures: &[(String, String)]) -> Option<String> {
+    textures
+        .iter()
+        .find(|(kind, path)| !path.is_empty() && !kind.contains("Mask"))
         .map(|(_, path)| texture_stem(path))
 }
 
@@ -637,8 +645,8 @@ fn layer_color(layer: u32) -> [f32; 4] {
 #[cfg(test)]
 mod tests {
     use super::{
-        EnemyNames, LoadedMesh, ModelFile, ModelList, MsbPart, Placed, albedo_stem, flatten,
-        full_mesh, is_opaque, map_mesh, piece_files,
+        EnemyNames, LoadedMesh, ModelFile, ModelList, MsbPart, Placed, any_color, flatten,
+        full_mesh, is_opaque, map_mesh, named_albedo, piece_files,
     };
     use crate::map3d::{MapLayers, MapMesh};
     use crate::{Enemy, Source, Title};
@@ -790,27 +798,34 @@ mod tests {
     }
 
     #[test]
-    fn the_albedo_is_picked_by_kind_then_order_then_matbin() {
+    fn the_albedo_is_picked_by_kind_then_matbin_then_order() {
         let texture = |kind: &str, path: &str| (kind.to_owned(), path.to_owned());
         let textures = [
             texture("g_Bumpmap", "N:\\tex\\Wall_n.tga"),
             texture("g_Diffuse", ""),
             texture("g_DiffuseTexture2", "N:\\tex\\Wall_a.tga"),
         ];
-        assert_eq!(albedo_stem(&textures).unwrap(), "wall_a");
-        assert_eq!(albedo_stem(&textures[..2]).unwrap(), "wall_n");
-        assert_eq!(albedo_stem(&textures[1..2]), None);
+        assert_eq!(named_albedo(&textures).unwrap(), "wall_a");
+        assert_eq!(named_albedo(&textures[..2]), None);
+        assert_eq!(any_color(&textures).unwrap(), "wall_n");
+        assert_eq!(any_color(&textures[1..2]), None);
         let matbins = HashMap::from([("aeg099".to_owned(), "aet099_a".to_owned())]);
         let corners = [Vec3::ZERO, Vec3::X, Vec3::Y];
-        let albedo = |mtd| {
-            let mesh = flver_mesh(mtd, &corners);
+        let albedo = |mtd, textures: &[(String, String)]| {
+            let mut mesh = flver_mesh(mtd, &corners);
+            mesh.textures = textures.to_vec();
             full_mesh(mesh, PIECES, Some(&matbins)).unwrap().albedo
         };
-        assert_eq!(
-            albedo("N:\\mat\\AEG099.matxml").as_deref(),
-            Some("aet099_a")
-        );
-        assert_eq!(albedo("other.matxml"), None);
+        let known = "N:\\mat\\AEG099.matxml";
+        assert_eq!(albedo(known, &[]).as_deref(), Some("aet099_a"));
+        assert_eq!(albedo("other.matxml", &[]), None);
+        // Elden Ring's ground names only its mask; the colors are in the matbin.
+        let ground = [
+            texture("Texture2D_1_AlbedoMap_1", ""),
+            texture("Texture2D_0_Mask3Map_2", "N:\\tex\\AET501_400_3m.tif"),
+        ];
+        assert_eq!(albedo(known, &ground).as_deref(), Some("aet099_a"));
+        assert_eq!(albedo("other.matxml", &ground), None);
     }
 
     #[test]

@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.6.1 — 2026-12-25
+
+### Fixed
+
+- Elden Ring's 3D map with textures drew some ground bright red and purple, for
+  example around the Black Blade Kindred in Greyoll's Dragonbarrow.
+
 ## 0.6.0 — 2026-12-25
 
 ### Added
