@@ -1,11 +1,11 @@
 //! The rows that bring over what other organizers have: one click when they
 //! say everything, and the one thing that's missing in the row when not.
-use super::view::{counted, size};
+use super::view::counted;
 use super::*;
 use crate::import::Found;
 use gpui::component::menu::DropdownMenu as _;
 use std::collections::BTreeSet;
-use veyveytool_saves::games::KNOWN;
+use veyveytool_saves::{games::KNOWN, import::Space};
 use widgets::card_title;
 
 /// Other organizers' saves, and which of them need no more attention.
@@ -187,7 +187,7 @@ impl Desktop {
                 .iter()
                 .all(|source| source.organizer == first.organizer);
             let saves = ready.iter().map(|source| source.saves()).sum();
-            let bytes = ready.iter().map(|source| source.bytes()).sum();
+            let space = ready.iter().filter_map(|source| source.space);
             let games = ready.iter().map(|source| source.game.as_str());
             bar = bar.child(offer_row(
                 "saves-offer-all",
@@ -200,7 +200,7 @@ impl Desktop {
                     "{} · {} · {}",
                     counted(saves, "save", "saves"),
                     games.collect::<Vec<_>>().join(", "),
-                    size(bytes)
+                    space.sum::<Space>()
                 ))
                 .text_color(rgb(MUTED)),
                 row()
@@ -284,11 +284,11 @@ impl Desktop {
             .text_color(Theme::global(cx).danger),
             Some(problem) => label(problem.clone()).text_color(Theme::global(cx).danger),
             None => label(format!(
-                "{} · {} in {} · {}",
+                "{} · {} in {}{}",
                 source.organizer,
                 counted(source.saves(), "save", "saves"),
                 counted(source.profiles.len(), "profile", "profiles"),
-                size(source.bytes())
+                (source.space).map_or_else(String::new, |space| format!(" · {space}"))
             ))
             .text_color(rgb(MUTED)),
         };

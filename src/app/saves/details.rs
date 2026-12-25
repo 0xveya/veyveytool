@@ -3,12 +3,13 @@ use super::{
     about::{field_name, field_value},
     prompt::{Place, Prompt},
     runs::RunRow,
-    view::{DETAILS, counted, shown_name, size},
+    view::{DETAILS, counted, shown_name},
     *,
 };
 use gpui::component::menu::DropdownMenu as _;
 use veyveytool_saves::{
     Node, filter,
+    import::size,
     meta::{Field as Detail, FieldEdit, Meta, TAG_KEY},
 };
 use widgets::card_title;

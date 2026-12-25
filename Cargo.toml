@@ -133,6 +133,7 @@ members = [
     "crates/storage",
     "crates/stream",
     "crates/fuzzy",
+    "crates/clone",
     "crates/links",
     "crates/hits",
     "crates/system-fonts",

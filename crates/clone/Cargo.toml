@@ -1,0 +1,28 @@
+[package]
+name = "veyveytool-clone"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Copies of files that take little or no space, and never change with the original"
+
+[lints]
+workspace = true
+
+[dependencies]
+fastrand = "2"
+reflink-copy = "0.1.28"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+] }
+
+[dev-dependencies]
+tempfile = "3"

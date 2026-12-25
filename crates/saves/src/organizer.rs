@@ -311,6 +311,12 @@ impl Organizer {
         std::mem::take(&mut self.loads)
     }
 
+    /// The folder that holds the library.
+    #[must_use]
+    pub fn dir(&self) -> &Path {
+        &self.state_dir
+    }
+
     /// Where an entry is on disk.
     pub fn path(&self, entry: EntryId) -> Option<PathBuf> {
         self.library.entries(entry.profile()).ok()?.path(entry)
@@ -822,6 +828,7 @@ impl Organizer {
                 }
             };
             let folder = folder.join(name);
+            import::remove_cut_off(profile, &folder);
             for file in &profile.files {
                 if stop.load(Ordering::Relaxed) {
                     result = Err(stopped());
@@ -833,7 +840,14 @@ impl Organizer {
                     // What was copied so far stays, and importing again
                     // carries on from there.
                     Err(error) if import::is_final(&error) || !folder.is_dir() => {
-                        result = Err(error);
+                        let here = done.copied + done.there;
+                        result = Err(match import::is_full(&error) {
+                            true => anyhow::anyhow!(
+                                "the disk is full, {here} of {} saves are here",
+                                source.saves()
+                            ),
+                            false => error,
+                        });
                         break 'profiles;
                     }
                     Err(error) => done.failed.push((file.from.clone(), format!("{error:#}"))),
