@@ -16,3 +16,5 @@ assert_eq!(finder.marks("Godskin Noble", "").0, [0..3, 8..11]);
   and matches in the title come first.
 - A query in lowercase ignores case; one with a capital letter doesn't.
 - `^start`, `end$`, `'exact` and `!without` work like in fzf.
+- `distance` is for names typed by heart: it allows typos, which the matcher
+  above doesn't, and tells how close a name is.

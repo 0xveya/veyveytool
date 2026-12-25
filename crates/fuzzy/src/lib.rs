@@ -126,6 +126,60 @@ pub fn score_rows<'a>(
         .collect()
 }
 
+/// How far `name` is from what was typed, or nothing if it's something else.
+/// Smaller is closer. Case, spaces and signs don't count, and up to one letter
+/// in three may be wrong, missing, too many or swapped with the next one, so a
+/// name is found by a part of it and with typos.
+pub fn distance(typed: &str, name: &str) -> Option<u32> {
+    let letters = |text: &str| -> Vec<char> {
+        (text.chars().filter(|c| c.is_alphanumeric()))
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let (mut typed, name) = (letters(typed), letters(name));
+    // More than any name has.
+    typed.truncate(64);
+    if typed.is_empty() || name.is_empty() {
+        return None;
+    }
+    let typos = typos(&typed, &name);
+    if typos * 3 > typed.len() * SLIP {
+        return None;
+    }
+    // A typo is worse than any number of letters around it.
+    let around = name.len().abs_diff(typed.len()).min(98) as u32;
+    let is_start = name.starts_with(&typed);
+    Some(typos as u32 * 100 + around * 2 + u32::from(!is_start))
+}
+
+/// What a letter that's missing, too many or swapped with the next one costs.
+const SLIP: usize = 2;
+/// A wrong letter is more often another name.
+const WRONG: usize = 3;
+
+/// The cheapest changes that make `typed` a part of `name`.
+fn typos(typed: &[char], name: &[char]) -> usize {
+    // One row per letter typed, one column per letter of the name. The part
+    // may begin and end anywhere, so the first row costs nothing.
+    let mut before = vec![0; name.len() + 1];
+    let mut last = before.clone();
+    for (row, letter) in typed.iter().enumerate() {
+        let mut now = vec![(row + 1) * SLIP; name.len() + 1];
+        for column in 1..=name.len() {
+            let other = name[column - 1];
+            let changed = last[column - 1] + if other == *letter { 0 } else { WRONG };
+            now[column] = changed.min(last[column] + SLIP).min(now[column - 1] + SLIP);
+            let is_swapped =
+                row > 0 && column > 1 && typed[row - 1] == other && name[column - 2] == *letter;
+            if is_swapped {
+                now[column] = now[column].min(before[column - 2] + SLIP);
+            }
+        }
+        before = std::mem::replace(&mut last, now);
+    }
+    last.into_iter().min().unwrap_or(typed.len() * SLIP)
+}
+
 /// One element per `char`; nucleo's own conversion has one per grapheme, which
 /// would make its indices hard to find in the text again.
 fn text(text: &str) -> Utf32String {
@@ -217,5 +271,30 @@ mod tests {
         );
         assert_eq!(scored.len(), 2);
         assert!(scored[1].0 > scored[0].0);
+    }
+
+    #[test]
+    fn a_name_is_found_by_parts_and_with_typos() {
+        for (typed, name) in [
+            ("catjma", "catJAM"),
+            ("cat jam", "catJAM"),
+            ("ctjam", "catJAM"),
+            ("caatjam", "catJAM"),
+            ("hapy", "peepoHappy"),
+            ("JAM", "catJAM"),
+            ("ayaya", "AYAYA"),
+        ] {
+            assert!(distance(typed, name).is_some(), "{typed} {name}");
+        }
+        for (typed, name) in [("catjam", "Sadge"), ("", "Sadge"), ("ab", "Sadge")] {
+            assert_eq!(distance(typed, name), None, "{typed} {name}");
+        }
+        let mut names = ["catJAMMER", "RatJAM", "catJAM", "blackcatJAM", "Sadge"];
+        names.sort_by_key(|name| distance("catjam", name).unwrap_or(u32::MAX));
+        assert_eq!(
+            names,
+            ["catJAM", "catJAMMER", "blackcatJAM", "RatJAM", "Sadge"]
+        );
+        assert!(distance("peepo hapy", "peepoHappy") < distance("peepo hapy", "peepoCapy"));
     }
 }
