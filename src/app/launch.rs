@@ -157,6 +157,8 @@ impl Launch {
         if !self.mock {
             updates::schedule_checks(window, cx);
         }
+        #[cfg(feature = "inspector")]
+        release_memory(cx);
         follow_service(self.snapshots, cx);
         let mut desktop = Desktop::new(
             self.workspace,
@@ -239,4 +241,18 @@ impl Desktop {
         })
         .detach();
     }
+}
+
+/// Reading game files leaves memory behind that is only useful for the next
+/// ones. Gives it back once nothing was read for a few seconds.
+#[cfg(feature = "inspector")]
+fn release_memory(cx: &App) {
+    let executor = cx.background_executor().clone();
+    cx.background_spawn(async move {
+        loop {
+            executor.timer(std::time::Duration::from_secs(4)).await;
+            veyveytool_arena::release_idle();
+        }
+    })
+    .detach();
 }

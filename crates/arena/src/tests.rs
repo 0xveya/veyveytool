@@ -70,6 +70,19 @@ fn scratch_pools_and_nests() {
 }
 
 #[test]
+fn unused_shared_arenas_are_released() {
+    // Other tests borrow from the same pools, so it may take a few tries.
+    let released = (0..1000).any(|_| {
+        scratch_parser(|a| (0..1000u32).collect_in(a).len());
+        release_idle();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        release_idle()
+    });
+    assert!(released);
+    assert_eq!(scratch_streaming(|a| a.alloc_slice_zeroed::<u8>(9)[8]), 0);
+}
+
+#[test]
 fn scratch_is_panic_safe_and_returns_arena_to_pool() {
     let _ = std::panic::catch_unwind(|| {
         scratch_small(|a| {

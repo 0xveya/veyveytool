@@ -10,6 +10,8 @@ since your build.
 
 - Elden Ring bosses need 400 MB less memory, and the first one you open is ready
   0.7 seconds sooner. For that, 38 MB are kept in the cache folder.
+- Memory that reading game files needed is given back a few seconds later, in
+  every game.
 
 ## 0.5.41 — 2026-12-25
 

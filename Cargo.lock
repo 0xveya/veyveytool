@@ -8386,6 +8386,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "veyveytool-arena",
  "veyveytool-camera",
  "veyveytool-controller",
  "veyveytool-core",

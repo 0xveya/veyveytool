@@ -1,9 +1,10 @@
 //! Bump arenas for short-lived containers, with a profile for each kind of work.
 //!
 //! [`scratch_small`], [`scratch_parser`], [`scratch_streaming`] and
-//! [`scratch_frame`] lend an [`Arena`] from a pool of the current thread, set up
-//! for that use: how big its chunks are, where they come from and what a reset
-//! keeps.
+//! [`scratch_frame`] lend an [`Arena`] from a pool, set up for that use: how big
+//! its chunks are, where they come from and what a reset keeps. The small ones
+//! belong to each thread. The big ones are shared by all of them, and
+//! [`release_idle`] frees those that aren't needed any more.
 //!
 //! An allocation in the active chunk aligns the cursor, compares it with the
 //! end and stores it. The latest allocation grows, shrinks and is freed in
@@ -230,6 +231,10 @@ pub struct Arena {
     profile: Profile,
     chunks: RefCell<Vec<Chunk>>,
 }
+
+// SAFETY: an arena owns its chunks, and nothing in it belongs to a thread. It
+// can only move while nothing borrows from it.
+unsafe impl Send for Arena {}
 
 impl Default for Arena {
     fn default() -> Self {
@@ -735,7 +740,7 @@ mod string;
 pub use string::ArenaString;
 
 mod scratch;
-pub use scratch::{scratch_frame, scratch_parser, scratch_small, scratch_streaming};
+pub use scratch::{release_idle, scratch_frame, scratch_parser, scratch_small, scratch_streaming};
 
 /// `iterator.collect_in(&arena)`: collect into an arena-backed vector.
 pub trait CollectIn: Iterator + Sized {

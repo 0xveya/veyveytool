@@ -16,6 +16,7 @@ distributable = ["inspector", "viewer3d", "unpacker", "oodle", "bundled-keys", "
 # notes, plus `veyveytool inspect` and `veyveytool notes`.
 inspector = [
     "dep:veyveytool-inspector",
+    "dep:veyveytool-arena",
     "dep:veyveytool-notes",
     "dep:veyveytool-labels",
     "dep:lsp-types",
@@ -52,6 +53,7 @@ required-features = ["inspector"]
 anyhow = "1"
 clap = { version = "4.6", features = ["derive"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net"] }
+veyveytool-arena = { path = "crates/arena", optional = true }
 veyveytool-camera = { path = "crates/camera" }
 veyveytool-core = { path = "crates/core", default-features = false }
 veyveytool-update = { path = "crates/update" }
