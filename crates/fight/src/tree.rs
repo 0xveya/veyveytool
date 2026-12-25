@@ -12,6 +12,7 @@ use crate::{Outcome, Step};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+mod opener;
 mod plan;
 mod specials;
 mod survey;
@@ -62,7 +63,8 @@ pub struct Zone {
 
 impl Tree {
     /// Ties the follow-ups to the acts they come after, with the effects
-    /// each animation starts.
+    /// each animation starts. An opener that starts an effect is no fight of
+    /// its own then.
     pub fn with_signals(mut self, animations: &BTreeMap<u32, Vec<i64>>) -> Self {
         for (animation, effects) in animations {
             for effect in effects {
@@ -83,7 +85,7 @@ impl Tree {
                 }
             }
         }
-        self
+        self.after_its_opener()
     }
 
     /// The effects with follow-ups that `animations` start.

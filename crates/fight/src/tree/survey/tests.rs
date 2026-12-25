@@ -773,3 +773,35 @@ fn a_fight_starts_with_the_effects_the_boss_starts_with() {
         ["Whole fight | all around | Any distance | [1]"]
     );
 }
+
+#[test]
+fn the_fight_after_its_opener_is_the_usual_one() {
+    // Like Midra, who has nothing but one move until that gives him an effect.
+    let effect = "ai:HasSpecialEffectId(TARGET_SELF, 20010260)";
+    let fight = || {
+        tree(&[
+            cases(&[(effect, "w[1], w[2] = 50, 50")], "w[8] = 100"),
+            attack(1, 3000),
+            attack(2, 3001),
+            attack(8, 3009),
+        ])
+    };
+    let labels =
+        |tree: &Tree| -> Vec<String> { tree.states.iter().map(|state| state.label()).collect() };
+    let apart = ["Usually", "When it has special effect 20010260"];
+    assert_eq!(labels(&fight()), apart);
+    // Another animation gives it: a phase of its own.
+    let other = fight().with_signals(&[(3020, vec![20_010_260])].into());
+    assert_eq!(labels(&other), apart);
+    let own = fight().with_signals(&[(3009, vec![20_010_260])].into());
+    assert_eq!(labels(&own), ["Usually"]);
+    assert_eq!(
+        outline(&own, 0),
+        ["Whole fight | all around | Any distance | [1, 2]"]
+    );
+    let [first] = &own.states[0].phases[0].first[..] else {
+        panic!("{own:#?}");
+    };
+    assert_eq!(first.act, Some(8));
+    assert_eq!(first.label(), "First, until it has special effect 20010260");
+}

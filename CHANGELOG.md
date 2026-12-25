@@ -13,6 +13,8 @@ since your build.
 
 ### Fixed
 
+- The flowchart of a boss that opens with one move, like Midra, shows the whole
+  fight under "Usually" with that move as the first, not only the move.
 - Importing a loadout or a preset selects the one you imported.
 - A popped-out pane opens as large as what's in it and can be made as small as a
   single bar. Its status line no longer takes room of its own.
