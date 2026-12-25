@@ -45,6 +45,11 @@ impl Doing {
         }
     }
 
+    /// Whether it is there to avoid attacks with.
+    pub fn is_dodge(self) -> bool {
+        matches!(self, Self::Rolling | Self::Backstepping | Self::Jumping)
+    }
+
     /// What someone did.
     pub fn name(self) -> &'static str {
         match self {
@@ -209,9 +214,7 @@ impl History {
                     until: did.at,
                     lands: next.map_or(lands, |next| next.min(lands)),
                     end: match did.doing {
-                        dodge @ (Doing::Rolling | Doing::Backstepping | Doing::Jumping) => {
-                            End::Dodge(dodge)
-                        }
+                        dodge if dodge.is_dodge() => End::Dodge(dodge),
                         Doing::Reeling => End::Cut,
                         _ => End::Free,
                     },
@@ -223,8 +226,8 @@ impl History {
         chains
     }
 
-    /// What answered something that came at `at`: what was going on, or what the
-    /// player began until `until` if they weren't busy.
+    /// What answered something that came at `at`: what was going on, or the dodge that
+    /// the player began until `until` if they weren't busy.
     pub fn answer(&self, at: Ticks, until: Ticks) -> Option<&Did> {
         let begun = self.0.partition_point(|did| did.at <= at);
         let now = self.0[..begun].last();
@@ -234,7 +237,7 @@ impl History {
         let late = self.0[begun..].iter().take_while(|did| did.at <= until);
         // Being hit isn't an answer.
         let mut late = late.take_while(|did| did.doing != Doing::Reeling);
-        late.find(|did| did.doing.is_timed()).or(now)
+        late.find(|did| did.doing.is_dodge()).or(now)
     }
 }
 
@@ -348,5 +351,8 @@ mod tests {
         assert_eq!(answer(15, 25), Some((10, Doing::Rolling)));
         // What hit them came after what they did about it.
         assert_eq!(answer(25, 35), Some((20, Doing::Walking)));
+        // Walking is what avoided it, an attack that they began later didn't.
+        let moves = self::moves(&[(0, 1, false), (10, 3, false)]);
+        assert_eq!(moves.answer(5, 12).map(|did| did.at), Some(0));
     }
 }

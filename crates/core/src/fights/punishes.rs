@@ -123,18 +123,16 @@ impl Samples {
         let allowed = |way: Doing| !rules.iter().any(|rule| rule.forbids(way, None));
         let dodge = self.dodge.iter().filter(|(way, _)| allowed(*way));
         let mut dodge: Vec<Ticks> = dodge.map(|(_, length)| *length).collect();
-        let most = |values: &mut Vec<f32>| {
-            values.sort_unstable_by(|a, b| b.total_cmp(a));
-            quarter(values)
-        };
         let hits = self.hits.max(1) as f32;
         dodge.sort_unstable();
         self.free.sort_unstable();
+        self.reach.sort_unstable_by(|a, b| b.total_cmp(a));
+        self.stamina.sort_unstable_by(f32::total_cmp);
         Measured {
             dodge: quarter(&dodge),
             free: quarter(&self.free),
-            reach: most(&mut self.reach),
-            stamina: most(&mut self.stamina).unwrap_or(0.),
+            reach: quarter(&self.reach),
+            stamina: three_quarters(&self.stamina).unwrap_or(0.),
             damage: self.damage / hits,
             stance: self.stance / hits,
             elsewhere: false,
@@ -159,7 +157,8 @@ fn elsewhere(bosses: &[Samples], rules: &[Rule]) -> Measured {
     }
 }
 
-/// What a move was measured to be like.
+/// What a move was measured to be like. Where this says a quarter, it is the middle
+/// one of fewer than four times, and the more careful one of two.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Measured {
     /// How long it takes from its beginning until the player can dodge, and until
@@ -224,9 +223,24 @@ fn moments(delay: Ticks, length: Ticks) -> impl Iterator<Item = Ticks> {
     (delay..=length.min(delay + LONGEST)).step_by(STEP as usize)
 }
 
-/// The value that a quarter of all are at most as far as, in their order.
+/// The value that a quarter of all come before, in their order. Of fewer than four it is
+/// the middle one, because the first one can be an exception.
 fn quarter<T: Copy>(ordered: &[T]) -> Option<T> {
-    ordered.get(ordered.len().checked_sub(1)? / 4).copied()
+    let place = match ordered.len() {
+        few @ 0..4 => few / 2,
+        many => many / 4,
+    };
+    ordered.get(place).copied()
+}
+
+/// The value that three quarters of all come before, in their order. Of fewer than four
+/// it is the middle one as well, and the last one of two.
+fn three_quarters<T: Copy>(ordered: &[T]) -> Option<T> {
+    let place = match ordered.len() {
+        few @ 0..4 => few / 2,
+        many => many - 1 - many / 4,
+    };
+    ordered.get(place).copied()
 }
 
 /// What every move was measured to be like in all fights of the book, in any
@@ -302,7 +316,7 @@ impl Row {
     /// Damage a second, from the beginning of the attack until the player is free.
     pub fn rate(&self) -> Option<f32> {
         let seconds = (self.start + self.measured.until_free()?) as f32 / 1e7;
-        Some(self.damage / seconds)
+        (seconds > 0.).then_some(self.damage / seconds)
     }
 
     /// When the player can avoid something again, after the attack began.
@@ -406,16 +420,32 @@ impl Attack {
             .collect()
     }
 
-    /// The openings after the uses in question: those in which the player attacked,
-    /// those in which they waited, or all.
+    /// The openings after the uses in question that count: those in which the player
+    /// attacked, those in which they waited, or all. Nobody can do either in one of
+    /// which another boss or failing left nothing.
     pub fn openings(&self, which: Which, attacked: Option<bool>) -> Lengths {
         let mut lengths = Lengths::default();
         for one in self.uses.iter().filter(|one| which.has(one)) {
-            if let Some(opening) = one.opening
-                && attacked.is_none_or(|attacked| attacked == one.attacked)
-            {
-                lengths.add(opening.length(), opening.cut);
+            let Some(opening) = one.opening.filter(|opening| one.counts(opening.from)) else {
+                continue;
+            };
+            let until = one.until.unwrap_or(opening.until).min(opening.until);
+            let is_one = |attacked: bool| attacked == one.attacked && until > opening.from;
+            if attacked.is_none_or(is_one) {
+                let cut = opening.cut || until < opening.until;
+                lengths.add(until - opening.from, cut);
             }
+        }
+        lengths
+    }
+
+    /// The openings that the boss left after the uses in question, whether or not it
+    /// counts what the player did then.
+    pub fn left_openings(&self, which: Which) -> Lengths {
+        let mut lengths = Lengths::default();
+        let uses = self.uses.iter().filter(|one| which.has(one));
+        for opening in uses.filter_map(|one| one.opening) {
+            lengths.add(opening.length(), opening.cut);
         }
         lengths
     }
@@ -482,6 +512,10 @@ pub(super) fn find_missed(attack: &mut Attack, book: &Book, measured: &HashMap<M
         let Some(opening) = one.opening.filter(counts) else {
             continue;
         };
+        let opening = Opening {
+            until: one.until.unwrap_or(opening.until).min(opening.until),
+            ..opening
+        };
         let story: &Arc<_> = &book.entries[one.entry].story;
         let thing = story.uses[one.place].thing;
         let busy = story
@@ -510,13 +544,13 @@ pub(super) fn find_missed(attack: &mut Attack, book: &Book, measured: &HashMap<M
 pub(super) fn delay<'a>(attacks: impl IntoIterator<Item = &'a Attack>) -> Ticks {
     let mut delays = Vec::new();
     for one in attacks.into_iter().flat_map(|attack| &attack.uses) {
-        let Some(opening) = one.opening else {
+        let Some(opening) = one.opening.filter(|opening| one.counts(opening.from)) else {
             continue;
         };
         let first = one
             .punishes
             .iter()
-            .find(|done| done.punish.place == Place::After);
+            .find(|done| done.punish.place == Place::After && one.counts(done.punish.chain.at));
         delays.extend(first.map(|done| done.punish.chain.at.saturating_sub(opening.from)));
     }
     if delays.len() < FEWEST {
@@ -530,7 +564,8 @@ pub(super) fn delay<'a>(attacks: impl IntoIterator<Item = &'a Attack>) -> Ticks 
 /// move that hit someone before and has the time, before a part or after the last
 /// one, when it begins `delay` after the part before or later. The boss has to be
 /// near enough and stamina left at that moment in at least half of the uses. Nothing
-/// that `rules` forbid.
+/// that `rules` forbid, and nothing next to a part that only showed when it hit, because
+/// it can come at other times too.
 pub(super) fn find_fits(
     attack: &mut Attack,
     book: &Book,
@@ -546,13 +581,17 @@ pub(super) fn find_fits(
     let mut find = |version: Option<usize>, parts: &[Part], opening: Option<Ticks>| {
         let mut gaps = Vec::new();
         let mut from = 0;
+        let mut known = true;
         for part in parts {
-            gaps.push((
-                Place::Before(part.id),
-                0,
-                from,
-                part.at.saturating_sub(from),
-            ));
+            if known && part.known {
+                gaps.push((
+                    Place::Before(part.id),
+                    0,
+                    from,
+                    part.at.saturating_sub(from),
+                ));
+            }
+            known = part.known;
             from = from.max(part.until);
         }
         if let Some(opening) = opening.filter(|_| !parts.is_empty()) {
@@ -617,9 +656,29 @@ pub(super) fn find_fits(
     }
     for place in 0..attack.versions.len() {
         let which = Which::Version(place);
-        let usual = attack.openings(which, None).usual().map(Usual::ticks);
+        let usual = attack.left_openings(which).usual().map(Usual::ticks);
         let opening = usual.or_else(|| attack.shortest_possible(which, form));
         find(Some(place), &attack.shown_threats(which, form).0, opening);
     }
     attack.fits = fits;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{quarter, three_quarters};
+
+    #[test]
+    fn one_quick_time_out_of_a_few_is_an_exception() {
+        assert_eq!(quarter::<u8>(&[]), None);
+        assert_eq!(quarter(&[10]), Some(10));
+        assert_eq!(quarter(&[10, 20]), Some(20));
+        assert_eq!(quarter(&[10, 20, 30]), Some(20));
+        // From here on a quarter of them are quicker.
+        assert_eq!(quarter(&[10, 20, 30, 40]), Some(20));
+        assert_eq!(quarter(&[1, 2, 3, 4, 5, 6, 7, 8]), Some(3));
+        // The other way around, two times don't make it lower than either was.
+        assert_eq!(three_quarters(&[10, 20]), Some(20));
+        assert_eq!(three_quarters(&[10, 20, 30]), Some(20));
+        assert_eq!(three_quarters(&[1, 2, 3, 4, 5, 6, 7, 8]), Some(6));
+    }
 }

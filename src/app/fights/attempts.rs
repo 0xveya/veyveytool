@@ -1029,7 +1029,7 @@ mod tests {
     use super::{Bar, Chart, Entry, Measure, Mode, Period, Span, Ticks, Widths};
     use super::{bar, counted, fight_at, visible};
     use std::sync::Arc;
-    use veyveytool_core::fights::book::Story;
+    use veyveytool_core::fights::book::{Blame, Story};
     use veyveytool_core::fights::summary::Summary;
     use veyveytool_fights::attempt::{Cause, Phase, Verdict};
 
@@ -1065,6 +1065,7 @@ mod tests {
                 hits: 0,
             },
             fatal: None,
+            blame: Blame::default(),
             hits: 0,
             story: Arc::new(Story::default()),
             movement: None,

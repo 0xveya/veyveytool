@@ -134,6 +134,14 @@ pub(super) fn share_view(share: Share, width: f32) -> Div {
         }))
 }
 
+/// Where the real share most likely is, such as "Likely 19–51%".
+pub(super) fn likely_name(share: Share) -> String {
+    match share.likely() {
+        Some((low, high)) => format!("Likely {:.0}–{:.0}%", low * 100., high * 100.),
+        None => "Too few to tell".into(),
+    }
+}
+
 /// How many parts there are, such as "2–3 parts".
 pub(super) fn parts_name(fewest: usize, most: usize) -> String {
     match (fewest, most) {
@@ -318,12 +326,22 @@ impl Desktop {
         let rules = book.rules(&wanted.categories);
         self.fights.listed_for = Some(wanted.clone());
         cx.spawn(async move |this, cx| {
-            let lists = cx
+            let (lists, learned) = cx
                 .background_executor()
-                .spawn(async move { attacks::list(&book, &scope, &forms, &rules) })
+                .spawn(async move {
+                    let lists = attacks::list(&book, &scope, &forms, &rules);
+                    let mut book = Book::clone(&book);
+                    (lists, book.learn(&forms).then_some(book))
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.fights.listed_for == Some(wanted) {
+                // Another book can have been read meanwhile.
+                let is_same = this.fights.read.as_ref() == Some(&wanted.version);
+                if is_same && this.fights.listed_for == Some(wanted) {
+                    if let Some(book) = learned {
+                        this.fights.book = Some(Arc::new(book));
+                        this.fights.learned += 1;
+                    }
                     this.fights.take_lists(lists);
                     cx.notify();
                     cx.refresh_windows();
@@ -523,11 +541,18 @@ impl Desktop {
                     1 => "1 use".to_owned(),
                     uses => format!("{uses} uses"),
                 };
-                (format!("{name}, {uses}"), Some(muted(uses)))
+                (
+                    format!("{name}, {uses}"),
+                    Some(muted(uses).into_any_element()),
+                )
             }
             _ => {
                 let about = format!("{name}, hit you {} of {}", hit.some, hit.all);
-                (about, Some(share_view(hit, 104.)))
+                let numbers = share_view(hit, 104.).id("hit");
+                let numbers = numbers.tooltip(move |window, cx| {
+                    gpui::component::tooltip::Tooltip::new(likely_name(hit)).build(window, cx)
+                });
+                (about, Some(numbers.into_any_element()))
             }
         };
         row()

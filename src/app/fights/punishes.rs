@@ -92,7 +92,10 @@ impl Order {
                 Column::Landed => a.landed.some.cmp(&b.landed.some),
                 Column::Damage => a.damage.total_cmp(&b.damage),
                 Column::Stance => a.stance.total_cmp(&b.stance),
-                Column::Rate => a.rate().partial_cmp(&b.rate()).expect("a real number"),
+                Column::Rate => {
+                    let rate = |row: &Row| row.rate().unwrap_or(-1.);
+                    rate(a).total_cmp(&rate(b))
+                }
                 Column::Hit => {
                     let share = |row: &Row| row.hit.some as f32 / row.hit.all.max(1) as f32;
                     share(a).total_cmp(&share(b))
@@ -317,6 +320,7 @@ impl Desktop {
         let which = self.fights.shown_uses(attack);
         let listed = self.fights.listed_punishes(list, attack, parts);
         let all = attack.openings(which, None);
+        let left = attack.left_openings(which);
         let attacked = attack.openings(which, Some(true));
         let waited = attack.openings(which, Some(false));
         // Whoever only ever did one of both wants to see that.
@@ -326,8 +330,8 @@ impl Desktop {
             is_waited => is_waited,
         };
         let lengths = match is_waited {
-            // Those that were never tried have to fit into any of them.
-            _ if listed.fits => &all,
+            // Those that were never tried have to fit into whatever the boss leaves.
+            _ if listed.fits => &left,
             true => &waited,
             false => &attacked,
         };
@@ -522,11 +526,12 @@ impl Desktop {
                 let used = attack.uses.get(*place)?;
                 let entry = book.as_ref()?.entries.get(used.entry)?;
                 let opening = used.opening?;
+                let until = used.until.unwrap_or(opening.until).min(opening.until);
                 let name = format!(
                     "{}, {} · {}",
                     dodges::fight_name(entry),
                     clock(entry.played(opening.from)),
-                    seconds(opening.length())
+                    seconds(until.saturating_sub(opening.from))
                 );
                 Some((name, Edit::OpenAt(entry.id, used.place)))
             })
@@ -827,14 +832,25 @@ impl Desktop {
                 row_.rate().map_or("–".into(), whole),
                 share(row_.hit),
             ];
-            let elsewhere = row_.measured.elsewhere;
+            // Of what was tried here, only how long it takes was seen elsewhere.
+            let elsewhere = |place: usize| {
+                row_.measured.elsewhere
+                    && (row_.landed.all == 0 || COLUMNS[place + 2].0 == Column::Rate)
+            };
+            let taken = row_.hit;
             let values = values.into_iter().enumerate();
             let values = values.filter(|(place, _)| has(place + 2));
             let values = values.map(|(place, value)| {
                 cell(place + 2)
                     .id(("value", place))
                     .when(place == 4 && hits, |s| s.text_color(rgb(FAILED)))
-                    .when(elsewhere, |s| {
+                    .when(place == 4 && taken.all > 0, |s| {
+                        s.tooltip(move |window, cx| {
+                            gpui::component::tooltip::Tooltip::new(attacks::likely_name(taken))
+                                .build(window, cx)
+                        })
+                    })
+                    .when(elsewhere(place), |s| {
                         s.text_color(rgb(MUTED)).tooltip(|window, cx| {
                             gpui::component::tooltip::Tooltip::new("Against other bosses")
                                 .build(window, cx)
@@ -950,6 +966,7 @@ mod tests {
             animation: attack,
             at: from * TENTH,
             until: (from + 2) * TENTH,
+            known: true,
             hit: Default::default(),
             far: 0,
             tries: Vec::new(),

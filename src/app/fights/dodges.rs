@@ -454,10 +454,7 @@ impl Desktop {
             1 => String::new(),
             _ => format!(", part {}", cell.part + 1),
         };
-        let likely = way
-            .hit
-            .likely()
-            .map(|(low, high)| format!("likely {:.0}–{:.0}%", low * 100., high * 100.));
+        let likely = way.hit.likely().map(|_| attacks::likely_name(way.hit));
         let key = |hit: bool| {
             row()
                 .gap(dp(4.))
@@ -807,6 +804,7 @@ mod tests {
             animation: 3000,
             at: 0,
             until: 0,
+            known: true,
             hit: Default::default(),
             far: 0,
             tries,

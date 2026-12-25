@@ -1,7 +1,7 @@
 //! What each attack of a boss did in the fights that count.
 use super::{
     behavior::{Next, Spot},
-    book::{Book, Entry, Fatal},
+    book::{Book, Entry, Story},
     punishes::{self, Done, Measured, Move},
     scope::Scope,
 };
@@ -12,7 +12,7 @@ use std::{
 };
 use veyveytool_fights::{
     Ticks,
-    attacks::{Came, Fight, Moves, Threat, Tried, tried},
+    attacks::{Came, Fight, Hit, Moves, Threat, Tried, tried},
     lengths::Usual,
     openings::{Opening, openings},
     player::{Did, Doing},
@@ -42,8 +42,9 @@ impl Form {
 /// One use of an act.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Used {
-    /// The place of the fight in the book, and of the use in its story.
+    /// The place of the fight in the book, its ID, and the place of the use in its story.
     pub entry: usize,
+    pub fight: i64,
     pub place: usize,
     pub at: Ticks,
     /// The animations of its attacks.
@@ -182,6 +183,8 @@ pub struct Part {
     /// began.
     pub at: Ticks,
     pub until: Ticks,
+    /// Whether the game's files say when it can hit. Otherwise this is only when it did.
+    pub known: bool,
     /// Out of the times it got to the player.
     pub hit: Share,
     /// How often the player was too far away for it.
@@ -272,14 +275,15 @@ impl Attack {
                         animation: one.attacks[threat.attack],
                         at: 0,
                         until: 0,
+                        known: threat.came != Came::Unknown,
                         hit: Share::default(),
                         far: 0,
                         tries: Vec::new(),
                     };
                     (Default::default(), part)
                 });
-                let (kind, at) = match threat.came {
-                    Came::Close { at, .. } => (0, at),
+                let (kind, at) = match (threat.came, threat.hit) {
+                    (Came::Close { at, .. }, _) | (_, Some(Hit { at, .. })) => (0, at),
                     _ => (1, threat.from),
                 };
                 let until = threat.span().1.max(at);
@@ -350,6 +354,7 @@ impl Attack {
                     animation,
                     at: (window.from * 10_000_000.) as Ticks,
                     until: (window.until * 10_000_000.) as Ticks,
+                    known: true,
                     hit: Share::default(),
                     far: 0,
                     tries: Vec::new(),
@@ -392,15 +397,8 @@ pub fn list(
     rules: &[Rule],
 ) -> Vec<Attacks> {
     let same = same_attacks(book, forms);
-    let mut fights: Vec<Fought> = book
-        .entries
-        .iter()
-        .enumerate()
-        .map(|(place, entry)| Fought::new(place, entry, forms, &same))
-        .collect();
-    learn(&mut fights);
     let (mut met, mut others) = (Met::new(), Met::new());
-    for fight in fights {
+    for fight in fought(book, forms) {
         fight.add(scope, &mut met, &mut others);
     }
     let known = forms.keys().filter(|_| book.entries.is_empty());
@@ -415,6 +413,11 @@ pub fn list(
             let mut others = others.remove(&param).unwrap_or_default();
             others.values_mut().for_each(finish);
             let phases = only_phases(book.phases, [&met, &others]);
+            let hands = scope.filters.hands;
+            let held = |one: &Move| hands.is_none_or(|hands| hands == one.hands);
+            let usable = measured.iter().filter(|(one, _)| held(one));
+            let usable = usable.map(|(one, measured)| (one.clone(), *measured));
+            let usable: HashMap<Move, Measured> = usable.collect();
             let form = forms.get(&param).cloned().unwrap_or_default();
             for attack in met.values_mut() {
                 finish(attack);
@@ -437,7 +440,7 @@ pub fn list(
                 if let Some(other) = others.get(&attack.act) {
                     add_versions(attack, other);
                 }
-                punishes::find_fits(attack, book, &form, (&measured, rules), delay);
+                punishes::find_fits(attack, book, &form, (&usable, rules), delay);
             }
             Attacks {
                 param,
@@ -476,16 +479,86 @@ fn same_attacks(book: &Book, forms: &HashMap<u32, Arc<Form>>) -> HashMap<u32, u3
         .collect()
 }
 
-/// What came of one use of a fight, and the opening after it. `forms` has what is
-/// known about each form.
+/// What came of one use of a fight, and the opening after it. Both are given by their
+/// place, and `lists` has what is known about the attacks. They can be from before a
+/// fight was deleted.
 pub(super) fn outcome(
-    entry: &Entry,
-    place: usize,
-    forms: &HashMap<u32, Arc<Form>>,
+    book: &Book,
+    (entry, place): (usize, usize),
+    lists: &[Attacks],
 ) -> Option<(Tried, Option<Opening>)> {
-    let mut tried = Fought::new(0, entry, forms, &HashMap::new()).tried;
-    let opening = *openings(&entry.story.uses, &tried).get(place)?;
+    let mut uses = lists
+        .iter()
+        .flat_map(|list| &list.met)
+        .flat_map(|attack| &attack.uses);
+    let fight = book.entries.get(entry)?.id;
+    if let Some(used) = uses.find(|one| (one.fight, one.place) == (fight, place)) {
+        return Some((used.tried.clone(), used.opening));
+    }
+    // It is one of those that aren't in question.
+    let forms: HashMap<u32, Arc<Form>> = lists
+        .iter()
+        .flat_map(|list| {
+            let params = [list.param].into_iter().chain(list.also.iter().copied());
+            params.map(|param| (param, Arc::clone(&list.form)))
+        })
+        .collect();
+    let mut tried = fought(book, &forms).swap_remove(entry).tried;
+    let opening = *openings(&book.entries[entry].story.uses, &tried).get(place)?;
     Some((tried.swap_remove(place), opening))
+}
+
+/// Which use hit the player each time that they were hit, by its place in the story.
+pub(super) fn hits_by(story: &Story, forms: &HashMap<u32, Arc<Form>>) -> Vec<Option<usize>> {
+    let mut by = vec![None; story.taken().count()];
+    let (_, tried) = tried_in(story, forms, &HashMap::new());
+    for (place, one) in tried.iter().enumerate() {
+        for &nth in &one.struck {
+            by[nth] = Some(place);
+        }
+    }
+    by
+}
+
+/// What came of each use of a fight, with the NPC parameter of each boss by its
+/// number: that of the one that stands for it in `same`.
+fn tried_in(
+    story: &Story,
+    forms: &HashMap<u32, Arc<Form>>,
+    same: &HashMap<u32, u32>,
+) -> (HashMap<u32, u32>, Vec<Tried>) {
+    let bosses: HashMap<u32, u32> = story
+        .bosses()
+        .map(|(thing, param)| (thing, same.get(&param).copied().unwrap_or(param)))
+        .collect();
+    let moves = |thing| forms.get(bosses.get(&thing)?)?.moves.as_ref();
+    let fight = Fight {
+        events: &story.events,
+        uses: &story.uses,
+        player: &story.player,
+        distances: &story.distances,
+    };
+    let tried = tried(fight, moves);
+    (bosses, tried)
+}
+
+/// Every fight of the book with what all of them told about the attacks.
+fn fought<'a>(book: &'a Book, forms: &HashMap<u32, Arc<Form>>) -> Vec<Fought<'a>> {
+    let same = same_attacks(book, forms);
+    let entries = book.entries.iter().enumerate();
+    let mut fights: Vec<Fought> = entries
+        .map(|(place, entry)| {
+            let (bosses, tried) = tried_in(&entry.story, forms, &same);
+            Fought {
+                place,
+                entry,
+                bosses,
+                tried,
+            }
+        })
+        .collect();
+    learn(&mut fights);
+    fights
 }
 
 /// The acts of every form, by its NPC parameter.
@@ -503,33 +576,7 @@ struct Fought<'a> {
     tried: Vec<Tried>,
 }
 
-impl<'a> Fought<'a> {
-    fn new(
-        place: usize,
-        entry: &'a Entry,
-        forms: &HashMap<u32, Arc<Form>>,
-        same: &HashMap<u32, u32>,
-    ) -> Self {
-        let story = &entry.story;
-        let bosses = story.bosses();
-        let bosses: HashMap<u32, u32> = bosses
-            .map(|(thing, param)| (thing, same.get(&param).copied().unwrap_or(param)))
-            .collect();
-        let moves = |thing| forms.get(bosses.get(&thing)?)?.moves.as_ref();
-        let fight = Fight {
-            events: &story.events,
-            uses: &story.uses,
-            player: &story.player,
-            distances: &story.distances,
-        };
-        Self {
-            place,
-            entry,
-            tried: tried(fight, moves),
-            bosses,
-        }
-    }
-
+impl Fought<'_> {
     /// Adds its uses to those of the same act: to `others` when they don't count.
     fn add(self, scope: &Scope, met: &mut Met, others: &mut Met) {
         let until = scope.filters.until(self.entry);
@@ -543,6 +590,7 @@ impl<'a> Fought<'a> {
             stance: &story.stance,
         };
         let punishes = veyveytool_fights::punishes::punishes(fight, &self.tried, &openings);
+        let deadly = entry.blame.failed();
         let found = self.tried.into_iter().zip(openings).zip(punishes);
         for ((place, one), ((tried, opening), punishes)) in story.uses.iter().enumerate().zip(found)
         {
@@ -555,8 +603,16 @@ impl<'a> Fought<'a> {
             };
             let attack = found.entry(param).or_default().entry(one.act).or_default();
             attack.act = one.act;
+            let ended = deadly.is_some_and(|nth| tried.struck.contains(&nth));
+            attack.ended += usize::from(ended);
+            // What the player did afterwards doesn't count.
+            let opening_counts = opening.map(|opening| {
+                let over = until.map_or(opening.until, |until| until.max(opening.from));
+                (opening.from, opening.until.min(over))
+            });
             attack.uses.push(Used {
                 entry: self.place,
+                fight: entry.id,
                 place,
                 at: one.at,
                 attacks: one.attacks().map(|played| played.id).collect(),
@@ -564,13 +620,10 @@ impl<'a> Fought<'a> {
                 tried,
                 landed: story.landed(one.thing, one.at, one.until),
                 opening,
-                attacked: opening.is_some_and(|opening| {
-                    let attacks = Doing::Attacking;
-                    story.player.did(attacks, opening.from, opening.until)
-                }),
-                landed_after: opening.map_or(0, |opening| {
-                    story.landed(one.thing, opening.from, opening.until)
-                }),
+                attacked: opening_counts
+                    .is_some_and(|(from, until)| story.player.did(Doing::Attacking, from, until)),
+                landed_after: opening_counts
+                    .map_or(0, |(from, until)| story.landed(one.thing, from, until)),
                 missed: false,
                 phase: entry.phase(one.at),
                 forced: story.is_forced(one),
@@ -586,22 +639,6 @@ impl<'a> Fought<'a> {
                 // Until every version is known.
                 version: (!one.interrupted).then_some(0),
             });
-        }
-        if let Some(Fatal::Act(fatal)) = entry.fatal
-            && let Some((at, _)) = entry.summary.verdict.failed
-        {
-            let by = story.uses.iter().rev().find(|one| {
-                story.act(one) == fatal
-                    && (one.at..=one.until).contains(&at)
-                    && self.bosses.contains_key(&one.thing)
-            });
-            let by = by.filter(|one| scope.has(self.place, entry, one));
-            let ended = by
-                .and_then(|one| met.get_mut(&self.bosses[&one.thing]))
-                .and_then(|attacks| attacks.get_mut(&fatal.act));
-            if let Some(attack) = ended {
-                attack.ended += 1;
-            }
         }
     }
 }
@@ -716,24 +753,24 @@ impl Version {
     }
 }
 
-/// The acts that only come in one of `phases`. An act that never came in the others is
-/// only one of them when it would have come often enough there to be compared, if it
-/// were as likely.
+/// The acts that the boss only picks itself in one of `phases`. An act that never came
+/// in the others is only one of them when it came often enough to be compared, and also
+/// would have in the others if it were as likely there.
 fn only_phases(phases: usize, met: [&BTreeMap<u8, Attack>; 2]) -> HashMap<u8, usize> {
     let mut counts: BTreeMap<u8, Vec<usize>> = BTreeMap::new();
     let mut all = vec![0; phases];
-    let attacks = met.into_iter().flat_map(BTreeMap::values);
-    for one in attacks.flat_map(|attack| attack.uses.iter().map(|one| (attack.act, one))) {
-        let (act, phase) = (one.0, one.1.phase);
-        counts.entry(act).or_insert_with(|| vec![0; phases])[phase] += 1;
-        all[phase] += 1;
+    for attack in met.into_iter().flat_map(BTreeMap::values) {
+        for one in attack.uses.iter().filter(|one| !one.forced) {
+            counts.entry(attack.act).or_insert_with(|| vec![0; phases])[one.phase] += 1;
+            all[one.phase] += 1;
+        }
     }
     let only = counts.into_iter().filter_map(|(act, counts)| {
         let phase = counts.iter().position(|count| *count > 0)?;
         let elsewhere = all.iter().sum::<usize>() - all[phase];
         let alone = counts.iter().sum::<usize>() == counts[phase];
         let expected = counts[phase] * elsewhere / all[phase];
-        (alone && expected >= FEWEST).then_some((act, phase))
+        (alone && expected.min(counts[phase]) >= FEWEST).then_some((act, phase))
     });
     only.collect()
 }
@@ -991,12 +1028,16 @@ pub(super) mod tests {
 
     /// The same with everything else it does.
     fn list_with(book: &Book, window: Window) -> Attacks {
+        list_in(book, &all_of(&vec![true; book.entries.len()]), window)
+    }
+
+    fn list_in(book: &Book, scope: &Scope, window: Window) -> Attacks {
         let form = Form {
             moves: Some(Moves::new([(3000, vec![window])])),
             ..Form::default()
         };
         let forms = HashMap::from([(ONE, Arc::new(form))]);
-        let lists = list(book, &all_of(&vec![true; book.entries.len()]), &forms, &[]);
+        let lists = list(book, scope, &forms, &[]);
         lists.into_iter().find(|list| list.param == ONE).unwrap()
     }
 
@@ -1084,10 +1125,14 @@ pub(super) mod tests {
             (10, Plays(1, 3000)),
             (12, Pick(2, 7)),
             (12, Plays(2, 3000)),
+            // Spirit ashes pick acts as well.
+            (13, Pick(3, 7)),
+            (13, Plays(3, 3000)),
             // Both are attacking when the second one kills.
             (15, Hits(2, 100)),
             (15, Dies),
         ]]);
+        assert_eq!(book.entries[0].story.uses.len(), 2);
         let lists = lists(&book);
         // The one that hit comes first.
         let params: Vec<u32> = lists.iter().map(|list| list.param).collect();
@@ -1272,18 +1317,25 @@ pub(super) mod tests {
     fn phases_have_their_own_attacks() {
         // The game's flag of Morgott, whose name changes when the second phase begins.
         const MORGOTT: &str = "11000800";
-        let acts = [&[7; 8][..], &[9], &[7; 2], &[8; 6]].concat();
-        let mut fight = Vec::new();
-        for (at, act) in (1..).map(|turn| turn * 20).zip(acts) {
-            if at == 200 {
-                fight.push((at, Does::Renames(1)));
+        let fight = |phases: [&[u8]; 2]| {
+            let mut fight = Vec::new();
+            for (at, act) in (1..).map(|turn| turn * 20).zip(phases.concat()) {
+                if at == 20 * (phases[0].len() as Ticks + 1) {
+                    fight.push((at, Does::Renames(1)));
+                }
+                fight.extend([
+                    (at, Pick(1, act)),
+                    (at, Plays(1, 3000)),
+                    (at + 9, Plays(1, 0)),
+                ]);
             }
-            fight.extend([
-                (at, Pick(1, act)),
-                (at, Plays(1, 3000)),
-                (at + 9, Plays(1, 0)),
-            ]);
-        }
+            fight
+        };
+        // An act that came only twice says nothing, however long the first phase was.
+        let twice = fight([&[7; 20], &[7, 9, 9]]);
+        let rare = lists(&book_against(MORGOTT, &[&twice])).remove(0);
+        assert_eq!(rare.met[1].phase, None);
+        let fight = fight([&[7, 7, 7, 7, 7, 7, 7, 7, 9], &[7, 7, 8, 8, 8, 8, 8, 8]]);
         let book = book_against(MORGOTT, &[&fight]);
         assert_eq!((book.phases, &book.phase_forms), (2, &None));
         let met = |phase| {
@@ -1395,6 +1447,48 @@ pub(super) mod tests {
         assert_eq!((ways[0].hit.some, ways[0].hit.all), (1, 2));
     }
 
+    #[test]
+    fn a_hit_belongs_to_the_attack_that_shot_it_everywhere() {
+        let window = |attack| Window {
+            from: 0.,
+            until: 0.1,
+            attacks: vec![attack],
+            reach: Vec::new(),
+        };
+        let moves = Moves::new([(3000, vec![window(1)]), (3001, vec![window(2)])]);
+        let form = Form {
+            moves: Some(moves),
+            ..Form::default()
+        };
+        let forms = HashMap::from([(ONE, Arc::new(form))]);
+        let mut book = book_of(&[&[
+            (10, Pick(1, 7)),
+            (10, Plays(1, 3000)),
+            (30, Pick(1, 8)),
+            (30, Plays(1, 3001)),
+            (35, Hits(1, 100)),
+            (35, Dies),
+        ]]);
+        let fatal = |book: &Book, act| {
+            let act = book::BossAct { param: ONE, act };
+            assert_eq!(book.entries[0].fatal, Some(book::Fatal::Act(act)));
+        };
+        // All that is known without the game's files is what went on by then.
+        fatal(&book, 8);
+        assert!(book.learn(&forms) && !book.learn(&forms));
+        fatal(&book, 7);
+        let entry = &book.entries[0];
+        let lines = book::moments(&entry.story.events, entry);
+        let hit = lines.iter().filter(|line| !line.taken.is_empty());
+        assert_eq!(hit.map(|line| line.used).collect::<Vec<_>>(), [Some(0)]);
+        let list = list(&book, &all_of(&[true]), &forms, &[]).remove(0);
+        let ended = list
+            .met
+            .iter()
+            .map(|one| (one.act, one.hit.some, one.ended));
+        assert_eq!(ended.collect::<Vec<_>>(), [(7, 1, 1), (8, 0, 0)]);
+    }
+
     /// An attack that can hit until 1.7 s, and the next one that can from 6.5 s on,
     /// with what the player does and how things are.
     fn opening(extra: &[(Ticks, Does)]) -> Vec<(Ticks, Does)> {
@@ -1449,6 +1543,39 @@ pub(super) mod tests {
         assert_eq!(row.damage, 150.);
         assert_eq!((row.start, row.end()), (10 * TENTH, Some(20 * TENTH)));
         assert_eq!(attack.missed(Which::All), [2]);
+    }
+
+    #[test]
+    fn openings_before_failing_end_when_the_attempt_failed() {
+        // It fails 1.3 s after the last part, and then the player attacks. The first
+        // one fails before the opening, and practice doesn't count at all.
+        let fight = |fails| opening(&[(fails, Hits(2, 100)), (35, Does::Moves(30_500))]);
+        let mut book = book_of(&[&fight(15), &fight(30), &fight(30)]);
+        book.entries[2].mode = Mode::Practice;
+        let filters = Filters {
+            before_failing: true,
+            ..Filters::default()
+        };
+        let scope = Scope {
+            filters,
+            ..all_of(&[true; 3])
+        };
+        let list = list_in(&book, &scope, window());
+        let openings = |attacked| {
+            let lengths = list.met[0].openings(Which::All, attacked);
+            (lengths.len(), lengths.usual())
+        };
+        assert_eq!(openings(None), (1, Some(Usual::AtLeast(13 * TENTH))));
+        assert_eq!(openings(Some(true)), (0, None));
+        // What once took them a second would have fit before one of them failed.
+        let punish = [
+            (20, Does::Moves(30_500)),
+            (25, Lands(1, 300)),
+            (30, Does::Moves(27_100)),
+        ];
+        let book = book_of(&[&opening(&punish), &fight(22), &fight(30)]);
+        let list = list_in(&book, &scope, window());
+        assert_eq!(list.met[0].missed(Which::All), [2]);
     }
 
     #[test]
@@ -1555,8 +1682,28 @@ pub(super) mod tests {
         // Without rolling, nobody knows yet when it can be dodged after it.
         assert!(fitting_with(&fight(200, 90), &[Rule::NoRoll])[1].is_empty());
         assert_eq!(fitting_with(&fight(200, 90), &[Rule::NoJump])[1].len(), 1);
+        // Without the game's files, the attack was only seen when it hit.
+        let mut hit = fight(200, 90);
+        hit.push((90, Hits(1, 900)));
+        let list = &lists(&book_of(&[&hit]))[0];
+        assert_eq!(list.met[1].threats(Which::All).0[0].at, 30 * TENTH);
+        assert!(list.met[1].fits.is_empty());
         // The second attack can't be begun without any stamina.
         assert!(fitting(&fight(200, 30))[1].is_empty());
+        // Nor can the attacks of another weapon.
+        let mut other = fight(200, 90);
+        other.push((57, Holds(200)));
+        assert_eq!(fitting(&other)[1].len(), 1);
+        let filters = Filters {
+            hands: Some([200, 0]),
+            ..Filters::default()
+        };
+        let scope = Scope {
+            filters,
+            ..all_of(&[true])
+        };
+        let list = list_in(&book_of(&[&other]), &scope, window());
+        assert!(list.met[0].fits.is_empty());
         let mut far = fight(800, 90);
         assert!(fitting(&far)[1].is_empty());
         // Two seconds later the boss comes near.

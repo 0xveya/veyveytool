@@ -88,7 +88,8 @@ impl Why {
 pub struct Followed {
     pub act: u8,
     pub share: Share,
-    /// What makes it more likely than usual, with how often it came next then.
+    /// What makes it more likely than it otherwise is, with how often it came next
+    /// then.
     pub why: Option<(Why, Share)>,
 }
 
@@ -102,31 +103,32 @@ impl Attack {
             .filter(|one| which.has(one))
             .filter_map(|one| one.next)
             .collect();
-        let share = |act: u8, why: Option<Why>| {
+        let share = |act: u8, which: &dyn Fn(&Next) -> bool| {
             let mut share = Share::default();
-            for next in &nexts {
-                if why.is_none_or(|why| why.has(next)) {
-                    share.add(next.act == act);
-                }
+            for next in nexts.iter().filter(|next| which(next)) {
+                share.add(next.act == act);
             }
             share
         };
         let mut acts: BTreeMap<u8, Share> = BTreeMap::new();
         for next in &nexts {
             acts.entry(next.act)
-                .or_insert_with(|| share(next.act, None));
+                .or_insert_with(|| share(next.act, &|_| true));
         }
         let mut followed: Vec<Followed> = acts
             .into_iter()
             .map(|(act, all)| {
-                let usual = all.some as f32 / all.all as f32;
-                // It has to be more likely even if it was lucky.
                 let surely = |why: &(Why, Share)| why.1.likely().map_or(0., |likely| likely.0);
                 let often = |why: &(Why, Share)| why.1.share() >= Some(OFTEN);
+                // It has to be more likely even if it was lucky and the others weren't.
+                let more = |why: &(Why, Share)| {
+                    let others = share(act, &|next| !why.0.has(next));
+                    others.likely().is_some_and(|others| surely(why) > others.1)
+                };
                 let why = WHYS
                     .into_iter()
-                    .map(|why| (why, share(act, Some(why))))
-                    .filter(|why| often(why) && surely(why) > usual)
+                    .map(|why| (why, share(act, &|next| why.has(next))))
+                    .filter(|why| often(why) && more(why))
                     .max_by(|a, b| surely(a).total_cmp(&surely(b)));
                 Followed {
                     act,

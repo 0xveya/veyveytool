@@ -184,13 +184,14 @@ mod tests {
     use Does::{Hits, Lands, Plays, Stance};
 
     /// Attack 3000 of a boss can hit after 1 and after 2 seconds, for 0.2 s. Attack
-    /// 3001 shoots something after 0.5 s and can hit after 1 second.
+    /// 3001 shoots something after 0.5 s and can hit after 1 second. Attack 3002 can
+    /// hit from 1 to 3 seconds.
     fn fight(list: &[(Ticks, Does)]) -> (Vec<Option<Opening>>, Vec<Vec<Punish>>) {
         let mut events = Vec::new();
         for (at, does) in list {
             let event = match *does {
                 Plays(thing, id) => {
-                    if matches!(id, 3000 | 3001) {
+                    if matches!(id, 3000..=3002) {
                         events.push(Timed {
                             at: at * TENTH,
                             event: Event::Act {
@@ -239,9 +240,14 @@ mod tests {
             attacks: vec![attack],
             reach: Vec::new(),
         };
+        let flames = Window {
+            until: 3.,
+            ..window(1., 3)
+        };
         let moves = Moves::new([
             (3000, vec![window(1., 1), window(2., 1)]),
             (3001, vec![window(0.5, 2), window(1., 1)]),
+            (3002, vec![flames]),
         ]);
         let uses = crate::uses::uses(&events);
         let player = History::new(&events, motion);
@@ -340,6 +346,17 @@ mod tests {
             .map(|one| (one.place, one.hits))
             .collect();
         assert_eq!(found, [(Place::After, 1), (Place::Before(0), 1)]);
+    }
+
+    #[test]
+    fn another_boss_can_leave_nothing_of_an_opening() {
+        let (openings, _) = fight(&[
+            (0, Plays(BOSS, 3000)),
+            // It can hit until after the first one can again.
+            (10, Plays(OTHER, 3002)),
+            (21, Plays(BOSS, 3000)),
+        ]);
+        assert_eq!(spans(&openings)[0], Some((31, 31, false)));
     }
 
     #[test]

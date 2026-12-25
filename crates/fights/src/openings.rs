@@ -21,8 +21,9 @@ impl Opening {
     }
 }
 
-/// The opening after each use. `None` when more of the attack could have followed,
-/// and when it isn't known when it can hit.
+/// The opening after each use, which is empty when another boss attacked until the next
+/// attack of its own. `None` when more of the attack could have followed, and when it isn't known when
+/// it can hit.
 pub fn openings(uses: &[Use], tried: &[Tried]) -> Vec<Option<Opening>> {
     let threats = || uses.iter().zip(tried).enumerate();
     // When any boss can hit, by when that begins.
@@ -45,16 +46,22 @@ pub fn openings(uses: &[Use], tried: &[Tried]) -> Vec<Option<Opening>> {
                 return None;
             }
             let own = dangers.iter().filter(|(_, _, other)| *other == place);
-            let mut from = own.map(|(_, until, _)| *until).max()?;
+            let over = own.map(|(_, until, _)| *until).max()?;
+            let mut from = over;
             let mut next = None;
             for &(begins, ends, other) in dangers.iter().filter(|danger| danger.2 != place) {
                 if begins > from {
                     next = Some(begins);
                     break;
                 }
-                // Its next attack can hit before what it shot in this one landed.
                 if uses[other].thing == one.thing && other > place {
-                    return None;
+                    // Its next attack can hit before what it shot in this one landed,
+                    // unless it is the others who left no time until then.
+                    return (begins > over).then_some(Opening {
+                        from: begins,
+                        until: begins,
+                        cut: false,
+                    });
                 }
                 // Another boss is still attacking.
                 from = from.max(ends);

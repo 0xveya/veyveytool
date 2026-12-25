@@ -232,8 +232,18 @@ impl Threat {
         };
         if close {
             self.came = Came::Close { at, distance };
-            self.answer = player.answer(at, at + LATE).copied();
+            self.answer = self.answered(player);
         }
+    }
+
+    /// What the player did about it, when it got to them without a hit.
+    fn answered(&self, player: &History) -> Option<Did> {
+        let Came::Close { at, .. } = self.came else {
+            return None;
+        };
+        // Once it can't hit anymore, there is nothing left to dodge.
+        let late = (at + LATE).min(self.span().1 + EARLY);
+        player.answer(at, late).copied()
     }
 }
 
@@ -259,6 +269,8 @@ pub struct Tried {
     pub threats: Vec<Threat>,
     /// Hits that none of the parts explains.
     pub other: Option<Hit>,
+    /// All of its hits, as places among all contacts of the fight that hit the player.
+    pub struck: Vec<usize>,
     /// Whether something else began before the last attack was over with its parts.
     pub cut: bool,
 }
@@ -298,8 +310,8 @@ pub fn tried<'a>(fight: Fight, moves: impl Fn(u32) -> Option<&'a Moves>) -> Vec<
             let (threats, cut) = threats(one, moves(one.thing), distances);
             Tried {
                 threats,
-                other: None,
                 cut,
+                ..Tried::default()
             }
         })
         .collect();
@@ -308,14 +320,12 @@ pub fn tried<'a>(fight: Fight, moves: impl Fn(u32) -> Option<&'a Moves>) -> Vec<
         let parts = moves(uses[one].thing)?.parts(played.id)?;
         Some(&parts[threat.part].attacks)
     };
-    for Timed { at, event } in events {
-        let Event::Contact(contact) = event else {
-            continue;
-        };
-        let Some(attacker) = contact
-            .attacker
-            .filter(|who| *who != PLAYER && contact.hits_player())
-        else {
+    let hits = events.iter().filter_map(|timed| match &timed.event {
+        Event::Contact(contact) if contact.hits_player() => Some((&timed.at, contact)),
+        _ => None,
+    });
+    for (nth, (at, contact)) in hits.enumerate() {
+        let Some(attacker) = contact.attacker.filter(|who| *who != PLAYER) else {
             continue;
         };
         let begun = |threat: &&mut Threat| threat.from <= *at + EARLY;
@@ -334,36 +344,36 @@ pub fn tried<'a>(fight: Fight, moves: impl Fn(u32) -> Option<&'a Moves>) -> Vec<
                 })?;
                 Some((one, place))
             });
+        let one = named.map(|(one, _)| one);
+        let Some(one) = one.or_else(|| during(uses, attacker, *at)) else {
+            continue;
+        };
+        let one = &mut tried[one];
+        one.struck.push(nth);
         let hit = match named {
-            Some((one, place)) => &mut tried[one].threats[place].hit,
-            None => {
-                let Some(one) = during(uses, attacker, *at) else {
-                    continue;
-                };
-                let one = &mut tried[one];
-                match one.threats.iter_mut().rfind(begun) {
-                    Some(threat) => &mut threat.hit,
-                    None => &mut one.other,
-                }
-            }
+            Some((_, place)) => &mut one.threats[place].hit,
+            None => match one.threats.iter_mut().rfind(begun) {
+                Some(threat) => &mut threat.hit,
+                None => &mut one.other,
+            },
         };
         Hit::add(hit, *at, contact.damage);
     }
     for (one, tried) in uses.iter().zip(&mut tried) {
         for threat in &mut tried.threats {
-            threat.answer = match (threat.hit, threat.came) {
-                (Some(hit), _) => {
-                    let distance = distances.at(one.thing, hit.at);
-                    threat.came = Came::Close {
-                        at: hit.at,
-                        distance,
-                    };
-                    player.at(hit.at)
-                }
-                (None, Came::Close { at, .. }) => player.answer(at, at + LATE),
-                (None, Came::Short { .. } | Came::Unknown) => None,
+            let Some(hit) = threat.hit else {
+                threat.answer = threat.answered(player);
+                continue;
+            };
+            // Whether the others came close isn't known then, so this one can't be
+            // compared with them.
+            if threat.came != Came::Unknown {
+                threat.came = Came::Close {
+                    at: hit.at,
+                    distance: distances.at(one.thing, hit.at),
+                };
             }
-            .copied();
+            threat.answer = player.at(hit.at).copied();
         }
     }
     tried
@@ -594,6 +604,7 @@ mod tests {
         );
         let tried = tried(fight(&events, &uses), |_| Some(&moves));
         assert_eq!(hits(&tried), [vec![(0, 0, 100)], vec![(0, 0, 100)]]);
+        assert_eq!([&tried[0].struck, &tried[1].struck], [&[0], &[1]]);
     }
 
     #[test]
@@ -618,6 +629,8 @@ mod tests {
         let unknown = tried(fight(&events, &uses), |_| None);
         assert_eq!(hits(&unknown), [[(0, 0, 200)]]);
         assert!(unknown[0].other.is_none());
+        // A hit alone doesn't tell when the others came.
+        assert_eq!(unknown[0].threats[0].came, Came::Unknown);
     }
 
     /// The player rolls at 2.0 s and otherwise walks. The boss is `metres` away.
@@ -682,6 +695,12 @@ mod tests {
         assert!(matches!(came, Came::Close { at, .. } if at == 18 * TENTH));
         // The roll began 0.2 s after it, soon enough to be why it missed.
         assert_eq!(did, Some(Doing::Rolling));
+        // Here it was over by then.
+        let quick = Window {
+            until: 1.9,
+            ..sweep.clone()
+        };
+        assert_eq!(met(quick, 1).1, Some(Doing::Walking));
         // At 3 m, half a metre of which the body fills, it comes 0.15 s later.
         let (came, did) = met(sweep.clone(), 3);
         let Came::Close { at, .. } = came else {

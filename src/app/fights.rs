@@ -183,8 +183,11 @@ pub(super) struct FightsState {
     fight: Option<Arc<Fight>>,
     /// Why it can't be shown.
     fight_problem: Option<String>,
-    /// The fight being read, with the version of the book it is from.
-    reading_fight: Option<(i64, Version)>,
+    /// The fight being read, with the version of the book it is from and how much was
+    /// learned by then.
+    reading_fight: Option<(i64, Version, u64)>,
+    /// Counts how often the attacks told more about the fights that were read.
+    learned: u64,
     asked: Option<Deletion>,
     /// Scroll the chart to the newest fights once it is laid out.
     to_newest: bool,
@@ -682,7 +685,7 @@ impl Desktop {
             self.fights.reading_fight = None;
             return;
         };
-        let wanted = (entry.id, version);
+        let wanted = (entry.id, version, self.fights.learned);
         if self.fights.reading_fight.as_ref() == Some(&wanted) {
             return;
         }
