@@ -73,20 +73,23 @@ impl Desktop {
             .as_ref()
             .and_then(|value| categories.iter().position(|v| v == value));
         let count = matched.len();
-        let mut content = column().size_full().gap_2().p_2();
-        if !categories.is_empty() {
-            content = content.child(
-                self.select(
-                    (context, Selection::Category),
-                    categories,
-                    category,
-                    "All categories",
-                    window,
-                    cx,
-                )
-                .cleanable(true),
+        let found = (count > 0).then(|| {
+            let results = if count == 1 { "result" } else { "results" };
+            muted(format!("{count} {results}")).flex_shrink_0()
+        });
+        let categories = (!categories.is_empty()).then(|| {
+            let select = self.select(
+                (context, Selection::Category),
+                categories,
+                category,
+                "All categories",
+                window,
+                cx,
             );
-        }
+            div().flex_1().max_w(dp(320.)).child(select.cleanable(true))
+        });
+        // As far in as the title above it.
+        let top = row().px_3().gap_3().children(categories).children(found);
         let entity = cx.entity();
         let selected_bg = rgba((self.ui.appearance.accent() << 8) | 0x24);
         let accent = rgb(self.ui.appearance.accent());
@@ -124,11 +127,11 @@ impl Desktop {
                                 .aria_label(name.clone())
                                 .aria_description(detail.clone())
                                 .aria_selected(selected == Some(index))
-                                .h(dp(48.))
-                                .px_2()
+                                .h(dp(32.))
+                                .px_3()
                                 .flex()
-                                .flex_col()
-                                .justify_center()
+                                .items_center()
+                                .gap_3()
                                 .rounded_md()
                                 .when(selected == Some(index), |s| s.bg(selected_bg))
                                 .hover(|s| s.bg(rgb(HOVER)))
@@ -140,10 +143,12 @@ impl Desktop {
                                 })
                                 .child(
                                     label(name)
+                                        .flex_1()
+                                        .min_w_0()
                                         .truncate()
                                         .when(selected == Some(index), |s| s.text_color(accent)),
                                 )
-                                .child(muted(detail).truncate())
+                                .child(muted(detail).w(relative(0.36)).truncate())
                                 .into_any_element()
                         })
                         .collect()
@@ -152,17 +157,12 @@ impl Desktop {
         )
         .track_scroll(&list_scroll)
         .h_full();
-        content
-            .child(if count == 0 {
-                self.no_matches(context, Field::Filter, cx)
-            } else {
-                muted(format!(
-                    "{count} result{}",
-                    if count == 1 { "" } else { "s" }
-                ))
-                .px_2()
-                .into_any_element()
-            })
+        column()
+            .size_full()
+            .gap_2()
+            .pt_1()
+            .child(top)
+            .children((count == 0).then(|| self.no_matches(context, Field::Filter, cx)))
             .child(
                 div()
                     .relative()
@@ -184,7 +184,7 @@ impl Desktop {
         let Some(index) = feature.selected else {
             return column()
                 .p_3()
-                .child(label("Select an entry").font_weight(FontWeight::MEDIUM))
+                .child(muted("Nothing selected"))
                 .into_any_element();
         };
         let Some(entry) = feature.entries.get(index) else {

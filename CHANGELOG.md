@@ -16,6 +16,8 @@ since your build.
 
 - The Camera page looks like the other ones: switches light up as tiles, what
   belongs together is in named groups, and the controls have the full height.
+- Lists of places and items show twice as many entries, with their category in
+  a column of its own.
 
 ### Fixed
 
