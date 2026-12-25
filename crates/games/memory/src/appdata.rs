@@ -34,7 +34,12 @@ pub fn app_data_dir() -> Result<PathBuf, AppDataError> {
 
 const MAX_LINES: usize = 500;
 
+/// Add a line to `errors.log`. Tests make errors on purpose, which are no news
+/// to whoever runs them.
 pub fn log_error(err: &impl Display) -> Result<(), AppDataError> {
+    if cfg!(any(test, feature = "testing")) {
+        return Ok(());
+    }
     log_error_in(&app_data_dir()?, err)
 }
 
