@@ -155,7 +155,6 @@ impl Live {
                 page,
                 version,
                 feed,
-                style,
                 ..
             } = &news.design;
             let message = json!({
@@ -165,7 +164,7 @@ impl Live {
                     encode(page),
                     env!("CARGO_PKG_VERSION"),
                 ),
-                "data": feed.data(&news.scene, style, now_ms()),
+                "data": feed.data(&news.scene, &news.design.whole_style(), now_ms()),
             });
             // Something else has changed.
             if message == sent {

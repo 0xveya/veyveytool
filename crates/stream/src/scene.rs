@@ -30,6 +30,9 @@ pub struct Scene {
 #[serde(rename_all = "camelCase")]
 pub struct Row {
     pub name: String,
+    /// The game it's in, only in a run through several.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub game: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub group: String,
     /// All of them, also those on the way.
@@ -43,12 +46,25 @@ pub struct Row {
 }
 
 impl Scene {
-    pub fn of(game: &str, run: &Run, tally: &Tally, is_running: bool) -> Self {
+    /// `game` is the one that's played, and `name_of` names one by its id.
+    pub fn of(
+        game: &str,
+        run: &Run,
+        tally: &Tally,
+        is_running: bool,
+        name_of: impl Fn(&str) -> String,
+    ) -> Self {
         let at = tally.position(run);
+        let is_long = run.games().len() > 1;
         let row = |(index, split): (usize, &veyveytool_runs::Split)| {
             let (mark, best) = (tally.mark(&split.key), tally.best_mark(&split.key));
             Row {
                 name: split.name.clone(),
+                game: if is_long {
+                    name_of(run.game_of(index))
+                } else {
+                    String::new()
+                },
                 group: split.group.clone(),
                 hits: mark.total(),
                 way: mark.way,

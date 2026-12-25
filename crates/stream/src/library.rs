@@ -72,36 +72,100 @@ impl Design {
     pub fn is_own(&self) -> bool {
         self.page.is_empty()
     }
+
+    /// All settings of one of ours as they are at first. Nothing is known
+    /// about those of others.
+    pub fn first_style(&self) -> Value {
+        (OWN.iter().find(|own| self.is_own() && own.id == self.id))
+            .and_then(|own| serde_json::from_str(own.style).ok())
+            .unwrap_or(Value::Null)
+    }
+
+    /// The settings a page gets: the first ones where nothing else is chosen.
+    pub fn whole_style(&self) -> Value {
+        let mut style = self.first_style();
+        match (&mut style, &self.style) {
+            (Value::Object(style), Value::Object(chosen)) => {
+                style.extend(
+                    chosen
+                        .iter()
+                        .map(|(key, value)| (key.clone(), value.clone())),
+                );
+                Value::from(std::mem::take(style))
+            }
+            (Value::Object(_), _) => style,
+            _ => self.style.clone(),
+        }
+    }
 }
 
 struct Own {
     id: &'static str,
     name: &'static str,
-    feed: Feed,
     html: &'static str,
+    /// All of its settings, as they are at first.
+    style: &'static str,
 }
 
+const LIST: &str = include_str!("../web/list.html");
+
 /// Those that come with the app.
-const OWN: [Own; 3] = [
+const OWN: [Own; 6] = [
     Own {
-        id: "splits",
-        name: "Splits",
-        feed: Feed::Own,
-        html: include_str!("../web/splits.html"),
+        id: "pink",
+        name: "HitCounterManager pink",
+        html: LIST,
+        style: r#"{"theme": "pink", "accent": "", "back": "", "hit": "", "clean": "",
+            "font": "", "size": 20, "plate": 86, "rows": 12, "areas": "off", "bar": true,
+            "title": true, "attempts": true, "ahead": true, "best": true, "time": true}"#,
     },
     Own {
-        id: "bar",
-        name: "Bar",
-        feed: Feed::Own,
-        html: include_str!("../web/bar.html"),
+        id: "classic",
+        name: "HitCounterManager classic",
+        html: LIST,
+        style: r#"{"theme": "classic", "accent": "", "back": "", "hit": "", "clean": "",
+            "font": "", "size": 20, "plate": 86, "rows": 12, "areas": "off", "bar": true,
+            "title": true, "attempts": true, "ahead": true, "best": true, "time": true}"#,
+    },
+    Own {
+        id: "autohitcounter",
+        name: "AutoHitCounter",
+        html: LIST,
+        style: r#"{"theme": "autohitcounter", "accent": "", "back": "", "hit": "", "clean": "",
+            "font": "", "size": 16, "plate": 90, "rows": 14, "areas": "fold", "bar": false,
+            "title": false, "attempts": true, "ahead": true, "best": true, "time": true}"#,
     },
     Own {
         id: "peeporun",
         name: "peepoRun",
-        feed: Feed::PeepoRun,
-        html: include_str!("../web/peeporun.html"),
+        html: LIST,
+        style: r#"{"theme": "peeporun", "accent": "", "back": "", "hit": "", "clean": "",
+            "font": "", "size": 16, "plate": 72, "rows": 0, "areas": "off", "bar": false,
+            "title": true, "attempts": false, "ahead": false, "best": true, "time": false}"#,
+    },
+    Own {
+        id: "splits",
+        name: "Splits",
+        html: LIST,
+        style: r#"{"theme": "splits", "accent": "", "back": "", "hit": "", "clean": "",
+            "font": "", "size": 20, "plate": 78, "rows": 12, "areas": "headings", "bar": false,
+            "title": true, "attempts": true, "ahead": false, "best": true, "time": false}"#,
+    },
+    Own {
+        id: "bar",
+        name: "Bar",
+        html: include_str!("../web/bar.html"),
+        style: r#"{"accent": "", "back": "", "hit": "", "clean": "",
+            "font": "", "size": 24, "plate": 78,
+            "attempts": true, "best": true, "time": false}"#,
     },
 ];
+
+/// Fonts that our designs can use, whatever is installed.
+const FONTS: [(&str, &[u8]); 1] = [(
+    "fonts/fontdiner-swanky.ttf",
+    include_bytes!("../web/fonts/FontdinerSwanky-Regular.ttf"),
+)];
 
 /// Used if the chosen design is gone.
 pub const FIRST: &str = OWN[0].id;
@@ -146,7 +210,7 @@ impl Library {
                 let saved: Design = saved.and_then(Result::ok).unwrap_or_default();
                 Design {
                     name: own.name.into(),
-                    feed: own.feed,
+                    feed: Feed::Own,
                     page: String::new(),
                     ..saved
                 }
@@ -242,9 +306,10 @@ impl Library {
 
     pub(crate) fn read(&self, design: &Design, path: &str) -> Option<(Vec<u8>, &'static str)> {
         let Some(files) = self.files(design) else {
-            let own = OWN
-                .iter()
-                .find(|own| own.id == design.id && path.is_empty())?;
+            if let Some((_, font)) = FONTS.iter().find(|(name, _)| *name == path) {
+                return Some((font.to_vec(), "font/ttf"));
+            }
+            let own = (OWN.iter()).find(|own| own.id == design.id && path.is_empty())?;
             return Some((own.html.into(), KINDS[0].1));
         };
         let path = Path::new(path);
@@ -455,13 +520,27 @@ mod tests {
     }
 
     #[test]
+    fn ours_say_all_their_settings() {
+        let folder = tempfile::tempdir().unwrap();
+        for design in Library::new(folder.path()).list() {
+            assert!(design.first_style().is_object(), "{}", design.id);
+            assert_eq!(design.whole_style(), design.first_style());
+        }
+    }
+
+    #[test]
     fn ours_keep_their_looks_and_go_back_to_the_first() {
         let folder = tempfile::tempdir().unwrap();
         let library = Library::new(folder.path());
         let mut design = library.get(FIRST).unwrap();
-        design.style = json!({ "accent": "#fff" });
+        design.style = json!({ "accent": "#123456" });
         library.save(&design).unwrap();
         assert_eq!(library.get(FIRST).unwrap(), design);
+        let style = design.whole_style();
+        assert_eq!(
+            (&style["accent"], &style["theme"]),
+            (&json!("#123456"), &json!("pink"))
+        );
         library.remove(FIRST).unwrap();
         assert_eq!(library.get(FIRST).unwrap().style, Value::Null);
         assert!(library.get("../x").is_err() && library.get("nothing").is_err());
