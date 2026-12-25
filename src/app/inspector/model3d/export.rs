@@ -33,25 +33,6 @@ impl View3d {
 }
 
 impl Desktop {
-    pub(in crate::app::inspector) fn copy_gif_button(
-        &self,
-        title: Title,
-        id: impl Into<SharedString>,
-        animations: Vec<u64>,
-        cx: &Context<Self>,
-    ) -> Button {
-        self.button(
-            id,
-            "Copy GIF",
-            Action::Inspector(EncounterAction::CopyGif(animations).of(title)),
-            self.inspector.view3d.export.is_none(),
-            cx,
-        )
-        .xsmall()
-        .tooltip("Copy the resolved animation chain as an animated GIF and save it to Pictures")
-    }
-
-    /// The same export as `copy_gif_button`, as a compact icon for dense rows.
     pub(in crate::app::inspector) fn copy_gif_icon(
         &self,
         title: Title,
@@ -281,7 +262,7 @@ impl GifJob {
             None => Arc::new(catalog.model_with_quality(chr, quality)?),
         };
         if overlay.masks.is_empty() {
-            overlay.masks = model.default_masks.clone();
+            overlay.masks = model.parts(&data).to_vec();
         }
         let destination = export::destination(&data.enemy.label(), &animations)?;
         let effects = match effects {
@@ -300,7 +281,7 @@ impl GifJob {
         let settings = Settings {
             effects,
             animations,
-            camera: camera.unwrap_or_else(|| Camera::fit(model.rig.bounds(&model.default_masks))),
+            camera: camera.unwrap_or_else(|| Camera::fit(model.rig.bounds(model.parts(&data)))),
             overlay,
             follow,
             show_hitboxes,

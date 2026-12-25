@@ -277,13 +277,11 @@ impl Desktop {
                 )
                 .small(),
             );
-        column()
+        div()
             .absolute()
-            .top(px(22.))
-            .right_2()
-            .items_end()
-            .child(gizmo)
-            .child(tools)
+            .inset_0()
+            .child(div().absolute().top(px(22.)).right_2().child(gizmo))
+            .child(div().absolute().bottom_2().right_2().child(tools))
             .into_any_element()
     }
 

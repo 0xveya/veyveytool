@@ -9,6 +9,8 @@ pub(super) struct Clip {
     pub selected: Option<u64>,
     /// The selected animation or the idle one, if the model has it.
     pub id: Option<u64>,
+    /// The animation whose motion it plays.
+    pub motion: Option<u64>,
     pub animation: Option<Arc<Animation>>,
     pub time: f32,
 }

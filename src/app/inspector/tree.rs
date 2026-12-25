@@ -1,22 +1,23 @@
-//! The AI pane's "Behavior tree" mode: the whole fight as a move tree, like a
-//! hand-made chart. Its HP phase, then where you are around it, then how
-//! far, then the acts it picks with their weights. Each act plays with ▶.
-//! Clicking an act shows what it does (attacks, cooldown) and which acts
-//! can follow it, which are highlighted in the tree.
+//! The fight as one chart: where you are around the boss, how far away, and
+//! what it does there with which odds. It shows the phase of the chosen HP; a
+//! circle over it puts you somewhere and lights up the row for that place.
+mod combos;
 mod detail;
 mod geometry;
+mod position;
 use super::fight::percent;
 use super::*;
-use geometry::{Condition, Geometry, Level, tree_connectors};
+use geometry::{Geometry, LINE_HEIGHT, Level, Node, connectors};
 use gpui::component::menu::ContextMenuExt as _;
+use std::{cell::Cell, rc::Rc};
 use veyveytool_inspector::Situation;
-use veyveytool_inspector::fight::{Outcome, Step, Tree};
+use veyveytool_inspector::fight::{Outcome, Phase, Step, Tree};
 
-/// Tree connector color.
-const LINE: u32 = 0x3a3842;
+/// Color of the lines between a chart's parts.
+const LINE: u32 = 0x3f3f46;
 
 /// The tree on screen, its selected act and how its acts are named.
-struct TreeView<'a> {
+pub(super) struct TreeView<'a> {
     script: ScriptRef<'a>,
     tree: &'a Tree,
     scope: veyveytool_labels::Scope,
@@ -25,14 +26,27 @@ struct TreeView<'a> {
     focus: Option<u32>,
     /// Acts that can come right after the selected one.
     follows: Vec<u32>,
+    /// From which HP on an act comes, where that isn't the whole fight.
+    since: HashMap<u32, String>,
 }
 
 #[derive(Default)]
 pub(super) struct State {
     /// The tree's key, then the tree once it is built.
     pub cache: Option<(String, Option<Arc<Tree>>)>,
+    pub look: tiles::Look,
     /// The selected act.
     pub focus: Option<u32>,
+    /// The attacks chosen to follow it, in order.
+    pub combo: Vec<Vec<u64>>,
+    /// Where the list of what can follow starts on screen.
+    pub combos_at: Rc<Cell<Pixels>>,
+    /// The circle is out of the way.
+    pub circle_hidden: bool,
+    /// You are being dragged around the circle.
+    pub standing: bool,
+    /// Bring the row for the player's place into view.
+    pub reveal: bool,
     request: u64,
     geometry: HashMap<String, Arc<Geometry>>,
 }
@@ -68,6 +82,27 @@ fn collect_preview_animations(plans: &[Outcome], script_attacks: &[u32]) -> Vec<
     preview
 }
 
+/// `text` with the special effect it asks about told by the attack that gives
+/// it: a phase that starts when Morgott has effect 16200 starts after a3024.
+pub(super) fn after_attack(text: &str, tree: &Tree) -> Option<String> {
+    const HAS: &str = "it has special effect ";
+    let (before, rest) = text.split_once(HAS)?;
+    let digits = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
+    let (effect, after) = rest.split_at(digits);
+    let effect: i64 = effect.parse().ok()?;
+    // Several attacks give effects that say something else than a phase.
+    let [attack] = tree.starts.get(&effect)?.as_slice() else {
+        return None;
+    };
+    Some(match before {
+        "When " => format!("After a{attack}{after}"),
+        "When not (" => format!("Before a{attack}{}", after.strip_prefix(')')?),
+        _ => format!("{before}it did a{attack}{after}"),
+    })
+}
+
 impl Desktop {
     /// The fight tree, built in the background (a second for big scripts).
     fn tree_for(&mut self, script: ScriptRef<'_>, cx: &mut Context<Self>) -> Option<Arc<Tree>> {
@@ -78,6 +113,7 @@ impl Desktop {
         let base = Situation {
             numbers: player.memory.clone(),
             flags: player.flags.clone(),
+            effects: script.data.effects.iter().copied().collect(),
             ..Situation::default()
         };
         let key = format!("{}/{base:?}", self.inspector.source_key(script));
@@ -118,111 +154,230 @@ impl Desktop {
         None
     }
 
+    /// What an act is called: the name it was given, or what its attacks do.
+    pub(super) fn act_words(
+        &self,
+        script: ScriptRef<'_>,
+        tree: &Tree,
+        key: &str,
+        act: u32,
+    ) -> String {
+        let ScriptRef { title, data, .. } = script;
+        if let Some(name) = game_of(title).and_then(|game| self.act_name(game, key, act)) {
+            return name.to_owned();
+        }
+        let node = tree.acts.get(&act);
+        let plans = node.map(|node| node.plan.as_slice()).unwrap_or_default();
+        let mut attacks = plans.first().map(anims).unwrap_or_default();
+        if attacks.is_empty() {
+            let act = script.get().acts.iter().find(|source| source.number == act);
+            let used = act.into_iter().flat_map(|act| &act.attacks);
+            attacks.extend(used.map(|attack| u64::from(attack.animation)));
+        }
+        if !attacks.is_empty() {
+            return self.attack_words(title, data, &attacks);
+        }
+        // A step says where to in its animation.
+        let step = (plans.iter().flat_map(|plan| &plan.steps)).find_map(|step| match step {
+            Step::Move { anim, .. } => anim.map(|anim| self.step_words(title, data, anim)),
+            _ => None,
+        });
+        step.flatten().unwrap_or_else(|| tiles::fallback(plans))
+    }
+
     fn tree_act_tile(
         &self,
         view: &TreeView<'_>,
         id: String,
         (act, chance): (u32, f64),
-        scale: f32,
+        (look, scale): (tiles::Look, f32),
         cx: &Context<Self>,
     ) -> AnyElement {
         let ScriptRef { title, data, .. } = view.script;
         let node = view.tree.acts.get(&act);
-        let selected = view.focus == Some(act);
-        let chain: Vec<u64> = node
-            .and_then(|n| n.plan.first())
-            .map(anims)
-            .unwrap_or_default();
         let plans = node.map(|node| node.plan.as_slice()).unwrap_or_default();
-        let script_attacks: Vec<u32> = view
-            .script
-            .get()
-            .acts
-            .iter()
+        let script_attacks: Vec<u32> = (view.script.get().acts.iter())
             .find(|source| source.number == act)
-            .map(|source| {
-                source
-                    .attacks
-                    .iter()
-                    .map(|attack| attack.animation)
-                    .collect()
-            })
+            .map(|source| source.attacks.iter().map(|a| a.animation).collect())
             .unwrap_or_default();
-        let preview = collect_preview_animations(plans, &script_attacks);
+        let chain = plans.first().map(anims).unwrap_or_default();
         self.act_tile(
             title,
             data,
             tiles::Tile {
                 id: format!("tree-act-{id}"),
-                label: format!("Act {act}"),
-                probability: Some(percent(chance)),
-                preview,
+                look,
+                label: self.act_words(view.script, view.tree, &view.key, act),
+                number: format!("Act {act}"),
+                since: view.since.get(&act).cloned(),
+                chance: Some(chance),
+                preview: collect_preview_animations(plans, &script_attacks),
                 fallback: tiles::fallback(plans),
-                chain,
-                play: None,
+                chain: chain.clone(),
                 ambiguous: plans.len() > 1,
-                selected,
+                selected: view.focus == Some(act),
                 follows: view.follows.contains(&act),
-                select: EncounterAction::FocusAct(if selected { None } else { Some(act) }),
+                select: EncounterAction::FocusAct(Some(act)),
                 name: Some((view.key.clone(), act)),
                 scale,
             },
             cx,
         )
-        .into_any_element()
     }
 
-    fn tree_condition_node(
+    fn tree_node(
         &self,
-        index: usize,
-        condition: &Condition,
-        scope: &veyveytool_labels::Scope,
+        view: &TreeView<'_>,
+        (index, node): (usize, &Node),
+        here: bool,
         scale: f32,
-        accent: u32,
         cx: &Context<Self>,
-    ) -> Div {
-        let (x, y, w, h) = condition.rect;
-        let border = match condition.level {
-            Level::Neutral => BORDER_STRONG,
-            Level::Phase => accent,
-            Level::Position => DECISION,
-            Level::Distance => LINE,
+    ) -> AnyElement {
+        let title = view.script.title;
+        let (x, y, w, h) = node.rect;
+        let state = node.level == Level::State;
+        let text = self.named_text(&view.scope, &node.text);
+        let text = after_attack(&text, view.tree).unwrap_or(text);
+        let tooltip = match &node.detail {
+            Some(detail) => format!("{text} · {detail}"),
+            None if text == node.text => text.clone(),
+            None => format!("{text}\n{}", node.text),
         };
-        row()
+        let place = node.place;
+        let cause = node.special.and_then(|index| {
+            let special = view.tree.specials.get(index)?;
+            Some(special.cause.clone())
+        });
+        div()
+            .id(SharedString::from(format!("tree-node-{index}")))
             .absolute()
             .left(px(x * scale))
             .top(px(y * scale))
             .w(px(w * scale))
             .h(px(h * scale))
+            .flex()
             .items_center()
-            .gap(px(8. * scale))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(
-                div()
-                    .w_full()
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .flex_shrink_0()
-                    .px(px(8. * scale))
-                    .py(px(5. * scale))
-                    .border(px(scale))
-                    .border_color(rgb(border))
-                    .rounded(px(6. * scale))
-                    .bg(rgb(SURFACE))
-                    .text_size(px(12. * scale))
-                    .line_height(px(17. * scale))
-                    .text_color(rgb(TEXT))
-                    .child(self.named_text(scope, &condition.text))
-                    .id(SharedString::from(format!("tree-condition-{index}")))
-                    .tooltip({
-                        let raw = condition.text.clone();
-                        move |window, cx| {
-                            gpui::component::tooltip::Tooltip::new(raw.clone()).build(window, cx)
-                        }
-                    })
-                    .context_menu(self.symbol_menu(scope.clone(), condition.text.clone(), cx)),
+            .overflow_hidden()
+            .rounded(px(8. * scale))
+            .text_size(px(13. * scale))
+            .line_height(px(LINE_HEIGHT * scale))
+            .when(!state, |d| d.px(px(10. * scale)))
+            .when(state, |d| d.font_weight(FontWeight::SEMIBOLD).truncate())
+            .when(node.level == Level::Distance, |d| d.bg(rgb(0x18181b)))
+            .when(
+                matches!(node.level, Level::Side | Level::First | Level::Special),
+                |d| d.bg(rgb(0x26262b)).font_weight(FontWeight::SEMIBOLD),
             )
+            .when(here, |d| {
+                d.text_color(rgb(self.ui.appearance.accent()))
+                    .font_weight(FontWeight::SEMIBOLD)
+            })
+            .child(div().min_w_0().when(state, |d| d.truncate()).child(text))
+            .tooltip(move |window, cx| {
+                gpui::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
+            })
+            .when_some(place, |d, place| {
+                d.cursor_pointer()
+                    .hover(|s| s.bg(rgb(BORDER)))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let player = &mut this.inspector.encounters[title].player;
+                        player.angle = place.angle.unwrap_or(player.angle);
+                        player.distance = place.distance.unwrap_or(player.distance);
+                        cx.notify();
+                    }))
+            })
+            .when_some(cause, |d, cause| {
+                d.cursor_pointer()
+                    .hover(|s| s.bg(rgb(BORDER)))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let player = &mut this.inspector.encounters[title].player;
+                        let mut assumed = Situation {
+                            numbers: std::mem::take(&mut player.memory),
+                            flags: std::mem::take(&mut player.flags),
+                            ..Situation::default()
+                        };
+                        cause.apply(&mut assumed);
+                        (player.memory, player.flags) = (assumed.numbers, assumed.flags);
+                        cx.notify();
+                    }))
+            })
+            .context_menu(self.symbol_menu(view.scope.clone(), node.text.clone(), cx))
+            .into_any_element()
+    }
+
+    /// An attack and what may follow it.
+    fn tree_steps_tile(
+        &self,
+        view: &TreeView<'_>,
+        id: String,
+        (steps, chance): (&Arc<[Step]>, Option<f64>),
+        (look, scale): (tiles::Look, f32),
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let ScriptRef { title, data, .. } = view.script;
+        let outcome = [Outcome {
+            chance: 1.,
+            steps: steps.to_vec(),
+        }];
+        let chain = anims(&outcome[0]);
+        let first = chain.first().copied();
+        let label = match first {
+            Some(_) => self.attack_words(title, data, &chain),
+            None => tiles::fallback(&outcome),
+        };
+        let playing = self.inspector.encounters[title].playback.animation;
+        self.act_tile(
+            title,
+            data,
+            tiles::Tile {
+                id,
+                look,
+                label,
+                number: first.map_or(String::new(), |id| format!("a{id}")),
+                since: None,
+                chance,
+                preview: chain.clone(),
+                fallback: tiles::fallback(&outcome),
+                selected: first.is_some() && playing == first,
+                chain,
+                ambiguous: false,
+                follows: false,
+                select: match first {
+                    Some(first) => EncounterAction::Attack(first),
+                    None => EncounterAction::FocusAct(None),
+                },
+                name: None,
+                scale,
+            },
+            cx,
+        )
+    }
+
+    /// Where it picks no act.
+    fn tree_wait_tile(look: tiles::Look, chance: f64, scale: f32) -> Div {
+        if look == tiles::Look::Small {
+            return row()
+                .size_full()
+                .items_center()
+                .px(px(8. * scale))
+                .gap(px(8. * scale))
+                .rounded(px(8. * scale))
+                .bg(rgb(SURFACE))
+                .text_size(px(12. * scale))
+                .text_color(rgb(MUTED))
+                .child("No act")
+                .child(percent(chance));
+        }
+        column()
+            .size_full()
+            .rounded(px(8. * scale))
+            .bg(rgb(SURFACE))
+            .text_size(px(12. * scale))
+            .text_color(rgb(MUTED))
+            .child(div().flex_1())
+            .child(tiles::caption("No act".into(), Some(chance), scale))
     }
 
     fn tree_chart(
@@ -232,31 +387,20 @@ impl Desktop {
         camera: graph::Camera,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let encounter = &self.inspector.encounters[view.script.title];
+        let look = encounter.tree.look;
+        let (angle, distance) = (encounter.player.angle, encounter.player.distance);
+        let here: Vec<&geometry::Row> = (geometry.rows.iter())
+            .filter(|row| row.contains(angle, distance))
+            .collect();
+        let lit = |node: usize| here.iter().any(|row| row.node == node);
         let accent = self.ui.appearance.accent();
         let scale = camera.scale;
         let mut chart = div()
             .relative()
             .w(px(geometry.size[0] * scale))
-            .h(px(geometry.size[1] * scale))
-            .child(tree_connectors(geometry.clone(), scale));
-        for (index, condition) in geometry.labels.iter().enumerate() {
-            if !self.graph_visible(&camera, condition.rect) {
-                continue;
-            }
-            chart = chart.child(self.tree_condition_node(
-                index,
-                condition,
-                &view.scope,
-                scale,
-                accent,
-                cx,
-            ));
-        }
-        for (i, pick) in geometry.picks.iter().enumerate() {
-            if !self.graph_visible(&camera, pick.rect) {
-                continue;
-            }
-            let (x, y, w, h) = pick.rect;
+            .h(px(geometry.size[1] * scale));
+        for (x, y, w, h) in here.iter().map(|row| row.rect) {
             chart = chart.child(
                 div()
                     .absolute()
@@ -264,16 +408,59 @@ impl Desktop {
                     .top(px(y * scale))
                     .w(px(w * scale))
                     .h(px(h * scale))
-                    .child(self.tree_act_tile(
-                        view,
-                        format!("pick-{i}"),
-                        (pick.act, pick.chance),
-                        scale,
-                        cx,
-                    )),
+                    .rounded(px(12. * scale))
+                    .bg(rgba((accent << 8) | 0x1c)),
+            );
+        }
+        chart = chart.child(connectors(geometry.clone(), scale));
+        for (index, node) in geometry.nodes.iter().enumerate() {
+            if self.graph_visible(&camera, node.rect) {
+                chart = chart.child(self.tree_node(view, (index, node), lit(index), scale, cx));
+            }
+        }
+        for (i, pick) in geometry.picks.iter().enumerate() {
+            if !self.graph_visible(&camera, pick.rect) {
+                continue;
+            }
+            let (x, y, w, h) = pick.rect;
+            let tile = match &pick.what {
+                geometry::What::Act(act) => {
+                    let (act, chance) = (*act, pick.chance.unwrap_or(1.));
+                    let id = format!("pick-{i}");
+                    self.tree_act_tile(view, id, (act, chance), (look, scale), cx)
+                }
+                geometry::What::Nothing => {
+                    let chance = pick.chance.unwrap_or(1.);
+                    Self::tree_wait_tile(look, chance, scale).into_any_element()
+                }
+                geometry::What::Steps(steps) => {
+                    let id = format!("follow-{i}");
+                    self.tree_steps_tile(view, id, (steps, pick.chance), (look, scale), cx)
+                }
+            };
+            chart = chart.child(
+                div()
+                    .absolute()
+                    .left(px(x * scale))
+                    .top(px(y * scale))
+                    .w(px(w * scale))
+                    .h(px(h * scale))
+                    .child(tile),
             );
         }
         self.graph_surface(camera, geometry.size, chart.into_any_element(), cx)
+    }
+
+    /// The chart's tree if it is built, with the script it belongs to.
+    pub(super) fn fight_tree(
+        &mut self,
+        context: FeatureContext,
+        script: ScriptRef<'_>,
+        cx: &mut Context<Self>,
+    ) -> Option<(Arc<Tree>, String)> {
+        let tree = self.tree_for(script, cx)?;
+        let key = self.act_key(context.game, script.data, script.get().battle_id);
+        Some((tree, key))
     }
 
     pub(super) fn tree_view(
@@ -291,99 +478,235 @@ impl Desktop {
                 .child(card_title("No act table in this script"))
                 .into_any_element();
         };
-        let Some(tree) = self.tree_for(script, cx) else {
+        let Some((tree, key)) = self.fight_tree(context, script, cx) else {
             return column()
                 .p_4()
-                .child(muted("Building the fight tree…"))
+                .child(muted("Reading the fight…"))
                 .into_any_element();
         };
         let title = script.title;
-        let geometry_key = self.inspector.encounters[title]
+        let encounter = &self.inspector.encounters[title];
+        let hp = encounter.player.boss_hp;
+        let source = encounter
             .tree
             .cache
             .as_ref()
             .expect("loaded tree")
             .0
             .clone();
+        let window_id = window.window_handle().window_id();
+        let view_key = format!("tree/{source}/{hp}/{window_id:?}");
+        let look = self.inspector.encounters[title].tree.look;
+        let width = (self.graph_width(&view_key) - 24.).round();
         let geometry = self.inspector.encounters[title]
             .tree
             .geometry
-            .entry(geometry_key.clone())
-            .or_insert_with(|| Arc::new(Geometry::new(&tree)))
+            .entry(format!("{source}/{hp}/{width}/{look:?}"))
+            .or_insert_with(|| Arc::new(Geometry::new(&tree, hp, width, look)))
             .clone();
-        let view_key = format!(
-            "tree/{geometry_key}/{:?}",
-            window.window_handle().window_id()
-        );
-        let camera = self.graph_camera(view_key, geometry.size, cx);
-        let focus = self.inspector.encounters[title]
-            .tree
-            .focus
-            .filter(|a| tree.acts.contains_key(a));
-        let view = TreeView {
-            script,
-            tree: &tree,
-            scope: script.act_scope(),
-            key: self.act_key(context.game, script.data, script.get().battle_id),
-            focus,
-            follows: focus
-                .and_then(|a| tree.acts.get(&a))
-                .map(|n| n.next.iter().map(|(a, _)| *a).collect())
-                .unwrap_or_default(),
-        };
+        let camera = self.graph_camera(view_key.clone(), geometry.size, cx);
+        if std::mem::take(&mut self.inspector.encounters[title].tree.reveal) {
+            let player = &self.inspector.encounters[title].player;
+            let (angle, distance) = (player.angle, player.distance);
+            let mut rows = geometry.rows.iter();
+            if let Some(row) = rows.find(|row| row.contains(angle, distance)) {
+                // Above the legend, not under it.
+                let (x, y, w, h) = row.rect;
+                self.graph_reveal(&view_key, (x, y, w, h + 50.));
+            }
+        }
+        let view = TreeView::new(script, &tree, key, self.focused_act(title, &tree));
         let chart = self.tree_chart(&view, &geometry, camera, cx);
-        let detail = focus.map(|act| self.tree_act_detail(context, &view, act, window, cx));
-        let detail_scroll = self
-            .ui
-            .scrolls
-            .entry(format!("inspector-tree-detail-{title:?}"))
-            .or_default()
-            .clone();
-        row()
+        column()
             .size_full()
+            .when(tree.incomplete, |c| {
+                c.child(muted("Incomplete branches").text_size(px(11.)).px_2())
+            })
             .child(
-                column()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .when(tree.incomplete, |c| {
-                        c.child(muted("Incomplete branches").text_size(px(11.)).px_2())
-                    })
-                    .when(!tree.assumptions.is_empty(), |c| {
-                        c.child(
-                            self.assumption_row(
-                                view.script.title,
-                                "tree-flag",
-                                &tree.assumptions,
-                                &view.scope,
-                                cx,
-                            )
-                            .px_2(),
-                        )
-                    })
-                    .child(div().flex_1().min_h_0().child(chart)),
-            )
-            .children(detail.map(|detail| {
                 div()
-                    .id(SharedString::from(format!(
-                        "inspector-tree-detail-{title:?}"
-                    )))
-                    .flex_shrink_0()
-                    .w(px(340.))
-                    .h_full()
+                    .relative()
+                    .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&detail_scroll)
-                    .vertical_scrollbar(&detail_scroll)
-                    .child(detail)
-            }))
+                    .child(chart)
+                    .child(self.chart_legend(title, cx))
+                    .when(!self.inspector.encounters[title].tree.circle_hidden, |d| {
+                        d.child(self.position_circle(title, cx))
+                    }),
+            )
             .into_any_element()
     }
+
+    /// What the dots mean, and how big the pictures are.
+    fn chart_legend(&self, title: Title, cx: &Context<Self>) -> AnyElement {
+        let small = self.inspector.encounters[title].tree.look == tiles::Look::Small;
+        let tip = if small {
+            "Big pictures"
+        } else {
+            "Small pictures"
+        };
+        let size = Button::new("chart-look")
+            .icon(icon("image"))
+            .tooltip(tip)
+            .xsmall()
+            .ghost()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let look = &mut this.inspector.encounters[title].tree.look;
+                *look = match look {
+                    tiles::Look::Small => tiles::Look::Picture,
+                    tiles::Look::Picture => tiles::Look::Small,
+                };
+                cx.notify();
+            }));
+        let hidden = self.inspector.encounters[title].tree.circle_hidden;
+        let circle = Button::new("chart-circle")
+            .icon(icon("person"))
+            .tooltip(if hidden {
+                "Show the circle"
+            } else {
+                "Hide the circle"
+            })
+            .xsmall()
+            .ghost()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let hidden = &mut this.inspector.encounters[title].tree.circle_hidden;
+                *hidden = !*hidden;
+                cx.notify();
+            }));
+        (tiles::legend().child(size).child(circle))
+            .absolute()
+            .left_3()
+            .bottom_3()
+            .occlude()
+            .into_any_element()
+    }
+
+    /// The selected act, if this fight has it.
+    pub(super) fn focused_act(&self, title: Title, tree: &Tree) -> Option<u32> {
+        let focus = self.inspector.encounters[title].tree.focus;
+        focus.filter(|act| tree.acts.contains_key(act))
+    }
+}
+
+impl<'a> TreeView<'a> {
+    pub(super) fn new(
+        script: ScriptRef<'a>,
+        tree: &'a Tree,
+        key: String,
+        focus: Option<u32>,
+    ) -> Self {
+        let next = focus.and_then(|act| tree.acts.get(&act));
+        Self {
+            script,
+            tree,
+            scope: script.act_scope(),
+            key,
+            focus,
+            since: acts_since(tree),
+            follows: next
+                .map(|node| node.next.iter().map(|(act, _)| *act).collect())
+                .unwrap_or_default(),
+        }
+    }
+}
+
+/// For acts that only come below some HP: that HP.
+fn acts_since(tree: &Tree) -> HashMap<u32, String> {
+    let mut highest: HashMap<u32, f32> = HashMap::new();
+    for phase in tree.states.iter().flat_map(|state| &state.phases) {
+        let first = phase.first.iter().filter_map(|first| first.act);
+        let ranges = phase.sides.iter().flat_map(|side| &side.ranges);
+        let acts = ranges.flat_map(|range| range.acts.iter().map(|(act, _)| *act));
+        for act in first.chain(acts) {
+            let hp = highest.entry(act).or_default();
+            *hp = hp.max(phase.hp_to);
+        }
+    }
+    (highest.into_iter())
+        .filter(|(_, hp)| *hp < 1.)
+        .map(|(act, hp)| (act, format!("≤ {}", percent(hp.into()))))
+        .collect()
+}
+
+/// HP ranges the fight differs in, from full health down.
+pub(super) fn hp_phases(tree: &Tree) -> Vec<Phase> {
+    let phases = || tree.states.iter().flat_map(|state| &state.phases);
+    let mut cuts: Vec<f32> = phases().flat_map(|p| [p.hp_from, p.hp_to]).collect();
+    cuts.sort_by(f32::total_cmp);
+    cuts.dedup();
+    let phase = |hp_from, hp_to| Phase {
+        hp_from,
+        hp_to,
+        first: Vec::new(),
+        sides: Vec::new(),
+    };
+    let full = phases().any(|p| p.hp_from >= 1.).then(|| phase(1., 1.));
+    let between = cuts.windows(2).rev().map(|cut| phase(cut[0], cut[1]));
+    full.into_iter().chain(between).collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Outcome, Step, collect_preview_animations};
+    use super::{Outcome, Phase, Step, Tree, collect_preview_animations, hp_phases};
+    use veyveytool_inspector::fight::State;
+
+    #[test]
+    fn phases_are_told_by_the_attack_that_starts_them() {
+        let tree = Tree {
+            starts: [(16200, vec![3024]), (7, vec![3000, 3001])].into(),
+            ..Tree::default()
+        };
+        let named = |text| super::after_attack(text, &tree);
+        assert_eq!(
+            named("When it has special effect 16200").as_deref(),
+            Some("After a3024")
+        );
+        assert_eq!(
+            named("When not (it has special effect 16200) and you are guarding").as_deref(),
+            Some("Before a3024 and you are guarding")
+        );
+        assert_eq!(
+            named("First, until it has special effect 16200").as_deref(),
+            Some("First, until it did a3024")
+        );
+        assert_eq!(named("When it has special effect 7"), None);
+        assert_eq!(named("Usually"), None);
+    }
+
+    #[test]
+    fn hp_phases_cover_every_difference_from_full_health_down() {
+        let phase = |hp_from, hp_to| Phase {
+            hp_from,
+            hp_to,
+            first: vec![],
+            sides: vec![],
+        };
+        let state = |phases| State {
+            when: vec![],
+            phases,
+        };
+        let labels = |states| {
+            let tree = Tree {
+                states,
+                ..Default::default()
+            };
+            hp_phases(&tree)
+                .iter()
+                .map(Phase::label)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(labels(vec![state(vec![phase(0., 1.)])]), ["Whole fight"]);
+        assert_eq!(
+            labels(vec![
+                state(vec![phase(0.65, 1.), phase(0., 0.65)]),
+                state(vec![phase(0.3, 1.)]),
+            ]),
+            ["Above 65% HP", "30% to 65% HP", "Below 30% HP"]
+        );
+        assert_eq!(
+            labels(vec![state(vec![phase(1., 1.), phase(0., 1.)])]),
+            ["Full HP", "Whole fight"]
+        );
+    }
 
     #[test]
     fn collect_preview_animations_deduplicates_preserving_order() {

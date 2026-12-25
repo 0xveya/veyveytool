@@ -1,6 +1,8 @@
-//! The enemy list: pinned first, then bosses, then everyone else.
+//! The enemy list: pinned first, then bosses, then everyone else. A pane of
+//! its own or what the boss's name drops down.
 use super::super::*;
-use gpui::component::{VirtualListScrollHandle, v_virtual_list};
+use super::picker::Place;
+use gpui::component::v_virtual_list;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use veyveytool_inspector::{Enemy, SearchMatch};
@@ -37,10 +39,17 @@ enum Line {
 }
 
 impl Line {
+    fn enemy(&self) -> Option<u32> {
+        match self {
+            Self::Group { .. } => None,
+            Self::Enemy { id, .. } => Some(*id),
+        }
+    }
+
     fn height(&self) -> Pixels {
         dp(match self {
             Self::Group { .. } => 26.,
-            Self::Enemy { .. } => 50.,
+            Self::Enemy { .. } => 34.,
         })
     }
 }
@@ -137,9 +146,6 @@ fn group_header(label: &'static str, count: usize) -> Div {
     row()
         .size_full()
         .px_3()
-        .bg(rgb(SURFACE))
-        .border_b_1()
-        .border_color(rgb(DIVIDER))
         .child(
             muted(label)
                 .text_size(dp(11.))
@@ -150,10 +156,47 @@ fn group_header(label: &'static str, count: usize) -> Div {
 }
 
 impl Desktop {
+    /// The enemies to pick from, as a pane or in place of an empty one.
     pub(in crate::app::inspector) fn enemies_view(
         &mut self,
-        context: FeatureContext,
         title: Title,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.enemy_list(title, Place::Pane, window, cx)
+    }
+
+    /// The enemies a search finds, by group.
+    fn found_enemies(&self, title: Title, catalog: &Catalog, query: &str) -> Vec<Line> {
+        let query = query.to_lowercase();
+        let groups = group_enemies(
+            catalog.search(&query),
+            &ListFilter {
+                pinned: self.inspector.enemies.pinned.get(&title),
+                bosses_only: self.inspector.enemies.bosses_only,
+                searching: !query.is_empty(),
+            },
+            |enemy| catalog.has_ai(enemy),
+        );
+        lines(groups, &catalog.enemies)
+    }
+
+    /// What the search of a place lists, in order.
+    pub(super) fn listed_enemies(&self, title: Title, place: Place) -> Vec<u32> {
+        let Some(Load::Ready(catalog)) = self.inspector.enemies.catalogs.get(&title) else {
+            return Vec::new();
+        };
+        let query = self.inspector.enemies.query(title, place);
+        (self.found_enemies(title, catalog, query).iter())
+            .filter_map(Line::enemy)
+            .collect()
+    }
+
+    pub(super) fn enemy_list(
+        &mut self,
+        title: Title,
+        place: Place,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let catalog = match self.inspector.enemies.catalogs.get(&title) {
@@ -166,55 +209,48 @@ impl Desktop {
                     .into_any_element();
             }
         };
-        let filter = self.workspace.ensure(context).filter.to_lowercase();
+        let search = self.enemy_search(title, place, window, cx);
+        let query = self.inspector.enemies.query(title, place).to_owned();
+        let lines = self.found_enemies(title, &catalog, &query);
+        let shown = lines.iter().filter(|line| line.enemy().is_some()).count();
+        let cursor = (self.inspector.enemies.cursor(title, place)).min(shown.saturating_sub(1));
+        let marked = (lines.iter().filter_map(Line::enemy)).nth(cursor);
+        let scroll = self.inspector.enemies.scroll(title, place);
+        if let Some(to_cursor) = self.inspector.enemies.take_moved(title, place)
+            && let Some(at) = lines.iter().position(|line| line.enemy() == marked)
+        {
+            to_cursor.scroll_to_item(at, gpui::ScrollStrategy::Nearest);
+        }
         let bosses_only = self.inspector.enemies.bosses_only;
-        let groups = group_enemies(
-            catalog.search(&filter),
-            &ListFilter {
-                pinned: self.inspector.enemies.pinned.get(&title),
-                bosses_only,
-                searching: !filter.is_empty(),
-            },
-            |enemy| catalog.has_ai(enemy),
-        );
-        let shown: usize = groups.iter().map(|group| group.rows.len()).sum();
-        let scroll = self
-            .ui
-            .scrolls
-            .entry(format!("inspector-enemies-{title:?}"))
-            .or_default()
-            .clone();
         let list = if shown == 0 {
-            div()
+            column()
                 .p_3()
-                .child(self.no_matches(context, Field::Filter, cx))
+                .child(muted("No enemy has that name"))
                 .into_any_element()
         } else {
-            let lines = lines(groups, &catalog.enemies);
             let sizes = lines.iter().map(|line| size(px(0.), line.height()));
             v_virtual_list(
                 cx.entity(),
-                SharedString::from(format!("inspector-enemy-list-{title:?}")),
+                SharedString::from(format!("inspector-enemy-list-{title:?}-{place:?}")),
                 Rc::new(sizes.collect()),
                 move |this, range, _, cx| {
                     (lines[range].iter())
-                        .map(|line| this.enemy_line(title, &catalog, line, cx))
+                        .map(|line| this.enemy_line(title, &catalog, line, marked, cx))
                         .collect()
                 },
             )
-            .track_scroll(&VirtualListScrollHandle::from(scroll.clone()))
+            .track_scroll(&scroll)
             .into_any_element()
         };
+        let installation = self.installation_selector(title, cx);
         column()
             .size_full()
-            .child(self.installation_selector(title, cx))
             .child(
                 row()
                     .flex_shrink_0()
                     .gap_1()
                     .p_2()
-                    .border_b_1()
-                    .border_color(rgb(DIVIDER))
+                    .child(div().flex_1().min_w_0().child(search))
                     .child(self.chip(
                         "bosses-only",
                         "Bosses",
@@ -228,9 +264,7 @@ impl Desktop {
                         InspectorAction::BossesOnly(false),
                         !bosses_only,
                         cx,
-                    ))
-                    .child(div().flex_1())
-                    .child(muted(format!("{shown}")).text_size(dp(11.))),
+                    )),
             )
             .child(
                 div()
@@ -240,6 +274,7 @@ impl Desktop {
                     .child(list)
                     .vertical_scrollbar(&scroll),
             )
+            .child(div().flex_shrink_0().p_1().child(installation))
             .into_any_element()
     }
 
@@ -279,6 +314,7 @@ impl Desktop {
         title: Title,
         catalog: &Catalog,
         line: &Line,
+        marked: Option<u32>,
         cx: &Context<Self>,
     ) -> AnyElement {
         let (group, pinned, id, name, key, shares_name) = match line {
@@ -306,33 +342,43 @@ impl Desktop {
             .id(SharedString::from(format!("enemy-{group}-{id}")))
             .size_full()
             .px_3()
-            .py_1p5()
+            .flex()
+            .items_center()
             .overflow_hidden()
-            .border_b_1()
-            .border_color(rgb(DIVIDER))
-            .when(selected, |s| {
-                s.bg(rgb(HOVER)).border_l_2().border_color(rgb(accent))
-            })
+            .when(marked == Some(id), |s| s.bg(rgb(HOVER)))
+            .when(selected, |s| s.text_color(rgb(accent)))
             .hover(|s| s.bg(rgb(HOVER)))
             .cursor_pointer()
-            .when(!catalog.has_ai(enemy), |d| {
-                d.opacity(0.55).tooltip(|window, cx| {
-                    gpui::component::tooltip::Tooltip::new("No AI script").build(window, cx)
-                })
+            .when(!catalog.has_ai(enemy), |d| d.opacity(0.55))
+            .tooltip({
+                let ai = if catalog.has_ai(enemy) {
+                    ""
+                } else {
+                    " · No AI script"
+                };
+                let details = format!("{}{ai}", enemy_details(enemy));
+                move |window, cx| {
+                    gpui::component::tooltip::Tooltip::new(details.clone()).build(window, cx)
+                }
             })
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.inspector_action(EncounterAction::Select(id).of(title), window, cx)
             }))
             .child(
                 row()
+                    .w_full()
                     .gap_2()
                     .items_center()
-                    .child(label(name.clone()).flex_1().truncate().text_size(dp(13.)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(dp(13.))
+                            .child(name.clone()),
+                    )
                     .when(shares_name, |r| {
-                        r.child(muted(enemy_hint(enemy)).text_size(dp(10.)))
-                    })
-                    .when(enemy.boss, |r| {
-                        r.child(muted("boss").text_size(dp(11.)).text_color(rgb(0xe5534b)))
+                        r.child(muted(enemy_hint(enemy)).text_size(dp(11.)))
                     })
                     .when(notes > 0, |r| {
                         r.child(muted(format!("{notes} ✎")).text_size(dp(11.)))
@@ -345,11 +391,6 @@ impl Desktop {
                         accent,
                         cx,
                     )),
-            )
-            .child(
-                muted(enemy_details(enemy))
-                    .text_size(dp(10.))
-                    .text_color(rgb(0x85818e)),
             )
             .into_any_element()
     }

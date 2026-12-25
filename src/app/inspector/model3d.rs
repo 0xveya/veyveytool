@@ -38,6 +38,8 @@ pub(in crate::app) struct View3d {
     presentation: Rc<RefCell<frames::Presentation>>,
     camera: Camera,
     view_of: Option<(Title, u32)>,
+    /// Which of the enemies with that model it is.
+    encounter: u32,
     pub(super) overlay: Overlay,
     /// What the overlay's hitboxes and effects were last computed from.
     active: Option<view::ActiveAt>,
@@ -82,6 +84,7 @@ impl Default for View3d {
             presentation: Rc::new(RefCell::new(frames::Presentation::default())),
             camera: Camera::fit((Default::default(), Default::default())),
             view_of: None,
+            encounter: 0,
             overlay: Overlay {
                 player: Some((3.0, 0.0)),
                 distance_labels: true,

@@ -54,7 +54,11 @@ impl Desktop {
                 v.view_of = None;
             }
         }
-        if v.models.contains_key(&(title, chr)) {
+        if let Some(model) = v.models.get(&(title, chr)) {
+            if let Load::Ready(model) = model {
+                let model = model.clone();
+                self.read_travels(title, &model);
+            }
             return;
         }
         let catalog = catalog.clone();
@@ -88,6 +92,16 @@ impl Desktop {
             });
         })
         .detach();
+    }
+
+    /// How far the selected enemy's attacks go, for their names.
+    fn read_travels(&mut self, title: Title, model: &Model) {
+        let Some(data) = self.current(title) else {
+            return;
+        };
+        let key = (title, data.enemy.id);
+        let travels = self.inspector.enemies.travels.entry(key);
+        travels.or_insert_with(|| Arc::new(model.travels(&data)));
     }
 
     /// The enemy's effects, loaded once in the background (Elden Ring only:
@@ -176,7 +190,7 @@ impl Desktop {
                 if !matches!(this.inspector.view3d.models.get(&(title, chr)), Some(Load::Ready(current)) if Arc::ptr_eq(current, &source)) {
                     return;
                 }
-                if this.inspector.encounters[title].playback.animation == Some(id) && this.inspector.encounters[title].playback.playing.is_some() {
+                if this.inspector.encounters[title].playback.animation.is_some() && this.inspector.encounters[title].playback.playing.is_some() {
                     this.inspector.encounters[title].playback.playing = Some((std::time::Instant::now(), this.inspector.encounters[title].playback.playhead));
                 }
                 this.inspector.view3d.anims.insert(key, match result {

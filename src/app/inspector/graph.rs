@@ -70,6 +70,25 @@ impl View {
             && top + h * self.scale > 0.
     }
 
+    /// Moves as little as it takes to have the whole height of `rect` on
+    /// screen, or its top if it doesn't fit.
+    fn reveal(&mut self, (_, y, _, h): Rect) {
+        const MARGIN: f32 = 16.;
+        let height = f32::from(self.bounds.size.height);
+        let top = self.offset[1] + y * self.scale;
+        let bottom = top + h * self.scale;
+        if top >= MARGIN && bottom <= height - MARGIN {
+            return;
+        }
+        let up = bottom - (height - MARGIN);
+        self.offset[1] -= if top < MARGIN {
+            top - MARGIN
+        } else {
+            up.min(top - MARGIN)
+        };
+        self.auto = false;
+    }
+
     pub fn fit(&mut self) {
         self.auto = true;
         self.fitted = true;
@@ -125,6 +144,13 @@ fn auto_fit(size: [f32; 2], graph: [f32; 2], tree: bool) -> (f32, [f32; 2]) {
     }
 }
 
+/// The nearest place to `offset` where `length` still fills a view of `size`,
+/// but for a margin.
+fn in_view(offset: f32, length: f32, size: f32, margin: f32) -> f32 {
+    let end = (size - length - margin).min(margin);
+    offset.clamp(end, margin)
+}
+
 fn zoom_offset(offset: [f32; 2], before: f32, after: f32, anchor: [f32; 2]) -> [f32; 2] {
     std::array::from_fn(|i| anchor[i] - (anchor[i] - offset[i]) * after / before)
 }
@@ -163,6 +189,17 @@ impl Desktop {
         ];
         if view.auto && (size != view.size || graph != view.graph) && size[0] > 1. && size[1] > 1. {
             view.fit_size(size, graph);
+        } else if !view.auto && size[0] > 1. && size[1] > 1. {
+            // The chart ends where its last row does; a graph may be moved
+            // out from under what lies over it.
+            let margin = if view.tree {
+                [12.; 2]
+            } else {
+                size.map(|s| s * 0.4)
+            };
+            view.offset = std::array::from_fn(|i| {
+                in_view(view.offset[i], graph[i] * view.scale, size[i], margin[i])
+            });
         }
         Camera {
             scale: view.scale,
@@ -173,6 +210,18 @@ impl Desktop {
 
     pub(super) fn graph_visible(&self, camera: &Camera, rect: Rect) -> bool {
         self.inspector.graphs.views[&camera.key].visible(rect)
+    }
+
+    /// How wide the view of a graph is, 0 before it is first drawn.
+    pub(super) fn graph_width(&self, key: &str) -> f32 {
+        let view = self.inspector.graphs.views.get(key);
+        view.map_or(0., |view| f32::from(view.bounds.size.width))
+    }
+
+    pub(super) fn graph_reveal(&mut self, key: &str, rect: Rect) {
+        if let Some(view) = self.graph_view(key) {
+            view.reveal(rect);
+        }
     }
 
     /// The view of a graph. A window can still show one after another window
@@ -334,7 +383,18 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{auto_fit, zoom_offset};
+    use super::{auto_fit, in_view, zoom_offset};
+
+    #[test]
+    fn a_chart_cannot_be_scrolled_away() {
+        // Longer than the view: from its top to its end.
+        assert_eq!(in_view(50., 1000., 400., 12.), 12.);
+        assert_eq!(in_view(-300., 1000., 400., 12.), -300.);
+        assert_eq!(in_view(-5000., 1000., 400., 12.), -612.);
+        // Shorter: it stays where it is.
+        assert_eq!(in_view(-90., 100., 400., 12.), 12.);
+        assert_eq!(in_view(90., 100., 400., 12.), 12.);
+    }
 
     #[test]
     fn automatic_fit_preserves_readable_text() {

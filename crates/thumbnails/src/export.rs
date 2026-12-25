@@ -67,7 +67,7 @@ pub fn render(
     for id in &settings.animations {
         check_cancel(cancel)?;
         let animation = model
-            .animation(*id)
+            .animation(data.motion(*id))
             .with_context(|| format!("Decode animation a{id}"))?
             .with_context(|| format!("Animation a{id} has no playable clip"))?;
         ensure!(

@@ -1,92 +1,74 @@
 //! GPUI presentation and visibility gate for the independent thumbnail worker.
 use super::*;
-use std::{
-    cell::RefCell,
-    collections::VecDeque,
-    rc::Rc,
-    time::{Duration, Instant},
-};
-use veyveytool_thumbnails::{HEIGHT, Key, Status, WIDTH, Worker, frame_moments, representative};
+use std::{cell::RefCell, collections::VecDeque, rc::Rc, time::Instant};
+use veyveytool_thumbnails::{HEIGHT, Key, Status, Thumbnail, WIDTH, Worker, representative};
 
 type Images = Rc<RefCell<VecDeque<(Key, Arc<RenderImage>, [u32; 4])>>>;
 const CAPACITY: usize = 256;
-const FRAME_INTERVAL: Duration = Duration::from_millis(100);
 
-struct Playback {
+/// The preview under the mouse, which plays.
+struct Playing {
     key: Key,
     bounds: Bounds<Pixels>,
+    /// When its first frame was there.
     started: Option<Instant>,
-    painted: bool,
+    /// The frame on the screen, dropped for the next.
+    shown: Option<(Arc<Thumbnail>, Arc<RenderImage>)>,
 }
 
-#[derive(Default)]
-struct Hover {
-    active: Option<Playback>,
-    timer: Option<Task<()>>,
-}
+type Hover = Rc<RefCell<Option<Playing>>>;
 
-impl Hover {
-    fn matches(&self, key: &Key, bounds: Bounds<Pixels>) -> bool {
-        self.active
-            .as_ref()
-            .is_some_and(|p| p.key == *key && p.bounds == bounds)
-    }
-}
-
-fn track_hover(
-    hover: &Rc<RefCell<Hover>>,
-    key: &Key,
-    bounds: Bounds<Pixels>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let mut state = hover.borrow_mut();
+/// Whether the mouse is on this preview, which starts it over when it just
+/// got there.
+fn is_hovered(hover: &Hover, key: &Key, bounds: Bounds<Pixels>, window: &mut Window) -> bool {
+    let mut hover = hover.borrow_mut();
     let at = window.mouse_position();
     let inside = window.is_window_hovered()
         && bounds.contains(&at)
         && window.content_mask().bounds.contains(&at);
-    if !inside {
-        if state.matches(key, bounds) {
-            state.active = None;
-            state.timer = None;
-        }
-        return;
+    let same = (hover.as_ref()).is_some_and(|p| p.key == *key && p.bounds == bounds);
+    if inside == same {
+        return inside;
     }
-    if state.matches(key, bounds) {
-        return;
+    if let Some((_, old)) = hover.take().and_then(|old| old.shown) {
+        let _ = window.drop_image(old);
     }
-    state.active = Some(Playback {
-        key: key.clone(),
-        bounds,
-        started: None,
-        painted: true,
-    });
-    let weak = Rc::downgrade(hover);
-    state.timer = Some(window.spawn(cx, async move |cx| {
-        loop {
-            cx.background_executor().timer(FRAME_INTERVAL).await;
-            let Some(hover) = weak.upgrade() else { break };
-            let keep = cx.update(|window, _| {
-                let mut hover = hover.borrow_mut();
-                let Some(active) = &mut hover.active else {
-                    return false;
-                };
-                if !active.painted
-                    || !window.is_window_hovered()
-                    || !active.bounds.contains(&window.mouse_position())
-                {
-                    hover.active = None;
-                    return false;
-                }
-                active.painted = false;
-                window.refresh();
-                true
-            });
-            if !keep.unwrap_or(false) {
-                break;
-            }
+    if inside {
+        *hover = Some(Playing {
+            key: key.clone(),
+            bounds,
+            started: None,
+            shown: None,
+        });
+    }
+    inside
+}
+
+/// The frame of the preview under the mouse for this moment.
+fn live_image(
+    hover: &Hover,
+    worker: &Worker,
+    catalog: &Arc<Catalog>,
+    window: &mut Window,
+) -> Option<(Arc<RenderImage>, [u32; 4])> {
+    let mut hover = hover.borrow_mut();
+    let playing = hover.as_mut()?;
+    let elapsed = playing.started.map_or(0., |at| at.elapsed().as_secs_f32());
+    let frame = worker.play(playing.key.clone(), catalog.clone(), elapsed)?;
+    playing.started.get_or_insert_with(Instant::now);
+    let new = (playing.shown.as_ref()).is_none_or(|(shown, _)| !Arc::ptr_eq(shown, &frame));
+    if new && let Some(image) = render_image(&frame) {
+        let old = playing.shown.replace((frame, image));
+        if let Some((_, old)) = old {
+            let _ = window.drop_image(old);
         }
-    }));
+    }
+    (playing.shown.as_ref()).map(|(frame, image)| (image.clone(), frame.subject))
+}
+
+fn render_image(thumbnail: &Thumbnail) -> Option<Arc<RenderImage>> {
+    let buffer = image::RgbaImage::from_raw(WIDTH, HEIGHT, thumbnail.bgra.clone())?;
+    Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
 }
 
 fn cached_image(
@@ -105,8 +87,7 @@ fn cached_image(
     let Status::Ready(thumbnail) = worker.request(key.clone(), catalog.clone()) else {
         return None;
     };
-    let buffer = image::RgbaImage::from_raw(WIDTH, HEIGHT, thumbnail.bgra.clone())?;
-    let image = Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]));
+    let image = render_image(&thumbnail)?;
     images.push_back((key.clone(), image.clone(), thumbnail.subject));
     if images.len() > CAPACITY
         && let Some((_, old, _)) = images.pop_front()
@@ -121,7 +102,7 @@ pub(super) struct Thumbnails {
     worker: Option<Worker>,
     listening: bool,
     images: Images,
-    hover: Rc<RefCell<Hover>>,
+    hover: Hover,
 }
 
 impl Desktop {
@@ -150,15 +131,8 @@ impl Desktop {
         title: Title,
         data: &EnemyData,
         animation: Option<u64>,
-        large: bool,
     ) -> Stateful<Div> {
-        self.thumbnail(
-            title,
-            data,
-            &animation.into_iter().collect::<Vec<_>>(),
-            large,
-            "◇",
-        )
+        self.thumbnail(title, data, &animation.into_iter().collect::<Vec<_>>(), "◇")
     }
 
     pub(super) fn act_preview(
@@ -168,7 +142,7 @@ impl Desktop {
         animations: &[u64],
         fallback: &str,
     ) -> Stateful<Div> {
-        self.thumbnail(title, data, animations, false, fallback)
+        self.thumbnail(title, data, animations, fallback)
     }
 
     fn thumbnail(
@@ -176,7 +150,6 @@ impl Desktop {
         title: Title,
         data: &EnemyData,
         animations: &[u64],
-        large: bool,
         fallback: &str,
     ) -> Stateful<Div> {
         let worker = self.inspector.thumbnails.worker.clone();
@@ -188,12 +161,7 @@ impl Desktop {
             animations
                 .iter()
                 .map(|animation| {
-                    Key::new(
-                        catalog,
-                        data.enemy.chr,
-                        *animation,
-                        representative(data, *animation),
-                    )
+                    Key::new(catalog, data, *animation, representative(data, *animation))
                 })
                 .find(|key| {
                     worker
@@ -216,13 +184,13 @@ impl Desktop {
             .rounded(px(4.))
             .overflow_hidden()
             .bg(rgb(SURFACE))
-            .when(large, |d| d.w_full().aspect_ratio(1.6))
-            .when(!large, |d| d.w(px(48.)).h(px(36.)))
+            .w(px(48.))
+            .h(px(36.))
             .on_hover(|_, window, _| window.refresh())
             .child(
                 canvas(
                     |bounds, _, _| bounds,
-                    move |bounds, _, window, cx| {
+                    move |bounds, _, window, _| {
                         // Render trees contain offscreen acts too. Only painted,
                         // unclipped thumbnails may enqueue work.
                         if !bounds.intersects(&window.content_mask().bounds) {
@@ -232,63 +200,21 @@ impl Desktop {
                         else {
                             return;
                         };
-                        track_hover(&hover, &key, bounds, window, cx);
-                        let mut images = images.borrow_mut();
-                        let mut hover = hover.borrow_mut();
-                        let playing = hover.matches(&key, bounds);
-                        if playing && let Some(active) = &mut hover.active {
-                            active.painted = true;
+                        let playing = is_hovered(&hover, &key, bounds, window);
+                        let still =
+                            cached_image(&mut images.borrow_mut(), &key, &worker, &catalog, window);
+                        let mut shown = still;
+                        if playing {
+                            window.request_animation_frame();
+                            shown = live_image(&hover, &worker, &catalog, window).or(shown);
                         }
-                        let Some((mut image, mut subject)) =
-                            cached_image(&mut images, &key, &worker, &catalog, window)
-                        else {
+                        let Some((image, subject)) = shown else {
                             return;
                         };
-                        if playing && let Some(active) = &mut hover.active {
-                            let frames = frame_moments().map(|moment| Key {
-                                moment,
-                                ..key.clone()
-                            });
-                            let mut ready = true;
-                            let [mut x0, mut y0, mut x1, mut y1] = [WIDTH, HEIGHT, 0, 0];
-                            for frame in &frames {
-                                match worker.request(frame.clone(), catalog.clone()) {
-                                    Status::Ready(frame) => {
-                                        let [x, y, w, h] = frame.subject;
-                                        x0 = x0.min(x);
-                                        y0 = y0.min(y);
-                                        x1 = x1.max(x + w);
-                                        y1 = y1.max(y + h);
-                                    }
-                                    _ => ready = false,
-                                }
-                            }
-                            if ready {
-                                let elapsed =
-                                    active.started.get_or_insert_with(Instant::now).elapsed();
-                                let index = (elapsed.as_millis() / FRAME_INTERVAL.as_millis())
-                                    % frames.len() as u128;
-                                if let Some((frame, _)) = cached_image(
-                                    &mut images,
-                                    &frames[index as usize],
-                                    &worker,
-                                    &catalog,
-                                    window,
-                                ) {
-                                    image = frame;
-                                    subject = [x0, y0, x1 - x0, y1 - y0];
-                                }
-                            }
-                        }
                         let width = f32::from(bounds.size.width);
                         let height = f32::from(bounds.size.height);
-                        // Large previews show the whole frame; small ones zoom
-                        // onto the posed body so it never shrinks to a speck.
-                        let [sx, sy, sw, sh] = if large {
-                            [0, 0, WIDTH, HEIGHT]
-                        } else {
-                            subject
-                        };
+                        // Zoom onto the posed body so it never shrinks to a speck.
+                        let [sx, sy, sw, sh] = subject;
                         let scale = (width / sw.max(1) as f32).min(height / sh.max(1) as f32);
                         let offset = point(
                             px((width - sw as f32 * scale) / 2. - sx as f32 * scale),

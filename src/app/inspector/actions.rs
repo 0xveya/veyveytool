@@ -132,34 +132,62 @@ impl Desktop {
             }
             A::Function(index) => {
                 ai.function = Some(index);
-                if matches!(ai.mode, AiMode::Fight | AiMode::Tree) {
+                if matches!(ai.mode, AiMode::Fight | AiMode::Attacks) {
                     ai.mode = AiMode::Flow;
                 }
             }
             A::AiMode(mode) => ai.mode = mode,
-            A::PlayAct(act) => self.play_act(title, act),
             A::PlaySequence(list) => playback.play(list),
             #[cfg(feature = "viewer3d")]
             A::CopyGif(animations) => self.copy_gif(title, animations, cx),
-            A::FocusAct(act) => tree.focus = act,
+            A::Combo(path) => {
+                let last = path.last().cloned();
+                tree.combo = path;
+                match last {
+                    Some(chain) => playback.play(chain),
+                    None => {
+                        let act = tree.focus;
+                        self.play_act(title, act);
+                    }
+                }
+                self.show_combos_top(title);
+            }
+            A::FocusAct(act) => {
+                tree.focus = act;
+                tree.combo.clear();
+                self.play_act(title, act);
+            }
             A::NameAct(key, act) => {
-                tree.focus = Some(act);
+                if tree.focus.replace(act) != Some(act) {
+                    tree.combo.clear();
+                }
                 if let Some(game) = game_of(title) {
                     self.action(Action::EditAct(game, key, act), window, cx);
                 }
             }
             A::ChooseGif(act) => {
-                ai.mode = AiMode::Tree;
+                ai.mode = AiMode::Fight;
                 tree.focus = Some(act);
+                tree.combo.clear();
             }
             A::BossHp(hp) => player.boss_hp = hp.clamp(0.0, 1.0),
             A::Memory(index, value) => {
                 player.memory.insert(index, value);
             }
-            A::Flag(key, on) => {
-                player.flags.insert(key, on);
+            A::Flags(keys, on) => {
+                player.flags.extend(keys.into_iter().map(|key| (key, on)));
+            }
+            A::AssumeNothing => {
+                player.flags.clear();
+                player.memory.clear();
             }
             A::Animation(id) => playback.play(vec![id]),
+            A::Attack(id) => {
+                tree.focus = None;
+                tree.combo.clear();
+                playback.play(vec![id]);
+            }
+            A::ShowEvents(open) => playback.events_open = open,
             A::AttacksOnly(on) => playback.attacks_only = on,
             A::Play => playback.playing = Some((std::time::Instant::now(), playback.playhead)),
             A::Pause => playback.playing = None,
@@ -254,8 +282,8 @@ impl Desktop {
     }
 
     /// Play the likeliest attacks of an act where the player stands.
-    fn play_act(&mut self, title: Title, act: u32) {
-        let Some(data) = self.current(title) else {
+    fn play_act(&mut self, title: Title, act: Option<u32>) {
+        let (Some(act), Some(data)) = (act, self.current(title)) else {
             return;
         };
         if data.scripts.is_empty() {
@@ -267,16 +295,21 @@ impl Desktop {
             data: &data,
             index,
         };
+        let Some(script) = self.script_with_acts(script) else {
+            return;
+        };
         let plan = (self.fight_for(script)).plan(act, &self.situation(title));
-        let chain = plan.first().map(|outcome| {
-            (outcome.steps.iter())
-                .filter_map(veyveytool_inspector::fight::Step::animation)
-                .map(u64::from)
-                .collect()
-        });
-        self.inspector.encounters[title]
-            .playback
-            .play(chain.unwrap_or_default());
+        let chain: Vec<u64> = (plan.first().into_iter())
+            .flat_map(|outcome| &outcome.steps)
+            .filter_map(veyveytool_inspector::fight::Step::animation)
+            .map(u64::from)
+            .collect();
+        let playback = &mut self.inspector.encounters[title].playback;
+        if chain.is_empty() {
+            playback.clear();
+        } else {
+            playback.play(chain);
+        }
     }
 
     fn open_battle(

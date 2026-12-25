@@ -29,7 +29,13 @@ impl Desktop {
     }
 
     /// Advance the shared playhead (timeline and 3D view), looping.
-    pub(super) fn tick_playback(&mut self, title: Title, length: f32, window: &mut Window) {
+    pub(super) fn tick_playback(
+        &mut self,
+        title: Title,
+        length: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some((started, from)) = self.inspector.encounters[title].playback.playing {
             let t = from + started.elapsed().as_secs_f32();
             if t > length
@@ -42,7 +48,8 @@ impl Desktop {
                     self.inspector.encounters[title].playback.chain.push(done);
                 }
                 self.inspector.encounters[title].playback.start(next);
-                window.request_animation_frame();
+                // The chart and the other panes show which attack it is.
+                cx.notify();
                 return;
             }
             self.inspector.encounters[title].playback.playhead = if t > length + 0.4 {
@@ -116,12 +123,13 @@ impl Desktop {
         vec![enemy.into()]
     }
 
-    pub(super) fn attack_label(
+    /// The name somebody gave the attack or an act that uses it.
+    pub(super) fn attack_name(
         &self,
         title: Title,
         data: &Arc<EnemyData>,
         animation: u64,
-    ) -> String {
+    ) -> Option<String> {
         for (index, script) in data.scripts.iter().enumerate() {
             let scope = labels::scope(title, data, index, None);
             if let Some(name) = self
@@ -130,7 +138,7 @@ impl Desktop {
                 .book
                 .name(&scope.key(veyveytool_labels::Kind::Attack, &animation.to_string()))
             {
-                return name.into();
+                return Some(name.into());
             }
             let Some(game) = game_of(title) else {
                 continue;
@@ -143,9 +151,22 @@ impl Desktop {
                     .any(|a| u64::from(a.animation) == animation)
                     && let Some(name) = self.act_name(game, &key, act.number)
                 {
-                    return name.to_owned();
+                    return Some(name.to_owned());
                 }
             }
+        }
+        None
+    }
+
+    pub(super) fn attack_label(
+        &self,
+        title: Title,
+        data: &Arc<EnemyData>,
+        animation: u64,
+    ) -> String {
+        let words = self.attack_words(title, data, &[animation]);
+        if words != format!("a{animation}") {
+            return words;
         }
         let attack = data
             .scripts
@@ -159,6 +180,44 @@ impl Desktop {
             None if animation == 0 => "Idle".into(),
             None => "Animation".into(),
         }
+    }
+
+    /// The attacks of a chain in a few words: the name one was given, else
+    /// how they hit, else the number.
+    pub(super) fn attack_words(
+        &self,
+        title: Title,
+        data: &Arc<EnemyData>,
+        chain: &[u64],
+    ) -> String {
+        let Some(first) = chain.first() else {
+            return String::new();
+        };
+        let hits = || chain.iter().filter_map(|id| data.blows.get(id)).flatten();
+        let travels = self.inspector.enemies.travels.get(&(title, data.enemy.id));
+        let travel = |id: Option<&u64>| {
+            let travel = travels.zip(id).and_then(|(travels, id)| travels.get(id));
+            travel.copied().unwrap_or_default()
+        };
+        self.attack_name(title, data, *first)
+            .or_else(|| blows::describe(hits(), (travel(Some(first)), travel(chain.last()))))
+            .unwrap_or_else(|| format!("a{first}"))
+    }
+
+    /// Where a step goes, once the model is loaded.
+    pub(super) fn step_words(
+        &self,
+        title: Title,
+        data: &EnemyData,
+        animation: u32,
+    ) -> Option<String> {
+        let travels = self
+            .inspector
+            .enemies
+            .travels
+            .get(&(title, data.enemy.id))?;
+        let travel = *travels.get(&u64::from(animation))?;
+        blows::describe(&[], (travel, travel))
     }
 
     pub(super) fn behavior_line(
@@ -227,8 +286,11 @@ impl Desktop {
                     data,
                     tiles::Tile {
                         id: format!("act-list-{number}"),
+                        look: tiles::Look::Picture,
                         label: format!("Act {number}"),
-                        probability: None,
+                        number: format!("Act {number}"),
+                        since: None,
+                        chance: None,
                         preview: act
                             .attacks
                             .iter()
@@ -236,7 +298,6 @@ impl Desktop {
                             .collect(),
                         fallback: act_fallback(script, act),
                         ambiguous: true,
-                        play: Some(EncounterAction::PlayAct(number)),
                         chain,
                         selected: act.function == function_index,
                         follows: false,
@@ -266,369 +327,6 @@ impl Desktop {
             .child(view)
             .into_any_element()
     }
-
-    fn timeline_animation_list(
-        &mut self,
-        title: Title,
-        data: &Arc<EnemyData>,
-        tae: &veyveytool_inspector::Tae,
-        attacks: &BTreeMap<u32, Vec<(u32, u32)>>,
-        narrow: bool,
-        cx: &Context<Self>,
-    ) -> Div {
-        let flavor = tae.flavor;
-        let mut list = column();
-        for anim in &tae.animations {
-            let used = attacks.get(&(anim.id as u32));
-            if self.inspector.encounters[title].playback.attacks_only
-                && used.is_none()
-                && !attacks.is_empty()
-            {
-                continue;
-            }
-            let id = anim.id;
-            let selected = self.inspector.encounters[title].playback.animation == Some(id);
-            let notes = self
-                .inspector
-                .notes
-                .book
-                .about(
-                    title.short(),
-                    &NoteTarget::Attack {
-                        chr: data.enemy.chr,
-                        animation: id as u32,
-                    },
-                )
-                .filter(|note| note.in_encounter(&data.enemy.key()))
-                .count();
-            list = list.child(
-                div()
-                    .id(SharedString::from(format!("anim-{id}")))
-                    .flex_shrink_0()
-                    .px_2()
-                    .py_1()
-                    .border_b_1()
-                    .border_color(rgb(DIVIDER))
-                    .cursor_pointer()
-                    .when(selected, |s| s.bg(rgb(HOVER)))
-                    .hover(|s| s.bg(rgb(HOVER)))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.inspector_action(EncounterAction::Animation(id).of(title), window, cx)
-                    }))
-                    .child(
-                        row()
-                            .gap_1()
-                            .child(
-                                row()
-                                    .gap_1()
-                                    .items_center()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(
-                                        label(if used.is_some() {
-                                            self.attack_label(title, data, id)
-                                        } else {
-                                            anim.name(flavor)
-                                        })
-                                        .text_size(dp(12.))
-                                        .truncate(),
-                                    )
-                                    .children(used.map(|_| {
-                                        muted(format!("· {}", anim.name(flavor)))
-                                            .text_size(dp(10.))
-                                            .flex_shrink_0()
-                                    })),
-                            )
-                            .when(notes > 0, |r| {
-                                r.child(muted(format!("{notes} ✎")).text_size(dp(11.)))
-                            })
-                            .child(
-                                muted(format!("{:.1}s", anim.active_length(flavor)))
-                                    .text_size(dp(11.)),
-                            ),
-                    )
-                    .children(used.map(|acts| {
-                        muted(format!(
-                            "acts {}",
-                            acts.iter()
-                                .map(|(_, a)| a.to_string())
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        ))
-                        .text_size(dp(10.))
-                        .text_color(rgb(MUTED))
-                    })),
-            );
-        }
-        let list_scroll = self
-            .ui
-            .scrolls
-            .entry(format!("inspector-anims-{title:?}"))
-            .or_default()
-            .clone();
-        column()
-            .when(narrow, |d| d.w_full().h(dp(100.)).border_b_1())
-            .when(!narrow, |d| d.w(dp(190.)).h_full().border_r_1())
-            .flex_shrink_0()
-            .border_color(rgb(DIVIDER))
-            .child(
-                row()
-                    .flex_shrink_0()
-                    .gap_1()
-                    .p_1()
-                    .child(
-                        self.chip(
-                            "anims-attacks",
-                            "AI attacks",
-                            EncounterAction::AttacksOnly(true).of(title),
-                            self.inspector.encounters[title].playback.attacks_only,
-                            cx,
-                        )
-                        .xsmall(),
-                    )
-                    .child(
-                        self.chip(
-                            "anims-all",
-                            "All",
-                            EncounterAction::AttacksOnly(false).of(title),
-                            !self.inspector.encounters[title].playback.attacks_only,
-                            cx,
-                        )
-                        .xsmall(),
-                    ),
-            )
-            .child(
-                div()
-                    .id(SharedString::from(format!("inspector-anim-list-{title:?}")))
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&list_scroll)
-                    .vertical_scrollbar(&list_scroll)
-                    .child(list),
-            )
-    }
-
-    fn timeline_header(&self, title: Title, clip: &Clip<'_>, chr: u32, cx: &Context<Self>) -> Div {
-        let Clip {
-            anim,
-            flavor,
-            playhead,
-            ..
-        } = *clip;
-        let total_frames = clip.total_frames();
-        let frame = (playhead * 30.).round() as u32;
-        let animation = anim.id as u32;
-        let playing = self.inspector.encounters[title].playback.playing.is_some();
-        row()
-            .flex_shrink_0()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .p_2()
-            .border_b_1()
-            .border_color(rgb(DIVIDER))
-            .child(
-                card_title(anim.name(flavor))
-                    .text_size(dp(12.))
-                    .text_color(rgb(MUTED))
-                    .whitespace_nowrap()
-                    .flex_shrink_0(),
-            )
-            .child(
-                muted(format!("frame {frame}/{total_frames} · {playhead:.2}s"))
-                    .text_size(dp(12.))
-                    .whitespace_nowrap()
-                    .flex_shrink_0(),
-            )
-            .child(div().flex_1())
-            .child(
-                row()
-                    .flex_wrap()
-                    .gap_1()
-                    .items_center()
-                    .child(
-                        self.chip(
-                            "anim-play",
-                            if playing { "Pause" } else { "Play" },
-                            if playing {
-                                EncounterAction::Pause.of(title)
-                            } else {
-                                EncounterAction::Play.of(title)
-                            },
-                            playing,
-                            cx,
-                        )
-                        .flex_shrink_0(),
-                    )
-                    .child(
-                        self.chip(
-                            "anim-back",
-                            "−1f",
-                            EncounterAction::Seek(playhead - 1. / 30.).of(title),
-                            false,
-                            cx,
-                        )
-                        .xsmall()
-                        .flex_shrink_0()
-                        .tooltip("Previous frame"),
-                    )
-                    .child(
-                        self.chip(
-                            "anim-fwd",
-                            "+1f",
-                            EncounterAction::Seek(playhead + 1. / 30.).of(title),
-                            false,
-                            cx,
-                        )
-                        .xsmall()
-                        .flex_shrink_0()
-                        .tooltip("Next frame"),
-                    )
-                    .child(
-                        self.button(
-                            "anim-note",
-                            "Note",
-                            Action::Inspector(
-                                EncounterAction::NewNote(vec![
-                                    NoteTarget::Boss { chr },
-                                    NoteTarget::Attack { chr, animation },
-                                ])
-                                .of(title),
-                            ),
-                            true,
-                            cx,
-                        )
-                        .xsmall()
-                        .flex_shrink_0()
-                        .tooltip("Note this attack"),
-                    ),
-            )
-    }
-
-    pub(super) fn timeline_view(
-        &mut self,
-        title: Title,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        if let Some(placeholder) = self.placeholder(title) {
-            return placeholder;
-        }
-        let Some(data) = self.current(title) else {
-            return div().into_any_element();
-        };
-        let Some(tae) = data.tae.as_ref() else {
-            return column()
-                .p_4()
-                .children(data.notes.iter().map(|n| muted(n.clone())))
-                .into_any_element();
-        };
-        let attacks = data.attacks();
-        let flavor = tae.flavor;
-        let bounds = self
-            .ui
-            .bounds
-            .entry(format!("inspector-timeline-{title:?}"))
-            .or_default()
-            .clone();
-        let narrow = bounds.get().size.width < dp(580.);
-        let this = cx.entity().downgrade();
-        let layout = row()
-            .size_full()
-            .when(narrow, |d| d.flex_col())
-            .on_prepaint(move |current, _, cx| {
-                bounds.set(current);
-                if (current.size.width < dp(580.)) != narrow {
-                    cx.defer(move |cx| {
-                        let _ = this.update(cx, |_, cx| cx.notify());
-                    });
-                }
-            });
-        let list = self.timeline_animation_list(title, &data, tae, &attacks, narrow, cx);
-        let Some(anim) = self.inspector.encounters[title]
-            .playback
-            .animation
-            .and_then(|id| tae.animations.iter().find(|a| a.id == id))
-        else {
-            return layout
-                .child(list)
-                .child(column().p_4().child(muted("Pick an animation")))
-                .into_any_element();
-        };
-        let length = anim.active_length(flavor).max(0.1);
-        // Without event times (Dark Souls II) the 3D view's clip length
-        // drives playback.
-        if length > 0.2 {
-            self.tick_playback(title, length, window);
-        }
-        let clip = Clip {
-            anim,
-            flavor,
-            length,
-            playhead: self.inspector.encounters[title].playback.playhead,
-        };
-        let timeline = timeline_lanes(&clip);
-        let header = self.timeline_header(title, &clip, data.enemy.chr, cx);
-        let used = attacks
-            .get(&(anim.id as u32))
-            .map(Vec::as_slice)
-            .unwrap_or(&[]);
-        let used_text = format_used_by(used);
-        let table = timeline_event_table(anim, flavor);
-        let scroll = self
-            .ui
-            .scrolls
-            .entry(format!("inspector-timeline-{title:?}"))
-            .or_default()
-            .clone();
-        let lane_scroll = self
-            .ui
-            .scrolls
-            .entry(format!("inspector-lanes-{title:?}"))
-            .or_default()
-            .clone();
-        layout
-            .child(list)
-            .child(
-                column()
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .when(narrow, |d| d.w_full())
-                    .when(!narrow, |d| d.h_full())
-                    .child(header)
-                    .child(
-                        div()
-                            .id(SharedString::from(format!(
-                                "inspector-timeline-body-{title:?}"
-                            )))
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .track_scroll(&scroll)
-                            .vertical_scrollbar(&scroll)
-                            .child(
-                                div()
-                                    .id("attack-timeline-lanes")
-                                    .w_full()
-                                    .overflow_x_scroll()
-                                    .track_scroll(&lane_scroll)
-                                    .horizontal_scrollbar(&lane_scroll)
-                                    .child(timeline),
-                            )
-                            .child(
-                                muted(used_text)
-                                    .px_2()
-                                    .pb_1()
-                                    .text_size(dp(11.))
-                                    .text_color(rgb(ATTACK)),
-                            )
-                            .child(table),
-                    ),
-            )
-            .into_any_element()
-    }
 }
 
 /// What an act does when it has no preview to show: its first attack, else
@@ -649,177 +347,9 @@ fn act_fallback(script: &veyveytool_inspector::Script, act: &veyveytool_inspecto
         .unwrap_or_else(|| "Wait".into())
 }
 
-/// At most six intervals remain readable at the lane's minimum width.
-fn timeline_tick_frames(total_frames: u32) -> u32 {
-    total_frames.div_ceil(6).div_ceil(10).max(1) * 10
-}
-
-/// The selected animation at the playhead.
-struct Clip<'a> {
-    anim: &'a veyveytool_inspector::Animation,
-    flavor: Flavor,
-    /// Seconds shown on the timeline.
-    length: f32,
-    playhead: f32,
-}
-
-impl Clip<'_> {
-    fn total_frames(&self) -> u32 {
-        (self.length * 30.).ceil() as u32
-    }
-}
-
-fn format_used_by(used: &[(u32, u32)]) -> String {
-    if used.is_empty() {
-        "Not queued directly by the AI scripts".to_owned()
-    } else {
-        format!(
-            "Used by {}",
-            used.iter()
-                .map(|(b, a)| format!("battle {b} act {a}"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
-    }
-}
-
-fn timeline_lanes(clip: &Clip<'_>) -> Div {
-    let Clip {
-        anim,
-        flavor,
-        length,
-        playhead,
-    } = *clip;
-    let total_frames = clip.total_frames();
-    let mut lanes: BTreeMap<Category, Vec<(f32, f32, String, bool)>> = BTreeMap::new();
-    for event in &anim.events {
-        let (label_text, category) = veyveytool_inspector::describe(event, flavor);
-        if matches!(category, Category::Sound | Category::Effect) {
-            continue;
-        }
-        let end = if event.end > 1000. {
-            length
-        } else {
-            event.end.min(length)
-        };
-        let active = event.start <= playhead && playhead <= end;
-        lanes
-            .entry(category)
-            .or_default()
-            .push((event.start, end, label_text, active));
-    }
-    let mut timeline = column().min_w(dp(360.)).gap_1().p_2();
-    let tick_frames = timeline_tick_frames(total_frames);
-    let mut ruler = div().relative().h(dp(16.)).w_full();
-    for f in (0..=total_frames).step_by(tick_frames as usize) {
-        ruler = ruler.child(
-            div()
-                .absolute()
-                .left(relative(f as f32 / 30. / length))
-                .text_size(dp(9.))
-                .text_color(rgb(MUTED))
-                .child(format!("{f}")),
-        );
-    }
-    timeline = timeline.child(
-        row()
-            .child(div().w(dp(110.)).flex_shrink_0())
-            .child(div().flex_1().min_w(dp(220.)).child(ruler)),
-    );
-    for (category, events) in &lanes {
-        let color = category_color(*category);
-        let mut lane = div()
-            .relative()
-            .h(dp(22.))
-            .w_full()
-            .bg(rgb(0x121216))
-            .rounded_sm();
-        for (start, end, text, active) in events {
-            let width = ((end - start) / length).max(0.006);
-            lane = lane.child(
-                div()
-                    .absolute()
-                    .top(dp(2.))
-                    .h(dp(18.))
-                    .left(relative(start / length))
-                    .w(relative(width))
-                    .bg(rgba((color << 8) | if *active { 0xff } else { 0x90 }))
-                    .rounded_sm()
-                    .overflow_hidden()
-                    .px_1()
-                    .text_size(dp(9.5))
-                    .whitespace_nowrap()
-                    .text_color(rgb(0x0b0b0e))
-                    .child(text.clone()),
-            );
-        }
-        lane = lane.child(
-            div()
-                .absolute()
-                .top_0()
-                .h_full()
-                .w(dp(2.))
-                .left(relative(playhead / length))
-                .bg(rgb(TEXT)),
-        );
-        timeline = timeline.child(
-            row()
-                .gap_2()
-                .child(
-                    label(category.label())
-                        .w(dp(110.))
-                        .flex_shrink_0()
-                        .whitespace_nowrap()
-                        .text_size(dp(11.))
-                        .text_color(rgb(color)),
-                )
-                .child(div().flex_1().min_w(dp(220.)).child(lane)),
-        );
-    }
-    timeline
-}
-
-fn timeline_event_table(anim: &veyveytool_inspector::Animation, flavor: Flavor) -> Div {
-    let mut table = column().px_2().pb_2();
-    for event in &anim.events {
-        let (text, category) = veyveytool_inspector::describe(event, flavor);
-        if matches!(
-            category,
-            Category::Sound | Category::Effect | Category::Other
-        ) {
-            continue;
-        }
-        let end = if event.end > 1000. {
-            "∞".to_owned()
-        } else {
-            format!("{}", (event.end * 30.).round())
-        };
-        table = table.child(
-            row()
-                .gap_2()
-                .child(
-                    muted(format!("f{}–{end}", (event.start * 30.).round()))
-                        .w(dp(72.))
-                        .flex_shrink_0()
-                        .whitespace_nowrap()
-                        .text_size(dp(11.)),
-                )
-                .child(
-                    div()
-                        .w(dp(8.))
-                        .h(dp(8.))
-                        .rounded_full()
-                        .bg(rgb(category_color(category))),
-                )
-                .child(label(text).text_size(dp(11.))),
-        );
-    }
-    table
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{act_fallback, format_used_by, timeline_tick_frames};
+    use super::act_fallback;
     use veyveytool_inspector::luadec::{Attack, Block, Exit, FunctionView, Graph, Stmt};
     use veyveytool_inspector::{Act, Script};
 
@@ -864,23 +394,5 @@ mod tests {
             goal: "GOAL_COMMON_AttackTunableSpin".into(),
         };
         assert_eq!(act_fallback(&script(queued), &act(vec![attack])), "Attack");
-    }
-
-    #[test]
-    fn timeline_tick_frames_rounds_to_readable_tens() {
-        assert_eq!(timeline_tick_frames(0), 10);
-        assert_eq!(timeline_tick_frames(30), 10);
-        assert_eq!(timeline_tick_frames(60), 10);
-        assert_eq!(timeline_tick_frames(61), 20);
-        assert_eq!(timeline_tick_frames(180), 30);
-    }
-
-    #[test]
-    fn format_used_by_handles_empty_and_multiple_acts() {
-        assert_eq!(format_used_by(&[]), "Not queued directly by the AI scripts");
-        assert_eq!(
-            format_used_by(&[(224000, 1), (224000, 4)]),
-            "Used by battle 224000 act 1, battle 224000 act 4"
-        );
     }
 }

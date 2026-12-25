@@ -21,7 +21,7 @@ pub(super) fn render_gif(
         if !fight.has_activate() {
             continue;
         }
-        let tree = fight.tree(&veyveytool_inspector::Situation::default());
+        let tree = fight.tree(&data.at_the_start());
         if let Some(act) = tree.act_for_animation(anim) {
             println!("  Act {act:02}");
             zones = tree
@@ -43,11 +43,11 @@ pub(super) fn render_gif(
     let settings = veyveytool_thumbnails::export::Settings {
         effects: Some(std::sync::Arc::new(effects)),
         animations: animations.to_vec(),
-        camera: Camera::fit(model.rig.bounds(&model.default_masks)),
+        camera: Camera::fit(model.rig.bounds(model.parts(data))),
         overlay: Overlay {
             player: Some((3.0, 0.0)),
             rings,
-            masks: model.default_masks.clone(),
+            masks: model.parts(data).to_vec(),
             zones,
             distance_labels: true,
             angle_guides: true,
@@ -119,7 +119,7 @@ pub(super) fn render_sheet(
     use veyveytool_inspector::model::{Camera, Overlay, Renderer};
     let model = catalog.model(data.enemy.chr)?;
     let anim = model
-        .animation(id)?
+        .animation(data.motion(id))?
         .with_context(|| format!("no animation {id}"))?;
     let events = data
         .tae
@@ -127,7 +127,7 @@ pub(super) fn render_sheet(
         .and_then(|t| t.animations.iter().find(|a| a.id == id))
         .map(|a| a.events.clone())
         .unwrap_or_default();
-    let masks = model.default_masks.clone();
+    let masks = model.parts(data).to_vec();
     let bounds = model.rig.bounds(&masks);
     println!(
         "  {} meshes, {} textured, bounds {:?}",

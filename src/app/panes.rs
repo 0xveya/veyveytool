@@ -276,7 +276,9 @@ impl Desktop {
                 self.map_detail(context, window, cx)
             }
             #[cfg(feature = "inspector")]
-            Pane::Inspector(kind) => self.inspector_pane(context, kind, window, cx),
+            Pane::Inspector(kind) => {
+                self.inspector_pane(context, kind, matches!(host, Host::Feature), window, cx)
+            }
             #[cfg(not(feature = "inspector"))]
             Pane::Inspector(_) => muted("Built without the inspector feature.").into_any_element(),
             _ => muted("Pane opened in a separate window.").into_any_element(),

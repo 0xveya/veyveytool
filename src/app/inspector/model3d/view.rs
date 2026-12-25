@@ -2,7 +2,6 @@
 //! and labels over it.
 use super::scene::{Clip, Scene, clip_length, timing_log};
 use super::*;
-use crate::app::viewports::Viewport;
 use std::sync::Weak;
 use veyveytool_inspector::model::{Active, Mat4, SpriteTextures, root_motion};
 
@@ -43,15 +42,17 @@ fn notice(text: String) -> AnyElement {
 }
 
 impl View3d {
-    /// Frame a newly selected enemy with its default meshes.
-    fn show_enemy(&mut self, enemy: (Title, u32), model: &Model) {
-        if self.view_of == Some(enemy) {
+    /// Frame a newly selected enemy with the parts it shows.
+    fn show_enemy(&mut self, title: Title, data: &EnemyData, model: &Model) {
+        let enemy = (title, data.enemy.chr);
+        if self.view_of == Some(enemy) && self.encounter == data.enemy.id {
             return;
         }
-        let masks = model.default_masks.clone();
+        let masks = model.parts(data).to_vec();
         self.camera = Camera::fit(model.rig.bounds(&masks));
         self.overlay.masks = masks;
         self.view_of = Some(enemy);
+        self.encounter = data.enemy.id;
     }
 
     /// Bumped whenever another model is drawn, so its old frames are dropped.
@@ -85,11 +86,6 @@ impl Desktop {
         if let Some(placeholder) = self.placeholder(title) {
             return placeholder;
         }
-        if let Some(game) = game_of(title)
-            && let Err(elsewhere) = self.claim_view(Viewport::Model(game), window, cx)
-        {
-            return elsewhere;
-        }
         self.ensure_viewer_settings(cx);
         if !self.inspector.view3d.settings_loaded {
             return muted("Loading viewer settings…").into_any_element();
@@ -104,7 +100,7 @@ impl Desktop {
             Some(Load::Failed(error)) => return notice(format!("No 3D model: {error}")),
             _ => return notice(format!("Loading the c{chr:04} model…")),
         };
-        self.inspector.view3d.show_enemy((title, chr), &model);
+        self.inspector.view3d.show_enemy(title, &data, &model);
         let clip = self.shown_clip(title, &data, &model, window, cx);
         let hit_label = self.update_overlay(title, &data, &model, &clip, cx);
         let scene = self.scene((title, chr), &model, &clip, cx);
@@ -167,15 +163,17 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Clip {
         let selected = self.inspector.encounters[title].playback.animation;
-        let id = Some(selected.unwrap_or(0)).filter(|id| model.has_animation(*id));
-        let animation = id.and_then(|id| self.animation_3d(title, data.enemy.chr, model, id, cx));
+        let id = Some(selected.unwrap_or(0)).filter(|id| model.has_animation(data.motion(*id)));
+        let motion = id.map(|id| data.motion(id));
+        let animation =
+            motion.and_then(|id| self.animation_3d(title, data.enemy.chr, model, id, cx));
         let mut time = 0.0;
         if let (Some(selected), Some(animation)) = (selected, &animation) {
             let timeline = data.tae.as_ref().and_then(|tae| {
                 let anim = tae.animations.iter().find(|a| a.id == selected)?;
                 Some(anim.active_length(tae.flavor))
             });
-            self.tick_playback(title, clip_length(timeline, animation.duration), window);
+            self.tick_playback(title, clip_length(timeline, animation.duration), window, cx);
             time = self.inspector.encounters[title]
                 .playback
                 .playhead
@@ -184,6 +182,7 @@ impl Desktop {
         Clip {
             selected,
             id,
+            motion,
             animation,
             time,
         }
@@ -298,7 +297,7 @@ impl Desktop {
         let mut rest =
             self.inspector
                 .view3d
-                .rest_of(enemy, model, clip.animation.as_ref().and(clip.id));
+                .rest_of(enemy, model, clip.animation.as_ref().and(clip.motion));
         for (i, id) in self.inspector.encounters[enemy.0]
             .playback
             .chain
@@ -306,6 +305,7 @@ impl Desktop {
             .into_iter()
             .enumerate()
         {
+            let id = self.current(enemy.0).map_or(id, |data| data.motion(id));
             if let Some(animation) = self.animation_3d(enemy.0, enemy.1, model, id, cx) {
                 if i == 0 {
                     rest = self.inspector.view3d.rest_of(enemy, model, Some(id));
@@ -360,7 +360,7 @@ impl Desktop {
         if clip.animation.is_some() {
             return None;
         }
-        let Some(id) = clip.id else {
+        let Some(id) = clip.motion else {
             return clip.selected.map(|_| "No animation file".into());
         };
         Some(match self.inspector.view3d.anims.get(&(title, chr, id)) {

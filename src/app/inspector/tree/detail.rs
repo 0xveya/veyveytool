@@ -1,12 +1,12 @@
-//! The selected act beside the tree: its attacks, combo follow-ups, cooldown
-//! and what comes next.
+//! What the fight says about the selected act: its follow-ups, the ways it can
+//! go, its cooldown and what comes after it.
 use super::super::fight::percent;
 use super::super::*;
-use super::{LINE, TreeView, anims};
+use super::{TreeView, anims};
 use veyveytool_inspector::fight::{Outcome, Step};
 
 /// Steps a player sees (memory writes are bookkeeping).
-fn visible(outcome: &Outcome) -> Vec<&Step> {
+pub(super) fn visible(outcome: &Outcome) -> Vec<&Step> {
     outcome
         .steps
         .iter()
@@ -22,179 +22,106 @@ fn active_cooldowns(cooldowns: &[String]) -> Vec<&str> {
         .collect()
 }
 
+/// "20 s" after its own attack, "20 s after a3004" after another.
+fn cooldown_text(text: &str, own: &[u64]) -> String {
+    let after = (text.strip_prefix("not within "))
+        .and_then(|rest| rest.split_once("s after "))
+        .and_then(|(seconds, attack)| Some((seconds, attack.parse::<u64>().ok()?)));
+    match after {
+        Some((seconds, attack)) if own.contains(&attack) => format!("{seconds} s"),
+        Some((seconds, attack)) => format!("{seconds} s after a{attack}"),
+        None => text.to_owned(),
+    }
+}
+
+pub(super) fn section(name: &'static str) -> Div {
+    column().gap_1p5().child(muted(name).text_size(dp(12.)))
+}
+
 impl Desktop {
-    pub(super) fn tree_act_detail(
+    /// Nothing until an act is selected and the fight has been read.
+    pub(in crate::app::inspector) fn act_detail(
         &mut self,
         context: FeatureContext,
-        view: &TreeView<'_>,
-        act: u32,
-        window: &mut Window,
+        title: Title,
+        data: &Arc<EnemyData>,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Option<Div> {
+        let index = self.inspector.encounters[title].ai.script;
+        let index = index.min(data.scripts.len().checked_sub(1)?);
+        let script = self.script_with_acts(ScriptRef { title, data, index })?;
+        let (tree, key) = self.fight_tree(context, script, cx)?;
+        let act = self.focused_act(title, &tree)?;
+        let view = TreeView::new(script, &tree, key, Some(act));
+        Some(self.tree_act_detail(&view, act, cx))
+    }
+
+    fn tree_act_detail(&self, view: &TreeView<'_>, act: u32, cx: &Context<Self>) -> Div {
         let TreeView { tree, scope, .. } = view;
-        let mut detail = column()
-            .w_full()
-            .gap_1p5()
-            .p_2()
-            .border_l_1()
-            .border_color(rgb(DIVIDER));
+        let mut detail = column().w_full().gap_3();
         let Some(node) = tree.acts.get(&act) else {
             return detail;
         };
-        detail = detail.child(self.tree_act_header(
-            context,
-            view.script.title,
-            (&view.key, act),
-            window,
-            cx,
-        ));
-        // Without animation events nobody knows which act they come after.
-        let (heading, effects) = if node.observes.is_empty() && tree.signals.is_empty() {
-            ("Combo follow-ups after any act", &tree.watches)
-        } else {
-            ("Combo follow-ups", &node.observes)
-        };
-        let follows = |effect: &&i64| tree.combos.iter().any(|combo| combo.effect == **effect);
-        if effects.iter().any(|effect| follows(&effect)) {
-            detail = detail.child(card_title(heading).text_size(px(13.)).mt_1());
-            for effect in effects.iter().filter(follows) {
-                let id = format!("combo-{act}-{effect}");
-                detail = detail.child(self.combo_view(view, *effect, &id, cx));
-            }
+        detail = detail.children(self.combos(view, act, cx));
+        // The rest is about the act, not about what followed it.
+        if !self.inspector.encounters[view.script.title]
+            .tree
+            .combo
+            .is_empty()
+        {
+            return detail;
         }
-        detail = detail.child(card_title("Then").text_size(px(13.)).mt_1());
-        if node.next.is_empty() {
-            detail = detail.child(muted("Returns to neutral").text_size(px(11.5)));
-        } else {
+        if !node.next.is_empty() {
             let sets = node
                 .sets
                 .iter()
                 .map(|(k, v)| self.named_text(scope, &format!("#{k} = {v}")))
                 .collect::<Vec<_>>()
                 .join(", ");
-            detail = detail.child(muted(format!("AI memory: {sets}")).text_size(px(11.5)));
-            let mut next = row().gap_2().flex_wrap();
-            for (a, c) in node.next.iter().take(8) {
-                next = next.child(self.tree_act_tile(
-                    view,
-                    format!("next-{act}-{a}"),
-                    (*a, *c),
-                    1.,
-                    cx,
-                ));
-            }
-            detail = detail.child(next);
+            let next = node.next.iter().take(8).map(|(next, chance)| {
+                let id = format!("next-{act}-{next}");
+                self.tree_act_tile(view, id, (*next, *chance), (tiles::Look::Small, 1.), cx)
+            });
+            detail = detail.child(
+                section("Goes on with")
+                    .child(row().gap_2().flex_wrap().children(next))
+                    .child(muted(format!("Remembers {sets}")).text_size(dp(11.))),
+            );
         }
-        detail = detail.child(self.tree_act_outcomes(view, act, &node.plan, cx));
+        detail = detail.children(self.tree_act_outcomes(view, act, &node.plan, cx));
         let cooldown = active_cooldowns(&node.cooldown);
         if !cooldown.is_empty() {
-            detail = detail
-                .child(muted(format!("Cooldown: {}", cooldown.join("; "))).text_size(px(11.)));
+            let attacks = node.plan.iter().flat_map(anims).collect::<Vec<_>>();
+            let cooldown = cooldown
+                .into_iter()
+                .map(|text| cooldown_text(text, &attacks));
+            let text = self.named_text(scope, &cooldown.collect::<Vec<_>>().join(", "));
+            detail = detail.child(section("Cooldown").child(label(text).text_size(dp(12.))));
         }
-        if !tree.after.is_empty() {
-            detail = detail.child(
-                muted(format!("After any act: {}", self.after_any_act(view))).text_size(px(11.)),
-            );
+        let text = self.after_any_act(view);
+        if !text.is_empty() {
+            detail = detail.child(section("After any act").child(label(text).text_size(dp(12.))));
         }
         detail
     }
 
-    /// What it does after every act, with odds.
+    /// What it does after every act, with odds. Empty when that is nothing
+    /// or only a function of its script.
     fn after_any_act(&self, view: &TreeView<'_>) -> String {
-        view.tree
-            .after
-            .iter()
-            .take(4)
-            .map(|o| {
-                let steps = visible(o)
-                    .iter()
-                    .map(|s| self.named_text(&view.scope, &s.describe()))
-                    .collect::<Vec<_>>()
-                    .join(" → ");
-                format!(
-                    "{} {}",
-                    percent(o.chance),
-                    if steps.is_empty() {
-                        "nothing".into()
-                    } else {
-                        steps
-                    }
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(" · ")
-    }
-
-    fn tree_act_header(
-        &mut self,
-        context: FeatureContext,
-        title: Title,
-        (key, act): (&str, u32),
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let game = context.game;
-        let name = self.act_name(game, key, act).map(str::to_owned);
-        let mut out = column()
-            .gap_1p5()
-            .child(
-                self.chip(
-                    "tree-back",
-                    "← Neutral",
-                    EncounterAction::FocusAct(None).of(title),
-                    false,
-                    cx,
-                )
-                .xsmall(),
-            )
-            .child(
-                row()
-                    .gap_2()
-                    .items_center()
-                    .child(
-                        card_title(name.clone().unwrap_or_else(|| format!("Act {act:02}")))
-                            .text_size(px(14.)),
-                    )
-                    .child(
-                        muted(if name.is_some() {
-                            format!("Act {act:02}")
-                        } else {
-                            String::new()
-                        })
-                        .text_size(px(12.))
-                        .truncate()
-                        .flex_1(),
-                    )
-                    .child(
-                        self.button(
-                            format!("tree-name-{act}"),
-                            "Name",
-                            Action::EditAct(game, key.to_owned(), act),
-                            true,
-                            cx,
-                        )
-                        .xsmall(),
-                    )
-                    .when(game == Game::DarkSouls1, |r| {
-                        r.child(
-                            self.button(
-                                format!("tree-practice-{act}"),
-                                "Repeat in game",
-                                Action::Ds1Practice(
-                                    veyveytool_core::ds1_practice::Action::RepeatAct(Some(act)),
-                                ),
-                                self.ready() && self.snapshot.game == Some(Game::DarkSouls1),
-                                cx,
-                            )
-                            .xsmall()
-                            .tooltip("The boss you target in the game does this act over and over"),
-                        )
-                    }),
-            );
-        if let Some(editor) = self.act_editor(context, key, act, window, cx) {
-            out = out.child(editor);
-        }
-        out
+        let after = view.tree.after.iter().filter_map(|outcome| {
+            let steps: Vec<String> = visible(outcome)
+                .into_iter()
+                .filter(|step| !matches!(step, Step::Call(_)))
+                .map(|step| self.named_text(&view.scope, &step.describe()))
+                .collect();
+            let steps = steps.join(" → ");
+            match outcome.chance {
+                _ if steps.is_empty() => None,
+                0.995.. => Some(steps),
+                chance => Some(format!("{} {steps}", percent(chance))),
+            }
+        });
+        after.take(4).collect::<Vec<_>>().join(" · ")
     }
 
     /// What one outcome does, step by step; attacks play when clicked.
@@ -209,7 +136,7 @@ impl Desktop {
         let mut steps = column().gap_0p5();
         let shown = visible(outcome);
         if shown.is_empty() {
-            steps = steps.child(muted("Nothing (stays put)").text_size(px(11.5)));
+            steps = steps.child(muted("Nothing (stays put)").text_size(dp(12.)));
         }
         for (j, step) in shown.into_iter().enumerate() {
             let text = match step {
@@ -233,17 +160,12 @@ impl Desktop {
                             cx,
                         )
                     }))
-                    .child(
-                        div()
-                            .text_size(px(11.5))
-                            .text_color(rgb(ATTACK))
-                            .child(format!("▶ {text}")),
-                    )
-                    .child(muted(format!("a{anim}")).text_size(px(10.)))
+                    .child(div().text_size(dp(12.)).text_color(rgb(ATTACK)).child(text))
+                    .child(muted(format!("a{anim}")).text_size(dp(11.)))
                     .into_any_element(),
                 None => div()
                     .px_1()
-                    .text_size(px(11.5))
+                    .text_size(dp(12.))
                     .text_color(rgb(TEXT))
                     .child(text)
                     .into_any_element(),
@@ -252,186 +174,83 @@ impl Desktop {
         steps
     }
 
+    /// The ways the act can go, unless it is always the one attack.
     fn tree_act_outcomes(
         &self,
         view: &TreeView<'_>,
         act: u32,
         plans: &[Outcome],
         cx: &Context<Self>,
-    ) -> Div {
-        let mut out = column()
-            .gap_1p5()
-            .child(card_title("Attacks").text_size(px(13.)).mt_1());
-        for (i, outcome) in plans.iter().take(6).enumerate() {
+    ) -> Option<Div> {
+        const SHOWN: usize = 8;
+        let plain = |plan: &Outcome| {
+            let mut steps = visible(plan);
+            steps.retain(|step| !matches!(step, Step::Approach { .. }));
+            steps.len() < 2
+        };
+        if plans.len() < 2 && plans.iter().all(plain) {
+            return None;
+        }
+        let several = plans.len() > 1;
+        let mut out = section(if several { "Can go" } else { "Goes" });
+        for (i, outcome) in plans.iter().take(SHOWN).enumerate() {
             let chain = anims(outcome);
-            let mut card = column()
-                .gap_1()
-                .p_1p5()
-                .rounded_md()
-                .border_1()
-                .border_color(rgb(DIVIDER))
-                .child(
-                    row()
-                        .gap_2()
-                        .items_center()
-                        .child(
-                            muted(if plans.len() > 1 {
-                                format!("{} of the time", percent(outcome.chance))
-                            } else {
-                                "Always".into()
-                            })
-                            .text_size(px(11.))
-                            .flex_1(),
+            out = out.child(
+                row()
+                    .gap_2()
+                    .items_start()
+                    .when(several, |r| {
+                        r.child(
+                            label(percent(outcome.chance))
+                                .w(dp(36.))
+                                .flex_shrink_0()
+                                .text_size(dp(12.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(ATTACK)),
                         )
-                        .when(!chain.is_empty(), |r| {
-                            r.child(
-                                self.chip(
-                                    format!("tree-chain-{act}-{i}"),
-                                    "▶ Play",
-                                    EncounterAction::PlaySequence(chain.clone())
-                                        .of(view.script.title),
-                                    false,
-                                    cx,
-                                )
-                                .xsmall(),
+                    })
+                    .child(
+                        self.tree_outcome_steps(view, outcome, &format!("{act}-{i}"), cx)
+                            .flex_1()
+                            .min_w_0(),
+                    )
+                    .when(chain.len() > 1, |r| {
+                        r.child(
+                            self.icon_button(
+                                format!("tree-chain-{act}-{i}"),
+                                "play",
+                                "Play all of it",
+                                Action::Inspector(
+                                    EncounterAction::PlaySequence(chain).of(view.script.title),
+                                ),
+                                true,
+                                cx,
                             )
-                        })
-                        .children({
-                            #[cfg(feature = "viewer3d")]
-                            {
-                                Some(self.copy_gif_button(
-                                    view.script.title,
-                                    format!("tree-gif-{act}-{i}"),
-                                    chain.clone(),
-                                    cx,
-                                ))
-                            }
-                            #[cfg(not(feature = "viewer3d"))]
-                            {
-                                None::<Button>
-                            }
-                        }),
-                )
-                .child(self.tree_outcome_steps(view, outcome, &format!("{act}-{i}"), cx));
-            if i == 0 && plans.len() > 6 {
-                card = card.child(
-                    muted(format!("{} more ways in At this position", plans.len() - 6))
-                        .text_size(px(10.5)),
-                );
-            }
-            out = out.child(card);
-        }
-        if plans.is_empty() {
-            out = out.child(muted("Its act function was not found.").text_size(px(11.)));
-        }
-        out
-    }
-
-    /// The follow-ups of one watched effect, by distance.
-    ///
-    /// Only the direct ones: following each of them further multiplies with
-    /// every step, up to 160,000 pictures for one of Morgott's acts.
-    fn combo_view(
-        &self,
-        view: &TreeView<'_>,
-        effect: i64,
-        id: &str,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        let tree = view.tree;
-        let mut out = column().gap_1();
-        let shown = tree.combos.iter().filter(|c| c.effect == effect);
-        for (ci, combo) in shown.enumerate() {
-            if let Some(places) = tree.places_label(&combo.places) {
-                out = out.child(
-                    div()
-                        .text_size(px(10.5))
-                        .text_color(rgb(ATTACK))
-                        .child(places),
-                );
-            }
-            let ranges = combo.sides.iter().flat_map(|side| {
-                let rows = side.ranges.iter().enumerate();
-                rows.map(move |(index, range)| (side, index == 0, range))
-            });
-            for (ri, (side, starts, range)) in ranges.enumerate() {
-                if starts && !side.is_all_around() {
-                    out = out.child(
-                        muted(format!("{} ({})", side.label(), side.degrees())).text_size(px(11.)),
-                    );
-                }
-                let mut chips = row().gap_2().flex_wrap();
-                for (oi, outcome) in range.outcomes.iter().enumerate() {
-                    let chain = anims(outcome);
-                    if chain.is_empty() {
-                        let steps: Vec<String> = visible(outcome)
-                            .iter()
-                            .map(|step| self.named_text(&view.scope, &step.describe()))
-                            .collect();
-                        let does = if steps.is_empty() {
-                            "nothing".to_owned()
-                        } else {
-                            steps.join(" → ")
-                        };
-                        chips = chips.child(
-                            muted(format!("{does} {}", percent(outcome.chance))).text_size(px(11.)),
-                        );
-                    } else {
-                        let animation = chain[0];
-                        chips = chips.child(self.act_tile(
-                            view.script.title,
-                            view.script.data,
-                            tiles::Tile {
-                                id: format!("{id}-{ci}-{ri}-{oi}"),
-                                label: format!("a{animation}"),
-                                probability: Some(percent(outcome.chance)),
-                                preview: chain.clone(),
-                                fallback: tiles::fallback(std::slice::from_ref(outcome)),
-                                chain: chain.clone(),
-                                ambiguous: false,
-                                play: None,
-                                selected: false,
-                                follows: true,
-                                select: EncounterAction::PlaySequence(chain),
-                                name: None,
-                                scale: 1.,
-                            },
-                            cx,
-                        ));
-                    }
-                }
-                out = out.child(
-                    column()
-                        .gap_1()
-                        .child(
-                            div()
-                                .px_2()
-                                .py_1()
-                                .border_1()
-                                .border_color(rgb(LINE))
-                                .rounded_sm()
-                                .text_size(px(11.))
-                                .text_color(rgb(TEXT))
-                                .child(range.label()),
+                            .xsmall(),
                         )
-                        .child(
-                            div()
-                                .ml_2()
-                                .pl_2()
-                                .border_l_1()
-                                .border_color(rgb(LINE))
-                                .child(chips),
-                        ),
-                );
-            }
+                    }),
+            );
         }
-        out.into_any_element()
+        if plans.len() > SHOWN {
+            let rest: f64 = plans[SHOWN..].iter().map(|plan| plan.chance).sum();
+            let more = plans.len() - SHOWN;
+            out = out.child(muted(format!("{more} more, {}", percent(rest))).text_size(dp(11.)));
+        }
+        Some(out)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::active_cooldowns;
+    use super::{active_cooldowns, cooldown_text};
+
+    #[test]
+    fn a_cooldown_names_the_attack_unless_it_is_its_own() {
+        let text = "not within 20s after 3000";
+        assert_eq!(cooldown_text(text, &[3000]), "20 s");
+        assert_eq!(cooldown_text(text, &[3001]), "20 s after a3000");
+        assert_eq!(cooldown_text("twice within 5s", &[]), "twice within 5s");
+    }
 
     #[test]
     fn active_cooldowns_drops_zero_second_entries() {

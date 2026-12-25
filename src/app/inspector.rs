@@ -13,6 +13,7 @@ mod flowchart;
 mod installations;
 pub(super) use installations::FolderAction;
 mod graph;
+mod grid;
 mod labels;
 mod lua;
 #[cfg(feature = "viewer3d")]
@@ -22,6 +23,7 @@ mod state;
 #[cfg(feature = "viewer3d")]
 mod thumbnails;
 mod tiles;
+mod timeline;
 mod tree;
 use super::widgets::card_title;
 use super::*;
@@ -34,6 +36,7 @@ pub(super) use state::InspectorState;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use veyveytool_core::workspace::InspectorPane;
+use veyveytool_inspector::blows;
 use veyveytool_inspector::luadec::{Exit, FunctionView};
 use veyveytool_inspector::{Catalog, Category, EnemyData, Flavor, Title};
 use veyveytool_notes::{Media, NoteBook, ReferenceKind, Target as NoteTarget};
@@ -71,9 +74,11 @@ pub(super) enum Load<T> {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(super) enum AiMode {
+    /// The chart: where you are, how far, and what it does there.
     #[default]
     Fight,
-    Tree,
+    /// A picture of every attack.
+    Attacks,
     Flow,
     Raw,
     Source,
@@ -117,17 +122,23 @@ pub(super) enum EncounterAction {
     AiMode(AiMode),
     /// Play these animations one after another (an act's attack chain).
     PlaySequence(Vec<u64>),
-    PlayAct(u32),
     #[cfg(feature = "viewer3d")]
     CopyGif(Vec<u64>),
-    /// Select an act in the fight tree (its follow-ups light up).
+    /// Select and play an act (its follow-ups light up in the chart).
     FocusAct(Option<u32>),
+    /// The attacks chosen to follow the selected act, in order.
+    Combo(Vec<Vec<u64>>),
     ChooseGif(u32),
     NameAct(String, u32),
     BossHp(f32),
     Memory(i64, f64),
-    Flag(String, bool),
+    /// Assume the answer to questions that mean the same.
+    Flags(Vec<String>, bool),
+    AssumeNothing,
     Animation(u64),
+    /// Select and play an attack by itself, without the act it is from.
+    Attack(u64),
+    ShowEvents(bool),
     AttacksOnly(bool),
     Play,
     Pause,
@@ -152,6 +163,8 @@ impl Desktop {
         &mut self,
         context: FeatureContext,
         pane: InspectorPane,
+        // The tab has the pane's controls in its own toolbar.
+        in_tab: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -171,12 +184,21 @@ impl Desktop {
             return div().into_any_element();
         }
         match pane {
-            InspectorPane::Enemies => self.enemies_view(context, title, cx),
-            InspectorPane::Ai => self.ai_view(context, title, window, cx),
-            InspectorPane::Animations => self.timeline_view(title, window, cx),
+            InspectorPane::Enemies => self.enemies_view(title, window, cx),
+            InspectorPane::Ai => self.ai_view(context, title, in_tab, window, cx),
+            InspectorPane::Animations => self.timeline_view(context, title, window, cx),
             InspectorPane::Notes => self.strategy_notes_view(title, window, cx),
             #[cfg(feature = "viewer3d")]
-            InspectorPane::Model => self.model_view(title, window, cx),
+            InspectorPane::Model => {
+                if let Some(game) = game_of(title)
+                    && self.placeholder(title).is_none()
+                    && let Err(elsewhere) =
+                        self.claim_view(viewports::Viewport::Model(game), window, cx)
+                {
+                    return elsewhere;
+                }
+                self.model_view(title, window, cx)
+            }
             #[cfg(not(feature = "viewer3d"))]
             InspectorPane::Model => column()
                 .p_4()

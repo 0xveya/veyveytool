@@ -265,7 +265,7 @@ impl Desktop {
         #[cfg(feature = "viewer3d")]
         let node = match view.preview_animation(id) {
             Some(animation) => node.pl(px(88. * scale)).child(
-                self.act_thumbnail(view.script.title, view.script.data, Some(animation), false)
+                self.act_thumbnail(view.script.title, view.script.data, Some(animation))
                     .absolute()
                     .left(px(8. * scale))
                     .top(px(8. * scale))

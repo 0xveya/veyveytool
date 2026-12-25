@@ -4,6 +4,44 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.37 — 2026-12-25
+
+### Added
+- Bosses & AI has a new flowchart. Read it from left to right: where you stand,
+  how far away, and what the boss can do there with its odds. It asks for the
+  side or the distance first, whichever makes the chart shorter.
+- A small circle shows you around the boss. Drag yourself anywhere, and the row
+  for that place lights up.
+- The chart lists special cases, such as what Morgott does when you are down or
+  after eight moves. Click one to see the whole chart for it.
+- The chart lists what can follow each attack, by side and distance. The
+  attack's pane has them too: pick one after the other to build a combo.
+- Attacks have names that say what they do, such as "Dash slash", "Grab" or
+  "Slash, leaps back". The names you give them still come first.
+- Small marks show which attacks are grabs, can be parried, shoot something,
+  or can't be interrupted.
+- "All attacks" shows a picture of every attack the enemy has.
+- Fights with several bosses, such as Ornstein and Smough, the Godskin Duo or
+  the Demon Princes, let you switch between them at the top.
+
+### Changed
+- Bosses & AI: the boss list is now a dropdown on the boss's name, with a
+  search. Notes, the 3D model and the attack you picked are on the right.
+- Bosses & AI: click or drag anywhere on an attack's timeline to go there.
+- Bosses & AI: resting on a picture plays the attack at the speed it has in the
+  game, for every enemy.
+- Bosses & AI: Dark Souls II bosses open with their attacks. Its AI works
+  differently, so there are no odds for it yet.
+- Bosses & AI: conditions under Assume read like sentences, and one press takes
+  them all back.
+
+### Fixed
+- Bosses & AI: Morgott's chart is right now. It takes into account the effects
+  a boss starts the fight with, and shows his later moves in their own part.
+- Bosses & AI: attacks that use another enemy's animation have a picture. They
+  used to say that the animation is missing.
+- Bosses & AI: text no longer runs out of its box in the chart.
+
 ## 0.5.36 — 2026-12-24
 
 ### Fixed

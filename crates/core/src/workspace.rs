@@ -113,9 +113,9 @@ impl Pane {
             Self::Map(MapPane::Canvas) => "Map",
             Self::Map(MapPane::Detail) => "Location",
             Self::Inspector(InspectorPane::Enemies) => "Bosses and enemies",
-            Self::Inspector(InspectorPane::Ai) => "Boss behavior",
-            Self::Inspector(InspectorPane::Animations) => "Attack timeline",
-            Self::Inspector(InspectorPane::Notes) => "Strategy notes",
+            Self::Inspector(InspectorPane::Ai) => "Fight",
+            Self::Inspector(InspectorPane::Animations) => "Attack",
+            Self::Inspector(InspectorPane::Notes) => "Notes",
             Self::Inspector(InspectorPane::Model) => "3D model",
             _ => "Detached",
         }
@@ -257,22 +257,17 @@ impl Feature {
         if self.context.section == Section::Inspector {
             return Layout::Split {
                 horizontal: false,
-                ratio: 0.2,
-                a: Box::new(pane(Pane::Inspector(InspectorPane::Enemies))),
+                ratio: 0.72,
+                a: Box::new(pane(Pane::Inspector(InspectorPane::Ai))),
                 b: Box::new(Layout::Split {
                     horizontal: true,
-                    ratio: 0.58,
-                    a: Box::new(pane(Pane::Inspector(InspectorPane::Ai))),
+                    ratio: 0.34,
+                    a: Box::new(pane(Pane::Inspector(InspectorPane::Model))),
                     b: Box::new(Layout::Split {
-                        horizontal: false,
-                        ratio: 0.34,
-                        a: Box::new(pane(Pane::Inspector(InspectorPane::Model))),
-                        b: Box::new(Layout::Split {
-                            horizontal: false,
-                            ratio: 0.62,
-                            a: Box::new(pane(Pane::Inspector(InspectorPane::Animations))),
-                            b: Box::new(pane(Pane::Inspector(InspectorPane::Notes))),
-                        }),
+                        horizontal: true,
+                        ratio: 0.78,
+                        a: Box::new(pane(Pane::Inspector(InspectorPane::Animations))),
+                        b: Box::new(pane(Pane::Inspector(InspectorPane::Notes))),
                     }),
                 }),
             };

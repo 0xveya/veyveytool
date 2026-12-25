@@ -1,5 +1,7 @@
 mod list;
+mod picker;
 use super::*;
+pub(super) use picker::{Place, Search};
 
 impl Desktop {
     pub(in crate::app) fn inspector_title(&self, context: FeatureContext) -> Option<Title> {
@@ -125,11 +127,14 @@ impl Desktop {
         {
             self.inspector.view3d.clear_export();
         }
+        self.inspector.enemies.open = None;
         self.inspector.enemies.selected.insert(title, chr);
         self.inspector.clear_encounter(title);
         self.inspector.encounters[title].ai.script = 0;
         self.inspector.encounters[title].ai.function = None;
         self.inspector.encounters[title].tree.focus = None;
+        self.inspector.encounters[title].tree.combo.clear();
+        self.inspector.encounters[title].player.boss_hp = 1.;
         self.inspector.encounters[title].playback.playhead = 0.;
         self.inspector.notes.open = None;
         self.ensure_enemy(title, chr, cx);

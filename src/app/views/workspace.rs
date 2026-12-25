@@ -299,6 +299,15 @@ impl Desktop {
                 toolbar = toolbar.child(search).child(map_toolbar);
                 true
             }
+            // The boss, its phases and the views of it; the list has a search
+            // of its own.
+            #[cfg(feature = "inspector")]
+            Section::Inspector => {
+                if let Some(title) = self.inspector_title(context) {
+                    toolbar = toolbar.child(self.encounter_bar(title, window, cx));
+                }
+                true
+            }
             Section::Diagnostics | Section::Help => false,
             _ => {
                 toolbar = toolbar.child(search);
@@ -307,7 +316,9 @@ impl Desktop {
         };
         let pinned = self.ui.pins.contains(context.section);
         toolbar = toolbar
-            .child(div().flex_1())
+            .when(context.section != Section::Inspector, |toolbar| {
+                toolbar.child(div().flex_1())
+            })
             .children(toolbar_connection)
             .child(
                 self.icon_button(

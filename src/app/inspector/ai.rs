@@ -20,7 +20,40 @@ fn short_function_name(name: &str) -> &str {
 }
 
 impl Desktop {
+    /// The script the pane shows, if the enemy is loaded and has any.
+    fn shown_script<'a>(&self, title: Title, data: &'a Arc<EnemyData>) -> Option<ScriptRef<'a>> {
+        let last = data.scripts.len().checked_sub(1)?;
+        let index = self.inspector.encounters[title].ai.script.min(last);
+        Some(ScriptRef { title, data, index })
+    }
+
     pub(super) fn ai_view(
+        &mut self,
+        context: FeatureContext,
+        title: Title,
+        in_tab: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if !self.inspector.enemies.selected.contains_key(&title) {
+            return self.enemies_view(title, window, cx);
+        }
+        let bar = (!in_tab).then(|| {
+            self.encounter_bar(title, window, cx)
+                .p_2()
+                .border_b_1()
+                .border_color(rgb(DIVIDER))
+        });
+        let body = self.ai_body(context, title, window, cx);
+        column()
+            .size_full()
+            .children(bar)
+            .children(self.label_editor(cx))
+            .child(div().flex_1().min_h_0().child(body))
+            .into_any_element()
+    }
+
+    fn ai_body(
         &mut self,
         context: FeatureContext,
         title: Title,
@@ -33,42 +66,39 @@ impl Desktop {
         let Some(data) = self.current(title) else {
             return div().into_any_element();
         };
-        if data.scripts.is_empty() {
+        let mode = self.inspector.encounters[title].ai.mode;
+        // Dark Souls II's ezstate AI has no acts to weigh: its attacks and the
+        // state flowchart are what there is to see.
+        let shown = self.shown_script(title, &data);
+        let states = shown.is_some_and(ScriptRef::is_state_machine);
+        if mode == AiMode::Attacks || (mode == AiMode::Fight && states) {
+            return self.attacks_grid(title, &data, cx);
+        }
+        let Some(source) = shown else {
             return column()
                 .p_4()
                 .gap_2()
                 .child(card_title(data.enemy.label()))
                 .children(data.notes.iter().map(|note| muted(note.clone())))
                 .into_any_element();
-        }
-        let source = ScriptRef {
-            title,
-            data: &data,
-            index: self.inspector.encounters[title]
-                .ai
-                .script
-                .min(data.scripts.len() - 1),
         };
         let script = source.get();
+        let nothing = script.functions.is_empty().then_some("No functions");
+        if let Some(reason) = script.error.as_deref().or(nothing) {
+            return column()
+                .p_4()
+                .child(muted(reason.to_owned()))
+                .into_any_element();
+        }
         let function = self.inspector.encounters[title]
             .ai
             .function
             .filter(|f| *f < script.functions.len())
             .or_else(|| script.activate())
             .unwrap_or(0);
-        let header = self.ai_header(source, cx);
-        let nothing = script.functions.is_empty().then_some("No functions");
-        if let Some(reason) = script.error.as_deref().or(nothing) {
-            return column()
-                .size_full()
-                .child(header)
-                .child(column().p_4().child(muted(reason.to_owned())))
-                .into_any_element();
+        if mode == AiMode::Fight {
+            return self.tree_view(context, source, window, cx);
         }
-        let mode = self.inspector.encounters[title].ai.mode;
-        // Dark Souls II's ezstate AI has no acts to weigh: every mode but
-        // the source shows its state flowchart.
-        let states = source.is_state_machine();
         let functions = if states {
             self.state_group_bar(source, function, cx)
         } else {
@@ -77,153 +107,189 @@ impl Desktop {
         let body = match mode {
             AiMode::Source => self.lua_view(source, Some(function), cx),
             AiMode::Lua => self.lua_view(source, None, cx),
-            _ if states => column()
-                .size_full()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .child(self.flowchart(source, function, window, cx)),
-                )
-                .into_any_element(),
-            AiMode::Raw | AiMode::Flow => self.flowchart(source, function, window, cx),
-            AiMode::Fight => self.fight_view(context, source, cx),
-            AiMode::Tree => self.tree_view(context, source, window, cx),
+            _ => self.flowchart(source, function, window, cx),
         };
-        let acts = self.acts_view(context, source, function, window, cx);
+        let acts = (!states && mode != AiMode::Lua)
+            .then(|| self.acts_view(context, source, function, window, cx));
         column()
             .size_full()
-            .child(header)
-            .children(self.label_editor(cx))
-            .when(
-                states || matches!(mode, AiMode::Flow | AiMode::Raw | AiMode::Source),
-                |c| c.child(functions),
-            )
+            .child(self.script_bar(source, cx))
+            .when(mode != AiMode::Lua, |c| c.child(functions))
             .child(
                 row()
                     .flex_1()
                     .min_h_0()
                     .child(div().flex_1().min_w_0().h_full().child(body))
-                    .when(
-                        !states && !matches!(mode, AiMode::Lua | AiMode::Tree),
-                        |r| {
-                            r.child(
-                                div()
-                                    .w(dp(300.))
-                                    .h_full()
-                                    .flex_shrink_0()
-                                    .border_l_1()
-                                    .border_color(rgb(DIVIDER))
-                                    .child(acts),
-                            )
-                        },
-                    ),
+                    .children(acts.map(|acts| {
+                        div()
+                            .w(dp(260.))
+                            .h_full()
+                            .flex_shrink_0()
+                            .border_l_1()
+                            .border_color(rgb(DIVIDER))
+                            .child(acts)
+                    })),
             )
             .into_any_element()
     }
 
-    fn ai_header(&self, source: ScriptRef<'_>, cx: &Context<Self>) -> Div {
-        let ScriptRef { title, data, .. } = source;
-        let script = source.get();
-        let code = matches!(
-            self.inspector.encounters[title].ai.mode,
-            AiMode::Raw | AiMode::Source | AiMode::Lua
-        );
-        row()
-            .flex_shrink_0()
-            .gap_1()
-            .p_2()
-            .flex_wrap()
-            .border_b_1()
-            .border_color(rgb(DIVIDER))
-            .child(
-                label(
-                    data.enemy
-                        .names
-                        .first()
-                        .cloned()
-                        .unwrap_or_else(|| data.enemy.model()),
-                )
-                .text_size(dp(13.)),
-            )
-            .child(if data.scripts.len() == 1 {
-                label(script_label(&script.file))
-                    .text_size(dp(12.))
-                    .into_any_element()
-            } else {
-                let choices = data
-                    .scripts
-                    .iter()
-                    .map(|s| format!("{} · {}", script_label(&s.file), s.file))
-                    .collect();
-                choice_menu(
-                    Button::new("script-picker").label(script_label(&script.file)),
-                    choices,
-                    source.index,
-                    (title, EncounterAction::Script),
-                    cx,
-                )
-            })
-            .child(muted(script.battle_id.to_string()).text_size(dp(10.)))
-            .child(div().flex_1())
-            .children(self.ai_mode_chips(title, cx))
-            .when(code, |header| header.child(self.code_mode_chips(title, cx)))
-            .child(names_menu(cx))
+    /// The boss, the phase of the fight and what to look at: the tab's toolbar
+    /// or, elsewhere, the top of the pane.
+    pub(in crate::app) fn encounter_bar(
+        &mut self,
+        title: Title,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let boss = self.boss_picker(title, window, cx);
+        let bar = row().flex_1().min_w_0().gap_2().flex_wrap().child(boss);
+        let bar = bar.children(self.same_fight(title, cx));
+        let Some(data) = self.current(title) else {
+            return bar;
+        };
+        let mode = self.inspector.encounters[title].ai.mode;
+        let script = self.shown_script(title, &data);
+        let states = script.is_some_and(ScriptRef::is_state_machine);
+        let assume = script.filter(|_| mode == AiMode::Fight && !states);
+        let assume = assume
+            .and_then(|script| self.script_with_acts(script))
+            .and_then(|script| self.assume_menu(script, cx));
+        bar.when(mode == AiMode::Fight, |bar| {
+            bar.children(self.phase_chips(title, cx))
+        })
+        .children(assume)
+        .child(div().flex_1())
+        .children(
+            script
+                .filter(|_| data.scripts.len() > 1)
+                .map(|script| script_menu(script, cx)),
+        )
+        .child(
+            segments().children(
+                [
+                    (AiMode::Fight, "Fight"),
+                    (AiMode::Attacks, "All attacks"),
+                    (AiMode::Flow, "Script"),
+                ]
+                .into_iter()
+                .filter(|(shows, _)| !(states && *shows == AiMode::Fight))
+                .map(|(shows, text)| {
+                    let selected = match shows {
+                        AiMode::Attacks if states => {
+                            matches!(mode, AiMode::Fight | AiMode::Attacks)
+                        }
+                        AiMode::Flow => !matches!(mode, AiMode::Fight | AiMode::Attacks),
+                        shows => mode == shows,
+                    };
+                    let action = EncounterAction::AiMode(shows).of(title);
+                    self.chip(format!("ai-mode-{shows:?}"), text, action, selected, cx)
+                }),
+            ),
+        )
     }
 
-    fn ai_mode_chips(&self, title: Title, cx: &Context<Self>) -> [Button; 4] {
-        let current = self.inspector.encounters[title].ai.mode;
-        [
-            (
-                AiMode::Fight,
-                "At this position",
-                "What it does where the player stands",
-            ),
-            (
-                AiMode::Tree,
-                "Behavior tree",
-                "Phase, position and distance, then its attacks",
-            ),
-            (
-                AiMode::Flow,
-                "Function flow",
-                "The selected function in plain English",
-            ),
-            (AiMode::Raw, "Code", "Technical views of the decompiled Lua"),
-        ]
-        .map(|(mode, text, tip)| {
-            self.chip(
-                format!("ai-mode-{mode:?}"),
-                text,
-                EncounterAction::AiMode(mode).of(title),
-                current == mode
-                    || (mode == AiMode::Raw && matches!(current, AiMode::Source | AiMode::Lua)),
-                cx,
-            )
-            .tooltip(tip)
+    /// Everyone in the boss's fight, to look at one after another.
+    fn same_fight(&self, title: Title, cx: &Context<Self>) -> Option<AnyElement> {
+        /// Letters that fit side by side. A trio with long names goes in a
+        /// menu, like anything bigger.
+        const SIDE_BY_SIDE: usize = 36;
+        let selected = *self.inspector.enemies.selected.get(&title)?;
+        let Some(Load::Ready(catalog)) = self.inspector.enemies.catalogs.get(&title) else {
+            return None;
+        };
+        let mut fight = catalog.same_fight(selected);
+        if fight.is_empty() {
+            return None;
+        }
+        fight.extend(catalog.encounter(selected));
+        // The one on screen stands for all with its name and script.
+        fight.sort_by_key(|enemy| (enemy.name(), &enemy.battle_ids, enemy.id != selected));
+        fight.dedup_by_key(|enemy| (enemy.name(), &enemy.battle_ids));
+        if fight.len() < 2 {
+            return None;
+        }
+        let names = fight_names(&fight);
+        let letters: usize = names.iter().map(|name| name.chars().count()).sum();
+        let choices = names.into_iter().zip(&fight);
+        let choices = choices.map(|(name, enemy)| (name, EncounterAction::Select(enemy.id)));
+        let current = fight.iter().position(|enemy| enemy.id == selected)?;
+        if fight.len() > 3 || letters > SIDE_BY_SIDE {
+            let button = Button::new("same-fight").label(format!("{} in this fight", fight.len()));
+            return Some(choice_menu(button, choices.collect(), current, title, cx));
+        }
+        let chips = choices.enumerate().map(|(index, (name, action))| {
+            let id = format!("same-fight-{index}");
+            self.chip(id, name, action.of(title), index == current, cx)
+        });
+        Some(segments().children(chips).into_any_element())
+    }
+
+    /// The HP ranges the fight differs in, if there is more than one.
+    fn phase_chips(&self, title: Title, cx: &Context<Self>) -> Option<Div> {
+        let encounter = &self.inspector.encounters[title];
+        let phases = tree::hp_phases(encounter.tree.cache.as_ref()?.1.as_ref()?);
+        let hp = encounter.player.boss_hp;
+        (phases.len() > 1).then(|| {
+            let chips =
+                segments().children(phases.into_iter().enumerate().map(|(index, phase)| {
+                    let inside = (phase.hp_from + phase.hp_to) / 2.;
+                    let label = phase.label();
+                    self.chip(
+                        format!("phase-{index}"),
+                        label.strip_suffix(" HP").unwrap_or(&label).to_owned(),
+                        EncounterAction::BossHp(inside).of(title),
+                        phase.contains(hp) && !(phase.hp_from < 1. && index > 0 && hp >= 1.),
+                        cx,
+                    )
+                }));
+            row().gap_2().child(muted("HP")).child(chips)
         })
     }
 
-    fn code_mode_chips(&self, title: Title, cx: &Context<Self>) -> Div {
+    /// The ways to read the script, and the names given to what is in it.
+    fn script_bar(&self, source: ScriptRef<'_>, cx: &Context<Self>) -> Div {
         const RAW_LUA: &str = "Whole script reconstructed from bytecode. Original comments and local names are unavailable; output may contain pseudo-Lua.";
-        row().gap_1().children(
-            [
-                (AiMode::Raw, "Lua flowchart", "Decompiled function"),
-                (AiMode::Source, "Pseudo-Lua", "Decompiled function"),
-                (AiMode::Lua, "Raw Lua", RAW_LUA),
-            ]
-            .map(|(mode, text, tip)| {
-                self.chip(
-                    format!("code-mode-{mode:?}"),
-                    text,
-                    EncounterAction::AiMode(mode).of(title),
-                    self.inspector.encounters[title].ai.mode == mode,
-                    cx,
-                )
-                .xsmall()
-                .tooltip(tip)
-            }),
-        )
+        let title = source.title;
+        let current = self.inspector.encounters[title].ai.mode;
+        row()
+            .flex_shrink_0()
+            .gap_1()
+            .px_2()
+            .py_1()
+            .children(
+                [
+                    (
+                        AiMode::Flow,
+                        "Plain words",
+                        "The selected function in plain English",
+                    ),
+                    (AiMode::Raw, "Lua flowchart", "Decompiled function"),
+                    (AiMode::Source, "Pseudo-Lua", "Decompiled function"),
+                    (AiMode::Lua, "Raw Lua", RAW_LUA),
+                ]
+                .map(|(mode, text, tip)| {
+                    let action = EncounterAction::AiMode(mode).of(title);
+                    self.chip(
+                        format!("code-mode-{mode:?}"),
+                        text,
+                        action,
+                        current == mode,
+                        cx,
+                    )
+                    .xsmall()
+                    .tooltip(tip)
+                }),
+            )
+            .child(div().flex_1())
+            .child(
+                muted(format!(
+                    "{} {}",
+                    script_label(&source.get().file),
+                    source.get().battle_id
+                ))
+                .text_size(dp(11.)),
+            )
+            .child(names_menu(cx))
     }
 
     /// The script's helper functions; its acts are in the list beside.
@@ -299,20 +365,72 @@ impl Desktop {
             .border_color(rgb(DIVIDER))
             .child(choice_menu(
                 Button::new("state-group-picker").label(choices[selected].clone()),
-                choices,
+                (choices.into_iter().enumerate())
+                    .map(|(index, name)| (name, EncounterAction::Function(index)))
+                    .collect(),
                 selected,
-                (source.title, EncounterAction::Function),
+                source.title,
                 cx,
             ))
     }
 }
 
-/// `button` as a dropdown of numbered choices, each sending `action` for the game.
+/// Chips that belong together, one of them selected.
+/// Their names, with the script for those that share one: Ornstein and what
+/// he turns into are both called "Dragon Slayer Ornstein".
+fn fight_names(fight: &[&veyveytool_inspector::Enemy]) -> Vec<String> {
+    let name = |enemy: &veyveytool_inspector::Enemy| {
+        let name = enemy.name();
+        match name.split_once(',') {
+            Some((short, _)) => short.to_owned(),
+            None => name,
+        }
+    };
+    let named = fight.iter().map(|enemy| {
+        let own = name(enemy);
+        let shared = fight.iter().filter(|other| name(other) == own).count() > 1;
+        match enemy.battle_ids.first() {
+            Some(script) if shared => format!("{own} {script}"),
+            _ => own,
+        }
+    });
+    named.collect()
+}
+
+fn segments() -> Div {
+    row()
+        .flex_shrink_0()
+        .gap_0p5()
+        .p(dp(3.))
+        .rounded_lg()
+        .bg(rgb(0x141417))
+}
+
+fn script_menu(source: ScriptRef<'_>, cx: &Context<Desktop>) -> AnyElement {
+    let scripts = &source.data.scripts;
+    let choices = scripts
+        .iter()
+        .enumerate()
+        .map(|(index, script)| {
+            let name = format!("{} · {}", script_label(&script.file), script.file);
+            (name, EncounterAction::Script(index))
+        })
+        .collect();
+    choice_menu(
+        Button::new("script-picker").label(script_label(&source.get().file)),
+        choices,
+        source.index,
+        source.title,
+        cx,
+    )
+}
+
+/// `button` as a dropdown of choices, each sending its action for the game.
 fn choice_menu(
     button: Button,
-    choices: Vec<String>,
+    choices: Vec<(String, EncounterAction)>,
     selected: usize,
-    (title, action): (Title, fn(usize) -> EncounterAction),
+    title: Title,
     cx: &Context<Desktop>,
 ) -> AnyElement {
     let desktop = cx.entity();
@@ -321,14 +439,14 @@ fn choice_menu(
         .ghost()
         .dropdown_caret(true)
         .dropdown_menu(move |mut menu, _, _| {
-            for (i, name) in choices.iter().enumerate() {
-                let desktop = desktop.clone();
+            for (i, (name, action)) in choices.iter().enumerate() {
+                let (desktop, action) = (desktop.clone(), action.clone());
                 menu = menu.item(
                     PopupMenuItem::new(name.clone())
                         .checked(i == selected)
                         .on_click(move |_, window, cx| {
                             desktop.update(cx, |this, cx| {
-                                this.inspector_action(action(i).of(title), window, cx);
+                                this.inspector_action(action.clone().of(title), window, cx);
                             })
                         }),
                 );
@@ -361,7 +479,33 @@ fn names_menu(cx: &Context<Desktop>) -> impl IntoElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{script_label, short_function_name};
+    use super::{fight_names, script_label, short_function_name};
+
+    #[test]
+    fn those_that_share_a_name_in_a_fight_are_told_apart() {
+        let enemy = |name: &str, script| veyveytool_inspector::Enemy {
+            id: script,
+            chr: 5270,
+            npc_param: None,
+            think_param: None,
+            behavior_variation: None,
+            names: vec![name.into()],
+            alias: None,
+            boss: true,
+            battle_ids: vec![script],
+        };
+        let ornstein = enemy("Dragon Slayer Ornstein", 527000);
+        let grown = enemy("Dragon Slayer Ornstein", 527100);
+        let gwyn = enemy("Gwyn, Lord of Cinder", 537000);
+        assert_eq!(
+            fight_names(&[&ornstein, &grown, &gwyn]),
+            [
+                "Dragon Slayer Ornstein 527000",
+                "Dragon Slayer Ornstein 527100",
+                "Gwyn"
+            ]
+        );
+    }
 
     #[test]
     fn scripts_are_labelled_by_kind() {

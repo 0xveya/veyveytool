@@ -1,13 +1,17 @@
 //! What the inspector remembers, grouped by the feature that owns it.
+use super::catalog::{Place, Search};
 use super::{AiMode, Load, ScriptRef};
 use super::{fight, graph, installations, labels, lua, notes, tree};
 #[cfg(feature = "viewer3d")]
 use super::{model3d, thumbnails};
 use crate::app::*;
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::ops::{Index, IndexMut};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
+use veyveytool_inspector::blows::Travel;
 use veyveytool_inspector::{Catalog, EnemyData, Title};
 
 #[derive(Default)]
@@ -35,10 +39,17 @@ pub(in crate::app) struct InspectorState {
 pub(in crate::app) struct EnemyState {
     pub(super) catalogs: HashMap<Title, Load<Arc<Catalog>>>,
     pub(super) data: HashMap<(Title, u32), Load<Arc<EnemyData>>>,
+    /// How far each attack of an enemy takes it, once its model is loaded.
+    pub(super) travels: HashMap<(Title, u32), Arc<BTreeMap<u64, Travel>>>,
     pub(super) selected: HashMap<Title, u32>,
     pub(super) pinned: HashMap<Title, BTreeSet<String>>,
     pub(super) pinned_loaded: HashSet<Title>,
     pub(super) bosses_only: bool,
+    pub(super) searches: HashMap<(Title, Place), Search>,
+    /// The game and window whose boss list is dropped down.
+    pub(super) open: Option<(Title, gpui::WindowId)>,
+    /// Where the button for it was drawn.
+    pub(super) button: Rc<Cell<Bounds<Pixels>>>,
     /// Enemy requested on the command line, applied once the catalog loads.
     pub(in crate::app) pending: Option<String>,
 }
@@ -48,10 +59,14 @@ impl Default for EnemyState {
         Self {
             catalogs: HashMap::new(),
             data: HashMap::new(),
+            travels: HashMap::new(),
             selected: HashMap::new(),
             pinned: HashMap::new(),
             pinned_loaded: HashSet::new(),
             bosses_only: true,
+            searches: HashMap::new(),
+            open: None,
+            button: Rc::default(),
             pending: None,
         }
     }
@@ -104,6 +119,10 @@ pub(super) struct Playback {
     /// Animations of the current chain already played (their root motion
     /// carries over in the 3D view).
     pub(super) chain: Vec<u64>,
+    /// The playhead follows the pointer until the button is up.
+    pub(super) scrubbing: bool,
+    /// The list of all its events is unfolded.
+    pub(super) events_open: bool,
 }
 
 impl Default for Playback {
@@ -115,6 +134,8 @@ impl Default for Playback {
             playhead: 0.,
             sequence: VecDeque::new(),
             chain: Vec::new(),
+            scrubbing: false,
+            events_open: false,
         }
     }
 }

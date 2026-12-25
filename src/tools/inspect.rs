@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use clap::Args;
 use std::path::PathBuf;
 use veyveytool_inspector::{
-    Catalog, EnemyData, Fight, Script, Situation,
+    Catalog, EnemyData, Fight, Script,
     fight::{Outcome, Step},
 };
 
@@ -94,7 +94,7 @@ pub fn inspect(args: Inspect) -> Result<()> {
         for script in &data.scripts {
             let fight = Fight::new(&script.functions);
             if fight.has_activate() {
-                print_tree(&script.file, &fight, &data.started_effects());
+                print_tree(&script.file, &fight, &data);
             }
         }
         return Ok(());
@@ -180,11 +180,7 @@ fn check_enemy(catalog: &Catalog, enemy: &veyveytool_inspector::Enemy) -> (Strin
         .collect();
     let odds = fights
         .first()
-        .map(|f| {
-            f.odds(&veyveytool_inspector::Situation::default())
-                .acts
-                .len()
-        })
+        .map(|f| f.odds(&data.at_the_start()).acts.len())
         .unwrap_or(0);
     parts.push(format!("fight acts@3m {odds}"));
     #[cfg(feature = "viewer3d")]
@@ -203,9 +199,9 @@ fn check_enemy(catalog: &Catalog, enemy: &veyveytool_inspector::Enemy) -> (Strin
             let anim = attacks
                 .keys()
                 .map(|a| u64::from(*a))
-                .find(|a| model.has_animation(*a));
+                .find(|a| model.has_animation(data.motion(*a)));
             if let Some(id) = anim {
-                match model.animation(id) {
+                match model.animation(data.motion(id)) {
                     Ok(Some(a)) => {
                         let hits = data
                             .tae
@@ -265,8 +261,10 @@ fn list(catalog: &Catalog, all: bool, json: bool) -> Result<()> {
         return Ok(());
     }
     for enemy in catalog.enemies.iter().filter(|e| all || e.boss) {
+        let with = catalog.same_fight(enemy.id);
+        let with: Vec<String> = with.into_iter().map(|other| other.name()).collect();
         println!(
-            "{}\t{}\t{}",
+            "{}\t{}\t{}{}{}",
             enemy.model(),
             enemy.names.join(" / "),
             enemy
@@ -274,15 +272,20 @@ fn list(catalog: &Catalog, all: bool, json: bool) -> Result<()> {
                 .iter()
                 .map(u32::to_string)
                 .collect::<Vec<_>>()
-                .join(",")
+                .join(","),
+            if with.is_empty() { "" } else { "\twith " },
+            with.join(", ")
         );
     }
     Ok(())
 }
 
-fn print_tree(file: &str, fight: &Fight, effects: &veyveytool_inspector::Started) {
+fn print_tree(file: &str, fight: &Fight, data: &EnemyData) {
     let started = std::time::Instant::now();
-    let tree = veyveytool_inspector::tie_follow_ups(fight.tree(&Situation::default()), effects);
+    let tree = veyveytool_inspector::tie_follow_ups(
+        fight.tree(&data.at_the_start()),
+        &data.started_effects(),
+    );
     println!(
         "\n{} ({:.2}s{})",
         file,

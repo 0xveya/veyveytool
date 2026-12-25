@@ -24,12 +24,8 @@ pub enum Moment {
     Permille(u16),
 }
 
-pub const HOVER_FRAMES: usize = 8;
-
-/// Evenly spaced loop samples, excluding the repeated endpoint.
-pub fn frame_moments() -> [Moment; HOVER_FRAMES] {
-    std::array::from_fn(|i| Moment::Permille((i * 1000 / HOVER_FRAMES) as u16))
-}
+/// Poses looked at to find the part of the picture a whole clip needs.
+const CLIP_SAMPLES: usize = 8;
 
 impl Moment {
     fn seconds(self, duration: f32) -> f32 {
@@ -76,15 +72,19 @@ pub struct Key {
     pub model: u32,
     pub animation: u64,
     pub moment: Moment,
+    /// The parts of the model that show, if not its usual ones.
+    pub parts: Option<Vec<u8>>,
 }
 
 impl Key {
-    pub fn new(catalog: &Catalog, model: u32, animation: u64, moment: Moment) -> Self {
+    /// A moment of an enemy's animation, in the motion it really plays.
+    pub fn new(catalog: &Catalog, data: &EnemyData, animation: u64, moment: Moment) -> Self {
         Self {
             root: catalog.dir.clone(),
-            model,
-            animation,
+            model: data.enemy.chr,
+            animation: data.motion(animation),
             moment,
+            parts: data.parts.clone(),
         }
     }
 
@@ -108,6 +108,10 @@ impl Key {
             }
         }
         hash.update(self.root.as_os_str().as_encoded_bytes());
+        if let Some(parts) = &self.parts {
+            hash.update([2]);
+            hash.update(parts);
+        }
         format!("{:x}.png", hash.finalize())
     }
 }
@@ -151,6 +155,14 @@ impl Thumbnail {
         let subject = subject_bounds(&bgra, WIDTH, HEIGHT);
         Self { bgra, subject }
     }
+}
+
+/// The smallest box around both `[x, y, w, h]` boxes.
+fn around(a: [u32; 4], b: [u32; 4]) -> [u32; 4] {
+    let (x, y) = (a[0].min(b[0]), a[1].min(b[1]));
+    let right = (a[0] + a[2]).max(b[0] + b[2]);
+    let bottom = (a[1] + a[3]).max(b[1] + b[3]);
+    [x, y, right - x, bottom - y]
 }
 
 /// Bounding box of non-background pixels, padded by 8% and grown to 4:3
@@ -241,12 +253,136 @@ impl State {
     }
 }
 
+/// A clip somebody watches: the frame asked for last, and the last one drawn.
+#[derive(Default)]
+struct Live {
+    wanted: Option<(Key, Arc<Catalog>, f32)>,
+    drawn: Option<(Key, Arc<Thumbnail>)>,
+}
+
+/// An enemy with the camera that has all of it in view.
+type Posed = Arc<(Model, Camera)>;
+
+/// The parts that draw, on the worker's thread.
+struct Studio {
+    models: Cache<(PathBuf, u32), Option<Posed>>,
+    renderer: Renderer,
+    frames: Frames,
+    /// The clip played last, with the box all of it fits in.
+    clip: Option<(Key, Posed, Animation, [u32; 4])>,
+}
+
+impl Studio {
+    fn model(&mut self, key: &Key, catalog: &Catalog) -> Option<Posed> {
+        let model_key = (key.root.clone(), key.model);
+        self.models.get(&model_key).unwrap_or_else(|| {
+            let start = Instant::now();
+            let loaded = catalog.model(key.model).ok().map(|m| {
+                let camera = Camera::fit(m.rig.bounds(&m.default_masks));
+                Arc::new((m, camera))
+            });
+            if timing() {
+                eprintln!(
+                    "thumbnail model {}: {:.1} ms",
+                    key.model,
+                    start.elapsed().as_secs_f64() * 1e3
+                );
+            }
+            self.models.insert(model_key, loaded.clone());
+            loaded
+        })
+    }
+
+    fn draw(
+        &mut self,
+        model: &(Model, Camera),
+        parts: Option<&Vec<u8>>,
+        animation: &Animation,
+        time: f32,
+    ) {
+        let overlay = Overlay {
+            masks: parts.unwrap_or(&model.0.default_masks).clone(),
+            rings: Vec::new(),
+            front_cone: false,
+            grid: false,
+            background: BACKGROUND,
+            ..Overlay::default()
+        };
+        draw_frame(
+            &mut self.frames,
+            &mut self.renderer,
+            &model.0,
+            animation,
+            time,
+            &model.1,
+            &overlay,
+        );
+    }
+
+    fn still(&mut self, key: &Key, catalog: &Catalog) -> Option<Thumbnail> {
+        let model = self.model(key, catalog)?;
+        let animation = model.0.animation(key.animation).ok().flatten()?;
+        self.draw(
+            &model,
+            key.parts.as_ref(),
+            &animation,
+            key.moment.seconds(animation.duration),
+        );
+        Some(Thumbnail::new(self.renderer.color.clone()))
+    }
+
+    /// The clip `elapsed` seconds in, over and over at the speed it has in
+    /// the game.
+    fn live(&mut self, key: &Key, catalog: &Catalog, elapsed: f32) -> Option<Thumbnail> {
+        if self
+            .clip
+            .as_ref()
+            .is_none_or(|(playing, ..)| playing != key)
+        {
+            let model = self.model(key, catalog)?;
+            let animation = model.0.animation(key.animation).ok().flatten()?;
+            let mut subject = None;
+            for sample in 0..CLIP_SAMPLES {
+                let time = animation.duration * sample as f32 / CLIP_SAMPLES as f32;
+                self.draw(&model, key.parts.as_ref(), &animation, time);
+                let bounds = subject_bounds(&self.renderer.color, WIDTH, HEIGHT);
+                subject = Some(subject.map_or(bounds, |all| around(all, bounds)));
+            }
+            self.clip = Some((key.clone(), model, animation, subject?));
+        }
+        let (key, model, animation, subject) = self.clip.take()?;
+        self.draw(
+            &model,
+            key.parts.as_ref(),
+            &animation,
+            looped(elapsed, animation.duration),
+        );
+        let image = Thumbnail {
+            bgra: self.renderer.color.clone(),
+            subject,
+        };
+        self.clip = Some((key, model, animation, subject));
+        Some(image)
+    }
+}
+
+/// Where a clip that starts over at its end is after `elapsed` seconds.
+fn looped(elapsed: f32, duration: f32) -> f32 {
+    if duration > 0. {
+        elapsed.max(0.) % duration
+    } else {
+        0.
+    }
+}
+
 /// A single worker owns its model cache and renderer. Requests never wait
 /// for I/O or rendering. A full queue is retried on a later visible paint.
 #[derive(Clone)]
 pub struct Worker {
     state: Arc<Mutex<State>>,
-    sender: mpsc::SyncSender<(Key, Arc<Catalog>)>,
+    live: Arc<Mutex<Live>>,
+    /// Stills to draw. `None` only wakes the worker for a live frame.
+    sender: mpsc::SyncSender<Option<(Key, Arc<Catalog>)>>,
     completed: async_channel::Receiver<()>,
 }
 
@@ -260,65 +396,40 @@ impl Worker {
             cache: Cache::new(capacity),
             pending: HashSet::new(),
         }));
-        let (sender, receiver) = mpsc::sync_channel::<(Key, Arc<Catalog>)>(64);
+        let (sender, receiver) = mpsc::sync_channel::<Option<(Key, Arc<Catalog>)>>(64);
         let (notify, completed) = async_channel::bounded(1);
         let shared = state.clone();
+        let live = Arc::new(Mutex::new(Live::default()));
+        let watched = live.clone();
         std::thread::Builder::new()
             .name("attack-thumbnails".into())
             .spawn(move || {
-                let mut models = Cache::new(2);
-                let mut renderer = Renderer::new(WIDTH as usize, HEIGHT as usize);
-                let mut frames = Frames::new("Attack thumbnails");
-                for (key, catalog) in receiver {
+                let mut studio = Studio {
+                    models: Cache::new(2),
+                    renderer: Renderer::new(WIDTH as usize, HEIGHT as usize),
+                    frames: Frames::new("Attack thumbnails"),
+                    clip: None,
+                };
+                for still in receiver {
+                    // What somebody watches goes before the stills that wait.
+                    let wanted = watched.lock().ok().and_then(|mut live| live.wanted.take());
+                    if let Some((key, catalog, elapsed)) = wanted {
+                        if let Some(image) = studio.live(&key, &catalog, elapsed)
+                            && let Ok(mut live) = watched.lock()
+                        {
+                            live.drawn = Some((key, Arc::new(image)));
+                        }
+                        let _ = notify.try_send(());
+                    }
+                    let Some((key, catalog)) = still else {
+                        continue;
+                    };
                     let started = Instant::now();
                     let disk = directory.as_ref().map(|d| d.join(key.filename()));
                     let cached = disk.as_ref().and_then(|p| read_png(p));
                     let disk_hit = cached.is_some();
                     let value = cached.or_else(|| {
-                        let model_key = (key.root.clone(), key.model);
-                        let model = models.get(&model_key).unwrap_or_else(|| {
-                            let start = Instant::now();
-                            let loaded = catalog.model(key.model).ok().map(|m| {
-                                let camera = Camera::fit(m.rig.bounds(&m.default_masks));
-                                Arc::new((m, camera))
-                            });
-                            if timing() {
-                                eprintln!(
-                                    "thumbnail model {}: {:.1} ms",
-                                    key.model,
-                                    start.elapsed().as_secs_f64() * 1e3
-                                );
-                            }
-                            models.insert(model_key, loaded.clone());
-                            loaded
-                        })?;
-                        let start = Instant::now();
-                        let anim = model.0.animation(key.animation).ok().flatten()?;
-                        let overlay = Overlay {
-                            masks: model.0.default_masks.clone(),
-                            rings: Vec::new(),
-                            front_cone: false,
-                            grid: false,
-                            background: BACKGROUND,
-                            ..Overlay::default()
-                        };
-                        draw_frame(
-                            &mut frames,
-                            &mut renderer,
-                            &model.0,
-                            &anim,
-                            key.moment.seconds(anim.duration),
-                            &model.1,
-                            &overlay,
-                        );
-                        if timing() {
-                            eprintln!(
-                                "thumbnail render {}: {:.1} ms",
-                                key.animation,
-                                start.elapsed().as_secs_f64() * 1e3
-                            );
-                        }
-                        let image = Thumbnail::new(renderer.color.clone());
+                        let image = studio.still(&key, &catalog)?;
                         if let Some(path) = &disk {
                             write_png(path, &image);
                         }
@@ -341,6 +452,7 @@ impl Worker {
             })?;
         Ok(Self {
             state,
+            live,
             sender,
             completed,
         })
@@ -365,10 +477,24 @@ impl Worker {
         if let Some(value) = state.cache.get(&key) {
             return value;
         }
-        if state.begin(&key) && self.sender.try_send((key.clone(), catalog)).is_err() {
+        if state.begin(&key) && self.sender.try_send(Some((key.clone(), catalog))).is_err() {
             state.pending.remove(&key);
         }
         Status::Pending
+    }
+
+    /// The newest frame of a clip that plays, and a request for the one
+    /// `elapsed` seconds in. `None` until the first is drawn.
+    pub fn play(&self, key: Key, catalog: Arc<Catalog>, elapsed: f32) -> Option<Arc<Thumbnail>> {
+        let mut live = self.live.lock().ok()?;
+        let drawn = (live.drawn.as_ref())
+            .filter(|(drawn, _)| *drawn == key)
+            .map(|(_, image)| image.clone());
+        live.wanted = Some((key, catalog, elapsed));
+        drop(live);
+        // A full queue looks at the request after the still it is at.
+        let _ = self.sender.try_send(None);
+        drawn
     }
 }
 
@@ -423,6 +549,7 @@ mod tests {
             model: 2230,
             animation: 3020,
             moment: Moment::Permille(400),
+            parts: None,
         }
     }
 
@@ -441,6 +568,9 @@ mod tests {
         assert_ne!(base.filename(), other.filename());
         other = base.clone();
         other.moment = Moment::Milliseconds(400);
+        assert_ne!(base.filename(), other.filename());
+        other = base.clone();
+        other.parts = Some(vec![1]);
         assert_ne!(base.filename(), other.filename());
         assert_ne!(base.filename_version(1), base.filename_version(2));
     }
@@ -498,15 +628,15 @@ mod tests {
     }
 
     #[test]
-    fn hover_frames_are_evenly_spread_without_repeating_the_endpoint() {
-        assert_eq!(
-            frame_moments(),
-            [0, 125, 250, 375, 500, 625, 750, 875].map(Moment::Permille)
-        );
-        assert_eq!(
-            frame_moments().map(|m| m.seconds(2.)),
-            [0., 0.25, 0.5, 0.75, 1., 1.25, 1.5, 1.75]
-        );
+    fn a_clip_plays_at_its_own_speed_and_starts_over() {
+        assert_eq!(looped(1.5, 4.), 1.5);
+        assert_eq!(looped(4.5, 4.), 0.5);
+        assert_eq!(looped(1., 0.), 0.);
+    }
+
+    #[test]
+    fn a_box_around_two_holds_both() {
+        assert_eq!(around([10, 20, 30, 40], [5, 30, 10, 50]), [5, 20, 35, 60]);
     }
 
     #[test]
@@ -544,10 +674,10 @@ mod tests {
             scripts: Vec::new(),
             tae: None,
             animations_from: None,
-            notes: Vec::new(),
             parts: None,
             effects: vec![],
             blows: Default::default(),
+            notes: Vec::new(),
         };
         assert_eq!(representative(&data, 3020), Moment::Permille(400));
         data.tae = Some(Tae {
