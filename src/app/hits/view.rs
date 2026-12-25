@@ -214,7 +214,7 @@ impl Desktop {
         let below = self.hits.room.get().width <= dp(DETAILS * 2.2);
         let details = match self.hits.side {
             Some(Side::Look) => Some(self.look_panel(below, cx)),
-            Some(Side::Overlay) => Some(self.overlay_panel(below, cx)),
+            Some(Side::Overlay) => Some(self.overlay_panel(below, window, cx)),
             None => self.hit_details(&run, below, window, cx),
         };
         page.child(

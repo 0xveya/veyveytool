@@ -44,8 +44,9 @@ since your build.
   The app chooses the design, and hits, runs and colors change on stream right
   away. It comes with looks after HitCounterManager's pink and classic designs,
   AutoHitCounter and peepoRun, each with its own colors from a color wheel,
-  font, sizes and areas that fold. HTML designs made for AutoHitCounter or
-  HitCounterManager can be added as they are.
+  font, sizes and areas that fold. Your own CSS goes on top, and at the end it
+  says "Run complete". HTML designs made for AutoHitCounter or HitCounterManager
+  can be added as they are.
 - Import from AutoHitCounter, HitCounterManager and peepoRun: runs with their
   splits, areas, attempts and best hits, plus hotkeys and overlays. The app and
   the setup find them by themselves, or open one of their files. Their own files

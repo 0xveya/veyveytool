@@ -181,6 +181,13 @@
         font-size: 1.1rem;
       }
 
+      #finished {
+        padding-block: 0.3rem;
+        color: var(--clean);
+        font-weight: 700;
+        text-align: center;
+      }
+
       /* Red can't be read on the current split's color, so it's turned around. */
       :is([data-theme="pink"], [data-theme="classic"]) .is-now > * {
         color: var(--on-now);
@@ -409,6 +416,7 @@
         <span class="best" role="cell"></span>
         <span class="time" role="cell"></span>
       </div>
+      <div id="finished" role="status" hidden>Run complete</div>
     </main>
     <template id="row">
       <div class="line row" role="row">
@@ -706,6 +714,7 @@
           ahead: scene.aheadBy,
           isStarted: true,
         });
+        find("#finished").hidden = !style.finished || at < splits.length;
         looks(style, theme);
 
         // Whole rows only, as many as there's room for.

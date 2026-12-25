@@ -3,7 +3,13 @@
 use super::{wheel::Swatch, *};
 use crate::import::hits::library;
 use anyhow::Context as _;
-use gpui::{ExternalPaths, component::menu::ContextMenuExt as _};
+use gpui::{
+    ExternalPaths,
+    component::{
+        input::{Textarea, TextareaState},
+        menu::ContextMenuExt as _,
+    },
+};
 use panes::Tile;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -20,6 +26,8 @@ const WRITE: Duration = Duration::from_millis(60);
 /// Tried when the usual port is taken.
 const MORE_PORTS: std::ops::Range<u16> = PORT + 1..PORT + 20;
 const FONT: &str = "Fontdiner Swanky";
+/// Where a design keeps the user's own rules.
+const CSS: &str = "css";
 
 /// What a design's colors are for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,6 +86,15 @@ pub(in crate::app) struct Overlay {
     designs: Vec<Design>,
     /// The chosen design is going to be written.
     is_changed: bool,
+    css: Option<Css>,
+}
+
+/// The field for the user's own CSS of a design.
+struct Css {
+    design: String,
+    text: String,
+    state: Entity<TextareaState>,
+    _changed: Subscription,
 }
 
 impl Overlay {
@@ -588,6 +605,7 @@ impl Desktop {
             ("ahead", "Difference"),
             ("best", "Best run"),
             ("time", "Time"),
+            ("finished", "Finish"),
         ];
         let shown = shown.into_iter().filter(|(key, _)| has(key));
         let shown = shown.map(|(key, name)| {
@@ -657,10 +675,58 @@ impl Desktop {
         let colors = column()
             .child(self.group_title("Colors", 0))
             .children(colors);
-        vec![shown, looks, colors]
+        let css = self.hits.overlay.css.as_ref().map(|css| {
+            column()
+                .gap_2()
+                .child(self.group_title("CSS", 0))
+                .child(Textarea::new(&css.state).h(dp(110.)))
+        });
+        [shown, looks, colors].into_iter().chain(css).collect()
     }
 
-    pub(super) fn overlay_panel(&self, below: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// The text field with the chosen design's own rules.
+    fn open_css(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let design = self.hits.overlay.chosen().filter(|design| design.is_own());
+        let Some(design) = design else {
+            self.hits.overlay.css = None;
+            return;
+        };
+        let id = design.id.clone();
+        let text = design.style[CSS].as_str().unwrap_or_default().to_owned();
+        let open = self.hits.overlay.css.as_ref();
+        if open.is_some_and(|open| open.design == id && open.text == text) {
+            return;
+        }
+        let state = cx.new(|cx| {
+            let mut state = TextareaState::new(window, cx).placeholder(".hits { color: gold }");
+            state.set_value(text.clone(), window, cx);
+            state
+        });
+        let changed = cx.subscribe(&state, |this, state, event: &InputEvent, cx| {
+            let text = state.read(cx).value().to_string();
+            let open = this.hits.overlay.css.as_mut();
+            if let Some(open) = open.filter(|open| open.text != text)
+                && matches!(event, InputEvent::Change)
+            {
+                open.text.clone_from(&text);
+                this.set_style(CSS, text.into(), cx);
+            }
+        });
+        self.hits.overlay.css = Some(Css {
+            design: id,
+            text,
+            state,
+            _changed: changed,
+        });
+    }
+
+    pub(super) fn overlay_panel(
+        &mut self,
+        below: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.open_css(window, cx);
         let act = |edit| Action::Hits(HitsAction::Overlay(edit));
         let overlay = &self.hits.overlay;
         let chosen = overlay.chosen().cloned();

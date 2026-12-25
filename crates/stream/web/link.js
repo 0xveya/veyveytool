@@ -14,8 +14,21 @@ const veyveytool = (() => {
   let data;
   let isDrawn = false;
 
+  // The user's own rules go last, over the design's.
+  function dress(css) {
+    const id = "own-css";
+    let style = document.getElementById(id);
+    if (!style && css) {
+      style = document.createElement("style");
+      style.id = id;
+      document.head.append(style);
+    }
+    if (style && style.textContent !== css) style.textContent = css;
+  }
+
   function give() {
     if (!take || data === undefined) return;
+    if (typeof data.style?.css === "string") dress(data.style.css);
     take(data);
     if (isDrawn) return;
     isDrawn = true;
