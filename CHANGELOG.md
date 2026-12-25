@@ -11,6 +11,7 @@ since your build.
   the top. Drag them into your order, and right-click one to hide it.
 - `Ctrl+1` to `Ctrl+9` open the pages in the order of the sidebar.
 - Search and the layouts are beside the page's name.
+- Menus and open lists stand out from what is behind them.
 
 ## 0.5.37 — 2026-12-25
 

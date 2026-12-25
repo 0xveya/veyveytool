@@ -70,6 +70,9 @@ const ROW_HEIGHT: f32 = 44.;
 const DIVIDER: u32 = 0x1d1c22;
 /// Hover fill for list rows and clickable cards.
 const HOVER: u32 = 0x1a191e;
+/// Menus, open lists and tooltips.
+const POPUP: u32 = 0x24222a;
+const POPUP_HOVER: u32 = 0x35323d;
 const BORDER_STRONG: u32 = 0x45434d;
 /// Height of the top strip on every page and of the sidebar brand row.
 const HEADER_HEIGHT: f32 = 52.;
@@ -275,11 +278,17 @@ fn set_theme(appearance: Appearance, cx: &mut App) {
         tokens.colors.border = rgb(BORDER).into();
         tokens.colors.muted_foreground = rgb(MUTED).into();
         tokens.colors.ring = accent;
+        // Menus and open lists stand out from the page below them.
+        tokens.colors.surface = rgb(POPUP).into();
+        tokens.colors.accent = rgb(POPUP_HOVER).into();
         theme.apply_semantic_tokens(&tokens);
         theme.colors.button_primary = accent;
         theme.colors.button_primary_foreground = rgb(BG).into();
         theme.colors.button_primary_hover = accent.opacity(0.9);
         theme.colors.button_primary_active = accent.opacity(0.8);
+        theme.colors.list = rgb(POPUP).into();
+        theme.colors.list_hover = rgb(POPUP_HOVER).into();
+        theme.colors.list_active = rgb(POPUP_HOVER).into();
         // Scrollbars show while the pointer is over a scroll area, not only
         // mid-scroll, and the thumb stands out from the dark panels.
         theme.scrollbar_mode = gpui::component::scroll::ScrollbarMode::Hover;
