@@ -6,6 +6,11 @@ since your build.
 
 ## Unreleased
 
+### Changed
+
+- "All attacks" lists only the attacks in Dark Souls II too, with the number the
+  flowchart gives them. "Every animation" still has the rest.
+
 ### Fixed
 
 - Importing a loadout or a preset selects the one you imported.

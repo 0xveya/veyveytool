@@ -1,11 +1,11 @@
 //! Every attack of the enemy as pictures, in as many columns as fit.
 use super::*;
 use gpui::component::{VirtualListScrollHandle, v_virtual_list};
-use std::rc::Rc;
+use std::{collections::BTreeMap, rc::Rc};
 
 const GAP: f32 = 8.;
-/// A tile with its number under it.
-const ROW: f32 = tiles::HEIGHT + 20. + GAP;
+/// The line under a tile.
+const UNDER: f32 = 20.;
 
 fn columns(width: f32) -> usize {
     (((width - 24. + GAP) / (tiles::WIDTH + GAP)) as usize).max(1)
@@ -13,12 +13,8 @@ fn columns(width: f32) -> usize {
 
 /// The acts that use an attack, each once. Attacks outside of acts count as
 /// act 0.
-fn acts_text(acts: &[(u32, u32)]) -> String {
-    let numbers: std::collections::BTreeSet<u32> = acts
-        .iter()
-        .map(|(_, act)| *act)
-        .filter(|act| *act > 0)
-        .collect();
+fn acts_text(acts: impl Iterator<Item = u32>) -> String {
+    let numbers: std::collections::BTreeSet<u32> = acts.filter(|act| *act > 0).collect();
     let numbers: Vec<String> = numbers.iter().map(u32::to_string).collect();
     match numbers.len() {
         0 => String::new(),
@@ -42,13 +38,25 @@ impl Desktop {
                 .children(data.notes.iter().map(|note| muted(note.clone())))
                 .into_any_element();
         };
-        let used = data.attacks();
+        let queued = data.attacks();
+        let numbered = if queued.is_empty() {
+            data.numbered_attacks()
+        } else {
+            BTreeMap::new()
+        };
+        let what = if numbered.is_empty() {
+            "Used in the fight"
+        } else {
+            "Attacks"
+        };
         let acts: Rc<HashMap<u64, String>> = Rc::new(
-            (used.iter())
-                .map(|(id, acts)| (u64::from(*id), acts_text(acts)))
+            (queued.iter())
+                .map(|(id, acts)| (*id, acts_text(acts.iter().map(|(_, act)| *act))))
+                .chain((numbered.iter()).map(|(id, acts)| (*id, acts_text(acts.iter().copied()))))
+                .map(|(id, text)| (u64::from(id), text))
                 .collect(),
         );
-        let of_ai = |id: u64| used.contains_key(&(id as u32));
+        let of_ai = |id: u64| acts.contains_key(&id);
         let all = tae.animations.len();
         let from_ai = tae.animations.iter().filter(|a| of_ai(a.id)).count();
         let only_ai = from_ai > 0 && self.inspector.encounters[title].playback.attacks_only;
@@ -71,12 +79,20 @@ impl Desktop {
             .entry(format!("inspector-anims-{title:?}"))
             .or_default()
             .clone();
-        let rows = shown.len().div_ceil(columns);
+        let heights = shown.chunks(columns).map(|ids| {
+            let line = ids.iter().any(|id| {
+                acts.get(id).is_some_and(|acts| !acts.is_empty())
+                    || self.attack_words(title, data, &[*id]) != format!("a{id}")
+            });
+            let under = if line { UNDER } else { 0. };
+            size(px(0.), px(tiles::HEIGHT + under + GAP))
+        });
+        let heights = Rc::new(heights.collect::<Vec<_>>());
         let data = data.clone();
         let list = v_virtual_list(
             cx.entity(),
             SharedString::from(format!("inspector-grid-list-{title:?}")),
-            Rc::new(vec![size(px(0.), px(ROW)); rows]),
+            heights,
             move |this, range, _, cx| {
                 range
                     .map(|line| {
@@ -105,11 +121,7 @@ impl Desktop {
                         .gap_1()
                         .px_3()
                         .pt_2()
-                        .child(choice(
-                            "anims-attacks",
-                            format!("Used in the fight · {from_ai}"),
-                            true,
-                        ))
+                        .child(choice("anims-attacks", format!("{what} · {from_ai}"), true))
                         .child(choice(
                             "anims-all",
                             format!("Every animation · {all}"),
@@ -172,13 +184,15 @@ impl Desktop {
         column()
             .gap_0p5()
             .child(self.act_tile(title, data, tile, cx))
-            .child(
-                muted(under.join(" · "))
-                    .w(px(tiles::WIDTH))
-                    .px_1()
-                    .truncate()
-                    .text_size(dp(11.)),
-            )
+            .when(!under.is_empty(), |c| {
+                c.child(
+                    muted(under.join(" · "))
+                        .w(px(tiles::WIDTH))
+                        .px_1()
+                        .truncate()
+                        .text_size(dp(11.)),
+                )
+            })
     }
 }
 
@@ -188,9 +202,9 @@ mod tests {
 
     #[test]
     fn acts_are_named_once() {
-        assert_eq!(acts_text(&[(1, 0)]), "");
-        assert_eq!(acts_text(&[(1, 4), (2, 4)]), "Act 4");
-        assert_eq!(acts_text(&[(1, 12), (1, 4)]), "Acts 4, 12");
+        assert_eq!(acts_text([0].into_iter()), "");
+        assert_eq!(acts_text([4, 4].into_iter()), "Act 4");
+        assert_eq!(acts_text([12, 4].into_iter()), "Acts 4, 12");
     }
 
     #[test]
