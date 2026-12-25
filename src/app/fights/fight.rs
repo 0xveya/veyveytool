@@ -2,7 +2,10 @@
 use super::*;
 use gpui::component::menu::DropdownMenu as _;
 use strats::Spot;
-use veyveytool_core::fights::book::{Moment, What};
+use veyveytool_core::fights::{
+    behavior::RINGS,
+    book::{Moment, What},
+};
 
 /// Rows with something the boss or the player did, and the lines between them.
 ///
@@ -250,6 +253,37 @@ fn fight_summary(entry: &Entry, fight: &Fight, broken: Vec<String>, back: impl I
         facts.push(fact("Boss left".into(), attempts::percent(left)));
     }
     facts.push(fact("Hits taken".into(), entry.hits.to_string()));
+    let mut facts: Vec<AnyElement> = facts
+        .into_iter()
+        .map(IntoElement::into_any_element)
+        .collect();
+    if let Some(spent) = fight.spent {
+        let spent = [
+            (
+                "Hitting",
+                spent.hitting,
+                "Attacking, whether it landed or not".to_owned(),
+            ),
+            (
+                "Chasing",
+                spent.chasing,
+                format!("Walking up to a boss more than {} m away", RINGS[0]),
+            ),
+            (
+                "Waiting",
+                spent.waiting,
+                "Everything else, such as dodging".into(),
+            ),
+        ];
+        facts.extend(spent.map(|(name, ticks, about)| {
+            fact(name.into(), clock(ticks))
+                .id(name)
+                .tooltip(move |window, cx| {
+                    gpui::component::tooltip::Tooltip::new(about.clone()).build(window, cx)
+                })
+                .into_any_element()
+        }));
+    }
     let setup = &fight.setup;
     let mut with = Vec::new();
     if setup.level > 0 {

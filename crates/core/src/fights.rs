@@ -13,6 +13,7 @@ pub(crate) mod report;
 pub mod sample;
 mod sampler;
 pub mod scope;
+pub mod spent;
 pub mod strats;
 pub mod summary;
 mod writer;

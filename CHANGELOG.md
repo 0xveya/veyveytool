@@ -63,6 +63,8 @@ since your build.
   timeline. Bosses & AI says how often you met each act in recorded fights, and
   leads back to its numbers.
 - Drag along the chart of Boss stats to count only the fights in that range.
+- An opened fight in Boss stats says how long you spent hitting, chasing the boss
+  and waiting.
 - Hotkeys that start and stop recording boss fights, and that switch between
   attempts and practice. A line over the game says what they did. Add them in
   Settings → Global hotkeys.

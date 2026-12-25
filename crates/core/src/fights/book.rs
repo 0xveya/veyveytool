@@ -2,6 +2,7 @@
 use super::{
     behavior::{self, Spot},
     punishes::{Hands, Move, Once, Samples},
+    spent::Spent,
     summary::{self, Summary},
 };
 use crate::route::game_id;
@@ -159,14 +160,17 @@ impl Story {
         others.any(|(_, from, until)| (*from..*until).contains(&one.at))
     }
 
+    /// The bosses that are alive at a moment.
+    pub(super) fn alive_at(&self, at: Ticks) -> impl Iterator<Item = u32> {
+        let alive = self.alive.iter();
+        let alive = alive.filter(move |(_, from, until)| (*from..*until).contains(&at));
+        alive.map(|(thing, ..)| *thing)
+    }
+
     /// How many bosses were alive at the same time, at most.
     fn most_alive(&self) -> usize {
-        let at = |at| {
-            self.alive
-                .iter()
-                .filter(move |(_, from, until)| (*from..*until).contains(&at))
-        };
-        let counts = self.alive.iter().map(|(_, from, _)| at(*from).count());
+        let began = self.alive.iter().map(|(_, from, _)| *from);
+        let counts = began.map(|at| self.alive_at(at).count());
         counts.max().unwrap_or(0)
     }
 
@@ -758,6 +762,8 @@ pub struct Moment {
 pub struct Fight {
     pub id: i64,
     pub setup: Setup,
+    /// `None` when it isn't known what the player did.
+    pub spent: Option<Spent>,
     pub moments: Vec<Moment>,
 }
 
@@ -766,6 +772,7 @@ pub fn open(fights: &Fights, entry: &Entry) -> Result<Fight> {
     Ok(Fight {
         id: entry.id,
         setup: setup(&events),
+        spent: entry.spent(),
         moments: moments(&events, entry),
     })
 }
