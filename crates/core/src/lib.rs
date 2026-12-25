@@ -16,6 +16,8 @@ pub mod domain;
 pub mod ds1_hotkeys;
 pub mod ds1_practice;
 pub mod ds1_skin;
+#[cfg(feature = "overlay")]
+mod game_overlay;
 pub mod groups;
 pub mod hits;
 pub mod hotkey;

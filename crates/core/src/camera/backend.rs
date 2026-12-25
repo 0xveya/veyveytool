@@ -87,7 +87,7 @@ pub(super) struct Backend {
     repause: Option<Instant>,
     aspect: f32,
     #[cfg(feature = "overlay")]
-    pub overlay: Option<super::overlay::GameOverlay>,
+    pub overlay: Option<super::overlay::CameraOverlay>,
 }
 
 /// A full-screen tint that stands in for the sun in games without a
@@ -149,7 +149,7 @@ impl Backend {
             repause: None,
             aspect: 16. / 9.,
             #[cfg(feature = "overlay")]
-            overlay: (!mock).then(|| super::overlay::GameOverlay::new(game)),
+            overlay: (!mock).then(|| super::overlay::CameraOverlay::new(game)),
         }
     }
 
@@ -450,7 +450,7 @@ impl Backend {
     /// The overlay's state for the UI and agents.
     pub fn overlay_status(&self) -> Option<String> {
         #[cfg(feature = "overlay")]
-        return self.overlay.as_ref().map(|o| o.status.clone());
+        return self.overlay.as_ref().map(|o| o.status());
         #[cfg(not(feature = "overlay"))]
         None
     }

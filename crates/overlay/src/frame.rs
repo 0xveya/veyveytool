@@ -171,6 +171,12 @@ impl Frame {
         self.count = 0;
     }
 
+    /// Draws everything of `other` on top, with this frame's projection.
+    pub fn append(&mut self, other: &Self) {
+        self.body.extend_from_slice(&other.body);
+        self.count += other.count;
+    }
+
     /// Bytes this frame needs in a slot.
     pub fn encoded_len(&self) -> usize {
         p::SLOT_HEADER_SIZE + self.body.len()

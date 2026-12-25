@@ -1,0 +1,278 @@
+//! The one link to the overlay in a game. Everything that draws there has a
+//! layer of its own, and input goes to the topmost one that takes it.
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc, LazyLock, Mutex, MutexGuard, PoisonError,
+        mpsc::{Receiver, TryRecvError, sync_channel},
+    },
+    time::{Duration, Instant},
+};
+use veyveytool_games::Game;
+use veyveytool_overlay_host::{
+    GameMemory, connect,
+    overlay::{Frame, InputState, Overlay, protocol as p},
+};
+
+/// An unchanged layer is shown again this often. What isn't goes away, so a
+/// crashed or closed veyveytool leaves nothing behind in the game.
+pub const KEEPALIVE: Duration = Duration::from_millis(250);
+const TTL: Duration = Duration::from_secs(1);
+pub const MIN_INTERVAL: Duration = Duration::from_millis(1000 / 90);
+const RETRY: Duration = Duration::from_secs(5);
+pub const BLOCK_ALL: u32 =
+    p::CONTROL_BLOCK_KEYBOARD | p::CONTROL_BLOCK_MOUSE | p::CONTROL_BLOCK_GAMEPAD;
+
+/// From bottom to top.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layer {
+    Camera,
+}
+
+const LAYERS: usize = 1;
+
+pub type Shared = Arc<Mutex<GameOverlay>>;
+
+pub fn lock(overlay: &Shared) -> MutexGuard<'_, GameOverlay> {
+    overlay.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The overlay of this game, connected to when it's first needed.
+pub fn shared(game: Game) -> Shared {
+    static ALL: LazyLock<Mutex<HashMap<Game, Shared>>> = LazyLock::new(Default::default);
+    let mut all = ALL.lock().unwrap_or_else(PoisonError::into_inner);
+    let overlay = all
+        .entry(game)
+        .or_insert_with(|| Arc::new(Mutex::new(GameOverlay::new(game))));
+    overlay.clone()
+}
+
+enum Link {
+    Idle(Option<Instant>),
+    Connecting(Receiver<anyhow::Result<Overlay<GameMemory>>>),
+    Ready(Box<Overlay<GameMemory>>),
+}
+
+#[derive(Default)]
+struct Drawn {
+    frame: Option<(Frame, Instant)>,
+    /// The `CONTROL_BLOCK_*` flags it wants.
+    blocks: u32,
+    /// The game's frame when it last looked at the input.
+    sampled: Option<u32>,
+}
+
+pub struct GameOverlay {
+    game: Game,
+    link: Link,
+    status: String,
+    layers: [Drawn; LAYERS],
+    control: u32,
+}
+
+/// Everything that is still fresh, from bottom to top.
+fn merge(layers: &[Drawn], now: Instant) -> Option<Frame> {
+    let mut fresh = (layers.iter())
+        .filter_map(|layer| layer.frame.as_ref())
+        .filter(|(_, at)| now.saturating_duration_since(*at) < TTL)
+        .map(|(frame, _)| frame);
+    let mut merged = fresh.next()?.clone();
+    for frame in fresh {
+        merged.append(frame);
+    }
+    merged.ttl_ms = TTL.as_millis() as u32;
+    Some(merged)
+}
+
+impl GameOverlay {
+    fn new(game: Game) -> Self {
+        Self {
+            game,
+            link: Link::Idle(None),
+            status: "Not loaded".into(),
+            layers: Default::default(),
+            control: p::CONTROL_SAMPLE_INPUT,
+        }
+    }
+
+    pub fn status(&self) -> &str {
+        &self.status
+    }
+
+    /// Goes on connecting in the background, if it isn't yet.
+    pub fn is_ready(&mut self) -> bool {
+        self.poll().is_some()
+    }
+
+    fn poll(&mut self) -> Option<&mut Overlay<GameMemory>> {
+        let loaded = match &self.link {
+            Link::Ready(_) => None,
+            Link::Idle(retry) => {
+                if retry.is_some_and(|t| t > Instant::now()) {
+                    return None;
+                }
+                let (send, receive) = sync_channel(1);
+                let game = self.game;
+                let started = std::thread::Builder::new()
+                    .name("veyveytool-overlay-load".into())
+                    .spawn(move || {
+                        let _ = send.send(connect(game));
+                    });
+                match started {
+                    Ok(_) => {
+                        self.status = "Loading".into();
+                        self.link = Link::Connecting(receive);
+                    }
+                    Err(error) => self.fail(&error.into()),
+                }
+                return None;
+            }
+            Link::Connecting(receive) => match receive.try_recv() {
+                Ok(result) => Some(result),
+                Err(TryRecvError::Empty) => return None,
+                Err(TryRecvError::Disconnected) => {
+                    Some(Err(anyhow::anyhow!("The overlay loader stopped")))
+                }
+            },
+        };
+        match loaded {
+            Some(Ok(mut overlay)) => {
+                if let Err(error) = overlay.set_control(self.control) {
+                    self.fail(&error.into());
+                    return None;
+                }
+                self.link = Link::Ready(Box::new(overlay));
+                self.status = "Ready".into();
+                for layer in &mut self.layers {
+                    layer.sampled = None;
+                }
+            }
+            Some(Err(error)) => {
+                self.fail(&error);
+                return None;
+            }
+            None => {}
+        }
+        match &mut self.link {
+            Link::Ready(overlay) => Some(overlay),
+            _ => None,
+        }
+    }
+
+    fn fail(&mut self, error: &anyhow::Error) {
+        self.status = format!("{error:#}");
+        self.link = Link::Idle(Some(Instant::now() + RETRY));
+    }
+
+    /// Keep these inputs from the game while the layer wants them.
+    pub fn block(&mut self, layer: Layer, flags: u32) {
+        self.layers[layer as usize].blocks = flags;
+        let blocks = (self.layers.iter()).fold(0, |all, layer| all | layer.blocks);
+        // Always sampled, so that keys can turn things on again.
+        let control = blocks | p::CONTROL_SAMPLE_INPUT;
+        if control == self.control {
+            return;
+        }
+        self.control = control;
+        if let Link::Ready(overlay) = &mut self.link
+            && let Err(error) = overlay.set_control(control)
+        {
+            self.fail(&error.into());
+        }
+    }
+
+    /// What the game's window sees of keyboard, mouse and pad, and whether
+    /// that's from another frame than what the layer got last. `None` while a
+    /// layer above takes it.
+    pub fn sample(&mut self, layer: Layer) -> Option<(InputState, bool)> {
+        let sampled = self.poll()?.input();
+        let sample = match sampled {
+            Ok(sample) => sample?,
+            Err(error) => {
+                self.fail(&error.into());
+                return None;
+            }
+        };
+        let at = layer as usize;
+        let last = self.layers[at].sampled.replace(sample.frame);
+        let is_free = self.layers[at + 1..].iter().all(|above| above.blocks == 0);
+        is_free.then(|| (sample, last.is_some_and(|last| last != sample.frame)))
+    }
+
+    /// Replaces what the layer draws; `false` if there's no overlay to draw
+    /// it.
+    pub fn show(&mut self, layer: Layer, frame: Option<Frame>) -> bool {
+        let now = Instant::now();
+        self.layers[layer as usize].frame = frame.map(|frame| (frame, now));
+        let merged = merge(&self.layers, now);
+        let Some(overlay) = self.poll() else {
+            return false;
+        };
+        let result = match merged {
+            Some(frame) => overlay.publish(&frame),
+            None => overlay.clear(),
+        };
+        if let Err(error) = result {
+            self.fail(&error.into());
+            return false;
+        }
+        true
+    }
+
+    /// Takes the layer away and gives its inputs back to the game. Doesn't
+    /// load an overlay for that.
+    pub fn release(&mut self, layer: Layer) {
+        self.block(layer, 0);
+        self.layers[layer as usize] = Drawn::default();
+        if matches!(self.link, Link::Ready(_)) {
+            self.show(layer, None);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use veyveytool_overlay_host::overlay::{Color, Mat4, Projection};
+
+    fn drawn(texts: u32, at: Instant) -> Drawn {
+        let mut frame = Frame::new();
+        for _ in 0..texts {
+            frame.text([0., 0.], "text", Color::WHITE, 12.);
+        }
+        Drawn {
+            frame: Some((frame, at)),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn only_layers_that_are_kept_alive_are_drawn() {
+        let now = Instant::now() + TTL;
+        let old = now - TTL;
+        assert!(merge(&[Drawn::default(), drawn(1, old)], now).is_none());
+        let both = merge(&[drawn(1, now), drawn(2, now)], now).unwrap();
+        assert_eq!((both.len(), both.ttl_ms), (3, 1000));
+        assert_eq!(
+            merge(&[drawn(1, old), drawn(2, now)], now).unwrap().len(),
+            2
+        );
+        // World markers are only in the lowest layer.
+        let mut world = drawn(1, now);
+        world.frame.as_mut().unwrap().0.projection = Projection::Matrix(Mat4::IDENTITY);
+        let both = merge(&[world, drawn(2, now)], now).unwrap();
+        assert_ne!(both.projection, Projection::None);
+    }
+
+    #[test]
+    fn inputs_stay_blocked_as_long_as_a_layer_wants_it() {
+        let mut overlay = GameOverlay::new(Game::EldenRing);
+        overlay.block(Layer::Camera, p::CONTROL_BLOCK_MOUSE);
+        assert_eq!(
+            overlay.control,
+            p::CONTROL_BLOCK_MOUSE | p::CONTROL_SAMPLE_INPUT
+        );
+        overlay.release(Layer::Camera);
+        assert_eq!(overlay.control, p::CONTROL_SAMPLE_INPUT);
+    }
+}

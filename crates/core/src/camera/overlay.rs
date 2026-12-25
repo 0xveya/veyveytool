@@ -1,20 +1,12 @@
-//! The camera tool's link to the in-game overlay DLL: keyframe markers drawn
-//! in the world, keyboard and mouse read inside the game, and input blocking
-//! while the free camera has the controls.
+//! What the camera tool does through the in-game overlay: keyframe markers
+//! drawn in the world, keyboard and mouse read inside the game, and input
+//! blocking while the free camera has the controls.
 use super::*;
-use std::sync::mpsc::{Receiver, TryRecvError};
+use crate::game_overlay::{self, BLOCK_ALL, KEEPALIVE, Layer, MIN_INTERVAL, Shared, lock};
 use veyveytool_games::Game;
 use veyveytool_overlay_host::overlay::{
-    Color, Frame, InputState, Overlay, Projection, RemoteCamera, protocol as p,
+    Color, Frame, InputState, Projection, RemoteCamera, protocol as p,
 };
-use veyveytool_overlay_host::{GameMemory, connect};
-
-/// Republish an unchanged frame this often; frames expire after `TTL` so a
-/// crashed or closed veyveytool leaves nothing behind in the game.
-const KEEPALIVE: Duration = Duration::from_millis(250);
-const TTL_MS: u32 = 1000;
-const MIN_INTERVAL: Duration = Duration::from_millis(1000 / 90);
-const RETRY: Duration = Duration::from_secs(5);
 
 /// The live render camera, as the game's camera table describes it. Games
 /// whose camera moves between slots (Dark Souls II) are resolved again on
@@ -39,34 +31,23 @@ fn remote_camera(game: Game) -> Result<RemoteCamera> {
     })
 }
 
-enum Link {
-    Idle(Option<Instant>),
-    Connecting(Receiver<Result<Overlay<GameMemory>>>),
-    Ready(Box<Overlay<GameMemory>>),
-}
-
-pub(super) struct GameOverlay {
+/// What the camera draws and reads through the game's overlay.
+pub(super) struct CameraOverlay {
     game: Game,
-    link: Link,
-    pub status: String,
+    overlay: Shared,
     drawn: Vec<Marker>,
     tint: Option<[u8; 4]>,
     published: Option<Instant>,
-    frame: Option<u32>,
-    control: u32,
 }
 
-impl GameOverlay {
+impl CameraOverlay {
     pub fn new(game: Game) -> Self {
         Self {
             game,
-            link: Link::Idle(None),
-            status: "Not loaded".into(),
+            overlay: game_overlay::shared(game),
             drawn: Vec::new(),
             tint: None,
             published: None,
-            frame: None,
-            control: p::CONTROL_SAMPLE_INPUT,
         }
     }
 }
@@ -89,7 +70,6 @@ fn style(style: Style) -> (Color, f32) {
 fn frame(markers: &[Marker], tint: Option<[u8; 4]>, camera: RemoteCamera) -> Frame {
     let mut f = Frame::new();
     f.projection = Projection::Remote(camera);
-    f.ttl_ms = TTL_MS;
     if let Some([r, g, b, a]) = tint {
         // ImGui clips to the window, so this covers any resolution.
         f.fill_rect([0., 0.], [16384., 16384.], Color::rgba(r, g, b, a), 0.);
@@ -167,78 +147,9 @@ pub(super) fn merge(input: &mut Input, sample: &InputState, fresh: bool) {
     }
 }
 
-impl GameOverlay {
-    /// Advance the background load; the overlay once it is usable.
-    fn poll(&mut self) -> Option<&mut Overlay<GameMemory>> {
-        let loaded = match &self.link {
-            Link::Ready(_) => None,
-            Link::Idle(retry) => {
-                if retry.is_some_and(|t| t > Instant::now()) {
-                    return None;
-                }
-                let (send, receive) = std::sync::mpsc::sync_channel(1);
-                let game = self.game;
-                let started = std::thread::Builder::new()
-                    .name("veyveytool-overlay-load".into())
-                    .spawn(move || {
-                        let _ = send.send(connect(game));
-                    });
-                match started {
-                    Ok(_) => {
-                        self.status = "Loading".into();
-                        self.link = Link::Connecting(receive);
-                    }
-                    Err(error) => self.fail(error.into()),
-                }
-                return None;
-            }
-            Link::Connecting(receive) => match receive.try_recv() {
-                Ok(result) => Some(result),
-                Err(TryRecvError::Empty) => return None,
-                Err(TryRecvError::Disconnected) => {
-                    Some(Err(anyhow::anyhow!("The overlay loader stopped")))
-                }
-            },
-        };
-        match loaded {
-            Some(Ok(mut overlay)) => {
-                if let Err(error) = overlay.set_control(self.control) {
-                    self.fail(error.into());
-                    return None;
-                }
-                self.link = Link::Ready(Box::new(overlay));
-                self.status = "Ready".into();
-                self.published = None;
-                self.frame = None;
-                self.drawn.clear();
-            }
-            Some(Err(error)) => {
-                self.fail(error);
-                return None;
-            }
-            None => {}
-        }
-        match &mut self.link {
-            Link::Ready(overlay) => Some(overlay),
-            _ => None,
-        }
-    }
-
-    fn fail(&mut self, error: anyhow::Error) {
-        self.status = format!("{error:#}");
-        self.link = Link::Idle(Some(Instant::now() + RETRY));
-    }
-
-    fn set_control(&mut self, control: u32) {
-        if control == self.control {
-            return;
-        }
-        self.control = control;
-        if let Link::Ready(overlay) = &mut self.link
-            && let Err(error) = overlay.set_control(control)
-        {
-            self.fail(error.into());
-        }
+impl CameraOverlay {
+    pub fn status(&self) -> String {
+        lock(&self.overlay).status().to_owned()
     }
 
     pub fn block(&mut self, device: Option<Device>) {
@@ -246,27 +157,15 @@ impl GameOverlay {
             None => 0,
             Some(Device::KeyboardMouse) => p::CONTROL_BLOCK_KEYBOARD | p::CONTROL_BLOCK_MOUSE,
             Some(Device::Gamepad) => p::CONTROL_BLOCK_GAMEPAD,
-            Some(Device::Both) => {
-                p::CONTROL_BLOCK_KEYBOARD | p::CONTROL_BLOCK_MOUSE | p::CONTROL_BLOCK_GAMEPAD
-            }
+            Some(Device::Both) => BLOCK_ALL,
         };
-        let blocks = p::CONTROL_BLOCK_KEYBOARD | p::CONTROL_BLOCK_MOUSE | p::CONTROL_BLOCK_GAMEPAD;
-        self.set_control(self.control & !blocks | flags);
+        lock(&self.overlay).block(Layer::Camera, flags);
     }
 
     /// Add the game window's keyboard and mouse to `input`.
     pub fn input(&mut self, input: &mut Input) {
-        let Some(overlay) = self.poll() else {
-            return;
-        };
-        match overlay.input() {
-            Ok(Some(sample)) => {
-                let fresh = self.frame.is_some_and(|f| f != sample.frame);
-                self.frame = Some(sample.frame);
-                merge(input, &sample, fresh);
-            }
-            Ok(None) => {}
-            Err(error) => self.fail(error.into()),
+        if let Some((sample, is_new)) = lock(&self.overlay).sample(Layer::Camera) {
+            merge(input, &sample, is_new);
         }
     }
 
@@ -281,39 +180,28 @@ impl GameOverlay {
         if !due {
             return;
         }
+        let mut overlay = lock(&self.overlay);
         // Connect first: on title and loading screens the camera can't be
         // resolved yet, and that must not keep the overlay from loading.
-        if self.poll().is_none() {
+        if !overlay.is_ready() {
             return;
         }
         let camera = visible.then(|| remote_camera(self.game).ok()).flatten();
-        let Link::Ready(overlay) = &mut self.link else {
+        let frame = camera.map(|camera| frame(markers, tint, camera));
+        if !overlay.show(Layer::Camera, frame) {
             return;
-        };
-        let result = match camera {
-            Some(camera) => overlay.publish(&frame(markers, tint, camera)),
-            None => overlay.clear(),
-        };
-        match result {
-            // Without a camera nothing was drawn; try again on the next tick.
-            Ok(()) if visible && camera.is_none() => self.published = Some(now),
-            Ok(()) => {
-                markers.clone_into(&mut self.drawn);
-                self.tint = tint;
-                self.published = Some(now);
-            }
-            Err(error) => self.fail(error.into()),
+        }
+        self.published = Some(now);
+        // Without a camera nothing was drawn; try again on the next tick.
+        if !visible || camera.is_some() {
+            markers.clone_into(&mut self.drawn);
+            self.tint = tint;
         }
     }
 
     /// Stop drawing and give every input back to the game.
     pub fn release(&mut self) {
-        // Keep sampling input so the camera key can turn it back on.
-        self.block(None);
-        self.set_control(p::CONTROL_SAMPLE_INPUT);
-        if let Link::Ready(overlay) = &mut self.link {
-            let _ = overlay.clear();
-        }
+        lock(&self.overlay).release(Layer::Camera);
         self.drawn.clear();
         self.tint = None;
         self.published = None;
