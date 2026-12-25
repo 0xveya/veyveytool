@@ -115,7 +115,9 @@ impl Index {
         }
         add(
             "Import from other tools".into(),
-            "AutoHitCounter, HitCounterManager, peepoRun and save organizers".into(),
+            "TarnishedTool, SilkySouls, practice tools, AutoHitCounter, HitCounterManager, \
+             peepoRun and save organizers"
+                .into(),
             Destination::Import,
             '>',
         );
