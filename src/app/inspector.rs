@@ -118,6 +118,8 @@ pub(super) enum InspectorAction {
 #[derive(Clone, Debug)]
 pub(super) enum EncounterAction {
     Select(u32),
+    /// Back to the page of all enemies.
+    ShowAll,
     TogglePin(String),
     Reload,
     Script(usize),

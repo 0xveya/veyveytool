@@ -1,6 +1,7 @@
 //! GPUI presentation and visibility gate for the independent thumbnail worker.
 use super::*;
 use std::{cell::RefCell, collections::VecDeque, rc::Rc, time::Instant};
+use veyveytool_inspector::Enemy;
 use veyveytool_thumbnails::{Key, Status, Thumbnail, Worker, representative};
 
 type Images = Rc<RefCell<VecDeque<(Key, Arc<RenderImage>, [u32; 4])>>>;
@@ -170,14 +171,21 @@ impl Desktop {
                         .is_none_or(|worker| !matches!(worker.status(key), Status::Failed))
                 })
         });
-        self.picture(catalog, key, fallback)
+        self.picture(catalog, key, true, fallback)
     }
 
-    /// A picture that is drawn once it is in view and plays under the mouse.
+    /// An enemy as it stands there.
+    pub(super) fn portrait(&self, catalog: &Arc<Catalog>, enemy: &Enemy) -> Stateful<Div> {
+        let key = Key::portrait(catalog, enemy);
+        self.picture(Some(catalog.clone()), Some(key), false, "No picture")
+    }
+
+    /// A picture that is drawn once it is in view, and `plays` under the mouse.
     fn picture(
         &self,
         catalog: Option<Arc<Catalog>>,
         key: Option<Key>,
+        plays: bool,
         fallback: &str,
     ) -> Stateful<Div> {
         let worker = self.inspector.thumbnails.worker.clone();
@@ -212,7 +220,7 @@ impl Desktop {
                         else {
                             return;
                         };
-                        let playing = is_hovered(&hover, &key, bounds, window);
+                        let playing = plays && is_hovered(&hover, &key, bounds, window);
                         let still =
                             cached_image(&mut images.borrow_mut(), &key, &worker, &catalog, window);
                         let mut shown = still;

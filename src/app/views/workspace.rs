@@ -30,6 +30,8 @@ impl Desktop {
         if self.snapshot.scanned && !attached {
             page = page.child(self.attach_feedback(cx));
         }
+        #[cfg(feature = "inspector")]
+        let below = below.filter(|_| !self.picks_enemy(context));
         page = page.children(below.map(|toolbar| toolbar.px_3()));
         if let Some(target) = self
             .practice

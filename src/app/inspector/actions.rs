@@ -124,6 +124,11 @@ impl Desktop {
         } = &mut self.inspector.encounters[title];
         match action {
             A::Select(chr) => self.select_enemy(title, chr, cx),
+            A::ShowAll => {
+                self.inspector.enemies.open = None;
+                self.inspector.enemies.selected.remove(&title);
+                self.inspector.clear_encounter(title);
+            }
             A::TogglePin(key) => self.toggle_pin(title, key, cx),
             A::Reload => self.invalidate_installation(title, cx),
             A::Script(index) => {

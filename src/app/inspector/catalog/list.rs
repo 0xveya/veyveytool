@@ -21,7 +21,7 @@ struct Group<'a> {
 }
 
 /// A line of the list as it is drawn, which happens only for those in view.
-enum Line {
+pub(super) enum Line {
     Group {
         label: &'static str,
         count: usize,
@@ -33,8 +33,8 @@ enum Line {
         id: u32,
         name: String,
         key: String,
-        /// Another enemy has the same name.
-        shares_name: bool,
+        /// What tells it from others with its name.
+        hint: Option<String>,
     },
 }
 
@@ -95,11 +95,11 @@ fn group_enemies<'a>(
 
 /// The groups with a heading each, leaving out empty ones.
 fn lines(groups: [Group<'_>; 3], enemies: &[Enemy]) -> Vec<Line> {
-    let mut named = HashMap::<&str, usize>::new();
+    let mut named = HashMap::<&str, Vec<&Enemy>>::new();
     for enemy in enemies {
         for (at, name) in enemy.names.iter().enumerate() {
             if !enemy.names[..at].contains(name) {
-                *named.entry(name).or_default() += 1;
+                named.entry(name).or_default().push(enemy);
             }
         }
     }
@@ -109,13 +109,18 @@ fn lines(groups: [Group<'_>; 3], enemies: &[Enemy]) -> Vec<Line> {
             label: group.label,
             count: group.rows.len(),
         });
-        lines.extend(group.rows.into_iter().map(|row| Line::Enemy {
-            group: group.label,
-            pinned: group.pinned,
-            id: row.enemy.id,
-            shares_name: named.get(row.name.as_str()).is_some_and(|count| *count > 1),
-            name: row.name,
-            key: row.key,
+        lines.extend(group.rows.into_iter().map(|row| {
+            Line::Enemy {
+                group: group.label,
+                pinned: group.pinned,
+                id: row.enemy.id,
+                hint: named
+                    .get(row.name.as_str())
+                    .filter(|named| named.len() > 1)
+                    .map(|named| enemy_hint(row.enemy, named)),
+                name: row.name,
+                key: row.key,
+            }
         }));
     }
     lines
@@ -134,15 +139,34 @@ fn enemy_details(enemy: &Enemy) -> String {
     text
 }
 
-/// What tells apart enemies that share a name.
-fn enemy_hint(enemy: &Enemy) -> String {
-    enemy
-        .npc_param
-        .map(|npc| format!("NPC {npc}"))
+/// The first thing about an enemy that none of its namesakes has.
+fn enemy_hint(enemy: &Enemy, namesakes: &[&Enemy]) -> String {
+    let npc = |enemy: &Enemy| enemy.npc_param.map(|npc| format!("NPC {npc}"));
+    let ai = |enemy: &Enemy| enemy.battle_ids.first().map(|id| format!("AI {id}"));
+    let only = |hint: &dyn Fn(&Enemy) -> Option<String>| {
+        let own = hint(enemy)?;
+        let mut others = namesakes.iter().filter(|other| other.id != enemy.id);
+        others
+            .all(|other| hint(other).as_ref() != Some(&own))
+            .then_some(own)
+    };
+    only(&npc)
+        .or_else(|| only(&ai))
+        .or_else(|| only(&|enemy| Some(enemy.model())))
+        .or_else(|| npc(enemy))
         .unwrap_or_else(|| enemy.model())
 }
 
-fn group_header(label: &'static str, count: usize) -> Div {
+pub(super) fn enemy_tooltip(
+    enemy: &Enemy,
+    has_ai: bool,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let ai = if has_ai { "" } else { " · No AI script" };
+    let details = format!("{}{ai}", enemy_details(enemy));
+    move |window, cx| gpui::component::tooltip::Tooltip::new(details.clone()).build(window, cx)
+}
+
+pub(super) fn group_header(label: &'static str, count: usize) -> Div {
     row()
         .size_full()
         .px_3()
@@ -216,17 +240,41 @@ impl Desktop {
         let cursor = (self.inspector.enemies.cursor(title, place)).min(shown.saturating_sub(1));
         let marked = (lines.iter().filter_map(Line::enemy)).nth(cursor);
         let scroll = self.inspector.enemies.scroll(title, place);
+        let area = (self.ui.bounds)
+            .entry(format!("enemy-list-{title:?}-{place:?}"))
+            .or_default()
+            .clone();
+        let width = scale::units(area.get().size.width);
+        #[cfg(feature = "viewer3d")]
+        let is_gallery = width >= super::gallery::LEAST;
+        #[cfg(not(feature = "viewer3d"))]
+        let is_gallery = false;
         if let Some(to_cursor) = self.inspector.enemies.take_moved(title, place)
             && let Some(at) = lines.iter().position(|line| line.enemy() == marked)
         {
+            #[cfg(feature = "viewer3d")]
+            let at = if is_gallery {
+                super::gallery::shelf_of(&lines, at, width)
+            } else {
+                at
+            };
             to_cursor.scroll_to_item(at, gpui::ScrollStrategy::Nearest);
         }
         let bosses_only = self.inspector.enemies.bosses_only;
-        let list = if shown == 0 {
+        let list = if width == 0. {
+            // Not known until it is there.
+            div().into_any_element()
+        } else if shown == 0 {
             column()
                 .p_3()
                 .child(muted("No enemy has that name"))
                 .into_any_element()
+        } else if is_gallery {
+            #[cfg(feature = "viewer3d")]
+            let list = self.enemy_gallery(title, catalog, lines, marked, (width, &scroll), cx);
+            #[cfg(not(feature = "viewer3d"))]
+            let list = div().into_any_element();
+            list
         } else {
             let sizes = lines.iter().map(|line| size(px(0.), line.height()));
             v_virtual_list(
@@ -242,7 +290,8 @@ impl Desktop {
             .track_scroll(&scroll)
             .into_any_element()
         };
-        let installation = self.installation_selector(title, cx);
+        let mut installation = Some(self.installation_selector(title, cx));
+        let desktop = cx.entity().downgrade();
         column()
             .size_full()
             .child(
@@ -250,7 +299,14 @@ impl Desktop {
                     .flex_shrink_0()
                     .gap_1()
                     .p_2()
-                    .child(div().flex_1().min_w_0().child(search))
+                    .when(is_gallery, |s| s.px_3())
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .when(is_gallery, |s| s.max_w(dp(SEARCH_WIDTH)).mr_2())
+                            .child(search),
+                    )
                     .child(self.chip(
                         "bosses-only",
                         "Bosses",
@@ -264,17 +320,28 @@ impl Desktop {
                         InspectorAction::BossesOnly(false),
                         !bosses_only,
                         cx,
-                    )),
+                    ))
+                    .when(is_gallery, |s| {
+                        s.child(div().flex_1()).children(installation.take())
+                    }),
             )
             .child(
                 div()
                     .relative()
                     .flex_1()
                     .min_h_0()
+                    .on_prepaint(move |now, _, cx| {
+                        if area.replace(now).size.width != now.size.width {
+                            let desktop = desktop.clone();
+                            cx.defer(move |cx| {
+                                let _ = desktop.update(cx, |_, cx| cx.notify());
+                            });
+                        }
+                    })
                     .child(list)
                     .vertical_scrollbar(&scroll),
             )
-            .child(div().flex_shrink_0().p_1().child(installation))
+            .children(installation.map(|at| div().flex_shrink_0().p_1().child(at)))
             .into_any_element()
     }
 
@@ -309,6 +376,13 @@ impl Desktop {
             .into_any_element()
     }
 
+    /// How many notes there are on an enemy.
+    pub(super) fn notes_about(&self, title: Title, chr: u32, key: &str) -> usize {
+        (self.inspector.notes.book.notes.iter())
+            .filter(|note| note.is_for(title.short(), chr, key))
+            .count()
+    }
+
     fn enemy_line(
         &self,
         title: Title,
@@ -317,7 +391,7 @@ impl Desktop {
         marked: Option<u32>,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let (group, pinned, id, name, key, shares_name) = match line {
+        let (group, pinned, id, name, key, hint) = match line {
             Line::Group { label, count } => {
                 return group_header(label, *count).into_any_element();
             }
@@ -327,17 +401,15 @@ impl Desktop {
                 id,
                 name,
                 key,
-                shares_name,
-            } => (*group, *pinned, *id, name, key, *shares_name),
+                hint,
+            } => (*group, *pinned, *id, name, key, hint),
         };
         let Some(enemy) = catalog.encounter(id) else {
             return div().into_any_element();
         };
         let accent = self.ui.appearance.accent();
         let selected = self.inspector.enemies.selected.get(&title) == Some(&id);
-        let notes = (self.inspector.notes.book.notes.iter())
-            .filter(|note| note.is_for(title.short(), enemy.chr, key))
-            .count();
+        let notes = self.notes_about(title, enemy.chr, key);
         div()
             .id(SharedString::from(format!("enemy-{group}-{id}")))
             .size_full()
@@ -350,17 +422,7 @@ impl Desktop {
             .hover(|s| s.bg(rgb(HOVER)))
             .cursor_pointer()
             .when(!catalog.has_ai(enemy), |d| d.opacity(0.55))
-            .tooltip({
-                let ai = if catalog.has_ai(enemy) {
-                    ""
-                } else {
-                    " · No AI script"
-                };
-                let details = format!("{}{ai}", enemy_details(enemy));
-                move |window, cx| {
-                    gpui::component::tooltip::Tooltip::new(details.clone()).build(window, cx)
-                }
-            })
+            .tooltip(enemy_tooltip(enemy, catalog.has_ai(enemy)))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.inspector_action(EncounterAction::Select(id).of(title), window, cx)
             }))
@@ -377,9 +439,10 @@ impl Desktop {
                             .text_size(dp(13.))
                             .child(name.clone()),
                     )
-                    .when(shares_name, |r| {
-                        r.child(muted(enemy_hint(enemy)).text_size(dp(11.)))
-                    })
+                    .children(
+                        hint.as_ref()
+                            .map(|hint| muted(hint.clone()).text_size(dp(11.))),
+                    )
                     .when(notes > 0, |r| {
                         r.child(muted(format!("{notes} ✎")).text_size(dp(11.)))
                     })
@@ -396,7 +459,7 @@ impl Desktop {
     }
 }
 
-fn pin_button(
+pub(super) fn pin_button(
     title: Title,
     id: String,
     pinned: bool,
@@ -432,7 +495,9 @@ fn pin_button(
 
 #[cfg(test)]
 mod tests {
-    use super::{Enemy, Line, ListFilter, SearchMatch, enemy_details, group_enemies, lines};
+    use super::{
+        Enemy, Line, ListFilter, SearchMatch, enemy_details, enemy_hint, group_enemies, lines,
+    };
     use std::collections::BTreeSet;
 
     fn enemy(id: u32, boss: bool) -> Enemy {
@@ -523,15 +588,34 @@ mod tests {
             .iter()
             .map(|line| match line {
                 Line::Group { label, count } => format!("{label} {count}"),
-                Line::Enemy {
-                    id, shares_name, ..
-                } => format!("{id} {shares_name}"),
+                Line::Enemy { id, hint, .. } => format!("{id} {hint:?}"),
             })
             .collect();
         assert_eq!(
             shown,
-            ["Bosses 1", "1 true", "Enemies 2", "2 false", "3 true"]
+            [
+                "Bosses 1",
+                "1 Some(\"c0001\")",
+                "Enemies 2",
+                "2 None",
+                "3 Some(\"c0003\")"
+            ]
         );
+    }
+
+    #[test]
+    fn namesakes_are_told_apart_by_what_differs() {
+        let mut two = [enemy(1, true), enemy(2, true)];
+        for enemy in &mut two {
+            enemy.chr = 3040;
+            enemy.npc_param = Some(304000);
+        }
+        two[0].battle_ids = vec![304000];
+        two[1].battle_ids = vec![304001];
+        let hints = |two: &[Enemy; 2]| [0, 1].map(|at| enemy_hint(&two[at], &[&two[0], &two[1]]));
+        assert_eq!(hints(&two), ["AI 304000", "AI 304001"]);
+        two[1].npc_param = Some(304100);
+        assert_eq!(hints(&two), ["NPC 304000", "NPC 304100"]);
     }
 
     #[test]

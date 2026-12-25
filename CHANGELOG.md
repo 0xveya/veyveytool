@@ -10,6 +10,9 @@ since your build.
 
 - Dark enemies are lit more in 3D and in pictures, so that you can see them.
 - Pictures of attacks are finer, and take a quarter of the memory.
+- Bosses & AI starts with a picture of every boss or enemy. The four squares
+  beside a boss's name lead back to it.
+- Enemies with the same name show what tells them apart.
 
 ## 0.5.42 — 2026-12-25
 

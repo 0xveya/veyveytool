@@ -41,11 +41,12 @@ fn window_action(
     }
 }
 
-/// Tiles have headings of their own.
+/// Tiles have headings of their own, and what fills a page has its title.
 fn has_headings(frame: &PaneFrame) -> bool {
     use ControlPane::{Actions, Modifiers};
-    frame.host == Host::Feature
-        && matches!(frame.focus, Some((_, Pane::Control(Modifiers | Actions))))
+    frame.title.is_empty()
+        || frame.host == Host::Feature
+            && matches!(frame.focus, Some((_, Pane::Control(Modifiers | Actions))))
 }
 
 impl Desktop {

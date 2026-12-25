@@ -1,6 +1,10 @@
 use super::frame::PaneFrame;
 use super::*;
 
+/// Where an enemy is picked while none is.
+#[cfg(feature = "inspector")]
+const PICKER: Pane = Pane::Inspector(veyveytool_core::workspace::InspectorPane::Ai);
+
 impl Desktop {
     pub(in crate::app) fn layout_view(
         &mut self,
@@ -8,8 +12,16 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let layout = (self.workspace.ensure(context).layout.clone())
-            .map(|layout| map_layout(layout, |pane| Slot::pane(context, pane)));
+        let layout = self.workspace.ensure(context).layout.clone();
+        // Until an enemy is picked, all of the page is there to do that.
+        #[cfg(feature = "inspector")]
+        let layout = match layout {
+            Some(layout) if self.picks_enemy(context) && layout.values().contains(&PICKER) => {
+                Some(Layout::Pane { value: PICKER })
+            }
+            layout => layout,
+        };
+        let layout = layout.map(|layout| map_layout(layout, |pane| Slot::pane(context, pane)));
         self.scope_view(Scope::Feature(context), layout, window, cx)
     }
 

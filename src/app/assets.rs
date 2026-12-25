@@ -36,6 +36,7 @@ impl AssetSource for Assets {
                 "expand" => include_bytes!("../../assets/icons/expand.svg"),
                 "chevron" => include_bytes!("../../assets/icons/chevron.svg"),
                 "remove" => include_bytes!("../../assets/icons/remove.svg"),
+                "grid" => include_bytes!("../../assets/icons/grid.svg"),
                 "dashboard" => include_bytes!("../../assets/icons/dashboard.svg"),
                 "add" => include_bytes!("../../assets/icons/add.svg"),
                 "play" => include_bytes!("../../assets/icons/play.svg"),

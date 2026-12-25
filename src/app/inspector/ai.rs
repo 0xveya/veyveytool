@@ -142,7 +142,20 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Div {
         let boss = self.boss_picker(title, window, cx);
-        let bar = row().flex_1().min_w_0().gap_2().flex_wrap().child(boss);
+        let bar = row().flex_1().min_w_0().gap_2().flex_wrap();
+        let bar = if self.inspector.enemies.selected.contains_key(&title) {
+            let all = EncounterAction::ShowAll.of(title);
+            bar.child(
+                self.button("all-enemies", "", Action::Inspector(all), true, cx)
+                    .ghost()
+                    .icon(icon("grid"))
+                    .accessibility_label("All enemies")
+                    .tooltip("All enemies"),
+            )
+        } else {
+            bar
+        };
+        let bar = bar.child(boss);
         let bar = bar.children(self.same_fight(title, cx));
         let Some(data) = self.current(title) else {
             return bar;

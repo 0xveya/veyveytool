@@ -1,3 +1,5 @@
+#[cfg(feature = "viewer3d")]
+mod gallery;
 mod list;
 mod picker;
 use super::*;
@@ -13,6 +15,14 @@ impl Desktop {
             .get(title.short())
             .copied()
             .or(Some(title))
+    }
+
+    /// Whether the page is there to pick an enemy.
+    pub(in crate::app) fn picks_enemy(&self, context: FeatureContext) -> bool {
+        context.section == Section::Inspector
+            && !self.panes.arranging
+            && (self.inspector_title(context))
+                .is_some_and(|title| !self.inspector.enemies.selected.contains_key(&title))
     }
 
     pub(in crate::app) fn ensure_catalog(&mut self, title: Title, cx: &mut Context<Self>) {

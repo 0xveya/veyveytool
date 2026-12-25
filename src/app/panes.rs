@@ -313,6 +313,8 @@ impl Desktop {
                 let title = match (pane, context.section) {
                     (Pane::Browser(BrowserPane::List), Section::Travel) => "Places",
                     (Pane::Browser(BrowserPane::List), _) => "Items",
+                    #[cfg(feature = "inspector")]
+                    _ if host == Host::Feature && self.picks_enemy(context) => "",
                     _ => pane.label(),
                 };
                 (Scope::Feature(context), title.into())
