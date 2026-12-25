@@ -16,7 +16,7 @@ pub mod meta;
 mod migrate;
 mod organizer;
 pub mod paths;
-mod prefix;
+pub mod prefix;
 mod prefs;
 pub mod quick;
 pub mod settings;

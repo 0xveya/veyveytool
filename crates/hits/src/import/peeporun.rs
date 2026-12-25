@@ -105,7 +105,11 @@ pub fn read(folder: &Path) -> Result<Option<Found>> {
         if preset.id == save.last_preset {
             found.current = Some(found.sets.len());
         }
-        found.sets.push(Set { run, tally });
+        found.sets.push(Set {
+            run,
+            tally,
+            is_shipped: false,
+        });
     }
     if folder.join(PAGE).is_file() {
         let theme = text(&folder.join("theme.toml")).unwrap_or_default();
@@ -199,7 +203,7 @@ mod tests {
 
         let found = read(place.path()).unwrap().unwrap();
         assert_eq!(found.current, Some(1));
-        let Set { run, tally } = &found.sets[0];
+        let Set { run, tally, .. } = &found.sets[0];
         assert_eq!(
             (run.name.as_str(), run.game.as_str()),
             ("Any%", "dark-souls-1")

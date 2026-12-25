@@ -155,6 +155,16 @@ impl Tally {
         past: Vec::new(),
     };
 
+    /// Whether nothing was ever counted.
+    pub fn is_unused(&self, run: &Run) -> bool {
+        self.attempts == 0
+            && self.now.is_fresh(run)
+            && self.now.time_ms == 0
+            && self.best_hits(run).is_none_or(|hits| hits == 0)
+            && self.gold.is_empty()
+            && self.past.is_empty()
+    }
+
     /// The index of the current split; the number of splits when it's done.
     pub fn position(&self, run: &Run) -> usize {
         if self.now.is_done {

@@ -33,6 +33,39 @@ const LEFT_SHORTCUTS: [(&str, &str); 7] = [
     ("Practice", "practice mode"),
 ];
 
+/// The profiles it comes with.
+const SHIPPED: [&str; 29] = [
+    "AI Limit [EN]",
+    "Bloodborne (All Bosses) [EN]",
+    "Bloodborne The old hunters (All Bosses) [EN]",
+    "Celeste [EN]",
+    "Crash Bandicoot 1 [EN]",
+    "Crash Bandicoot 2 [EN]",
+    "Crash Bandicoot 3 [EN]",
+    "Crash Bandicoot 4 [EN]",
+    "Cuphead [EN]",
+    "Dark Souls 1 Prepair to Die Edition (All Bosses) [EN]",
+    "Dark Souls 2 (All Bosses) [EN]",
+    "Dark Souls 2 (Any%) [DE]",
+    "Dark Souls 3 (All Bosses) [EN]",
+    "Dark Souls 3 Ashes of Ariandel (All Bosses) [EN]",
+    "Dark Souls 3 The Ringed City (All Bosses) [EN]",
+    "Dark Souls 3 The Ringed City (All Bosses) [EN] EXAMPLE",
+    "Demon's Souls (All Bosses) [EN]",
+    "Elden Ring (All Remembrances) [EN]",
+    "Hades [EN]",
+    "Hollow Knight (Phanteon 5) [EN]",
+    "Hollow Knight [EN]",
+    "Mortal Shell (All Bosses) [EN]",
+    "Salt & Sanctuary (All Bosses)",
+    "Sekiro (All Main Bosses and Mini Bosses) [EN]",
+    "Sekiro (All Main Bosses) [EN]",
+    "The Surge 2 (All Bosses) [DE]",
+    "The Surge 2 (All Bosses) [EN]",
+    "The Surge A walk in the park (All Bosses) [EN]",
+    "The Surge [EN]",
+];
+
 pub fn read(folder: &Path) -> Result<Option<Found>> {
     file(&folder.join(SAVE))
 }
@@ -179,7 +212,14 @@ fn set(profile: Node, name: &str) -> Option<Set> {
         tally.farthest.clone_from(&split.key);
     }
     progress(&run, &mut tally, &now, index("ActiveSplit"));
-    Some(Set { run, tally })
+    let is_shipped = SHIPPED.contains(&name);
+    // It has made-up hits.
+    let is_example = is_shipped && name.ends_with("EXAMPLE");
+    Some(Set {
+        is_shipped: is_shipped && (is_example || tally.is_unused(&run)),
+        run,
+        tally,
+    })
 }
 
 fn child<'a, 'b>(node: Node<'a, 'b>, name: &str) -> Option<Node<'a, 'b>> {
@@ -241,7 +281,7 @@ mod tests {
 
         let found = read(place.path()).unwrap().unwrap();
         assert_eq!((found.sets.len(), found.current), (1, Some(0)));
-        let Set { run, tally } = &found.sets[0];
+        let Set { run, tally, .. } = &found.sets[0];
         assert_eq!(run.game, "dark-souls-3");
         let names: Vec<_> = (run.splits.iter())
             .map(|split| (split.name.as_str(), split.group.as_str()))

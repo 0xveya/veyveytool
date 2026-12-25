@@ -329,6 +329,19 @@ impl Library {
         Ok(design)
     }
 
+    /// Whether a design's page and the files it uses are those in `folder`.
+    pub fn is_same(&self, design: &Design, folder: &Path, page: &Path) -> bool {
+        let Ok(files) = used(folder, page, design.feed, &design.style) else {
+            return false;
+        };
+        let own = self.folder.join(&design.id).join("files");
+        slashes(page).is_ok_and(|page| page == design.page)
+            && files.iter().all(|file| {
+                let read = |folder: &Path| fs::read(folder.join(file)).ok();
+                read(folder).is_some_and(|new| read(&own) == Some(new))
+            })
+    }
+
     /// Changes a design's name, looks or version.
     pub fn save(&self, design: &Design) -> Result<()> {
         ensure!(is_id(&design.id), "there's no design {:?}", design.id);

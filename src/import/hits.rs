@@ -1,0 +1,611 @@
+//! Runs, hits, hotkeys and overlays from other hit counters.
+use super::{Imported, Offer};
+use anyhow::Result;
+use std::{collections::BTreeMap, path::PathBuf};
+use veyveytool_core::{
+    custom::GAMES,
+    desktop_hotkeys::{Hotkey, Hotkeys, games_with},
+    hits as core,
+    route::game_id,
+};
+use veyveytool_hits::{
+    Attempt, Best, Mark, Tally,
+    import::{self, Action, Feed, Found, Key, Places, Set, Tool},
+};
+use veyveytool_hotkeys::matcher::{ALT, CTRL, SHIFT, combo_from_vk};
+use veyveytool_runs::{Run, Runs};
+use veyveytool_stream::Library;
+
+/// What an import changes.
+pub struct Here {
+    pub runs: Runs,
+    pub tallies: BTreeMap<String, Tally>,
+    pub kept: core::Kept,
+    pub hotkeys: Hotkeys,
+    pub overlay: core::Overlay,
+    pub library: Library,
+}
+
+impl Here {
+    pub fn load() -> Result<Self> {
+        Ok(Self {
+            runs: veyveytool_core::saves::load_runs()?,
+            tallies: core::load_tallies()?,
+            kept: veyveytool_storage::session()?
+                .load("hits")?
+                .unwrap_or_default(),
+            hotkeys: Hotkeys::load()?,
+            overlay: core::Overlay::load()?,
+            library: library()?,
+        })
+    }
+
+    fn save(self) -> Result<()> {
+        veyveytool_core::saves::save_runs(&self.runs)?;
+        core::save_tallies(self.tallies)?;
+        veyveytool_storage::session()?.set("hits", &self.kept)?;
+        self.hotkeys.save()?;
+        self.overlay.save()
+    }
+}
+
+/// The overlay's designs.
+pub fn library() -> Result<Library> {
+    Ok(Library::new(
+        veyveytool_storage::data_dir()?.join("overlay"),
+    ))
+}
+
+/// Everything other hit counters left on this computer.
+pub fn find() -> Vec<Found> {
+    // One that can't be read is no reason to hide the others.
+    (import::find(&places()).into_iter())
+        .filter_map(Result::ok)
+        .collect()
+}
+
+fn places() -> Places {
+    let prefixes = veyveytool_saves::prefix::all();
+    let settings = dirs::config_dir().into_iter();
+    let settings = settings
+        .chain(dirs::home_dir().map(|home| home.join(".config")))
+        .chain(prefixes.iter().flat_map(|prefix| prefix.roaming_folders()))
+        .collect();
+    let home = dirs::home_dir().unwrap_or_default();
+    let own = ["Games", "Applications", "Tools", "Programs"].map(|name| home.join(name));
+    let on_disk = prefixes
+        .iter()
+        .flat_map(|prefix| ["C:/Program Files", "C:/Games", "C:/Tools"].map(|at| prefix.path(at)));
+    let likely = [
+        dirs::download_dir(),
+        dirs::desktop_dir(),
+        dirs::document_dir(),
+    ];
+    let likely = (likely.into_iter().flatten())
+        .chain(own)
+        .chain(on_disk)
+        .filter(|folder| folder.is_dir())
+        .collect::<Vec<PathBuf>>();
+    Places { settings, likely }
+}
+
+fn is_ours(id: &str) -> bool {
+    GAMES.into_iter().any(|game| game_id(game) == id)
+}
+
+/// The runs worth bringing: HitCounterManager and AutoHitCounter come with
+/// many that someone may never have played.
+pub fn wanted(found: &Found) -> Vec<usize> {
+    let is = |is_wanted: fn(&Set) -> bool| -> Vec<_> {
+        let sets = found.sets.iter().enumerate();
+        sets.filter(|(_, set)| is_wanted(set))
+            .map(|(at, _)| at)
+            .collect()
+    };
+    match is(|set| !set.is_shipped) {
+        none if none.is_empty() => is(|set| is_ours(&set.run.game)),
+        own => own,
+    }
+}
+
+fn counted(count: usize, one: &str) -> String {
+    let more = if count == 1 { "" } else { "s" };
+    format!("{count} {one}{more}")
+}
+
+/// What a tool has, in a few words.
+pub fn detail(found: &Found) -> String {
+    let mut parts = vec![counted(wanted(found).len(), "run")];
+    let keys = found.keys.iter().filter_map(combo).count();
+    if keys > 0 {
+        parts.push(counted(keys, "hotkey"));
+    }
+    if !found.designs.is_empty() {
+        parts.push(counted(found.designs.len(), "overlay"));
+    }
+    parts.join(", ")
+}
+
+pub fn offer(found: &Found) -> Offer {
+    let wanted = wanted(found);
+    let mut left = found.left.clone();
+    let unused = found.sets.len() - wanted.len();
+    if unused > 0 {
+        left.push(format!(
+            "{} it came with that {} never played",
+            counted(unused, "run"),
+            if unused == 1 { "was" } else { "were" }
+        ));
+    }
+    let runs = wanted.iter().map(|at| {
+        let Set { run, tally, .. } = &found.sets[*at];
+        let mut line = format!("{}, {}", run.name, counted(run.splits.len(), "split"));
+        if tally.attempts > 0 {
+            line.push_str(&format!(
+                ", {}",
+                counted(tally.attempts as usize, "attempt")
+            ));
+        }
+        line
+    });
+    let keys = (found.keys.iter())
+        .filter_map(|key| Some(format!("{} for \"{}\"", combo(key)?, form(key.action).1)));
+    let designs = (found.designs.iter()).map(|design| format!("The overlay {}", design.name));
+    let place = found.at.display().to_string();
+    Offer {
+        id: format!("{}:{place}", found.tool.id()),
+        title: found.tool.name().into(),
+        detail: detail(found),
+        brings: runs.chain(keys).chain(designs).collect(),
+        replaces: Vec::new(),
+        left,
+    }
+}
+
+/// What of an offer is here already, set in another way.
+pub fn replaces(found: &Found, here: &Here) -> Vec<String> {
+    let runs = wanted(found).into_iter().filter_map(|at| {
+        let set = &found.sets[at];
+        let run = here.same(found.tool, &set.run)?;
+        let tally = here.tallies.get(&run.key)?;
+        (!tally.is_unused(run) && *tally != moved(set, run))
+            .then(|| format!("The hits of {}", run.name))
+    });
+    let keys = found.keys.iter().filter_map(|key| {
+        let (value, name) = form(key.action);
+        let set = here.key(value).map(|at| &here.hotkeys.entries[at])?;
+        (!set.combo.is_empty() && Some(&set.combo) != combo(key).as_ref())
+            .then(|| format!("{} for \"{name}\"", set.combo))
+    });
+    runs.chain(keys).collect()
+}
+
+fn combo(key: &Key) -> Option<String> {
+    let held = [(key.ctrl, CTRL), (key.alt, ALT), (key.shift, SHIFT)];
+    let mods = (held.into_iter())
+        .filter(|(is_held, _)| *is_held)
+        .fold(0, |mods, (_, key)| mods | key);
+    combo_from_vk(key.vk, mods)
+}
+
+/// Our own hotkey for something, with its name.
+fn form(action: Action) -> (&'static str, &'static str) {
+    let value = match action {
+        Action::AddHit => "add",
+        Action::RemoveHit => "remove",
+        Action::AddWayHit => "add-on-the-way",
+        Action::RemoveWayHit => "remove-on-the-way",
+        Action::Next => "next",
+        Action::Previous => "previous",
+        Action::Reset => "reset",
+        Action::SaveBest => "save-best",
+    };
+    let known = veyveytool_hits::Quick::ALL.iter();
+    known
+        .copied()
+        .find(|(form, _)| *form == value)
+        .unwrap_or((value, value))
+}
+
+/// The counts of a run for one with the same splits.
+fn moved(set: &Set, to: &Run) -> Tally {
+    let keys: BTreeMap<&str, &str> = (set.run.splits.iter())
+        .zip(&to.splits)
+        .map(|(from, to)| (from.key.as_str(), to.key.as_str()))
+        .collect();
+    let key = |key: &String| {
+        let key = keys.get(key.as_str());
+        key.map_or_else(String::new, |key| (*key).to_owned())
+    };
+    let marks = |marks: &BTreeMap<String, Mark>| {
+        (marks.iter())
+            .map(|(split, mark)| (key(split), *mark))
+            .collect()
+    };
+    let tally = &set.tally;
+    Tally {
+        attempts: tally.attempts,
+        now: Attempt {
+            marks: marks(&tally.now.marks),
+            at: key(&tally.now.at),
+            ahead: tally.now.ahead.iter().map(key).collect(),
+            ..tally.now.clone()
+        },
+        best: tally.best.as_ref().map(|best| Best {
+            marks: marks(&best.marks),
+            time_ms: best.time_ms,
+        }),
+        gold: (tally.gold.iter())
+            .map(|(split, ms)| (key(split), *ms))
+            .collect(),
+        farthest: key(&tally.farthest),
+        past: Vec::new(),
+    }
+}
+
+/// Names a run of a tool, so that it's the same one the next time.
+fn source(tool: Tool, run: &Run) -> String {
+    format!("{}|{}|{}", tool.id(), run.game, run.name)
+}
+
+fn names(run: &Run) -> impl PartialEq + use<'_> {
+    (run.splits.iter())
+        .map(|split| split.name.as_str())
+        .collect::<Vec<_>>()
+}
+
+impl Here {
+    /// The run that this one is here already.
+    fn same(&self, tool: Tool, run: &Run) -> Option<&Run> {
+        let imported = self.kept.imported.get(&source(tool, run));
+        let by_key = imported.and_then(|key| self.runs.get(key));
+        // A tool can have several with one name.
+        let is_same = |own: &&Run| own.game == run.game && own.name == run.name;
+        by_key
+            .into_iter()
+            .chain(self.runs.entries.iter().filter(is_same))
+            .find(|own| names(own) == names(run))
+    }
+
+    /// The key of a run that was taken over.
+    pub fn imported(&self, found: &Found, at: usize) -> Option<&str> {
+        let source = source(found.tool, &found.sets[at].run);
+        self.kept.imported.get(&source).map(String::as_str)
+    }
+
+    fn key(&self, form: &str) -> Option<usize> {
+        (self.hotkeys.entries.iter())
+            .position(|key| key.command == core::COMMAND && key.value.as_deref() == Some(form))
+    }
+
+    /// Takes over the runs with these indices and everything else. What is
+    /// set here stays, unless it may be replaced.
+    pub fn take(&mut self, found: &Found, runs: &[usize], replace: bool, imported: &mut Imported) {
+        let tool = found.tool;
+        let (mut added, mut kept) = (0, 0);
+        let mut first = None;
+        for &at in runs {
+            let set = &found.sets[at];
+            let own = self.same(tool, &set.run).cloned();
+            let key = match own {
+                Some(own) => {
+                    let tally = moved(set, &own);
+                    let has = self.tallies.get(&own.key);
+                    let is_free = has.is_none_or(|has| has.is_unused(&own));
+                    if replace || is_free {
+                        added += usize::from(has != Some(&tally));
+                        self.tallies.insert(own.key.clone(), tally);
+                    } else {
+                        kept += usize::from(has != Some(&tally));
+                    }
+                    own.key
+                }
+                None => {
+                    let key = set.run.key.clone();
+                    self.runs.entries.push(set.run.clone());
+                    self.tallies.insert(key.clone(), set.tally.clone());
+                    added += 1;
+                    key
+                }
+            };
+            self.kept
+                .imported
+                .insert(source(tool, &set.run), key.clone());
+            // The one it was showing goes first.
+            if first.is_none() || found.current == Some(at) {
+                first = Some(key);
+            }
+        }
+        if let Some(run) = first.as_ref().and_then(|key| self.runs.get(key)) {
+            let games = match run.games() {
+                games if games.is_empty() => GAMES.map(game_id).to_vec(),
+                games => games,
+            };
+            let games: Vec<_> = games.into_iter().map(ToOwned::to_owned).collect();
+            for game in games {
+                let run = run.key.clone();
+                self.kept.runs.entry(game).or_insert(run);
+            }
+        }
+        let mut parts = Vec::new();
+        if added > 0 {
+            parts.push(counted(added, "run"));
+        }
+        let keys = self.take_keys(found, replace);
+        if keys > 0 {
+            parts.push(counted(keys, "hotkey"));
+        }
+        let designs = self.take_designs(found, &mut imported.errors);
+        if designs > 0 {
+            parts.push(counted(designs, "overlay"));
+        }
+        let name = tool.name();
+        let mut message = match parts.is_empty() {
+            true => format!("{name}: everything was here already"),
+            false => format!("{name}: imported {}", parts.join(", ")),
+        };
+        if kept > 0 {
+            message.push_str(&format!(", kept your own hits in {}", counted(kept, "run")));
+        }
+        imported.messages.push(message);
+    }
+
+    fn take_keys(&mut self, found: &Found, replace: bool) -> usize {
+        let mut taken = 0;
+        for key in &found.keys {
+            let Some(combo) = combo(key) else { continue };
+            let (value, _) = form(key.action);
+            // Each key does one thing.
+            let is_used = (self.hotkeys.entries.iter()).any(|own| own.combo == combo);
+            if is_used {
+                continue;
+            }
+            match self.key(value) {
+                Some(at) => {
+                    let own = &mut self.hotkeys.entries[at];
+                    if own.combo.is_empty() || replace {
+                        own.combo = combo;
+                        taken += 1;
+                    }
+                }
+                None => {
+                    self.hotkeys.entries.push(Hotkey {
+                        game: game_id(GAMES[0]).into(),
+                        games: games_with(core::COMMAND),
+                        command: core::COMMAND.into(),
+                        value: Some(value.into()),
+                        combo,
+                        pad: String::new(),
+                    });
+                    taken += 1;
+                }
+            }
+        }
+        taken
+    }
+
+    fn take_designs(&mut self, found: &Found, errors: &mut Vec<String>) -> usize {
+        let mut taken = 0;
+        let here = self.library.list();
+        for design in &found.designs {
+            let feed = match design.feed {
+                Feed::AutoHitCounter => veyveytool_stream::Feed::AutoHitCounter,
+                Feed::HitCounterManager => veyveytool_stream::Feed::HitCounterManager,
+                // It writes its page itself, so ours looks like it.
+                Feed::PeepoRun => {
+                    match self.take_look(&design.style) {
+                        Ok(is_new) => taken += usize::from(is_new),
+                        Err(error) => errors.push(format!("{}: {error:#}", design.name)),
+                    }
+                    continue;
+                }
+            };
+            let own = (here.iter()).find(|own| own.name == design.name.trim() && own.feed == feed);
+            if own.is_some_and(|own| self.library.is_same(own, &design.folder, &design.page)) {
+                continue;
+            }
+            // A newer page keeps what was set here.
+            let style = own.map_or_else(|| design.style.clone(), |own| own.style.clone());
+            let added = (self.library).add(&design.name, feed, &design.folder, &design.page, style);
+            match added {
+                Ok(design) => {
+                    taken += 1;
+                    if self.overlay.design.is_empty() {
+                        self.overlay.design = design.id;
+                    }
+                }
+                Err(error) => errors.push(format!("The overlay {}: {error:#}", design.name)),
+            }
+        }
+        taken
+    }
+
+    /// Whether our own page didn't look like this yet.
+    fn take_look(&mut self, theme: &serde_json::Value) -> Result<bool> {
+        let mut design = self.library.get("peeporun")?;
+        let is_new = !design.style.is_object();
+        if is_new {
+            design.style = serde_json::json!({});
+            for (from, to) in [("accent_color", "accent"), ("show_pb", "best")] {
+                if !theme[from].is_null() {
+                    design.style[to] = theme[from].clone();
+                }
+            }
+            self.library.save(&design)?;
+        }
+        if self.overlay.design.is_empty() {
+            self.overlay.design = design.id;
+        }
+        Ok(is_new)
+    }
+}
+
+/// Takes all of it over while the app isn't open.
+pub fn import(found: &[Found], replace: bool, imported: &mut Imported) -> Result<()> {
+    let mut here = Here::load()?;
+    for found in found {
+        here.take(found, &wanted(found), replace, imported);
+    }
+    here.save()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn here(folder: &std::path::Path) -> Here {
+        Here {
+            runs: Runs::default(),
+            tallies: BTreeMap::new(),
+            kept: core::Kept::default(),
+            hotkeys: Hotkeys::default(),
+            overlay: core::Overlay::default(),
+            library: Library::new(folder),
+        }
+    }
+
+    fn found(folder: &std::path::Path) -> Found {
+        let row = |title: &str, hits: u32| {
+            format!("<ProfileRow><Title>{title}</Title><Hits>{hits}</Hits><PB>1</PB></ProfileRow>")
+        };
+        let profile = |name: &str, attempts: u32, rows: &str| {
+            format!(
+                "<Profile><Name>{name}</Name><Attempts>{attempts}</Attempts>\
+                 <ActiveSplit>{}</ActiveSplit><Rows>{rows}</Rows></Profile>",
+                attempts.min(1)
+            )
+        };
+        let rows = [row("Gundyr", 2), row("Vordt", 0)].concat();
+        let text = format!(
+            "<SettingsRoot><ProfileSelected>Dark Souls 3 Any%</ProfileSelected>\
+             <ShortcutHitEnable>true</ShortcutHitEnable>\
+             <ShortcutHitKeyCode>{}</ShortcutHitKeyCode><Profiles><ProfileList>{}{}{}\
+             </ProfileList></Profiles></SettingsRoot>",
+            0x70 | 0x2_0000,
+            profile("Dark Souls 3 Any%", 7, &rows),
+            profile(
+                "Crash Bandicoot 1 [EN]",
+                0,
+                &rows.replace("1</PB>", "0</PB>").replace('2', "0")
+            ),
+            profile(
+                "Dark Souls 3 The Ringed City (All Bosses) [EN] EXAMPLE",
+                42,
+                &rows
+            ),
+        );
+        let path = folder.join("HitCounterManagerSave.xml");
+        std::fs::write(&path, text).unwrap();
+        import::read(&path).unwrap()
+    }
+
+    #[test]
+    fn played_runs_come_with_their_hits_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let found = found(folder.path());
+        let offer = offer(&found);
+        assert_eq!(offer.detail, "1 run, 1 hotkey");
+        assert_eq!(offer.brings.len(), 2, "{:?}", offer.brings);
+        assert_eq!(offer.left, ["2 runs it came with that were never played"]);
+
+        let mut here = here(folder.path());
+        let mut done = Imported::default();
+        here.take(&found, &wanted(&found), false, &mut done);
+        assert_eq!(
+            done.messages,
+            ["HitCounterManager: imported 1 run, 1 hotkey"]
+        );
+        let run = here.runs.entries[0].clone();
+        assert_eq!(here.kept.runs["dark-souls-3"], run.key);
+        let tally = here.tallies[&run.key].clone();
+        assert_eq!((tally.attempts, tally.position(&run)), (7, 1));
+        assert_eq!((tally.hits(&run), tally.best_hits(&run)), (2, Some(2)));
+        assert_eq!(here.hotkeys.entries[0].combo, "Ctrl+F1");
+
+        // Read anew its splits have other keys.
+        let again = import::read(folder.path()).unwrap();
+        here.take(&again, &wanted(&again), false, &mut done);
+        assert_eq!(here.runs.entries.len(), 1);
+        assert!(done.messages[1].ends_with("everything was here already"));
+
+        // Hits counted here since then stay, unless they may be replaced.
+        here.tallies.get_mut(&run.key).unwrap().attempts = 9;
+        assert_eq!(replaces(&again, &here), ["The hits of Dark Souls 3 Any%"]);
+        here.take(&again, &wanted(&again), false, &mut done);
+        assert_eq!(here.tallies[&run.key].attempts, 9);
+        here.take(&again, &wanted(&again), true, &mut done);
+        assert_eq!(here.tallies[&run.key], tally);
+        assert!(done.errors.is_empty());
+    }
+
+    #[test]
+    fn importing_again_changes_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut found = found(folder.path());
+        // The same name, but another run.
+        let mut other = found.sets[0].clone();
+        other.run = Run::with(
+            other.run.name.clone(),
+            vec![veyveytool_runs::Split::new("Dancer")],
+        );
+        other.run.game.clone_from(&found.sets[0].run.game);
+        other.tally = Tally::default();
+        found.sets.push(other);
+        let page = |text: &str| std::fs::write(folder.path().join("mine.html"), text).unwrap();
+        page("one");
+        let design = |name: &str, feed, style| import::Design {
+            name: name.into(),
+            feed,
+            folder: folder.path().into(),
+            page: "mine.html".into(),
+            style,
+        };
+        found.designs = vec![
+            design("Mine", Feed::HitCounterManager, serde_json::json!({})),
+            design(
+                "peepoRun",
+                Feed::PeepoRun,
+                serde_json::json!({"accent_color": "#123456"}),
+            ),
+        ];
+
+        let mut here = here(&folder.path().join("library"));
+        let mut done = Imported::default();
+        let runs = [0, 3];
+        for _ in 0..3 {
+            here.take(&found, &runs, false, &mut done);
+        }
+        let all = "HitCounterManager: imported 2 runs, 1 hotkey, 2 overlays";
+        let none = "HitCounterManager: everything was here already";
+        assert_eq!(done.messages, [all, none, none]);
+        assert_eq!(here.runs.entries.len(), 2);
+
+        // What was set for a page here outlives its next version.
+        let mut own = here.library.get(&here.overlay.design).unwrap();
+        own.style = serde_json::json!({"mine": 1});
+        here.library.save(&own).unwrap();
+        page("two");
+        here.take(&found, &runs, false, &mut done);
+        let new = here.library.get(&own.id).unwrap();
+        assert_eq!((&new.style, new.version), (&own.style, own.version + 1));
+        assert!(done.messages[3].ends_with("imported 1 overlay"));
+        assert!(done.errors.is_empty(), "{:?}", done.errors);
+    }
+
+    #[test]
+    fn hotkeys_never_do_two_things() {
+        let folder = tempfile::tempdir().unwrap();
+        let found = found(folder.path());
+        let mut here = here(folder.path());
+        here.hotkeys.entries.push(Hotkey {
+            game: game_id(GAMES[0]).into(),
+            games: Vec::new(),
+            command: "no-death".into(),
+            value: None,
+            combo: "Ctrl+F1".into(),
+            pad: String::new(),
+        });
+        here.take(&found, &[0], true, &mut Imported::default());
+        assert_eq!(here.hotkeys.entries.len(), 1);
+    }
+}
