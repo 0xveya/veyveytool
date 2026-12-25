@@ -35,6 +35,7 @@ pub(super) struct UiState {
     pub(super) title: String,
     pub(super) app_icon: Arc<Image>,
     pub(super) osd: Option<osd::Osd>,
+    pub(super) wizard: Option<Entity<wizard::Wizard>>,
     /// The sidebar list being reordered.
     pub(super) reorder: Option<views::Reorder>,
     pub(super) sidebar_bounds: SidebarBounds,
@@ -74,6 +75,7 @@ impl UiState {
             title: String::new(),
             app_icon: stored_app_icon().unwrap_or_else(default_app_icon),
             osd: None,
+            wizard: None,
             reorder: None,
             sidebar_bounds: Default::default(),
         }

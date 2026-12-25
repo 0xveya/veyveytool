@@ -93,9 +93,28 @@ impl Desktop {
         run: Option<usize>,
         cx: &mut Context<Self>,
     ) {
+        let imported = self.take_counter(found, run, cx);
+        let is_error = !imported.errors.is_empty();
+        let text = [imported.messages, imported.errors].concat().join("; ");
+        self.set_status(text, is_error);
+        cx.notify();
+    }
+
+    /// Takes over a single run, or everything.
+    pub(in crate::app) fn take_counter(
+        &mut self,
+        found: &Found,
+        run: Option<usize>,
+        cx: &mut Context<Self>,
+    ) -> Imported {
         let library = match library() {
             Ok(library) => library,
-            Err(error) => return self.set_status(format!("{error:#}"), true),
+            Err(error) => {
+                return Imported {
+                    errors: vec![format!("{error:#}")],
+                    ..Imported::default()
+                };
+            }
         };
         let mut here = Here {
             runs: self.saves.runs.clone(),
@@ -144,9 +163,6 @@ impl Desktop {
         if let Some(run) = shown {
             self.count_run(&run, cx);
         }
-        let is_error = !imported.errors.is_empty();
-        let text = [imported.messages, imported.errors].concat().join("; ");
-        self.set_status(text, is_error);
-        cx.notify();
+        imported
     }
 }

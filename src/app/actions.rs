@@ -37,9 +37,11 @@ fn location_of(destination: &Destination, from: Location) -> Option<Location> {
         Destination::Feature(section) | Destination::Control(section, _) => practice(*section),
         Destination::Resource(library, _) => practice(resource_section(*library)),
         Destination::EventLog => practice(Section::Events),
-        Destination::Scan | Destination::Detach | Destination::Theme(_) | Destination::Copy(_) => {
-            return None;
-        }
+        Destination::Scan
+        | Destination::Detach
+        | Destination::Theme(_)
+        | Destination::Copy(_)
+        | Destination::Import => return None,
     })
 }
 
@@ -264,6 +266,7 @@ impl Desktop {
             Destination::Resource(library, index) => self.reveal_resource(library, index),
             Destination::Scan => self.request(Request::Scan),
             Destination::Detach => self.request(Request::Detach),
+            Destination::Import => self.open_wizard(cx),
             Destination::Theme(appearance) => match appearance.save() {
                 Ok(()) => {
                     self.ui.appearance = appearance;
@@ -755,6 +758,7 @@ mod tests {
         for destination in [
             Destination::Scan,
             Destination::Detach,
+            Destination::Import,
             Destination::Copy("cmd".into()),
             Destination::Theme(Appearance::default()),
         ] {

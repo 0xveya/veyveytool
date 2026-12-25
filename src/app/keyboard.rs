@@ -251,6 +251,13 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.ui.wizard.is_some() {
+            if event.keystroke.key == "escape" {
+                self.close_wizard(window, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
         if self.capture_key(event, window, cx) {
             return;
         }
@@ -468,6 +475,9 @@ impl Desktop {
     ) {
         let modifiers = event.keystroke.modifiers;
         let is_half_page = modifiers == gpui::Modifiers::control();
+        if self.ui.wizard.is_some() {
+            return;
+        }
         if (modifiers != gpui::Modifiers::default() && !is_half_page) || Self::typing(window) {
             return;
         }

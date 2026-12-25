@@ -22,6 +22,8 @@ pub enum Destination {
     Copy(String),
     Settings(&'static str),
     EventLog,
+    /// Taking over what other tools have.
+    Import,
 }
 #[derive(Clone, Debug)]
 pub struct Entry {
@@ -111,6 +113,12 @@ impl Index {
         ] {
             add(label.into(), "Command".into(), destination, '>');
         }
+        add(
+            "Import from other tools".into(),
+            "AutoHitCounter, HitCounterManager, peepoRun and save organizers".into(),
+            Destination::Import,
+            '>',
+        );
         for appearance in Appearance::ALL {
             add(
                 format!("Theme {}", appearance.label()),

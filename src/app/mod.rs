@@ -30,6 +30,7 @@ mod updates;
 mod viewports;
 mod views;
 mod widgets;
+mod wizard;
 
 use gpui::component::scroll::ScrollableElement as _;
 use gpui::component::{
@@ -898,6 +899,7 @@ impl Desktop {
             )
             .child(content)
             .children(palette)
+            .children(self.ui.wizard.clone())
     }
 }
 
