@@ -1296,3 +1296,27 @@ fn flying_starts_and_stops_softly_without_being_asked() {
     let after = step(&[]);
     assert!(after < full && after > full * 0.8, "{after}");
 }
+
+#[test]
+fn the_feel_of_flying_round_trips_within_its_limits() {
+    let mut s = Settings::default();
+    let usual = s.feel();
+    near(usual.speed, 1.);
+    near(usual.turning, 1.);
+    s.set_feel(usual);
+    near(s.movement_speed, Settings::default().movement_speed);
+    near(s.rotation_glide, Settings::default().rotation_glide);
+    s.set_feel(Feel {
+        speed: 1000.,
+        turning: f32::NAN,
+        smoothness: 0.,
+        invert_y: true,
+    });
+    near(s.feel().speed, Feel::SPEED[1]);
+    near(s.feel().turning, 1.);
+    assert_eq!(
+        (s.movement_glide, s.rotation_glide, s.zoom_glide),
+        (0., 0., 0.)
+    );
+    assert!(s.invert_y);
+}

@@ -81,6 +81,56 @@ impl Default for Settings {
     }
 }
 
+/// How flying feels: the part of [`Settings`] people adjust.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Feel {
+    /// Flying speed, 1 being the usual one.
+    pub speed: f32,
+    /// Turning speed, 1 being the usual one.
+    pub turning: f32,
+    /// Seconds in which flying gets most of the way to a new speed.
+    pub smoothness: f32,
+    pub invert_y: bool,
+}
+
+impl Feel {
+    pub const SPEED: [f32; 2] = [0.1, 5.];
+    pub const TURNING: [f32; 2] = [0.1, 3.];
+    pub const SMOOTHNESS: [f32; 2] = [0., 1.];
+}
+
+impl Settings {
+    pub fn feel(&self) -> Feel {
+        let usual = Self::default();
+        Feel {
+            speed: self.movement_speed / usual.movement_speed,
+            turning: self.rotation_speed / usual.rotation_speed,
+            smoothness: self.movement_glide,
+            invert_y: self.invert_y,
+        }
+    }
+
+    /// Turning and zooming get smoother along with flying.
+    pub fn set_feel(&mut self, feel: Feel) {
+        let usual = Self::default();
+        let within = |value: f32, [min, max]: [f32; 2], other: f32| {
+            if value.is_finite() {
+                value.clamp(min, max)
+            } else {
+                other
+            }
+        };
+        self.movement_speed = usual.movement_speed * within(feel.speed, Feel::SPEED, 1.);
+        self.rotation_speed = usual.rotation_speed * within(feel.turning, Feel::TURNING, 1.);
+        let glide = within(feel.smoothness, Feel::SMOOTHNESS, usual.movement_glide);
+        self.movement_glide = glide;
+        let ratio = glide / usual.movement_glide;
+        self.rotation_glide = usual.rotation_glide * ratio;
+        self.zoom_glide = usual.zoom_glide * ratio;
+        self.invert_y = feel.invert_y;
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Key {
     /// A digit or an uppercase letter.

@@ -6,6 +6,11 @@ since your build.
 
 ## 0.6.1 — 2026-12-25
 
+### Added
+
+- Camera: sliders for how fast the free camera flies and turns and how smooth it
+  is, and a switch to invert looking up and down.
+
 ### Changed
 
 - The free camera starts, stops and turns smoothly instead of at once. Quarter

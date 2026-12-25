@@ -135,6 +135,7 @@ pub struct Snapshot {
     pub path: Option<CameraPath>,
     pub playback: Playback,
     pub bindings: Bindings,
+    pub feel: Feel,
     pub markers: Vec<Marker>,
     /// The player in camera space, for placing paths on maps.
     pub player: Option<Transform>,
@@ -176,6 +177,7 @@ pub enum Command {
     Duration(f32),
     Seek(f32),
     Bindings(Bindings),
+    Feel(Feel),
     /// Light the world for an hour (0..24), or follow the game clock again.
     TimeOfDay(Option<f32>),
     /// Move keyframe `n` in time without selecting it.
@@ -299,6 +301,7 @@ impl Session {
             path: self.tool.active_path().cloned(),
             playback: self.tool.playback.clone(),
             bindings: self.tool.config.bindings.clone(),
+            feel: self.tool.config.settings.feel(),
             markers: self.backend.markers.clone(),
             player: self.backend.player().ok().flatten(),
         }
@@ -318,6 +321,11 @@ impl Session {
         if let Some(path) = self.tool.active_path() {
             self.pending.push(Write::Path(path.clone()));
         }
+    }
+    /// A slider changes it many times before it is written once.
+    fn save_config(&mut self) {
+        self.pending.retain(|w| !matches!(w, Write::Config(_)));
+        self.pending.push(Write::Config(self.tool.config.clone()));
     }
     fn take_unsaved(&mut self) -> Unsaved {
         Unsaved {
@@ -344,7 +352,11 @@ impl Session {
             Enable(on) => self.tool.set_enabled(&mut self.backend, on)?,
             Bindings(bindings) => {
                 self.tool.config.bindings = bindings;
-                self.pending.push(Write::Config(self.tool.config.clone()));
+                self.save_config();
+            }
+            Feel(feel) => {
+                self.tool.config.settings.set_feel(feel);
+                self.save_config();
             }
             Pause => {
                 let paused = self.backend.paused()?;
