@@ -146,6 +146,7 @@ members = [
     "crates/runs",
     "crates/saves",
     "crates/avif",
+    "crates/icons",
     "crates/fxr",
     "crates/sfx",
     "crates/overlay",
