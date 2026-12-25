@@ -1,0 +1,16 @@
+[package]
+name = "veyveytool-statefight"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Which attacks a Dark Souls II boss picks, and how often, from its ezstate AI"
+
+[lints]
+workspace = true
+
+[dependencies]
+rayon = "1"
+rustc-hash = "2"
+veyveytool-esd = { path = "../esd" }
+veyveytool-fight = { path = "../fight" }

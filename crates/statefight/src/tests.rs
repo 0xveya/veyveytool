@@ -1,0 +1,162 @@
+use super::*;
+use veyveytool_esd::{Command, Condition};
+
+const PART: i32 = 2_000_000_000;
+
+const AT_LEAST: u8 = 0x92;
+const LESS: u8 = 0x93;
+const NOT_EQUAL: u8 = 0x96;
+
+fn number(value: i32) -> Vec<u8> {
+    [&[0x82][..], &value.to_le_bytes()].concat()
+}
+
+fn ask(id: i32, args: &[i32]) -> Vec<u8> {
+    let args = std::iter::once(&id).chain(args).map(|arg| number(*arg));
+    let mut code: Vec<u8> = args.flatten().collect();
+    code.push(0x84 + u8::try_from(code.len() / 5 - 1).unwrap());
+    code
+}
+
+fn compare(question: Vec<u8>, how: u8, value: i32) -> Vec<u8> {
+    [question, number(value), vec![how]].concat()
+}
+
+fn command(bank: i32, id: i32, args: &[i32]) -> Command {
+    let args = args.iter().map(|arg| number(*arg)).collect();
+    Command { bank, id, args }
+}
+
+fn way(when: Vec<u8>, target: i64) -> Condition {
+    Condition {
+        target: Some(target),
+        pass: Vec::new(),
+        subconditions: Vec::new(),
+        evaluator: when,
+    }
+}
+
+/// Ends the group once it is free to attack again.
+fn over() -> Condition {
+    Condition {
+        target: None,
+        pass: vec![command(7, -1, &[0])],
+        ..way(ask(5000, &[]), 0)
+    }
+}
+
+fn state(entry: Vec<Command>, conditions: Vec<Condition>) -> veyveytool_esd::State {
+    veyveytool_esd::State {
+        id: 0,
+        conditions,
+        entry,
+        exit: Vec::new(),
+        during: Vec::new(),
+    }
+}
+
+fn attack(id: i32) -> veyveytool_esd::State {
+    state(vec![command(1, 5204, &[id, 0])], vec![over()])
+}
+
+type States = Vec<veyveytool_esd::State>;
+
+/// One mode that does what `part` says over and over.
+fn machine(part: States) -> Esd {
+    let returned = [vec![0xB9, 0xBA], vec![NOT_EQUAL]].concat();
+    let mode = vec![
+        state(vec![command(6, PART, &[])], vec![way(returned, 1)]),
+        state(Vec::new(), vec![way(number(1), 0)]),
+    ];
+    let numbered = |states: States| (0..).zip(states).collect();
+    Esd {
+        name: None,
+        groups: BTreeMap::from([(10, numbered(mode)), (PART.into(), numbered(part))]),
+    }
+}
+
+fn moves() -> Moves {
+    let ids = [65_101_010, 65_101_020, 65_111_010, 65_121_010, 65_131_010];
+    Moves::new(ids.map(|id| (id, id)))
+}
+
+fn odds(range: &Range) -> Vec<(u32, f64)> {
+    let acts = range.acts.iter();
+    acts.map(|(act, chance)| (*act, (chance * 100.).round()))
+        .collect()
+}
+
+#[test]
+fn odds_by_hp_distance_and_roll() {
+    let picks = vec![
+        way(compare(ask(5200, &[]), LESS, 50), 4),
+        way(compare(ask(7001, &[]), AT_LEAST, 5), 3),
+        way(compare(ask(1, &[0]), LESS, 25), 1),
+        way(number(1), 2),
+    ];
+    let part = vec![
+        state(vec![command(1, 1, &[0, 0, 100])], picks),
+        attack(10),
+        attack(11),
+        attack(12),
+        attack(13),
+    ];
+    let esd = machine(part);
+    assert!(picks_attacks(&esd));
+    let tree = tree(&esd, &moves()).expect("a fight");
+    let [state] = tree.states.as_slice() else {
+        panic!("one mode: {:?}", tree.states);
+    };
+    let [high, low] = state.phases.as_slice() else {
+        panic!("two phases: {:?}", state.phases);
+    };
+    assert_eq!((high.hp_from, high.hp_to), (0.5, 1.));
+    assert!(high.sides[0].is_all_around());
+    let [near, far] = high.sides[0].ranges.as_slice() else {
+        panic!("near and far: {:?}", high.sides);
+    };
+    assert_eq!((near.from, near.to, far.to), (0., Some(5.), None));
+    assert_eq!(odds(near), [(11, 75.), (10, 25.)]);
+    assert_eq!(odds(far), [(12, 100.)]);
+    assert_eq!(odds(&low.sides[0].ranges[0]), [(13, 100.)]);
+    assert_eq!(attacks_of(&tree.acts[&10]), [65_101_010, 65_101_020]);
+}
+
+#[test]
+fn a_combo_may_stop_early() {
+    // Attack 10 goes on to its second hit two times out of five.
+    let hits = state(
+        vec![command(1, 5204, &[10, 0]), command(1, 1, &[0, 0, 100])],
+        vec![way(compare(ask(1, &[0]), LESS, 60), 1), way(number(1), 2)],
+    );
+    let stops = state(vec![command(1, 5208, &[])], vec![over()]);
+    let goes_on = state(Vec::new(), vec![over()]);
+    let tree = tree(&machine(vec![hits, stops, goes_on]), &moves()).expect("a fight");
+    let plan = &tree.acts[&10].plan;
+    let told: Vec<_> = (plan.iter())
+        .map(|outcome| (outcome.steps.len(), (outcome.chance * 100.).round()))
+        .collect();
+    assert_eq!(told, [(1, 60.), (2, 40.)]);
+}
+
+#[test]
+fn a_side_only_has_its_own_attack_there() {
+    // Anywhere from its front clockwise to its back is its right.
+    let picks = vec![way(ask(7003, &[0, 179]), 1), way(number(1), 2)];
+    let part = vec![state(Vec::new(), picks), attack(10), attack(11)];
+    let tree = tree(&machine(part), &moves()).expect("a fight");
+    let phase = &tree.states[0].phases[0];
+    let at = |angle: f32| {
+        let side = phase.sides.iter().find(|side| side.contains(angle));
+        odds(&side.expect("a side").ranges[0])
+    };
+    assert_eq!(at(90.), [(10, 100.)]);
+    assert_eq!(at(270.), [(11, 100.)]);
+}
+
+#[test]
+fn nothing_to_pick_is_no_fight() {
+    let esd = machine(vec![state(Vec::new(), vec![over()])]);
+    assert!(!picks_attacks(&esd));
+    assert!(tree(&esd, &moves()).is_none());
+}

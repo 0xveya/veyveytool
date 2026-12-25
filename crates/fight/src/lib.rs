@@ -20,7 +20,7 @@ mod tree;
 
 pub use tree::{
     ActNode, Cause, Combo, ComboRange, ComboSide, First, Follow, Phase, Place, Plan, Range, Side,
-    Special, State, Tree, Zone,
+    Special, State, Tree, Zone, same_ranges,
 };
 
 use eval::{Interp, Program, Val};

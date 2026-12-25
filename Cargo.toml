@@ -120,6 +120,7 @@ members = [
     "crates/params",
     "crates/morpheme",
     "crates/esd",
+    "crates/statefight",
     "crates/thumbnails",
     "crates/arena",
     "crates/ipc",

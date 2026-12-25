@@ -8932,6 +8932,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-statefight"
+version = "0.1.0"
+dependencies = [
+ "rayon",
+ "rustc-hash 2.1.3",
+ "veyveytool-esd",
+ "veyveytool-fight",
+]
+
+[[package]]
 name = "veyveytool-storage"
 version = "0.1.0"
 dependencies = [

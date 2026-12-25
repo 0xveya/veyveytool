@@ -14,9 +14,11 @@
 //! `f1103(…)` and `cmd 1:16(…)`.
 mod expr;
 mod flowchart;
+mod ops;
 mod parse;
 
 pub use flowchart::functions;
+pub use ops::{Binary, Op, operations};
 pub use parse::parse;
 
 use expr::decompile_into;

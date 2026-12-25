@@ -18,6 +18,7 @@ mod survey;
 mod sweep;
 pub use plan::{Follow, Place, Plan};
 pub use specials::{Cause, Special};
+pub use sweep::same_ranges;
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Tree {

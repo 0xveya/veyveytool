@@ -147,7 +147,7 @@ pub(super) fn arcs<S>(samples: &[S], same: impl Fn(&S, &S) -> bool) -> Vec<Arc> 
 }
 
 /// Whether two distance splits read the same to a player.
-pub(super) fn same_ranges(a: &[Range], b: &[Range]) -> bool {
+pub fn same_ranges(a: &[Range], b: &[Range]) -> bool {
     let picks = |r: &Range| -> Picks {
         r.acts
             .iter()

@@ -116,6 +116,8 @@ pub fn query(e: &Expr) -> Option<String> {
         "GetHpRate" => "your HP".into(),
         "GetRandam_Int" | "GetRandam_Float" => format!("a roll {}–{}", n(a.first()), n(a.get(1))),
         "InsideRange" | "InsideDir" => String::new(),
+        // How the chart asks a Dark Souls II state machine, which has no Lua.
+        "IsInMode" => format!("it is in mode {}", n(a.first())),
         "IsInsideTarget" => match a.get(3) {
             Some(d) => format!(
                 "you are in its {} {}° within {} m",
