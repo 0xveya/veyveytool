@@ -3,6 +3,7 @@
 //! (Elden Ring splits animations into `_divNN` binders, each with its own
 //! type compendium). Dark Souls II uses morpheme: the rig from the network
 //! (`.nmb`) and compressed clips (`.nsa`) from `/morpheme4/chr/`.
+use crate::blows::Travel;
 use anyhow::Result;
 use std::collections::BTreeMap;
 pub use veyveytool_viewport::glam::{Mat4, Vec3};
@@ -73,6 +74,11 @@ pub fn animation_id(name: &str) -> Option<u64> {
 }
 
 impl Model {
+    /// The mask groups an enemy with this model shows.
+    pub fn parts<'a>(&'a self, enemy: &'a crate::EnemyData) -> &'a [u8] {
+        enemy.parts.as_ref().unwrap_or(&self.default_masks)
+    }
+
     pub fn animation_ids(&self) -> impl Iterator<Item = u64> + '_ {
         self.files.keys().copied()
     }
@@ -90,6 +96,40 @@ impl Model {
         }
         let comp = file.compendium.and_then(|c| self.compendiums.get(c));
         Ok(veyveytool_havok::parse_with_compendium(&file.data, comp)?.animation)
+    }
+
+    /// How far each attack of an enemy with this model takes it.
+    pub fn travels(&self, enemy: &crate::EnemyData) -> BTreeMap<u64, Travel> {
+        /// Steps to the front, back and sides, which are no attacks.
+        const STEPS: [std::ops::Range<u64>; 2] = [700..704, 6000..6004];
+        let ids = enemy.attacks().into_keys().map(u64::from);
+        let ids = ids.chain(STEPS.into_iter().flatten());
+        let ids: std::collections::BTreeSet<u64> = ids.chain(enemy.blows.keys().copied()).collect();
+        (ids.into_iter())
+            .filter_map(|id| {
+                let animation = self.animation(enemy.motion(id)).ok()??;
+                let motion = animation.root_motion.as_ref()?;
+                let blows = enemy.blows.get(&id);
+                let hit = |blow: Option<&crate::blows::Blow>| {
+                    motion.at(blow.map_or(animation.duration, |blow| blow.at))
+                };
+                let start = motion.at(0.);
+                let first = hit(blows.and_then(|blows| blows.first())) - start;
+                let all = motion.at(animation.duration) - start;
+                let last = match blows.and_then(|blows| blows.last()) {
+                    Some(last) => hit(Some(last)) - start,
+                    None => Default::default(),
+                };
+                // The front is towards negative z.
+                let travel = Travel {
+                    forward: -first.z,
+                    back: all.z - last.z,
+                    sideways: first.x.abs(),
+                    turn: all.w.to_degrees().abs(),
+                };
+                Some((id, travel))
+            })
+            .collect()
     }
 
     /// What an animation event's behavior judge id invokes (attack hits).

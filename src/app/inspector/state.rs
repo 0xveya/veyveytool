@@ -229,6 +229,9 @@ mod tests {
             }],
             tae: None,
             animations_from: None,
+            parts: None,
+            effects: vec![],
+            blows: Default::default(),
             notes: vec![],
         };
         let key = |state: &InspectorState, data: &EnemyData| {

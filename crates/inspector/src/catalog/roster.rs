@@ -96,13 +96,35 @@ pub(super) fn search<'a>(enemies: &'a [Enemy], query: &str) -> Vec<SearchMatch<'
     hits
 }
 
+pub(super) struct Roster {
+    pub enemies: Vec<Enemy>,
+    /// The others in the boss fights of an enemy.
+    pub fights: BTreeMap<u32, BTreeSet<u32>>,
+}
+
+/// So many models share a script that says nothing about a boss.
+const GENERIC: usize = 8;
+
+/// Placements that are the same in all of these are one row.
+type Same = (u32, Vec<String>, Vec<u32>, Option<i32>);
+
+fn same(enemy: &Enemy) -> Same {
+    (
+        enemy.chr,
+        enemy.names.clone(),
+        enemy.battle_ids.clone(),
+        enemy.behavior_variation,
+    )
+}
+
 pub(super) fn encounters(
     title: Title,
     source: &dyn Source,
     scripts: &BTreeMap<u32, Located>,
     params: Option<&veyveytool_params::GameParams>,
-    placements: &BTreeSet<crate::encounters::Placement>,
-) -> Vec<Enemy> {
+    placed: &[crate::encounters::Placed],
+) -> Roster {
+    let placements: BTreeSet<_> = placed.iter().map(|placed| placed.placement).collect();
     let names = names(title);
     let models: BTreeSet<_> = source
         .list("/chr/")
@@ -235,25 +257,66 @@ pub(super) fn encounters(
         }
     }
     enemies.sort_by_key(Enemy::key);
-    let mut seen = BTreeSet::new();
+    let mut models: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
+    for enemy in &enemies {
+        for id in &enemy.battle_ids {
+            models.entry(*id).or_default().insert(enemy.chr);
+        }
+    }
+    // Only those with a script of their own, not cutscene doubles and tails.
+    let mut rows: BTreeMap<_, Vec<Same>> = BTreeMap::new();
+    for enemy in &enemies {
+        if let (Some(npc), Some(think)) = (enemy.npc_param, enemy.think_param)
+            && (enemy.battle_ids.iter()).any(|id| models[id].len() < GENERIC)
+            && !enemy.names.iter().any(|name| name.contains("TEMP NAME"))
+        {
+            let chr = enemy.chr;
+            let placement = crate::encounters::Placement { chr, npc, think };
+            rows.entry(placement).or_default().push(same(enemy));
+        }
+    }
+    let mut ids: BTreeMap<Same, u32> = BTreeMap::new();
     enemies.retain(|enemy| {
-        seen.insert((
-            enemy.chr,
-            enemy.names.clone(),
-            enemy.battle_ids.clone(),
-            enemy.behavior_variation,
-        ))
+        let id = ids.len() as u32 + 1;
+        let row = ids.entry(same(enemy));
+        let new = matches!(row, std::collections::btree_map::Entry::Vacant(_));
+        row.or_insert(id);
+        new
     });
     for (index, enemy) in enemies.iter_mut().enumerate() {
         enemy.id = index as u32 + 1;
     }
-    enemies
+    let fighting: Vec<_> = (placed.iter())
+        .filter(|placed| placed.arena().is_some())
+        .filter_map(|placed| Some((placed, rows.get(&placed.placement)?)))
+        .map(|(placed, rows)| (placed, rows.iter().map(|row| ids[row]).collect::<Vec<_>>()))
+        .collect();
+    let mut fights: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
+    for (index, (one, ids)) in fighting.iter().enumerate() {
+        for id in ids.iter().filter(|_| one.leads()) {
+            let enemy = &mut enemies[*id as usize - 1];
+            // Without a name there is nothing to find it by.
+            enemy.boss |= enemy.names != [enemy.model()];
+        }
+        for (other, others) in &fighting[index + 1..] {
+            if !one.fights_with(other, title) {
+                continue;
+            }
+            for (a, b) in (ids.iter()).flat_map(|a| others.iter().map(move |b| (*a, *b))) {
+                if a != b {
+                    fights.entry(a).or_default().insert(b);
+                    fights.entry(b).or_default().insert(a);
+                }
+            }
+        }
+    }
+    Roster { enemies, fights }
 }
 
 #[cfg(test)]
 mod encounter_tests {
     use super::*;
-    use crate::encounters::Placement;
+    use crate::encounters::{Placed, Placement};
 
     struct Files;
     impl Source for Files {
@@ -334,7 +397,7 @@ mod encounter_tests {
     #[test]
     fn shared_er_model_keeps_names_scripts_and_combat_bindings_separate() {
         let params = params();
-        let placements = BTreeSet::from([
+        let placements = [
             Placement {
                 chr: 2130,
                 npc: 21300014,
@@ -355,14 +418,23 @@ mod encounter_tests {
                 npc: 21300534,
                 think: 213010,
             },
-        ]);
+        ];
+        let entities = [0, 0, 10000850, 11000800];
+        let placed: Vec<Placed> = (placements.into_iter().zip(entities))
+            .map(|(placement, entity)| Placed {
+                placement,
+                entity,
+                position: [0.; 3],
+            })
+            .collect();
         let rows = encounters(
             Title::EldenRing,
             &Files,
             &BTreeMap::new(),
             Some(&params),
-            &placements,
-        );
+            &placed,
+        )
+        .enemies;
         assert_eq!(rows.iter().filter(|row| row.chr == 2130).count(), 2);
         let hits = search(&rows, "margit");
         assert_eq!(hits.len(), 1);

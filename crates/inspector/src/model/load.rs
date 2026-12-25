@@ -1,6 +1,7 @@
 //! Loading a model: its FLVER and texture packs, wherever else its textures
 //! live, and its animations.
 use super::{AnimFile, Model, TextureQuality, animation_id};
+use crate::catalog::base_model;
 use crate::{Catalog, Source, Title};
 use anyhow::{Context, Result};
 use rayon::prelude::*;
@@ -112,7 +113,7 @@ impl Catalog {
         let clips = if self.title == Title::DarkSouls2Scholar {
             Clips::morpheme(src, &name, &mut notes)
         } else {
-            Clips::havok(src, &name, &mut notes)
+            Clips::havok(src, chr, &mut notes)
         };
         let mut rig = Rig::new(flver, clips.skeleton);
         static NO_HINTS: OnceLock<HashMap<String, String>> = OnceLock::new();
@@ -169,11 +170,6 @@ fn texture_binders(title: Title, chr: u32) -> Vec<String> {
         .chain(base)
         .flat_map(|chr| ["", "_h", "_l"].map(|size| format!("/chr/c{chr:04}{size}.texbnd.dcx")))
         .collect()
-}
-
-/// The model a variant is based on (c2031 -> c2030).
-fn base_model(chr: u32) -> Option<u32> {
-    (!chr.is_multiple_of(10)).then(|| chr - chr % 10)
 }
 
 fn read_binder(src: &dyn Source, path: &str) -> Result<Vec<BinderFile>> {
@@ -440,23 +436,44 @@ impl Clips {
         clips
     }
 
-    fn havok(src: &dyn Source, name: &str, notes: &mut Vec<String>) -> Self {
+    fn havok(src: &dyn Source, chr: u32, notes: &mut Vec<String>) -> Self {
+        let mut clips = Self::from_binders(Self::binders(src, chr), notes);
+        // A variant plays its base model's animations where it has none.
+        if let Some(base) = base_model(chr) {
+            let base = Self::from_binders(Self::binders(src, base), &mut Vec::new());
+            clips.fill_from(base);
+        }
+        clips
+    }
+
+    /// The binder of a model and the ones with animations the game loads
+    /// when it needs them (`c3530_c3530`, `c2130_div00`).
+    fn binders(src: &dyn Source, chr: u32) -> Vec<Result<AniBinder>> {
+        let name = format!("c{chr:04}");
         let mut paths = vec![format!("/chr/{name}.anibnd.dcx")];
         paths.extend(
-            src.list(&format!("/chr/{name}_div"))
+            src.list(&format!("/chr/{name}_"))
                 .into_iter()
                 .filter(|p| p.ends_with(".anibnd.dcx")),
         );
         paths.retain(|p| src.exists(p));
-        let binders: Vec<Result<AniBinder>> = paths
+        paths
             .into_par_iter()
             .map(|path| {
                 src.read(&path)
                     .and_then(|raw| AniBinder::read(&raw))
                     .map_err(|e| anyhow::anyhow!("{path}: {e:#}"))
             })
-            .collect();
-        Self::from_binders(binders, notes)
+            .collect()
+    }
+
+    fn fill_from(&mut self, base: Self) {
+        let before = self.compendiums.len();
+        self.compendiums.extend(base.compendiums);
+        for (id, mut file) in base.files {
+            file.compendium = file.compendium.map(|index| index + before);
+            self.files.entry(id).or_insert(file);
+        }
     }
 
     /// The first binder with an animation keeps it, the last skeleton counts.

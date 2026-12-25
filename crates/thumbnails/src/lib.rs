@@ -545,6 +545,9 @@ mod tests {
             tae: None,
             animations_from: None,
             notes: Vec::new(),
+            parts: None,
+            effects: vec![],
+            blows: Default::default(),
         };
         assert_eq!(representative(&data, 3020), Moment::Permille(400));
         data.tae = Some(Tae {

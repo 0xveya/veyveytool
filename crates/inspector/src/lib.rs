@@ -7,6 +7,7 @@
 //!   their `ActNN` functions become [`Act`]s keyed like act names in the
 //!   target view (enemy key = battle id, act = NN).
 //! - Animations: the character's TAE events via `veyveytool-tae`.
+pub mod blows;
 mod catalog;
 #[cfg(feature = "viewer3d")]
 pub mod effects;

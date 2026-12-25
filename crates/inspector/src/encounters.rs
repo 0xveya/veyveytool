@@ -3,7 +3,6 @@ use crate::msb::{offset, raw_eq_ascii, raw_text, u32_at};
 use crate::{Source, Title};
 use anyhow::{Context, Result, ensure};
 use rayon::prelude::*;
-use std::collections::BTreeSet;
 use veyveytool_formats::budget::Budget;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -13,7 +12,16 @@ pub(crate) struct Placement {
     pub think: i32,
 }
 
-pub(crate) fn placements(source: &dyn Source, title: Title) -> (BTreeSet<Placement>, Vec<String>) {
+/// An enemy of a map, and the number the game's events know it by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Placed {
+    pub placement: Placement,
+    pub entity: u32,
+    pub position: [f32; 3],
+}
+
+/// The enemies of every map, and the maps that couldn't be read.
+pub(crate) fn maps(source: &dyn Source, title: Title) -> (Vec<Placed>, Vec<String>) {
     if !matches!(
         title,
         Title::DarkSoulsRemastered | Title::DarkSoulsPtde | Title::DarkSouls3 | Title::EldenRing
@@ -27,7 +35,7 @@ pub(crate) fn placements(source: &dyn Source, title: Title) -> (BTreeSet<Placeme
         .filter(|path| path.ends_with(".msb") || path.ends_with(".msb.dcx"))
         .collect();
 
-    let results: Vec<(String, Result<Vec<Placement>>)> = paths
+    let results: Vec<(String, Result<Vec<Placed>>)> = paths
         .into_par_iter()
         .map(|path| {
             let parsed = source.read(&path).and_then(|bytes| {
@@ -40,7 +48,7 @@ pub(crate) fn placements(source: &dyn Source, title: Title) -> (BTreeSet<Placeme
         })
         .collect();
 
-    let mut found = BTreeSet::new();
+    let mut found = Vec::new();
     let mut errors = Vec::new();
     for (path, parsed) in results {
         match parsed {
@@ -49,6 +57,37 @@ pub(crate) fn placements(source: &dyn Source, title: Title) -> (BTreeSet<Placeme
         }
     }
     (found, errors)
+}
+
+/// A boss fight. The entity numbers of the enemies in one are `…08xx`, with
+/// a new start at 0, 30, 50 or 60 for each fight of the map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Arena(u32);
+
+impl Placed {
+    pub fn arena(&self) -> Option<Arena> {
+        let number = self.entity % 100;
+        let starts = [60, 50, 30, 0].into_iter().find(|start| number >= *start)?;
+        (self.entity / 100 % 100 == 8).then_some(Arena(self.entity - number + starts))
+    }
+
+    /// Whether they fight you together. Dark Souls numbers the fights of a
+    /// map one after another, so there they also have to stand close.
+    pub fn fights_with(&self, other: &Self, title: Title) -> bool {
+        const APART: f32 = 36.;
+        const FLOOR: f32 = 14.;
+        let tight = matches!(title, Title::DarkSoulsRemastered | Title::DarkSoulsPtde);
+        let [x, y, z] = std::array::from_fn(|axis| self.position[axis] - other.position[axis]);
+        let close = x.hypot(z) < APART && y.abs() < FLOOR;
+        self.arena().is_some()
+            && self.arena() == other.arena()
+            && (!tight || close || self.placement.chr == other.placement.chr)
+    }
+
+    /// The first enemy of its fight: the boss, not somebody it calls.
+    pub fn leads(&self) -> bool {
+        self.arena() == Some(Arena(self.entity))
+    }
 }
 
 #[inline(always)]
@@ -94,7 +133,7 @@ fn parse_chr_model_id(raw: &[u8], wide: bool) -> Option<u32> {
 const MAX_ENTRIES: usize = 64 << 20;
 const ENTRY: usize = 16;
 
-fn parse(data: &[u8], title: Title) -> Result<Vec<Placement>> {
+fn parse(data: &[u8], title: Title) -> Result<Vec<Placed>> {
     let wide = matches!(title, Title::DarkSouls3 | Title::EldenRing);
     ensure!(!wide || data.starts_with(b"MSB "), "invalid MSB header");
     let width = if wide { 8 } else { 4 };
@@ -113,6 +152,7 @@ fn parse(data: &[u8], title: Title) -> Result<Vec<Placement>> {
     } else {
         12
     };
+    let position_off = if wide { 0x20 } else { 0x14 };
     let field_off = if er {
         0x68
     } else if wide {
@@ -163,7 +203,18 @@ fn parse(data: &[u8], title: Title) -> Result<Vec<Placement>> {
                     let think = u32_at(data, ty + 8)? as i32;
                     let npc = u32_at(data, ty + 12)? as i32;
                     if npc >= 0 {
-                        out.push(Placement { chr, npc, think });
+                        // What events know a part by comes right before its type.
+                        let known_by = relative(data, base, field_off - width, wide)?;
+                        let entity = u32_at(data, known_by)?;
+                        let mut position = [0.; 3];
+                        for (axis, value) in position.iter_mut().enumerate() {
+                            *value = f32::from_bits(u32_at(data, base + position_off + axis * 4)?);
+                        }
+                        out.push(Placed {
+                            placement: Placement { chr, npc, think },
+                            entity,
+                            position,
+                        });
                     }
                 }
             }
@@ -236,7 +287,52 @@ mod tests {
         );
         word(&mut data, 648, 213000);
         word(&mut data, 652, 21300014);
+        let entity = 384
+            + if er {
+                0x60
+            } else if wide {
+                0xB0
+            } else {
+                0x58
+            };
+        word(&mut data, entity, 272);
+        word(&mut data, 384 + 272, 11000800);
+        let position = 384 + if wide { 0x20 } else { 0x14 };
+        for (axis, value) in [1f32, 2., 3.].into_iter().enumerate() {
+            word(&mut data, position + axis * 4, value.to_bits());
+        }
         data
+    }
+
+    #[test]
+    fn a_fight_is_a_run_of_entity_numbers() {
+        let placed = |entity| Placed {
+            placement: Placement {
+                chr: 5270,
+                npc: 1,
+                think: 1,
+            },
+            entity,
+            position: [0.; 3],
+        };
+        let arena = |entity| placed(entity).arena();
+        // Ornstein and Smough, then Gundyr and what he comes back as.
+        assert_eq!(arena(1510800), arena(1510811));
+        assert_ne!(arena(4000800), arena(4000830));
+        assert_ne!(arena(1510800), arena(1410800));
+        assert!(placed(1510800).leads() && placed(4000830).leads());
+        assert!(!placed(1510811).leads());
+        assert_eq!(arena(1510300), None);
+        assert!(!placed(0).leads());
+
+        // Sif and the Butterfly have numbers next to each other.
+        let sif = placed(1200800);
+        let mut butterfly = placed(1200801);
+        butterfly.placement.chr = 3230;
+        assert!(sif.fights_with(&butterfly, Title::DarkSoulsRemastered));
+        butterfly.position = [0., 0., 300.];
+        assert!(!sif.fights_with(&butterfly, Title::DarkSoulsRemastered));
+        assert!(sif.fights_with(&butterfly, Title::EldenRing));
     }
 
     #[test]
@@ -249,10 +345,14 @@ mod tests {
             let data = fixture(title);
             assert_eq!(
                 parse(&data, title).unwrap(),
-                [Placement {
-                    chr: 2130,
-                    npc: 21300014,
-                    think: 213000
+                [Placed {
+                    placement: Placement {
+                        chr: 2130,
+                        npc: 21300014,
+                        think: 213000
+                    },
+                    entity: 11000800,
+                    position: [1., 2., 3.],
                 }]
             );
             for end in 0..656 {

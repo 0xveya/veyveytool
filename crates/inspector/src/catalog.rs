@@ -93,10 +93,33 @@ pub struct EnemyData {
     pub tae: Option<Tae>,
     /// Game path the animations came from.
     pub animations_from: Option<String>,
+    /// The parts of the model this enemy shows, where they aren't the ones
+    /// the model shows by itself: Morgott is Margit without the cloak.
+    pub parts: Option<Vec<u8>>,
+    /// Special effects it starts with.
+    pub effects: Vec<i64>,
+    /// How each attack hits.
+    #[serde(skip)]
+    pub blows: crate::blows::Blows,
     pub notes: Vec<String>,
 }
 
 impl EnemyData {
+    /// In front of you at full health, as the fight starts.
+    pub fn at_the_start(&self) -> crate::Situation {
+        crate::Situation {
+            effects: self.effects.iter().copied().collect(),
+            ..Default::default()
+        }
+    }
+
+    /// The motion file an animation plays, which is often another's.
+    pub fn motion(&self, animation: u64) -> u64 {
+        (self.tae.iter().flat_map(|tae| &tae.animations))
+            .find(|a| a.id == animation)
+            .map_or(animation, |a| a.motion)
+    }
+
     /// Every attack the AI can queue, with the acts that use it.
     pub fn attacks(&self) -> BTreeMap<u32, Vec<(u32, u32)>> {
         let mut out: BTreeMap<u32, Vec<(u32, u32)>> = BTreeMap::new();
@@ -144,6 +167,8 @@ pub struct Catalog {
     pub dir: PathBuf,
     source: Box<dyn Source>,
     pub enemies: Vec<Enemy>,
+    /// Who is in the same boss fight: see [`Catalog::same_fight`].
+    fights: BTreeMap<u32, BTreeSet<u32>>,
     pub diagnostics: Vec<String>,
     /// battle id -> (binder path, file name)
     scripts: BTreeMap<u32, (String, String)>,
@@ -170,6 +195,7 @@ pub struct Catalog {
 struct CachedCatalog {
     version: u32,
     enemies: Vec<Enemy>,
+    fights: BTreeMap<u32, BTreeSet<u32>>,
     diagnostics: Vec<String>,
     scripts: BTreeMap<u32, (String, String)>,
     goals: BTreeMap<String, (String, String)>,
@@ -177,7 +203,7 @@ struct CachedCatalog {
 }
 
 #[cfg(feature = "sqlite-cache")]
-const CATALOG_CACHE_VERSION: u32 = 1;
+const CATALOG_CACHE_VERSION: u32 = 2;
 
 #[cfg(feature = "sqlite-cache")]
 fn catalog_cache_key(title: Title, dir: &Path) -> Option<(String, String)> {
@@ -255,6 +281,7 @@ impl Catalog {
                 dir: dir.to_path_buf(),
                 source,
                 enemies,
+                fights: cached.fights,
                 diagnostics: cached.diagnostics,
                 scripts: cached.scripts,
                 goals: cached.goals,
@@ -272,7 +299,7 @@ impl Catalog {
             std::result::Result<std::sync::Arc<veyveytool_params::GameParams>, String>,
         > = Default::default();
         // Run script indexing, MSB placements, ESD scanning, and regulation/GameParam loading in parallel!
-        let (((scripts, goals), esd_models), ((placements, mut diagnostics), loaded_params)) =
+        let (((scripts, goals), esd_models), ((placed, mut diagnostics), loaded_params)) =
             rayon::join(
                 || {
                     rayon::join(
@@ -296,7 +323,7 @@ impl Catalog {
                 },
                 || {
                     rayon::join(
-                        || crate::encounters::placements(&*source, title),
+                        || crate::encounters::maps(&*source, title),
                         || crate::params::load_params(title, dir, &*source),
                     )
                 },
@@ -307,6 +334,7 @@ impl Catalog {
             dir: dir.to_path_buf(),
             source,
             enemies: Vec::new(),
+            fights: BTreeMap::new(),
             diagnostics: Vec::new(),
             scripts,
             goals,
@@ -334,13 +362,15 @@ impl Catalog {
                 catalog.params_error().unwrap_or("parameters not available")
             ));
         }
-        catalog.enemies = encounters(
+        let roster = encounters(
             title,
             &*catalog.source,
             &catalog.scripts,
             params.as_deref(),
-            &placements,
+            &placed,
         );
+        catalog.enemies = roster.enemies;
+        catalog.fights = roster.fights;
         catalog.diagnostics = diagnostics;
         fill_aliases(title, &mut catalog.enemies);
         #[cfg(feature = "sqlite-cache")]
@@ -350,6 +380,7 @@ impl Catalog {
             let payload = CachedCatalog {
                 version: CATALOG_CACHE_VERSION,
                 enemies: catalog.enemies.clone(),
+                fights: catalog.fights.clone(),
                 diagnostics: catalog.diagnostics.clone(),
                 scripts: catalog.scripts.clone(),
                 goals: catalog.goals.clone(),
@@ -372,6 +403,13 @@ impl Catalog {
 
     pub fn encounter(&self, id: u32) -> Option<&Enemy> {
         self.enemies.iter().find(|enemy| enemy.id == id)
+    }
+
+    /// The others in its boss fight: at the same time, called by it, or in
+    /// another phase.
+    pub fn same_fight(&self, id: u32) -> Vec<&Enemy> {
+        let others = self.fights.get(&id).into_iter().flatten();
+        others.filter_map(|id| self.encounter(*id)).collect()
     }
 
     /// Whether this encounter has a readable AI source in the installation index.
@@ -510,8 +548,16 @@ impl Catalog {
         if enemy.battle_ids.is_empty() && scripts.is_empty() {
             notes.push("No battle script found for this encounter binding.".into());
         }
-        let (tae, animations_from) = match self.animations(chr) {
-            Ok(Some((tae, path))) => (Some(tae), Some(path)),
+        let (tae, animations_from) = match self.animations_with_base(chr) {
+            Ok(Some((mut tae, path))) => {
+                let npc = enemy.npc_param.and_then(|npc| self.params()?.npc(npc));
+                for offset in npc.iter().flat_map(|npc| npc.animation_offsets) {
+                    if offset > 0 {
+                        tae.shift(u64::from(offset));
+                    }
+                }
+                (Some(tae), Some(path))
+            }
             Ok(None) => {
                 notes.push("No animation events (TAE) found for this model.".into());
                 (None, None)
@@ -521,12 +567,47 @@ impl Catalog {
                 (None, None)
             }
         };
-        Ok(EnemyData {
+        let effects = (self.params().zip(enemy.npc_param))
+            .map(|(params, npc)| params.starting_effects(npc))
+            .unwrap_or_default();
+        let parts = self.params().and_then(|params| {
+            let own = params.draw_mask_of(enemy.npc_param?)?;
+            (!own.is_empty() && Some(&own) != params.draw_mask(chr).as_ref()).then_some(own)
+        });
+        let mut data = EnemyData {
             enemy,
+            blows: Default::default(),
+            parts,
+            effects,
             scripts,
             tae,
             animations_from,
             notes,
+        };
+        data.use_own_set();
+        if let Some((params, tae)) = self.params().zip(data.tae.as_ref()) {
+            let own = data.enemy.behavior_variation;
+            let variation = own.unwrap_or_else(|| params.behavior_variation(chr));
+            data.blows = crate::blows::read(tae, &params, variation);
+        }
+        Ok(data)
+    }
+
+    /// A model's animations, with its base model's for what a variant lacks,
+    /// which can be all of them.
+    fn animations_with_base(&self, chr: u32) -> Result<Option<(Tae, String)>> {
+        let own = self.animations(chr)?;
+        // Dark Souls II's variants have files of their own.
+        let base = (self.title != Title::DarkSouls2Scholar)
+            .then(|| base_model(chr))
+            .flatten()
+            .and_then(|base| self.animations(base).ok()?);
+        Ok(match (own, base) {
+            (Some((mut own, path)), Some((base, _))) => {
+                own.fill_from(base);
+                Some((own, path))
+            }
+            (own, base) => own.or(base),
         })
     }
 
@@ -607,6 +688,11 @@ fn decompile(battle_id: u32, binder: String, file: String, data: &[u8]) -> Scrip
             error: Some(format!("{error:#}")),
         },
     }
+}
+
+/// The model a variant is based on (c2031 -> c2030).
+pub(crate) fn base_model(chr: u32) -> Option<u32> {
+    (!chr.is_multiple_of(10)).then(|| chr - chr % 10)
 }
 
 /// Model id of a character file path (`/chr/c2240.anibnd.dcx`,
