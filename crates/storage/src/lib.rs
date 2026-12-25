@@ -50,8 +50,8 @@ pub use acts::ActName;
 pub use cache::{CacheKindStats, CacheStats, DEFAULT_CACHE_BUDGET_BYTES};
 pub use events::{EVENT_HISTORY_LIMIT, EventRow};
 pub use items::{
-    BROWSER_LAYOUTS, Collection, Item, LAYOUT_PRESETS, List, ListKey, MAP_INSTANCES, PANE_LAYOUTS,
-    RUNS, STATE, TALLIES, WORKSPACES, preset_key,
+    BROWSER_LAYOUTS, Collection, ICONS, Item, LAYOUT_PRESETS, List, ListKey, MAP_INSTANCES,
+    PANE_LAYOUTS, RUNS, STATE, TALLIES, WORKSPACES, preset_key,
 };
 pub use session::{SESSION_FILE, Session, session};
 

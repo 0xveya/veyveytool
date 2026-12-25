@@ -8632,6 +8632,7 @@ dependencies = [
  "veyveytool-games",
  "veyveytool-hits",
  "veyveytool-hotkeys",
+ "veyveytool-icons",
  "veyveytool-ipc",
  "veyveytool-map-macros",
  "veyveytool-memory",
