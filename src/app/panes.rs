@@ -14,6 +14,7 @@ mod tools;
 mod windows;
 
 use super::*;
+pub(super) use frame::HEADER_HEIGHT;
 use frame::PaneFrame;
 use gpui::component::ElementExt as _;
 use std::{cell::Cell, rc::Rc};

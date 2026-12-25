@@ -30,6 +30,8 @@ const OVERVIEW: f32 = 0.25;
 const JUMP: Duration = Duration::from_millis(220);
 /// How far Alt+Shift+arrow moves the selection, in canvas units.
 const NUDGE: f32 = 40.;
+/// A new pane is no taller than this, however much is in it.
+const TALLEST: f32 = 1100.;
 /// A press must move this far (window px) before it drags.
 const SLOP: f32 = 3.;
 
@@ -118,6 +120,36 @@ fn resized(frame: Frame, (x, y): (i8, i8), (dx, dy): (f32, f32)) -> Frame {
         h,
         ..frame
     }
+}
+
+/// The place nearest to `center` where a pane of this size covers no other:
+/// there, or beside, above or below one of them.
+fn free_spot(slot: Slot, (w, h): (f32, f32), center: (f32, f32), others: &[Frame]) -> Frame {
+    let gap = Canvas::GAP;
+    let at = |x, y| Frame { slot, x, y, w, h };
+    let beside = others.iter().flat_map(|other| {
+        [
+            at(other.right() + gap, other.y),
+            at(other.x - gap - w, other.y),
+            at(other.x, other.bottom() + gap),
+            at(other.x, other.y - gap - h),
+        ]
+    });
+    let is_free = |frame: &Frame| {
+        let (from, to) = ((frame.x, frame.y), (frame.right(), frame.bottom()));
+        !others.iter().any(|other| other.intersects(from, to))
+    };
+    let middle = at(center.0 - w / 2., center.1 - h / 2.);
+    if is_free(&middle) {
+        return middle;
+    }
+    let distance = |frame: &Frame| {
+        let (x, y) = frame.center();
+        (x - center.0).hypot(y - center.1)
+    };
+    (beside.filter(is_free))
+        .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+        .unwrap_or(middle)
 }
 
 /// Selected panes of one canvas.
@@ -323,32 +355,80 @@ impl Desktop {
         self.jump_to(id, ((left + right) / 2., (top + bottom) / 2.), zoom);
     }
 
-    /// Where a newly added pane goes: centred in the current view.
+    /// Put a newly added pane where there's room for it, as near to the middle
+    /// of the view as that is, and show it.
     pub(super) fn place_new_pane(&mut self, id: u64, slot: Slot) {
         let view = self.canvas_viewport(id).get();
         if view.size.width <= px(1.) {
             return;
         }
         let center = self.canvas_point(id, view.center());
+        let from = self.canvas_point(id, view.origin);
+        let to = self.canvas_point(id, view.bottom_right());
         // The new slot is already in the layout: pin the others first.
-        let others: Vec<Frame> = self
-            .frames_of(id)
-            .into_iter()
-            .filter(|f| f.slot != slot)
-            .collect();
+        let mut others = self.frames_of(id);
+        others.retain(|frame| frame.slot != slot);
+        let size = (Canvas::DEFAULT_WIDTH, self.first_height(slot));
+        let frame = free_spot(slot, size, center, &others);
         if let Some(workspace) = self.workspaces.store.get_mut(id) {
-            workspace.canvas.frames.retain(|f| f.slot != slot);
-            for frame in others {
+            for other in others {
+                workspace.canvas.set_frame(other);
+            }
+            workspace.canvas.set_frame(frame);
+        }
+        self.workspaces.fresh.push((id, slot));
+        self.select_panes(id, vec![slot]);
+        let is_in_view = frame.x >= from.0
+            && frame.y >= from.1
+            && frame.right() <= to.0
+            && frame.bottom() <= to.1;
+        if !is_in_view {
+            self.jump_to_frame(id, frame, self.zoom_of(id));
+        }
+    }
+
+    /// How tall a pane is before its contents were ever drawn.
+    fn first_height(&self, slot: Slot) -> f32 {
+        match slot.context() {
+            Some((_, Pane::Control(_))) => 360.,
+            _ => Canvas::DEFAULT_HEIGHT,
+        }
+    }
+
+    /// Makes panes that were just added as tall as what is in them, once that
+    /// was drawn at their width.
+    fn settle_fresh(&mut self, id: u64) {
+        if self.workspaces.fresh.is_empty() || self.zoom_of(id) < OVERVIEW {
+            return;
+        }
+        let zoom = self.zoom_of(id);
+        let frames = self.frames_of(id);
+        let mut fresh = std::mem::take(&mut self.workspaces.fresh);
+        fresh.retain(|(of, slot)| {
+            let Some(mut frame) = frames
+                .iter()
+                .find(|f| f.slot == *slot && *of == id)
+                .copied()
+            else {
+                return *of != id;
+            };
+            let Some((context, pane @ Pane::Control(_))) = slot.context() else {
+                return false;
+            };
+            let drawn = self.ui.contents.get(&(context, pane));
+            let drawn = drawn.map(|measured| measured.get().0).unwrap_or_default();
+            let width = f32::from(drawn.width) / zoom;
+            if (width - frame.w).abs() > 60. {
+                return true;
+            }
+            let needed = f32::from(drawn.height) / zoom + 48. * scale::factor();
+            frame.h = needed.min(TALLEST);
+            if let Some(workspace) = self.workspaces.store.get_mut(id) {
                 workspace.canvas.set_frame(frame);
             }
-            workspace.canvas.set_frame(Frame {
-                slot,
-                x: center.0 - Canvas::DEFAULT_WIDTH / 2.,
-                y: center.1 - Canvas::DEFAULT_HEIGHT / 2.,
-                w: Canvas::DEFAULT_WIDTH,
-                h: Canvas::DEFAULT_HEIGHT,
-            });
-        }
+            false
+        });
+        self.workspaces.fresh = fresh;
     }
 
     /// A pane header was pressed: select it (Shift adds) and start moving
@@ -414,6 +494,34 @@ impl Desktop {
         if !shift && !self.selected(id).contains(&slot) {
             self.select_panes(id, vec![slot]);
         }
+    }
+
+    /// Put `slot` to the right of `beside`, or of everything if there's
+    /// something else already.
+    pub(super) fn place_beside(&mut self, id: u64, slot: Slot, beside: Slot) {
+        let mut others = self.frames_of(id);
+        others.retain(|frame| frame.slot != slot);
+        let Some(at) = others.iter().find(|frame| frame.slot == beside).copied() else {
+            return;
+        };
+        let mut frame = Frame {
+            slot,
+            x: at.right() + Canvas::GAP,
+            y: at.y,
+            w: Canvas::DEFAULT_WIDTH,
+            h: self.first_height(slot),
+        };
+        let (from, to) = ((frame.x, frame.y), (frame.right(), frame.bottom()));
+        if others.iter().any(|other| other.intersects(from, to)) {
+            frame.x = others.iter().map(Frame::right).fold(f32::MIN, f32::max) + Canvas::GAP;
+        }
+        if let Some(workspace) = self.workspaces.store.get_mut(id) {
+            for other in others {
+                workspace.canvas.set_frame(other);
+            }
+            workspace.canvas.set_frame(frame);
+        }
+        self.workspaces.fresh.push((id, slot));
     }
 
     /// Pointer moved anywhere in the window. Returns whether to re-render.
@@ -719,7 +827,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Canvas, Frame, Slot, resized};
+    use super::{Canvas, Frame, Slot, free_spot, resized};
 
     #[test]
     fn resizing_keeps_the_other_edges_and_a_least_size() {
@@ -737,5 +845,26 @@ mod tests {
         assert_eq!(sides(resized(frame, (0, 1), by)), (100., 100., 600., 480.));
         let least = resized(frame, (-1, 0), (900., 0.));
         assert_eq!((least.w, least.right()), (Canvas::MIN_WIDTH, 600.));
+    }
+
+    #[test]
+    fn a_new_pane_covers_no_other() {
+        let new = |others: &[Frame]| {
+            let frame = free_spot(Slot::Notes, (200., 100.), (0., 0.), others);
+            (frame.x, frame.y)
+        };
+        let frame = |x, y, w, h| Frame {
+            slot: Slot::Saves,
+            x,
+            y,
+            w,
+            h,
+        };
+        assert_eq!(new(&[]), (-100., -50.));
+        let middle = frame(-100., -50., 200., 100.);
+        // Above it and below it are nearer than beside it.
+        assert_eq!(new(&[middle]), (-100., 74.));
+        let below = frame(-100., 74., 200., 100.);
+        assert_eq!(new(&[middle, below]), (-100., -174.));
     }
 }

@@ -1,6 +1,6 @@
 //! Renders a canvas workspace: panes or overview cards at their frames, the
 //! selection, and the pointer input over all of it.
-use super::super::panes::Scope;
+use super::super::panes::{HEADER_HEIGHT, Scope};
 use super::*;
 use gpui::component::ElementExt as _;
 
@@ -156,6 +156,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.advance_canvas_jump(id, window, cx);
+        self.settle_fresh(id);
         let Some(workspace) = self.workspaces.store.get(id) else {
             return div().into_any_element();
         };
@@ -238,8 +239,14 @@ impl Desktop {
                 self.leaf_view(Scope::Custom(view.id), slot, window, cx)
             })
         };
+        let menu_height = if view.overview() {
+            relative(1.).into()
+        } else {
+            (dp(HEADER_HEIGHT) * view.zoom).into()
+        };
         placed(view.frame_rect(frame))
             .child(body)
+            .child(self.canvas_pane_menu(view.id, slot, menu_height, cx))
             .when(is_selected, |s| s.child(selection_outline(accent)))
             .when(!view.overview(), |s| {
                 s.children(

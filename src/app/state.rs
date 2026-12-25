@@ -150,6 +150,8 @@ pub(super) struct CustomWorkspaceState {
     pub(super) drag: Option<canvas::CanvasDrag>,
     pub(super) jump: Option<canvas::CanvasJump>,
     pub(super) selection: Option<canvas::CanvasSelection>,
+    /// Panes just added, which don't have the height of their contents yet.
+    pub(super) fresh: Vec<(u64, veyveytool_core::custom::Slot)>,
     pub(super) pan: Option<canvas::CanvasPan>,
 }
 

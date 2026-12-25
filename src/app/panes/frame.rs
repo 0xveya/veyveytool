@@ -1,6 +1,10 @@
 //! The chrome around a pane: a compact header that moves it by its title,
 //! with hover-revealed buttons to zoom it and to pop out, dock or remove it.
 use super::{arrange::Arrange, *};
+use gpui::component::menu::{ContextMenuExt as _, PopupMenu};
+
+/// How tall the header of a pane is.
+pub(in crate::app) const HEADER_HEIGHT: f32 = 32.;
 
 pub(super) struct PaneFrame {
     pub(super) scope: Scope,
@@ -168,15 +172,15 @@ impl Desktop {
         key: &str,
         focused: bool,
         cx: &Context<Self>,
-    ) -> impl IntoElement + use<> {
+    ) -> AnyElement {
         let PaneFrame { scope, host, .. } = *frame;
         let is_card = matches!(host, Host::Custom(_));
         let arranging =
             (frame.focus).is_some_and(|(context, pane)| self.is_arranging(scope, context, pane));
-        row()
+        let header = row()
             .id(SharedString::from(format!("header-{key}")))
             .group("pane-header")
-            .h(dp(32.))
+            .h(dp(HEADER_HEIGHT))
             .flex_shrink_0()
             .pl(dp(12.))
             .pr_1()
@@ -221,7 +225,132 @@ impl Desktop {
                             .tooltip(tip),
                     )
             }))
-            .children(arranging.then(|| self.hide_button(frame, cx)).flatten())
+            .children(arranging.then(|| self.hide_button(frame, cx)).flatten());
+        if self.canvas_of(scope).is_some() {
+            // The canvas has the menu, so that it isn't zoomed with the pane.
+            return header.into_any_element();
+        }
+        header
+            .context_menu(self.pane_menu(frame, cx.entity()))
+            .into_any_element()
+    }
+
+    /// The menu of a pane on canvas `id`, for the `height` its header takes.
+    pub(in crate::app) fn canvas_pane_menu(
+        &self,
+        id: u64,
+        slot: Slot,
+        height: Length,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let scope = Scope::Custom(id);
+        let frame = PaneFrame {
+            scope,
+            slot,
+            title: SharedString::default(),
+            focus: None,
+            host: Host::Custom(id),
+        };
+        let key = scope.slot_key(slot);
+        div().absolute().top_0().left_0().w_full().h(height).child(
+            div()
+                .id(SharedString::from(format!("menu-{key}")))
+                .size_full()
+                .context_menu(self.pane_menu(&frame, cx.entity())),
+        )
+    }
+
+    /// What a right click on a pane's header offers.
+    fn pane_menu(
+        &self,
+        frame: &PaneFrame,
+        desktop: Entity<Self>,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + use<> {
+        let PaneFrame {
+            scope, slot, host, ..
+        } = *frame;
+        let here = match host {
+            Host::Custom(id) => Some(id),
+            _ => None,
+        };
+        let zoomed = self.panes.zoomed == Some((scope, slot));
+        let window_action = window_action(frame).map(|(action, _, tip)| {
+            let name = tip.split(" · ").next().unwrap_or(tip);
+            (name.to_owned(), action)
+        });
+        let game = slot.context().map(|(context, _)| context.game);
+        let workspaces: Vec<_> = (self.workspaces.store.entries.iter())
+            .filter(|workspace| Some(workspace.id) != here)
+            .filter(|workspace| game.is_none_or(|game| workspace.for_game(game)))
+            .map(|workspace| {
+                let has_it = self.slots_of(workspace.id).contains(&slot);
+                (workspace.id, workspace.name.clone(), has_it)
+            })
+            .collect();
+        let beside = here.map_or(Vec::new(), |id| self.other_panes(id, slot));
+        move |mut menu, window, cx| {
+            menu = menu.item(Self::menu_action(
+                &desktop,
+                if zoomed {
+                    "Restore layout"
+                } else {
+                    "Fullscreen"
+                },
+                Action::ZoomPane((!zoomed).then_some((scope, slot))),
+            ));
+            if !beside.is_empty()
+                && let Some(id) = here
+            {
+                let (desktop, beside) = (desktop.clone(), beside.clone());
+                menu = menu.submenu("Add beside it", window, cx, move |mut menu, _, _| {
+                    for (name, other) in &beside {
+                        let action = Action::AddBeside(id, slot, *other);
+                        menu = menu.item(Self::menu_action(&desktop, name.clone(), action));
+                    }
+                    menu
+                });
+            }
+            let to = if here.is_some() {
+                "Move to workspace"
+            } else {
+                "Add to workspace"
+            };
+            let (list, targets) = (desktop.clone(), workspaces.clone());
+            menu = menu.submenu(to, window, cx, move |mut menu, _, _| {
+                for (id, name, has_it) in &targets {
+                    let action = Action::SendSlot(here, slot, Some(*id));
+                    let item = Self::menu_action(&list, name.clone(), action);
+                    menu = menu.item(item.checked(*has_it).disabled(*has_it));
+                }
+                if !targets.is_empty() {
+                    menu = menu.separator();
+                }
+                let new = Action::SendSlot(here, slot, None);
+                menu.item(Self::menu_action(&list, "New workspace", new))
+            });
+            match &window_action {
+                Some((name, action)) => (menu.separator()).item(Self::menu_action(
+                    &desktop,
+                    name.clone(),
+                    action.clone(),
+                )),
+                None => menu,
+            }
+        }
+    }
+
+    /// The panes of the same page that workspace `id` doesn't have yet.
+    fn other_panes(&self, id: u64, slot: Slot) -> Vec<(String, Slot)> {
+        let Some((context, _)) = slot.context() else {
+            return Vec::new();
+        };
+        let here = self.slots_of(id);
+        (veyveytool_core::workspace::Feature::new(context).default_layout())
+            .values()
+            .into_iter()
+            .map(|pane| (pane.label().to_owned(), Slot::pane(context, pane)))
+            .filter(|(_, other)| !here.contains(other))
+            .collect()
     }
 
     /// Makes an element pick its pane up.

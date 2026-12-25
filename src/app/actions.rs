@@ -159,6 +159,8 @@ impl Desktop {
             | Action::NewCustom
             | Action::DeleteCustom(_)
             | Action::AddSlot(_, _)
+            | Action::SendSlot(..)
+            | Action::AddBeside(..)
             | Action::RemoveSlot(_, _)
             | Action::ExportCustom(_)
             | Action::ImportCustom

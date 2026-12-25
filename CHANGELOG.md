@@ -10,6 +10,8 @@ since your build.
 
 - On a canvas, drag anywhere in a pane with `Alt` held to move it, and with
   `Alt` and the right button to resize it by its nearest corner.
+- Right-click a pane's header to add it to a workspace, move it to another one,
+  or put another pane of its page beside it.
 
 ### Changed
 
@@ -17,6 +19,8 @@ since your build.
   with everything in them, so more fits on the screen. They become icons only
   when zoomed very far out.
 - Panes on a canvas can be made smaller, down to a few lines.
+- New workspaces are a canvas. A new pane goes where there's room for it and is
+  as tall as what's in it.
 
 ### Fixed
 

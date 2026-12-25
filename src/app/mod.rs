@@ -168,6 +168,15 @@ enum Action {
     NewCustom,
     DeleteCustom(u64),
     AddSlot(u64, veyveytool_core::custom::Slot),
+    /// Add a pane to a workspace, or to a new one if it's `None`, and take it
+    /// out of the one it's in if that's the first.
+    SendSlot(Option<u64>, veyveytool_core::custom::Slot, Option<u64>),
+    /// Add the second pane to the workspace, beside the first.
+    AddBeside(
+        u64,
+        veyveytool_core::custom::Slot,
+        veyveytool_core::custom::Slot,
+    ),
     RemoveSlot(u64, veyveytool_core::custom::Slot),
     ExportCustom(u64),
     ImportCustom,

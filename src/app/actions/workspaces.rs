@@ -55,15 +55,40 @@ impl Desktop {
                 self.focus_field(Field::WorkspaceName(id), window, cx);
             }
             Action::NewCustom => {
-                let id = self.workspaces.store.create(Some(
-                    veyveytool_core::route::game_id(self.context().game).into(),
-                ));
+                let id = self.new_workspace(self.context().game);
                 self.workspaces.open = Some(id);
                 self.save_now(saver::SaveTarget::Workspaces, cx);
                 self.focus_field(Field::WorkspaceName(id), window, cx);
             }
             Action::DeleteCustom(id) => self.delete_workspace(id, window, cx),
             Action::AddSlot(id, slot) => self.add_slot(id, slot, window, cx),
+            Action::SendSlot(from, slot, to) => {
+                let id = to.unwrap_or_else(|| {
+                    let game = slot
+                        .context()
+                        .map_or(self.context().game, |(at, _)| at.game);
+                    self.new_workspace(game)
+                });
+                if self.workspaces.store.add(id, slot)
+                    && let Some(from) = from
+                {
+                    self.workspaces.store.remove_slot(from, slot);
+                }
+                self.workspaces.fresh.push((id, slot));
+                self.save_now(saver::SaveTarget::Workspaces, cx);
+                if to.is_none() {
+                    self.action(Action::RenameCustom(id), window, cx);
+                } else if let Some(workspace) = self.workspaces.store.get(id) {
+                    let done = from.map_or("Added", |_| "Moved");
+                    self.set_status(format!("{done} to {}", workspace.name), false);
+                }
+            }
+            Action::AddBeside(id, beside, slot) => {
+                if self.workspaces.store.add(id, slot) {
+                    self.place_beside(id, slot, beside);
+                    self.save_now(saver::SaveTarget::Workspaces, cx);
+                }
+            }
             Action::RemoveSlot(id, slot) => {
                 self.workspaces.store.remove_slot(id, slot);
                 self.save_now(saver::SaveTarget::Workspaces, cx);
@@ -156,6 +181,16 @@ impl Desktop {
             Action::ResetAppIcon => self.reset_app_icon(),
             _ => {}
         }
+    }
+
+    /// A workspace for `game`, whose panes go anywhere.
+    fn new_workspace(&mut self, game: Game) -> u64 {
+        let game = veyveytool_core::route::game_id(game);
+        let id = self.workspaces.store.create(Some(game.into()));
+        if let Some(workspace) = self.workspaces.store.get_mut(id) {
+            workspace.canvas.enabled = true;
+        }
+        id
     }
 
     /// Ask first; a second click deletes it.
