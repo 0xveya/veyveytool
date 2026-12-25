@@ -1,10 +1,10 @@
 //! `veyveytool import`: what other tools on this computer have that can be
 //! taken over, and taking it over. Setup shows it after installing.
-use crate::import::{self, Offer};
+use crate::import::{self, Found, Offer};
 use anyhow::{Result, ensure};
 use clap::Args;
 use serde_json::json;
-use std::{io::Write, path::PathBuf};
+use std::{collections::BTreeSet, io::Write, path::PathBuf};
 
 #[derive(Args)]
 pub struct Import {
@@ -14,12 +14,15 @@ pub struct Import {
     /// Take over everything found.
     #[arg(long, conflicts_with = "ids")]
     all: bool,
-    /// Look only in this file or folder.
-    #[arg(long, value_name = "PATH", hide = true)]
-    from: Option<PathBuf>,
-    /// Replace what is set here already. Saves always come beside the others.
-    #[arg(long, hide = true)]
-    replace: bool,
+    /// Look in this file or folder instead, or with ids, there too. Can be
+    /// given more than once.
+    #[arg(long, value_name = "PATH")]
+    from: Vec<PathBuf>,
+    /// Take over what has this id even where something else is set here
+    /// already. Saves always come beside the others. Can be given more than
+    /// once.
+    #[arg(long, value_name = "ID")]
+    replace: Vec<String>,
     /// Print JSON: the offers as one array, or while importing one object per
     /// line, `{"done":3,"total":40}` and last `{"imported":"…"}`.
     #[arg(long)]
@@ -27,9 +30,9 @@ pub struct Import {
 }
 
 pub fn run(args: &Import) -> Result<()> {
-    let mut found = import::find(args.from.as_deref())?;
+    let mut found = find(args)?;
     if args.ids.is_empty() && !args.all {
-        let offers: Vec<_> = found.iter().map(import::Found::offer).collect();
+        let offers: Vec<_> = found.iter().map(Found::offer).collect();
         if args.json {
             println!("{}", json!(offers));
         } else {
@@ -46,7 +49,11 @@ pub fn run(args: &Import) -> Result<()> {
     }
     ensure!(!found.is_empty(), "Nothing to import was found");
 
-    let imported = import::import(found, args.replace, &mut |done, total| {
+    let found = found.into_iter().map(|found| {
+        let may_replace = args.replace.contains(&found.offer().id);
+        (found, may_replace)
+    });
+    let imported = import::import(found.collect(), &mut |done, total| {
         if args.json {
             say(&json!({ "done": done, "total": total }).to_string());
         }
@@ -61,6 +68,22 @@ pub fn run(args: &Import) -> Result<()> {
     }
     ensure!(imported.errors.is_empty(), imported.errors.join("; "));
     Ok(())
+}
+
+/// Everything on this computer, unless files or folders say it all.
+fn find(args: &Import) -> Result<Vec<Found>> {
+    let mut found = Vec::new();
+    for from in &args.from {
+        found.extend(import::find(Some(from))?);
+    }
+    let is_there = |id: &String| found.iter().any(|found| found.offer().id == *id);
+    if args.from.is_empty() || !args.ids.iter().all(is_there) {
+        found.extend(import::find(None)?);
+    }
+    // One can be both chosen and found.
+    let mut ids = BTreeSet::new();
+    found.retain(|found| ids.insert(found.offer().id));
+    Ok(found)
 }
 
 /// A line for whoever reads along, who may have left; the import goes on.

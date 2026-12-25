@@ -254,7 +254,7 @@ impl Saves {
         (used == entry && at < 1.).then(|| rgb(accent).opacity(0.15 + 0.6 * (1. - at)))
     }
 
-    fn send(&self, request: veyveytool_saves::Request) {
+    pub(super) fn send(&self, request: veyveytool_saves::Request) {
         if let Some(worker) = &self.worker {
             worker.send(request);
         }

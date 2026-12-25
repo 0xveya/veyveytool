@@ -10,10 +10,8 @@ type Handler = fn(&mut Wizard, &mut Window, &mut Context<Wizard>);
 
 const CLOSE: Handler = |this, window, cx| this.leave(None, window, cx);
 const IMPORT: Handler = |this, _, cx| this.import(cx);
-const CHOOSE: Handler = |this, window, cx| {
-    let action = Action::Hits(crate::app::hits::HitsAction::ImportSplits);
-    this.leave(Some(action), window, cx);
-};
+const FILE: Handler = |this, window, cx| this.choose(false, window, cx);
+const FOLDER: Handler = |this, window, cx| this.choose(true, window, cx);
 const OPEN: Handler = |this, window, cx| {
     let action = Action::Go(Destination::Tab(this.opens));
     this.leave(Some(action), window, cx);
@@ -38,18 +36,20 @@ impl Wizard {
             Page::Searching | Page::Working => return None,
             Page::Offers if self.is_any_ticked() => ("Import", IMPORT),
             Page::Offers => ("Close", CLOSE),
-            Page::Nothing => ("Choose a file…", CHOOSE),
+            Page::Nothing => ("Choose a file…", FILE),
             Page::Done if self.opens == Tab::Saves => ("Open Saves", OPEN),
             Page::Done => ("Open Hits", OPEN),
             Page::Failed => ("Try again", IMPORT),
         })
     }
 
-    fn second(&self, page: Page) -> Option<(&'static str, Handler)> {
+    /// The quiet buttons below it.
+    fn others(&self, page: Page) -> Vec<(&'static str, Handler)> {
         match page {
-            Page::Searching | Page::Working => None,
-            Page::Offers => self.is_any_ticked().then_some(("Not now", CLOSE)),
-            Page::Nothing | Page::Done | Page::Failed => Some(("Close", CLOSE)),
+            Page::Offers if self.is_any_ticked() => vec![("Not now", CLOSE)],
+            Page::Searching | Page::Working | Page::Offers => Vec::new(),
+            Page::Nothing => vec![("Choose a folder…", FOLDER), ("Close", CLOSE)],
+            Page::Done | Page::Failed => vec![("Close", CLOSE)],
         }
     }
 
@@ -99,21 +99,27 @@ impl Wizard {
                 .into_any_element()
         };
         match page {
-            Page::Searching | Page::Nothing | Page::Working => None,
+            Page::Nothing => self.problem.clone().map(|problem| lines(&[problem.into()])),
+            Page::Searching | Page::Working => None,
             Page::Offers => {
+                let this = cx.weak_entity();
                 let rows = self.offers.iter().enumerate().map(|(index, offer)| {
-                    let row = widgets::checkbox(
-                        ("offer", index),
-                        offer.title.clone(),
-                        Some(offer.detail.clone()),
-                        offer.ticked,
-                        cx.listener(move |this, ticked: &bool, _, cx| {
-                            this.offers[index].ticked = *ticked;
+                    let this = this.clone();
+                    let change = move |change, _: &mut Window, cx: &mut App| {
+                        let _ = this.update(cx, |this, cx| {
+                            this.offers[index].row.change(change);
                             cx.notify();
-                        }),
-                    );
-                    div().flex_none().child(row)
+                        });
+                    };
+                    offers::row(index, &offer.row, change, cx)
                 });
+                let choose = {
+                    let this = this.clone();
+                    move |is_folder, window: &mut Window, cx: &mut App| {
+                        let _ = this.update(cx, |this, cx| this.choose(is_folder, window, cx));
+                    }
+                };
+                let rows = rows.chain([offers::choose(self.problem.clone(), choose)]);
                 Some(widgets::scrolling(&self.scroll, 1., rows).into_any_element())
             }
             Page::Done => Some(lines(&self.imported.messages)),
@@ -170,10 +176,14 @@ impl Wizard {
             Some(title.into_any_element())
         };
         let quiet = |page| {
-            let (label, run) = self.second(page)?;
-            let button = widgets::quiet_button(label, None)
-                .on_click(cx.listener(move |this, _, window, cx| run(this, window, cx)));
-            Some(button.into_any_element())
+            let buttons: Vec<_> = (self.others(page).into_iter())
+                .map(|(label, run)| {
+                    widgets::quiet_button(label, None)
+                        .on_click(cx.listener(move |this, _, window, cx| run(this, window, cx)))
+                })
+                .collect();
+            let row = div().flex().gap(px(6.));
+            (!buttons.is_empty()).then(|| row.children(buttons).into_any_element())
         };
         div()
             .absolute()

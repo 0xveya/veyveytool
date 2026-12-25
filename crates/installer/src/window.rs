@@ -2,6 +2,7 @@
 mod confetti;
 mod mascot;
 mod motion;
+mod offers;
 mod page;
 mod parts;
 mod widgets;
@@ -18,7 +19,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
-use veyveytool_installer::{Choices, Setup};
+use veyveytool_installer::{Choices, Setup, import::Chosen};
 
 // The app's colors.
 const BG: u32 = 0x09090b;
@@ -50,8 +51,7 @@ struct SetupWindow {
     choices: Choices,
     /// What the last installation installed.
     version: String,
-    /// Ids of the offers to import.
-    import: Vec<String>,
+    import: Chosen,
     page: Page,
     /// The page before, drawn while it fades.
     leaving: Option<Page>,
@@ -140,7 +140,7 @@ impl SetupWindow {
             setup,
             choices,
             version: String::new(),
-            import: Vec::new(),
+            import: Chosen::default(),
             leaving: None,
             page_since: now,
             title: Title {

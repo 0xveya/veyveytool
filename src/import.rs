@@ -73,12 +73,7 @@ pub fn find(from: Option<&Path>) -> Result<Vec<Found>> {
 impl Found {
     pub fn offer(&self) -> Offer {
         match self {
-            Self::Saves(source) => Offer {
-                id: source.id.clone(),
-                title: source.game.clone(),
-                detail: saves_detail(source),
-                ..Offer::default()
-            },
+            Self::Saves(source) => saves_offer(source),
             Self::Hits(found) => Offer {
                 replaces: hits::Here::load()
                     .map(|here| hits::replaces(found, &here))
@@ -89,27 +84,26 @@ impl Found {
     }
 }
 
-/// Takes all of it over. What is set here already stays, unless it may be
-/// replaced; saves always come beside what is there.
-/// `progress` gets how much is done, and of how much.
+/// Takes all of it over. What is set here already stays, except for those
+/// that come with whether they may replace it; saves always come beside what
+/// is there. `progress` gets how much is done, and of how much.
 pub fn import(
-    found: Vec<Found>,
-    replace: bool,
+    found: Vec<(Found, bool)>,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<Imported> {
     let mut imported = Imported::default();
     let (mut sources, mut counters) = (Vec::new(), Vec::new());
-    for found in found {
+    for (found, may_replace) in found {
         match found {
             Found::Saves(source) => sources.push(*source),
-            Found::Hits(found) => counters.push(*found),
+            Found::Hits(found) => counters.push((*found, may_replace)),
         }
     }
     if !sources.is_empty() {
         import_saves(sources, progress, &mut imported)?;
     }
     if !counters.is_empty() {
-        hits::import(&counters, replace, &mut imported)?;
+        hits::import(&counters, &mut imported)?;
     }
     Ok(imported)
 }
@@ -130,15 +124,32 @@ fn import_saves(
     Ok(())
 }
 
-fn saves_detail(source: &Source) -> String {
-    let saves = source.saves();
-    let word = if saves == 1 { "save" } else { "saves" };
+fn saves_offer(source: &Source) -> Offer {
+    let counted = |saves: usize| match saves {
+        1 => "1 save".to_owned(),
+        saves => format!("{saves} saves"),
+    };
     let space = source.space.map(|space| format!(", {space}"));
-    format!(
-        "{saves} {word} from {}{}",
+    let detail = format!(
+        "{} from {}{}",
+        counted(source.saves()),
         source.organizer,
         space.unwrap_or_default()
-    )
+    );
+    let profiles = source.profiles.iter();
+    let unread = source.unread.iter();
+    Offer {
+        id: source.id.clone(),
+        title: source.game.clone(),
+        detail,
+        brings: profiles
+            .map(|profile| format!("{}, {}", profile.name, counted(profile.files.len())))
+            .collect(),
+        replaces: Vec::new(),
+        left: unread
+            .map(|path| format!("{} can't be read", veyveytool_saves::paths::short(path)))
+            .collect(),
+    }
 }
 
 /// The window doesn't offer again what's been imported.
@@ -170,6 +181,7 @@ mod tests {
         assert_eq!(offer.title, "Dark Souls Remastered");
         assert_eq!(offer.id, source.id);
         assert!(offer.detail.starts_with("2 saves"));
+        assert_eq!(offer.brings, ["Any%, 2 saves"]);
     }
 
     #[test]
