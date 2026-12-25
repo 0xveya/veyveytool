@@ -394,6 +394,20 @@ mod tests {
     use super::renderer::Target;
     use super::{Camera, GroundZone, Overlay, Renderer, Vec3};
 
+    /// A narrow view still shows what is at the sides of a wide one.
+    #[test]
+    fn a_narrow_view_cuts_nothing_off_at_the_sides() {
+        let camera = Camera::fit((Vec3::splat(-1.0), Vec3::splat(1.0)));
+        assert_eq!(camera.shown_in(1600.0, 900.0), camera);
+        let side = |width: f32, height: f32| {
+            let shown = camera.shown_in(width, height);
+            let at = shown.view_proj(width / height).project_point3(Vec3::ZERO);
+            assert!(at.x.abs() < 1.0, "{width} x {height}: {at}");
+            at.x
+        };
+        assert!((side(300.0, 900.0) - side(125.0, 100.0)).abs() < 1e-3);
+    }
+
     /// Every pixel the full bounding-box test covers lies inside the row span.
     #[test]
     fn row_span_keeps_every_covered_pixel() {

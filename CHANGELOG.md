@@ -23,6 +23,7 @@ since your build.
 - A pane that comes back from its own window, or that you show again, goes back
   to where it was.
 - Naming a layout no longer squashes the top of the page.
+- The 3D view of an enemy cuts nothing off in a narrow pane.
 
 ## 0.5.43 — 2026-12-25
 

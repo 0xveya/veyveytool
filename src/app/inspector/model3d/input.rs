@@ -24,18 +24,25 @@ impl View3d {
 
     fn zoom_at(&mut self, steps: f32, at: Point<Pixels>) {
         let b = *self.bounds.borrow();
-        self.camera.zoom_at(
-            steps,
-            f32::from(at.x - b.origin.x),
-            f32::from(at.y - b.origin.y),
-            f32::from(b.size.width),
-            f32::from(b.size.height),
-        );
+        let (width, height) = (f32::from(b.size.width), f32::from(b.size.height));
+        let (x, y) = (at.x - b.origin.x, at.y - b.origin.y);
+        self.move_shown(|camera| {
+            camera.zoom_at(steps, f32::from(x), f32::from(y), width, height);
+        });
     }
 
     fn pan(&mut self, dx: f32, dy: f32) {
         let height = f32::from(self.bounds.borrow().size.height);
-        self.camera.pan(dx, dy, height);
+        self.move_shown(|camera| camera.pan(dx, dy, height));
+    }
+
+    /// Moves the camera as it's seen in the view.
+    fn move_shown(&mut self, by: impl FnOnce(&mut Camera)) {
+        let size = self.bounds.borrow().size;
+        let mut shown = (self.camera).shown_in(size.width.into(), size.height.into());
+        by(&mut shown);
+        shown.fov = self.camera.fov;
+        self.camera = shown;
     }
 
     /// Follow the pointer with the current drag. `Drag::Place` moves the
@@ -242,7 +249,7 @@ impl Desktop {
         }
         let x = f32::from(at.x - b.origin.x);
         let y = f32::from(at.y - b.origin.y);
-        if let Some(p) = v.camera.ground_point(x, y, w, h)
+        if let Some(p) = v.camera.shown_in(w, h).ground_point(x, y, w, h)
             && let Some((title, _)) = v.view_of
         {
             let (d, a) = model::player_polar(p);

@@ -65,7 +65,7 @@ impl Scene {
             time: self.time,
             root: self.root,
             rest: self.rest,
-            camera: self.camera,
+            camera: self.camera.shown_in(size[0] as f32, size[1] as f32),
             overlay: self.overlay.clone(),
             follow: self.follow,
             size,

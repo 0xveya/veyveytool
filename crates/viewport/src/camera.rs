@@ -46,6 +46,20 @@ impl Camera {
         }
     }
 
+    /// This camera for a view of this size. A narrow one shows as much from
+    /// side to side as one that's a bit wider than tall, and more above and
+    /// below.
+    pub fn shown_in(&self, width: f32, height: f32) -> Self {
+        /// Wide enough for an enemy and the player beside it.
+        const NARROW: f32 = 1.25;
+        let wider = NARROW * height / width.max(1.0);
+        let mut shown = *self;
+        if wider > 1.0 {
+            shown.fov = 2.0 * ((self.fov * 0.5).tan() * wider).atan();
+        }
+        shown
+    }
+
     pub fn eye(&self) -> Vec3 {
         let (sy, cy) = self.yaw.sin_cos();
         let (sp, cp) = self.pitch.sin_cos();
