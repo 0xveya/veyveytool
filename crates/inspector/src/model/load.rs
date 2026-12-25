@@ -136,7 +136,7 @@ impl Catalog {
         let default_masks = params
             .as_ref()
             .and_then(|(p, _)| p.draw_mask(chr))
-            .filter(|m| !m.is_empty())
+            .filter(|masks| rig.shows(masks))
             .unwrap_or_else(|| rig.default_masks());
         Ok(Model {
             default_masks,

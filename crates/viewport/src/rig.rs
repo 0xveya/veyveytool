@@ -17,6 +17,14 @@ pub struct Rig {
     pub textures: Vec<Option<Arc<Texture>>>,
 }
 
+/// The groups up to the first gap: forms start at round numbers, such as
+/// 0 to 2 and 9 to 11 for Dark Souls III's Demon in Pain.
+fn first_form(masks: &[u8]) -> Vec<u8> {
+    let follows = |pair: &[u8]| pair[1] - pair[0] == 1;
+    let more = masks.windows(2).take_while(|pair| follows(pair)).count();
+    masks.iter().take(more + 1).copied().collect()
+}
+
 impl Rig {
     /// Mask groups used by the model's meshes, sorted.
     pub fn masks(&self) -> Vec<u8> {
@@ -26,8 +34,23 @@ impl Rig {
         m
     }
 
+    /// Whether anything of the model is drawn with these mask groups on.
+    pub fn shows(&self, masks: &[u8]) -> bool {
+        let mut groups = self.flver.meshes.iter().map(|mesh| mesh.mask());
+        groups.any(|group| group.is_none_or(|group| masks.contains(&group)))
+    }
+
     /// Default mask groups: weapons on, alternate forms, cloaks and damage off.
+    /// A model that would be invisible shows its first form.
     pub fn default_masks(&self) -> Vec<u8> {
+        let weapons = self.weapon_masks();
+        if self.shows(&weapons) {
+            return weapons;
+        }
+        first_form(&self.masks())
+    }
+
+    fn weapon_masks(&self) -> Vec<u8> {
         let mut out = Vec::new();
         for mesh in &self.flver.meshes {
             let Some(m) = mesh.mask() else { continue };
@@ -389,5 +412,17 @@ pub fn root_motion(anim: Option<&Animation>, time: f32) -> Mat4 {
             Mat4::from_translation(s.xyz()) * Mat4::from_rotation_y(s.w)
         }
         None => Mat4::IDENTITY,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::first_form;
+
+    #[test]
+    fn the_first_form_ends_at_a_gap() {
+        assert_eq!(first_form(&[0, 1, 2, 9, 10, 11]), [0, 1, 2]);
+        assert_eq!(first_form(&[3, 9]), [3]);
+        assert!(first_form(&[]).is_empty());
     }
 }

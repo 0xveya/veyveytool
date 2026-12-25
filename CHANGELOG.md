@@ -42,6 +42,8 @@ since your build.
   used to say that the animation is missing.
 - Bosses & AI: playing an attack is smooth. The whole window used to be drawn
   again for every frame, which was slowest with big bosses such as Bayle.
+- Bosses & AI: Dark Souls III's Demon in Pain and Demon from Below are no longer
+  invisible.
 - Bosses & AI: text no longer runs out of its box in the chart.
 
 ## 0.5.36 — 2026-12-24

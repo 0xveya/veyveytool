@@ -12,7 +12,7 @@ use veyveytool_inspector::model::{Animation, Camera, Model, Overlay, Renderer, r
 use veyveytool_inspector::{Catalog, Category, EnemyData};
 
 /// Bump when rendering, framing, resolution or the background changes.
-pub const RENDERER_VERSION: u32 = 2;
+pub const RENDERER_VERSION: u32 = 3;
 pub const WIDTH: u32 = 480;
 pub const HEIGHT: u32 = 300;
 /// Flat backdrop behind every still (RGB). Pixels that differ belong to the subject.
@@ -300,6 +300,7 @@ impl Studio {
         animation: &Animation,
         time: f32,
     ) {
+        let parts = parts.filter(|parts| model.0.rig.shows(parts));
         let overlay = Overlay {
             masks: parts.unwrap_or(&model.0.default_masks).clone(),
             rings: Vec::new(),

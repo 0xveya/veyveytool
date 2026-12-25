@@ -76,7 +76,9 @@ pub fn animation_id(name: &str) -> Option<u64> {
 impl Model {
     /// The mask groups an enemy with this model shows.
     pub fn parts<'a>(&'a self, enemy: &'a crate::EnemyData) -> &'a [u8] {
-        enemy.parts.as_ref().unwrap_or(&self.default_masks)
+        (enemy.parts.as_ref())
+            .filter(|parts| self.rig.shows(parts))
+            .unwrap_or(&self.default_masks)
     }
 
     pub fn animation_ids(&self) -> impl Iterator<Item = u64> + '_ {
