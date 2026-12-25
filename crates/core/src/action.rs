@@ -1,3 +1,7 @@
+use crate::{
+    connection::read_value,
+    step::{Step, takes_number},
+};
 use anyhow::{Context, Result, bail, ensure};
 use std::str::FromStr;
 use veyveytool_game::command_registry::ToggleAction;
@@ -20,7 +24,33 @@ pub fn argument(command: &Command) -> Option<&'static str> {
     }
 }
 
+/// Checks the value and returns what runs the command with it. Numbers can also
+/// be a [`Step`] from the value it has by then.
 pub fn prepare(
+    command: &'static Command,
+    value: Option<String>,
+) -> Result<impl FnOnce() -> Result<()>> {
+    let step = match value.as_deref() {
+        Some(value) if takes_number(command) => Step::parse(value)?,
+        _ => None,
+    };
+    for number in step.into_iter().flat_map(Step::numbers) {
+        drop(prepare_value(command, Some(number))?);
+    }
+    let as_it_is = (step.is_none())
+        .then(|| prepare_value(command, value))
+        .transpose()?;
+    Ok(move || {
+        if let Some(as_it_is) = as_it_is {
+            return as_it_is();
+        }
+        let step = step.context("No operation to execute")?;
+        let now = read_value(command).context("What it is set to now can't be read")?;
+        prepare_value(command, Some(step.from(&now)?))?()
+    })
+}
+
+fn prepare_value(
     command: &'static Command,
     value: Option<String>,
 ) -> Result<impl FnOnce() -> Result<()>> {

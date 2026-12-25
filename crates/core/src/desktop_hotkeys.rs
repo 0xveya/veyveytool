@@ -6,7 +6,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 pub use veyveytool_controller::{Gesture, Recorder, Timing as PadTiming};
-use veyveytool_games::Game;
+use veyveytool_games::{Command, Game};
 pub use veyveytool_hotkeys::{Binding, Desktop, combination, from_keystroke, open_settings};
 #[cfg(windows)]
 pub use veyveytool_hotkeys::{Listener, listen, set_recording, start_recording};
@@ -50,13 +50,18 @@ impl Hotkey {
 
     /// Whether its command runs with a value the user chooses.
     pub fn takes_value(&self) -> bool {
-        self.command != crate::saves::COMMAND
-            && crate::custom::GAMES.into_iter().any(|game| {
-                veyveytool_games::commands(game)
-                    .get_command(&self.command)
-                    .and_then(crate::action::template_value)
-                    .is_some()
-            })
+        self.is_any(|command| crate::action::template_value(command).is_some())
+    }
+
+    /// Whether that value is a number, which can go up and down as well.
+    pub fn takes_number(&self) -> bool {
+        self.is_any(crate::step::takes_number)
+    }
+
+    fn is_any(&self, is: impl Fn(&Command) -> bool) -> bool {
+        (crate::custom::GAMES.into_iter())
+            .filter_map(|game| veyveytool_games::commands(game).get_command(&self.command))
+            .any(is)
     }
 
     /// The value to run the command with; none while it is left empty.

@@ -4,6 +4,15 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.50 — 2026-12-25
+
+### Added
+
+- Global hotkeys can change a number instead of setting it: "up 0.25" and "down
+  0.25" as the value of Game Speed, for example, or "1 or 2" to switch between
+  the two. It works for every number in every game, and for
+  `veyveytool command run` too.
+
 ## 0.5.49 — 2026-12-25
 
 ### Added

@@ -1,7 +1,10 @@
 //! Global hotkeys for any game, and Dark Souls Remastered's own shortcuts.
 use super::*;
 use crate::app::capture::Capture;
-use veyveytool_core::desktop_hotkeys::{self, Desktop as DesktopKind, Hotkey};
+use veyveytool_core::{
+    desktop_hotkeys::{self, Desktop as DesktopKind, Hotkey},
+    step,
+};
 
 /// What applying the hotkeys does on this desktop.
 fn about_applying(desktop: DesktopKind) -> &'static str {
@@ -112,18 +115,26 @@ impl Desktop {
                     .flex_wrap()
                     .when_some(value, |s, value| {
                         s.child(
-                            div().w(dp(84.)).child(
-                                self.input(
-                                    context,
-                                    Field::HotkeyValue(index),
-                                    value,
-                                    "Value",
-                                    window,
-                                    cx,
-                                )
-                                .small()
-                                .text_center(),
-                            ),
+                            div()
+                                .id(("hotkey-value", index))
+                                .w(dp(84.))
+                                .when(hotkey.takes_number(), |s| {
+                                    s.tooltip(|window, cx| {
+                                        crate::app::widgets::tip(step::HINT, window, cx)
+                                    })
+                                })
+                                .child(
+                                    self.input(
+                                        context,
+                                        Field::HotkeyValue(index),
+                                        value,
+                                        "Value",
+                                        window,
+                                        cx,
+                                    )
+                                    .small()
+                                    .text_center(),
+                                ),
                         )
                     })
                     .child(self.capture_field(
