@@ -12,6 +12,7 @@ mod list;
 mod prompt;
 mod quick;
 mod runs;
+mod sidebar;
 mod view;
 mod windows;
 

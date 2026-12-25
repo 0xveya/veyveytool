@@ -6,6 +6,10 @@ since your build.
 
 ## Unreleased
 
+### Added
+
+- Saves opens up in the sidebar, like Practice, to jump to a game or profile.
+
 ### Changed
 
 - "All attacks" lists only the attacks in Dark Souls II too, with the number the

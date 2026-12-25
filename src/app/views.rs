@@ -8,7 +8,7 @@ mod workspace;
 
 pub(super) use home::processes_of;
 pub(super) use settings::SettingsPage;
-pub(super) use sidebar::Reorder;
+pub(super) use sidebar::{Reorder, below};
 
 use super::*;
 use gpui::component::ElementExt as _;
@@ -58,11 +58,12 @@ impl Desktop {
         for tab in [Tab::Home, Tab::Practice, Tab::Saves] {
             nav = nav.child(match tab {
                 Tab::Practice => self.practice_pages(location.tab == tab && !open, cx),
+                Tab::Saves => self.saves_group(location.tab == tab && !open, cx),
                 _ => self
                     .nav(
                         format!("nav-{tab:?}"),
                         tab.label(),
-                        if tab == Tab::Home { "home" } else { "saves" },
+                        "home",
                         Action::Go(Destination::Tab(tab)),
                         location.tab == tab && !open,
                         cx,

@@ -32,32 +32,16 @@ impl Desktop {
             reorder.sort(&mut pages, |page| SidebarItem::Page(*page));
         }
         let entity = cx.entity();
-        let heading = div()
-            .id("practice-heading")
-            .relative()
-            .child(self.nav(
-                "nav-Practice",
-                Tab::Practice.label(),
-                "gamepad",
-                Action::Go(Destination::Tab(Tab::Practice)),
-                active && folded,
-                cx,
-            ))
-            .when(!rail, |heading| {
-                heading.child(
-                    row().absolute().top_0().right_1().h_full().child(
-                        self.icon_button(
-                            "practice-fold",
-                            if folded { "chevron" } else { "expand" },
-                            if folded { "Show pages" } else { "Hide pages" },
-                            Action::Pin(PinEdit::Collapse(SidebarGroup::Practice)),
-                            true,
-                            cx,
-                        )
-                        .xsmall(),
-                    ),
-                )
-            })
+        let nav = self.nav(
+            "nav-Practice",
+            Tab::Practice.label(),
+            "gamepad",
+            Action::Go(Destination::Tab(Tab::Practice)),
+            active && folded,
+            cx,
+        );
+        let heading = self
+            .foldable(SidebarGroup::Practice, "pages", nav, cx)
             .context_menu(self.pages_menu(None, entity.clone()));
         let rows = pages.into_iter().map(|page| {
             let item = div()
@@ -76,21 +60,40 @@ impl Desktop {
         column()
             .gap_0p5()
             .child(heading)
-            .when(!folded, |group| {
-                group.child(
-                    column()
-                        .gap_0p5()
-                        .when(!rail, |pages| {
-                            pages
-                                .ml(dp(17.))
-                                .pl_2()
-                                .border_l_1()
-                                .border_color(rgb(BORDER))
-                        })
-                        .children(rows),
+            .when(!folded, |group| group.child(below(rail).children(rows)))
+            .into_any_element()
+    }
+
+    /// A destination of the sidebar with a button that shows or hides `what`
+    /// is below it.
+    pub(in crate::app) fn foldable(
+        &self,
+        group: SidebarGroup,
+        what: &str,
+        nav: impl IntoElement,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let pins = &self.ui.pins;
+        let folded = pins.is_collapsed(group);
+        div()
+            .id(SharedString::from(format!("{group:?}-heading")))
+            .relative()
+            .child(nav)
+            .when(!pins.is_rail(), |heading| {
+                heading.child(
+                    row().absolute().top_0().right_1().h_full().child(
+                        self.icon_button(
+                            format!("{group:?}-fold"),
+                            if folded { "chevron" } else { "expand" },
+                            format!("{} {what}", if folded { "Show" } else { "Hide" }),
+                            Action::Pin(PinEdit::Collapse(group)),
+                            true,
+                            cx,
+                        )
+                        .xsmall(),
+                    ),
                 )
             })
-            .into_any_element()
     }
 
     /// Hides `page`, and switches any page on or off.
@@ -369,6 +372,15 @@ impl Desktop {
             })
             .into_any_element()
     }
+}
+
+/// What a destination unfolds to, on a line below its icon.
+pub(in crate::app) fn below(rail: bool) -> Div {
+    column().gap_0p5().when(!rail, |rows| {
+        (rows.ml(dp(17.)).pl_2())
+            .border_l_1()
+            .border_color(rgb(BORDER))
+    })
 }
 
 /// Group workspaces by run, keeping the user's order within one. The first of

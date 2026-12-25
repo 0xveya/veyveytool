@@ -24,6 +24,8 @@ pub enum Group {
     /// The pages of Practice.
     #[serde(alias = "pinned")]
     Practice,
+    /// The games and profiles with saves, folded at first.
+    Saves,
     Workspaces,
 }
 
@@ -34,6 +36,8 @@ pub struct Sidebar {
     pages: Vec<Section>,
     hidden: Vec<Section>,
     collapsed: Vec<Group>,
+    /// Saves is unfolded.
+    saves: bool,
     /// The sidebar is collapsed to icons only.
     rail: bool,
 }
@@ -44,6 +48,7 @@ impl Default for Sidebar {
             pages: Section::ALL.into(),
             hidden: Vec::new(),
             collapsed: Vec::new(),
+            saves: false,
             rail: false,
         }
     }
@@ -68,7 +73,10 @@ impl Sidebar {
     }
 
     pub fn is_collapsed(&self, group: Group) -> bool {
-        self.collapsed.contains(&group)
+        match group {
+            Group::Saves => !self.saves,
+            _ => self.collapsed.contains(&group),
+        }
     }
 
     /// Whether the sidebar is collapsed to icons.
@@ -111,6 +119,7 @@ impl Sidebar {
                     self.pages.insert(to, page);
                 }
             }
+            Edit::Collapse(Group::Saves) => self.saves = !self.saves,
             Edit::Collapse(group) => {
                 if self.collapsed.contains(&group) {
                     self.collapsed.retain(|other| *other != group);
@@ -147,11 +156,24 @@ mod tests {
         );
         assert!(old.is_rail());
         assert!(old.is_collapsed(Group::Practice));
+        assert!(old.is_collapsed(Group::Saves));
         assert!(
             old.pages(Game::EldenRing).eq(Section::ALL
                 .into_iter()
                 .filter(|page| page.available(Game::EldenRing)))
         );
+    }
+
+    #[test]
+    fn saves_stay_unfolded() {
+        let mut sidebar = Sidebar::default();
+        sidebar.edit(Edit::Collapse(Group::Saves), Game::EldenRing);
+        assert!(!sidebar.is_collapsed(Group::Saves));
+        assert!(!sidebar.is_collapsed(Group::Practice));
+        let again: Sidebar = toml::from_str(&toml::to_string(&sidebar).unwrap()).unwrap();
+        assert!(!again.is_collapsed(Group::Saves));
+        sidebar.edit(Edit::Collapse(Group::Saves), Game::EldenRing);
+        assert!(sidebar.is_collapsed(Group::Saves));
     }
 
     #[test]
