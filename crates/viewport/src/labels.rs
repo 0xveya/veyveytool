@@ -20,7 +20,9 @@ const TEXT: [u8; 3] = [228, 230, 236];
 pub(super) fn guide_labels(overlay: &Overlay, toward: f32) -> Vec<Label> {
     let mut labels = Vec::new();
     let mut add = |at, text, rgb| labels.push(Label { at, text, rgb });
-    for zone in &overlay.zones {
+    // Touching the enemy is no ring that can be seen.
+    let zones = overlay.zones.iter().filter(|zone| zone.to >= 0.1);
+    for zone in zones {
         let span = zone.span();
         let outer = zone.to.max(zone.from + 0.1);
         let rgb = shade(overlay.accent, 1.35);
@@ -71,10 +73,12 @@ pub(super) fn guide_labels(overlay: &Overlay, toward: f32) -> Vec<Label> {
 pub(super) struct Occupied(Vec<[f32; 4]>);
 
 impl Occupied {
-    /// Takes the space of `text` centered on (x, y), unless some is taken.
+    /// Takes the space of `text` centered on (x, y) and some around it, unless
+    /// some is taken.
     pub fn claim(&mut self, x: f32, y: f32, text: &str, scale: usize) -> bool {
         let w = (text_columns(text) * scale) as f32 / 2.0 + 2.0;
         let h = (7 * scale) as f32 / 2.0 + 2.0;
+        let (w, h) = (w + (4 * scale) as f32, h + (2 * scale) as f32);
         let rect = [x - w, y - h, x + w, y + h];
         let overlaps =
             |r: &[f32; 4]| rect[0] < r[2] && r[0] < rect[2] && rect[1] < r[3] && r[1] < rect[3];
@@ -155,8 +159,8 @@ mod tests {
         assert!(occupied.claim(100.0, 50.0, "8 m", 1));
         assert!(!occupied.claim(110.0, 52.0, "8 m", 1));
         // Clear of the first label; the refused one doesn't block it.
-        assert!(occupied.claim(125.0, 52.0, "8 m", 1));
-        assert!(occupied.claim(100.0, 62.0, "8 m", 1));
+        assert!(occupied.claim(135.0, 52.0, "8 m", 1));
+        assert!(occupied.claim(100.0, 66.0, "8 m", 1));
     }
 
     #[test]
