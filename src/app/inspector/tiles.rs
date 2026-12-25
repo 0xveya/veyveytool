@@ -133,7 +133,7 @@ pub(super) fn legend(words: bool) -> Div {
                         return row.child(muted(mark.label()).text_size(dp(11.)));
                     }
                     row.tooltip(move |window, cx| {
-                        gpui::component::tooltip::Tooltip::new(mark.label()).build(window, cx)
+                        crate::app::widgets::tip(mark.label(), window, cx)
                     })
                 })
         }))
@@ -445,9 +445,7 @@ impl Desktop {
             .hover(|s| s.bg(rgb(HOVER)))
             .cursor_pointer()
             .when(small, |d| d.flex().items_center())
-            .tooltip(move |window, cx| {
-                gpui::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
-            })
+            .tooltip(move |window, cx| crate::app::widgets::tip(tooltip.clone(), window, cx))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, _, cx| {

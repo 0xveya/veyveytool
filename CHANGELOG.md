@@ -28,6 +28,7 @@ since your build.
 ### Fixed
 
 - The original Dark Souls II read where characters face from the wrong place.
+- A tooltip no longer covers a right-click menu that was just opened.
 
 ## 0.5.47 — 2026-12-25
 

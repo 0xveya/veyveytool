@@ -304,9 +304,7 @@ impl Desktop {
             })
             .child(div().w_full().min_w_0().child(text))
             .when(!question && !node.text.is_empty(), |d| {
-                d.tooltip(move |window, cx| {
-                    gpui::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
-                })
+                d.tooltip(move |window, cx| crate::app::widgets::tip(tooltip.clone(), window, cx))
             })
             .when_some(place, |d, place| {
                 grab(d).on_click(cx.listener(move |this, _, _, cx| {

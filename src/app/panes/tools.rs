@@ -206,7 +206,7 @@ impl Desktop {
         use veyveytool_core::ds1_practice::{Action as Practice, Meter, Preference};
         if self.snapshot.ds1_temporal_aa == Some(true) {
             view = view.child(muted("Temporal AA enabled").id("temporal-aa-status").tooltip(|window, cx| {
-                gpui::component::tooltip::Tooltip::new("Temporal AA can hide debug drawing. Change AA in the game's graphics settings if needed.").build(window, cx)
+                crate::app::widgets::tip("Temporal AA can hide debug drawing. Change AA in the game's graphics settings if needed.", window, cx)
             }));
         }
         view = view.child(muted("Practice preferences").text_size(dp(12.)).pt_3());

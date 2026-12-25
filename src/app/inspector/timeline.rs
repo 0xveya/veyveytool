@@ -435,8 +435,7 @@ impl Desktop {
                         .rounded(dp(3.))
                         .bg(rgba((color << 8) | if active { 0xff } else { 0xa0 }))
                         .tooltip(move |window, cx| {
-                            gpui::component::tooltip::Tooltip::new(tooltip.clone())
-                                .build(window, cx)
+                            crate::app::widgets::tip(tooltip.clone(), window, cx)
                         }),
                 );
             }

@@ -163,7 +163,7 @@ pub(super) fn enemy_tooltip(
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let ai = if has_ai { "" } else { " · No AI script" };
     let details = format!("{}{ai}", enemy_details(enemy));
-    move |window, cx| gpui::component::tooltip::Tooltip::new(details.clone()).build(window, cx)
+    move |window, cx| crate::app::widgets::tip(details.clone(), window, cx)
 }
 
 pub(super) fn group_header(label: &'static str, count: usize) -> Div {
@@ -476,8 +476,7 @@ pub(super) fn pin_button(
         .cursor_pointer()
         .hover(|s| s.bg(rgb(BORDER)))
         .tooltip(move |window, cx| {
-            gpui::component::tooltip::Tooltip::new(if pinned { "Unpin" } else { "Pin to top" })
-                .build(window, cx)
+            crate::app::widgets::tip(if pinned { "Unpin" } else { "Pin to top" }, window, cx)
         })
         .on_click(cx.listener(move |this, _, window, cx| {
             cx.stop_propagation();

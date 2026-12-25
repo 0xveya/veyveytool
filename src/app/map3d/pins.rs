@@ -226,9 +226,7 @@ impl Pin {
                 set_hovered_pin(&mut this.maps.map3d.hover.pin, &hover_key, *is_over);
                 cx.notify();
             }))
-            .tooltip(move |window, cx| {
-                gpui::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
-            })
+            .tooltip(move |window, cx| crate::app::widgets::tip(tooltip.clone(), window, cx))
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 match &target {

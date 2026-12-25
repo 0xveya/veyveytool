@@ -494,7 +494,7 @@ impl Desktop {
                         .child(icon("close").size(dp(12.)))
                         .tooltip(move |window, cx| {
                             let text = format!("Remove {text}");
-                            gpui::component::tooltip::Tooltip::new(text).build(window, cx)
+                            crate::app::widgets::tip(text, window, cx)
                         })
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.action(action.clone(), window, cx)

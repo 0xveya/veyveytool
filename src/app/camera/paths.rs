@@ -387,10 +387,11 @@ impl Desktop {
                 div()
                     .id("key-tension")
                     .tooltip(|window, cx| {
-                        gpui::component::tooltip::Tooltip::new(
+                        crate::app::widgets::tip(
                             "How tightly the path bends through this key",
+                            window,
+                            cx,
                         )
-                        .build(window, cx)
                     })
                     .child(self.photo_slider(Track::Tension, node.tension, window, cx)),
             )

@@ -100,7 +100,7 @@ fn character(taken: &Taken) -> Div {
                 .id("save-killed")
                 .when(!killed.is_empty(), |this| {
                     this.tooltip(move |window, cx| {
-                        gpui::component::tooltip::Tooltip::new(names.clone()).build(window, cx)
+                        crate::app::widgets::tip(names.clone(), window, cx)
                     })
                 }),
         );

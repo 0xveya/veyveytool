@@ -256,9 +256,7 @@ impl Desktop {
                     rgb(MUTED).into()
                 })
                 .child(label(line).flex_1().truncate())
-                .tooltip(move |window, cx| {
-                    gpui::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
-                })
+                .tooltip(move |window, cx| crate::app::widgets::tip(tooltip.clone(), window, cx))
                 .into_any_element(),
         )
     }

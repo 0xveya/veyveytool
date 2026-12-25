@@ -5,6 +5,8 @@ use gpui::component::{
     ElementExt as _, IndexPath,
     menu::{DropdownMenu as _, PopupMenuItem},
     select::{SearchableVec, Select, SelectEvent, SelectState},
+    text::Text,
+    tooltip::Tooltip,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -27,6 +29,17 @@ pub(super) struct SelectEntry {
     width: Rc<Cell<Pixels>>,
     _subscription: Subscription,
 }
+
+/// A tooltip, which stays away while a menu is open: one that was about to
+/// come when the menu opened would cover it.
+pub(super) fn tip(text: impl Into<Text>, window: &mut Window, cx: &mut App) -> gpui::AnyView {
+    let in_menu = |context: &KeyContext| context.contains("PopupMenu");
+    if window.context_stack().iter().any(in_menu) {
+        return cx.new(|_| gpui::Empty).into();
+    }
+    Tooltip::new(text).build(window, cx)
+}
+
 impl Desktop {
     pub(super) fn game_picker(&self, cx: &Context<Self>) -> AnyElement {
         let selected = self.context().game;
@@ -310,7 +323,7 @@ impl SettingsSection {
                         .text_color(rgb(MUTED))
                         .child(icon("repeat").size(dp(14.)))
                         .tooltip(move |window, cx| {
-                            gpui::component::tooltip::Tooltip::new(about.clone()).build(window, cx)
+                            crate::app::widgets::tip(about.clone(), window, cx)
                         })
                 }))
         };
@@ -518,11 +531,14 @@ pub(super) fn axis_tip(
         .child(name)
         .cursor_pointer()
         .tooltip(move |window, cx| {
-            gpui::component::tooltip::Tooltip::new(match axis {
-                0 => "Right / left · drag to orbit",
-                1 => "Top / bottom · drag to orbit",
-                _ => "Front / back · drag to orbit",
-            })
-            .build(window, cx)
+            crate::app::widgets::tip(
+                match axis {
+                    0 => "Right / left · drag to orbit",
+                    1 => "Top / bottom · drag to orbit",
+                    _ => "Front / back · drag to orbit",
+                },
+                window,
+                cx,
+            )
         })
 }

@@ -249,11 +249,10 @@ impl Desktop {
                         }),
                     )
                     .tooltip(move |window, cx| {
-                        gpui::component::tooltip::Tooltip::new(format!(
+                        crate::app::widgets::tip(format!(
                             "Key {} · drag to move, Shift-drag for height, double-click to look through",
                             i + 1
-                        ))
-                        .build(window, cx)
+                        ), window, cx)
                     })
                     .into_any_element(),
             );

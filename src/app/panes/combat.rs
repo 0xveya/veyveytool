@@ -171,10 +171,11 @@ impl Desktop {
         if !target.defenses.is_empty() {
             view = view.child(label("Damage taken").id("target-damage-taken").tooltip(
                 |window, cx| {
-                    gpui::component::tooltip::Tooltip::new(
+                    crate::app::widgets::tip(
                         "Share of each hit type's damage this enemy takes",
+                        window,
+                        cx,
                     )
-                    .build(window, cx)
                 },
             ));
             view = view.child(
@@ -219,10 +220,7 @@ impl Desktop {
                 muted("Resistance meters disabled")
                     .id("resistance-meter-status")
                     .tooltip(|window, cx| {
-                        gpui::component::tooltip::Tooltip::new(
-                            "Enable resistance meters in Utility",
-                        )
-                        .build(window, cx)
+                        crate::app::widgets::tip("Enable resistance meters in Utility", window, cx)
                     }),
             );
         }

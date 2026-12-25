@@ -507,9 +507,7 @@ impl Desktop {
                     .flex_1()
                     .min_w_0()
                     .when(!show_input, |input| input.hidden())
-                    .tooltip(move |window, cx| {
-                        gpui::component::tooltip::Tooltip::new(tip).build(window, cx)
-                    })
+                    .tooltip(move |window, cx| crate::app::widgets::tip(tip, window, cx))
                     .child(input.small().when(is_filtered, |input| {
                         input.suffix(muted(matches.to_string()).text_size(dp(12.)))
                     })),
@@ -607,9 +605,7 @@ impl Desktop {
                 .truncate()
                 .text_size(dp(12.))
                 .text_color(danger)
-                .tooltip(move |window, cx| {
-                    gpui::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
-                })
+                .tooltip(move |window, cx| crate::app::widgets::tip(text.clone(), window, cx))
         });
         Some(
             column()

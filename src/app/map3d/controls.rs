@@ -396,9 +396,7 @@ impl Desktop {
                     .when(active, |d| d.bg(rgba((accent << 8) | 0x38)))
                     .hover(|d| d.bg(rgb(HOVER)))
                     .cursor_pointer()
-                    .tooltip(move |window, cx| {
-                        gpui::component::tooltip::Tooltip::new(tip).build(window, cx)
-                    })
+                    .tooltip(move |window, cx| crate::app::widgets::tip(tip, window, cx))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();

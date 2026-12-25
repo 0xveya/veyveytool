@@ -120,7 +120,7 @@ impl Desktop {
                     .rounded(dp(4.))
                     .bg(rgba(0x111114cc))
                     .tooltip(move |window, cx| {
-                        gpui::component::tooltip::Tooltip::new(timings.clone()).build(window, cx)
+                        crate::app::widgets::tip(timings.clone(), window, cx)
                     })
                     .child(muted(contents).text_size(dp(11.))),
             )

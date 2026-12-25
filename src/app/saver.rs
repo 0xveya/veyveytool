@@ -574,9 +574,7 @@ impl Desktop {
                 .text_size(dp(11.))
                 .text_color(rgb(0xf85149))
                 .child("Not saved")
-                .tooltip(move |window, cx| {
-                    gpui::component::tooltip::Tooltip::new(error.clone()).build(window, cx)
-                })
+                .tooltip(move |window, cx| crate::app::widgets::tip(error.clone(), window, cx))
                 .into_any_element(),
         )
     }

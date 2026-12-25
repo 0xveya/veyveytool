@@ -153,9 +153,7 @@ impl Desktop {
                 .hover(|line| line.text_color(rgb(TEXT)))
                 .child(icon("saves").size(dp(14.)))
                 .child(label(name).min_w_0().truncate())
-                .tooltip(move |window, cx| {
-                    gpui::component::tooltip::Tooltip::new(full.clone()).build(window, cx)
-                })
+                .tooltip(move |window, cx| crate::app::widgets::tip(full.clone(), window, cx))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     let choose = SavesAction::ChooseFile(Some(game));
                     this.action(Action::Saves(choose), window, cx);

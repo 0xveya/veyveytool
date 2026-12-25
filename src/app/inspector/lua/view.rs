@@ -109,13 +109,11 @@ impl CodeRows {
         })
         .tooltip(move |offset, window, cx| {
             let symbol = symbols.iter().find(|s| s.span.contains(&offset))?;
-            Some(
-                gpui::component::tooltip::Tooltip::new(format!(
-                    "{:?} · {}",
-                    symbol.key.kind, symbol.key.raw
-                ))
-                .build(window, cx),
-            )
+            Some(crate::app::widgets::tip(
+                format!("{:?} · {}", symbol.key.kind, symbol.key.raw),
+                window,
+                cx,
+            ))
         })
         .into_any_element()
     }

@@ -311,9 +311,7 @@ impl Desktop {
         let full_title = format!("{}\n{}", title, geometry.originals[id]);
         let heading = div()
             .id(SharedString::from(format!("flow-heading-{id}")))
-            .tooltip(move |window, cx| {
-                gpui::component::tooltip::Tooltip::new(full_title.clone()).build(window, cx)
-            })
+            .tooltip(move |window, cx| crate::app::widgets::tip(full_title.clone(), window, cx))
             .text_size(px(if plain { 12. * scale } else { 10. * scale }))
             .line_height(px(17. * scale))
             .text_color(rgb(if plain { TEXT } else { MUTED }))
