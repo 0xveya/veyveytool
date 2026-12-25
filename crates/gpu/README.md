@@ -24,7 +24,7 @@ not at startup, and falls back to the CPU renderer when none opens (or with
 shows which one is drawing.
 
 `map` (`pub mod map`) provides an instanced 3D map/environment renderer on
-`wgpu` with CPU fallback: unique meshes upload once into shared vertex/index
+`wgpu`, which needs a GPU: unique meshes upload once into shared vertex/index
 buffers, per-frame CPU frustum culling and layer bitmask filtering pack visible
 instances into a dynamic instance buffer, and the map shader supports
 `MapShading` (`MatCap`, `Textured`, `Depth`, `Wireframe`) plus ceiling and

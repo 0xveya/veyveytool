@@ -13,6 +13,9 @@ middle of an attempt.
 that end a split, new games and the time played. It's told what it sees and
 never touches a game itself.
 
+`Look` is how the list and the overlay look: columns, colors and sizes. `Quick`
+is what a hotkey can do to the run that's counted.
+
 `import` reads what AutoHitCounter, HitCounterManager and peepoRun saved: runs
 with their hits, hotkeys and overlay looks, as `Found`. It only reads.
 `cargo run --example found PATH` prints what it finds in a file or folder.

@@ -1,4 +1,4 @@
-//! Instanced 3D map/environment renderer on `wgpu` (with CPU fallback).
+//! Instanced 3D map/environment renderer on `wgpu`.
 //!
 //! Unique map meshes are uploaded ONCE into a shared vertex/index buffer.
 //! Every frame, CPU frustum culling + layer bitmask filtering packs only

@@ -29,8 +29,8 @@ bindings and command catalog exposed here.
   HUD, pause, speed, time of day, stealth and model hiding), reading controllers via
   `veyveytool-controller::PadReader`, persisting paths/spots/slots/config in
   `data.sqlite`, and (with feature `overlay`) publishing world-space keyframe
-  markers and sampling/blocking in-game keyboard and mouse input through
-  `veyveytool-overlay-host`.
+  markers and sampling/blocking in-game keyboard, mouse and gamepad input
+  through `veyveytool-overlay-host`.
 - `fights`: records boss fights in Elden Ring once per frame while recording is
   on (`Control`, `Action`, `Status`) into `veyveytool-storage`'s `Fights`, and
   sums stored attempts up (`summary`). The format and the rules for how an
@@ -44,13 +44,20 @@ bindings and command catalog exposed here.
   (including `camera <er|ds1|ds2|ds3> ...` and `overlay <game> ...`).
 - `input`: virtual keyboard (uinput on Linux, `SendInput` scancodes on
   Windows) and virtual gamepad (Linux) for `agent key`/`pad` and DSR lock-on.
+- `hits`: hits on the player, new games and event flags of the attached game,
+  for `veyveytool-hits`; `ready`: runs to start from, with every boss of a game
+  or only those the story needs.
+- `facts`: what a save made right now is about, such as the boss and the level;
+  `save_settings`: switches that come with a save.
+- `own`, `saves`: commands of veyveytool itself for hotkeys, such as
+  `veyveytool command run --game ds3 saves next`.
 - `startup_spawn`: new-game item spawn config (`startup-spawn.toml`).
 - `acts`: act names per game and enemy, with share-code import and export.
 - `presets`, `custom`: named layout presets and custom workspaces (built on `veyveytool-workspaces`).
-- Act names, presets, custom workspaces, saved layouts, map instances, camera
-  data and event log history are stored in `data.sqlite` through
-  `veyveytool-storage`; their `load`/`save` calls block on the database, so
-  frontends call them off the UI thread.
+- Act names, presets, custom workspaces, saved layouts, map instances, runs,
+  tallies, icons, camera data and event log history are stored in
+  `data.sqlite` through `veyveytool-storage`; their `load`/`save` calls block on
+  the database, so frontends call them off the UI thread.
 - `desktop_hotkeys`: cross-game global hotkeys (built on `veyveytool-hotkeys`),
   each with an optional controller gesture (`pad`, recognized by
   `veyveytool-controller`; `pad_bindings` validates them).

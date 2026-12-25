@@ -1,7 +1,7 @@
 # veyveytool-ds2
 
-Dark Souls II, both the original release (1.0.10) and Scholar of the First Sin
-(1.03).
+Dark Souls II, both the original release (1.0.10 to 1.0.12) and Scholar of the
+First Sin (1.0.1 to 1.0.3).
 
 - **Practice (`player`, `target`, `utility`, `chr_ctrl`, `speffect`)**: no death,
   no damage, no hit, one shot, stats, souls, stamina, speed, special effects,
