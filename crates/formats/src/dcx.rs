@@ -349,11 +349,80 @@ thread_local! {
     static KRAKEN: RefCell<oozextract::Extractor> = RefCell::new(oozextract::Extractor::new());
 }
 
+/// Oodle packs this much at a time.
+#[cfg(feature = "oodle")]
+const BLOCK: usize = 0x40000;
+
+/// Splits Kraken data for `expected` bytes into its blocks, if none of them
+/// needs an earlier one. The games' files are all like that.
+#[cfg(feature = "oodle")]
+fn independent_blocks(payload: &[u8], expected: usize) -> Option<Vec<&[u8]>> {
+    let mut blocks = Vec::new();
+    let (mut rest, mut left) = (payload, expected);
+    while left > 0 {
+        // 0x80: starts anew. 0x40: stored as it is.
+        let (&head, &decoder) = (rest.first()?, rest.get(1)?);
+        if head & 0x8F != 0x8C || decoder & 0x7F != 6 {
+            return None;
+        }
+        let size = left.min(BLOCK);
+        let len = 2 + if head & 0x40 != 0 {
+            size
+        } else {
+            let [a, b, c] = *rest.get(2..)?.first_chunk()?;
+            let packed = u32::from_be_bytes([0, a, b, c]) as usize & 0x3FFFF;
+            let checksum = if decoder & 0x80 != 0 { 3 } else { 0 };
+            match packed {
+                // One byte over and over.
+                0x3FFFF => 4,
+                _ => 3 + checksum + packed + 1,
+            }
+        };
+        let (block, next) = rest.split_at_checked(len)?;
+        blocks.push(block);
+        rest = next;
+        left -= size;
+    }
+    Some(blocks)
+}
+
+/// Unpacks independent blocks at the same time. `false` if one is damaged.
+#[cfg(feature = "oodle")]
+fn kraken_parallel(blocks: &[&[u8]], expected: usize, out: &mut impl Output) -> bool {
+    use rayon::prelude::*;
+    out.reserve(expected);
+    let unpacked = out.spare()[..expected]
+        .par_chunks_mut(BLOCK)
+        .zip(blocks)
+        .all(|(out, block)| kraken_block(block, out).is_ok());
+    if unpacked {
+        // SAFETY: all `expected` bytes were written.
+        unsafe { out.advance(expected) };
+    }
+    unpacked
+}
+
+/// Unpacks an independent block and fills `out` with it.
+#[cfg(feature = "oodle")]
+fn kraken_block(block: &[u8], out: &mut [MaybeUninit<u8>]) -> Result<()> {
+    out.fill(MaybeUninit::new(0));
+    // SAFETY: every byte was just written.
+    let out = unsafe { &mut *(std::ptr::from_mut(out) as *mut [u8]) };
+    let written = kraken_blocks(block, out)?;
+    ensure!(written == out.len(), "a Kraken block ends too soon");
+    Ok(())
+}
+
 #[cfg(feature = "oodle")]
 fn kraken(payload: &[u8], expected: usize, out: &mut impl Output) -> Result<()> {
-    // Oodle wants the output's size up front and reads on in blocks of this
-    // size, so a header that lies about it is found out by a part of it.
-    const BLOCK: usize = 0x40000;
+    if expected > BLOCK
+        && let Some(blocks) = independent_blocks(payload, expected)
+        && kraken_parallel(&blocks, expected, out)
+    {
+        return Ok(());
+    }
+    // Oodle wants the output's size up front and reads on in blocks, so a
+    // header that lies about it is found out by a part of it.
     let mut size = reserve(payload, expected).next_multiple_of(BLOCK);
     loop {
         size = size.min(expected);

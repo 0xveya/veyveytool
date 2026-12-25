@@ -12,6 +12,7 @@ since your build.
   0.7 seconds sooner. For that, 38 MB are kept in the cache folder.
 - Memory that reading game files needed is given back a few seconds later, in
   every game.
+- Elden Ring's and Sekiro's game files are unpacked on every processor core.
 
 ## 0.5.41 — 2026-12-25
 

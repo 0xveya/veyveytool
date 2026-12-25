@@ -8602,6 +8602,7 @@ dependencies = [
  "flate2",
  "memchr",
  "oozextract",
+ "rayon",
  "ruzstd",
  "veyveytool-arena",
 ]
