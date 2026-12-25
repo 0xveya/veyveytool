@@ -61,6 +61,10 @@ since your build.
   import says how much it takes before it starts and never fills up the disk.
   Your copies and the other organizer's files never change each other.
 
+### Fixed
+
+- "Kill All But Target" works in Elden Ring 1.17.2.
+
 ## 0.5.54 — 2026-12-25
 
 ### Fixed

@@ -273,6 +273,7 @@ fn update_list() -> (i32, i32) {
     match version::<EldenRingVersion>() {
         Some(v) if v <= Version1_6_0 => (0x18f10, 0x18f18),
         Some(Version1_7_0 | Version2_0_0) => (0x1f1b0, 0x1f1b8),
+        Some(Version2_7_2) => (0x1f1c8, 0x1f1d0),
         _ => (0x1f1b8, 0x1f1c0),
     }
 }
