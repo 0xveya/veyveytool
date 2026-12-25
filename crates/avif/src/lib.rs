@@ -1,0 +1,20 @@
+#![doc = include_str!("../README.md")]
+#![forbid(unsafe_code)]
+mod boxes;
+mod color;
+mod container;
+mod frames;
+#[cfg(test)]
+mod tests;
+
+pub use container::Avif;
+pub use frames::{Frame, Frames};
+
+/// The most pixels a picture is wide or high.
+pub const MAX_SIDE: u32 = 1024;
+/// The most pictures an animation has.
+pub const MAX_FRAMES: usize = 1000;
+/// The most pixels all pictures have together, so none takes forever.
+pub const MAX_PIXELS: u64 = 64_000_000;
+/// The most bytes a file has.
+pub const MAX_BYTES: usize = 4 << 20;

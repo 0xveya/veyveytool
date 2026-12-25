@@ -145,6 +145,7 @@ members = [
     "crates/notices",
     "crates/runs",
     "crates/saves",
+    "crates/avif",
     "crates/fxr",
     "crates/sfx",
     "crates/overlay",
@@ -200,6 +201,13 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.veyveytool-flver]
 opt-level = 3
+[profile.dev.package.veyveytool-avif]
+opt-level = 3
+# Its debug checks look at every access to a picture, which makes it twenty times slower.
+[profile.dev.package.rav1d]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
 [profile.dev.package.veyveytool-textures]
 opt-level = 3
 [profile.dev.package.veyveytool-fxr]
