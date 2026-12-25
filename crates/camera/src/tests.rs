@@ -1280,6 +1280,35 @@ fn quarter_tilts_and_resets_glide_and_end_exactly() {
 }
 
 #[test]
+fn the_slowest_flight_gets_as_far_in_small_steps_far_from_the_origin() {
+    let mut s = Settings::default();
+    s.set_feel(Feel {
+        speed: Feel::SPEED[0],
+        turning: Feel::TURNING[0],
+        smoothness: Feel::SMOOTHNESS[1],
+        invert_y: false,
+    });
+    let far = Vec3::new(3000., 500., -3000.);
+    let actions = [MoveRight, Slower].into_iter().collect();
+    let way = |steps: u32, dt: f32| {
+        let mut c = Controller::new(Pose {
+            position: far,
+            ..Pose::default()
+        });
+        for _ in 0..steps {
+            c.update(&Input::default(), &actions, &s, dt);
+        }
+        c.pose().position.x - far.x
+    };
+    // Ten seconds, one of them lost to the soft start.
+    let expected = s.movement_speed * s.slow_multiplier * 60. * 9.;
+    for (steps, dt) in [(600, 1. / 60.), (10_000, 1. / 1000.)] {
+        let way = way(steps, dt);
+        assert!((way - expected).abs() < 0.002, "{way} for {expected}");
+    }
+}
+
+#[test]
 fn flying_starts_and_stops_softly_without_being_asked() {
     let s = Settings::default();
     let mut c = Controller::new(Pose::default());

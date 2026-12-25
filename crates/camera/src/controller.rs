@@ -12,6 +12,9 @@ pub struct Controller {
     zoom: f32,
     /// What is left of a quarter tilt or of tilting back upright.
     roll: f32,
+    /// Movement too small for the position to take in yet: far from the origin
+    /// a slow step is less than a coordinate can tell apart.
+    rest: Vec3,
     elapsed: f64,
 }
 
@@ -78,9 +81,10 @@ fn zoom_scale(fov: f32, reference: f32) -> f32 {
 }
 
 /// Smoothing decays exponentially and never reaches zero by itself; stop
-/// the residue so a released stick leaves the camera completely still.
-fn settle(v: &mut Vec3) {
-    if v.length_squared() < 1e-12 {
+/// the residue so a released stick leaves the camera completely still. A slow
+/// start is just as small, but on its way to a `target`.
+fn settle(v: &mut Vec3, target: Vec3) {
+    if target == Vec3::ZERO && v.length_squared() < 1e-12 {
         *v = Vec3::ZERO;
     }
 }
@@ -101,6 +105,7 @@ impl Controller {
             angular: Vec3::ZERO,
             zoom: 0.,
             roll: 0.,
+            rest: Vec3::ZERO,
             elapsed: 0.,
         }
     }
@@ -114,6 +119,7 @@ impl Controller {
         self.angular = Vec3::ZERO;
         self.zoom = 0.;
         self.roll = 0.;
+        self.rest = Vec3::ZERO;
     }
 
     /// Seconds in which a quarter tilt or a reset gets most of the way.
@@ -184,24 +190,20 @@ impl Controller {
             if s.invert_y {
                 turn.x *= -1.;
             }
-            let movement = integrate(
-                &mut self.velocity,
-                movement * speed * s.movement_speed,
-                s.movement_glide,
-                frames,
-            );
-            let rotation = integrate(
-                &mut self.angular,
-                turn * s.rotation_speed
-                    * zoom_scale(self.pose.fov, self.reset_fov)
-                    * if slow { speed } else { 1. },
-                s.rotation_glide,
-                frames,
-            );
-            settle(&mut self.velocity);
-            settle(&mut self.angular);
+            let velocity = movement * speed * s.movement_speed;
+            let movement = integrate(&mut self.velocity, velocity, s.movement_glide, frames);
+            let angular = turn
+                * s.rotation_speed
+                * zoom_scale(self.pose.fov, self.reset_fov)
+                * if slow { speed } else { 1. };
+            let rotation = integrate(&mut self.angular, angular, s.rotation_glide, frames);
+            settle(&mut self.velocity, velocity);
+            settle(&mut self.angular, angular);
             let q = self.pose.orientation;
-            self.pose.position += q * Vec3::new(movement.x, 0., movement.z) + Vec3::Y * movement.y;
+            let step = q * Vec3::new(movement.x, 0., movement.z) + Vec3::Y * movement.y + self.rest;
+            let position = self.pose.position + step;
+            self.rest = step - (position - self.pose.position);
+            self.pose.position = position;
             self.pose.orientation =
                 (look(q, rotation.y, rotation.x) * Quat::from_rotation_z(rotation.z)).normalize();
             let zoom = axis(IncreaseFov, DecreaseFov);

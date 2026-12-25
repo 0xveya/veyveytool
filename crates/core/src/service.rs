@@ -368,9 +368,8 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                         _ = spawn_ticker.tick(), if state.spawn_job.is_some() => { state.spawn_one(); }
                         _ = ticker.tick(), if (state.snapshot.connection.is_some() || state.camera.is_some()) && state.game != Game::DarkSouls1 => {
                             if state.snapshot.connection.is_some() {
-                                let guard = state.camera_guard().await;
                                 state.poll();
-                                drop(guard);
+                                state.poll_save_settings().await;
                                 if state.snapshot.connection.is_none()
                                     && let Err(error) = state.stop_camera().await
                                 {
@@ -378,7 +377,10 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                                 }
                             }
                         }
-                        _ = ds1_ticker.tick(), if state.snapshot.connection.is_some() && state.game == Game::DarkSouls1 => { state.poll(); }
+                        _ = ds1_ticker.tick(), if state.snapshot.connection.is_some() && state.game == Game::DarkSouls1 => {
+                            state.poll();
+                            state.poll_save_settings().await;
+                        }
                         _ = settings_ticker.tick() => {
                             let changed = state.reload_changed_files();
                             // It was reported when it failed first.
@@ -448,8 +450,10 @@ struct State {
     presets_modified: [Option<std::time::SystemTime>; 4],
 }
 impl State {
-    // The game crates keep the attachment in a global. Hold the frame
-    // worker's lock through the entire operation, including async warps.
+    /// Keeps the camera still through an entire operation, async warps
+    /// included, so that they don't change the game against each other. Not
+    /// for polling: it takes longer than a frame of the game, and the camera
+    /// would stutter with every poll.
     async fn camera_guard(&self) -> Option<tokio::sync::OwnedMutexGuard<crate::camera::Session>> {
         Some(self.camera.as_ref()?.session.clone().lock_owned().await)
     }
@@ -509,7 +513,10 @@ impl State {
             );
             self.start_camera(false)?;
         }
-        let mut guard = self.camera_guard().await;
+        let mut guard = match request {
+            Request::WatchMap(_) | Request::Facts(_) => None,
+            _ => self.camera_guard().await,
+        };
         match request {
             Request::External { command, reply, .. } if camera_agent => {
                 let result = guard
@@ -798,7 +805,6 @@ impl State {
                 self.snapshot.events = history;
             }
         }
-        self.poll_save_settings();
         self.poll_hits();
         self.poll_map();
         self.snapshot.diagnostics = vec![
@@ -837,8 +843,12 @@ impl State {
     }
 
     /// Turn on and off what the loaded save comes with.
-    fn poll_save_settings(&mut self) {
+    async fn poll_save_settings(&mut self) {
         use crate::save_settings::{Character, InGame};
+        if self.snapshot.connection.is_none() {
+            return;
+        }
+        let _guard = self.camera_guard().await;
         let is_ready = self.game != Game::DarkSouls1 || self.snapshot.ds1_ready;
         let character = match self.snapshot.player_loaded {
             false => Character::Away,

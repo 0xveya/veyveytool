@@ -203,7 +203,7 @@ fn frame_worker_serializes_and_stops_before_detach() -> Result<()> {
             drop(guard);
             tokio::time::timeout(std::time::Duration::from_secs(2), async {
                 while shared.lock().await.tool.playback.time() <= position {
-                    tokio::time::sleep(FRAME).await;
+                    tokio::time::sleep(IDLE_TICK).await;
                 }
             })
             .await?;

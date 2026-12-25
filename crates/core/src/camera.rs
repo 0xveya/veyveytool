@@ -66,7 +66,13 @@ pub fn supported(game: Game) -> bool {
 pub fn key(game: Game) -> &'static str {
     crate::route::game_id(game)
 }
-const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 180);
+/// Time between ticks while the game's own camera runs.
+const IDLE_TICK: Duration = Duration::from_nanos(1_000_000_000 / 180);
+/// Time between ticks while the camera flies. The game reads the camera once
+/// per frame, at no fixed distance from our writes, so the steps it shows
+/// differ by up to one tick: a third of a 60 fps frame at 180 Hz, a visible
+/// hitch.
+const FLYING_TICK: Duration = Duration::from_millis(1);
 
 /// Gamepad input read outside the game. Keyboard and mouse come from the
 /// in-game overlay (see `overlay.rs`), which also blocks them.
@@ -620,6 +626,7 @@ impl Worker {
                 let mut block = None;
                 loop {
                     let start = Instant::now();
+                    let tick;
                     let input = reader
                         .as_mut()
                         .map_or_else(|| Ok(Input::default()), |source| source.sample(block));
@@ -638,8 +645,13 @@ impl Worker {
                             state.error = Some(format!("{error:#}"));
                         }
                         block = state.backend.blocked;
+                        tick = if state.tool.enabled() {
+                            FLYING_TICK
+                        } else {
+                            IDLE_TICK
+                        };
                     }
-                    std::thread::sleep(FRAME.saturating_sub(start.elapsed()));
+                    std::thread::sleep(tick.saturating_sub(start.elapsed()));
                 }
             })?;
         Ok(Self { session, thread })
