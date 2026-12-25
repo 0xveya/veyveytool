@@ -329,6 +329,7 @@ impl Feature {
             (section == Section::Utility && game != Game::Bloodborne).then_some((Tools, 2.)),
             (section == Section::Player && game == Game::EldenRing).then_some((Effects, 1.)),
             events.then_some((Log, 3.)),
+            (section == Section::Target).then_some((Target(TargetPanel::Activity), 2.)),
         ]);
         let share = if section == Section::Target {
             0.62
@@ -344,7 +345,6 @@ impl Feature {
             Some((Target(TargetPanel::Overview), 1.)),
             Some((Target(TargetPanel::Poise), 1.)),
             resistances.then_some((Target(TargetPanel::Resistances), 1.)),
-            Some((Target(TargetPanel::Activity), 1.)),
         ]);
         beside_each_other(target, controls, 0.3)
     }
