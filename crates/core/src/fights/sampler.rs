@@ -38,6 +38,8 @@ const CONNECTED: Duration = Duration::from_secs(1);
 /// Without a new frame for this long, the game is asked anyway whether the
 /// player is still there.
 const STUCK: Duration = Duration::from_millis(500);
+/// A fight that can't be read for this long isn't just loading or changing.
+const UNREADABLE: Ticks = 2 * 10_000_000;
 
 /// What is known about the acts that AIs picked, to notice when they pick again.
 #[derive(Clone, Default)]
@@ -69,6 +71,8 @@ pub(super) struct Sampler {
     infinite_poise: bool,
     /// Frames since the last one that was stored.
     skipped: u32,
+    /// Since when the fight can't be read.
+    unread: Option<Ticks>,
     /// It has seen the game without a fight, so the next one is seen from its
     /// start.
     waited: bool,
@@ -122,6 +126,7 @@ impl Sampler {
                 let fighting = fight::is_fighting();
                 if !fighting.as_ref().is_ok_and(|fighting| *fighting) {
                     self.waited |= fighting.is_ok();
+                    self.unread = None;
                     std::thread::sleep(IDLE);
                     continue;
                 }
@@ -131,7 +136,7 @@ impl Sampler {
                 batch = damage::Batch::default();
             }
             let named = self.boss.is_some();
-            let Some(step) = self.next(clock, std::mem::take(&mut batch)) else {
+            let Some(step) = self.next(clock, std::mem::take(&mut batch), shared) else {
                 std::thread::sleep(BUSY);
                 continue;
             };
@@ -188,7 +193,7 @@ impl Sampler {
 
     /// Reads the frame that ended at `clock`, with the hits since the last one.
     /// `None` when there is nothing in it for a fight.
-    fn next(&mut self, clock: Ticks, batch: damage::Batch) -> Option<Step> {
+    fn next(&mut self, clock: Ticks, batch: damage::Batch, shared: &Shared) -> Option<Step> {
         let strikes = batch.hits.into_iter().map(strike).collect();
         let lost = batch.lost as u32;
         let picks = self.picks.clone();
@@ -196,10 +201,20 @@ impl Sampler {
             Ok(seen) => {
                 self.skipped = 0;
                 self.frames += 1;
-                Some(self.recorder.see(&seen, strikes, lost))
+                let step = self.recorder.see(&seen, strikes, lost);
+                // The problem of an earlier fight can still be there.
+                if self.unread.take().is_some() || step.began {
+                    shared.report(Part::Reading, Ok(()));
+                }
+                Some(step)
             }
-            // This happens while the game loads or changes something.
-            Err(_) => {
+            // This happens for a moment while the game loads or changes something.
+            Err(error) => {
+                let since = *self.unread.get_or_insert(clock);
+                if clock.saturating_sub(since) >= UNREADABLE {
+                    let error = error.context("The fight can't be read");
+                    shared.report(Part::Reading, Err(error));
+                }
                 // What they picked is still new in the next frame.
                 self.picks = picks;
                 self.skipped += 1;
@@ -574,5 +589,38 @@ fn strike(hit: damage::Hit) -> Strike {
         caller: hit.caller,
         switches: hit.switches,
         record: hit.record.to_vec(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use veyveytool_memory::{
+        game_version::{EldenRingVersion, GameVersion},
+        testing::FakeGame,
+    };
+
+    #[test]
+    fn a_fight_that_stays_unreadable_is_a_problem_until_it_can_be_read() {
+        const SECOND: Ticks = 10_000_000;
+        const GAME_DATA_MAN: u64 = 0x1_43d6_4fb8;
+        const WORLD_CHR_MAN: u64 = 0x1_43d6_d018;
+        let [data, world, nowhere] = [0x1000_0000u64, 0x2000_0000, 0x3000_0000];
+        let shared = Shared::default();
+        let mut sampler = Sampler::default();
+        let mut problem_at = |seconds, player: u64| {
+            let version = GameVersion::EldenRing(EldenRingVersion::Version2_7_2);
+            let mut game = FakeGame::new(version);
+            game.put(GAME_DATA_MAN, data).put(data + 0xc0, 1u8);
+            game.put(WORLD_CHR_MAN, world).put(world + 0x1e508, player);
+            game.run(|| sampler.next(seconds * SECOND, damage::Batch::default(), &shared));
+            shared.get().problem().cloned()
+        };
+        assert_eq!(problem_at(100, nowhere), None);
+        assert_eq!(problem_at(101, nowhere), None);
+        let problem = problem_at(103, nowhere).unwrap();
+        assert!(problem.starts_with("The fight can't be read"), "{problem}");
+        // Without a player there is nothing that could fail.
+        assert_eq!(problem_at(104, 0), None);
     }
 }

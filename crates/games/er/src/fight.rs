@@ -68,6 +68,10 @@ const MOST_EFFECTS: usize = 128;
 /// armor and talismans, with unused ones between.
 pub const EQUIPMENT_SLOTS: usize = 22;
 
+/// In what controls a character: the character itself, and its AI. Players have
+/// something else at the place of the pointer to it.
+const CONTROLLED: u64 = 0xa8;
+const AI: u64 = 0xc0;
 /// The parts of an AI's memory that decide its next act: its numbers, timers
 /// and cooldowns, and what it noticed last.
 const AI_MEMORY: [(u64, usize); 3] = [(0x6c0, 0x8910), (0xc3e0, 0xc0), (0xd980, 0x1050)];
@@ -293,8 +297,6 @@ pub fn character(address: u64) -> SysResult<Character> {
     let requests = read::<[u8; 0x30]>(module(0x80) + 0x10)?;
     let throw = pointer(module(0x88) + 0x10)?;
     let ride = pointer(module(CHR_RIDE_MODULE) + ride_offsets::NODE as u64)?;
-    let mind = pointer(address + com_manipulator() as u64)?;
-    let ai = if mind == 0 { 0 } else { pointer(mind + 0xc0)? };
     let handle = field(&head, chr_ins::HANDLE as usize);
     let character = Character {
         handle,
@@ -320,13 +322,22 @@ pub fn character(address: u64) -> SysResult<Character> {
         requests: field(&requests, 0),
         queued: field(&requests, 0x28),
         effects: effects(field(&head, chr_ins::SPECIAL_EFFECT as usize))?,
-        ai: if ai == 0 { None } else { Some(read_ai(ai)?) },
+        ai: ai_of(address)?.map(read_ai).transpose()?,
     };
     // Someone else can have come there meanwhile.
     match is(address, handle) {
         true => Ok(character),
         false => Err(SysError::NullPointer { pointer_type: None }),
     }
+}
+
+/// Where the AI of a character is, `None` for players.
+fn ai_of(address: u64) -> SysResult<Option<u64>> {
+    let control = pointer(address + com_manipulator() as u64)?;
+    if control == 0 || pointer(control + CONTROLLED)? != address {
+        return Ok(None);
+    }
+    Ok(Some(pointer(control + AI)?).filter(|&ai| ai != 0))
 }
 
 fn read_ai(address: u64) -> SysResult<Ai> {
@@ -684,6 +695,10 @@ pub fn weapon_name(id: i64) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use veyveytool_memory::{
+        game_version::{EldenRingVersion, GameVersion},
+        testing::FakeGame,
+    };
 
     fn name(npc_param: u32, entity: u32, here: Option<(u32, [f32; 3])>) -> Option<&'static str> {
         find_boss(npc_param, entity, here).map(|boss| boss.name)
@@ -706,6 +721,23 @@ mod tests {
         // Someone standing where the other one is doesn't change that.
         let north = (1_009_004_544, [30.83, 323.72, -26.14]);
         assert_eq!(name(31_500_020, 1_039_430_800, Some(north)), south);
+    }
+
+    #[test]
+    fn what_players_have_instead_of_an_ai_is_not_read_as_one() {
+        let [player, progress, boss, control, ai] =
+            [1, 2, 3, 4, 5].map(|place| place * 0x1000_0000u64);
+        let mut game = FakeGame::new(GameVersion::EldenRing(EldenRingVersion::Version2_7_2));
+        game.put(player + 0x580, progress);
+        // Not an address.
+        game.put(progress + 0xc0, 0x0003_0000_0000_0000u64);
+        game.put(boss + 0x580, control);
+        game.put(control + 0xa8, boss);
+        game.put(control + 0xc0, ai);
+        game.run(|| {
+            assert_eq!(ai_of(player).unwrap(), None);
+            assert_eq!(ai_of(boss).unwrap(), Some(ai));
+        });
     }
 
     /// Each boss's script uses its names in another order.

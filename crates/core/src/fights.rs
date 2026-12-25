@@ -97,6 +97,8 @@ pub struct Saved {
 pub enum Part {
     /// All of it.
     Recording,
+    /// Reading the fight from the game.
+    Reading,
     /// Storing the fight itself.
     Fight,
     Hits,
