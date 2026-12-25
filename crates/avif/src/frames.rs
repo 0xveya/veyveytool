@@ -8,6 +8,15 @@ use std::{
     time::Duration,
 };
 
+/// Size and timing of a frame decoded into a caller-supplied pixel buffer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FrameInfo {
+    pub width: u32,
+    pub height: u32,
+    /// How long it's shown before the next one.
+    pub lasts: Duration,
+}
+
 /// A picture at the size it's shown.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Frame {
@@ -98,15 +107,28 @@ impl Frames {
     /// there are no more.
     #[expect(clippy::should_implement_trait, reason = "it never ends")]
     pub fn next(&mut self) -> Result<Frame> {
+        let mut pixels = Vec::new();
+        let info = self.next_into(&mut pixels)?;
+        Ok(Frame {
+            width: info.width,
+            height: info.height,
+            pixels,
+            lasts: info.lasts,
+        })
+    }
+
+    /// Decodes the next frame into `pixels` (BGRA, reusing its allocation) and
+    /// returns its size and display duration. After an error there are no more.
+    pub fn next_into(&mut self, pixels: &mut Vec<u8>) -> Result<FrameInfo> {
         let mut decoders = self.decoders.take().context("This AVIF is damaged")?;
         // The decoder is safe code, but a file it doesn't expect may still
         // make it panic. That's no reason to end the app.
-        let frame = catch_unwind(AssertUnwindSafe(|| self.decode(&mut decoders)));
+        let frame = catch_unwind(AssertUnwindSafe(|| self.decode(&mut decoders, pixels)));
         match frame {
-            Ok(Ok(frame)) => {
+            Ok(Ok(info)) => {
                 self.decoders = Some(decoders);
                 self.next = (self.next + 1) % self.avif.samples.len();
-                Ok(frame)
+                Ok(info)
             }
             Ok(Err(error)) => Err(error),
             Err(_) => {
@@ -116,7 +138,7 @@ impl Frames {
         }
     }
 
-    fn decode(&mut self, decoders: &mut Decoders) -> Result<Frame> {
+    fn decode(&mut self, decoders: &mut Decoders, pixels: &mut Vec<u8>) -> Result<FrameInfo> {
         let sample = &self.avif.samples[self.next];
         let bytes = |range: &Range<usize>| &self.avif.file[range.clone()];
         let color = decode(&mut decoders.color, bytes(&sample.color))?;
@@ -134,17 +156,17 @@ impl Frames {
         let scaler = match &mut self.scaler {
             Some(scaler) => scaler,
             None => {
-                let pixels = u64::from(color.width()) * u64::from(color.height());
-                let all = pixels * self.avif.samples.len() as u64;
+                let count = u64::from(color.width()) * u64::from(color.height());
+                let all = count * self.avif.samples.len() as u64;
                 ensure!(all <= MAX_PIXELS, "This animation is too long");
                 self.scaler.insert(Scaler::new(&color, self.height)?)
             }
         };
         let colors = self.avif.colors.unwrap_or_else(|| Colors::of(&color));
-        Ok(Frame {
+        scaler.pixels_into(&color, alpha.as_ref(), colors, pixels)?;
+        Ok(FrameInfo {
             width: scaler.to.0 as u32,
             height: scaler.to.1 as u32,
-            pixels: scaler.pixels(&color, alpha.as_ref(), colors)?,
             lasts: sample.lasts,
         })
     }

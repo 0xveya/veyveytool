@@ -242,13 +242,14 @@ impl Scaler {
         })
     }
 
-    /// The pixels in BGRA, as the GPU takes them.
-    pub(crate) fn pixels(
+    /// Writes the pixels in BGRA into `pixels`, reusing its allocation.
+    pub(crate) fn pixels_into(
         &self,
         picture: &Picture,
         alpha: Option<&Picture>,
         colors: Colors,
-    ) -> Result<Vec<u8>> {
+        pixels: &mut Vec<u8>,
+    ) -> Result<()> {
         let fits = |picture: &Picture| size_of(picture) == self.from;
         ensure!(
             fits(picture) && alpha.is_none_or(fits),
@@ -272,9 +273,9 @@ impl Scaler {
         } else {
             Some(colors.to_rgb()?)
         };
-        let mut pixels = vec![0u8; self.to.0 * self.to.1 * 4];
-        self.convert(Source { y, chroma, alpha }, matrix.as_ref(), &mut pixels);
-        Ok(pixels)
+        pixels.resize(self.to.0 * self.to.1 * 4, 0);
+        self.convert(Source { y, chroma, alpha }, matrix.as_ref(), pixels);
+        Ok(())
     }
 
     fn convert(&self, src: Source<'_>, matrix: Option<&Matrix>, out: &mut [u8]) {
