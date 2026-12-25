@@ -76,6 +76,7 @@ impl Desktop {
             SavesAction::DeleteProfile(profile) => {
                 self.ask(Prompt::DeleteProfile(profile), "", window, cx);
             }
+            SavesAction::ChangeIcon(thing) => self.pick_icon(Rc::new([thing]), window, cx),
             SavesAction::Upgrade => self.saves.send(Do::Upgrade),
             SavesAction::Import(action) => self.import_action(action, cx),
             SavesAction::ReadOnly(on) => self.saves.send(Do::SetReadOnly(on)),

@@ -71,6 +71,15 @@ pub(super) fn change_icon(desktop: &Entity<Desktop>, thing: Thing) -> PopupMenuI
     )
 }
 
+/// A button that says the name of a thing, with its icon in front.
+pub(super) fn named(button: Button, icon: Option<AnyElement>, name: &str) -> Button {
+    let name = name.to_owned();
+    match icon {
+        Some(icon) => button.child(row().gap_2().child(icon).child(label(name))),
+        None => button.label(name),
+    }
+}
+
 fn built_in(name: &str, side: f32) -> Option<AnyElement> {
     let (name, _) = BUILT_IN.iter().find(|(known, _)| *known == name)?;
     let icon = icon(name).size(dp(side)).flex_shrink_0();

@@ -92,6 +92,7 @@ pub(super) enum SavesAction {
     NewProfile,
     RenameProfile(ProfileId),
     DeleteProfile(ProfileId),
+    ChangeIcon(veyveytool_icons::Thing),
     Upgrade,
     Import(ImportAction),
     ReadOnly(bool),
@@ -705,10 +706,12 @@ impl Desktop {
 
     /// What an action opens, to show the icon of it.
     pub(super) fn saves_thing(&self, action: &SavesAction) -> Option<veyveytool_icons::Thing> {
-        let SavesAction::Reveal(save) = action else {
-            return None;
-        };
-        veyveytool_saves::icons::entry(&self.saves.view, *save)
+        let view = &self.saves.view;
+        match action {
+            SavesAction::Reveal(save) => veyveytool_saves::icons::entry(view, *save),
+            SavesAction::Profile(profile) => veyveytool_saves::icons::profile(view, *profile),
+            _ => None,
+        }
     }
 
     /// The saves of the profile, or of the whole game, to pick one from.

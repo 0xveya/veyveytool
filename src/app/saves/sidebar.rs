@@ -38,20 +38,22 @@ impl Desktop {
             } else {
                 &[]
             };
-            let mut add = |name: &str, nested, here, show: SavesAction| {
+            let mut add = |name: &str, thing: Option<_>, here, show: SavesAction| {
                 let entry = Entry {
                     id: format!("{show:?}"),
                     name,
-                    nested,
+                    nested: thing.is_some(),
                     here: active && here,
+                    thing,
                 };
                 rows.push(self.sidebar_entry(Tab::Saves, entry, Action::Saves(show), cx));
             };
             let here = open && profiles.is_empty();
-            add(&game.name, false, here, SavesAction::Game(game.id));
+            add(&game.name, None, here, SavesAction::Game(game.id));
             for profile in profiles {
                 let here = view.profile == Some(profile.id);
-                add(&profile.name, true, here, SavesAction::Profile(profile.id));
+                let thing = veyveytool_saves::icons::profile(view, profile.id);
+                add(&profile.name, thing, here, SavesAction::Profile(profile.id));
             }
         }
         rows

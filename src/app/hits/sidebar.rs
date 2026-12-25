@@ -38,6 +38,7 @@ impl Desktop {
                 name,
                 nested,
                 here: active && here,
+                thing: None,
             };
             rows.push(self.sidebar_entry(Tab::Hits, entry, Action::Hits(show), cx));
         };

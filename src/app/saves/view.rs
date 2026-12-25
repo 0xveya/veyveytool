@@ -289,8 +289,14 @@ impl Desktop {
             ),
         };
         let tooltip = key.map_or(what.to_owned(), |key| format!("{what} · {key}"));
-        let button = Button::new(id)
-            .label(name.to_owned())
+        let thing = match list {
+            List::Profiles => {
+                (view.profile).and_then(|profile| veyveytool_saves::icons::profile(view, profile))
+            }
+            List::Runs | List::Games => None,
+        };
+        let chosen = thing.and_then(|thing| self.chosen_icon(&thing, 20.));
+        let button = icons::named(Button::new(id), chosen, name)
             .accessibility_label(format!("{what}: {name}"))
             .tooltip(tooltip);
         if is_long {
@@ -373,10 +379,15 @@ impl Desktop {
                 actions.push(("New profile".into(), SavesAction::NewProfile));
                 if let Some(row) = view.profile_row() {
                     let name = &row.name;
-                    actions.extend([
-                        (format!("Rename {name}"), SavesAction::RenameProfile(row.id)),
-                        (format!("Delete {name}"), SavesAction::DeleteProfile(row.id)),
-                    ]);
+                    actions
+                        .extend([(format!("Rename {name}"), SavesAction::RenameProfile(row.id))]);
+                    let icon = veyveytool_saves::icons::profile(view, row.id).map(|thing| {
+                        let change = SavesAction::ChangeIcon(thing);
+                        (format!("Change icon of {name}"), change)
+                    });
+                    actions.extend(icon);
+                    actions
+                        .extend([(format!("Delete {name}"), SavesAction::DeleteProfile(row.id))]);
                 }
             }
             List::Runs => {
