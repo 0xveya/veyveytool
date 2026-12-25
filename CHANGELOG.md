@@ -8,6 +8,8 @@ since your build.
 
 ### Added
 
+- Travel shows which bosses are dead and which bonfires or graces are lit in
+  the game you play.
 - Dark Souls III knows which bosses are dead and which bonfires are lit, on the
   map too. Travel can light one bonfire, all of them, or a preset of your own.
 - In Dark Souls III bosses can be revived, also as if you had never met them:

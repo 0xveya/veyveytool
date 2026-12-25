@@ -114,15 +114,14 @@ impl Desktop {
         let Some((game, pid)) = attached else {
             return;
         };
-        let Some(geometry) = self.geometry(game) else {
-            return;
-        };
+        let geometry = self.geometry(game);
+        let pack = geometry.as_ref().map(|geometry| geometry.pack);
         // Background subscription: not a user action, so it does not
         // block the UI with a pending state.
         let request = Request::WatchMap(maps::tracking::WatchRequest {
-            game: geometry.game,
+            game: game.into(),
             expected_pid: pid,
-            watches: geometry.pack.tracking_watches(),
+            watches: maps::tracking::watches(game.into(), pack),
         });
         if let Err(error) = self.client.send(request) {
             self.set_status(format!("Observe map: {error:#}"), true);

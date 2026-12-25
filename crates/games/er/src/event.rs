@@ -1,6 +1,5 @@
 use {
     crate::{
-        event,
         mem::*,
         offsets::{code_cave::CaveAddr, module_offsets::Function},
         player,
@@ -14,7 +13,6 @@ use {
         utils::{dlc_check, player_loaded_check},
     },
     anyhow::ensure,
-    std::fmt::Display,
     veyveytool_game::{
         command::ToggleCommand, event_flags, impl_event_logger, toggle_command, unit_command,
     },
@@ -174,12 +172,6 @@ unit_command!(MassReviveBosses {
         .try_for_each(|boss| boss.revive(true))
 });
 
-pub enum AliveStatus {
-    Dead,
-    Alive,
-    AliveSecondEncounter,
-}
-
 impl Boss {
     pub fn revive(&self, first_encounter: bool) -> anyhow::Result<()> {
         player_loaded_check()?;
@@ -195,31 +187,6 @@ impl Boss {
             .iter()
             .try_for_each(|(id, state)| set_event(*id, *state))?;
         Ok(())
-    }
-    pub fn revive_status(&self) -> AliveStatus {
-        if event::get_event(self.flags[0].0).unwrap_or_default() {
-            return AliveStatus::Dead;
-        }
-        if self
-            .fe_flags
-            .iter()
-            .all(|x| event::get_event(x.0).unwrap_or_default() == x.1)
-        {
-            AliveStatus::Alive
-        } else {
-            AliveStatus::AliveSecondEncounter
-        }
-    }
-}
-
-impl Display for AliveStatus {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let s = match self {
-            Self::Alive => "Alive",
-            Self::AliveSecondEncounter => "Alive (Second Encounter)",
-            Self::Dead => "Dead",
-        };
-        write!(f, "{s}")
     }
 }
 

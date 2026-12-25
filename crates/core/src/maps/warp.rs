@@ -9,6 +9,7 @@ use crate::library::{self, Operation};
 use anyhow::{Context, Result, ensure};
 use entries::{Entry, entries};
 use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
 use veyveytool_games::{Game, bloodborne, darksouls1, darksouls2, darksouls3, eldenring};
 
 impl GameEdition {
@@ -109,6 +110,22 @@ pub fn destinations(game: GameEdition) -> Vec<Destination> {
     entries(game).into_iter().map(|e| e.destination).collect()
 }
 
+/// The ids of what Travel lists, in the order of its list.
+pub fn listed_ids(game: GameEdition, library: library::Library) -> &'static [String] {
+    type Lists = [OnceLock<Vec<String>>; 2];
+    static IDS: [Lists; GameEdition::ALL.len()] =
+        [const { [const { OnceLock::new() }; 2] }; GameEdition::ALL.len()];
+    let bosses = match library {
+        library::Library::Bosses => true,
+        library::Library::Checkpoints => false,
+        _ => return &[],
+    };
+    IDS[game as usize][usize::from(bosses)].get_or_init(|| {
+        let listed = (entries(game).into_iter()).filter(|entry| entry.library == library);
+        listed.map(|entry| entry.destination.id).collect()
+    })
+}
+
 /// Every destination with the area Travel lists it under (empty if unknown).
 pub fn destinations_with_areas(game: GameEdition) -> Vec<(Destination, String)> {
     let bosses = library::entries(game.backend(), library::Library::Bosses);
@@ -122,7 +139,7 @@ pub fn destinations_with_areas(game: GameEdition) -> Vec<(Destination, String)> 
             };
             let area = &listed[entry.index].detail;
             // Dark Souls II lists its checkpoints by map number.
-            let named = area.chars().any(char::is_alphabetic) && area != "Boss";
+            let named = area.chars().any(char::is_alphabetic);
             (
                 entry.destination,
                 if named { area.clone() } else { String::new() },

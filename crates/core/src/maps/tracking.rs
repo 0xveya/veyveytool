@@ -103,6 +103,34 @@ pub struct LiveSnapshot {
     pub observations: Vec<Observation>,
 }
 
+/// What to watch of a game: the places of its map, and those that only Travel
+/// lists.
+pub fn watches(game: GameEdition, map: Option<&super::MapPack>) -> Vec<Watch> {
+    let mut watches = map.map_or_else(Vec::new, super::MapPack::tracking_watches);
+    let known: std::collections::BTreeSet<_> = (watches.iter())
+        .map(|watch| watch.destination_id.clone())
+        .collect();
+    let others = (warp::destinations(game).into_iter())
+        .filter(|place| place.automatic.is_some() && !known.contains(&place.id));
+    watches.extend(others.map(|place| Watch {
+        place: PlaceRef {
+            pack_id: "catalog".into(),
+            place_id: place.id.clone(),
+        },
+        destination_id: place.id,
+    }));
+    watches
+}
+
+impl LiveSnapshot {
+    /// What was read of a destination, whichever place on the map it is.
+    pub fn of_destination(&self, id: &str) -> Option<ProgressState> {
+        let mut observations = self.observations.iter();
+        let observation = observations.find(|observation| observation.destination_id == id)?;
+        observation.state.effective(None)
+    }
+}
+
 pub(crate) fn read(game: GameEdition, binding: &StatusBinding) -> Result<ProgressState> {
     match binding {
         StatusBinding::EventFlag {

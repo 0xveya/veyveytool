@@ -1,5 +1,6 @@
 //! The library of a feature: its list, and what's done with the entry selected.
 use super::*;
+use veyveytool_core::maps::{GameEdition, ProgressState, warp};
 
 #[derive(Clone, Copy)]
 struct BrowserEntry {
@@ -107,18 +108,23 @@ impl Desktop {
                       range: std::ops::Range<usize>,
                       _: &mut Window,
                       _cx: &mut Context<Self>| {
+                    let library = this.workspace.ensure(context).library;
+                    let states: Vec<_> = (range.clone())
+                        .map(|row| this.travel_state(context.game, library, *matched.get(row)?))
+                        .collect();
                     let feature = this.workspace.ensure(context);
-                    range
-                        .filter_map(|row| {
+                    (range.zip(states))
+                        .filter_map(|(row, state)| {
                             matched.get(row).map(|index| {
                                 (
                                     *index,
                                     feature.entries[*index].name.clone(),
                                     feature.entries[*index].detail.clone(),
+                                    state,
                                 )
                             })
                         })
-                        .map(|(index, name, detail)| {
+                        .map(|(index, name, detail, state)| {
                             let entity = entity.clone();
                             div()
                                 .id(("entry", index))
@@ -149,6 +155,12 @@ impl Desktop {
                                         .when(selected == Some(index), |s| s.text_color(accent)),
                                 )
                                 .child(muted(detail).w(relative(0.36)).truncate())
+                                .children(state.map(|state| {
+                                    // The places left to do stand out.
+                                    let done = map::is_done(Some(state));
+                                    (muted(map::state_label(state)).flex_shrink_0().w(dp(56.)))
+                                        .when(!done, |s| s.text_color(rgb(TEXT)))
+                                }))
                                 .into_any_element()
                         })
                         .collect()
@@ -192,6 +204,14 @@ impl Desktop {
         let route_hint = (context.game == Game::DarkSouls1 && library == Library::Bosses)
             .then(|| ds1_boss_route_hint(&name));
         let detail = entry.detail.clone();
+        let state = self.travel_state(context.game, library, index);
+        let known = [
+            Some(detail),
+            state.map(|state| map::state_label(state).into()),
+        ];
+        let known: Vec<String> = (known.into_iter().flatten())
+            .filter(|text| !text.is_empty())
+            .collect();
         let mut view = column()
             .p_3()
             .gap_3()
@@ -200,7 +220,7 @@ impl Desktop {
                     .text_size(dp(16.))
                     .font_weight(FontWeight::SEMIBOLD),
             )
-            .child(muted(detail));
+            .children((!known.is_empty()).then(|| muted(known.join(" · "))));
         let disabled_reason = self.browser_disabled_reason(context);
         let ready = disabled_reason.is_none();
         if context.game == Game::DarkSouls1 && library == Library::Categories {
@@ -248,6 +268,14 @@ impl Desktop {
             .overflow_y_scroll()
             .child(view)
             .into_any_element()
+    }
+
+    /// Whether an entry of Travel is dead, lit or neither in the attached game.
+    fn travel_state(&self, game: Game, library: Library, index: usize) -> Option<ProgressState> {
+        let map = self.snapshot.map.as_ref()?;
+        let edition = GameEdition::from(game);
+        let ids = (map.game == edition).then(|| warp::listed_ids(edition, library))?;
+        map.of_destination(ids.get(index)?)
     }
 
     fn browser_disabled_reason(&self, context: FeatureContext) -> Option<&'static str> {

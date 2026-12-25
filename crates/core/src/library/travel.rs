@@ -15,7 +15,10 @@ pub fn checkpoint_label(game: Game) -> &'static str {
 pub fn entries(game: Game, library: Library) -> Vec<Entry> {
     use Library::{Bosses, Checkpoints};
     match (game, library) {
-        (Game::DarkSouls1, Bosses | Checkpoints) => ds1_locations(library)
+        (Game::DarkSouls1, Bosses) => ds1_locations(library)
+            .map(|item| Entry::new(item.name, ""))
+            .collect(),
+        (Game::DarkSouls1, Checkpoints) => ds1_locations(library)
             .map(|item| Entry::new(item.name, item.area))
             .collect(),
         (Game::DarkSouls2, Bosses) => darksouls2::resources::bosses::BOSSES
@@ -158,58 +161,6 @@ pub async fn execute(action: &Action) -> Result<()> {
         }
         _ => bail!("No destination selected"),
     }
-}
-
-pub fn status(game: Game, library: Library, index: usize) -> Option<String> {
-    use Library::{Bosses, Checkpoints};
-    let status = match (game, library) {
-        (Game::DarkSouls2, Bosses) if darksouls2::is_player_loaded() => {
-            if darksouls2::resources::bosses::BOSSES.get(index)?.is_alive() {
-                "Alive"
-            } else {
-                "Dead"
-            }
-        }
-        (Game::Bloodborne, Bosses) if bloodborne::is_player_loaded() => {
-            if bloodborne::resources::bosses::BOSSES.get(index)?.is_alive() {
-                "Alive"
-            } else {
-                "Dead"
-            }
-        }
-        (Game::EldenRing, Bosses) if eldenring::is_player_loaded() => {
-            return Some(
-                eldenring::resources::bosses::BOSSES
-                    .get(index)?
-                    .revive_status()
-                    .to_string(),
-            );
-        }
-        (Game::DarkSouls2, Checkpoints) if darksouls2::is_player_loaded() => {
-            if darksouls2::resources::bonfires::BONFIRES
-                .get(index)?
-                .is_lit()
-                .ok()?
-            {
-                "Lit"
-            } else {
-                "Unlit"
-            }
-        }
-        (Game::EldenRing, Checkpoints) if eldenring::is_player_loaded() => {
-            if eldenring::resources::graces::GRACES
-                .get(index)?
-                .is_unlocked()
-                .ok()?
-            {
-                "Unlocked"
-            } else {
-                "Locked"
-            }
-        }
-        _ => return None,
-    };
-    Some(status.into())
 }
 
 fn ds1_locations(

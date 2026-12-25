@@ -500,14 +500,14 @@ fn done_label(kind: &str) -> &'static str {
     }
 }
 
-fn is_done(state: Option<ProgressState>) -> bool {
+pub(super) fn is_done(state: Option<ProgressState>) -> bool {
     matches!(
         state,
         Some(ProgressState::Dead | ProgressState::Collected | ProgressState::Unlocked)
     )
 }
 
-fn state_label(state: ProgressState) -> &'static str {
+pub(super) fn state_label(state: ProgressState) -> &'static str {
     match state {
         ProgressState::Alive => "Alive",
         ProgressState::Dead => "Killed",

@@ -6,7 +6,7 @@ use {
             module_offsets::{Function, Hook},
         },
         pointer_cache::ResolvedPtr,
-        resources::{asm_function, bosses::Boss, map_ids::MapId},
+        resources::{asm_function, map_ids::MapId},
         utils::area_check,
     },
     veyveytool_game::{command::ToggleCommand, impl_event_logger, toggle_command},
@@ -111,12 +111,6 @@ fn event_flag_lookup(flag_id: u32) -> SysResult<Option<(Pointer, u8)>> {
         node_ptr = node.next_node;
     }
     Ok(None)
-}
-
-impl Boss {
-    pub fn is_alive(&self) -> bool {
-        !get_event_flag(self.death_flag).unwrap_or_default()
-    }
 }
 
 impl_event_logger!(

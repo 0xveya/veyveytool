@@ -6,7 +6,7 @@ use {
             module_offsets::{BasePointer, Function},
         },
         pointer_cache::ResolvedPtr,
-        resources::{ASM, bosses::Boss},
+        resources::ASM,
     },
     veyveytool_game::{command::ToggleCommand, event_flags, impl_event_logger, toggle_command},
     veyveytool_memory::asm::DWORD,
@@ -78,9 +78,3 @@ toggle_command!(BloodMoon {
         set_event_flag(5902, state)
     }
 });
-
-impl Boss {
-    pub fn is_alive(&self) -> bool {
-        !get_event_flag(self.death_flag).unwrap_or_default()
-    }
-}

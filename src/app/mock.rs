@@ -6,6 +6,11 @@
 
 use super::*;
 use std::collections::HashMap;
+use veyveytool_core::maps::{
+    PlaceRef, ProgressState,
+    tracking::{LiveSnapshot, Observation, ObservationState, StatusBinding},
+    warp,
+};
 use veyveytool_core::{
     game::{Command, ValCmd},
     target::{Effect, Gauge, ResistanceMeter, Target},
@@ -48,6 +53,33 @@ pub(super) struct Mock {
     logging: bool,
     events: std::sync::Arc<Vec<veyveytool_core::events::EventRow>>,
     since: Instant,
+}
+
+/// A run that killed every third boss and lit every second bonfire.
+fn progress(game: Game) -> LiveSnapshot {
+    let destinations = warp::destinations(game.into()).into_iter().enumerate();
+    let observations = destinations.filter_map(|(index, place)| {
+        let state = match place.automatic? {
+            StatusBinding::EventFlag { when_set, .. } if index % 3 == 0 => when_set,
+            StatusBinding::EventFlag { when_clear, .. } => when_clear,
+            StatusBinding::Ds2Bonfire { .. } if index % 2 == 0 => ProgressState::Unlocked,
+            StatusBinding::Ds2Bonfire { .. } => ProgressState::Locked,
+        };
+        Some(Observation {
+            place: PlaceRef {
+                pack_id: String::new(),
+                place_id: String::new(),
+            },
+            destination_id: place.id,
+            state: ObservationState::Known { state },
+        })
+    });
+    LiveSnapshot {
+        game: game.into(),
+        pid: 4242,
+        observed_at_unix_ms: 0,
+        observations: observations.collect(),
+    }
 }
 
 /// A fight that goes on: the act it does, its animation and how far away you
@@ -186,6 +218,13 @@ impl Mock {
             Game::EldenRing => Some(2130),
             _ => None,
         };
+        if snapshot
+            .map
+            .as_ref()
+            .is_none_or(|map| map.game != game.into())
+        {
+            snapshot.map = Some(progress(game));
+        }
         let fight = Fight::at(self.since.elapsed().as_secs_f32(), self.repeating);
         // Which status effects and damage types it tells about.
         let (status, taken): (&[_], &[_]) = match game {

@@ -9,7 +9,6 @@ use crate::{
         AllNoDamage, BloodEchoes, EnablePlayerReload, Health, Insight, NoDeath, Stat,
         player_game_data,
     },
-    resources::bosses::Boss,
     target::{HealthPercentage, Kill, RepeatLastAction},
     utility::{ClearCount, Quitout},
 };
@@ -375,19 +374,12 @@ fn an_empty_flag_manager_has_no_flags() {
 
 #[test]
 fn a_boss_is_dead_once_its_flag_is_set() {
-    let boss = |death_flag| Boss {
-        name: "",
-        coords: [0.0; 3],
-        angle: 0.0,
-        bonfire_id: 0,
-        death_flag,
-    };
     let mut game = game();
     put_flags(&mut game, [(12_411, 1, 0); 3]);
     game.put(FLAG_ROWS + 100, 0b1000_0000u8);
     play(game, || {
-        assert!(!boss(12_411_800).is_alive());
-        assert!(boss(12_411_700).is_alive());
+        assert!(get_event_flag(12_411_800).unwrap());
+        assert!(!get_event_flag(12_411_700).unwrap());
     });
 }
 
