@@ -145,8 +145,10 @@ impl Desktop {
                         .when(!below, |list| list.h_full())
                         .children(self.saves_problems(&view, cx))
                         .children(self.offers_bar(cx))
+                        .children(self.wrong_file_bar(&view, cx))
                         .children(asked)
-                        .child(tree_area),
+                        .child(tree_area)
+                        .children(self.game_file_line(&view, cx)),
                 )
                 .children(details),
         )

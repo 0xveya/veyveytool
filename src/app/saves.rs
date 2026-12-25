@@ -4,6 +4,7 @@ mod about;
 mod commands;
 mod details;
 mod drag;
+mod game_file;
 pub(super) mod import;
 mod keys;
 mod linking;
@@ -76,6 +77,10 @@ pub(super) enum SavesAction {
     AddGame(String, PathBuf),
     /// Choose a save file, for a new game if it's `None`.
     ChooseFile(Option<GameId>),
+    /// Use this save file for the game.
+    UseFile(GameId, PathBuf),
+    /// Don't ask about this file again.
+    HideFile(PathBuf),
     RenameGame(GameId),
     DeleteGame(GameId),
     NewProfile,
@@ -174,6 +179,7 @@ pub(super) struct Saves {
     pub(super) text: String,
     searched: String,
     installed: Vec<(&'static Known, PathBuf)>,
+    game_file: game_file::GameFile,
     pub(super) sources: import::Sources,
     progress: Option<(usize, usize)>,
     /// Size and age of the save shown.
@@ -346,6 +352,7 @@ impl Desktop {
             let _ = send.send(event);
         }));
         self.saves.send(veyveytool_saves::Request::Detect);
+        self.follow_game_file(cx);
         cx.spawn(async move |this, cx| {
             while let Some(event) = events.recv().await {
                 // Draw once for everything that's waiting.
@@ -376,21 +383,20 @@ impl Desktop {
         }
     }
 
+    /// Whether the list of saves is on the screen.
+    fn saves_shown(&self) -> bool {
+        match self.workspaces.open {
+            Some(id) => self.has_saves_pane(id),
+            None => self.workspace.location.tab == Tab::Saves,
+        }
+    }
+
     /// bawa's config may have been edited since it was read.
     pub(super) fn save_settings_shown(&mut self) {
-        let shown = match self.workspace.location.tab {
-            _ if self
-                .workspaces
-                .open
-                .is_some_and(|id| self.has_saves_pane(id)) =>
-            {
-                true
-            }
-            Tab::Saves => true,
-            Tab::Settings => self.settings.page.is_about_saves(),
-            _ => false,
-        };
-        if shown && self.saves.worker.is_some() {
+        let in_settings = self.workspace.location.tab == Tab::Settings
+            && self.workspaces.open.is_none()
+            && self.settings.page.is_about_saves();
+        if (self.saves_shown() || in_settings) && self.saves.worker.is_some() {
             self.read_save_settings();
         }
     }
@@ -492,7 +498,10 @@ impl Desktop {
                 let text = answer.unwrap_or_else(|error| error);
                 self.saves_notice(text, failed, cx);
             }
-            Event::Used(entry) => self.saves.used = Some((entry, std::time::Instant::now())),
+            Event::Used(entry) => {
+                self.saves.used = Some((entry, std::time::Instant::now()));
+                self.saves.game_file.loaded = Some(SystemTime::now());
+            }
             Event::Error(error) => {
                 self.saves.ready = true;
                 self.saves.reopen_after_view = None;

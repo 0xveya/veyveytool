@@ -10,6 +10,7 @@
 pub mod filter;
 pub mod games;
 pub mod import;
+pub mod in_use;
 pub mod keys;
 pub mod meta;
 mod migrate;

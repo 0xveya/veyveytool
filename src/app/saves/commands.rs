@@ -53,6 +53,8 @@ impl Desktop {
             }
             SavesAction::AddGame(name, file) => self.saves.send(Do::CreateGame(name, file)),
             SavesAction::ChooseFile(game) => self.choose_save_file(game, cx),
+            SavesAction::UseFile(game, file) => self.saves.send(Do::SetSaveFile(game, file)),
+            SavesAction::HideFile(file) => self.hide_game_file(file),
             SavesAction::RenameGame(game) => {
                 if let Some(row) = view.games.iter().find(|row| row.id == game) {
                     self.ask(Prompt::RenameGame(game), &row.name, window, cx);

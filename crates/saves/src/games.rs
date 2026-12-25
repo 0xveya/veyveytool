@@ -1,5 +1,6 @@
 //! The games with known save locations: names as bawa's presets use them, so a
 //! game added here and one added in bawa are the same folder.
+use crate::in_use::Written;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug)]
@@ -102,15 +103,45 @@ impl Known {
     fn save_files_in(&self, user_folder: &Path) -> Vec<PathBuf> {
         let mut folder = user_folder.to_owned();
         folder.extend(self.folder);
-        let mut found: Vec<PathBuf> = std::iter::once(folder.join(self.file))
+        Self::files_called(self.file, &folder)
+    }
+
+    /// Every file the game may be writing to, and when it was last written:
+    /// its own ones, and those of Seamless Co-op.
+    pub fn written_files(&self) -> Vec<Written> {
+        (user_folders(self.steam_app, self.documents).into_iter())
+            .flat_map(|mut folder| {
+                folder.extend(self.folder);
+                self.written_files_in(&folder)
+            })
+            .collect()
+    }
+
+    /// The same for a `folder` in place of the one the game keeps its saves in.
+    pub fn written_files_in(&self, folder: &Path) -> Vec<Written> {
+        let shared = Path::new(self.file).with_extension("co2");
+        [Path::new(self.file), &shared]
+            .into_iter()
+            .flat_map(|name| Self::files_called(name, folder))
+            .filter_map(|file| {
+                let written = file.metadata().ok()?.modified().ok()?;
+                Some((file, written))
+            })
+            .collect()
+    }
+
+    /// The files with a `name` in `folder` and those of its accounts.
+    fn files_called(name: impl AsRef<Path>, folder: &Path) -> Vec<PathBuf> {
+        let name = name.as_ref();
+        let mut found: Vec<PathBuf> = std::iter::once(folder.join(name))
             .chain(
-                std::fs::read_dir(&folder)
+                std::fs::read_dir(folder)
                     .into_iter()
                     .flatten()
                     .flatten()
                     .map(|account| account.path())
                     .filter(|account| is_account(account))
-                    .map(|account| account.join(self.file)),
+                    .map(|account| account.join(name)),
             )
             .filter(|file| file.is_file())
             .collect();
@@ -361,5 +392,12 @@ mod tests {
             found,
             ["1", "2"].map(|a| dir.path().join("EldenRing").join(a).join("ER0000.sl2"))
         );
+        std::fs::write(dir.path().join("EldenRing/2/ER0000.co2"), "").unwrap();
+        let written = er.written_files_in(&dir.path().join("EldenRing"));
+        let names: Vec<_> = written
+            .iter()
+            .map(|(file, _)| file.file_name().unwrap())
+            .collect();
+        assert_eq!(names, ["ER0000.sl2", "ER0000.sl2", "ER0000.co2"]);
     }
 }

@@ -6,6 +6,12 @@ since your build.
 
 ## 0.5.41 — 2026-12-25
 
+### Added
+
+- The Saves tab shows the game's save file under the list. When the game saves
+  to another one, because of a second Steam account or Seamless Co-op, it says
+  so and switches to it with a click.
+
 ### Fixed
 
 - A damaged settings file could keep veyveytool from starting, or its settings
