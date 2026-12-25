@@ -124,6 +124,77 @@ impl<T: Copy + PartialEq> Layout<T> {
         }
     }
 
+    /// Adds a pane where it is in `like`: on the same side of the panes that
+    /// were next to it, as big as it was. `false` if it's here already, or none
+    /// of the others is.
+    pub fn put_back(&mut self, value: T, like: &Self) -> bool {
+        let here = self.values();
+        if here.contains(&value) {
+            return false;
+        }
+        let Some(place) = like.place_of(value, &here) else {
+            return false;
+        };
+        let beside = self.around(&place.beside);
+        let old = Box::new(beside.clone());
+        let new = Box::new(Self::Pane { value });
+        let (a, b) = if place.before { (new, old) } else { (old, new) };
+        *beside = Self::Split {
+            horizontal: place.horizontal,
+            ratio: place.ratio,
+            a,
+            b,
+        };
+        true
+    }
+
+    /// Where a pane is, seen from the closest panes that are also in `here`.
+    fn place_of(&self, value: T, here: &[T]) -> Option<Place<T>> {
+        let Self::Split {
+            horizontal,
+            ratio,
+            a,
+            b,
+        } = self
+        else {
+            return None;
+        };
+        let before = a.values().contains(&value);
+        let (own, other) = if before { (a, b) } else { (b, a) };
+        if !own.values().contains(&value) {
+            return None;
+        }
+        own.place_of(value, here).or_else(|| {
+            let mut beside = other.values();
+            beside.retain(|pane| here.contains(pane));
+            (!beside.is_empty()).then_some(Place {
+                beside,
+                horizontal: *horizontal,
+                ratio: *ratio,
+                before,
+            })
+        })
+    }
+
+    /// The smallest part with all of these panes.
+    fn around(&mut self, panes: &[T]) -> &mut Self {
+        let has_all = |part: &Self| {
+            let values = part.values();
+            panes.iter().all(|pane| values.contains(pane))
+        };
+        let (in_a, in_b) = match &*self {
+            Self::Split { a, b, .. } => (has_all(a), has_all(b)),
+            Self::Pane { .. } => (false, false),
+        };
+        if !in_a && !in_b {
+            return self;
+        }
+        match self {
+            Self::Split { a, b, .. } => (if in_a { a } else { b }).around(panes),
+            part => part,
+        }
+    }
+
     pub fn normalize(&mut self) {
         if let Self::Split { ratio, a, b, .. } = self {
             *ratio = if ratio.is_finite() {
@@ -135,6 +206,15 @@ impl<T: Copy + PartialEq> Layout<T> {
             b.normalize();
         }
     }
+}
+
+/// Where a pane is in a layout.
+struct Place<T> {
+    /// The panes on the other side of its split.
+    beside: Vec<T>,
+    horizontal: bool,
+    ratio: f32,
+    before: bool,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -207,5 +287,40 @@ mod tests {
             deep = split(0.5, Box::new(deep), pane(v));
         }
         assert!(deep.validate().is_err(), "too deep");
+    }
+
+    #[test]
+    fn a_pane_goes_back_to_where_it_was() {
+        let pane = |v: u8| Box::new(Layout::Pane { value: v });
+        let split = |horizontal, ratio, a, b| {
+            Box::new(Layout::Split {
+                horizontal,
+                ratio,
+                a,
+                b,
+            })
+        };
+        let whole = *split(
+            false,
+            0.3,
+            split(true, 0.2, pane(1), split(true, 0.6, pane(2), pane(3))),
+            split(false, 0.7, pane(4), pane(5)),
+        );
+        for value in 1..=5 {
+            let mut layout = whole.clone().without(value).unwrap();
+            assert!(layout.put_back(value, &whole));
+            assert_eq!(layout, whole, "{value}");
+            assert!(!layout.put_back(value, &whole), "it's there already");
+        }
+        // Its neighbor is gone too: next to what else was in that column.
+        let without = |gone: &[u8]| {
+            (gone.iter()).fold(whole.clone(), |layout, pane| layout.without(*pane).unwrap())
+        };
+        let mut layout = without(&[2, 3]);
+        assert!(layout.put_back(3, &whole));
+        assert_eq!(layout.values(), [1, 3, 4, 5]);
+        assert!(layout.put_back(2, &whole));
+        assert_eq!(layout.values(), [1, 2, 3, 4, 5]);
+        assert!(!Layout::Pane { value: 9 }.put_back(1, &whole));
     }
 }

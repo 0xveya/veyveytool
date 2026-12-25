@@ -174,12 +174,13 @@ fn detached_panes_and_old_window_records_remain_portable() {
         section: Section::Travel,
     });
     let detail = Pane::Browser(BrowserPane::Detail);
+    let before = feature.layout.clone();
     assert!(feature.detach(detail));
     assert!(!feature.detach(detail));
     feature.dock(detail);
     feature.dock(detail);
-    // List, details and the Elden Ring presets pane, each once.
-    assert_eq!(feature.layout.as_ref().unwrap().values().len(), 3);
+    // List, details and the Elden Ring presets pane, each where it was.
+    assert_eq!(feature.layout, before);
     let config:WindowConfig=toml::from_str("[[windows]]\ngame='elden-ring'\nsection='travel'\nwidth=480.0\nheight=420.0\n[windows.pane]\nBrowser='Detail'\n").unwrap();
     assert_eq!(config.windows[0].context(), Some(feature.context));
     assert_eq!(config.windows[0].size(), [480., 420.]);

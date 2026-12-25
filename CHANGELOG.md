@@ -18,6 +18,11 @@ since your build.
 - In Items and Travel the first result is selected already, so searching and
   pressing Spawn or Warp is enough.
 
+### Fixed
+
+- A pane that comes back from its own window, or that you show again, goes back
+  to where it was.
+
 ## 0.5.43 — 2026-12-25
 
 ### Changed

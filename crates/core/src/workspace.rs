@@ -144,6 +144,8 @@ pub struct Feature {
     pub affinity: Option<usize>,
     pub event_id: String,
     pub layout: Option<Layout<Pane>>,
+    /// The layout each pane was taken from, to put it back like that.
+    taken: Vec<(Pane, Layout<Pane>)>,
     pub focused: Option<Pane>,
     pub focused_field: Option<usize>,
 }
@@ -175,6 +177,7 @@ impl Feature {
             affinity: None,
             event_id: String::new(),
             layout: None,
+            taken: Vec::new(),
             focused: None,
             focused_field: None,
         };
@@ -662,16 +665,24 @@ impl Feature {
         };
         let found = layout.values().contains(&pane);
         self.layout = if found {
+            self.taken.retain(|(taken, _)| *taken != pane);
+            self.taken.push((pane, layout.clone()));
             layout.without(pane)
         } else {
             Some(layout)
         };
         found
     }
+    /// Puts a pane back to where it was, or to its usual place.
     pub fn dock(&mut self, pane: Pane) {
+        let taken = (self.taken.iter().position(|(taken, _)| *taken == pane))
+            .map(|index| self.taken.remove(index).1);
+        let usual = self.default_layout();
         if let Some(layout) = &mut self.layout {
             let panes = layout.values();
-            if !panes.contains(&pane) {
+            let back = taken.is_some_and(|taken| layout.put_back(pane, &taken))
+                || layout.put_back(pane, &usual);
+            if !back && !panes.contains(&pane) {
                 layout.split(panes[0], pane, false, false);
             }
         } else {
