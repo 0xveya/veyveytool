@@ -12,6 +12,8 @@ since your build.
   example around the Black Blade Kindred in Greyoll's Dragonbarrow.
 - The 3D maps of the Depths, Sen's Fortress and New Londo Ruins were hidden in a
   plain box.
+- 3D maps no longer open right under a ceiling or inside a tree. The Depths,
+  New Londo Ruins and parts of the open world did.
 
 ## 0.6.0 — 2026-12-25
 
