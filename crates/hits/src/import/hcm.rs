@@ -34,8 +34,13 @@ const LEFT_SHORTCUTS: [(&str, &str); 7] = [
 ];
 
 pub fn read(folder: &Path) -> Result<Option<Found>> {
-    let path = folder.join(SAVE);
-    let text = text(&path)?;
+    file(&folder.join(SAVE))
+}
+
+/// Its file may have another name, as a backup for example.
+pub fn file(path: &Path) -> Result<Option<Found>> {
+    let folder = path.parent().context("It's in no folder")?;
+    let text = text(path)?;
     let options = ParsingOptions {
         allow_dtd: false,
         ..ParsingOptions::default()
