@@ -8,6 +8,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use std::{ops::Range, sync::Arc, time::Duration};
+use veyveytool_arena::{Arena, ArenaVec, scratch_small};
 
 /// How long a frame without a time is shown, as in browsers.
 const NO_TIME: Duration = Duration::from_millis(100);
@@ -41,7 +42,7 @@ impl Avif {
         let (samples, colors) = pictures(&file).context("This AVIF can't be read")?;
         Ok(Self {
             file,
-            samples: samples.into(),
+            samples,
             colors,
         })
     }
@@ -94,14 +95,14 @@ fn is_avif(file: &[u8]) -> bool {
     brands(file).any(|brand| brand == b"avif" || brand == b"avis")
 }
 
-fn pictures(file: &[u8]) -> Result<(Vec<Sample>, Option<Colors>)> {
+fn pictures(file: &[u8]) -> Result<(Arc<[Sample]>, Option<Colors>)> {
     let whole = Reader(file);
-    let (samples, colors) = match whole.find(b"moov")? {
-        Some(movie) if brands(file).any(|brand| brand == b"avis") => movie_of(movie)?,
-        _ => still_of(whole.need(b"meta")?)?,
-    };
+    let (samples, colors) = scratch_small(|arena| match whole.find(b"moov")? {
+        Some(movie) if brands(file).any(|brand| brand == b"avis") => movie_of(movie, arena),
+        _ => still_of(whole.need(b"meta")?, arena),
+    })?;
     ensure!(!samples.is_empty(), "it has no pictures");
-    for sample in &samples {
+    for sample in samples.iter() {
         let fits = |range: &Range<usize>| !range.is_empty() && file.get(range.clone()).is_some();
         let alpha_fits = sample.alpha.as_ref().is_none_or(fits);
         ensure!(fits(&sample.color) && alpha_fits, "it's cut off");
@@ -115,50 +116,64 @@ fn range(start: u64, length: u64) -> Result<Range<usize>> {
     Ok(usize::try_from(start)?..usize::try_from(end)?)
 }
 
-struct Track<'a> {
+struct Track<'a, 'arena> {
     id: u32,
     /// The tracks this one is the alpha of.
-    alpha_of: Vec<u32>,
+    alpha_of: ArenaVec<'arena, u32>,
     media: Reader<'a>,
 }
 
-fn movie_of(movie: Reader) -> Result<(Vec<Sample>, Option<Colors>)> {
-    let mut tracks = Vec::new();
+fn movie_of(movie: Reader<'_>, arena: &Arena) -> Result<(Arc<[Sample]>, Option<Colors>)> {
+    let mut tracks = arena.vec();
     for next in movie.boxes() {
         let (kind, inside) = next?;
         if kind == *b"trak" {
             ensure!(tracks.len() < 8, "it has too many tracks");
-            tracks.push(track(inside)?);
+            tracks.push(track(inside, arena)?);
         }
     }
     let color = (tracks.iter())
         .find(|track| track.alpha_of.is_empty())
         .context("it has no track of pictures")?;
     let alpha = (tracks.iter()).find(|track| track.alpha_of.contains(&color.id));
-    let (places, times, colors) = samples_of(color.media)?;
+    let (places, times, colors) = samples_of(color.media, arena)?;
     let alphas = match alpha {
         Some(alpha) => {
-            let (alphas, ..) = samples_of(alpha.media)?;
+            let (alphas, ..) = samples_of(alpha.media, arena)?;
             ensure!(alphas.len() == places.len(), "its alpha has other frames");
-            alphas.into_iter().map(Some).collect()
+            Some(alphas)
         }
-        None => vec![None; places.len()],
+        None => None,
     };
-    let samples = (places.into_iter().zip(alphas).zip(times))
-        .map(|((color, alpha), lasts)| Sample {
-            color,
-            alpha,
-            lasts,
-        })
-        .collect();
+    let samples: Arc<[Sample]> = match alphas {
+        Some(alphas) => places
+            .into_iter()
+            .zip(alphas)
+            .zip(times)
+            .map(|((color, alpha), lasts)| Sample {
+                color,
+                alpha: Some(alpha),
+                lasts,
+            })
+            .collect(),
+        None => places
+            .into_iter()
+            .zip(times)
+            .map(|(color, lasts)| Sample {
+                color,
+                alpha: None,
+                lasts,
+            })
+            .collect(),
+    };
     Ok((samples, colors))
 }
 
-fn track(track: Reader) -> Result<Track> {
+fn track<'a, 'arena>(track: Reader<'a>, arena: &'arena Arena) -> Result<Track<'a, 'arena>> {
     let mut header = track.need(b"tkhd")?;
     let (version, _) = header.version()?;
     header.skip(if version == 1 { 16 } else { 8 })?;
-    let mut alpha_of = Vec::new();
+    let mut alpha_of = arena.vec();
     if let Some(references) = track.find(b"tref")? {
         for next in references.boxes() {
             let (kind, mut ids) = next?;
@@ -175,10 +190,14 @@ fn track(track: Reader) -> Result<Track> {
     })
 }
 
-type Samples = (Vec<Range<usize>>, Vec<Duration>, Option<Colors>);
+type Samples<'arena> = (
+    ArenaVec<'arena, Range<usize>>,
+    ArenaVec<'arena, Duration>,
+    Option<Colors>,
+);
 
 /// Where the pictures of a track are, and how long each is shown.
-fn samples_of(media: Reader) -> Result<Samples> {
+fn samples_of<'arena>(media: Reader<'_>, arena: &'arena Arena) -> Result<Samples<'arena>> {
     let mut header = media.need(b"mdhd")?;
     let (version, _) = header.version()?;
     header.skip(if version == 1 { 16 } else { 8 })?;
@@ -215,7 +234,7 @@ fn samples_of(media: Reader) -> Result<Samples> {
         Ok(Some(run))
     };
     let (mut in_chunk, mut next) = (0, run(&mut runs)?);
-    let mut places = Vec::with_capacity(count);
+    let mut places = arena.vec_with_capacity(count);
     for chunk in 1..=chunks {
         if let Some((_, pictures)) = next.filter(|(first, _)| *first == chunk) {
             in_chunk = pictures;
@@ -235,7 +254,7 @@ fn samples_of(media: Reader) -> Result<Samples> {
 
     let mut times = table.need(b"stts")?;
     times.skip(8)?;
-    let mut lasts = Vec::with_capacity(count);
+    let mut lasts = arena.vec_with_capacity(count);
     while lasts.len() < count {
         let (frames, time) = (times.u32()? as usize, times.u32()?);
         let time = match time {
@@ -271,7 +290,7 @@ fn colors<'a>(
     Ok(colors)
 }
 
-fn still_of(mut meta: Reader) -> Result<(Vec<Sample>, Option<Colors>)> {
+fn still_of(mut meta: Reader<'_>, arena: &Arena) -> Result<(Arc<[Sample]>, Option<Colors>)> {
     meta.skip(4)?;
     let mut primary = meta.need(b"pitm")?;
     let (version, _) = primary.version()?;
@@ -280,14 +299,14 @@ fn still_of(mut meta: Reader) -> Result<(Vec<Sample>, Option<Colors>)> {
         is_av1(meta, color)?,
         "it's put together from several pictures"
     );
-    let alpha = alpha_of(meta, color)?;
-    let colors = colors(properties(meta, color)?.into_iter().map(Ok))?;
+    let alpha = alpha_of(meta, color, arena)?;
+    let colors = colors(properties(meta, color, arena)?.into_iter().map(Ok))?;
     let sample = Sample {
         color: place_of(meta, color)?,
         alpha: alpha.map(|alpha| place_of(meta, alpha)).transpose()?,
         lasts: NO_TIME,
     };
-    Ok((vec![sample], colors))
+    Ok((Arc::from([sample]), colors))
 }
 
 fn is_av1(meta: Reader, item: u64) -> Result<bool> {
@@ -308,7 +327,7 @@ fn is_av1(meta: Reader, item: u64) -> Result<bool> {
 }
 
 /// The item that says how opaque this one is.
-fn alpha_of(meta: Reader, item: u64) -> Result<Option<u64>> {
+fn alpha_of(meta: Reader<'_>, item: u64, arena: &Arena) -> Result<Option<u64>> {
     let Some(mut references) = meta.find(b"iref")? else {
         return Ok(None);
     };
@@ -324,7 +343,7 @@ fn alpha_of(meta: Reader, item: u64) -> Result<Option<u64>> {
             if inside.number(id)? != item || kind != *b"auxl" {
                 continue;
             }
-            if is_alpha(meta, from)? {
+            if is_alpha(meta, from, arena)? {
                 return Ok(Some(from));
             }
             left -= 1;
@@ -334,7 +353,7 @@ fn alpha_of(meta: Reader, item: u64) -> Result<Option<u64>> {
     Ok(None)
 }
 
-fn is_alpha(meta: Reader, item: u64) -> Result<bool> {
+fn is_alpha(meta: Reader<'_>, item: u64, arena: &Arena) -> Result<bool> {
     let is_alpha = |(kind, inside): &([u8; 4], Reader)| {
         *kind == *b"auxC"
             && (inside.0.get(4..)).is_some_and(|name| {
@@ -342,19 +361,32 @@ fn is_alpha(meta: Reader, item: u64) -> Result<bool> {
                     || name.starts_with(b"urn:mpeg:hevc:2015:auxid:1\0")
             })
     };
-    Ok(is_av1(meta, item)? && properties(meta, item)?.iter().any(is_alpha))
+    Ok(is_av1(meta, item)? && properties(meta, item, arena)?.iter().any(is_alpha))
 }
 
 /// The boxes about an item.
-fn properties<'a>(meta: Reader<'a>, item: u64) -> Result<Vec<([u8; 4], Reader<'a>)>> {
+fn properties<'a, 'arena>(
+    meta: Reader<'a>,
+    item: u64,
+    arena: &'arena Arena,
+) -> Result<ArenaVec<'arena, ([u8; 4], Reader<'a>)>> {
     let about = meta.need(b"iprp")?;
-    let all = (about.need(b"ipco")?.boxes()).collect::<Result<Vec<_>>>()?;
+    let mut all = arena.vec();
+    for next in about.need(b"ipco")?.boxes() {
+        all.push(next?);
+    }
     let mut links = about.need(b"ipma")?;
     let (version, flags) = links.version()?;
+    let entry_bytes = if flags & 1 == 0 { 1 } else { 2 };
     for _ in 0..links.u32()? {
         let id = links.number(if version == 0 { 2 } else { 4 })?;
-        let mut mine = Vec::new();
-        for _ in 0..links.u8()? {
+        let count = usize::from(links.u8()?);
+        if id != item {
+            links.skip(count * entry_bytes)?;
+            continue;
+        }
+        let mut mine = arena.vec_with_capacity(count);
+        for _ in 0..count {
             // The highest bit says whether it has to be understood.
             let index = if flags & 1 == 0 {
                 usize::from(links.u8()? & 0x7f)
@@ -364,11 +396,9 @@ fn properties<'a>(meta: Reader<'a>, item: u64) -> Result<Vec<([u8; 4], Reader<'a
             // They count from 1.
             mine.extend(index.checked_sub(1).and_then(|index| all.get(index)));
         }
-        if id == item {
-            return Ok(mine);
-        }
+        return Ok(mine);
     }
-    Ok(Vec::new())
+    Ok(arena.vec())
 }
 
 fn place_of(meta: Reader, item: u64) -> Result<Range<usize>> {

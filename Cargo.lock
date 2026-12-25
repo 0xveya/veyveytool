@@ -8446,6 +8446,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "rav1d",
+ "veyveytool-arena",
 ]
 
 [[package]]
