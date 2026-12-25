@@ -72,37 +72,20 @@ pub(super) fn resolve_model_path(
     candidates.into_iter().find(|p| source.exists(p))
 }
 
-pub(super) fn extract_flver_bytes(raw: &[u8]) -> Option<Vec<u8>> {
+/// Runs `f` with the first model in `raw`: a FLVER, or a binder with one.
+pub(super) fn with_flver<R>(raw: &[u8], f: impl FnOnce(&[u8]) -> Option<R>) -> Option<R> {
     if Flver::is(raw) {
-        return Some(raw.to_vec());
+        return f(raw);
     }
-    scratch_streaming(|arena| {
-        let dec = dcx::decompress_in(raw, arena).ok()?;
-        if Flver::is(&dec) {
-            return Some(dec.to_vec());
-        }
-        let mut found = None;
-        let _ = bnd::with_entries(&dec, |entries| {
-            for entry in entries {
-                if found.is_some() {
-                    break;
-                }
-                let name = entry.name();
-                let lower = name.to_ascii_lowercase();
-                if (lower.ends_with(".flver")
-                    || lower.ends_with(".flver.dcx")
-                    || lower.ends_with(".flv")
-                    || lower.ends_with(".flv.dcx"))
-                    && let Ok(inner) = dcx::decompress_in(entry.raw_data, arena)
-                    && Flver::is(&inner)
-                {
-                    found = Some(inner.to_vec());
-                }
-            }
-            Ok(())
-        });
-        found
-    })
+    let is_model = |name: bnd::RawName<'_>| {
+        [&b".flver"[..], b".flver.dcx", b".flv", b".flv.dcx"]
+            .iter()
+            .any(|end| name.ends_with_ascii_ci(end))
+    };
+    let model = bnd::with_first(raw, is_model, |model| {
+        Flver::is(model).then(|| f(model)).flatten()
+    });
+    model.ok()?.flatten()
 }
 
 /// Build a simple unit-cube mesh (centered at origin, half-extent 0.5) used for
@@ -203,6 +186,31 @@ pub(super) fn aet_texture_pack(stem: &str) -> Option<String> {
     .then(|| format!("/asset/aet/{group}/{group}_{id}.tpf.dcx"))
 }
 
+/// The needed textures of one pack.
+fn decode_pack(
+    raw: &[u8],
+    needed_stems: &rustc_hash::FxHashSet<String>,
+    max_texture: u32,
+) -> Vec<(String, Arc<Texture>)> {
+    scratch_streaming(|arena| {
+        let Ok(pack) = dcx::decompress_in(raw, arena) else {
+            return Vec::new();
+        };
+        let textures = veyveytool_textures::tpf_slices(&pack).unwrap_or_default();
+        textures
+            .into_iter()
+            .filter_map(|(name, dds)| {
+                let stem = texture_stem(&name);
+                if !needed_stems.contains(&stem) {
+                    return None;
+                }
+                let texture = veyveytool_textures::decode_dds(&name, dds, max_texture).ok()?;
+                Some((stem, Arc::new(texture)))
+            })
+            .collect()
+    })
+}
+
 /// Load a map's texture packs in parallel (for [`MapDetail::FullRes`]) into a
 /// lowercase stem -> `Arc<Texture>` dictionary, decoding at `max_texture` mip cap.
 pub(super) fn load_map_textures(
@@ -263,20 +271,7 @@ pub(super) fn load_map_textures(
     let decoded_lists: Vec<Vec<(String, Arc<Texture>)>> = batch
         .into_par_iter()
         .filter_map(|res| res.ok())
-        .map(|bytes| {
-            let mut local = Vec::new();
-            if let Ok(entries) = veyveytool_textures::tpf(&bytes) {
-                for (name, dds) in entries {
-                    let stem = texture_stem(&name);
-                    if needed_stems.contains(&stem)
-                        && let Ok(tex) = veyveytool_textures::decode_dds(&name, &dds, max_texture)
-                    {
-                        local.push((stem, Arc::new(tex)));
-                    }
-                }
-            }
-            local
-        })
+        .map(|bytes| decode_pack(&bytes, needed_stems, max_texture))
         .collect();
     for list in decoded_lists {
         for (stem, tex) in list {
@@ -305,29 +300,15 @@ pub(super) fn load_map_textures(
             .filter_map(|pair| {
                 let bhd = pair[0].as_ref().ok()?;
                 let bdt = pair[1].as_ref().ok()?;
-                let mut local = Vec::new();
-                let _ = bnd::with_split_entries(bhd, bdt, |entries| {
-                    for entry in entries {
-                        let ename = entry.name();
-                        let stem = texture_stem(&ename);
-                        if needed_stems.contains(&stem)
-                            && let Ok(data) = entry.data_cow()
-                            && let Ok(tpf_entries) = veyveytool_textures::tpf(&data)
-                        {
-                            for (tname, dds) in tpf_entries {
-                                let tstem = texture_stem(&tname);
-                                if needed_stems.contains(&tstem)
-                                    && let Ok(tex) =
-                                        veyveytool_textures::decode_dds(&tname, &dds, max_texture)
-                                {
-                                    local.push((tstem, Arc::new(tex)));
-                                }
-                            }
-                        }
-                    }
-                    Ok(())
-                });
-                Some(local)
+                bnd::with_split_entries(bhd, bdt, |entries| {
+                    let packs: Vec<Vec<_>> = entries
+                        .par_iter()
+                        .filter(|entry| needed_stems.contains(&texture_stem(&entry.name())))
+                        .map(|entry| decode_pack(entry.raw_data, needed_stems, max_texture))
+                        .collect();
+                    Ok(packs.into_iter().flatten().collect())
+                })
+                .ok()
             })
             .collect();
         for list in pair_decoded {

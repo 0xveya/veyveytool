@@ -9,7 +9,7 @@ use std::cell::RefCell;
 #[cfg(feature = "zstd")]
 use std::io::Read;
 use std::mem::MaybeUninit;
-use std::ops::{Deref, DerefMut};
+use std::ops::{Deref, DerefMut, Range};
 #[cfg(feature = "oodle")]
 use std::panic::AssertUnwindSafe;
 use veyveytool_arena::{Arena, ArenaVec};
@@ -139,6 +139,115 @@ pub fn decompress_in<'a>(data: &'a [u8], arena: &'a Arena) -> Result<MaybeArena<
     let mut out = ArenaVec::new_in(arena);
     unpack(data, &mut out)?;
     Ok(MaybeArena::Arena(out))
+}
+
+/// A compressed file of which only what is asked for is unpacked.
+pub(crate) struct Part<'a> {
+    out: &'a mut [MaybeUninit<u8>],
+    from: From<'a>,
+}
+
+enum From<'a> {
+    /// Unpacked in order: how much of the output was written.
+    Inflate {
+        rest: &'a [u8],
+        state: Box<flate2::Decompress>,
+        written: usize,
+    },
+    /// Any block at any time: the ones that weren't unpacked yet.
+    #[cfg(feature = "oodle")]
+    Blocks(Vec<Option<&'a [u8]>>),
+}
+
+impl<'a> Part<'a> {
+    /// `None` if the file can only be unpacked as a whole.
+    pub(crate) fn new(data: &'a [u8], arena: &'a Arena) -> Option<Self> {
+        let header = parse_header(data).ok()?;
+        let (payload, len) = (header.payload, header.uncompressed);
+        // It would have to grow, because the declared size may be a lie.
+        if reserve(payload, len) < len {
+            return None;
+        }
+        let from = match &header.kind {
+            b"DFLT" => From::Inflate {
+                rest: payload,
+                state: Box::new(flate2::Decompress::new(payload.first() == Some(&0x78))),
+                written: 0,
+            },
+            #[cfg(feature = "oodle")]
+            b"KRAK" => {
+                let blocks = independent_blocks(payload, len)?;
+                From::Blocks(blocks.into_iter().map(Some).collect())
+            }
+            _ => return None,
+        };
+        let out = arena.alloc_slice_uninit(len);
+        Some(Self { out, from })
+    }
+
+    /// The size of the whole file.
+    pub(crate) fn len(&self) -> usize {
+        self.out.len()
+    }
+
+    /// Unpacks at least this range and gives it.
+    pub(crate) fn read(&mut self, range: Range<usize>) -> Result<&[u8]> {
+        ensure!(
+            range.start <= range.end && range.end <= self.out.len(),
+            "{range:?} of {} bytes",
+            self.out.len()
+        );
+        match &mut self.from {
+            From::Inflate {
+                rest,
+                state,
+                written,
+            } => {
+                while *written < range.end {
+                    let (read_before, written_before) = (state.total_in(), state.total_out());
+                    state
+                        .decompress_uninit(
+                            rest,
+                            &mut self.out[*written..range.end],
+                            flate2::FlushDecompress::None,
+                        )
+                        .context("inflate DCX payload")?;
+                    let read = (state.total_in() - read_before) as usize;
+                    let wrote = (state.total_out() - written_before) as usize;
+                    ensure!(read + wrote > 0, "DCX payload ends too soon");
+                    *rest = &rest[read..];
+                    *written += wrote;
+                }
+            }
+            #[cfg(feature = "oodle")]
+            From::Blocks(blocks) if !range.is_empty() => {
+                use rayon::prelude::*;
+                let wanted = range.start / BLOCK..range.end.div_ceil(BLOCK);
+                let end = (wanted.end * BLOCK).min(self.out.len());
+                self.out[wanted.start * BLOCK..end]
+                    .par_chunks_mut(BLOCK)
+                    .zip(&mut blocks[wanted])
+                    .try_for_each(|(out, block)| {
+                        if let Some(packed) = *block {
+                            kraken_block(packed, out)?;
+                            *block = None;
+                        }
+                        anyhow::Ok(())
+                    })?;
+            }
+            #[cfg(feature = "oodle")]
+            From::Blocks(_) => {}
+        }
+        // SAFETY: all of the range was written, now or before.
+        Ok(unsafe { &*(std::ptr::from_ref(&self.out[range]) as *const [u8]) })
+    }
+
+    /// Like [`read`](Self::read), for as long as the arena lasts.
+    pub(crate) fn into_slice(mut self, range: Range<usize>) -> Result<&'a [u8]> {
+        self.read(range.clone())?;
+        // SAFETY: `read` wrote all of it.
+        Ok(unsafe { &*(std::ptr::from_ref(&self.out[range]) as *const [u8]) })
+    }
 }
 
 /// The bytes a file is unpacked to, on the heap or in an arena.
@@ -567,6 +676,39 @@ mod kraken_tests {
             (read.chunks(BLOCK).zip(&blocks))
                 .all(|(chunk, byte)| chunk.iter().all(|read| read == byte))
         );
+    }
+
+    #[test]
+    fn a_part_is_read_without_the_rest() {
+        let mut payload: Vec<u8> = (0..20).flat_map(filled).collect();
+        // The last block isn't one.
+        payload[19 * 6 + 5..].fill(0);
+        payload[19 * 6 + 2] = 0;
+        payload[19 * 6 + 3] = 0;
+        payload[19 * 6 + 4] = 0;
+        let size = 20 * BLOCK;
+        let data = dcx(&payload, size);
+        assert!(decompress(&data).is_err());
+        veyveytool_arena::scratch_small(|arena| {
+            // Few bytes for that much, so it isn't believed.
+            assert!(Part::new(&data, arena).is_none());
+        });
+
+        let mut stored = Vec::new();
+        for byte in 0..3 {
+            stored.extend([0xCC, 0x06]);
+            stored.extend(vec![byte; BLOCK]);
+        }
+        let data = dcx(&stored, 3 * BLOCK);
+        veyveytool_arena::scratch_streaming(|arena| {
+            let mut part = Part::new(&data, arena).unwrap();
+            assert_eq!(part.len(), 3 * BLOCK);
+            assert_eq!(part.read(BLOCK - 1..BLOCK + 1).unwrap(), [0, 1]);
+            assert_eq!(part.read(5..5).unwrap(), []);
+            assert!(part.read(0..3 * BLOCK + 1).is_err());
+            assert_eq!(part.into_slice(3 * BLOCK - 2..3 * BLOCK).unwrap(), [2, 2]);
+        });
+        assert_eq!(decompress(&data).unwrap()[2 * BLOCK..], vec![2; BLOCK]);
     }
 
     #[test]

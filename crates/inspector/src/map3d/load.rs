@@ -1,8 +1,7 @@
 //! Loading a map: its MSB, the models it names, their textures, and the parts
 //! placed in the world.
 use super::assets::{
-    ds2_map_pieces, extract_flver_bytes, load_map_textures, resolve_model_path, texture_stem,
-    unit_box_mesh,
+    ds2_map_pieces, load_map_textures, resolve_model_path, texture_stem, unit_box_mesh, with_flver,
 };
 use super::msb::{MsbPart, parse_msb};
 use super::{
@@ -341,26 +340,27 @@ fn load_meshes(
     detail: MapDetail,
     matbins: Option<&HashMap<String, String>>,
 ) -> Option<Vec<LoadedMesh>> {
-    let flver = extract_flver_bytes(raw)?;
-    let meshes = match detail {
-        MapDetail::Simplified => Flver::parse_geometry_only(&flver, true)
-            .ok()?
-            .meshes
-            .into_iter()
-            .filter(|m| !m.triangles.is_empty())
-            .filter_map(|m| {
-                let mesh = map_mesh(m.positions, Vec::new(), m.triangles, layer)?;
-                Some(LoadedMesh { mesh, albedo: None })
-            })
-            .collect(),
-        MapDetail::FullRes { .. } => Flver::parse(&flver)
-            .ok()?
-            .meshes
-            .into_iter()
-            .filter_map(|m| full_mesh(m, layer, matbins))
-            .collect(),
-    };
-    Some(meshes)
+    with_flver(raw, |flver| {
+        let meshes = match detail {
+            MapDetail::Simplified => Flver::parse_geometry_only(flver, true)
+                .ok()?
+                .meshes
+                .into_iter()
+                .filter(|m| !m.triangles.is_empty())
+                .filter_map(|m| {
+                    let mesh = map_mesh(m.positions, Vec::new(), m.triangles, layer)?;
+                    Some(LoadedMesh { mesh, albedo: None })
+                })
+                .collect(),
+            MapDetail::FullRes { .. } => Flver::parse(flver)
+                .ok()?
+                .meshes
+                .into_iter()
+                .filter_map(|m| full_mesh(m, layer, matbins))
+                .collect(),
+        };
+        Some(meshes)
+    })
 }
 
 fn full_mesh(

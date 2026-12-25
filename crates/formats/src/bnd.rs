@@ -9,6 +9,7 @@ use crate::reader::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use std::borrow::Cow;
+use std::ops::Range;
 use veyveytool_arena::{Arena, ArenaVec};
 
 #[derive(Clone, Debug)]
@@ -169,7 +170,8 @@ impl<'a> BinderEntry<'a> {
 
 trait EntrySink<'a> {
     fn reserve_entries(&mut self, cap: usize);
-    fn push_entry(&mut self, entry: BinderEntry<'a>);
+    /// `at` is where its data is in the binder.
+    fn push_entry(&mut self, entry: BinderEntry<'a>, at: Range<usize>);
 }
 
 impl<'a> EntrySink<'a> for Vec<BinderEntry<'a>> {
@@ -178,7 +180,7 @@ impl<'a> EntrySink<'a> for Vec<BinderEntry<'a>> {
         self.reserve(cap);
     }
     #[inline]
-    fn push_entry(&mut self, entry: BinderEntry<'a>) {
+    fn push_entry(&mut self, entry: BinderEntry<'a>, _: Range<usize>) {
         self.push(entry);
     }
 }
@@ -189,8 +191,51 @@ impl<'a> EntrySink<'a> for ArenaVec<'a, BinderEntry<'a>> {
         self.reserve(cap);
     }
     #[inline]
-    fn push_entry(&mut self, entry: BinderEntry<'a>) {
+    fn push_entry(&mut self, entry: BinderEntry<'a>, _: Range<usize>) {
         self.push(entry);
+    }
+}
+
+/// Keeps where the first wanted entry's data is, and nothing else.
+struct First<F> {
+    wanted: F,
+    found: Option<Range<usize>>,
+}
+
+impl<'a, F: Fn(RawName<'a>) -> bool> EntrySink<'a> for First<F> {
+    fn reserve_entries(&mut self, _: usize) {}
+    fn push_entry(&mut self, entry: BinderEntry<'a>, at: Range<usize>) {
+        if self.found.is_none() && (self.wanted)(entry.raw_name) {
+            self.found = Some(at);
+        }
+    }
+}
+
+/// The files of a binder: in memory, or only how long they are together.
+#[derive(Clone, Copy)]
+enum Body<'a> {
+    Bytes(&'a [u8]),
+    Len(usize),
+}
+
+impl<'a> Body<'a> {
+    /// A file's data and where that is.
+    #[inline]
+    fn slice(self, offset: u64, size: u64) -> Result<(&'a [u8], Range<usize>)> {
+        let len = match self {
+            Self::Bytes(bytes) => bytes.len(),
+            Self::Len(len) => len,
+        };
+        let start = usize::try_from(offset)?;
+        let end = start
+            .checked_add(usize::try_from(size)?)
+            .filter(|end| *end <= len)
+            .with_context(|| format!("binder file at {offset:#x}+{size:#x} is out of bounds"))?;
+        let bytes = match self {
+            Self::Bytes(bytes) => &bytes[start..end],
+            Self::Len(_) => &[],
+        };
+        Ok((bytes, start..end))
     }
 }
 
@@ -203,21 +248,21 @@ impl<'a> BinderView<'a> {
     /// Parses a BND3/BND4 header table without copying or decompressing any file payloads.
     pub fn parse(data: &'a [u8]) -> Result<Self> {
         let mut entries = Vec::new();
-        parse_view_into(data, data, &mut entries)?;
+        parse_view_into(data, Body::Bytes(data), &mut entries)?;
         Ok(Self { entries })
     }
 
     /// Parses a split BHF3/BHF4 header table referencing `body` without copying payloads.
     pub fn parse_split(header: &'a [u8], body: &'a [u8]) -> Result<Self> {
         let mut entries = Vec::new();
-        parse_split_view_into(header, body, &mut entries)?;
+        parse_split_view_into(header, Body::Bytes(body), &mut entries)?;
         Ok(Self { entries })
     }
 
     /// Parses a BND3/BND4 header table into a scratch [`ArenaVec`] (zero global heap allocs!).
     pub fn parse_in(data: &'a [u8], arena: &'a Arena) -> Result<ArenaVec<'a, BinderEntry<'a>>> {
         let mut entries = ArenaVec::new_in(arena);
-        parse_view_into(data, data, &mut entries)?;
+        parse_view_into(data, Body::Bytes(data), &mut entries)?;
         Ok(entries)
     }
 
@@ -228,7 +273,7 @@ impl<'a> BinderView<'a> {
         arena: &'a Arena,
     ) -> Result<ArenaVec<'a, BinderEntry<'a>>> {
         let mut entries = ArenaVec::new_in(arena);
-        parse_split_view_into(header, body, &mut entries)?;
+        parse_split_view_into(header, Body::Bytes(body), &mut entries)?;
         Ok(entries)
     }
 }
@@ -303,6 +348,57 @@ pub fn with_entries<R>(data: &[u8], f: impl FnOnce(&[BinderEntry<'_>]) -> Result
     })
 }
 
+/// Runs `f` with the first file whose name is `wanted`, unpacked, if there is
+/// one. Of a compressed binder only the parts up to there are unpacked. A file
+/// that isn't a binder counts as the wanted one.
+pub fn with_first<R>(
+    data: &[u8],
+    wanted: impl Fn(RawName<'_>) -> bool,
+    f: impl FnOnce(&[u8]) -> R,
+) -> Result<Option<R>> {
+    veyveytool_arena::scratch_streaming(|arena| {
+        if let Some(file) = first_in_part(data, &wanted, arena) {
+            return Ok(Some(f(&dcx::decompress_in(file, arena)?)));
+        }
+        let binder = dcx::decompress_in(data, arena)?;
+        if !is_binder(&binder) {
+            return Ok(Some(f(&binder)));
+        }
+        let entries = BinderView::parse_in(&binder, arena)?;
+        let Some(entry) = entries.iter().find(|e| wanted(e.raw_name)) else {
+            return Ok(None);
+        };
+        Ok(Some(f(&dcx::decompress_in(entry.raw_data, arena)?)))
+    })
+}
+
+fn is_binder(data: &[u8]) -> bool {
+    data.starts_with(b"BND3") || data.starts_with(b"BND4")
+}
+
+/// `None` if that needs the whole binder.
+fn first_in_part<'a>(
+    data: &'a [u8],
+    wanted: impl Fn(RawName<'_>) -> bool,
+    arena: &'a Arena,
+) -> Option<&'a [u8]> {
+    /// More than enough for the header of nearly every binder.
+    const HEADER: usize = 64 << 10;
+    let mut part = dcx::Part::new(data, arena)?;
+    let len = part.len();
+    let header = part.read(0..len.min(HEADER)).ok()?;
+    if !is_binder(header) {
+        return part.into_slice(0..len).ok();
+    }
+    let mut first = First {
+        wanted,
+        found: None,
+    };
+    parse_view_into(header, Body::Len(len), &mut first).ok()?;
+    let at = first.found?;
+    part.into_slice(at).ok()
+}
+
 /// Same as [`with_entries`] for a split BHF3/BHF4 + BDT binder.
 pub fn with_split_entries<R>(
     header: &[u8],
@@ -316,7 +412,7 @@ pub fn with_split_entries<R>(
     })
 }
 
-fn parse_view_into<'a>(data: &'a [u8], body: &'a [u8], out: &mut impl EntrySink<'a>) -> Result<()> {
+fn parse_view_into<'a>(data: &'a [u8], body: Body<'a>, out: &mut impl EntrySink<'a>) -> Result<()> {
     if data.starts_with(b"BND3") {
         parse_bnd3_into(data, body, b"BND3", out)
     } else if data.starts_with(b"BND4") {
@@ -331,7 +427,7 @@ fn parse_view_into<'a>(data: &'a [u8], body: &'a [u8], out: &mut impl EntrySink<
 
 fn parse_split_view_into<'a>(
     header: &'a [u8],
-    body: &'a [u8],
+    body: Body<'a>,
     out: &mut impl EntrySink<'a>,
 ) -> Result<()> {
     if header.starts_with(b"BHF4") {
@@ -342,19 +438,9 @@ fn parse_split_view_into<'a>(
     }
 }
 
-#[inline]
-fn raw_slice(body: &[u8], offset: u64, size: u64) -> Result<&[u8]> {
-    let start = usize::try_from(offset)?;
-    let end = start
-        .checked_add(usize::try_from(size)?)
-        .filter(|end| *end <= body.len())
-        .with_context(|| format!("binder file at {offset:#x}+{size:#x} is out of bounds"))?;
-    Ok(&body[start..end])
-}
-
 fn parse_bnd3_into<'a>(
     data: &'a [u8],
-    body: &'a [u8],
+    body: Body<'a>,
     magic: &[u8],
     out: &mut impl EntrySink<'a>,
 ) -> Result<()> {
@@ -400,20 +486,21 @@ fn parse_bnd3_into<'a>(
         if has_comp {
             r.i32()?;
         }
-        let raw_data = raw_slice(body, offset, compressed_size)?;
-        out.push_entry(BinderEntry {
+        let (raw_data, at) = body.slice(offset, compressed_size)?;
+        let entry = BinderEntry {
             id,
             raw_name,
             raw_data,
             flags,
-        });
+        };
+        out.push_entry(entry, at);
     }
     Ok(())
 }
 
 fn parse_bnd4_into<'a>(
     data: &'a [u8],
-    body: &'a [u8],
+    body: Body<'a>,
     magic: &[u8],
     out: &mut impl EntrySink<'a>,
 ) -> Result<()> {
@@ -475,13 +562,14 @@ fn parse_bnd4_into<'a>(
         if extra_hash {
             r.skip(8)?;
         }
-        let raw_data = raw_slice(body, offset, compressed_size)?;
-        out.push_entry(BinderEntry {
+        let (raw_data, at) = body.slice(offset, compressed_size)?;
+        let entry = BinderEntry {
             id,
             raw_name,
             raw_data,
             flags,
-        });
+        };
+        out.push_entry(entry, at);
     }
     Ok(())
 }
@@ -506,6 +594,66 @@ mod tests {
         data.resize(name + length, b'a');
         data.push(0);
         data
+    }
+
+    /// A binder with these files.
+    fn binder(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let names: usize = files.iter().map(|(name, _)| name.len() + 1).sum();
+        let mut name_at = 0x20 + files.len() * 16;
+        let mut at = name_at + names;
+        let mut data = same_names(0, 0)[..0x20].to_vec();
+        data[0x10..0x14].copy_from_slice(&(files.len() as u32).to_le_bytes());
+        for (name, file) in files {
+            for field in [0, file.len(), at, name_at] {
+                data.extend((field as u32).to_le_bytes());
+            }
+            name_at += name.len() + 1;
+            at += file.len();
+        }
+        for (name, _) in files {
+            data.extend(name.as_bytes());
+            data.push(0);
+        }
+        data.extend(files.iter().flat_map(|(_, file)| *file));
+        data
+    }
+
+    #[test]
+    fn the_first_wanted_file_needs_only_part_of_the_binder() {
+        let bytes = |count: u32| -> Vec<u8> {
+            (0..count)
+                .map(|i| (i.wrapping_mul(0x9E37_79B9) >> 24) as u8)
+                .collect()
+        };
+        let (model, other) = (bytes(100_000), bytes(300_000));
+        let inner = dcx::compress_dflt(b"packed twice");
+        let files = binder(&[
+            ("a.tpf", &other),
+            ("b.flver", &model),
+            ("c.flver", b"not the first"),
+            ("d.flver.dcx", &inner),
+        ]);
+        let model_of = |data: &[u8], end: &[u8]| {
+            with_first(data, |name| name.ends_with_ascii_ci(end), <[u8]>::to_vec).unwrap()
+        };
+        let packed = dcx::compress_dflt(&files);
+        for data in [&files, &packed] {
+            assert_eq!(model_of(data, b".FLVER").unwrap(), model);
+            assert_eq!(model_of(data, b".flver.dcx").unwrap(), b"packed twice");
+            assert!(model_of(data, b".hkx").is_none());
+        }
+        // Nothing past the file is read, so damage there doesn't matter.
+        let mut damaged = packed.clone();
+        let end = damaged.len() - 40;
+        damaged[end..].fill(0xFF);
+        assert!(read(&damaged).is_err());
+        assert_eq!(model_of(&damaged, b"b.flver").unwrap(), model);
+        // A file on its own.
+        assert_eq!(
+            model_of(&dcx::compress_dflt(&model), b".flver").unwrap(),
+            model
+        );
+        assert_eq!(model_of(&model, b".flver").unwrap(), model);
     }
 
     #[test]
