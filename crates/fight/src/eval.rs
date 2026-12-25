@@ -609,6 +609,11 @@ impl<'a> Interp<'a> {
                 let has = effect.is_some_and(|effect| sit.effects.contains(&effect));
                 Val::Bool(self.flag(call_text(), has))
             }
+            "IsInsideTargetRegion" => {
+                let region = self.num_arg(args, 1, path).map(|n| n as i64);
+                let there = region.is_some_and(crate::places::is_usual);
+                Val::Bool(self.flag(call_text(), there))
+            }
             name if is_question(name) => Val::Bool(self.flag(call_text(), usually(name))),
             "AddSubGoal" | "AddTopGoal" | "AddFrontGoal" => {
                 let goal = match args.first() {

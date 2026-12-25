@@ -1,6 +1,7 @@
 //! Plain-English conditions and statements for the fight flowchart.
 use crate::eval;
 use crate::expr::{self, Bin, Expr, Stmt};
+use crate::places;
 use std::collections::HashMap;
 
 /// Names bound to a sensor or roll anywhere in the function
@@ -69,6 +70,25 @@ fn n(e: Option<&Expr>) -> String {
         Some(Expr::Num(x)) => expr::num(*x),
         Some(other) => other.text(),
         None => "?".into(),
+    }
+}
+
+/// Where a region of the map is, to follow "you are".
+fn region(e: Option<&Expr>) -> String {
+    let known = match e {
+        Some(Expr::Num(number)) => places::place(*number as i64),
+        _ => None,
+    };
+    known.map_or_else(|| format!("in region {}", n(e)), str::to_owned)
+}
+
+/// The opposite of a question in words.
+pub fn negated(text: &str) -> String {
+    let subjects = ["you are ", "it is ", "someone is "];
+    let subject = subjects.into_iter().find(|start| text.starts_with(start));
+    match subject {
+        Some(subject) => format!("{subject}not {}", &text[subject.len()..]),
+        None => format!("not ({text})"),
     }
 }
 
@@ -148,12 +168,12 @@ pub fn query(e: &Expr) -> Option<String> {
         "GetMapHitRadius" => "its body radius".into(),
         "IsRiding" => "you are on Torrent".into(),
         "IsInsideTargetRegion" => {
-            format!("{} in region {}", target_is(a.first()), n(a.get(1)))
+            format!("{} {}", target_is(a.first()), region(a.get(1)))
         }
         "IsInsideMsbRegion" => format!(
-            "{} in region {}, {} m to the {}",
+            "{} {}, {} m to the {}",
             target_is(a.first()),
-            n(a.last()),
+            region(a.last()),
             n(a.get(2)),
             dir(a.get(1))
         ),

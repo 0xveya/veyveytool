@@ -15,6 +15,7 @@
 mod eval;
 pub mod expr;
 pub mod human;
+mod places;
 mod tree;
 
 pub use tree::{

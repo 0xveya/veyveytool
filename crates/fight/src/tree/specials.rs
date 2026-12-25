@@ -61,7 +61,7 @@ impl Cause {
                         let attack = time.trim_start_matches("the time since attack ");
                         format!("Less than {least} s after a{attack}")
                     }
-                    (false, ..) => format!("When not ({text})"),
+                    (false, ..) => format!("When {}", crate::human::negated(&text)),
                 }
             }
             Self::AtLeast {

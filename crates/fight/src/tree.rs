@@ -232,7 +232,11 @@ pub struct State {
 /// A question answered, in words.
 fn answered((question, yes): &(String, bool)) -> String {
     let text = crate::human::question(question);
-    if *yes { text } else { format!("not ({text})") }
+    if *yes {
+        text
+    } else {
+        crate::human::negated(&text)
+    }
 }
 
 impl State {
