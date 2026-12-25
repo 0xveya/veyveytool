@@ -1,0 +1,16 @@
+[package]
+name = "veyveytool-avif"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Small AVIF pictures and animations, decoded a frame at a time at the size they're shown"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+# The release (1.1.0) ends the whole program on a damaged frame, and has no
+# Rust API: https://github.com/memorysafety/rav1d/issues/1521
+rav1d = { git = "https://github.com/memorysafety/rav1d", rev = "570ea3be127c0ab01793c4da04ec409e56333ba6", default-features = false, features = ["bitdepth_8"] }
