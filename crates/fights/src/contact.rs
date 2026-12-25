@@ -36,10 +36,11 @@ pub struct Contact {
 impl Contact {
     /// Whether it counts as the player being hit. What a boss's body or a push
     /// does without damage or a stagger doesn't, nor does what players do to
-    /// themselves.
+    /// themselves or what still strikes them after they died.
     pub fn hits_player(&self) -> bool {
         self.victim == PLAYER
             && self.attacker != Some(PLAYER)
+            && self.hp_before != Some(0)
             && (self.landed || self.damage > 0 || self.stagger > 0)
     }
 
@@ -85,6 +86,17 @@ mod tests {
         assert!(contact(None, PLAYER, 5).hits_player(), "a hazard");
         assert!(!contact(Some(PLAYER), PLAYER, 5).hits_player());
         assert!(!contact(Some(PLAYER), 1, 5).hits_player());
+    }
+
+    #[test]
+    fn a_dead_player_is_not_hit_again() {
+        let after = |hp_before| Contact {
+            hp_before,
+            ..contact(Some(1), PLAYER, 624)
+        };
+        assert!(!after(Some(0)).hits_player());
+        assert!(after(Some(1)).hits_player());
+        assert!(after(None).hits_player(), "nobody saw the health");
     }
 
     #[test]
