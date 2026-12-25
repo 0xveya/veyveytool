@@ -2,6 +2,7 @@
 use super::*;
 use gpui::component::ElementExt as _;
 use serde::{Deserialize, Serialize};
+use std::{cell::Cell, rc::Rc};
 use veyveytool_core::fights::book::Tally;
 use veyveytool_fights::attempt::Outcome;
 
@@ -13,6 +14,15 @@ pub(in crate::app) enum Period {
     /// The last ten attempts and the practice since then.
     Last,
     Today,
+    /// From one fight until another one, which are both counted.
+    Between(Began, Began),
+}
+
+/// When a fight began and its number, which is the order of the fights.
+pub(super) type Began = (i64, i64);
+
+fn began(entry: &Entry) -> Began {
+    (entry.began_at, entry.id)
 }
 
 /// What the height of a bar means.
@@ -91,15 +101,24 @@ fn counted(
             all.map(|place| shown_at(place) && days[place] == today)
                 .collect()
         }
+        Period::Between(first, last) => {
+            let is_between = |place: usize| (first..=last).contains(&began(&entries[place]));
+            all.map(|place| shown_at(place) && is_between(place))
+                .collect()
+        }
     }
 }
 
 impl FightsState {
     /// What the numbers are about.
     pub(super) fn scope(&self, book: &Book) -> Scope {
+        self.scope_in(book, self.period)
+    }
+
+    fn scope_in(&self, book: &Book, period: Period) -> Scope {
         let shown = self.in_categories(book);
         Scope {
-            fights: counted(&book.entries, &shown, &self.days, self.period),
+            fights: counted(&book.entries, &shown, &self.days, period),
             filters: self.filters,
             phase: self.phase,
             company: self.company,
@@ -108,7 +127,11 @@ impl FightsState {
 
     /// Whether it counts what the player did in each fight of the book.
     pub(super) fn counted(&self, book: &Book) -> Vec<bool> {
-        let scope = self.scope(book);
+        self.counted_in(book, self.period)
+    }
+
+    fn counted_in(&self, book: &Book, period: Period) -> Vec<bool> {
+        let scope = self.scope_in(book, period);
         let fights = scope.fights.iter().zip(&book.entries);
         fights
             .map(|(chosen, entry)| *chosen && scope.filters.until(entry).is_some())
@@ -145,6 +168,9 @@ impl Widths {
         }
     }
 }
+
+/// How high the names of the days are, below the bars.
+const DAYS: f32 = 18.;
 
 /// Where something is in the chart from left to right, in pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -229,6 +255,29 @@ impl Chart {
     }
 }
 
+impl Chart {
+    /// The names of the days below the bars that can be seen.
+    fn days_view(&self, from: f32, room: f32) -> Vec<Div> {
+        let days = visible(&self.days, from, from + room).map(|place| {
+            let day = &self.days[place];
+            div()
+                .absolute()
+                .left(dp(day.at))
+                .w(dp(day.width))
+                .bottom_0()
+                .h(dp(DAYS))
+                .flex()
+                .items_center()
+                .justify_center()
+                .whitespace_nowrap()
+                .text_size(dp(11.))
+                .text_color(rgb(DIM))
+                .child(self.names[place].clone())
+        });
+        days.collect()
+    }
+}
+
 /// Ticks on the time axis are at whole parts of a minute.
 fn top_of(longest: Ticks) -> Ticks {
     const STEP: Ticks = 30 * 10_000_000;
@@ -300,15 +349,20 @@ impl Desktop {
             let period = |period| (state.period == period, Edit::Period(period));
             let measure = |measure| (state.measure == measure, Edit::Measure(measure));
             let named = |name, (on, edit)| (name, on, edit);
-            controls = controls.child(self.segments(
-                "fights-period",
-                [
-                    named("All", period(Period::All)),
-                    named("Last 10", period(Period::Last)),
-                    named("Today", period(Period::Today)),
-                ],
-                cx,
-            ));
+            controls = controls.child(match state.period {
+                Period::Between(..) => self.range_button(cx).into_any_element(),
+                _ => self
+                    .segments(
+                        "fights-period",
+                        [
+                            named("All", period(Period::All)),
+                            named("Last 10", period(Period::Last)),
+                            named("Today", period(Period::Today)),
+                        ],
+                        cx,
+                    )
+                    .into_any_element(),
+            });
             if is(View::Chart) {
                 controls = controls.child(self.segments(
                     "fights-measure",
@@ -331,6 +385,26 @@ impl Desktop {
         controls
             .children(state.foldable.then_some(fold))
             .into_any_element()
+    }
+
+    /// How many fights were chosen by dragging along the chart, and a way back to all
+    /// of them.
+    fn range_button(&self, cx: &Context<Self>) -> Button {
+        let state = &self.fights;
+        let fights = state.book.as_ref().map(|book| state.counted(book));
+        let count = fights.map_or(0, |fights| fights.into_iter().filter(|one| *one).count());
+        let name = match count {
+            1 => "1 fight".to_owned(),
+            count => format!("{count} fights"),
+        };
+        let all = Action::Fights(Edit::Period(Period::All));
+        self.button("fights-range", "", all, true, cx)
+            .ghost()
+            .xsmall()
+            .bg(rgb(CHOSEN))
+            .accessibility_label(format!("{name}, count all again"))
+            .tooltip("Count all again")
+            .child(row().gap_1().child(name).child(icon("close").size(dp(12.))))
     }
 
     fn counts(&self) -> Tally {
@@ -446,8 +520,14 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         const AXIS: f32 = 40.;
-        const DAYS: f32 = 18.;
-        let counts = self.fights.counted(book);
+        // What is being chosen already looks like it was.
+        let counts = match self.fights.dragged {
+            Some((from, to)) if from != to => {
+                let period = Period::Between(from.min(to), from.max(to));
+                self.fights.counted_in(book, period)
+            }
+            _ => self.fights.counted(book),
+        };
         let measure = self.fights.measure;
         // The places in the book of those with a bar.
         let shown = self.fights.in_categories(book).into_iter().enumerate();
@@ -501,6 +581,18 @@ impl Desktop {
                 .filter_map(|(entry, counts)| counts.then_some(entry)),
         )
         .best;
+        let places_of = |place: usize| (chart.bars[place], began(entries[place]));
+        let ends = Rc::new((0..entries.len()).map(places_of).collect::<Vec<_>>());
+        let press = {
+            let (ends, bounds, scroll) = (ends.clone(), bounds.clone(), scroll.clone());
+            cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                let at = chart_place(event.position, bounds.get(), &scroll);
+                this.fights.dragged = fight_at(&ends, at).map(|one| (one, one));
+                cx.notify();
+            })
+        };
+        let drag = (self.fights.dragged.is_some())
+            .then(|| chart_drag(ends, bounds.clone(), scroll.clone(), cx));
         let act_name = self.all_act_names(context);
         let bars: Vec<AnyElement> = visible(&chart.bars, from, from + room)
             .map(|place| {
@@ -521,24 +613,7 @@ impl Desktop {
                     .into_any_element()
             })
             .collect();
-        let days: Vec<Div> = visible(&chart.days, from, from + room)
-            .map(|place| {
-                let day = &chart.days[place];
-                div()
-                    .absolute()
-                    .left(dp(day.at))
-                    .w(dp(day.width))
-                    .bottom_0()
-                    .h(dp(DAYS))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .whitespace_nowrap()
-                    .text_size(dp(11.))
-                    .text_color(rgb(DIM))
-                    .child(chart.names[place].clone())
-            })
-            .collect();
+        let days = chart.days_view(from, room);
         let line = |share: f32, text: String| {
             div()
                 .absolute()
@@ -617,6 +692,7 @@ impl Desktop {
                             .size_full()
                             .pt(dp(10.))
                             .flex()
+                            .on_mouse_down(MouseButton::Left, press)
                             .overflow_x_scroll()
                             .track_scroll(&scroll)
                             .child(
@@ -628,7 +704,8 @@ impl Desktop {
                                     .children(days)
                                     .children(bars),
                             ),
-                    ),
+                    )
+                    .children(drag),
             )
             .into_any_element()
     }
@@ -745,6 +822,65 @@ impl Desktop {
             .child(list)
             .into_any_element()
     }
+}
+
+/// Where the pointer is in the chart from left to right, however far it is scrolled.
+fn chart_place(pointer: gpui::Point<Pixels>, bounds: Bounds<Pixels>, scroll: &ScrollHandle) -> f32 {
+    scale::units(pointer.x - bounds.origin.x - scroll.offset().x)
+}
+
+/// The fight whose bar is at a place in the chart, or the nearest one.
+fn fight_at(bars: &[(Span, Began)], at: f32) -> Option<Began> {
+    let next = bars.partition_point(|(bar, _)| bar.at + bar.width < at);
+    let nearby = bars[next.saturating_sub(1)..].iter().take(2);
+    let distance = |bar: &Span| (bar.at - at).max(at - bar.at - bar.width).max(0.);
+    let nearest = nearby.min_by(|(a, _), (b, _)| distance(a).total_cmp(&distance(b)));
+    nearest.map(|(_, began)| *began)
+}
+
+/// Follows the pointer from bar to bar wherever it goes, until the button is let go.
+fn chart_drag(
+    bars: Rc<Vec<(Span, Began)>>,
+    bounds: Rc<Cell<Bounds<Pixels>>>,
+    scroll: ScrollHandle,
+    cx: &Context<Desktop>,
+) -> impl IntoElement + use<> {
+    let desktop = cx.entity();
+    let paint = move |_: Bounds<Pixels>, (): (), window: &mut Window, _: &mut App| {
+        let released = desktop.clone();
+        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+            if phase != DispatchPhase::Capture {
+                return;
+            }
+            let at = chart_place(event.position, bounds.get(), &scroll);
+            desktop.update(cx, |this, cx| {
+                let dragged = &mut this.fights.dragged;
+                // It can be let go outside of the window.
+                let is_held = event.pressed_button == Some(MouseButton::Left);
+                let next = dragged.zip(fight_at(&bars, at)).filter(|_| is_held);
+                let next = next.map(|((from, _), to)| (from, to));
+                if *dragged != next {
+                    *dragged = next;
+                    cx.notify();
+                }
+            });
+        });
+        window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+            if phase != DispatchPhase::Capture || event.button != MouseButton::Left {
+                return;
+            }
+            released.update(cx, |this, cx| {
+                // On the bar where it began it is a click.
+                let dragged = this.fights.dragged.take();
+                if let Some((from, to)) = dragged.filter(|(from, to)| from != to) {
+                    let period = Period::Between(from.min(to), from.max(to));
+                    this.action(Action::Fights(Edit::Period(period)), window, cx);
+                }
+                cx.notify();
+            });
+        });
+    };
+    canvas(|_, _, _| (), paint).absolute().size_full()
 }
 
 /// A share as a whole percentage, and never 0% for something.
@@ -891,7 +1027,7 @@ fn tooltip(book: &Book, entry: &Entry, act_name: &impl Fn(BossAct) -> String) ->
 #[cfg(test)]
 mod tests {
     use super::{Bar, Chart, Entry, Measure, Mode, Period, Span, Ticks, Widths};
-    use super::{bar, counted, visible};
+    use super::{bar, counted, fight_at, visible};
     use std::sync::Arc;
     use veyveytool_core::fights::book::Story;
     use veyveytool_core::fights::summary::Summary;
@@ -971,6 +1107,40 @@ mod tests {
         let counts = counted(&entries, &shown, &days, Period::Last);
         assert_eq!(counts.iter().position(|counts| *counts), Some(1));
         assert!(!counts[12]);
+    }
+
+    #[test]
+    fn a_range_has_both_of_its_ends_and_no_other_category() {
+        let mut entries = vec![entry(Mode::Attempt, false, None); 5];
+        for (place, entry) in entries.iter_mut().enumerate() {
+            // The clock was set back once, and two fights began at the same time.
+            entry.id = [7, 1, 2, 3, 4][place];
+            entry.began_at = [10, 20, 20, 30, 40][place];
+        }
+        let days = [jiff::civil::Date::default(); 5];
+        let between = |shown: &[bool; 5], first, last| {
+            counted(&entries, shown, &days, Period::Between(first, last))
+        };
+        let all = [true; 5];
+        assert_eq!(
+            between(&all, (20, 2), (30, 3)),
+            [false, false, true, true, false]
+        );
+        let shown = [true, true, false, true, true];
+        assert_eq!(
+            between(&shown, (10, 7), (20, 2)),
+            [true, true, false, false, false]
+        );
+    }
+
+    #[test]
+    fn dragging_past_a_gap_or_an_end_finds_the_nearest_bar() {
+        let bars = [0., 10., 40.].map(|at| Span { at, width: 10. });
+        let bars: Vec<_> = bars.into_iter().zip([(1, 1), (2, 2), (3, 3)]).collect();
+        let at = |at| fight_at(&bars, at).unwrap().0;
+        assert_eq!([at(-50.), at(5.), at(12.)], [1, 1, 2]);
+        assert_eq!([at(25.), at(35.), at(45.), at(900.)], [2, 3, 3, 3]);
+        assert_eq!(fight_at(&[], 5.), None);
     }
 
     #[test]

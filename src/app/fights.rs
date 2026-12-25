@@ -23,7 +23,7 @@ mod strats;
 use super::*;
 use anyhow::Context as _;
 use attacks::ListedFor;
-use attempts::{Measure, Period, View};
+use attempts::{Began, Measure, Period, View};
 pub(super) use categories::Change;
 use record::Deletion;
 pub(super) use record::keep_time;
@@ -161,6 +161,8 @@ pub(super) struct FightsState {
     /// A category that was just made, to be shown once it was read.
     made: Option<i64>,
     period: Period,
+    /// The fights under the pointer where dragging along the chart began, and now.
+    dragged: Option<(Began, Began)>,
     /// What is left out besides, always nothing at first.
     filters: Filters,
     filter_menu: bool,
@@ -329,6 +331,11 @@ impl FightsState {
         self.filters.hands = None;
         self.phase = None;
         self.company = Company::Any;
+        self.dragged = None;
+        // Those are of the other one.
+        if matches!(self.period, Period::Between(..)) {
+            self.period = Period::All;
+        }
     }
 
     /// Whether the fights that were read last are those of the boss that was chosen
@@ -1004,7 +1011,7 @@ fn fatal_name(fatal: Fatal, act_name: &impl Fn(BossAct) -> String) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Book, Fights, FightsState, book};
+    use super::{Book, Fights, FightsState, Period, book};
     use veyveytool_core::fights::attacks;
     use veyveytool_storage::FoughtBoss;
 
@@ -1024,6 +1031,7 @@ mod tests {
         state.attack = Some(3);
         state.phase = Some(1);
         state.opened = Some(last);
+        state.period = Period::Between((0, 0), (1, 1));
         state
     }
 
@@ -1048,6 +1056,7 @@ mod tests {
             (state.attack, state.phase, state.opened),
             (None, None, None)
         );
+        assert_eq!(state.period, Period::All);
     }
 
     #[test]
