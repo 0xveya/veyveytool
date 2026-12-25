@@ -359,3 +359,48 @@ fn stopping_the_recording_leaves_what_already_failed_as_failed() {
     let failed = judge(&script.marks, &hit, Some(FailsOn::Hit), true);
     assert_eq!(failed.outcome(), Outcome::Failed);
 }
+
+/// Soldier of Godrick, beaten on 2026-12-25 by a character for whom the time of day
+/// always stood still.
+#[test]
+fn a_cutscene_that_never_ends_is_none() {
+    let mut script = Script::new();
+    script.now.cutscene = true;
+    script
+        .then(100, |now| now.fighting = true)
+        .then(102, |now| {
+            now.bars = vec![bar(1, 904311000, 1846)];
+            now.defeated = Some(false);
+        })
+        .then(5622, |now| now.bars[0].hp = 0)
+        .then(6024, |now| {
+            now.fighting = false;
+            now.bars.clear();
+            now.defeated = Some(true);
+        });
+    assert!(!script.watcher.ongoing());
+    let verdict = script.judge(None);
+    assert_eq!(verdict.outcome(), Outcome::Killed);
+    assert_eq!(verdict.kill_time, Some(at(5622 - 102)));
+
+    // Nor is it waited for its end when the game doesn't mark the boss.
+    let mut script = Script::new();
+    script.now.cutscene = true;
+    script
+        .then(100, |now| now.fighting = true)
+        .then(102, |now| now.bars = vec![bar(1, 904311000, 1846)])
+        .then(2000, |now| now.fighting = false)
+        .then(2400, |_| ());
+    assert!(!script.watcher.ongoing());
+}
+
+#[test]
+fn a_cutscene_that_the_player_leaves_in_still_counts_as_one() {
+    let mut script = Script::new();
+    script
+        .then(100, |now| now.fighting = true)
+        .then(200, |now| now.bars = vec![bar(1, 5, 100)])
+        .then(1000, |now| now.cutscene = true)
+        .then(1500, |now| now.player_hp = None);
+    assert_eq!(played(&script.marks, at(200), at(1500)), at(1000 - 200));
+}

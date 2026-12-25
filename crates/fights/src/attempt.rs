@@ -36,6 +36,7 @@ pub struct Moment {
     pub bars: Vec<Bar>,
     /// The player's health, `None` while there is no player.
     pub player_hp: Option<i32>,
+    /// Says nothing when it is true from the first moment on, see [`played`].
     pub cutscene: bool,
     /// Whether the game has marked the boss as defeated, `None` while it isn't
     /// known who the boss is, or where to look.
@@ -100,6 +101,8 @@ struct Ongoing {
     /// Each boss seen so far.
     bosses: Vec<Seen>,
     cutscene: bool,
+    /// Whether there was a moment without a cutscene.
+    cutscene_seen_off: bool,
     player_died: bool,
     defeated: bool,
     ended: Option<Ticks>,
@@ -145,6 +148,7 @@ impl Watcher {
                 can_be_marked: false,
                 bosses: Vec::new(),
                 cutscene: false,
+                cutscene_seen_off: false,
                 player_died: false,
                 defeated: false,
                 ended: None,
@@ -169,6 +173,7 @@ impl Watcher {
                 on: moment.cutscene,
             });
         }
+        now.cutscene_seen_off |= !moment.cutscene;
         for bar in &moment.bars {
             let down = bar.hp <= 0;
             let Bar { thing, name, .. } = *bar;
@@ -226,7 +231,7 @@ impl Watcher {
         }
         // The game can mark the boss while it still says that they fight.
         let marked = now.defeated && now.ended.is_some();
-        if moment.cutscene {
+        if moment.cutscene && now.cutscene_seen_off {
             // Another phase can follow it.
             now.waits_from = moment.at;
         }
@@ -437,6 +442,9 @@ fn all_down(marks: &[Noted], last: Ticks) -> bool {
 }
 
 /// How long a stretch of an attempt was, without cutscenes.
+///
+/// Elden Ring only tells that the time of day stands still. For some characters it
+/// always does, so what goes on from the first moment to the last is no cutscene.
 pub fn played(marks: &[Noted], from: Ticks, to: Ticks) -> Ticks {
     to.saturating_sub(from) - cutscenes(marks, from, to)
 }
@@ -458,7 +466,8 @@ fn cutscenes(marks: &[Noted], from: Ticks, to: Ticks) -> Ticks {
             _ => {}
         }
     }
-    if let Some(began) = since {
+    let first = marks.first().map_or(0, |noted| noted.at);
+    if let Some(began) = since.filter(|began| *began > first) {
         add(began, to);
     }
     total

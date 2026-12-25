@@ -55,7 +55,9 @@ const LOCKED_ON: u64 = 0x6b0;
 /// the IDs of everything worn.
 const GRIP: u64 = 0x324;
 const EQUIPMENT: u64 = 0x398;
-/// On during cutscenes, and also while loading.
+/// On while the time of day stands still, as it does during cutscenes and while
+/// loading. It can also stand still all the time, such as for a character who was
+/// just in the Cave of Knowledge.
 const CUTSCENE_FLAG: u32 = 2200;
 
 /// More than ever exist at once. A list the game is just changing can lead
@@ -112,6 +114,7 @@ pub fn is_fighting() -> SysResult<bool> {
     Ok(read::<u8>(base(BasePointer::GameDataMan)? + FIGHTING)? != 0)
 }
 
+/// Can also be true all the time, see [`CUTSCENE_FLAG`].
 pub fn in_cutscene() -> SysResult<bool> {
     event::get_event(CUTSCENE_FLAG)
 }
