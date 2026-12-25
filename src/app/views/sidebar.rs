@@ -4,6 +4,7 @@ use super::*;
 use panes::arrange::Arrange;
 pub(in crate::app) use reorder::Reorder;
 use veyveytool_core::custom::CustomWorkspace;
+use veyveytool_icons::Thing;
 
 /// Something that's listed below a destination.
 pub(in crate::app) struct Entry<'a> {
@@ -13,6 +14,8 @@ pub(in crate::app) struct Entry<'a> {
     pub(in crate::app) nested: bool,
     /// It's what is open.
     pub(in crate::app) here: bool,
+    /// What it is, if it can have an icon.
+    pub(in crate::app) thing: Option<Thing>,
 }
 
 impl Desktop {
@@ -123,9 +126,12 @@ impl Desktop {
             name,
             nested,
             here,
+            thing,
         } = entry;
+        let chosen = (thing.as_ref()).and_then(|thing| self.chosen_icon(thing, 20.));
+        let desktop = cx.entity();
         let accent = self.ui.appearance.accent();
-        row()
+        let line = row()
             .id(SharedString::from(format!("sidebar-{tab:?}-{id}")))
             .h(dp(30.))
             .pl(dp(if nested { 22. } else { 8. }))
@@ -134,14 +140,23 @@ impl Desktop {
             .cursor_pointer()
             .hover(|row| row.bg(rgb(HOVER)))
             .when(here, |row| row.bg(rgb(HOVER)).text_color(rgb(accent)))
+            .gap_2()
+            .children(chosen)
             .child(label(name.to_owned()).truncate())
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.action(Action::Go(Destination::Tab(tab)), window, cx);
                 if !here {
                     this.action(show.clone(), window, cx);
                 }
-            }))
-            .into_any_element()
+            }));
+        match thing {
+            Some(thing) => (line)
+                .context_menu(move |menu, _, _| {
+                    menu.item(icons::change_icon(&desktop, thing.clone()))
+                })
+                .into_any_element(),
+            None => line.into_any_element(),
+        }
     }
 
     /// Hides `page`, and switches any page on or off.

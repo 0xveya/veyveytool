@@ -18,7 +18,7 @@
 - 2D maps, and a 3D view of the game's levels.
 - Free camera with saved spots and paths.
 - Notes, and layouts you can build yourself.
-- 7TV emotes as icons for saves, folders and workspaces.
+- 7TV emotes as icons for saves, folders, profiles and workspaces.
 - Global hotkeys for keyboard and controller.
 
 | Game | Practice | Saves | Hit counter | Bosses | 3D map | Free camera |
