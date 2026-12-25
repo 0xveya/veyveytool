@@ -6,6 +6,15 @@ since your build.
 
 ## 0.6.4 — 2026-12-25
 
+### Added
+
+- A panel in the game, for those with one monitor: switch practice options,
+  load saves and count hits without leaving the game. Give "Open or close the
+  panel" a hotkey in Settings → Game panel. It works with keyboard, mouse and
+  controller, and the game gets none of that while it's open.
+- The current split and its hits can stay in the corner of the game. Turn on
+  "Split and hits in the corner" in Settings → Game panel.
+
 ### Fixed
 
 - The game gets keyboard, mouse and controller back when veyveytool crashes or

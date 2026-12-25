@@ -30,6 +30,8 @@ pub struct Preferences {
     pub paused: bool,
     /// Show what a hotkey did over the game.
     pub on_screen: bool,
+    /// Show the split and its hits in the corner of the game.
+    pub in_game: bool,
     /// Show the run of the game that is attached, not the one chosen last.
     pub follow_game: bool,
 }
@@ -44,6 +46,7 @@ impl Default for Preferences {
             apart_ms: rules.apart_ms,
             paused: false,
             on_screen: false,
+            in_game: false,
             follow_game: true,
         }
     }

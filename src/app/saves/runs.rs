@@ -731,7 +731,7 @@ impl Desktop {
 }
 
 /// The text of a row in the tree: what a save is for, in its fewest words.
-pub(super) fn summary(meta: &veyveytool_saves::meta::Meta) -> Option<String> {
+pub(in crate::app) fn summary(meta: &veyveytool_saves::meta::Meta) -> Option<String> {
     let split = (meta.runs.iter())
         .map(|pair| &pair.split_name)
         .find(|name| !name.is_empty())

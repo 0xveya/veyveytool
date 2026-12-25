@@ -162,9 +162,13 @@ impl CameraOverlay {
         lock(&self.overlay).block(Layer::Camera, flags);
     }
 
-    /// Add the game window's keyboard and mouse to `input`.
+    /// Add the game window's keyboard and mouse to `input`, which has the pad.
+    /// Nothing is left of it while a layer above takes the input.
     pub fn input(&mut self, input: &mut Input) {
-        if let Some((sample, is_new)) = lock(&self.overlay).sample(Layer::Camera) {
+        let mut overlay = lock(&self.overlay);
+        if !overlay.is_free(Layer::Camera) {
+            *input = Input::default();
+        } else if let Some((sample, is_new)) = overlay.sample(Layer::Camera) {
             merge(input, &sample, is_new);
         }
     }
@@ -232,6 +236,18 @@ mod tests {
         sample.flags = p::INPUT_SAMPLED;
         merge(&mut background, &sample, true);
         assert!(background.keys.is_empty());
+    }
+
+    #[test]
+    fn a_layer_above_keeps_the_pad_from_the_camera() {
+        let mut overlay = CameraOverlay::new(Game::Bloodborne);
+        lock(&overlay.overlay).block(Layer::Panel, BLOCK_ALL);
+        let mut input = Input::default();
+        input.modifiers.shift = true;
+        input.gamepad.sticks[0] = Vec2::Y;
+        overlay.input(&mut input);
+        assert_eq!(input.gamepad.sticks[0], Vec2::ZERO);
+        assert!(!input.modifiers.shift);
     }
 
     #[test]

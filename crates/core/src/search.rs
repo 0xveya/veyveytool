@@ -138,6 +138,7 @@ impl Index {
             "Practice",
             "Saves",
             "Saves keys",
+            "Game panel",
             "Startup spawn",
             "Updates",
         ] {

@@ -3,6 +3,7 @@ mod app_icon;
 mod assets;
 mod fields;
 mod fights;
+mod game_panel;
 mod keyboard;
 mod keyhints;
 mod launch;
@@ -290,6 +291,8 @@ pub(super) struct Desktop {
     saves: saves::Saves,
     hits: hits::Hits,
     icons: icons::IconState,
+    #[cfg(feature = "overlay")]
+    game_panel: game_panel::PanelState,
     #[cfg(feature = "inspector")]
     inspector: inspector::InspectorState,
 }
@@ -423,6 +426,8 @@ impl Desktop {
             saves: Default::default(),
             hits: Default::default(),
             icons: Default::default(),
+            #[cfg(feature = "overlay")]
+            game_panel: Default::default(),
             #[cfg(feature = "inspector")]
             inspector: Default::default(),
         };
@@ -547,6 +552,7 @@ impl Desktop {
         #[cfg(feature = "inspector")]
         self.follow_fight(cx);
         self.follow_hits(cx);
+        self.fill_panel(cx);
         if ds1_hotkeys_changed {
             self.restart_hotkey_listener(cx);
         }

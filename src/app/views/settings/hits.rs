@@ -27,6 +27,24 @@ impl Desktop {
         ]
     }
 
+    pub(super) fn panel_settings(
+        &mut self,
+        scroll: &ScrollHandle,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let hotkeys = self.own_hotkeys(&veyveytool_core::own::PANEL, cx);
+        let corner = "Split and hits in the corner";
+        let closed = SettingsSection::new("While it's closed")
+            .setting(corner, self.hit_switch(corner, |to| &mut to.in_game, cx));
+        vec![
+            (hotkeys.view())
+                .id("settings-panel")
+                .on_prepaint(self.settings_anchor("Game panel", scroll.clone(), cx))
+                .into_any_element(),
+            closed.view().into_any_element(),
+        ]
+    }
+
     fn hit_switch(
         &self,
         name: &'static str,

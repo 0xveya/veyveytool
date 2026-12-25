@@ -16,6 +16,7 @@
   how to avoid it and when to hit back.
 - Save organizer that shares its library with [bawa](https://github.com/sarowish/bawa).
 - Hit counter that counts hits, splits and attempts by itself, with an overlay for OBS.
+- A panel in the game for practice options, saves and hits, so one monitor is enough.
 - Import from other save organizers, hit counters and practice tools.
 - 2D maps, and a 3D view of the game's levels.
 - Free camera with saved spots and paths.

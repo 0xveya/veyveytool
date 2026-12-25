@@ -13,6 +13,7 @@ pub(in crate::app) enum SettingsPage {
     Saves,
     SaveKeys,
     Hits,
+    Panel,
     Games,
     Hotkeys,
     Shortcuts,
@@ -20,11 +21,12 @@ pub(in crate::app) enum SettingsPage {
 }
 
 impl SettingsPage {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::General,
         Self::Saves,
         Self::SaveKeys,
         Self::Hits,
+        Self::Panel,
         Self::Games,
         Self::Hotkeys,
         Self::Shortcuts,
@@ -37,6 +39,7 @@ impl SettingsPage {
             "Saves" => Self::Saves,
             "Saves keys" => Self::SaveKeys,
             "Hits" => Self::Hits,
+            "Game panel" => Self::Panel,
             "Game folders" | "Startup spawn" | "DS1 shortcuts" => Self::Games,
             "Global hotkeys" => Self::Hotkeys,
             "Navigation" | "Practice" => Self::Shortcuts,
@@ -55,6 +58,7 @@ impl SettingsPage {
             Self::Saves => "Saves",
             Self::SaveKeys => "Saves keys",
             Self::Hits => "Hits",
+            Self::Panel => "Game panel",
             Self::Games => "Games",
             Self::Hotkeys => "Global hotkeys",
             Self::Shortcuts => "Shortcuts",
@@ -68,6 +72,7 @@ impl SettingsPage {
             Self::Saves => "saves",
             Self::SaveKeys => "terminal",
             Self::Hits => "hits",
+            Self::Panel => "dashboard",
             Self::Games => "folder",
             Self::Hotkeys => "gamepad",
             Self::Shortcuts => "keyboard",
@@ -100,6 +105,7 @@ impl Desktop {
             SettingsPage::Saves => self.saves_settings(&scroll, cx),
             SettingsPage::SaveKeys => self.save_keys_settings(&scroll, cx),
             SettingsPage::Hits => self.hits_settings(&scroll, cx),
+            SettingsPage::Panel => self.panel_settings(&scroll, cx),
             SettingsPage::Games => {
                 vec![
                     #[cfg(feature = "inspector")]
