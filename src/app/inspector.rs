@@ -16,6 +16,7 @@ pub(super) use installations::FolderAction;
 mod graph;
 mod grid;
 mod labels;
+mod live;
 mod lua;
 #[cfg(feature = "viewer3d")]
 mod model3d;
@@ -136,6 +137,8 @@ pub(super) enum EncounterAction {
     ChooseGif(u32),
     NameAct(String, u32),
     BossHp(f32),
+    /// Follow the enemy targeted in the game, or stop.
+    Live(bool),
     Memory(i64, f64),
     /// Assume the answer to questions that mean the same.
     Flags(Vec<String>, bool),

@@ -121,10 +121,15 @@ impl Desktop {
             playback,
             player,
             tree,
+            ..
         } = &mut self.inspector.encounters[title];
         match action {
-            A::Select(chr) => self.select_enemy(title, chr, cx),
+            A::Select(chr) => {
+                self.inspector.live = false;
+                self.select_enemy(title, chr, cx);
+            }
             A::ShowAll => {
+                self.inspector.live = false;
                 self.inspector.enemies.open = None;
                 self.inspector.enemies.selected.remove(&title);
                 self.inspector.clear_encounter(title);
@@ -175,6 +180,7 @@ impl Desktop {
                 tree.focus = Some(act);
                 tree.combo.clear();
             }
+            A::Live(on) => self.follow(title, on, cx),
             A::BossHp(hp) => player.boss_hp = hp.clamp(0.0, 1.0),
             A::Memory(index, value) => {
                 player.memory.insert(index, value);

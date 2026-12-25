@@ -1,7 +1,7 @@
 //! What the inspector remembers, grouped by the feature that owns it.
 use super::catalog::{Place, Search};
 use super::{AiMode, Load, ScriptRef};
-use super::{fight, graph, installations, labels, lua, notes, tree};
+use super::{fight, graph, installations, labels, live, lua, notes, tree};
 #[cfg(feature = "viewer3d")]
 use super::{model3d, thumbnails};
 use crate::app::*;
@@ -26,6 +26,8 @@ pub(in crate::app) struct InspectorState {
     pub(super) lua: HashMap<String, lua::Document>,
     pub(super) labels: labels::State,
     pub(in crate::app) notes: notes::State,
+    /// Whether the page follows the enemy you target in the game.
+    pub(super) live: bool,
     #[cfg(feature = "viewer3d")]
     pub(super) view3d: model3d::View3d,
     pub(super) parts: super::part::Parts,
@@ -82,6 +84,8 @@ pub(super) struct Encounter {
     pub(super) ai: AiState,
     pub(super) playback: Playback,
     pub(super) player: PlayerState,
+    /// What it does in the game, while the page follows it.
+    pub(super) now: Option<live::Now>,
     pub(super) tree: tree::State,
 }
 
@@ -228,6 +232,7 @@ impl InspectorState {
         let encounter = &mut self.encounters[title];
         encounter.playback.clear();
         encounter.tree.clear();
+        encounter.now = None;
         self.graphs.clear();
         self.fights = Default::default();
     }

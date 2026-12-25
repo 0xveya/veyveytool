@@ -223,9 +223,14 @@ impl Desktop {
         view.map_or(0., |view| f32::from(view.bounds.size.width))
     }
 
-    pub(super) fn graph_reveal(&mut self, key: &str, rect: Rect) {
-        if let Some(view) = self.graph_view(key) {
-            view.reveal(rect);
+    /// `false` while its place on screen isn't known yet.
+    pub(super) fn graph_reveal(&mut self, key: &str, rect: Rect) -> bool {
+        match self.graph_view(key) {
+            Some(view) if view.bounds.size.height > px(1.) => {
+                view.reveal(rect);
+                true
+            }
+            _ => false,
         }
     }
 

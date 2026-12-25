@@ -187,6 +187,9 @@ impl Desktop {
             Some(self.act_words(script, &tree, &key, act))
         });
         let number = act.map(|act| format!("Act {act}"));
+        let can_repeat = self.can_repeat(title);
+        let target = self.snapshot.target.as_ref();
+        let repeats = act.is_some() && target.and_then(|target| target.repeating_act) == act;
         let heading = (name.clone().or_else(|| number.clone()))
             .or_else(|| animation.map(|id| self.attack_label(title, data, id)))
             .unwrap_or_default();
@@ -217,17 +220,17 @@ impl Desktop {
                     )
                     .small()
                 }))
-                .children(act.filter(|_| context.game == Game::DarkSouls1).map(|act| {
-                    let repeat = veyveytool_core::ds1_practice::Action::RepeatAct(Some(act));
+                .children(act.filter(|_| can_repeat).map(|act| {
                     self.icon_button(
                         "attack-repeat",
                         "repeat",
                         "Repeat in game: the enemy you target does this over and over",
-                        Action::Ds1Practice(repeat),
-                        self.ready() && self.snapshot.game == Some(Game::DarkSouls1),
+                        Action::RepeatAct((!repeats).then_some(act)),
+                        true,
                         cx,
                     )
                     .small()
+                    .selected(repeats)
                 }))
                 .children(animation.map(|animation| {
                     let chr = data.enemy.chr;

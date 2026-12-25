@@ -276,6 +276,35 @@ pub(super) fn fallback(outcomes: &[veyveytool_inspector::fight::Outcome]) -> Str
 }
 
 impl Desktop {
+    /// What a right click on it offers.
+    fn tile_menu(&self, title: Title, tile: &Tile) -> Vec<(&'static str, Action)> {
+        let act = tile.name.as_ref().map(|(_, act)| *act);
+        let mut items = Vec::new();
+        #[cfg(feature = "viewer3d")]
+        if !tile.chain.is_empty() {
+            let (text, action) = match act.filter(|_| tile.ambiguous) {
+                Some(act) => (
+                    "Copy GIF · choose an outcome",
+                    EncounterAction::ChooseGif(act),
+                ),
+                None => ("Copy GIF", EncounterAction::CopyGif(tile.chain.clone())),
+            };
+            items.push((text, Action::Inspector(action.of(title))));
+        }
+        #[cfg(not(feature = "viewer3d"))]
+        let _ = act
+            .filter(|_| tile.ambiguous)
+            .map(EncounterAction::ChooseGif);
+        if let Some((key, act)) = &tile.name {
+            let name = EncounterAction::NameAct(key.clone(), *act);
+            items.push(("Name", Action::Inspector(name.of(title))));
+        }
+        if let Some(act) = act.filter(|_| self.can_repeat(title)) {
+            items.push(("Repeat in game", Action::RepeatAct(Some(act))));
+        }
+        items
+    }
+
     pub(super) fn act_tile(
         &self,
         title: Title,
@@ -310,14 +339,6 @@ impl Desktop {
             _ => tooltip,
         };
         let select = tile.select.clone();
-        let choose = tile
-            .ambiguous
-            .then(|| {
-                tile.name
-                    .as_ref()
-                    .map(|(_, act)| EncounterAction::ChooseGif(*act))
-            })
-            .flatten();
         let marks = Mark::all_of(
             data,
             if tile.chain.is_empty() {
@@ -326,9 +347,8 @@ impl Desktop {
                 &tile.chain
             },
         );
-        let menu_chain = tile.chain.clone();
+        let menu_items = self.tile_menu(title, &tile);
         let desktop = cx.entity();
-        let name = tile.name.clone();
         // Only where it is known how the enemy's attacks hit.
         let harmless = !data.blows.is_empty()
             && !(tile.chain.iter().chain(&tile.preview)).any(|id| data.blows.contains_key(id))
@@ -456,34 +476,11 @@ impl Desktop {
                         .border_color(rgb(color)),
                 )
             })
-            .context_menu(move |mut menu, _, _| {
-                #[cfg(feature = "viewer3d")]
-                if !menu_chain.is_empty() {
-                    menu = menu.item(Self::menu_action(
-                        &desktop,
-                        if choose.is_some() {
-                            "Copy GIF · choose an outcome"
-                        } else {
-                            "Copy GIF"
-                        },
-                        Action::Inspector(
-                            choose
-                                .clone()
-                                .unwrap_or_else(|| EncounterAction::CopyGif(menu_chain.clone()))
-                                .of(title),
-                        ),
-                    ));
-                }
-                #[cfg(not(feature = "viewer3d"))]
-                let _ = (&menu_chain, &choose);
-                if let Some((key, act)) = &name {
-                    menu = menu.item(Self::menu_action(
-                        &desktop,
-                        "Name",
-                        Action::Inspector(EncounterAction::NameAct(key.clone(), *act).of(title)),
-                    ));
-                }
-                menu
+            .context_menu(move |menu, _, _| {
+                let items = menu_items
+                    .iter()
+                    .map(|(text, action)| Self::menu_action(&desktop, *text, action.clone()));
+                items.fold(menu, |menu, item| menu.item(item))
             })
             .into_any_element()
     }

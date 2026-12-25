@@ -4,6 +4,18 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.46 — 2026-12-25
+
+### Added
+
+- Bosses & AI: "Live" shows the enemy you target in the game: its chart, the
+  part of the fight its HP is in and where you stand, all moving along with the
+  fight. In Elden Ring the attack it does lights up too, but which side of it
+  you're on isn't known there yet.
+- Elden Ring can make the enemy you target repeat an attack, like Dark Souls:
+  the repeat button beside the attack, or a right click on it in the chart.
+  "Stop repeating" is in the bar at the top.
+
 ## 0.5.45 — 2026-12-25
 
 ### Added

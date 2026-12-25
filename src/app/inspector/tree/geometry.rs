@@ -146,6 +146,13 @@ impl Row {
             && distance >= *from
             && to.is_none_or(|to| distance < to)
     }
+
+    /// Whether what is drawn in `rect` is part of it.
+    pub fn holds(&self, (x, y, w, h): graph::Rect) -> bool {
+        let (left, top, width, height) = self.rect;
+        let (x, y) = (x + w / 2., y + h / 2.);
+        (left..=left + width).contains(&x) && (top..=top + height).contains(&y)
+    }
 }
 
 /// Where the answers on the way to a row put you.

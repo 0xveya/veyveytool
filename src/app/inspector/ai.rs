@@ -164,6 +164,7 @@ impl Desktop {
         };
         let bar = bar.child(boss);
         let bar = bar.children(self.same_fight(title, cx));
+        let bar = bar.children(self.live_switch(title, cx));
         let Some(data) = self.current(title) else {
             return bar;
         };

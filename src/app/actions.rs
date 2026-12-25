@@ -141,6 +141,14 @@ impl Desktop {
             Action::Tool(tool, index) => self.request(Request::Utility(tool, index)),
             Action::ErFlask(action) => self.request(Request::ErFlask(action)),
             Action::Covenant(index) => self.request(Request::Covenant(index)),
+            #[cfg(feature = "inspector")]
+            Action::RepeatAct(act) => {
+                use veyveytool_core::ds1_practice::Action as Practice;
+                self.request(match self.context().game {
+                    Game::DarkSouls1 => Request::Ds1Practice(Practice::RepeatAct(act)),
+                    _ => Request::RepeatAct(act),
+                });
+            }
             Action::Arrange(action) => self.arrange_action(action, cx),
             Action::SavePreset
             | Action::CancelPreset

@@ -7,7 +7,8 @@ mod geometry;
 mod position;
 use super::fight::percent;
 use super::*;
-use geometry::{Geometry, LINE_HEIGHT, Level, Node, Part, What, connectors};
+pub(super) use geometry::Part;
+use geometry::{Geometry, LINE_HEIGHT, Level, Node, What, connectors};
 use gpui::component::menu::ContextMenuExt as _;
 use std::{cell::Cell, rc::Rc};
 use veyveytool_inspector::Situation;
@@ -466,6 +467,14 @@ impl Desktop {
             }
         }
         let look = tiles::Look::Chip;
+        // What it does now, where you are if it does it there.
+        let now = self.inspector.encounters[view.script.title].now;
+        let now = now.and_then(|now| Some((now.act?, now.running)));
+        let does = |pick: &geometry::Pick| {
+            now.is_some_and(|(now, _)| matches!(pick.what, What::Act(act) if act == now))
+        };
+        let around = |pick: &geometry::Pick| here.iter().any(|row| row.holds(pick.rect));
+        let only_here = geometry.picks.iter().any(|pick| does(pick) && around(pick));
         for (i, pick) in geometry.picks.iter().enumerate() {
             if !self.graph_visible(&camera, pick.rect) {
                 continue;
@@ -492,7 +501,18 @@ impl Desktop {
                     .top(px(y * scale))
                     .w(px(w * scale))
                     .h(px(h * scale))
-                    .child(tile),
+                    .child(tile)
+                    .when(does(pick) && (around(pick) || !only_here), |d| {
+                        let running = now.is_some_and(|(_, running)| running);
+                        let tint = if running { 0x58 } else { 0x28 };
+                        d.child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .rounded(px(8. * scale))
+                                .bg(rgba((accent << 8) | tint)),
+                        )
+                    }),
             );
         }
         self.graph_surface(camera, geometry.size, chart.into_any_element(), cx)
@@ -576,15 +596,17 @@ impl Desktop {
             geometry
         });
         let camera = self.graph_camera(view_key.clone(), geometry.size, cx);
-        if std::mem::take(&mut self.inspector.encounters[title].tree.reveal) {
+        if self.inspector.encounters[title].tree.reveal {
             let player = &self.inspector.encounters[title].player;
             let (angle, distance) = (player.angle, player.distance);
             let mut rows = geometry.rows.iter();
-            if let Some(row) = rows.find(|row| row.contains(angle, distance)) {
-                // Above the legend, not under it.
+            let row = rows.find(|row| row.contains(angle, distance));
+            // Above the legend, not under it.
+            let done = row.is_none_or(|row| {
                 let (x, y, w, h) = row.rect;
-                self.graph_reveal(&view_key, (x, y, w, h + 50.));
-            }
+                self.graph_reveal(&view_key, (x, y, w, h + 50.))
+            });
+            self.inspector.encounters[title].tree.reveal = !done;
         }
         let chart = self.tree_chart(&view, &geometry, camera, cx);
         let circle = (part != Part::Specials

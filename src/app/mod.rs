@@ -148,6 +148,9 @@ enum Action {
     Tool(veyveytool_core::utility::Tool, usize),
     ErFlask(veyveytool_core::game::eldenring::flask::Action),
     Covenant(u8),
+    /// Make the enemy you target repeat an act, or pick by itself again.
+    #[cfg(feature = "inspector")]
+    RepeatAct(Option<u32>),
     Arrange(panes::arrange::Arrange),
     ResetLayout(FeatureContext),
     ApplyPreset(FeatureContext, String),
@@ -512,6 +515,8 @@ impl Desktop {
         if let Some(mock) = &self.mock {
             mock.apply(&mut self.snapshot, game);
         }
+        #[cfg(feature = "inspector")]
+        self.follow_fight(cx);
         if ds1_hotkeys_changed {
             self.restart_hotkey_listener(cx);
         }
