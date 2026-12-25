@@ -4,15 +4,16 @@ use crate::events::Events;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     time::{Duration, Instant},
 };
 use veyveytool_games::{Counts, Game, HitCounter, lifecycle};
-use veyveytool_hits::{Rules, Tally};
+use veyveytool_hits::{Look, Rules, Tally};
 
 pub const COMMAND: &str = "hits";
 /// Argument forms accepted by [`COMMAND`], for `command list`.
-pub const ARGUMENT: &str = "add|remove|add-on-the-way|next|previous|undo|reset|save-best";
+pub const ARGUMENT: &str =
+    "add|remove|add-on-the-way|next|previous|undo|reset|save-best|next-run|previous-run|run NAME";
 
 /// What is counted on its own, and how.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -28,6 +29,8 @@ pub struct Preferences {
     pub apart_ms: u64,
     /// Show what a hotkey did over the game.
     pub on_screen: bool,
+    /// Show the run of the game that is attached, not the one chosen last.
+    pub follow_game: bool,
 }
 
 impl Default for Preferences {
@@ -39,6 +42,7 @@ impl Default for Preferences {
             new_game: rules.new_game,
             apart_ms: rules.apart_ms,
             on_screen: false,
+            follow_game: true,
         }
     }
 }
@@ -62,6 +66,29 @@ impl Preferences {
             apart_ms: self.apart_ms,
         }
     }
+}
+
+/// How the Hits tab was left, kept for the next start.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Kept {
+    /// The run whose hits are counted, by the game's id.
+    pub runs: BTreeMap<String, String>,
+    /// The runs that were open, the last one first.
+    pub recent: Vec<String>,
+    pub starred: BTreeSet<String>,
+    /// Areas folded away, by the key of their first split.
+    pub folded: BTreeSet<String>,
+}
+
+const LOOK: &str = "hits-look.toml";
+
+pub fn load_look() -> Result<Look> {
+    Ok(crate::config::load::<Look>(LOOK)?.checked())
+}
+
+pub fn save_look(look: &Look) -> Result<()> {
+    crate::config::save(LOOK, look)
 }
 
 #[derive(Serialize, Deserialize)]

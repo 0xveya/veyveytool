@@ -212,7 +212,7 @@ impl Desktop {
         .small()
     }
 
-    pub(super) fn setting_switch(
+    pub(in crate::app) fn setting_switch(
         &self,
         id: &'static str,
         name: &'static str,
@@ -229,7 +229,7 @@ impl Desktop {
     }
 
     /// One of a few values, chosen from a menu.
-    pub(super) fn setting_choice(
+    pub(in crate::app) fn setting_choice(
         &self,
         id: &'static str,
         name: &'static str,

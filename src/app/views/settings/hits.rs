@@ -56,10 +56,11 @@ impl Desktop {
             (label, to == now, Action::Hits(HitsAction::Preferences(to)))
         });
         let mut section = SettingsSection::new("Counting");
-        let switches: [(_, Part); 3] = [
+        let switches: [(_, Part); 4] = [
             ("Count hits", |to| &mut to.hits),
             ("Split when a boss dies", |to| &mut to.splits),
             ("New game starts an attempt", |to| &mut to.new_game),
+            ("Show the attached game's run", |to| &mut to.follow_game),
         ];
         for (name, part) in switches {
             section = section.setting(name, self.hit_switch(name, part, cx));

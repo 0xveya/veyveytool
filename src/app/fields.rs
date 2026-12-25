@@ -165,6 +165,9 @@ impl Desktop {
                 .unwrap_or_default(),
             Field::Saves => self.saves.text.clone(),
             Field::SavesFilter => self.saves.filter.clone(),
+            Field::HitRuns => (self.hits.picker.as_ref())
+                .map(|picker| picker.query.clone())
+                .unwrap_or_default(),
             Field::WorkspaceName(id) => self
                 .workspaces
                 .store
@@ -188,6 +191,7 @@ impl Desktop {
             Field::WorkspaceName(_) => "Workspace name",
             Field::Saves => "",
             Field::SavesFilter => "Filter",
+            Field::HitRuns => "Search runs",
             Field::HotkeyValue(_) => "Value",
             Field::Hotkey => "Ctrl+Alt+F1 (empty to unbind)",
             Field::Palette => "Search features, games, commands…",
@@ -229,6 +233,12 @@ impl Desktop {
         match field {
             Field::Saves => return self.save_text_changed(value),
             Field::SavesFilter => return self.filter_saves(value),
+            Field::HitRuns => {
+                if let Some(picker) = &mut self.hits.picker {
+                    picker.search(value);
+                }
+                return;
+            }
             Field::Camera(draft) => {
                 self.camera.drafts.insert(draft, value);
                 return;
