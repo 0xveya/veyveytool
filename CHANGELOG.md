@@ -16,8 +16,12 @@ since your build.
   Hits within 3 seconds are one, a boss's death goes to the next split and a
   new game starts another attempt. Each can be changed or turned off in
   Settings → Hits.
+- Pause the counting to practice, change the number of the attempt and the best
+  attempt's hits, or forget the best. A split can also end with any event, by its
+  number. For games that aren't attached the time can be started and stopped by
+  hand.
 - Keys and gamepad buttons for the hit counter that work while the game has the
-  focus: add, take back, split, undo, reset and more.
+  focus: add, take back, split, undo, reset, pause, the time and more.
 - Click a run's name to switch to another one: search, favorites, how each one
   went, and ready-made runs for every game, such as all bosses or only the
   story. Pick several games to play them in a row.

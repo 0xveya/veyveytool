@@ -5,6 +5,7 @@ mod import;
 mod look;
 mod overlay;
 mod picker;
+mod timer;
 mod view;
 mod wheel;
 
@@ -34,6 +35,8 @@ const RECENT: usize = 20;
 pub(super) enum HitsAction {
     Do(Quick),
     Step(Step),
+    /// Ask which attempt this is.
+    AskAttempts,
     /// Count in this run.
     Show(String),
     Runs(PickerAction),
@@ -89,6 +92,7 @@ pub(super) struct Hits {
     pub(super) picker: Option<picker::Picker>,
     pub(super) preferences: Preferences,
     watcher: Watcher,
+    pub(super) timer: Option<timer::Timer>,
     /// The process that was asked to count, or not to.
     asked: Option<(Game, u32, bool)>,
     /// The splits are shown as text.
@@ -116,6 +120,7 @@ impl Default for Hits {
             picker: None,
             preferences: Preferences::default(),
             watcher: Watcher::default(),
+            timer: None,
             asked: None,
             editing: false,
             selected: None,
@@ -299,6 +304,9 @@ impl Desktop {
         let hits = &mut self.hits;
         let tally = hits.board.get(&run.key);
         let (played, steps) = (hits.watcher).look(&run, tally, hits.preferences.rules(), seen);
+        if hits.preferences.paused {
+            return;
+        }
         let is_later = hits.board.add_time(&run, played);
         let mut is_changed = false;
         for step in steps {
@@ -313,6 +321,39 @@ impl Desktop {
             } else {
                 self.mark_unsaved(saver::SaveTarget::Tallies);
             }
+        }
+    }
+
+    fn set_hit_preferences(&mut self, preferences: Preferences, cx: &mut Context<Self>) {
+        match preferences.save() {
+            Ok(()) => {
+                self.hits.preferences = preferences;
+                self.ask_to_count();
+            }
+            Err(error) => self.set_status(format!("Save hit settings: {error:#}"), true),
+        }
+        cx.notify();
+    }
+
+    /// The game's hits, splits and time count again, or for now they don't.
+    fn pause_hits(&mut self, cx: &mut Context<Self>) -> &'static str {
+        let mut to = self.hits.preferences;
+        to.paused = !to.paused;
+        self.set_hit_preferences(to, cx);
+        if to.paused {
+            "Counting paused"
+        } else {
+            "Counting again"
+        }
+    }
+
+    /// Which attempt of a run this is, as typed.
+    pub(super) fn set_attempt(&mut self, run: &str, text: &str, cx: &mut Context<Self>) {
+        if let Some(run) = self.saves.runs.get(run).cloned()
+            && let Ok(attempt) = text.trim().parse::<u32>()
+        {
+            let step = Step::Attempts(attempt.saturating_sub(1));
+            self.change_run(&run, Quick::Step(step), cx);
         }
     }
 
@@ -337,7 +378,7 @@ impl Desktop {
         let is_changed = match change {
             Quick::Step(step) => self.hits.board.apply(run, step, now_ms()),
             Quick::Undo => self.hits.board.undo(run),
-            Quick::Run(_) => false,
+            Quick::Pause | Quick::Timer | Quick::Run(_) => false,
         };
         if is_changed {
             self.hits_changed(cx);
@@ -357,13 +398,20 @@ impl Desktop {
         let answer = Quick::parse(value.unwrap_or_default())
             .map_err(|error| format!("{error:#}"))
             .and_then(|change| {
-                if let Quick::Run(to) = &change {
-                    return self.switch_run(to, cx);
+                match &change {
+                    Quick::Run(to) => return self.switch_run(to, cx),
+                    Quick::Pause => return Ok(self.pause_hits(cx).into()),
+                    _ => {}
                 }
                 let run = (self.run_of(&game).cloned())
                     .ok_or_else(|| "Choose a run in the Hits tab first".to_owned())?;
                 if run.splits.is_empty() {
                     return Err(format!("{} has no splits yet", run.name));
+                }
+                if change == Quick::Timer {
+                    return (self.switch_timer(&run, cx))
+                        .map(Into::into)
+                        .map_err(Into::into);
                 }
                 let is_undo = change == Quick::Undo;
                 if !self.change_run(&run, change, cx) {
@@ -411,6 +459,23 @@ impl Desktop {
             self.hits.picker = None;
         }
         match action {
+            HitsAction::Do(Quick::Pause) => {
+                self.pause_hits(cx);
+            }
+            HitsAction::Do(Quick::Timer) => {
+                if let Some(run) = self.hit_run().cloned()
+                    && let Err(error) = self.switch_timer(&run, cx)
+                {
+                    self.set_status(error.into(), true);
+                }
+            }
+            HitsAction::AskAttempts => {
+                if let Some(run) = self.hit_run() {
+                    let attempt = self.hits.board.get(&run.key).attempts.saturating_add(1);
+                    let prompt = Prompt::Attempt(run.key.clone());
+                    self.ask_for_hits(prompt, &attempt.to_string(), window, cx);
+                }
+            }
             HitsAction::Do(change) => {
                 if let Some(run) = self.hit_run().cloned() {
                     self.change_run(&run, change, cx);
@@ -498,13 +563,7 @@ impl Desktop {
             HitsAction::Split(edit) => self.edit_split(edit, window, cx),
             HitsAction::OpenSplit(run, split) => self.open_split(&run, split, cx),
             HitsAction::Select(split) => self.hits.selected = split,
-            HitsAction::Preferences(preferences) => match preferences.save() {
-                Ok(()) => {
-                    self.hits.preferences = preferences;
-                    self.ask_to_count();
-                }
-                Err(error) => self.set_status(format!("Save hit settings: {error:#}"), true),
-            },
+            HitsAction::Preferences(preferences) => self.set_hit_preferences(preferences, cx),
         }
         self.feed_overlay();
         cx.notify();

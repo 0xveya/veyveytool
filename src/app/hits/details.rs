@@ -1,7 +1,7 @@
 //! The details of a split: its hits, and what it's tied to in the rest of the
 //! app.
 use super::{
-    view::{DETAILS, clock, hits},
+    view::{DETAILS, clock},
     *,
 };
 use gpui::component::{input::TextareaState, menu::DropdownMenu as _};
@@ -66,7 +66,16 @@ impl Desktop {
                     })
                 });
                 let items = items.collect();
-                self.open_picker(items, "Boss that ends it…", window, cx);
+                let typed = move |text: &str| {
+                    let flag = text.trim().parse().ok().filter(|flag| *flag > 0)?;
+                    Some(PickItem {
+                        title: format!("Event {flag}"),
+                        detail: "By its number".into(),
+                        action: Action::Hits(HitsAction::Split(SplitEdit::Flag(Some(flag)))),
+                        game: None,
+                    })
+                };
+                self.open_combo(items, "Boss, or an event's number…", typed, window, cx);
             }
             SplitEdit::PickLink => {
                 let editions: Vec<_> = games.into_iter().map(Into::into).collect();
@@ -453,8 +462,11 @@ impl Desktop {
         let cx: &Context<Self> = cx;
         let tally = self.hits.board.get(&run.key);
         let mark = tally.mark(&split.key);
-        let stepper = |id: &'static str, name: &'static str, count: u32, kind| {
-            let change = |by| Action::Hits(HitsAction::Step(Step::HitIn(at, kind, by)));
+        let stepper = |id: &'static str,
+                       name: &'static str,
+                       count: u32,
+                       step: &dyn Fn(i32) -> Step| {
+            let change = |by| Action::Hits(HitsAction::Step(step(by)));
             row()
                 .gap_2()
                 .child(label(name).flex_1())
@@ -486,10 +498,9 @@ impl Desktop {
                 .child(muted(name).flex_1())
                 .child(label(value))
         };
-        let best = tally.best_mark(&split.key);
+        let best = (tally.best_mark(&split.key)).map_or(0, |best| best.total());
         let gold = tally.gold.get(&split.key).copied().unwrap_or(0);
         let facts: Vec<_> = [
-            best.map(|best| fact("Best attempt", hits(best.total()))),
             (mark.ms > 0).then(|| fact("Time", clock(mark.ms))),
             (gold > 0).then(|| fact("Best time", clock(gold))),
         ]
@@ -521,8 +532,15 @@ impl Desktop {
             .child(
                 column()
                     .gap_1()
-                    .child(stepper("hit-any", "Hits", mark.hits, Hit::Any))
-                    .child(stepper("hit-way", "On the way", mark.way, Hit::OnTheWay)),
+                    .child(stepper("hit-any", "Hits", mark.hits, &|by| {
+                        Step::HitIn(at, Hit::Any, by)
+                    }))
+                    .child(stepper("hit-way", "On the way", mark.way, &|by| {
+                        Step::HitIn(at, Hit::OnTheWay, by)
+                    }))
+                    .child(stepper("hit-best", "In the best attempt", best, &|by| {
+                        Step::Best(at, by)
+                    })),
             )
             .when(!facts.is_empty(), |panel| {
                 panel.child(column().gap_2().children(facts))

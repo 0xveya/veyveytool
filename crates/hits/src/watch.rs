@@ -19,6 +19,12 @@ pub enum Step {
     Reset,
     /// Compares with this attempt from now on.
     SaveBest,
+    /// Changes what a split of the best attempt has.
+    Best(usize, i32),
+    /// Compares with nothing: no best attempt, best times or farthest split.
+    ForgetBest,
+    /// The number of attempts before this one.
+    Attempts(u32),
 }
 
 /// What is counted without a key press.

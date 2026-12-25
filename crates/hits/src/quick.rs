@@ -6,6 +6,10 @@ use anyhow::{Result, bail};
 pub enum Quick {
     Step(Step),
     Undo,
+    /// Leave the game's hits and splits alone, or count them again.
+    Pause,
+    /// Start or stop the time by hand.
+    Timer,
     /// Count in another run.
     Run(To),
 }
@@ -20,7 +24,7 @@ pub enum To {
 
 impl Quick {
     /// Every form a hotkey can be bound to, and what to call it.
-    pub const ALL: [(&str, &str); 11] = [
+    pub const ALL: [(&str, &str); 13] = [
         ("add", "Add a hit"),
         ("remove", "Remove a hit"),
         ("add-on-the-way", "Add a hit on the way"),
@@ -30,6 +34,8 @@ impl Quick {
         ("undo", "Undo the last hit or split"),
         ("reset", "Start another attempt"),
         ("save-best", "Save the attempt as the best"),
+        ("pause", "Pause the counting, to practice"),
+        ("timer", "Start or stop the time"),
         ("next-run", "Next run"),
         ("previous-run", "Previous run"),
     ];
@@ -48,6 +54,8 @@ impl Quick {
                 "next" | "split" => Step::Next,
                 "previous" | "prev" => Step::Previous,
                 "undo" => return Ok(Self::Undo),
+                "pause" => return Ok(Self::Pause),
+                "timer" => return Ok(Self::Timer),
                 "reset" => Step::Reset,
                 "save-best" => Step::SaveBest,
                 "next-run" => return Ok(Self::Run(To::Next)),

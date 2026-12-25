@@ -279,6 +279,18 @@ impl Tally {
             Step::Done(split) => self.done(run, split),
             Step::Reset => self.reset(run, now_ms),
             Step::SaveBest => self.save_best(run),
+            Step::Best(split, by) => {
+                if let Some(split) = run.splits.get(split) {
+                    self.change_best(&split.key, by);
+                }
+            }
+            Step::ForgetBest => {
+                self.best = None;
+                self.gold.clear();
+                self.farthest.clear();
+                return;
+            }
+            Step::Attempts(attempts) => self.attempts = attempts,
         }
         if self.hits(run) == 0 {
             let at = self.position(run).min(run.splits.len() - 1);
@@ -395,6 +407,17 @@ impl Tally {
         });
     }
 
+    /// A split of the best attempt with more hits than it has, or fewer.
+    fn change_best(&mut self, split: &str, by: i32) {
+        let marks = &mut self.best.get_or_insert_default().marks;
+        let mark = marks.entry(split.to_owned()).or_default();
+        // Hits on the way go once there are no others left.
+        let hits = mark.hits.saturating_add_signed(by);
+        let more = by.saturating_add_unsigned(mark.hits).min(0);
+        mark.way = mark.way.saturating_add_signed(more);
+        mark.hits = hits;
+    }
+
     fn reset(&mut self, run: &Run, now_ms: u64) {
         if self.now.is_fresh(run) {
             self.now = Attempt::default();
@@ -457,6 +480,25 @@ mod tests {
     }
 
     const HIT: Step = Step::Hit(Hit::Any, 1);
+
+    #[test]
+    fn the_best_can_be_changed_and_forgotten() {
+        let run = run();
+        let done = [HIT, Step::Hit(Hit::OnTheWay, 1), Step::Next, Step::SaveBest];
+        let mut tally = after(&run, &done);
+        assert_eq!(tally.best_hits(&run), Some(2));
+        for (by, hits) in [(-1, 1), (-1, 0), (-1, 0), (3, 3)] {
+            tally.apply(&run, Step::Best(0, by), 0);
+            assert_eq!(tally.best_hits(&run), Some(hits));
+        }
+        tally.apply(&run, Step::ForgetBest, 0);
+        assert!(tally.best.is_none() && tally.gold.is_empty() && tally.farthest.is_empty());
+        // One that never was written down before.
+        tally.apply(&run, Step::Best(2, 4), 0);
+        assert_eq!(tally.best_hits(&run), Some(4));
+        tally.apply(&run, Step::Attempts(66), 0);
+        assert_eq!((tally.attempts, tally.hits(&run)), (66, 2));
+    }
 
     #[test]
     fn hits_go_to_the_split_it_is_at() {

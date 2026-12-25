@@ -225,7 +225,9 @@ impl Desktop {
                 0 => self.hits_game(),
                 _ => run.game_of(at),
             });
-            let is_running = self.snapshot.player_loaded && self.snapshot.connection.is_some();
+            let is_playing = self.snapshot.player_loaded && self.snapshot.connection.is_some();
+            let is_running =
+                (is_playing && !self.hits.preferences.paused) || self.is_timing(&run.key);
             let mut scene = Scene::of(&name, run, tally, is_running, picker::game_name);
             // They show no more than seconds.
             let whole = |ms: &mut u64| *ms -= *ms % 1000;

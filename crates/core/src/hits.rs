@@ -26,6 +26,8 @@ pub struct Preferences {
     pub new_game: bool,
     /// Hits this many milliseconds apart or less are one.
     pub apart_ms: u64,
+    /// Nothing of the game counts for now, not its time either.
+    pub paused: bool,
     /// Show what a hotkey did over the game.
     pub on_screen: bool,
     /// Show the run of the game that is attached, not the one chosen last.
@@ -40,6 +42,7 @@ impl Default for Preferences {
             splits: rules.splits,
             new_game: rules.new_game,
             apart_ms: rules.apart_ms,
+            paused: false,
             on_screen: false,
             follow_game: true,
         }

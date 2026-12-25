@@ -300,6 +300,7 @@ impl Desktop {
         let (text, color, about) = match &feed.counting {
             _ if !is_attached => ("Not attached", MUTED, None),
             _ if !is_wanted => ("Counting off", MUTED, None),
+            _ if rules.paused => ("Paused", 0xe0c35c, None),
             Counting::Off => ("Not counting", MUTED, None),
             Counting::On => match &feed.flags_failed {
                 Some(error) if rules.splits => ("Hits only", 0xe0c35c, Some(error.clone())),
@@ -320,20 +321,28 @@ impl Desktop {
                     let action = Action::Hits(HitsAction::Preferences(to));
                     Self::menu_action(&desktop, text, action).checked(is_on)
                 };
-                menu.item(item("Count hits", rules.hits, |to| to.hits = !to.hits))
-                    .item(item("Split when a boss dies", rules.splits, |to| {
-                        to.splits = !to.splits;
-                    }))
-                    .item(item("New game starts an attempt", rules.new_game, |to| {
-                        to.new_game = !to.new_game;
-                    }))
-                    .separator()
-                    .item(item("Show hotkeys over the game", rules.on_screen, |to| {
-                        to.on_screen = !to.on_screen;
-                    }))
-                    .item(item("Follow the attached game", rules.follow_game, |to| {
+                menu.item(item("Paused, to practice", rules.paused, |to| {
+                    to.paused = !to.paused;
+                }))
+                .separator()
+                .item(item("Count hits", rules.hits, |to| to.hits = !to.hits))
+                .item(item("Split when a boss dies", rules.splits, |to| {
+                    to.splits = !to.splits;
+                }))
+                .item(item("New game starts an attempt", rules.new_game, |to| {
+                    to.new_game = !to.new_game;
+                }))
+                .separator()
+                .item(item("Show hotkeys over the game", rules.on_screen, |to| {
+                    to.on_screen = !to.on_screen;
+                }))
+                .item(item(
+                    "Follow the attached game",
+                    rules.follow_game,
+                    |to| {
                         to.follow_game = !to.follow_game;
-                    }))
+                    },
+                ))
             })
             .into_any_element()
     }
@@ -342,9 +351,12 @@ impl Desktop {
         let desktop = cx.entity();
         let run = self.hit_run().map(|run| {
             let is_counted = self.hits.board.tallies().contains_key(&run.key);
+            let has_time = !run.splits.is_empty() && !self.has_game_time(run);
             let has_areas = run.splits.iter().any(|split| !split.group.is_empty());
             (
                 is_counted,
+                self.hits.board.get(&run.key).best.is_some(),
+                has_time.then(|| self.is_timing(&run.key)),
                 has_areas && self.hits.look.areas == Areas::Headings,
                 (!run.splits.is_empty()).then(|| (run.key.clone(), picker::has_notes(run))),
             )
@@ -370,7 +382,7 @@ impl Desktop {
                         "Hotkeys…",
                         Action::Go(Destination::Settings("Hits")),
                     ));
-                if let Some((is_counted, has_areas, shared)) = &run {
+                if let Some((is_counted, has_best, is_timing, has_areas, shared)) = &run {
                     menu = menu
                         .separator()
                         .item(item("Edit splits".into(), HitsAction::EditSplits(true)))
@@ -380,7 +392,26 @@ impl Desktop {
                                 HitsAction::Step(Step::SaveBest),
                             )
                             .disabled(!is_counted),
-                        );
+                        )
+                        .item(
+                            item(
+                                "Forget the best attempt".into(),
+                                HitsAction::Step(Step::ForgetBest),
+                            )
+                            .disabled(!has_best),
+                        )
+                        .item(item(
+                            "Number of this attempt…".into(),
+                            HitsAction::AskAttempts,
+                        ));
+                    if let Some(is_timing) = is_timing {
+                        let text = if *is_timing {
+                            "Stop the time"
+                        } else {
+                            "Start the time"
+                        };
+                        menu = menu.item(item(text.into(), HitsAction::Do(Quick::Timer)));
+                    }
                     if let Some((key, has_notes)) = shared {
                         let share = |notes| HitsAction::Share(key.clone(), notes);
                         menu = menu.item(item("Share".into(), share(false)));
