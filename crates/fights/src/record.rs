@@ -1,5 +1,5 @@
 //! What is kept of an attempt, besides [`crate::movement`].
-use crate::{Ticks, attempt::FailsOn, attempt::Noted, contact::Contact};
+use crate::{Ticks, attempt::FailsOn, attempt::Noted, contact::Contact, rules::Rule};
 
 /// Whether a fight counts as an attempt at the boss.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -17,6 +17,9 @@ pub struct Category {
     pub key: String,
     pub name: String,
     pub fails_on: FailsOn,
+    /// What the player may not do. Breaking one is marked and never fails an
+    /// attempt.
+    pub rules: Vec<Rule>,
 }
 
 /// What is known when an attempt begins.

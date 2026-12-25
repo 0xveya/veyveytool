@@ -6,7 +6,7 @@ use super::{
 };
 use std::{
     cmp::Reverse,
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     sync::Arc,
 };
 use veyveytool_fights::{
@@ -15,6 +15,7 @@ use veyveytool_fights::{
     lengths::Usual,
     openings::{Opening, openings},
     player::{Did, Doing},
+    rules::Rule,
     share::Share,
     uses::{Use, attack},
 };
@@ -65,7 +66,10 @@ pub struct Version {
     pub attacks: Vec<i32>,
     /// How many separate threats it has.
     pub parts: usize,
+    /// 0 when it was only met in fights that don't count.
     pub uses: usize,
+    /// Its parts as they came in those, without what the player did about them.
+    pub elsewhere: Vec<Part>,
     /// Out of the uses that could have hit the player.
     pub hit: Share,
 }
@@ -280,8 +284,14 @@ impl Attack {
     }
 
     /// The parts to show for the uses in question, see [`Self::threats`]: those
-    /// that the game's files have when it was never met.
+    /// that the game's files have when it was never met, and those that came in other
+    /// fights for a version that was only met there.
     pub fn shown_threats(&self, which: Which, form: &Form) -> (Vec<Part>, usize) {
+        if let Which::Version(place) = which
+            && let Some(version) = self.versions.get(place).filter(|one| one.uses == 0)
+        {
+            return (version.elsewhere.clone(), 0);
+        }
         match &form.moves {
             Some(moves) if self.uses.is_empty() => (self.known_threats(moves), 0),
             _ => self.threats(which),
@@ -321,7 +331,8 @@ pub struct Attacks {
     pub form: Arc<Form>,
     /// Those that were met, by act.
     pub met: Vec<Attack>,
-    /// Those that only the game's files have.
+    /// Those that only the game's files have, or that were only met in fights that
+    /// don't count.
     pub unseen: Vec<Attack>,
     /// What the moves of the player were like in all fights.
     pub measured: Arc<HashMap<Move, Measured>>,
@@ -330,46 +341,65 @@ pub struct Attacks {
 /// What every form of the boss did in the fights that count. `forms` has what is
 /// known about each from the game's files, by NPC parameter. The one that hit
 /// most often comes first. Without any fight these are all known forms.
-pub fn list(book: &Book, counts: &[bool], forms: &HashMap<u32, Arc<Form>>) -> Vec<Attacks> {
+///
+/// What only the boss decides is learned from the fights that don't count as well: when
+/// its parts come, how far they reach and which versions there are. `rules` are what
+/// the player may not do.
+pub fn list(
+    book: &Book,
+    counts: &[bool],
+    forms: &HashMap<u32, Arc<Form>>,
+    rules: &[Rule],
+) -> Vec<Attacks> {
     let mut fights: Vec<Fought> = book
         .entries
         .iter()
         .enumerate()
-        .zip(counts)
-        .filter(|(_, counts)| **counts)
-        .map(|((place, entry), _)| Fought::new(place, entry, forms))
+        .map(|(place, entry)| Fought::new(place, entry, forms))
         .collect();
     learn(&mut fights);
     let mut met: HashMap<u32, BTreeMap<u8, Attack>> = HashMap::new();
+    let mut others: HashMap<u32, BTreeMap<u8, Attack>> = HashMap::new();
     for fight in fights {
-        fight.add(&mut met);
+        match counts.get(fight.place) {
+            Some(true) => fight.add(&mut met),
+            _ => fight.add(&mut others),
+        }
     }
-    if book.entries.is_empty() {
-        met.extend(forms.keys().map(|param| (*param, BTreeMap::new())));
+    let known = others
+        .keys()
+        .chain(forms.keys().filter(|_| book.entries.is_empty()));
+    for param in known {
+        met.entry(*param).or_default();
     }
-    let measured = Arc::new(punishes::measured(book));
+    let measured = Arc::new(punishes::measured(book, rules));
     let mut lists: Vec<Attacks> = met
         .into_iter()
         .map(|(param, mut met)| {
+            let mut others = others.remove(&param).unwrap_or_default();
+            others.values_mut().for_each(finish);
             let form = forms.get(&param).cloned().unwrap_or_default();
             for attack in met.values_mut() {
                 finish(attack);
                 punishes::find_missed(attack, book, &measured);
                 attack.known = form.acts.get(&attack.act).cloned().unwrap_or_default();
             }
-            let mut unseen: Vec<Attack> = form
-                .acts
-                .iter()
-                .filter(|(act, _)| !met.contains_key(act))
-                .map(|(&act, known)| Attack {
+            let unseen: BTreeSet<u8> = form.acts.keys().chain(others.keys()).copied().collect();
+            let mut unseen: Vec<Attack> = unseen
+                .into_iter()
+                .filter(|act| !met.contains_key(act))
+                .map(|act| Attack {
                     act,
-                    known: known.clone(),
+                    known: form.acts.get(&act).cloned().unwrap_or_default(),
                     ..Attack::default()
                 })
                 .collect();
             let delay = punishes::delay(met.values());
             for attack in met.values_mut().chain(&mut unseen) {
-                punishes::find_fits(attack, book, &form, &measured, delay);
+                if let Some(other) = others.get(&attack.act) {
+                    add_versions(attack, other);
+                }
+                punishes::find_fits(attack, book, &form, (&measured, rules), delay);
             }
             Attacks {
                 param,
@@ -561,6 +591,7 @@ fn finish(attack: &mut Attack) {
                 attacks: one.attacks.clone(),
                 parts: 0,
                 uses: 0,
+                elsewhere: Vec::new(),
                 hit: Share::default(),
             });
         version.parts = version.parts.max(one.tried.threats.len());
@@ -582,6 +613,36 @@ fn finish(attack: &mut Attack) {
         }
     }
     attack.versions = versions.into_iter().map(|(_, version)| version).collect();
+}
+
+impl Version {
+    /// Whether it has these attacks, in any phase.
+    pub fn is(&self, attacks: &[i32]) -> bool {
+        let numbers = self.attacks.iter().copied().map(attack);
+        numbers.eq(attacks.iter().copied().map(attack))
+    }
+}
+
+/// Adds the versions that only `other` has, the same attack in the fights that don't
+/// count.
+fn add_versions(attack: &mut Attack, other: &Attack) {
+    for (place, version) in other.versions.iter().enumerate() {
+        if attack.versions.iter().any(|one| one.is(&version.attacks)) {
+            continue;
+        }
+        let (mut parts, _) = other.threats(Which::Version(place));
+        for part in &mut parts {
+            part.hit = Share::default();
+            part.far = 0;
+            part.tries.clear();
+        }
+        attack.versions.push(Version {
+            uses: 0,
+            hit: Share::default(),
+            elsewhere: parts,
+            ..version.clone()
+        });
+    }
 }
 
 /// What the attack list begins with.
@@ -785,12 +846,12 @@ mod tests {
             ..Form::default()
         };
         let forms = HashMap::from([(ONE, Arc::new(form))]);
-        let lists = list(book, &vec![true; book.entries.len()], &forms);
+        let lists = list(book, &vec![true; book.entries.len()], &forms, &[]);
         lists.into_iter().find(|list| list.param == ONE).unwrap()
     }
 
     fn lists(book: &Book) -> Vec<Attacks> {
-        list(book, &vec![true; book.entries.len()], &HashMap::new())
+        list(book, &vec![true; book.entries.len()], &HashMap::new(), &[])
     }
 
     #[test]
@@ -867,10 +928,38 @@ mod tests {
     #[test]
     fn only_fights_that_count_are_in_the_numbers() {
         let fight = [(10, Pick(1, 7)), (10, Plays(1, 3000)), (12, Hits(1, 500))];
-        let book = book_of(&[&fight, &fight]);
-        let lists = list(&book, &[false, true], &HashMap::new());
-        assert_eq!(lists[0].met[0].hit.all, 1);
-        assert_eq!(lists[0].met[0].uses[0].entry, 1);
+        // The other one goes on, and has an act that the first never has.
+        let mut other = fight.to_vec();
+        other.extend([
+            (15, Plays(1, 3001)),
+            (17, Hits(1, 400)),
+            (30, Pick(1, 8)),
+            (30, Plays(1, 3002)),
+            (50, Pick(2, 7)),
+            (50, Plays(2, 3000)),
+        ]);
+        let book = book_of(&[&other, &fight]);
+        let lists = list(&book, &[false, true], &HashMap::new(), &[]);
+        let one = lists.iter().find(|list| list.param == ONE).unwrap();
+        let met = &one.met[0];
+        assert_eq!((one.met.len(), met.hit.all), (1, 1));
+        assert_eq!(met.uses[0].entry, 1);
+        // What the boss can do is known from it, but not how the player did.
+        let versions: Vec<_> = met
+            .versions
+            .iter()
+            .map(|one| (one.uses, one.parts))
+            .collect();
+        assert_eq!(versions, [(1, 1), (0, 2)]);
+        let (parts, _) = met.shown_threats(Which::Version(1), &Form::default());
+        let parts: Vec<_> = parts
+            .iter()
+            .map(|part| (part.at / TENTH, part.hit.all, part.tries.len()))
+            .collect();
+        assert_eq!(parts, [(2, 0, 0), (7, 0, 0)]);
+        assert_eq!((one.unseen.len(), one.unseen[0].act), (1, 8));
+        let second = lists.iter().find(|list| list.param == OTHER).unwrap();
+        assert_eq!((second.met.len(), second.unseen.len()), (0, 1));
     }
 
     #[test]
@@ -992,7 +1081,8 @@ mod tests {
         ];
         let book = book_of(&fights.each_ref().map(|fight| &fight[..]));
         let attack = attack_with(&book, window());
-        let rows = attack.punishes(Which::All, &crate::fights::punishes::measured(&book));
+        let measured = crate::fights::punishes::measured(&book, &[]);
+        let rows = attack.punishes(Which::All, &measured);
         assert_eq!(rows.len(), 1);
         let row = &rows[0];
         assert_eq!(row.key.moves.hands, [100, 0]);
@@ -1025,7 +1115,7 @@ mod tests {
             (75, Lands(ADD, 100)),
             (80, Does::Moves(27_100)),
         ]);
-        let measured = crate::fights::punishes::measured(&book_of(&[&fight]));
+        let measured = crate::fights::punishes::measured(&book_of(&[&fight]), &[]);
         let found: Vec<_> = measured
             .iter()
             .map(|(one, measured)| (one.name(), measured.until_dodge()))
@@ -1062,16 +1152,17 @@ mod tests {
                 (59, Away(1, away)),
             ])
         };
-        let fitting = |fight: &[(Ticks, Does)]| {
+        let fitting_with = |fight: &[(Ticks, Does)], rules: &[Rule]| {
             let book = book_of(&[fight]);
             let form = Form {
                 moves: Some(Moves::new([(3000, vec![window()])])),
                 ..Form::default()
             };
             let forms = HashMap::from([(ONE, Arc::new(form))]);
-            let list = list(&book, &[true], &forms).remove(0);
+            let list = list(&book, &[true], &forms, rules).remove(0);
             [0, 1].map(|place| list.met[place].should_fit(Which::All, &list.measured))
         };
+        let fitting = |fight: &[(Ticks, Does)]| fitting_with(fight, &[]);
         let [tried, never] = fitting(&fight(200, 90));
         assert!(tried.is_empty(), "it was tried there: {tried:?}");
         assert_eq!(never.len(), 1);
@@ -1081,6 +1172,9 @@ mod tests {
         assert_eq!((row.damage, row.landed.all), (300., 0));
         // The attack is over after 0.7 s, and what is left of a roll takes 0.4 s.
         assert_eq!(row.start, 11 * TENTH);
+        // Without rolling, nobody knows yet when it can be dodged after it.
+        assert!(fitting_with(&fight(200, 90), &[Rule::NoRoll])[1].is_empty());
+        assert_eq!(fitting_with(&fight(200, 90), &[Rule::NoJump])[1].len(), 1);
         // The second attack can't be begun without any stamina.
         assert!(fitting(&fight(200, 30))[1].is_empty());
         let mut far = fight(800, 90);
@@ -1123,7 +1217,7 @@ mod tests {
                 ..Form::default()
             };
             let forms = HashMap::from([(ONE, Arc::new(form))]);
-            let list = list(&book, &[true; 3], &forms).remove(0);
+            let list = list(&book, &[true; 3], &forms, &[]).remove(0);
             let rows = list.met[1].should_fit(Which::All, &list.measured);
             let between = rows.iter().filter(|row| match row.key.place {
                 Place::Before(part) => part.part == 1,

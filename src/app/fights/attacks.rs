@@ -76,6 +76,7 @@ impl Value {
 pub(super) struct ListedFor {
     version: Version,
     period: Period,
+    categories: Vec<i64>,
     /// The NPC parameters that the game's files were found for.
     forms: Vec<u32>,
 }
@@ -174,6 +175,22 @@ impl FightsState {
         chosen.or_else(|| self.listed().into_iter().flatten().next())
     }
 
+    /// Shows new numbers, for the same version of the attack as before, which can now
+    /// be more or less common than others.
+    pub(super) fn take_lists(&mut self, lists: Vec<Attacks>) {
+        let chosen = match (self.attack(), self.which) {
+            (Some(attack), Some(Which::Version(place))) => attack.versions.get(place),
+            _ => None,
+        };
+        let chosen = chosen.map(|version| version.attacks.clone());
+        self.lists = Some(Arc::new(lists));
+        if let Some(chosen) = chosen {
+            let versions = self.attack().map_or(&[][..], |attack| &attack.versions);
+            let place = versions.iter().position(|one| one.is(&chosen));
+            self.which = place.map(Which::Version);
+        }
+    }
+
     /// Chooses the attack that is `by` places further down the list.
     pub(super) fn step_attack(&mut self, by: isize) {
         let acts: Vec<u8> = self
@@ -257,21 +274,23 @@ impl Desktop {
         let wanted = ListedFor {
             version,
             period: self.fights.period,
+            categories: self.fights.shown_categories(),
             forms: found,
         };
         if self.fights.listed_for.as_ref() == Some(&wanted) {
             return;
         }
-        let counts = attempts::counted(&book.entries, &self.fights.days, self.fights.period);
+        let counts = self.fights.counted(&book);
+        let rules = book.rules(&wanted.categories);
         self.fights.listed_for = Some(wanted.clone());
         cx.spawn(async move |this, cx| {
             let lists = cx
                 .background_executor()
-                .spawn(async move { attacks::list(&book, &counts, &forms) })
+                .spawn(async move { attacks::list(&book, &counts, &forms, &rules) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if this.fights.listed_for == Some(wanted) {
-                    this.fights.lists = Some(Arc::new(lists));
+                    this.fights.take_lists(lists);
                     cx.notify();
                     cx.refresh_windows();
                 }

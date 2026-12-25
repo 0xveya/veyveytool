@@ -45,7 +45,9 @@ impl Desktop {
             page = page.child(editor);
         }
         if context.section == Section::Fights {
-            page = page.children(self.fights_notices(cx));
+            page = page
+                .children(self.fights_notices(cx))
+                .children(self.fights_category_card(context, window, cx));
         }
         let body = match context.section {
             Section::Help => self.help_view(window),
@@ -230,10 +232,14 @@ impl Desktop {
                 }
             }
             Section::Fights => {
-                toolbar = toolbar
+                // These shrink before anything goes to a second line.
+                let pickers = row()
+                    .flex_1()
+                    .min_w(dp(300.))
+                    .gap_2()
                     .children(self.fights_boss_picker(context, window, cx))
-                    .child(div().flex_1())
-                    .child(self.fights_recording(cx));
+                    .children(self.fights_category_picker(cx));
+                toolbar = toolbar.child(pickers).child(self.fights_recording(cx));
             }
             Section::Diagnostics | Section::Help => {}
             _ => toolbar = toolbar.child(search),

@@ -31,20 +31,20 @@ use veyveytool_games::{
     Game,
     eldenring::{self, damage},
 };
+use veyveytool_storage::Fights;
 
 /// How long closing the app waits for the end of a fight to be stored.
 const LAST_WAIT: Duration = Duration::from_secs(5);
 
-/// The category everyone starts with.
+/// The category everyone starts with. It can be changed but never deleted.
 pub const NORMAL: i64 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
+    /// In the category that [`choose_category`] was last told.
     Record(bool),
     /// Also changes a fight that is being recorded.
     Mode(Mode),
-    /// The category to record in, from the next fight on.
-    Category(i64),
     /// Tries again after a problem.
     Retry,
 }
@@ -57,7 +57,6 @@ impl Action {
             Self::Record(false) => "Stopped recording",
             Self::Mode(Mode::Attempt) => "Fights count as attempts",
             Self::Mode(Mode::Practice) => "Fights count as practice",
-            Self::Category(_) => "Category changed",
         }
     }
 }
@@ -107,6 +106,7 @@ pub struct Status {
     pub mode: Mode,
     /// How often someone chose the mode.
     pub mode_choices: u32,
+    /// What fights are recorded in while it is on.
     pub category: i64,
     /// The ID of the fight that is being recorded, once it has one.
     pub current: Option<i64>,
@@ -188,6 +188,24 @@ fn unrecorded() -> Option<String> {
     eldenring::fight::boss_here().ok()?.map(|boss| boss.name)
 }
 
+const CATEGORY: &str = "category";
+
+/// Remembers the category to record in once recording is switched on. The page does
+/// this whenever it shows another one, so hotkeys record in that one too.
+pub fn choose_category(fights: &Fights, category: i64) -> Result<()> {
+    fights.save_setting(CATEGORY, &category.to_string())
+}
+
+/// The category to record in, which is the first one when the chosen one was deleted.
+pub fn chosen_category(fights: &Fights) -> Result<i64> {
+    let chosen = fights.setting(CATEGORY)?.and_then(|id| id.parse().ok());
+    let categories = fights.categories()?;
+    let known = categories
+        .iter()
+        .find(|category| Some(category.id) == chosen);
+    Ok(known.map_or(NORMAL, |category| category.id))
+}
+
 /// Switches recording on and off for the game service.
 #[derive(Default)]
 pub struct Control {
@@ -235,8 +253,10 @@ impl Control {
         match action {
             Action::Record(true) => {
                 // Opens the database now, so a problem with it shows here.
-                veyveytool_storage::fights().context("Open the recorded fights")?;
+                let fights = veyveytool_storage::fights().context("Open the recorded fights")?;
+                let category = chosen_category(fights)?;
                 let mut status = self.shared.get();
+                status.category = category;
                 if status.state == State::Off {
                     status.state = State::NoGame;
                 }
@@ -261,7 +281,6 @@ impl Control {
                 };
                 veyveytool_storage::fights()?.save_setting("mode", name)?;
             }
-            Action::Category(category) => self.shared.get().category = category,
             // What still runs tries again by itself, and a fight can be going on.
             Action::Retry => {
                 self.failed = None;

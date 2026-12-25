@@ -149,6 +149,7 @@ mod tests {
             key: "normal".into(),
             name: "Normal".into(),
             fails_on: FailsOn::Death,
+            rules: Vec::new(),
         };
         let category = std::slice::from_ref(&category);
         let mut attempts = [died()];

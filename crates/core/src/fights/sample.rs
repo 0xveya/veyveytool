@@ -6,9 +6,10 @@ use anyhow::Result;
 use std::f64::consts::PI;
 use veyveytool_fights::{
     Ticks,
-    attempt::Mark,
+    attempt::{FailsOn, Mark},
     contact::{Contact, PLAYER},
     record::{Event, Header, Kind, Mode, Setup, Thing, Timed, Value},
+    rules::Rule,
 };
 use veyveytool_storage::Fights;
 
@@ -104,12 +105,19 @@ const MOVES: &[Move] = &[
     },
 ];
 
+/// How many fights of each day are played without rolling, and how often in a hundred
+/// the player rolls anyway.
+const WITHOUT_ROLLING: i64 = 4;
+const FORGETS: f64 = 0.01;
+/// The animation of a roll.
+const ROLLS: i32 = 27_100;
+
 /// How the player avoids something: their animation, how often in a hundred, for how
 /// long they have been doing it when it comes, and for how long they still do.
 const WAYS: &[(i32, u32, (f64, f64), f64)] = &[
     // Rolling, sprinting, walking, a charged attack, jumping, crouching and a
     // backstep.
-    (27_100, 30, (0.02, 0.5), 0.3),
+    (ROLLS, 30, (0.02, 0.5), 0.3),
     (20_200, 10, (0.3, 1.), 0.3),
     (20_100, 22, (0.3, 1.), 0.3),
     (42_032_500, 14, (0.1, 0.7), 0.5),
@@ -304,8 +312,20 @@ fn who_takes_part(script: &mut Script) {
     }
 }
 
-/// One fight. `skill` is how likely the player avoids a hit.
-fn fight(dice: &mut Dice, skill: f64, practice: bool, wants: &End) -> Vec<Timed> {
+/// How someone plays.
+struct Player {
+    /// How likely they avoid a hit.
+    skill: f64,
+    practice: bool,
+    rolls: bool,
+}
+
+fn fight(dice: &mut Dice, player: &Player, wants: &End) -> Vec<Timed> {
+    let &Player {
+        skill,
+        practice,
+        rolls,
+    } = player;
     let mut script = Script { events: Vec::new() };
     script.mark(0., Mark::Began);
     who_takes_part(&mut script);
@@ -384,7 +404,11 @@ fn fight(dice: &mut Dice, skill: f64, practice: bool, wants: &End) -> Vec<Timed>
                     pick = pick.saturating_sub(*odds);
                     found
                 });
-                let &(id, _, lead, rest) = way.unwrap_or(&WAYS[0]);
+                let mut way = way.unwrap_or(&WAYS[0]);
+                if way.0 == ROLLS && !rolls && !dice.chance(FORGETS) {
+                    way = &WAYS[2];
+                }
+                let &(id, _, lead, rest) = way;
                 script.animation(at + hit - dice.between(lead.0, lead.1), PLAYER, id, 1.7);
                 script.animation(at + hit + rest, PLAYER, RUNS, 0.73);
                 // Sometimes far away from everything.
@@ -438,8 +462,8 @@ fn fight(dice: &mut Dice, skill: f64, practice: bool, wants: &End) -> Vec<Timed>
                 script.value(hit + 0.05, BOSS, Value::Stance, stance);
             }
             free += punish.over;
-            if dice.chance(0.4) {
-                script.animation(free, PLAYER, 27_100, 1.);
+            if dice.chance(0.4) && rolls {
+                script.animation(free, PLAYER, ROLLS, 1.);
                 free += 0.6;
             } else {
                 free += dice.between(0.1, 0.4);
@@ -484,10 +508,13 @@ fn fight(dice: &mut Dice, skill: f64, practice: bool, wants: &End) -> Vec<Timed>
 /// Fills an empty store with a week of fights that end at `now`, Unix time in
 /// milliseconds.
 pub fn invent(fights: &Fights, now: i64) -> Result<()> {
+    let hitless = fights.save_category(None, "No hit, no roll", FailsOn::Hit, &[Rule::NoRoll])?;
     let mut dice = Dice(0x9e37_79b9_7f4a_7c15);
     for day in (0..5).rev() {
-        let today = 11 + (4 - day) % 3;
+        let normal = 11 + (4 - day) % 3;
+        let today = normal + WITHOUT_ROLLING;
         for turn in 0..today {
+            let rolls = turn < normal;
             let practice = dice.chance(0.55);
             let wants = if dice.chance(0.14) || practice {
                 End::Quit
@@ -505,7 +532,7 @@ pub fn invent(fights: &Fights, now: i64) -> Result<()> {
                 game: crate::route::game_id(veyveytool_games::Game::EldenRing).into(),
                 boss: "11000800".into(),
                 boss_name: "Morgott, the Omen King".into(),
-                category: super::NORMAL,
+                category: if rolls { super::NORMAL } else { hitless },
                 mode: if practice {
                     Mode::Practice
                 } else {
@@ -514,7 +541,12 @@ pub fn invent(fights: &Fights, now: i64) -> Result<()> {
                 began_at: now - day * DAY - (today - turn) * 300_000,
                 game_version: "2.7.2".into(),
             };
-            let events = fight(&mut dice, skill, practice, &wants);
+            let player = Player {
+                skill,
+                practice,
+                rolls,
+            };
+            let events = fight(&mut dice, &player, &wants);
             let (id, _) = fights.begin(&header)?;
             fights.add(id, 0, events)?;
             fights.finish(id)?;

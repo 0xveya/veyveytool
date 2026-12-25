@@ -397,9 +397,17 @@ impl Desktop {
         cx.notify();
     }
 
-    /// Stop a drag, an edit of a shortcut or the settings, whichever is on top.
+    /// Stop a drag, an edit of a category or shortcut, or the settings,
+    /// whichever is on top.
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.panes.drag.take().is_some() || self.panes.resize.take().is_some() {
+            cx.notify();
+            return true;
+        }
+        let on_fights = self.workspace.location.tab == Tab::Practice
+            && self.context().section == Section::Fights;
+        if on_fights && self.fights.drop_draft() {
+            window.focus(&self.ui.focus, cx);
             cx.notify();
             return true;
         }

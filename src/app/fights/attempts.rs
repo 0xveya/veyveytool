@@ -40,7 +40,9 @@ pub(super) struct Kept {
     #[serde(default)]
     pub sort: Sort,
     #[serde(default)]
-    pub order: punishes::Order,
+    pub orders: HashMap<i64, punishes::Order>,
+    #[serde(default)]
+    pub categories: Vec<i64>,
 }
 
 /// How a fight went, in a word.
@@ -64,24 +66,39 @@ pub(super) fn result_color(entry: &Entry) -> u32 {
     }
 }
 
-/// Whether each fight counts in a period.
-pub(super) fn counted(entries: &[Entry], days: &[jiff::civil::Date], period: Period) -> Vec<bool> {
+/// Whether each fight counts in a period. `shown` says which are in a category that
+/// is shown.
+fn counted(
+    entries: &[Entry],
+    shown: &[bool],
+    days: &[jiff::civil::Date],
+    period: Period,
+) -> Vec<bool> {
+    let shown_at = |place: usize| shown[place];
+    let all = 0..entries.len();
     match period {
-        Period::All => vec![true; entries.len()],
+        Period::All => shown.to_vec(),
         Period::Last => {
-            let first = entries
-                .iter()
-                .enumerate()
+            let mut attempts = all
+                .clone()
                 .rev()
-                .filter(|(_, entry)| entry.mode == Mode::Attempt)
-                .nth(9)
-                .map_or(0, |(place, _)| place);
-            (0..entries.len()).map(|place| place >= first).collect()
+                .filter(|place| shown_at(*place) && entries[*place].mode == Mode::Attempt);
+            let first = attempts.nth(9).unwrap_or(0);
+            all.map(|place| shown_at(place) && place >= first).collect()
         }
         Period::Today => {
             let today = jiff::ZonedDateTime::now().date();
-            days.iter().map(|day| *day == today).collect()
+            all.map(|place| shown_at(place) && days[place] == today)
+                .collect()
         }
+    }
+}
+
+impl FightsState {
+    /// Whether each fight of the book counts.
+    pub(super) fn counted(&self, book: &Book) -> Vec<bool> {
+        let shown = self.in_categories(book);
+        counted(&book.entries, &shown, &self.days, self.period)
     }
 }
 
@@ -141,14 +158,14 @@ struct Chart {
 
 impl Chart {
     fn new(
-        entries: &[Entry],
+        entries: &[&Entry],
         dates: &[jiff::civil::Date],
         today: jiff::civil::Date,
         room: f32,
     ) -> Self {
         let mut count = 1;
         count += dates.windows(2).filter(|pair| pair[0] != pair[1]).count();
-        let is_practice = |entry: &&Entry| entry.mode == Mode::Practice;
+        let is_practice = |entry: &&&Entry| entry.mode == Mode::Practice;
         let practice = entries.iter().filter(is_practice).count();
         let widths = Widths::new(room, entries.len() - practice, practice, count);
         let mut chart = Self {
@@ -260,7 +277,7 @@ impl Desktop {
         let some = state
             .book
             .as_ref()
-            .is_some_and(|book| !book.entries.is_empty());
+            .is_some_and(|book| state.in_categories(book).contains(&true));
         let mut controls = row().gap_2().flex_shrink_0();
         if some && folded {
             controls = controls.child(self.tally_view(&self.counts()));
@@ -306,8 +323,7 @@ impl Desktop {
         let Some(book) = &self.fights.book else {
             return Tally::default();
         };
-        let counted = counted(&book.entries, &self.fights.days, self.fights.period);
-        let entries = book.entries.iter().zip(counted);
+        let entries = book.entries.iter().zip(self.fights.counted(book));
         book::tally(entries.filter_map(|(entry, counts)| counts.then_some(entry)))
     }
 
@@ -385,7 +401,7 @@ impl Desktop {
         let Some(book) = self.fights.book.clone() else {
             return div().into_any_element();
         };
-        if book.entries.is_empty() {
+        if !self.fights.in_categories(&book).contains(&true) {
             return column()
                 .p_3()
                 .child(muted("No attempts yet"))
@@ -417,9 +433,19 @@ impl Desktop {
     ) -> AnyElement {
         const AXIS: f32 = 40.;
         const DAYS: f32 = 18.;
-        let counts = counted(&book.entries, &self.fights.days, self.fights.period);
+        let counts = self.fights.counted(book);
         let measure = self.fights.measure;
-        let longest = book.entries.iter().map(Entry::time).max().unwrap_or(0);
+        // The places in the book of those with a bar.
+        let shown = self.fights.in_categories(book).into_iter().enumerate();
+        let places: Vec<usize> = shown
+            .filter_map(|(place, shown)| shown.then_some(place))
+            .collect();
+        let entries: Vec<&Entry> = places.iter().map(|place| &book.entries[*place]).collect();
+        let dates: Vec<_> = places
+            .iter()
+            .map(|place| self.fights.days[*place])
+            .collect();
+        let longest = entries.iter().map(|entry| entry.time()).max().unwrap_or(0);
         let top = top_of(longest);
         let bounds = self
             .ui
@@ -430,7 +456,7 @@ impl Desktop {
         // Unknown before the first draw.
         let room = scale::units(bounds.get().size.width);
         let today = jiff::ZonedDateTime::now().date();
-        let chart = Chart::new(&book.entries, &self.fights.days, today, room);
+        let chart = Chart::new(&entries, &dates, today, room);
         let scroll = self
             .ui
             .scrolls
@@ -438,6 +464,7 @@ impl Desktop {
             .or_default()
             .clone();
         let shown_at = self.fights.shown_at();
+        let shown_at = places.iter().position(|place| Some(*place) == shown_at);
         let most = (chart.width - room).max(0.);
         let mut from = scale::units(-scroll.offset().x).clamp(0., most);
         if room <= 0. {
@@ -463,16 +490,16 @@ impl Desktop {
         let act_name = self.act_names(context, None);
         let bars: Vec<AnyElement> = visible(&chart.bars, from, from + room)
             .map(|place| {
-                let entry = &book.entries[place];
+                let entry = entries[place];
                 let about = Drawn {
                     measure,
                     top,
                     gap: chart.gap,
-                    faded: !counts[place],
+                    faded: !counts[places[place]],
                     shown: shown_at == Some(place),
                     best: best.is_some_and(|(_, id)| id == entry.id),
                 };
-                attempt_bar(entry, &about, &act_name, cx)
+                attempt_bar(entry, &about, tooltip(book, entry, &act_name), cx)
                     .left(dp(chart.bars[place].at))
                     .w(dp(chart.bars[place].width))
                     .top_0()
@@ -606,19 +633,18 @@ impl Desktop {
             .unwrap_or(0);
         // One phase is the whole fight, which has a column of its own.
         let phases = if phases > 1 { phases } else { 0 };
-        let mut names = vec![
-            "".to_owned(),
-            "Result".into(),
-            "Failed to".into(),
-            "Failed at".into(),
-        ];
+        let rules = self.fights.shown_categories();
+        let rules = rules.iter().any(|id| !book.rules(&[*id]).is_empty());
+        let mut names = vec!["".to_owned(), "Result".into(), "Failed to".into()];
+        names.extend(rules.then(|| "Broke".into()));
+        names.extend(["Failed at".into()]);
         names.extend((1..=phases).map(|phase| format!("Phase {phase}")));
         names.extend(["Total".into(), "Boss left".into(), "Hits".into()]);
         let header = list_row(names.into_iter().map(|name| muted(name).text_size(dp(12.))))
             .h(dp(24.))
             .border_b_1()
             .border_color(rgb(BORDER));
-        let counts = counted(&book.entries, &self.fights.days, self.fights.period);
+        let counts = self.fights.counted(book);
         // Newest first.
         let places: Vec<usize> = (0..book.entries.len())
             .rev()
@@ -659,8 +685,16 @@ impl Desktop {
                                     .unwrap_or_default(),
                             )
                             .truncate(),
-                            time(summary.failed_after),
                         ];
+                        cells.extend(rules.then(|| {
+                            let broken = entry.broken(&book.rules(&[entry.category]));
+                            label(match broken.len() {
+                                0 => String::new(),
+                                all => format!("{all}×"),
+                            })
+                            .text_color(rgb(FAILED))
+                        }));
+                        cells.push(time(summary.failed_after));
                         cells.extend((0..phases).map(|phase| {
                             time(summary.verdict.phases.get(phase).map(|phase| phase.length))
                         }));
@@ -675,7 +709,7 @@ impl Desktop {
                         list_row(cells)
                             .id(("fight", id as usize))
                             .role(Role::ListBoxOption)
-                            .aria_label(tooltip(entry, &act_name))
+                            .aria_label(tooltip(&book, entry, &act_name))
                             .aria_selected(shown)
                             .h(dp(28.))
                             .cursor_pointer()
@@ -745,7 +779,7 @@ struct Drawn {
 fn attempt_bar(
     entry: &Entry,
     drawn: &Drawn,
-    act_name: &impl Fn(u8) -> String,
+    about: String,
     cx: &Context<Desktop>,
 ) -> Stateful<Div> {
     let Bar { solid, after } = bar(entry, drawn.measure, drawn.top);
@@ -786,7 +820,6 @@ fn attempt_bar(
         pieces.push(piece(from, 0.).h(px(2.)).bg(rgb(TEXT)));
     }
     let id = entry.id;
-    let about = tooltip(entry, act_name);
     div()
         .id(("attempt", id as usize))
         .role(Role::ListBoxOption)
@@ -818,7 +851,7 @@ fn attempt_bar(
         }))
 }
 
-fn tooltip(entry: &Entry, act_name: &impl Fn(u8) -> String) -> String {
+fn tooltip(book: &Book, entry: &Entry, act_name: &impl Fn(u8) -> String) -> String {
     let mut parts = vec![format!("#{} · {}", entry.number, result(entry))];
     if let (Some(fatal), Some(after)) = (entry.fatal, entry.summary.failed_after) {
         parts.push(format!(
@@ -831,6 +864,7 @@ fn tooltip(entry: &Entry, act_name: &impl Fn(u8) -> String) -> String {
     if let Some(left) = entry.summary.boss_left.filter(|left| *left > 0.) {
         parts.push(format!("boss at {}", percent(left)));
     }
+    parts.extend(categories::broken_names(book, entry));
     parts.join(" · ")
 }
 
@@ -905,11 +939,18 @@ mod tests {
         let mut entries = vec![entry(Mode::Attempt, false, None); 12];
         entries.insert(5, entry(Mode::Practice, false, None));
         let days = vec![jiff::civil::Date::default(); 13];
-        let counts = counted(&entries, &days, Period::Last);
+        let shown = [true; 13];
+        let counts = counted(&entries, &shown, &days, Period::Last);
         assert_eq!(counts.iter().position(|counts| *counts), Some(2));
         assert_eq!(counts.iter().filter(|counts| **counts).count(), 11);
-        let few = counted(&entries[..3], &days[..3], Period::Last);
+        let few = counted(&entries[..3], &shown[..3], &days[..3], Period::Last);
         assert_eq!(few, [true; 3]);
+        // An attempt in another category is none of the ten.
+        let mut shown = shown;
+        shown[12] = false;
+        let counts = counted(&entries, &shown, &days, Period::Last);
+        assert_eq!(counts.iter().position(|counts| *counts), Some(1));
+        assert!(!counts[12]);
     }
 
     #[test]
@@ -927,6 +968,7 @@ mod tests {
         let day = |day| jiff::civil::date(2026, 12, day);
         let entries =
             [Mode::Practice, Mode::Practice, Mode::Attempt].map(|mode| entry(mode, false, None));
+        let entries = entries.each_ref();
         let chart = Chart::new(&entries, &[day(3), day(4), day(4)], day(4), 800.);
         assert_eq!(chart.names, ["Dec 3", "Today"]);
         let [first, second] = chart.days[..] else {

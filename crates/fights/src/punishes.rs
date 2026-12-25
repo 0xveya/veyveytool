@@ -371,7 +371,7 @@ mod tests {
             [Place::Before(0), Place::During(1, 1), Place::After]
         );
         assert_eq!(punishes[1].chain.moves, ["R1", "R1"]);
-        assert_eq!(punishes[1].chain.end, End::Dodge);
+        assert_eq!(punishes[1].chain.end, End::Dodge(Doing::Rolling));
         assert_eq!((punishes[1].hits, punishes[1].was_hit), (0, false));
         let last = &punishes[2];
         assert_eq!((last.hits, last.damage, last.was_hit), (1, 100, true));

@@ -4,12 +4,20 @@
 //! game (`chr/c0000.behbnd.dcx`), which names every animation, such as
 //! `RollingLightFront` for 27100 or `AttackBothHeavy1End` for 32505. Weapons, skills
 //! and spells have their own versions of an animation, a multiple of a million higher.
-use veyveytool_fights::player::{Doing, Motion};
+use veyveytool_fights::{
+    player::{Doing, Motion},
+    rules::{FLASK, SKILL, SPELL},
+};
 
 const VERSION: i32 = 1_000_000;
 
-/// What drinking from any flask is called.
-pub const FLASK: &str = "Flask";
+/// What drinking the wondrous physick is called.
+pub const PHYSICK: &str = "Physick";
+
+/// The versions of the skills that parry: Parry, Buckler Parry, Carian Retaliation,
+/// Storm Wall, Golden Parry and Thops's Barrier. They are the only ones with a time in
+/// which the game lets the player parry.
+const PARRIES: [i32; 6] = [692, 693, 695, 696, 697, 699];
 
 /// What an animation of the player is, `None` for one that doesn't change what they
 /// do, such as moving their eyes, taking another weapon or a gesture.
@@ -26,6 +34,13 @@ pub fn motion(animation: i32) -> Option<Motion> {
     let attack = |name| {
         Some(Motion {
             doing: Attacking,
+            name: Some(name),
+            goes_on: false,
+        })
+    };
+    let drink = |name| {
+        Some(Motion {
+            doing: UsingItem,
             name: Some(name),
             goes_on: false,
         })
@@ -53,18 +68,15 @@ pub fn motion(animation: i32) -> Option<Motion> {
         // Skills that roll, such as Quickstep.
         40_080..=40_089 | 40_180..=40_189 | 40_580..=40_589 | 40_680..=40_689 => Some(Motion {
             doing: Rolling,
-            name: Some("Skill"),
+            name: Some(SKILL),
             goes_on: false,
         }),
-        40_000..=44_999 | 45_800..=45_999 => attack("Skill"),
-        45_000..=45_799 | 47_000..=48_999 => attack("Spell"),
-        145_000..=149_999 | 345_000..=349_999 => attack("Spell"),
-        // Flasks, and the one of wondrous physick.
-        50_110..=50_113 | 50_210 => Some(Motion {
-            doing: UsingItem,
-            name: Some(FLASK),
-            goes_on: false,
-        }),
+        40_000..=44_999 if PARRIES.contains(&animation.div_euclid(VERSION)) => attack("Parry"),
+        40_000..=44_999 | 45_800..=45_999 => attack(SKILL),
+        45_000..=45_799 | 47_000..=48_999 => attack(SPELL),
+        145_000..=149_999 | 345_000..=349_999 => attack(SPELL),
+        50_110..=50_113 => drink(FLASK),
+        50_210 => drink(PHYSICK),
         50_000..=55_999 | 150_000..=155_999 | 250_000..=250_999 | 350_000..=359_999 => {
             does(UsingItem)
         }
@@ -181,5 +193,7 @@ mod tests {
         // SwordArtsOneShot and SwordArtsRolling_Front of a skill.
         assert_eq!(name(604_040_000), Some("Skill"));
         assert_eq!(motion(604_040_080).unwrap().doing, Doing::Rolling);
+        // Buckler Parry is a skill that every category allows.
+        assert_eq!(name(693_040_000), Some("Parry"));
     }
 }

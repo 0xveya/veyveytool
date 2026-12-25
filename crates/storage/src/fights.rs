@@ -17,6 +17,7 @@ use veyveytool_fights::{
     contact::{Contact, PLAYER},
     health::BossHealth,
     record::{Category, Event, Header, Kind, Mode, Thing, Timed, Value},
+    rules::Rule,
 };
 
 pub const FIGHTS_FILE: &str = "fights.sqlite";
@@ -25,11 +26,18 @@ const MOVEMENT_DIR: &str = "fights";
 /// fail at once when someone else wrote in between.
 const WRITE: &str = "BEGIN IMMEDIATE";
 
-const FIGHTS_MIGRATIONS: &[(i64, &str, &str)] = &[(
-    1,
-    "fights",
-    include_str!("../migrations/fights/0001_fights.sql"),
-)];
+const FIGHTS_MIGRATIONS: &[(i64, &str, &str)] = &[
+    (
+        1,
+        "fights",
+        include_str!("../migrations/fights/0001_fights.sql"),
+    ),
+    (
+        2,
+        "rules",
+        include_str!("../migrations/fights/0002_rules.sql"),
+    ),
+];
 
 pub struct Fights {
     runtime: Runtime,
@@ -156,13 +164,27 @@ impl Fights {
     pub fn categories(&self) -> Result<Vec<Category>> {
         let pool = self.pool.clone();
         self.runtime.run(async move {
+            let mut rules: HashMap<i64, Vec<Rule>> = HashMap::new();
+            for (category, rule) in
+                sqlx::query_as::<_, (i64, String)>("SELECT category, rule FROM category_rule")
+                    .fetch_all(&pool)
+                    .await?
+            {
+                let rule = rule
+                    .parse()
+                    .with_context(|| format!("Unknown rule {rule}"))?;
+                rules.entry(category).or_default().push(rule);
+            }
+            rules.values_mut().for_each(|rules| rules.sort_unstable());
             sqlx::query("SELECT id, key, name, fails_on FROM category ORDER BY id")
                 .fetch_all(&pool)
                 .await?
                 .iter()
                 .map(|row| {
+                    let id = row.try_get("id")?;
                     Ok(Category {
-                        id: row.try_get("id")?,
+                        id,
+                        rules: rules.remove(&id).unwrap_or_default(),
                         key: row.try_get("key")?,
                         name: row.try_get("name")?,
                         fails_on: match row.try_get("fails_on")? {
@@ -176,7 +198,78 @@ impl Fights {
         })
     }
 
-    /// The ID and the number of a new attempt.
+    /// Makes a category, or changes the one with that ID. Says which ID it has.
+    pub fn save_category(
+        &self,
+        id: Option<i64>,
+        name: &str,
+        fails_on: FailsOn,
+        rules: &[Rule],
+    ) -> Result<i64> {
+        let pool = self.pool.clone();
+        let name = name.to_owned();
+        let fails_on = match fails_on {
+            FailsOn::Death => "death",
+            FailsOn::Hit => "hit",
+        };
+        let rules = rules.to_vec();
+        self.runtime.run(async move {
+            let mut tx = pool.begin_with(WRITE).await?;
+            let saved = match id {
+                Some(id) => sqlx::query_scalar(
+                    "UPDATE category SET name = ?, fails_on = ? WHERE id = ? RETURNING id",
+                )
+                .bind(name)
+                .bind(fails_on)
+                .bind(id),
+                None => sqlx::query_scalar(
+                    "INSERT INTO category (key, name, fails_on) \
+                     VALUES (lower(hex(randomblob(16))), ?, ?) RETURNING id",
+                )
+                .bind(name)
+                .bind(fails_on),
+            };
+            let id: i64 = saved
+                .fetch_optional(&mut *tx)
+                .await?
+                .context("The category was deleted")?;
+            sqlx::query("DELETE FROM category_rule WHERE category = ?")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            for rule in rules {
+                let rule: &str = rule.into();
+                sqlx::query("INSERT OR IGNORE INTO category_rule (category, rule) VALUES (?, ?)")
+                    .bind(id)
+                    .bind(rule)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            tx.commit().await?;
+            Ok(id)
+        })
+    }
+
+    /// Fails when it still has fights, against any boss. The first one stays, so that
+    /// there is always one.
+    pub fn delete_category(&self, id: i64) -> Result<()> {
+        let sql = "DELETE FROM category WHERE id = ? AND id > (SELECT min(id) FROM category)";
+        self.execute(sql, vec![id])
+            .context("Only a category without fights can be deleted")
+    }
+
+    /// How many fights each category has, against all bosses. Those without any
+    /// aren't there.
+    pub fn category_sizes(&self) -> Result<HashMap<i64, i64>> {
+        let pool = self.pool.clone();
+        self.runtime.run(async move {
+            let sizes = sqlx::query_as("SELECT category, count(*) FROM attempt GROUP BY category");
+            Ok(sizes.fetch_all(&pool).await?.into_iter().collect())
+        })
+    }
+
+    /// The ID and the number of a new attempt. It is in the first category when its
+    /// own was deleted, so that it is never lost.
     pub fn begin(&self, header: &Header) -> Result<(i64, i64)> {
         let pool = self.pool.clone();
         let header = header.clone();
@@ -184,7 +277,9 @@ impl Fights {
             Ok(sqlx::query_as(
                 "INSERT INTO attempt (game, boss, number, boss_name, category, mode, began_at, \
                  game_version) VALUES (?1, ?2, (SELECT coalesce(max(number), 0) + 1 FROM attempt \
-                 WHERE game = ?1 AND boss = ?2), ?3, ?4, ?5, ?6, ?7) RETURNING id, number",
+                 WHERE game = ?1 AND boss = ?2), ?3, coalesce((SELECT id FROM category \
+                 WHERE id = ?4), (SELECT min(id) FROM category)), ?5, ?6, ?7) \
+                 RETURNING id, number",
             )
             .bind(header.game)
             .bind(header.boss)
@@ -657,12 +752,21 @@ const OUTLINE: &[(&str, ReadEvent)] = &[
         act,
     ),
     // Equipment, stamina and distance, the stance of everyone else, which weapon is
-    // in each hand, and the act that a boss is made to pick. See [`Value`],
+    // in each hand, whether a Great Rune is active, the act that a boss is made to
+    // pick, and the status effects that build up on bosses. See [`Value`],
     // [`veyveytool_fights::record::Setup`] and [`veyveytool_fights::record::Tool`].
     (
         "SELECT * FROM changed WHERE attempt = ? AND (value IN (9, 17, 18) \
-         OR value = 20 AND thing <> 0 OR value = 14 AND detail IN (17, 18) \
+         OR value IN (4, 20) AND thing <> 0 OR value = 14 AND detail IN (13, 17, 18) \
          OR value = 12 AND detail = 12)",
+        changed,
+    ),
+    // Effects on the player that could be buffs. What comes and goes all the time
+    // belongs to how they move and is most of all effects.
+    (
+        "SELECT * FROM changed WHERE attempt = ?1 AND value = 5 AND thing = 0 \
+         AND detail IN (SELECT detail FROM changed WHERE attempt = ?1 AND value = 5 \
+         AND thing = 0 GROUP BY detail HAVING count(*) <= 40)",
         changed,
     ),
 ];

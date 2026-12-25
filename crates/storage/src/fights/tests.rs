@@ -85,7 +85,16 @@ fn timed(events: impl IntoIterator<Item = Event>) -> Vec<Timed> {
 fn an_attempt_comes_back_as_it_was_added() {
     let dir = tempfile::tempdir().unwrap();
     let fights = Fights::open(dir.path()).unwrap();
-    let events = timed([
+    let effect = |detail, now| Event::Changed {
+        thing: PLAYER,
+        value: Value::Effect,
+        detail,
+        now,
+    };
+    // One that could be a buff, and one that comes and goes with every step.
+    let effects = [effect(7, 1), effect(7, 0)].into_iter();
+    let effects = effects.chain((0..50).map(|turn| effect(8, 1 - turn % 2)));
+    let all = [
         Event::Mark(Mark::Began),
         Event::Mark(Mark::JoinedLate),
         Event::Mark(Mark::CanBeMarked),
@@ -124,6 +133,7 @@ fn an_attempt_comes_back_as_it_was_added() {
         hp(PLAYER, Value::Equipment, 21_070_000),
         setup(Setup::RightWeapon, 1),
         setup(Setup::LeftWeapon, 2),
+        setup(Setup::GreatRune, 1),
         setup(Setup::Level, 1),
         tool(Tool::ForcedAct, 14),
         tool(Tool::NoDeath, 1),
@@ -143,7 +153,8 @@ fn an_attempt_comes_back_as_it_was_added() {
         Event::Mark(Mark::Defeated),
         Event::Mark(Mark::PlayerLeft),
         Event::Mark(Mark::Interrupted),
-    ]);
+    ];
+    let events = timed(all.into_iter().chain(effects));
     let id = fights.begin(&a_fight("11000800", 5)).unwrap().0;
     fights.add(id, 0, events[..6].to_vec()).unwrap();
     fights.add(id, 6, events[6..].to_vec()).unwrap();
@@ -166,8 +177,9 @@ fn an_attempt_comes_back_as_it_was_added() {
                     ..
                 } => match value {
                     Value::Distance | Value::Stamina | Value::Equipment => {}
-                    Value::Stance if *thing != PLAYER => {}
-                    Value::Setup if [17, 18].contains(detail) => {}
+                    Value::Stance | Value::Buildup if *thing != PLAYER => {}
+                    Value::Effect if *detail == 7 => {}
+                    Value::Setup if [13, 17, 18].contains(detail) => {}
                     Value::Tool if *detail == 12 => {}
                     _ => return None,
                 },
@@ -318,4 +330,49 @@ fn deleting_removes_the_file_even_when_it_is_in_use_at_first() {
     assert_eq!(numbers("11000800"), [2]);
     assert_eq!(fights.begin(&a_fight("11000800", 9)).unwrap().1, 3);
     assert_eq!(fights.begin(&a_fight("13000800", 9)).unwrap().1, 1);
+}
+
+#[test]
+fn a_category_changes_for_all_of_its_fights_and_goes_only_without_any() {
+    let dir = tempfile::tempdir().unwrap();
+    let fights = Fights::open(dir.path()).unwrap();
+    let rules = [Rule::NoAow, Rule::NoRoll];
+    let id = fights
+        .save_category(None, "108 no roll", FailsOn::Death, &rules)
+        .unwrap();
+    let (fight, _) = fights
+        .begin(&Header {
+            category: id,
+            ..a_fight("1", 1)
+        })
+        .unwrap();
+    let saved = |id| {
+        let all = fights.categories().unwrap();
+        all.into_iter().find(|category| category.id == id).unwrap()
+    };
+    let before = saved(id);
+    assert_eq!(before.rules, [Rule::NoRoll, Rule::NoAow]);
+    fights
+        .save_category(Some(id), "No roll", FailsOn::Hit, &[Rule::NoRoll])
+        .unwrap();
+    let wanted = Category {
+        name: "No roll".into(),
+        fails_on: FailsOn::Hit,
+        rules: vec![Rule::NoRoll],
+        ..before
+    };
+    assert_eq!(saved(id), wanted);
+    assert_eq!(fights.category_sizes().unwrap(), HashMap::from([(id, 1)]));
+    assert!(fights.delete_category(id).is_err());
+    fights.set_category(fight, 1).unwrap();
+    fights.delete_category(id).unwrap();
+    // A fight that began meanwhile isn't lost.
+    let late = Header {
+        category: id,
+        ..a_fight("1", 2)
+    };
+    fights.begin(&late).unwrap();
+    let categories = fights.attempts("er", "1").unwrap();
+    let categories: Vec<i64> = categories.iter().map(|one| one.header.category).collect();
+    assert_eq!(categories, [1, 1]);
 }

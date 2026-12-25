@@ -244,6 +244,8 @@ enum Field {
     ScopeRun,
     ScopeCategory,
     ScopeTags,
+    /// Of recorded boss fights.
+    CategoryName,
     ImagePath(u64),
     /// The bar below the save tree.
     Saves,

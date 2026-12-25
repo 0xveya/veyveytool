@@ -232,7 +232,7 @@ impl FightsState {
         let counts = [tried.len(), fitting.len()];
         let fits = self.fits || attack.uses.is_empty();
         let mut rows = if fits { fitting } else { tried };
-        self.order.sort(&mut rows, parts);
+        self.order().sort(&mut rows, parts);
         let (often, few): (Vec<_>, Vec<_>) = rows
             .into_iter()
             .partition(|row| fits || row.landed.all >= FEWEST);
@@ -668,7 +668,7 @@ impl Desktop {
     ) -> impl IntoElement + use<> {
         /// The narrowest name.
         const NAME: f32 = 78.;
-        let order = self.fights.order;
+        let order = self.fights.order();
         let accent = self.ui.appearance.accent();
         let cell = |place: usize| {
             let (_, _, width, _) = COLUMNS[place];

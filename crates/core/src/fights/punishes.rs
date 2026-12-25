@@ -12,6 +12,7 @@ use veyveytool_fights::{
     lengths::{Lengths, Usual},
     player::{Chain, Doing, End},
     punishes::{Place, Punish},
+    rules::Rule,
     share::{FEWEST, Share},
 };
 
@@ -59,9 +60,9 @@ impl Move {
 /// Every time a move hit a boss.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Samples {
-    /// How long it took from its beginning until the player dodged, and until they
-    /// did anything else.
-    dodge: Vec<Ticks>,
+    /// How long it took from its beginning until the player dodged and in which way,
+    /// and until they did anything else.
+    dodge: Vec<(Doing, Ticks)>,
     free: Vec<Ticks>,
     /// How far away the boss was when it began, in metres.
     reach: Vec<f32>,
@@ -99,7 +100,7 @@ impl Samples {
         if once.last_hit >= chain.last {
             let length = chain.until.saturating_sub(chain.at);
             match chain.end {
-                End::Dodge => self.dodge.push(length),
+                End::Dodge(way) => self.dodge.push((way, length)),
                 End::Free => self.free.push(length),
                 End::Cut => {}
             }
@@ -116,16 +117,20 @@ impl Samples {
         self.stance += other.stance;
     }
 
-    pub fn measured(mut self) -> Measured {
+    /// What it is like for someone who may not dodge in the ways that `rules` forbid.
+    pub fn measured(mut self, rules: &[Rule]) -> Measured {
+        let allowed = |way: Doing| !rules.iter().any(|rule| rule.forbids(way, None));
+        let dodge = self.dodge.iter().filter(|(way, _)| allowed(*way));
+        let mut dodge: Vec<Ticks> = dodge.map(|(_, length)| *length).collect();
         let most = |values: &mut Vec<f32>| {
             values.sort_unstable_by(|a, b| b.total_cmp(a));
             quarter(values)
         };
         let hits = self.hits.max(1) as f32;
-        self.dodge.sort_unstable();
+        dodge.sort_unstable();
         self.free.sort_unstable();
         Measured {
-            dodge: quarter(&self.dodge),
+            dodge: quarter(&dodge),
             free: quarter(&self.free),
             reach: most(&mut self.reach),
             stamina: most(&mut self.stamina).unwrap_or(0.),
@@ -137,17 +142,19 @@ impl Samples {
 }
 
 /// What a move was like against other bosses, with its samples against each of them.
-pub fn elsewhere(bosses: &[Samples]) -> Measured {
+fn elsewhere(bosses: &[Samples], rules: &[Rule]) -> Measured {
     let mut all = Samples::default();
     for samples in bosses {
         all.join(samples);
     }
     // A large boss is hit from farther away than this one may be.
-    let reach = bosses.iter().filter_map(|one| one.clone().measured().reach);
+    let reach = bosses
+        .iter()
+        .filter_map(|one| one.clone().measured(rules).reach);
     Measured {
         reach: reach.min_by(f32::total_cmp),
         elsewhere: true,
-        ..all.measured()
+        ..all.measured(rules)
     }
 }
 
@@ -221,17 +228,19 @@ fn quarter<T: Copy>(ordered: &[T]) -> Option<T> {
     ordered.get(ordered.len().checked_sub(1)? / 4).copied()
 }
 
-/// What every move was measured to be like in all fights of the book. Those that
-/// were never seen to hit this boss are as they were against others.
-pub fn measured(book: &Book) -> HashMap<Move, Measured> {
+/// What every move was measured to be like in all fights of the book, in any
+/// category, for someone who plays by `rules`. Those that were never seen to hit this
+/// boss are as they were against others.
+pub fn measured(book: &Book, rules: &[Rule]) -> HashMap<Move, Measured> {
     let mut all: HashMap<&Move, Samples> = HashMap::new();
     for (one, samples) in book.entries.iter().flat_map(|entry| &entry.story.samples) {
         all.entry(one).or_default().join(samples);
     }
-    let measured = |(one, samples): (&Move, Samples)| (one.clone(), samples.measured());
+    let measured = |(one, samples): (&Move, Samples)| (one.clone(), samples.measured(rules));
     let mut all: HashMap<Move, Measured> = all.into_iter().map(measured).collect();
-    for (one, measured) in book.others.iter() {
-        all.entry(one.clone()).or_insert(*measured);
+    for (one, bosses) in book.others.iter() {
+        all.entry(one.clone())
+            .or_insert_with(|| elsewhere(bosses, rules));
     }
     all
 }
@@ -499,12 +508,13 @@ pub(super) fn delay<'a>(attacks: impl IntoIterator<Item = &'a Attack>) -> Ticks 
 /// Finds out what else the player could do about each version of an attack: every
 /// move that hit someone before and has the time, before a part or after the last
 /// one, when it begins `delay` after the part before or later. The boss has to be
-/// near enough and stamina left at that moment in at least half of the uses.
+/// near enough and stamina left at that moment in at least half of the uses. Nothing
+/// that `rules` forbid.
 pub(super) fn find_fits(
     attack: &mut Attack,
     book: &Book,
     form: &Form,
-    measured: &HashMap<Move, Measured>,
+    (measured, rules): (&HashMap<Move, Measured>, &[Rule]),
     delay: Ticks,
 ) {
     let middle = |mut values: Vec<f32>| {
@@ -547,7 +557,14 @@ pub(super) fn find_fits(
                 }
             });
             let moments: Vec<Moment> = moments.collect();
-            let anytime = |moves: &&Move| !moves.names.iter().any(|name| ANSWERS.contains(name));
+            let forbidden = |name: &str| {
+                let mut rules = rules.iter();
+                rules.any(|rule| rule.forbids(Doing::Attacking, Some(name)))
+            };
+            let anytime = |moves: &&Move| {
+                let mut names = moves.names.iter();
+                !names.any(|name| ANSWERS.contains(name) || forbidden(name))
+            };
             for (moves, measured) in measured.iter().filter(|(moves, _)| anytime(moves)) {
                 if let Some(after) = measured.fits(length, &moments) {
                     fits.push(Fit {
@@ -581,7 +598,7 @@ pub(super) fn find_fits(
         let which = Which::Version(place);
         let usual = attack.openings(which, None).usual().map(Usual::ticks);
         let opening = usual.or_else(|| attack.shortest_possible(which, form));
-        find(Some(place), &attack.threats(which).0, opening);
+        find(Some(place), &attack.shown_threats(which, form).0, opening);
     }
     attack.fits = fits;
 }

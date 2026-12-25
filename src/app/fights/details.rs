@@ -305,7 +305,10 @@ impl Desktop {
         }
         let mut choices = vec![(Which::All, "All".to_owned(), attack.uses.len(), None)];
         // Long combos branch into many versions that were each seen once or twice.
-        let shown = |place| place < VERSIONS || which == Which::Version(place);
+        let shown = |place: usize| {
+            let common = place < VERSIONS && attack.versions[place].uses > 0;
+            common || which == Which::Version(place)
+        };
         let mut others = Vec::new();
         for (place, version) in attack.versions.iter().enumerate() {
             let choice = Which::Version(place);
@@ -314,7 +317,11 @@ impl Desktop {
                 let last = version.attacks.last().copied();
                 choices.push((choice, name, version.uses, last));
             } else {
-                others.push((format!("{name} · {}", version.uses), choice));
+                let name = match version.uses {
+                    0 => format!("{name} · not seen here"),
+                    uses => format!("{name} · {uses}"),
+                };
+                others.push((name, choice));
             }
         }
         if interrupted > 0 {
@@ -345,7 +352,7 @@ impl Desktop {
                 })
                 .children(picture)
                 .child(name)
-                .child(muted(uses.to_string()).text_size(dp(12.)))
+                .children((uses > 0).then(|| muted(uses.to_string()).text_size(dp(12.))))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.action(Action::Fights(Edit::Which(choice)), window, cx);
                 }))

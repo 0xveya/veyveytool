@@ -57,6 +57,11 @@ impl Desktop {
                             }
                             Field::Hotkey => this.action(Action::ConfirmHotkey(false), window, cx),
                             Field::ActName => this.action(Action::ConfirmAct, window, cx),
+                            Field::CategoryName => {
+                                let change = fights::Change::Save;
+                                let action = Action::Fights(fights::Edit::Category(change));
+                                this.action(action, window, cx)
+                            }
                             Field::PresetName => {
                                 this.action(Action::ConfirmPreset(context), window, cx)
                             }
@@ -163,6 +168,7 @@ impl Desktop {
                 .as_ref()
                 .map(|(_, path)| path.clone())
                 .unwrap_or_default(),
+            Field::CategoryName => self.category_draft_name(),
             Field::Saves => self.saves.text.clone(),
             Field::SavesFilter => self.saves.filter.clone(),
             Field::HitRuns => (self.hits.picker.as_ref())
@@ -186,6 +192,7 @@ impl Desktop {
         let placeholder = match field {
             Field::ActName => "Act name (empty to reset)",
             Field::PresetName => "Layout name",
+            Field::CategoryName => "Name",
             Field::ItemPresetName(_) => "Name",
             Field::ImagePath(_) => "Path to a PNG, JPG, GIF or SVG",
             Field::WorkspaceName(_) => "Workspace name",
@@ -232,6 +239,7 @@ impl Desktop {
         }
         match field {
             Field::Saves => return self.save_text_changed(value),
+            Field::CategoryName => return self.category_typed(&value),
             Field::SavesFilter => return self.filter_saves(value),
             Field::HitRuns => {
                 if let Some(picker) = &mut self.hits.picker {

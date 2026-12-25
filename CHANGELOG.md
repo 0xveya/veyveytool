@@ -40,6 +40,12 @@ since your build.
   stamina, going by how it went against its other attacks or other bosses.
 - Boss stats shows what a boss does after each attack and what makes that more
   likely, such as drinking, and how often it uses the attack by where you stand.
+- Boss stats keeps fights in categories, each with its own numbers. A category
+  has a name, fails on death or on the first hit, and can have rules: no roll,
+  jump, sprint, Ashes of War, status effects, buffs or talismans. Fights say
+  which rules they broke, and "Should fit" leaves out what the rules forbid.
+  Several categories can be shown combined, and a fight can be moved to another
+  one.
 - Hotkeys that start and stop recording boss fights, and that switch between
   attempts and practice. A line over the game says what they did. Add them in
   Settings → Global hotkeys.

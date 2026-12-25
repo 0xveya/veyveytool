@@ -67,8 +67,8 @@ pub struct Did {
 /// How a row of attacks ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum End {
-    /// With something that avoids attacks.
-    Dodge,
+    /// With this, which avoids attacks.
+    Dodge(Doing),
     /// With anything else that the player chose to do.
     Free,
     /// The player was hit, or the fight was over.
@@ -141,6 +141,11 @@ impl History {
         Self(moves)
     }
 
+    /// All of it.
+    pub fn all(&self) -> &[Did] {
+        &self.0
+    }
+
     /// What the player did at a moment.
     pub fn at(&self, at: Ticks) -> Option<&Did> {
         let begun = self.0.partition_point(|did| did.at <= at);
@@ -186,7 +191,9 @@ impl History {
                     until: did.at,
                     lands: next.map_or(lands, |next| next.min(lands)),
                     end: match did.doing {
-                        Doing::Rolling | Doing::Backstepping | Doing::Jumping => End::Dodge,
+                        dodge @ (Doing::Rolling | Doing::Backstepping | Doing::Jumping) => {
+                            End::Dodge(dodge)
+                        }
                         Doing::Reeling => End::Cut,
                         _ => End::Free,
                     },

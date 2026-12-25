@@ -58,20 +58,25 @@ impl Desktop {
             Mode::Practice => ("Count as an attempt", Mode::Attempt),
         };
         let desktop = cx.entity();
+        let entry = entry.clone();
         Some(
             Button::new("fight-menu")
                 .ghost()
                 .xsmall()
                 .icon(icon("more").size(dp(16.)))
                 .accessibility_label("Change this fight")
-                .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                    menu.item(Desktop::menu_action(
+                .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
+                    let mut menu = menu.item(Desktop::menu_action(
                         &desktop,
                         text,
                         Action::Fights(Edit::SetMode(id, mode)),
-                    ))
-                    .separator()
-                    .item(Desktop::menu_action(
+                    ));
+                    let moves = desktop.read(cx).category_moves(&entry, &desktop);
+                    if !moves.is_empty() {
+                        menu = menu.separator().label("Move to");
+                        menu = moves.into_iter().fold(menu, |menu, one| menu.item(one));
+                    }
+                    menu.separator().item(Desktop::menu_action(
                         &desktop,
                         "Delete…",
                         Action::Fights(Edit::Ask(Deletion::Fight { id, number })),
@@ -124,7 +129,9 @@ impl Desktop {
             true,
             cx,
         );
-        let summary = fight_summary(&entry, &fight, back);
+        let book = self.fights.book.as_deref();
+        let broken = book.map(|book| categories::broken_names(book, &entry));
+        let summary = fight_summary(&entry, &fight, broken.unwrap_or_default(), back);
         let chosen = self.fights.attack;
         let accent = self.ui.appearance.accent();
         let list = uniform_list(
@@ -171,7 +178,7 @@ impl Desktop {
 }
 
 /// How long it took, how it went and what the player fought with.
-fn fight_summary(entry: &Entry, fight: &Fight, back: impl IntoElement) -> Div {
+fn fight_summary(entry: &Entry, fight: &Fight, broken: Vec<String>, back: impl IntoElement) -> Div {
     let fact = |name: String, value: String| {
         row().flex_shrink_0().gap(dp(6.)).child(muted(name)).child(
             label(value)
@@ -217,4 +224,13 @@ fn fight_summary(entry: &Entry, fight: &Fight, back: impl IntoElement) -> Div {
         .child(back)
         .children(facts)
         .child(muted(with.join(" · ")))
+        .children(broken.into_iter().map(|broken| {
+            row()
+                .flex_shrink_0()
+                .gap(dp(6.))
+                .text_size(dp(13.))
+                .text_color(rgb(FAILED))
+                .child(icon("close").size(dp(13.)).text_color(rgb(FAILED)))
+                .child(broken)
+        }))
 }

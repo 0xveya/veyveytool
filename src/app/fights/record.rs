@@ -25,6 +25,11 @@ pub(in crate::app) enum Deletion {
         name: String,
         fights: Vec<i64>,
     },
+    /// One without any fights.
+    Category {
+        id: i64,
+        name: String,
+    },
     /// Only where everyone was, frame by frame. All numbers are still there.
     Movement {
         fights: Vec<i64>,
@@ -40,6 +45,7 @@ impl Deletion {
                 1 => format!("Delete the only fight against {name}?"),
                 count => format!("Delete all {count} fights against {name}?"),
             },
+            Self::Category { name, .. } => format!("Delete the category {name}?"),
             Self::Movement { fights, bytes } => format!(
                 "Delete the movement in {} {} ({})? The statistics stay.",
                 fights.len(),
@@ -53,6 +59,7 @@ impl Deletion {
         match self {
             Self::Fight { id, .. } => fights.delete(&[*id]),
             Self::Boss { fights: ids, .. } => fights.delete(ids),
+            Self::Category { id, .. } => fights.delete_category(*id),
             Self::Movement { fights: ids, .. } => fights.delete_movement(ids),
         }
     }
@@ -130,7 +137,13 @@ impl Desktop {
         let choices = self.fights.bosses.clone();
         let target = (context, widgets::Selection::FoughtBoss);
         let picker = self.select(target, choices, shown, "Boss", window, cx);
-        Some(div().w(dp(260.)).min_w_0().child(picker))
+        Some(
+            div()
+                .w(dp(260.))
+                .flex_shrink_1()
+                .min_w(dp(140.))
+                .child(picker),
+        )
     }
 
     /// Shows the boss at a place in the list of all of them.
@@ -149,16 +162,18 @@ impl Desktop {
     /// making room.
     pub(in crate::app) fn fights_recording(&self, cx: &Context<Self>) -> Div {
         let status = &self.snapshot.fights;
+        let category = self.fights.other_category(status).map(str::to_owned);
+        let mode = mode_names(status.mode);
         let (mark, text, color, tip) = match &status.state {
             State::Off => (
                 dot(FAILED, false),
-                format!("Record {}", mode_names(status.mode)),
+                format!("Record {mode}"),
                 None,
                 "Record every boss fight from now on",
             ),
             State::NoGame | State::Waiting => (
                 dot(LEFT, true),
-                format!("Waiting · {}", mode_names(status.mode)),
+                format!("Waiting · {mode}"),
                 Some(LEFT),
                 "Stop recording",
             ),
@@ -174,32 +189,40 @@ impl Desktop {
             Mode::Practice => "Switch to attempts",
         };
         let idle = self.practice.pending.is_none();
-        let button = row()
-            .flex_shrink_0()
-            .rounded_md()
-            .border_1()
-            .border_color(color.map_or(rgb(BORDER), |color| rgba((color << 8) | 0x90)))
-            .bg(color.map_or(rgb(SURFACE), |color| rgba((color << 8) | 0x1c)))
-            .child(
-                Button::new("fights-record")
-                    .ghost()
-                    .disabled(!idle)
-                    .accessibility_label(text.clone())
-                    .tooltip(tip)
-                    .child(row().gap_2().child(mark).child(text))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.action(Action::Fights(Edit::Record), window, cx);
-                    })),
-            )
-            .child(div().w(px(1.)).h(dp(18.)).bg(rgb(BORDER)))
-            .child(self.icon_button(
-                "fights-mode",
-                "repeat",
-                other,
-                Action::Fights(Edit::SwitchMode),
-                idle,
-                cx,
-            ));
+        let button =
+            row()
+                .flex_shrink_0()
+                .rounded_md()
+                .border_1()
+                .border_color(color.map_or(rgb(BORDER), |color| rgba((color << 8) | 0x90)))
+                .bg(color.map_or(rgb(SURFACE), |color| rgba((color << 8) | 0x1c)))
+                .child(
+                    Button::new("fights-record")
+                        .ghost()
+                        .disabled(!idle)
+                        .accessibility_label(match &category {
+                            Some(category) => format!("{text} · {category}"),
+                            None => text.clone(),
+                        })
+                        .tooltip(tip)
+                        .child(
+                            row().gap_2().child(mark).child(text).children(
+                                category.map(|name| muted(name).max_w(dp(110.)).truncate()),
+                            ),
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.action(Action::Fights(Edit::Record), window, cx);
+                        })),
+                )
+                .child(div().w(px(1.)).h(dp(18.)).bg(rgb(BORDER)))
+                .child(self.icon_button(
+                    "fights-mode",
+                    "repeat",
+                    other,
+                    Action::Fights(Edit::SwitchMode),
+                    idle,
+                    cx,
+                ));
         row()
             .flex_shrink_0()
             .gap_2()

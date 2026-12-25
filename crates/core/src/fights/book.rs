@@ -1,7 +1,7 @@
 //! What the Boss stats page shows of the recorded fights.
 use super::{
     behavior::{self, Spot},
-    punishes::{self, Hands, Measured, Move, Once, Samples},
+    punishes::{Hands, Move, Once, Samples},
     summary::{self, Summary},
 };
 use crate::route::game_id;
@@ -16,12 +16,13 @@ use veyveytool_fights::{
     contact::{Contact, PLAYER},
     player::History,
     record::{self, Category, Event, Kind, Mode, Timed, Tool, Value},
+    rules::{self, Broken, FLASK, Rule},
     track::Track,
     uses::{self, Next, Use},
 };
 use veyveytool_games::{
     Game,
-    eldenring::{self, motion::FLASK},
+    eldenring::{self, motion::PHYSICK},
 };
 use veyveytool_storage::{Fights, FoughtBoss};
 
@@ -58,6 +59,7 @@ pub struct Story {
     forced: Vec<(Ticks, u32, i64)>,
     /// The moves of the player that hit a boss.
     pub(super) samples: HashMap<Move, Samples>,
+    pub(super) broken: Broken,
     pub marks: Vec<Noted>,
 }
 
@@ -86,17 +88,20 @@ impl Story {
             _ => None,
         });
         let forced = forced.collect();
+        let player = History::new(&events, eldenring::motion::motion);
+        let broken = rules::broken(&events, &player);
         // They are most of the events, and take far less room there.
         events.retain(|timed| !matches!(timed.event, Event::Changed { .. }));
         let mut story = Self {
             uses: uses::uses(&events),
-            player: History::new(&events, eldenring::motion::motion),
+            player,
             distances,
             stance,
             stamina,
             hands,
             forced,
             samples: HashMap::new(),
+            broken,
             marks: record::for_judging(&events).0,
             events,
         };
@@ -128,7 +133,9 @@ impl Story {
         (one.next == Next::Attack && !self.is_forced(next)).then(|| behavior::Next {
             act: next.act,
             spot: Spot::new(next.distance, next.angle),
-            drank: self.player.began(FLASK, one.at, next.picked),
+            drank: [FLASK, PHYSICK]
+                .iter()
+                .any(|name| self.player.began(name, one.at, next.picked)),
         })
     }
 
@@ -269,6 +276,17 @@ impl Entry {
     pub fn played(&self, at: Ticks) -> Ticks {
         attempt::played(&self.story.marks, self.summary.start, at)
     }
+
+    /// Every time that one of `rules` was broken, in order.
+    pub fn broken(&self, rules: &[Rule]) -> Vec<(Rule, Ticks)> {
+        let broken = self.story.broken.iter();
+        let mut broken: Vec<(Rule, Ticks)> = broken
+            .filter(|(rule, _)| rules.contains(rule))
+            .flat_map(|(rule, times)| times.iter().map(|at| (*rule, *at)))
+            .collect();
+        broken.sort_by_key(|(rule, at)| (*at, *rule));
+        broken
+    }
 }
 
 /// The fights against one boss.
@@ -281,12 +299,29 @@ pub struct Book {
     /// when it was never fought.
     pub params: Vec<u32>,
     pub categories: Vec<Category>,
+    /// How many fights each of those has, against anyone. Those without any aren't
+    /// there.
+    pub category_sizes: HashMap<i64, i64>,
     /// Oldest first.
     pub entries: Vec<Entry>,
-    /// What the moves of the player were like in the last fights against others.
-    pub others: Arc<HashMap<Move, Measured>>,
+    /// The moves of the player in the last fights against others, apart for each of
+    /// those bosses.
+    pub others: Arc<HashMap<Move, Vec<Samples>>>,
     /// Bytes that all recorded fights take, and how much of it is movement.
     pub size: (u64, u64),
+}
+
+impl Book {
+    /// What all of these categories forbid.
+    pub fn rules(&self, categories: &[i64]) -> Vec<Rule> {
+        let chosen = self.categories.iter();
+        let mut chosen = chosen.filter(|category| categories.contains(&category.id));
+        let mut rules = chosen.next().map_or(Vec::new(), |one| one.rules.clone());
+        for category in chosen {
+            rules.retain(|rule| category.rules.contains(rule));
+        }
+        rules
+    }
 }
 
 /// Reads the fights against `boss`, or against the last boss that was fought.
@@ -379,21 +414,21 @@ pub fn load(
         boss,
         params,
         categories,
+        category_sizes: fights.category_sizes()?,
         entries,
         others,
         size: (database + movement, movement),
     })
 }
 
-/// What the moves of the player were like in the last fights against anyone but
-/// `boss`.
+/// The moves of the player in the last fights against anyone but `boss`.
 fn others(
     fights: &Fights,
     game: &str,
     bosses: &[FoughtBoss],
     boss: Option<&FoughtBoss>,
     current: Option<i64>,
-) -> Result<HashMap<Move, Measured>> {
+) -> Result<HashMap<Move, Vec<Samples>>> {
     let mut all: HashMap<Move, Vec<Samples>> = HashMap::new();
     let mut left = OTHERS;
     let others = bosses
@@ -416,10 +451,7 @@ fn others(
             break;
         }
     }
-    let measured = all.into_iter();
-    Ok(measured
-        .map(|(one, bosses)| (one, punishes::elsewhere(&bosses)))
-        .collect())
+    Ok(all)
 }
 
 /// The key and the name of every boss, those who were fought first.
@@ -755,12 +787,19 @@ mod tests {
                     assert_eq!((last.what, left), (What::Killed, 0.));
                 }
                 Outcome::Failed => {
-                    assert_eq!(last.what, What::Died);
+                    // Others fail at the first hit, and the player can go on.
+                    let normal = entry.category == crate::fights::NORMAL;
+                    assert!(last.what == What::Died || !normal && last.what == What::Left);
                     let Some(Fatal::Act(fatal)) = entry.fatal else {
                         panic!("{:?}", entry.fatal);
                     };
-                    // The deadly hit is in the line of what it was blamed on.
-                    let hit = fight.moments.iter().rfind(|one| !one.taken.is_empty());
+                    // That hit is in the line of what it was blamed on.
+                    let mut hits = fight.moments.iter().filter(|one| !one.taken.is_empty());
+                    let hit = if normal {
+                        hits.next_back()
+                    } else {
+                        hits.next()
+                    };
                     assert_eq!(hit.unwrap().what, What::Act(fatal));
                 }
                 Outcome::Abandoned => assert_eq!(last.what, What::Left),
@@ -773,6 +812,17 @@ mod tests {
             let damage: i64 = fight.moments.iter().map(|moment| moment.damage).sum();
             assert!(damage as f32 >= 18_242. * (1. - left) - 1.);
         }
+        // Everyone rolls, but only some aren't meant to.
+        let rolled = |entry: &&Entry| !entry.broken(&[Rule::NoRoll]).is_empty();
+        let breaks = |entry: &&Entry| !entry.broken(&book.rules(&[entry.category])).is_empty();
+        let [rolled, broken] = [
+            book.entries.iter().filter(rolled).count(),
+            book.entries.iter().filter(breaks).count(),
+        ];
+        assert!(broken > 0 && broken < rolled, "{broken} of {rolled}");
+        let all: Vec<i64> = book.categories.iter().map(|one| one.id).collect();
+        assert_eq!(book.rules(&all[1..]), [Rule::NoRoll]);
+        assert_eq!(book.rules(&all), [], "one of them allows it");
         // While it is recorded, a fight hasn't gone any way yet.
         let last = book.entries.last().unwrap().id;
         let without = load(&fights, "elden-ring", None, Some(last), Some(&book)).unwrap();
@@ -801,7 +851,7 @@ mod tests {
             ..Form::default()
         };
         let forms = HashMap::from([(21_300_014, Arc::new(form))]);
-        let list = attacks::list(&book, &[], &forms).remove(0);
+        let list = attacks::list(&book, &[], &forms, &[]).remove(0);
         let rows = list.unseen[0].should_fit(attacks::Which::All, &list.measured);
         let charged = rows.iter().find(|row| row.key.moves.name() == "Charged R2");
         assert!(charged.unwrap().measured.elsewhere);

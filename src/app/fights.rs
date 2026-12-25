@@ -6,6 +6,7 @@
 mod attacks;
 mod attempts;
 mod behavior;
+mod categories;
 mod details;
 mod dodges;
 mod fight;
@@ -16,6 +17,7 @@ use super::*;
 use anyhow::Context as _;
 use attacks::ListedFor;
 use attempts::{Measure, Period, View};
+pub(super) use categories::Change;
 use record::Deletion;
 pub(super) use record::keep_time;
 use std::sync::{Arc, OnceLock};
@@ -24,6 +26,7 @@ use veyveytool_core::{
         Action as Command, State,
         attacks::{Attacks, Sort, Which},
         book::{self, Book, Entry, Fatal, Fight},
+        choose_category,
     },
     route::game_id,
     workspace::FightsPane,
@@ -84,6 +87,9 @@ pub(super) enum Edit {
     Unseen,
     /// Makes a fight an attempt or practice after all.
     SetMode(i64, Mode),
+    /// Puts a fight in another category.
+    Move(i64, i64),
+    Category(Change),
     /// Asks before deleting.
     Ask(Deletion),
     Delete,
@@ -119,6 +125,16 @@ pub(super) struct FightsState {
     reading: bool,
     /// Counts what was changed here, so the book is read again.
     edits: u64,
+    /// Whose fights are shown, see [`Self::shown_categories`].
+    categories: Vec<i64>,
+    category_menu: bool,
+    /// Whether several can be chosen in it.
+    combining: bool,
+    draft: Option<categories::Draft>,
+    /// Whether it is being saved.
+    saving_draft: bool,
+    /// A category that was just made, to be shown once it was read.
+    made: Option<i64>,
     period: Period,
     measure: Measure,
     view: View,
@@ -160,7 +176,8 @@ pub(super) struct FightsState {
     waited: bool,
     /// The chosen punish, or the first of the list.
     punish: Option<veyveytool_core::fights::punishes::Key>,
-    order: punishes::Order,
+    /// How the punishes are sorted in each category.
+    orders: HashMap<i64, punishes::Order>,
     /// Whether to list the punishes that were never tried.
     fits: bool,
     few: bool,
@@ -241,6 +258,12 @@ impl FightsState {
         entries
             .iter()
             .position(|entry| Some(entry.id) == self.opened)
+    }
+
+    /// How the punishes are sorted in the category that is shown.
+    fn order(&self) -> punishes::Order {
+        let order = self.orders.get(&self.shown_categories()[0]);
+        order.copied().unwrap_or_default()
     }
 
     /// Goes back to what is shown first about an attack.
@@ -345,7 +368,8 @@ impl Desktop {
             Edit::Waited(waited) => self.fights.waited = waited,
             Edit::Punish(key) => self.fights.punish = Some(key),
             Edit::Order(order) => {
-                self.fights.order = order;
+                let category = self.fights.shown_categories()[0];
+                self.fights.orders.insert(category, order);
                 self.keep_fights_view(cx);
             }
             Edit::Fits(fits) => self.fights.fits = fits,
@@ -358,11 +382,23 @@ impl Desktop {
             Edit::SetMode(id, mode) => {
                 self.change_fights(move |fights| fights.set_mode(id, mode), cx);
             }
+            Edit::Move(id, category) => {
+                if self.fights.opened == Some(id)
+                    && !self.fights.shown_categories().contains(&category)
+                {
+                    self.fights.opened = None;
+                }
+                self.change_fights(move |fights| fights.set_category(id, category), cx);
+            }
+            Edit::Category(change) => self.change_category(change, window, cx),
             Edit::Ask(deletion) => self.fights.asked = Some(deletion),
             Edit::KeepAll => self.fights.asked = None,
             Edit::Reload => self.fights.edits += 1,
             Edit::Delete => {
                 if let Some(deletion) = self.fights.asked.take() {
+                    if matches!(deletion, Deletion::Category { .. }) {
+                        self.fights.draft = None;
+                    }
                     self.change_fights(move |fights| deletion.run(fights), cx);
                 }
             }
@@ -392,14 +428,17 @@ impl Desktop {
         .detach();
     }
 
-    /// Remembers how the list of attempts is shown.
+    /// Remembers what is shown and how.
     fn keep_fights_view(&mut self, cx: &mut Context<Self>) {
+        let categories = self.fights.shown_categories();
+        let record_in = categories[0];
         let view = attempts::Kept {
+            categories,
             measure: self.fights.measure,
             view: self.fights.view,
             folded: self.fights.folded,
             sort: self.fights.sort,
-            order: self.fights.order,
+            orders: self.fights.orders.clone(),
         };
         let invented = self.mock.is_some();
         cx.background_executor()
@@ -408,6 +447,7 @@ impl Desktop {
                     let Some(fights) = store(invented)? else {
                         return Ok(());
                     };
+                    choose_category(fights, record_in)?;
                     fights.save_setting("attempts-view", &serde_json::to_string(&view)?)
                 };
                 if let Err(error) = kept() {
@@ -481,8 +521,10 @@ impl Desktop {
                             state.view = kept.view;
                             state.folded = kept.folded;
                             state.sort = kept.sort;
-                            state.order = kept.order;
+                            state.orders = kept.orders;
+                            state.categories = kept.categories;
                         }
+                        this.show_made_category(cx);
                     }
                     Err(error) => state.problem = Some(format!("{error:#}")),
                 }
@@ -625,7 +667,7 @@ impl Desktop {
             _ => return false,
         };
         if let Some(book) = &state.book {
-            let counts = attempts::counted(&book.entries, &state.days, state.period);
+            let counts = state.counted(book);
             let places: Vec<usize> = (0..counts.len()).filter(|place| counts[*place]).collect();
             let next = match state.shown_at() {
                 Some(shown) => keyboard::listed_from(&places, Some(shown), by),

@@ -58,6 +58,9 @@ pub(super) struct Mock {
     /// Since when boss fights are being recorded.
     recording: Option<Instant>,
     fight_mode: veyveytool_fights::record::Mode,
+    /// What the page shows, and what the fights are recorded in.
+    pub(super) fight_category: i64,
+    recording_in: i64,
 }
 
 /// A run that killed every third boss and lit every second bonfire.
@@ -184,6 +187,8 @@ impl Mock {
             keeper: Keeper::default(),
             recording: None,
             fight_mode: veyveytool_fights::record::Mode::Attempt,
+            fight_category: veyveytool_core::fights::NORMAL,
+            recording_in: veyveytool_core::fights::NORMAL,
         }
     }
 
@@ -232,6 +237,7 @@ impl Mock {
         const FIGHT: Duration = Duration::from_secs(30);
         let mut status = Status {
             mode: self.fight_mode,
+            category: self.recording_in,
             ..Status::default()
         };
         let Some(on) = self.recording else {
@@ -250,7 +256,7 @@ impl Mock {
         };
         status.saved = (now >= ends).then(|| Saved {
             id: 0,
-            number: 60,
+            number: 80,
             mode: self.fight_mode,
             boss: "11000800".into(),
             boss_name: name,
@@ -455,9 +461,12 @@ impl Mock {
             Request::Fights(action) => {
                 use veyveytool_core::fights::Action;
                 match action {
-                    Action::Record(on) => self.recording = on.then(std::time::Instant::now),
+                    Action::Record(on) => {
+                        self.recording = on.then(std::time::Instant::now);
+                        self.recording_in = self.fight_category;
+                    }
                     Action::Mode(mode) => self.fight_mode = *mode,
-                    Action::Category(_) | Action::Retry => {}
+                    Action::Retry => {}
                 }
                 format!("Mock: {}", request.acknowledgement(game))
             }
