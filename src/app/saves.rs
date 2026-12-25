@@ -710,6 +710,7 @@ impl Desktop {
         match action {
             SavesAction::Reveal(save) => veyveytool_saves::icons::entry(view, *save),
             SavesAction::Profile(profile) => veyveytool_saves::icons::profile(view, *profile),
+            SavesAction::ShowRun(run) => run.as_deref().map(icons::run),
             _ => None,
         }
     }

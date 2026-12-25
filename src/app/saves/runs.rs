@@ -269,6 +269,7 @@ impl Desktop {
             self.edit_entries(&[holder], &[Edit::Pair(pair, false)]);
         }
         self.saves.runs.entries.retain(|run| run.key != key);
+        self.forget_icon(&icons::run(key), cx);
         self.save_now(saver::SaveTarget::Runs, cx);
         self.forget_run(key, cx);
         if self.saves.run.as_deref() == Some(key) {

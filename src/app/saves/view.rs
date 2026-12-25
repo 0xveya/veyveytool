@@ -293,7 +293,8 @@ impl Desktop {
             List::Profiles => {
                 (view.profile).and_then(|profile| veyveytool_saves::icons::profile(view, profile))
             }
-            List::Runs | List::Games => None,
+            List::Runs => self.open_run().map(|run| icons::run(&run.key)),
+            List::Games => None,
         };
         let chosen = thing.and_then(|thing| self.chosen_icon(&thing, 20.));
         let button = icons::named(Button::new(id), chosen, name)
@@ -399,6 +400,10 @@ impl Desktop {
                         (
                             format!("Rename {name}"),
                             SavesAction::RenameRun(key.clone()),
+                        ),
+                        (
+                            format!("Change icon of {name}"),
+                            SavesAction::ChangeIcon(icons::run(key)),
                         ),
                         (
                             format!("Delete {name}"),

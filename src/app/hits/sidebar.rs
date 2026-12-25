@@ -32,13 +32,13 @@ impl Desktop {
         let show = |run: &Run| HitsAction::Show(run.key.clone());
         let kept = &self.hits.kept;
         let mut rows = Vec::new();
-        let mut add = |id: &str, name: &str, nested, here, show| {
+        let mut add = |id: &str, name: &str, nested, here, show, thing| {
             let entry = Entry {
                 id: id.to_owned(),
                 name,
                 nested,
                 here: active && here,
-                thing: None,
+                thing,
             };
             rows.push(self.sidebar_entry(Tab::Hits, entry, Action::Hits(show), cx));
         };
@@ -49,7 +49,7 @@ impl Desktop {
                     .find_map(|key| runs.iter().find(|run| run.key == *key))
                     .unwrap_or(&runs[0]);
                 let game = game_name(id);
-                add(&format!("game-{id}"), &game, false, false, show(last));
+                add(&format!("game-{id}"), &game, false, false, show(last), None);
                 if !is_open {
                     continue;
                 }
@@ -57,11 +57,18 @@ impl Desktop {
             let count = runs.len();
             for run in listed(runs, &kept.starred, &kept.recent, open) {
                 let here = Some(run.key.as_str()) == open;
-                add(&run.key, &run.name, !one_game, here, show(run));
+                add(
+                    &run.key,
+                    &run.name,
+                    !one_game,
+                    here,
+                    show(run),
+                    Some(icons::run(&run.key)),
+                );
             }
             if count > RUNS {
                 let all = HitsAction::Runs(PickerAction::Open);
-                add("all", "All runs…", !one_game, false, all);
+                add("all", "All runs…", !one_game, false, all, None);
             }
         }
         rows
