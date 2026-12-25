@@ -211,10 +211,21 @@ impl Step {
                     "StepForward" => "Steps forward",
                     "StepBack" => "Steps back",
                     "StepAside" => "Steps aside",
-                    g if g.contains("SpinStep") || g.contains("StepSafety") => "Steps/rolls",
-                    g if g.contains("SidewayMove") => "Strafes",
+                    g if g.ends_with("StepLR") => "Steps aside",
+                    g if g.ends_with("StepBack") => "Steps back",
+                    g if g.ends_with("StepFront") => "Steps forward",
+                    g if g.contains("SpinStep")
+                        || g.contains("StepSafety")
+                        || g.contains("StepBLR") =>
+                    {
+                        "Steps/rolls"
+                    }
+                    g if g.contains("SidewayMove") || g.contains("SideWayMove") => "Strafes",
                     g if g.contains("LeaveTarget") => "Backs off",
-                    g if g.contains("ApproachTarget") => "Walks up",
+                    g if g.contains("KeepDist") => "Keeps away",
+                    g if g.contains("Approach") => "Walks up",
+                    g if g.contains("Warp") => "Teleports",
+                    g if g.contains("MoveToSomewhere") => "Walks",
                     g if g.contains("Wait") => "Waits",
                     g if g.contains("Guard") => "Guards",
                     g if g.contains("Turn") => "Turns to you",
@@ -927,6 +938,17 @@ mod tests {
             Step::from_goal("GOAL_COMMON_Wait", None, &[]).preview_label(),
             "Waits"
         );
+        for (goal, label) in [
+            ("GOAL_EnemyStepLR", "Steps aside"),
+            ("GOAL_EnemyStepBack", "Steps back"),
+            ("GOAL_EnemyStepBLR", "Steps/rolls"),
+            ("GOAL_COMMON_FlexibleSideWayMove", "Strafes"),
+            ("GOAL_EnemyFlexibleApproach", "Walks up"),
+            ("GOAL_EnemyKeepDist", "Keeps away"),
+            ("GOAL_COMMON_ToTargetWarp", "Teleports"),
+        ] {
+            assert_eq!(Step::from_goal(goal, None, &[]).preview_label(), label);
+        }
         assert_eq!(
             Step::from_goal("GOAL_COMMON_AttackTunableSpin", Some(3021.), &[]).preview_label(),
             "Attack"

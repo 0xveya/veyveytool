@@ -73,6 +73,8 @@ since your build.
   said you were in front.
 - The flowcharts of the Tree Sentinel, Loretta, Radahn and a few others have the
   first part of the fight. Only the opening or a later part was shown.
+- In the flowcharts, two answers for the same side say from which angle to which
+  they go, and steps, dashes and teleports of Dark Souls III have proper names.
 
 ## 0.5.54 — 2026-12-25
 

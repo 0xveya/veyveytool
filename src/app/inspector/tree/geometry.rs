@@ -253,10 +253,19 @@ impl<'a> Question<'a> {
             Some((Where::Side(_), _)) => "Where are you?",
             _ => "How far away?",
         };
+        // Two of them can be on the same side, only farther round.
+        let name = |place: &Where| {
+            let text = place.label();
+            let same = (answers.iter()).filter(|(other, _)| other.label() == text);
+            match place {
+                Where::Side(side) if same.count() > 1 => format!("{text} {}", side.degrees()),
+                _ => text,
+            }
+        };
         let answers = answers.iter().map(|(place, plan)| {
             let here = so_far.and(place);
             Answer {
-                text: place.label(),
+                text: name(place),
                 then: match plan {
                     Plan::Pick(range) => Then::Pick(range),
                     Plan::Ask(answers) => Then::Ask(Question::new(&here, answers)),
@@ -956,6 +965,31 @@ mod tests {
         assert_eq!(node_height("Front", 112.), node_height("Behind-left", 112.));
         assert!(node_height("Front-right or Behind-left", 112.) > node_height("Front", 112.));
         assert!(node_height(&"x".repeat(60), 112.) > node_height("x", 112.) * 2.);
+    }
+
+    #[test]
+    fn answers_of_the_same_side_are_told_apart() {
+        let near = |act| vec![range(0., None, &[act])];
+        let sides = vec![
+            side(15., 45., near(1)),
+            side(45., 60., near(2)),
+            side(60., 180., near(3)),
+            side(180., 375., near(4)),
+        ];
+        let tree = tree(vec![phase(0., 1., sides)]);
+        let chart = chart(&tree, 1., 700.);
+        let answers = (chart.nodes.iter())
+            .filter(|node| node.level == Level::Answer)
+            .map(|node| &*node.text);
+        assert_eq!(
+            answers.collect::<Vec<_>>(),
+            [
+                "Front-right 15°–45°",
+                "Front-right 45°–60°",
+                "Behind-right",
+                "Left"
+            ]
+        );
     }
 
     #[test]
