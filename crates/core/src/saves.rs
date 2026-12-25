@@ -3,9 +3,10 @@
 //! They work on the library's files, so neither the window nor the game has to
 //! be open; bawa notices the change by itself. An open window does it instead,
 //! as it can ask the game what an imported save is about, and shows it.
-use crate::route;
+use crate::{hits, route};
 use anyhow::{Context, Result};
 use veyveytool_games::Game;
+use veyveytool_hits::Tally;
 use veyveytool_runs::{Run, Runs};
 use veyveytool_saves::{
     Organizer, RunOrder,
@@ -14,7 +15,8 @@ use veyveytool_saves::{
 
 pub const COMMAND: &str = "saves";
 /// Argument forms accepted by [`COMMAND`], for `command list`.
-pub const ARGUMENT: &str = "load|next|previous|random|next-split|previous-split|import|read-only";
+pub const ARGUMENT: &str =
+    "load|next|previous|random|split|next-split|previous-split|import|read-only";
 
 /// Run one save command on `game`'s saves, or else on those of the game that's
 /// open, and say what it did.
@@ -27,6 +29,11 @@ pub fn run(game: Option<Game>, value: Option<&str>) -> Result<String> {
     }
     let order = match action {
         Quick::Split(_) => Some(active_order(&organizer)?),
+        Quick::Here => {
+            let run = active_run(&organizer)?;
+            let tally = hits::load_tallies()?.remove(&run.key);
+            Some(order_at(&run, &tally.unwrap_or_default()))
+        }
         _ => None,
     };
     Ok(action.run(&mut organizer, order.as_ref())?.said)
@@ -44,16 +51,29 @@ pub fn order(run: &Run) -> RunOrder {
     RunOrder {
         run: run.key.clone(),
         splits: run.splits.iter().map(|split| split.key.clone()).collect(),
+        at: None,
     }
 }
 
-/// The run the active save is for.
+/// With the split it's at.
+pub fn order_at(run: &Run, tally: &Tally) -> RunOrder {
+    RunOrder {
+        at: Some(tally.position(run)),
+        ..order(run)
+    }
+}
+
 pub fn active_order(organizer: &Organizer) -> Result<RunOrder> {
+    Ok(order(&active_run(organizer)?))
+}
+
+/// The run the active save is for.
+fn active_run(organizer: &Organizer) -> Result<Run> {
     let view = organizer.view();
     let pair = (view.active_run()).context("the active save isn't for a split of a run")?;
     let runs = load_runs()?;
     let run = (runs.get(&pair.run)).with_context(|| format!("{} was deleted", pair.run_name))?;
-    Ok(order(run))
+    Ok(run.clone())
 }
 
 /// The split a save is most likely for: the first one about a boss that's

@@ -14,6 +14,8 @@ since your build.
   controller, and the game gets none of that while it's open.
 - The current split and its hits can stay in the corner of the game. Turn on
   "Split and hits in the corner" in Settings → Game panel.
+- A hotkey that loads the save of the split you're at: "Load the current split's
+  save" in Settings → Saves.
 
 ### Fixed
 
