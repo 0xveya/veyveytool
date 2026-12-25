@@ -1,5 +1,8 @@
 //! From the planes a decoder gives to pixels at the size they're shown, in
 //! one step.
+#[allow(unsafe_code)]
+mod simd;
+
 use anyhow::{Result, bail, ensure};
 use rav1d::{Picture, PixelLayout, PlanarImageComponent as Plane, pixel::YUVRange};
 
@@ -64,15 +67,27 @@ impl Colors {
     }
 }
 
+/// Fixed 4-tap representation when every span is at most 4 pixels wide and
+/// `from >= 4`. Stored as separate slices so pairs of weight vectors are
+/// contiguous for 256-bit SIMD loads.
+pub(crate) struct Taps4 {
+    pub(crate) bases: Vec<usize>,
+    pub(crate) weights: Vec<[u32; 4]>,
+}
+
+impl Taps4 {
+    fn is_empty(&self) -> bool {
+        self.bases.is_empty()
+    }
+}
+
 /// Which pixels on one side of the picture go into each one that's shown, with
 /// shares that add up to 256.
 struct Spans {
     /// `(first_src, weights_offset, len)` for each output pixel.
     entries: Vec<(usize, usize, usize)>,
     weights: Vec<u32>,
-    /// Fixed 4-tap representation `(base_src, [w0, w1, w2, w3])` when every
-    /// span is at most 4 pixels wide and `from >= 4`.
-    taps4: Vec<(usize, [u32; 4])>,
+    taps4: Taps4,
 }
 
 impl Spans {
@@ -100,18 +115,25 @@ impl Spans {
         }
 
         let taps4 = if from >= 4 && max_len <= 4 {
-            entries
-                .iter()
-                .map(|&(first, offset, len)| {
-                    let base = first.min(from - 4);
-                    let shift = first - base;
-                    let mut w = [0u32; 4];
-                    w[shift..shift + len].copy_from_slice(&weights[offset..offset + len]);
-                    (base, w)
-                })
-                .collect()
+            let mut bases = Vec::with_capacity(to);
+            let mut tap_weights = Vec::with_capacity(to);
+            for &(first, offset, len) in &entries {
+                let base = first.min(from - 4);
+                let shift = first - base;
+                let mut w = [0u32; 4];
+                w[shift..shift + len].copy_from_slice(&weights[offset..offset + len]);
+                bases.push(base);
+                tap_weights.push(w);
+            }
+            Taps4 {
+                bases,
+                weights: tap_weights,
+            }
         } else {
-            Vec::new()
+            Taps4 {
+                bases: Vec::new(),
+                weights: Vec::new(),
+            }
         };
 
         Self {
@@ -199,18 +221,15 @@ impl Scaler {
         let height = from.1.min(height.max(1) as usize);
         let to = ((from.0 * height).div_ceil(from.1), height);
         let (across, down) = if from == to {
-            (
-                Spans {
-                    entries: Vec::new(),
+            let empty = || Spans {
+                entries: Vec::new(),
+                weights: Vec::new(),
+                taps4: Taps4 {
+                    bases: Vec::new(),
                     weights: Vec::new(),
-                    taps4: Vec::new(),
                 },
-                Spans {
-                    entries: Vec::new(),
-                    weights: Vec::new(),
-                    taps4: Vec::new(),
-                },
-            )
+            };
+            (empty(), empty())
         } else {
             (Spans::new(from.0, to.0), Spans::new(from.1, to.1))
         };
@@ -275,7 +294,7 @@ impl Scaler {
             let chroma = src
                 .chroma
                 .map(|(u, v, shift)| (u.row(row, width), v.row(row, width), shift));
-            row_1to1_scalar(y, chroma, alpha, matrix, out_row);
+            row_1to1(y, chroma, alpha, matrix, out_row);
         }
     }
 
@@ -327,20 +346,12 @@ impl Scaler {
                             (g, g)
                         }
                     };
-                    horiz_row_scalar(&self.across, y, u, v, alpha, &mut horiz);
+                    horiz_row(&self.across, y, u, v, alpha, &mut horiz);
                     cached_row = row;
                 }
-                if step == 0 {
-                    vert_set_scalar(&horiz, down, &mut sums);
-                } else {
-                    vert_add_scalar(&horiz, down, &mut sums);
-                }
+                vert_row(&horiz, down, &mut sums, step != 0);
             }
-            if src.alpha.is_some() {
-                finish_row_alpha_scalar(&sums, matrix, out_row);
-            } else {
-                finish_row_opaque_scalar(&sums, matrix, out_row);
-            }
+            finish_row(&sums, src.alpha.is_some(), matrix, out_row);
         }
     }
 }
@@ -352,6 +363,80 @@ fn expand_2x(src: &[u8], dst: &mut [u8]) {
     }
     if dst.len() & 1 != 0 {
         dst[dst.len() - 1] = src[pairs];
+    }
+}
+
+fn row_1to1(
+    y: &[u8],
+    chroma: Option<(&[u8], &[u8], usize)>,
+    alpha: Option<&[u8]>,
+    matrix: Option<&Matrix>,
+    out: &mut [u8],
+) {
+    let done = simd::row_1to1(y, chroma, alpha, matrix, out);
+    if done < y.len() {
+        let tail_chroma =
+            chroma.map(|(u, v, shift)| (&u[done >> shift..], &v[done >> shift..], shift));
+        let tail_alpha = alpha.map(|a| &a[done..]);
+        row_1to1_scalar(
+            &y[done..],
+            tail_chroma,
+            tail_alpha,
+            matrix,
+            &mut out[done * 4..],
+        );
+    }
+}
+
+fn horiz_row(
+    across: &Spans,
+    y: &[u8],
+    u: &[u8],
+    v: &[u8],
+    alpha: Option<&[u8]>,
+    out: &mut [[u32; 4]],
+) {
+    if !across.taps4.is_empty() {
+        let done = simd::horiz_taps4(
+            &across.taps4.bases,
+            &across.taps4.weights,
+            y,
+            u,
+            v,
+            alpha,
+            out,
+        );
+        if done < across.taps4.bases.len() {
+            horiz_taps4_scalar(
+                &across.taps4.bases[done..],
+                &across.taps4.weights[done..],
+                y,
+                u,
+                v,
+                alpha,
+                &mut out[done..],
+            );
+        }
+    } else {
+        horiz_general_scalar(across, y, u, v, alpha, out);
+    }
+}
+
+fn vert_row(horiz: &[[u32; 4]], down: u32, sums: &mut [[u32; 4]], add: bool) {
+    let done = simd::vert_row(horiz, down, sums, add);
+    if done < horiz.len() {
+        vert_row_scalar(&horiz[done..], down, &mut sums[done..], add);
+    }
+}
+
+fn finish_row(sums: &[[u32; 4]], has_alpha: bool, matrix: Option<&Matrix>, out: &mut [u8]) {
+    let done = simd::finish_row(sums, has_alpha, matrix, out);
+    if done < sums.len() {
+        if has_alpha {
+            finish_row_alpha_scalar(&sums[done..], matrix, &mut out[done * 4..]);
+        } else {
+            finish_row_opaque_scalar(&sums[done..], matrix, &mut out[done * 4..]);
+        }
     }
 }
 
@@ -416,8 +501,9 @@ fn row_1to1_scalar(
     }
 }
 
-fn horiz_row_scalar(
-    across: &Spans,
+fn horiz_taps4_scalar(
+    bases: &[usize],
+    weights: &[[u32; 4]],
     y: &[u8],
     u: &[u8],
     v: &[u8],
@@ -425,39 +511,25 @@ fn horiz_row_scalar(
     out: &mut [[u32; 4]],
 ) {
     if let Some(a) = alpha {
-        if !across.taps4.is_empty() {
-            for (&(base, w), dst) in across.taps4.iter().zip(out) {
-                let (mut sa, mut sy, mut su, mut sv) = (0u32, 0u32, 0u32, 0u32);
-                let (a4, y4, u4, v4) = (
-                    &a[base..base + 4],
-                    &y[base..base + 4],
-                    &u[base..base + 4],
-                    &v[base..base + 4],
-                );
-                for i in 0..4 {
-                    let share = w[i] * u32::from(a4[i]);
-                    sa += share;
-                    sy += share * u32::from(y4[i]);
-                    su += share * u32::from(u4[i]);
-                    sv += share * u32::from(v4[i]);
-                }
-                *dst = [sa, sy, su, sv];
+        for ((&base, w), dst) in bases.iter().zip(weights).zip(out) {
+            let (mut sa, mut sy, mut su, mut sv) = (0u32, 0u32, 0u32, 0u32);
+            let (a4, y4, u4, v4) = (
+                &a[base..base + 4],
+                &y[base..base + 4],
+                &u[base..base + 4],
+                &v[base..base + 4],
+            );
+            for i in 0..4 {
+                let share = w[i] * u32::from(a4[i]);
+                sa += share;
+                sy += share * u32::from(y4[i]);
+                su += share * u32::from(u4[i]);
+                sv += share * u32::from(v4[i]);
             }
-        } else {
-            for ((first, shares), dst) in across.iter().zip(out) {
-                let (mut sa, mut sy, mut su, mut sv) = (0u32, 0u32, 0u32, 0u32);
-                for (at, &share) in (first..).zip(shares) {
-                    let w = share * u32::from(a[at]);
-                    sa += w;
-                    sy += w * u32::from(y[at]);
-                    su += w * u32::from(u[at]);
-                    sv += w * u32::from(v[at]);
-                }
-                *dst = [sa, sy, su, sv];
-            }
+            *dst = [sa, sy, su, sv];
         }
-    } else if !across.taps4.is_empty() {
-        for (&(base, w), dst) in across.taps4.iter().zip(out) {
+    } else {
+        for ((&base, w), dst) in bases.iter().zip(weights).zip(out) {
             let (mut sy, mut su, mut sv) = (0u32, 0u32, 0u32);
             let (y4, u4, v4) = (&y[base..base + 4], &u[base..base + 4], &v[base..base + 4]);
             for i in 0..4 {
@@ -466,6 +538,29 @@ fn horiz_row_scalar(
                 sv += w[i] * u32::from(v4[i]);
             }
             *dst = [0, sy, su, sv];
+        }
+    }
+}
+
+fn horiz_general_scalar(
+    across: &Spans,
+    y: &[u8],
+    u: &[u8],
+    v: &[u8],
+    alpha: Option<&[u8]>,
+    out: &mut [[u32; 4]],
+) {
+    if let Some(a) = alpha {
+        for ((first, shares), dst) in across.iter().zip(out) {
+            let (mut sa, mut sy, mut su, mut sv) = (0u32, 0u32, 0u32, 0u32);
+            for (at, &share) in (first..).zip(shares) {
+                let w = share * u32::from(a[at]);
+                sa += w;
+                sy += w * u32::from(y[at]);
+                su += w * u32::from(u[at]);
+                sv += w * u32::from(v[at]);
+            }
+            *dst = [sa, sy, su, sv];
         }
     } else {
         for ((first, shares), dst) in across.iter().zip(out) {
@@ -480,21 +575,21 @@ fn horiz_row_scalar(
     }
 }
 
-fn vert_set_scalar(horiz: &[[u32; 4]], down: u32, sums: &mut [[u32; 4]]) {
-    for (h, s) in horiz.iter().zip(sums) {
-        s[0] = h[0] * down;
-        s[1] = h[1] * down;
-        s[2] = h[2] * down;
-        s[3] = h[3] * down;
-    }
-}
-
-fn vert_add_scalar(horiz: &[[u32; 4]], down: u32, sums: &mut [[u32; 4]]) {
-    for (h, s) in horiz.iter().zip(sums) {
-        s[0] += h[0] * down;
-        s[1] += h[1] * down;
-        s[2] += h[2] * down;
-        s[3] += h[3] * down;
+fn vert_row_scalar(horiz: &[[u32; 4]], down: u32, sums: &mut [[u32; 4]], add: bool) {
+    if add {
+        for (h, s) in horiz.iter().zip(sums) {
+            s[0] += h[0] * down;
+            s[1] += h[1] * down;
+            s[2] += h[2] * down;
+            s[3] += h[3] * down;
+        }
+    } else {
+        for (h, s) in horiz.iter().zip(sums) {
+            s[0] = h[0] * down;
+            s[1] = h[1] * down;
+            s[2] = h[2] * down;
+            s[3] = h[3] * down;
+        }
     }
 }
 
