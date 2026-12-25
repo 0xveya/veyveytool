@@ -37,6 +37,7 @@ veyveytool-fuzzy = { path = "../fuzzy" }
 veyveytool-map-macros = { path = "../map-macros" }
 veyveytool-names = { path = "../names" }
 veyveytool-ipc = { path = "../ipc" }
+veyveytool-notes = { path = "../notes" }
 veyveytool-runs = { path = "../runs" }
 veyveytool-saves = { path = "../saves" }
 veyveytool-storage = { path = "../storage" }

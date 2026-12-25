@@ -12,11 +12,22 @@ pub(in crate::app) struct State {
     /// The notes could not be loaded: don't save over what's stored.
     pub(in crate::app) failed: bool,
     pub(super) open: Option<u64>,
+    /// Which of them are listed.
+    pub(super) kind: Kind,
     pub(super) bodies: HashMap<u64, NotesEntry>,
     pub(super) inputs: HashMap<String, InputEntry>,
     pub(super) image_draft: String,
     pub(super) video_draft: String,
     pub(super) time_draft: String,
+}
+
+/// Notes about recorded moments, all others, or both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::app) enum Kind {
+    #[default]
+    All,
+    Strats,
+    Notes,
 }
 
 #[derive(Clone, Copy)]
@@ -51,6 +62,7 @@ impl Desktop {
         {
             self.inspector.notes.open = Some(new);
         }
+        self.fights.strats.renumber(&map);
         for &old in map.keys() {
             // Its editor sends edits to the old id; the next render builds a
             // new one from the (already edited) note.
@@ -59,7 +71,7 @@ impl Desktop {
         }
     }
 
-    pub(super) fn notes_not_ready(&mut self) {
+    pub(in crate::app) fn notes_not_ready(&mut self) {
         let message = if self.inspector.notes.failed {
             "Strategy notes could not be loaded; restart to try again"
         } else {
@@ -69,7 +81,7 @@ impl Desktop {
     }
 
     /// Start loading the notes in the background; true once they're here.
-    pub(super) fn ensure_notes(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(in crate::app) fn ensure_notes(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.inspector.notes.loaded {
             self.inspector.notes.loaded = true;
             cx.spawn(async move |this, cx| {
@@ -279,8 +291,18 @@ impl Desktop {
         let Some(reference) = note.references().into_iter().nth(index) else {
             return;
         };
+        let is_media = matches!(
+            reference.kind,
+            ReferenceKind::Image { .. } | ReferenceKind::Video { .. }
+        );
+        // A strat can be read on Boss stats, whatever boss was chosen here.
+        let is_elsewhere = self.context().section == Section::Fights && !is_media;
+        if is_elsewhere {
+            self.show_page(title, window, cx);
+        }
         match reference.kind {
             ReferenceKind::Attack { chr, animation } => {
+                let chr = chr.or_else(|| note.boss().filter(|_| is_elsewhere));
                 if let Some(chr) = chr
                     && self.current(title).is_none_or(|data| data.enemy.chr != chr)
                 {
@@ -437,14 +459,40 @@ impl Desktop {
             data.enemy.chr,
             &data.enemy.key(),
         );
+        let strats = notes.iter().filter(|note| note.strat.is_some()).count();
+        // There is nothing to choose otherwise.
+        let mixed = strats > 0 && strats < notes.len();
+        let kind = self.inspector.notes.kind;
+        let is_listed = |note: &&veyveytool_notes::Note| match kind {
+            Kind::Strats => note.strat.is_some(),
+            Kind::Notes => note.strat.is_none(),
+            Kind::All => true,
+        };
+        let kinds = [
+            (Kind::All, "All"),
+            (Kind::Strats, "Strats"),
+            (Kind::Notes, "Notes"),
+        ];
+        let kinds = kinds.map(|(one, name)| {
+            let id = format!("notes-{name}");
+            self.chip(id, name, InspectorAction::NoteKind(one), one == kind, cx)
+                .xsmall()
+        });
         column()
             .p_2()
             .gap_1()
             .when(notes.is_empty(), |list| list.child(muted("No notes yet")))
-            .children(notes.into_iter().map(|note| {
-                let about_selected = selected_attack.is_some_and(|target| note.is_about(target));
-                note_card(note, about_selected, cx)
-            }))
+            .when(mixed, |list| list.child(row().gap_1().children(kinds)))
+            .children(
+                notes
+                    .into_iter()
+                    .filter(|note| !mixed || is_listed(note))
+                    .map(|note| {
+                        let about_selected =
+                            selected_attack.is_some_and(|target| note.is_about(target));
+                        note_card(note, about_selected, cx)
+                    }),
+            )
             .into_any_element()
     }
 }
@@ -468,9 +516,14 @@ fn note_card(
             this.inspector_action(InspectorAction::OpenNote(id), window, cx)
         }))
         .child(
-            label(note.title.clone())
-                .text_size(dp(13.))
-                .font_weight(FontWeight::MEDIUM),
+            row()
+                .gap_1()
+                .children((note.strat.is_some()).then(|| icon("star").size(dp(13.))))
+                .child(
+                    label(note.title.clone())
+                        .text_size(dp(13.))
+                        .font_weight(FontWeight::MEDIUM),
+                ),
         )
         .child(muted(note_summary(note)).text_size(dp(11.)))
         .children(

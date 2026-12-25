@@ -44,6 +44,24 @@ impl Doing {
             | Self::Riding => false,
         }
     }
+
+    /// What someone did.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Rolling => "Rolled",
+            Self::Backstepping => "Backstepped",
+            Self::Jumping => "Jumped",
+            Self::Attacking => "Attacking",
+            Self::Crouching => "Ducked",
+            Self::Guarding => "Blocking",
+            Self::UsingItem => "Using an item",
+            Self::Sprinting => "Sprinted",
+            Self::Walking => "Walked",
+            Self::Standing => "Stood still",
+            Self::Riding => "On Torrent",
+            Self::Reeling => "Staggered",
+        }
+    }
 }
 
 /// What an animation of the player is.

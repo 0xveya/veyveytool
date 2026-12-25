@@ -246,6 +246,8 @@ enum Field {
     ScopeTags,
     /// Of recorded boss fights.
     CategoryName,
+    #[cfg(feature = "inspector")]
+    StratName,
     ImagePath(u64),
     /// The bar below the save tree.
     Saves,

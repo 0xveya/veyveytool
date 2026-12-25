@@ -1,6 +1,7 @@
 //! What the player did about each part of an attack, and how that went.
 use super::*;
 use gpui::component::ElementExt as _;
+use strats::{Moment, Spot};
 use veyveytool_core::fights::attacks::{Attack, Part, Try, Way};
 use veyveytool_fights::player::Doing;
 
@@ -26,24 +27,6 @@ pub(in crate::app) struct Cell {
     pub doing: Doing,
     /// The place of the part among those that are shown.
     pub part: usize,
-}
-
-/// What the player did, as a row of the table.
-pub(super) fn doing_name(doing: Doing) -> &'static str {
-    match doing {
-        Doing::Rolling => "Rolled",
-        Doing::Backstepping => "Backstepped",
-        Doing::Jumping => "Jumped",
-        Doing::Attacking => "Attacking",
-        Doing::Crouching => "Ducked",
-        Doing::Guarding => "Blocking",
-        Doing::UsingItem => "Using an item",
-        Doing::Sprinting => "Sprinted",
-        Doing::Walking => "Walked",
-        Doing::Standing => "Stood still",
-        Doing::Riding => "On Torrent",
-        Doing::Reeling => "Staggered",
-    }
 }
 
 /// The table of an attack: a row for everything the player did, the most common
@@ -349,7 +332,7 @@ impl Desktop {
                     .role(Role::RadioButton)
                     .aria_label(format!(
                         "{}, part {}, hit you {} of {}",
-                        doing_name(*doing),
+                        doing.name(),
                         part + 1,
                         way.hit.some,
                         way.hit.all
@@ -370,7 +353,7 @@ impl Desktop {
                     }))
                     .into_any_element()
             });
-            line(label(doing_name(*doing)).truncate(), cells.collect()).h(dp(27.))
+            line(label(doing.name()).truncate(), cells.collect()).h(dp(27.))
         });
         let far: Vec<AnyElement> = parts
             .iter()
@@ -477,7 +460,7 @@ impl Desktop {
             .text_size(dp(13.))
             .child(
                 row()
-                    .child(label(doing_name(cell.doing)).font_weight(FontWeight::SEMIBOLD))
+                    .child(label(cell.doing.name()).font_weight(FontWeight::SEMIBOLD))
                     .child(name),
             )
             .child(
@@ -501,7 +484,10 @@ impl Desktop {
             .gap_2()
             .child(head)
             .child(self.tries_chart(attack, cell.doing, &way.tries, shown, cx))
-            .children(shown.and_then(|one| self.try_line(attack, cell.doing, &one, cx)))
+            .children(shown.and_then(|one| {
+                let part = (parts > 1).then_some(cell.part + 1);
+                self.try_line(attack, (cell.doing, part), &one, cx)
+            }))
     }
 
     /// Every try by how early the dodge began or how far away the player was.
@@ -651,13 +637,21 @@ impl Desktop {
     fn try_line(
         &self,
         attack: &Attack,
-        doing: Doing,
+        (doing, part): (Doing, Option<usize>),
         one: &Try,
         cx: &Context<Self>,
     ) -> Option<Div> {
         let used = attack.uses.get(one.used)?;
         let entry = self.fights.book.as_ref()?.entries.get(used.entry)?;
         let (id, place) = (entry.id, used.place);
+        let moment = Moment {
+            fight: id,
+            place,
+            punish: None,
+        };
+        let did = one.did.name.unwrap_or(doing.name());
+        let part = part.map_or(String::new(), |part| format!(" part {part}"));
+        let star = self.star(Spot::Try, moment, format!("{did}, {{act}}{part}"), cx);
         let along = Axis::new(doing, &[]).along;
         let accent = self.ui.appearance.accent();
         let color = if one.hit { FAILED } else { KILLED };
@@ -697,7 +691,8 @@ impl Desktop {
                 )
                 .children(value_name(one, along).map(muted))
                 .children(one.did.name.map(label))
-                .children(landed),
+                .children(landed)
+                .child(row().flex_1().justify_end().children(star)),
         )
     }
 }

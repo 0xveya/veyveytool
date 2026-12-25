@@ -312,13 +312,13 @@ impl Row {
 }
 
 impl Attack {
-    /// What the player did to the boss in the uses in question, in no order.
-    pub fn punishes(&self, which: Which, measured: &HashMap<Move, Measured>) -> Vec<Row> {
-        type Found<'a> = Vec<(Ticks, &'a Punish)>;
-        let mut found: HashMap<Key, Found> = HashMap::new();
-        for one in self.uses.iter().filter(|one| which.has(one)) {
+    /// Every punish in the uses in question, with the place of the use.
+    fn done(&self, which: Which) -> impl Iterator<Item = (usize, Key, &Punish)> {
+        let uses = self.uses.iter().enumerate();
+        let uses = uses.filter(move |(_, one)| which.has(one));
+        uses.flat_map(|(place, one)| {
             let counts = |done: &&Done| one.counts(done.punish.chain.at);
-            for done in one.punishes.iter().filter(counts) {
+            one.punishes.iter().filter(counts).map(move |done| {
                 let key = Key {
                     moves: done.is(),
                     place: done.punish.place.map(|place| one.part(place)),
@@ -327,9 +327,27 @@ impl Attack {
                         _ => 0,
                     },
                 };
-                let start = done.punish.chain.at.saturating_sub(one.at);
-                found.entry(key).or_default().push((start, &done.punish));
-            }
+                (place, key, &done.punish)
+            })
+        })
+    }
+
+    /// The time a punish went best, as the place of the use and when it began: it hit
+    /// the boss most, if possible without the player being hit.
+    pub fn best(&self, which: Which, key: &Key) -> Option<(usize, Ticks)> {
+        let same = self.done(which).filter(|(_, one, _)| one == key);
+        let landed = same.filter(|(.., punish)| punish.hits > 0);
+        let best = landed.max_by_key(|(.., punish)| (!punish.was_hit, punish.damage));
+        best.map(|(place, _, punish)| (place, punish.chain.at))
+    }
+
+    /// What the player did to the boss in the uses in question, in no order.
+    pub fn punishes(&self, which: Which, measured: &HashMap<Move, Measured>) -> Vec<Row> {
+        type Found<'a> = Vec<(Ticks, &'a Punish)>;
+        let mut found: HashMap<Key, Found> = HashMap::new();
+        for (place, key, punish) in self.done(which) {
+            let start = punish.chain.at.saturating_sub(self.uses[place].at);
+            found.entry(key).or_default().push((start, punish));
         }
         let rows = found.into_iter().map(|(key, mut done)| {
             let mut row = Row {

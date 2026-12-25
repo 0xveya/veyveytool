@@ -54,6 +54,11 @@ since your build.
   numbers from that phase only.
 - Boss stats has a list for each boss of a fight against several, such as the
   Godskin Duo, and can show only what they did while both were alive, or alone.
+- Boss stats can save a dodge, a punish or any moment of a fight as a strat: click
+  its star and name it. A strat is a strategy note with a timeline of what the
+  boss and you did, so it still makes sense in an exported note or without the
+  recording. The star above the attacks lists every strat against the boss. The
+  notes in Bosses & AI can show only strats, or leave them out.
 - Hotkeys that start and stop recording boss fights, and that switch between
   attempts and practice. A line over the game says what they did. Add them in
   Settings → Global hotkeys.

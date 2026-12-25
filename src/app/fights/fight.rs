@@ -1,12 +1,18 @@
 //! One recorded fight from start to end.
 use super::*;
 use gpui::component::menu::DropdownMenu as _;
+use strats::Spot;
 use veyveytool_core::fights::book::{Moment, What};
 
 /// Rows with something the boss or the player did, and the lines between them.
 ///
-/// `boss` names who did it, in a fight against several.
-fn moment_view(moment: &Moment, act_name: &impl Fn(BossAct) -> String, boss: Option<&str>) -> Div {
+/// `boss` names who did it, in a fight against several. `star` saves it.
+fn moment_view(
+    moment: &Moment,
+    act_name: &impl Fn(BossAct) -> String,
+    boss: Option<&str>,
+    star: Option<Div>,
+) -> Div {
     let (text, color) = match moment.what {
         What::Act(act) => (act_name(act), TEXT),
         What::Stagger => ("Staggered".into(), MUTED),
@@ -36,13 +42,14 @@ fn moment_view(moment: &Moment, act_name: &impl Fn(BossAct) -> String, boss: Opt
     }
     let numbers = [label(taken).text_color(rgb(FAILED)), label(landed)];
     let boss = boss.map(|boss| muted(boss.to_owned()).min_w_0().truncate());
+    let what = row().min_w_0().gap_2();
     let what = match boss {
-        Some(boss) => row()
-            .min_w_0()
-            .gap_2()
-            .child(text.flex_shrink_0())
-            .child(boss),
-        None => text,
+        Some(boss) => what.child(text.flex_shrink_0()).child(boss),
+        None => what.child(text),
+    };
+    let what = match star {
+        Some(star) => what.child(div().flex_1()).child(star.flex_shrink_0()),
+        None => what,
     };
     fight_row(muted(clock(moment.at)), what, Some(numbers))
 }
@@ -168,7 +175,23 @@ impl Desktop {
                             Some(act.act) == chosen
                                 && list.map(|list| list.param) == listed.map(|list| list.param)
                         });
-                        moment_view(moment, &act_name, boss.as_deref())
+                        let used = act.and(moment.used).map(|used| strats::Moment {
+                            fight: fight.id,
+                            place: used,
+                            punish: None,
+                        });
+                        let star = used.and_then(|one| {
+                            let star = this.star(Spot::Fight, one, "{act}".into(), cx)?;
+                            let always = this.is_saved(one) || this.is_saving(Spot::Fight, one);
+                            let star = div().child(star).when(!always, |s| {
+                                s.opacity(0.).group_hover("fight-moment", |s| s.opacity(1.))
+                            });
+                            // The rest of the line opens the attack.
+                            let star = star.id("star").on_click(|_, _, cx| cx.stop_propagation());
+                            Some(div().child(star))
+                        });
+                        moment_view(moment, &act_name, boss.as_deref(), star)
+                            .group("fight-moment")
                             .id(place)
                             .h(dp(28.))
                             .when(place % 2 == 1, |s| s.bg(rgb(SURFACE)))

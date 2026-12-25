@@ -285,7 +285,7 @@ impl Story {
         })
     }
 
-    pub(super) fn act(&self, one: &Use) -> BossAct {
+    pub fn act(&self, one: &Use) -> BossAct {
         let mut bosses = self.bosses();
         BossAct {
             param: bosses

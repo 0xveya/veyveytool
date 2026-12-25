@@ -8403,6 +8403,7 @@ dependencies = [
  "veyveytool-map-macros",
  "veyveytool-memory",
  "veyveytool-names",
+ "veyveytool-notes",
  "veyveytool-overlay-host",
  "veyveytool-runs",
  "veyveytool-saves",

@@ -299,7 +299,9 @@ impl Desktop {
             }
             #[cfg(not(feature = "inspector"))]
             Pane::Inspector(_) => muted("Built without the inspector feature.").into_any_element(),
-            Pane::Fights(kind) => self.fights_pane(context, kind, host == Host::Feature, cx),
+            Pane::Fights(kind) => {
+                self.fights_pane(context, kind, host == Host::Feature, window, cx)
+            }
             _ => muted("Pane opened in a separate window.").into_any_element(),
         };
         let slot = Slot::pane(context, pane);

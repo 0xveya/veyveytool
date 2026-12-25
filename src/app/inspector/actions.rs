@@ -68,6 +68,7 @@ impl Desktop {
             A::View3d(action) => self.view3d_action(action, cx),
             A::OpenNote(id) => self.inspector.notes.open = Some(id),
             A::CloseNote => self.inspector.notes.open = None,
+            A::NoteKind(kind) => self.inspector.notes.kind = kind,
             A::DeleteNote(id) => self.delete_note(id, cx),
             A::Attach(id, target) => {
                 self.inspector.notes.book.edit(id, |n| {
@@ -366,6 +367,15 @@ impl Desktop {
         true
     }
 
+    /// Goes to Bosses & AI of a game from anywhere.
+    pub(super) fn show_page(&mut self, title: Title, window: &mut Window, cx: &mut Context<Self>) {
+        let page = Destination::Feature(Section::Inspector);
+        let game = game_of(title).map(Destination::Game);
+        for destination in game.into_iter().chain([page]) {
+            self.action(Action::Go(destination), window, cx);
+        }
+    }
+
     fn create_note(
         &mut self,
         title: Title,
@@ -401,6 +411,7 @@ impl Desktop {
     fn delete_note(&mut self, id: u64, cx: &mut Context<Self>) {
         self.inspector.notes.book.remove(id);
         self.inspector.notes.bodies.remove(&id);
+        self.fights.strats.forget(id);
         if self.inspector.notes.open == Some(id) {
             self.inspector.notes.open = None;
         }

@@ -31,7 +31,8 @@ ship.
   `~/.local/share/veyveytool` on Linux and `%APPDATA%\veyveytool` on Windows.
   Backups go in `backups/` next to it.
 - **Tables:** strategy notes (`note` with ordered `note_target`, `note_media`
-  and `note_tag`), AI symbol names (`symbol_label`), act names (`act_name`),
+  and `note_tag`; `note.strat` is JSON, set for notes about a recorded moment
+  of a boss fight), AI symbol names (`symbol_label`), act names (`act_name`),
   `item`, `event_record`, `pinned_entity`, `camera` and `legacy_import`.
   - `event_record` keeps event-log history per game (`events`,
     `append_events`, `clear_events`, `exclude_event`), pruned to the newest

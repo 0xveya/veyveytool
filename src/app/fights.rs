@@ -14,6 +14,11 @@ mod filters;
 mod forms;
 mod punishes;
 mod record;
+#[cfg(feature = "inspector")]
+mod strats;
+#[cfg(not(feature = "inspector"))]
+#[path = "fights/no_strats.rs"]
+mod strats;
 
 use super::*;
 use anyhow::Context as _;
@@ -23,6 +28,8 @@ pub(super) use categories::Change;
 use record::Deletion;
 pub(super) use record::keep_time;
 use std::sync::{Arc, OnceLock};
+#[cfg(feature = "inspector")]
+pub(super) use strats::Change as StratChange;
 use veyveytool_core::{
     fights::{
         Action as Command, State,
@@ -101,6 +108,8 @@ pub(super) enum Edit {
     /// Puts a fight in another category.
     Move(i64, i64),
     Category(Change),
+    #[cfg(feature = "inspector")]
+    Strat(StratChange),
     /// Asks before deleting.
     Ask(Deletion),
     Delete,
@@ -199,6 +208,7 @@ pub(super) struct FightsState {
     fits: bool,
     few: bool,
     sort: Sort,
+    pub(super) strats: strats::State,
     /// Whether attacks that were never met are listed.
     unseen: bool,
     /// Whether the attacks and the details take turns in one pane.
@@ -319,6 +329,7 @@ impl Desktop {
                 let state = &mut self.fights;
                 state.boss = Some(boss);
                 state.opened = None;
+                state.strats.close();
                 state.asked = None;
                 state.form = None;
                 state.attack = None;
@@ -391,9 +402,10 @@ impl Desktop {
             }
             Edit::AttackOf(BossAct { param, act }) => {
                 let shown = self.fights.form().map(|list| list.param);
-                let list = self.fights.list_of(param).map(|list| list.param);
-                if list != shown {
-                    self.fights.form = list;
+                let list = self.fights.list_of(param);
+                let list = list.map_or(param, |list| list.param);
+                if shown != Some(list) {
+                    self.fights.form = Some(list);
                     self.fights.forget_choices();
                 }
                 self.action(Action::Fights(Edit::Attack(act)), window, cx);
@@ -434,6 +446,8 @@ impl Desktop {
                 self.change_fights(move |fights| fights.set_category(id, category), cx);
             }
             Edit::Category(change) => self.change_category(change, window, cx),
+            #[cfg(feature = "inspector")]
+            Edit::Strat(change) => self.change_strats(change, window, cx),
             Edit::Ask(deletion) => self.fights.asked = Some(deletion),
             Edit::KeepAll => self.fights.asked = None,
             Edit::Reload => self.fights.edits += 1,
@@ -622,8 +636,10 @@ impl Desktop {
         context: FeatureContext,
         pane: FightsPane,
         on_page: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.load_strats(cx);
         self.refresh_fights(context, cx);
         self.refresh_attacks(context, cx);
         let problem = match pane {
@@ -657,7 +673,7 @@ impl Desktop {
         };
         let content = match pane {
             FightsPane::Attempts => self.attempts_view(context, cx),
-            FightsPane::Attacks => self.attacks_view(context, cx),
+            FightsPane::Attacks => self.attacks_view(context, window, cx),
             FightsPane::Details => self.attack_details(context, cx),
         };
         match question {
@@ -675,13 +691,11 @@ impl Desktop {
     pub(super) fn fights_key(&mut self, pane: FightsPane, key: &str) -> bool {
         let state = &mut self.fights;
         if key == "escape" {
-            let shown = state.opened.is_some() || (state.one_pane && state.attack.is_some());
-            if shown && state.one_pane && state.attack.is_some() {
+            if state.one_pane && state.attack.is_some() {
                 state.attack = None;
-            } else {
-                state.opened = None;
+                return true;
             }
-            return shown;
+            return state.opened.take().is_some() || state.strats.go_back();
         }
         if pane == FightsPane::Details {
             return match state.tab {
@@ -696,7 +710,7 @@ impl Desktop {
                 "down" => 1,
                 _ => return false,
             };
-            let free = state.opened.is_none() && !state.one_pane;
+            let free = state.opened.is_none() && !state.strats.is_shown() && !state.one_pane;
             if free {
                 state.step_attack(by);
             }
@@ -730,10 +744,10 @@ impl Desktop {
     pub(super) fn fights_title(&self, pane: FightsPane) -> Option<String> {
         match pane {
             FightsPane::Attempts | FightsPane::Details => None,
-            FightsPane::Attacks => {
-                let entry = self.fights.shown()?;
-                Some(format!("#{} · {}", entry.number, attempts::result(entry)))
-            }
+            FightsPane::Attacks => match self.fights.shown() {
+                Some(entry) => Some(format!("#{} · {}", entry.number, attempts::result(entry))),
+                None => self.shows_strats().then(|| "Strats".into()),
+            },
         }
     }
 
@@ -747,14 +761,17 @@ impl Desktop {
             FightsPane::Attempts => Some(self.attempts_controls(cx)),
             FightsPane::Attacks if self.fights.opened.is_some() => self.fight_menu(cx),
             FightsPane::Attacks => {
-                let switches: Vec<AnyElement> = [
-                    self.form_switch(cx),
-                    self.phase_switch(cx).map(IntoElement::into_any_element),
-                    self.company_menu(cx),
-                ]
-                .into_iter()
-                .flatten()
-                .collect();
+                let switches = match self.shows_strats() {
+                    // Those are from all fights.
+                    true => [None, None, None],
+                    false => [
+                        self.form_switch(cx),
+                        self.phase_switch(cx).map(IntoElement::into_any_element),
+                        self.company_menu(cx),
+                    ],
+                };
+                let switches = switches.into_iter().chain([self.strats_button(cx)]);
+                let switches: Vec<AnyElement> = switches.flatten().collect();
                 (!switches.is_empty()).then(|| {
                     let all = row().flex_shrink_0().gap_2();
                     all.children(switches).into_any_element()

@@ -98,6 +98,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "names are compiled in",
         include_str!("../migrations/data/0007_drop_names.sql"),
     ),
+    (
+        8,
+        "strats",
+        include_str!("../migrations/data/0008_note_strat.sql"),
+    ),
 ];
 
 fn migrator(migrations: &'static [(i64, &'static str, &'static str)]) -> Migrator {

@@ -50,6 +50,23 @@ impl Desktop {
         let Some(note) = self.inspector.notes.book.get(id).cloned() else {
             return div().into_any_element();
         };
+        let back = Action::Inspector(InspectorAction::CloseNote);
+        let title_row = self.note_title_row(id, note.title.clone(), back, window, cx);
+        let targets = self.note_targets(title, &note, data, cx);
+        let moment = (note.strat.as_ref()).map(|strat| self.strat_moment("note-timeline", strat));
+        let link = moment.is_some().then(|| self.strat_link(id, cx));
+        let content = self.note_content(title, &note, window, cx);
+        self.note_drop(id, cx)
+            .child(title_row)
+            .child(targets)
+            .children(moment)
+            .children(link.map(|link| row().child(link)))
+            .children(content)
+            .into_any_element()
+    }
+
+    /// Holds a note, which takes files that are dropped on it.
+    pub(in crate::app) fn note_drop(&self, id: u64, cx: &Context<Self>) -> Stateful<Div> {
         let accent = self.ui.appearance.accent();
         column()
             .id(SharedString::from(format!("note-drop-{id}")))
@@ -63,24 +80,33 @@ impl Desktop {
             .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
                 this.drop_on_note(id, paths.paths(), cx);
             }))
-            .child(self.note_title_row(id, note.title.clone(), window, cx))
-            .child(self.note_targets(title, &note, data, cx))
-            .child(self.body_editor(title, id, window, cx))
-            .children(
-                note.media
-                    .iter()
-                    .enumerate()
-                    .map(|(index, media)| self.note_media(id, index, media, cx)),
-            )
-            .child(self.add_image_row(id, window, cx))
-            .child(self.add_video_row(id, window, cx))
-            .into_any_element()
     }
 
-    fn note_title_row(
+    /// The text of a note, its media, and what adds more of them.
+    pub(in crate::app) fn note_content(
+        &mut self,
+        title: Title,
+        note: &veyveytool_notes::Note,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let id = note.id;
+        let mut content = vec![self.body_editor(title, id, window, cx)];
+        let media = note.media.iter().enumerate();
+        content.extend(
+            media.map(|(index, media)| self.note_media(id, index, media, cx).into_any_element()),
+        );
+        content.push(self.add_image_row(id, window, cx).into_any_element());
+        content.push(self.add_video_row(id, window, cx).into_any_element());
+        content
+    }
+
+    /// The title of a note, between what leaves and what deletes it.
+    pub(in crate::app) fn note_title_row(
         &mut self,
         id: u64,
         title: String,
+        back: Action,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -90,15 +116,8 @@ impl Desktop {
         row()
             .gap_1()
             .child(
-                self.icon_button(
-                    "note-back",
-                    "arrow-up",
-                    "Back to the list",
-                    Action::Inspector(InspectorAction::CloseNote),
-                    true,
-                    cx,
-                )
-                .xsmall(),
+                self.icon_button("note-back", "back", "Back to the list", back, true, cx)
+                    .xsmall(),
             )
             .child(div().flex_1().child(input))
             .child(

@@ -476,6 +476,18 @@ fn same_attacks(book: &Book, forms: &HashMap<u32, Arc<Form>>) -> HashMap<u32, u3
         .collect()
 }
 
+/// What came of one use of a fight, and the opening after it. `forms` has what is
+/// known about each form.
+pub(super) fn outcome(
+    entry: &Entry,
+    place: usize,
+    forms: &HashMap<u32, Arc<Form>>,
+) -> Option<(Tried, Option<Opening>)> {
+    let mut tried = Fought::new(0, entry, forms, &HashMap::new()).tried;
+    let opening = *openings(&entry.story.uses, &tried).get(place)?;
+    Some((tried.swap_remove(place), opening))
+}
+
 /// The acts of every form, by its NPC parameter.
 type Met = HashMap<u32, BTreeMap<u8, Attack>>;
 
@@ -800,7 +812,7 @@ pub fn sorted(attacks: &[Attack], sort: Sort) -> (Vec<usize>, Vec<usize>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::fights::{
         behavior::Why,
@@ -816,14 +828,14 @@ mod tests {
     };
     use veyveytool_storage::Fights;
 
-    const TENTH: Ticks = 1_000_000;
+    pub const TENTH: Ticks = 1_000_000;
     /// The NPC parameters of two bosses that fight together.
-    const ONE: u32 = 10;
+    pub const ONE: u32 = 10;
     const OTHER: u32 = 20;
 
     /// What a fight against both has, in tenths of a second.
     #[derive(Clone, Copy)]
-    enum Does {
+    pub enum Does {
         /// Someone picks an act.
         Pick(u32, u8),
         Plays(u32, i32),
@@ -862,7 +874,7 @@ mod tests {
         }
     }
 
-    fn book_of(fights: &[&[(Ticks, Does)]]) -> Book {
+    pub fn book_of(fights: &[&[(Ticks, Does)]]) -> Book {
         book_against("1", fights)
     }
 
@@ -1437,6 +1449,27 @@ mod tests {
         assert_eq!(row.damage, 150.);
         assert_eq!((row.start, row.end()), (10 * TENTH, Some(20 * TENTH)));
         assert_eq!(attack.missed(Which::All), [2]);
+    }
+
+    #[test]
+    fn a_punish_went_best_when_nothing_hit_back() {
+        let punish = |hits: &[(Ticks, Does)]| {
+            let mut fight = opening(&[(20, Does::Moves(30_500)), (30, Does::Moves(27_100))]);
+            fight.extend(hits);
+            fight.sort_by_key(|(at, _)| *at);
+            fight
+        };
+        let fights = [
+            punish(&[(25, Lands(1, 900)), (26, Hits(1, 100))]),
+            punish(&[(25, Lands(1, 300))]),
+            punish(&[(25, Lands(1, 400))]),
+            punish(&[]),
+        ];
+        let book = book_of(&fights.each_ref().map(|fight| &fight[..]));
+        let attack = attack_with(&book, window());
+        let key = attack.punishes(Which::All, &HashMap::new()).remove(0).key;
+        let (used, at) = attack.best(Which::All, &key).unwrap();
+        assert_eq!((attack.uses[used].entry, at), (2, 20 * TENTH));
     }
 
     #[test]

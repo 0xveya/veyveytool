@@ -6,7 +6,9 @@ const PHASES: [&str; 5] = ["Phase 1", "Phase 2", "Phase 3", "Phase 4", "Phase 5"
 
 /// About how wide the header of the pane is without the names of the bosses, how wide
 /// a letter of those is, and what a button has around its name.
+/// The button that lists the strats is only there when there are any.
 const REST: f32 = 200.;
+const STRATS: f32 = 44.;
 const LETTER: f32 = 6.8;
 const AROUND: f32 = 18.;
 
@@ -101,6 +103,10 @@ impl Desktop {
             .sum();
         let bounds = self.ui.bounds.get("fights-attacks");
         let room = bounds.map_or(0., |bounds| scale::units(bounds.get().size.width));
+        let room = match self.strats_button(cx) {
+            Some(_) => room - STRATS,
+            None => room,
+        };
         let choices = forms
             .into_iter()
             .map(|(param, name)| (name, param == shown, Edit::Form(param)));

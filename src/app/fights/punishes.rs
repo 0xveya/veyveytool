@@ -3,6 +3,7 @@ use super::*;
 use attacks::seconds;
 use gpui::component::{ElementExt as _, menu::DropdownMenu as _};
 use serde::{Deserialize, Serialize};
+use strats::{Moment, Spot};
 use veyveytool_core::fights::{
     attacks::{Attack, Attacks, Part, PartId, Which},
     punishes::{Key, Row},
@@ -203,6 +204,17 @@ fn fit(
     })
 }
 
+/// A punish as it usually goes.
+fn did(row: &Row) -> Did {
+    Did {
+        name: row.key.moves.name(),
+        from: row.start,
+        until: row.end().unwrap_or(row.start),
+        busy: row.measured.until_free().map(|free| row.start + free),
+        is_attack: true,
+    }
+}
+
 /// The rows as they are listed: those that say something, and those that were only
 /// tried a few times.
 struct Listed {
@@ -222,6 +234,31 @@ impl Listed {
             .iter()
             .chain(self.few.iter().filter(|_| self.open))
     }
+}
+
+/// What there is on a timeline, all counted from when the attack began.
+#[derive(Default)]
+pub(super) struct Clock {
+    /// From when until when each part can hit.
+    pub parts: Vec<(Ticks, Ticks)>,
+    /// When the opening begins, if that isn't right after the last part.
+    pub opens: Option<Ticks>,
+    /// How long the opening is at least, and usually. For a single attack it is as
+    /// long as it was.
+    pub shortest: Option<Ticks>,
+    pub usual: Option<Usual>,
+    pub is_one: bool,
+    pub you: Vec<Did>,
+}
+
+/// Something the player does on a timeline.
+pub(super) struct Did {
+    pub name: String,
+    pub from: Ticks,
+    pub until: Ticks,
+    /// Until when they aren't free to do anything, if that is longer.
+    pub busy: Option<Ticks>,
+    pub is_attack: bool,
 }
 
 impl FightsState {
@@ -383,6 +420,30 @@ impl Desktop {
                         .gap_x(dp(6.)),
                 )
             });
+            let star = chosen.as_ref().and_then(|row| {
+                let (used, at) = attack.best(which, &row.key)?;
+                let used = &attack.uses[used];
+                let book = self.fights.book.as_ref()?;
+                let moment = Moment {
+                    fight: book.entries.get(used.entry)?.id,
+                    place: used.place,
+                    punish: Some(at),
+                };
+                let moves = row.key.moves.name();
+                let name = match place_name(&row.key, parts, false).as_str() {
+                    "after" => format!("{moves} after {{act}}"),
+                    "–" => format!("{moves}, {{act}}"),
+                    place => format!("{moves}, {{act}} {place}"),
+                };
+                self.star(Spot::Punish, moment, name, cx)
+            });
+            let head = (fits.is_some() || star.is_some()).then(|| {
+                row()
+                    .items_start()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().children(fits))
+                    .children(star)
+            });
             column()
                 .flex_shrink_0()
                 .px(dp(10.))
@@ -390,12 +451,17 @@ impl Desktop {
                 .gap(dp(4.))
                 .rounded_md()
                 .bg(rgb(SURFACE))
-                .children(fits)
+                .children(head)
                 .child(self.timeline(
-                    parts,
-                    shortest,
-                    usual.or(possible.map(Usual::Is)),
-                    chosen.as_ref(),
+                    "fights-timeline",
+                    &Clock {
+                        parts: parts.iter().map(|part| (part.at, part.until)).collect(),
+                        opens: None,
+                        shortest,
+                        usual: usual.or(possible.map(Usual::Is)),
+                        is_one: false,
+                        you: chosen.iter().map(did).collect(),
+                    },
                 ))
         });
         let [tried, fitting] = listed.counts;
@@ -481,30 +547,31 @@ impl Desktop {
             })
     }
 
-    /// The parts of the attack, the opening after them, and the chosen punish, all
-    /// on the clock of the attack.
-    fn timeline(
-        &mut self,
-        parts: &[Part],
-        shortest: Option<Ticks>,
-        usual: Option<Usual>,
-        punish: Option<&Row>,
-    ) -> Div {
+    /// The parts of the attack, the opening after them, and what the player does.
+    pub(super) fn timeline(&mut self, id: &'static str, clock: &Clock) -> Div {
         /// Beside the bar of the opening, for how long it usually is.
         const ROOM: f32 = 94.;
+        /// How wide a second needs to be for its number, and a letter of a name.
+        const SECOND: f32 = 30.;
+        const LETTER: f32 = 6.2;
         const AXIS: f32 = 14.;
-        let bounds = self
-            .ui
-            .bounds
-            .entry("fights-timeline".into())
-            .or_default()
-            .clone();
+        let bounds = self.ui.bounds.entry(id.into()).or_default().clone();
+        let &Clock {
+            ref parts,
+            opens,
+            shortest,
+            usual,
+            is_one,
+            ref you,
+        } = clock;
         let width = scale::units(bounds.get().size.width) - LANES;
         let time = |ticks: Ticks| ticks as f32 / 1e7;
-        let end = parts.iter().map(|part| part.until).max().unwrap_or(0);
+        let end = parts.iter().map(|part| part.1).max().unwrap_or(0);
+        let end = opens.unwrap_or(end);
         let mut last = time(end + usual.map(Usual::ticks).or(shortest).unwrap_or(0));
-        let mut scale = (width - ROOM) / last;
-        if let Some(until) = punish.and_then(|row| Some(row.start + row.measured.until_free()?)) {
+        let room = if is_one { 8. } else { ROOM };
+        let mut scale = (width - room) / last;
+        if let Some(until) = you.iter().map(|did| did.busy.unwrap_or(did.until)).max() {
             last = last.max(time(until));
             scale = scale.min((width - 8.) / last);
         }
@@ -543,6 +610,7 @@ impl Desktop {
                 .line_height(dp(LANE))
                 .text_color(rgb(color))
         });
+        let every = (SECOND / scale).ceil() as usize;
         let ticks = (0..=((width / scale).max(0.) as usize)).map(|second| {
             let left = LANES + second as f32 * scale;
             div()
@@ -558,38 +626,38 @@ impl Desktop {
                         .w(px(1.))
                         .bg(rgb(DIVIDER)),
                 )
-                .children((left < LANES + width - 14.).then(|| {
-                    div()
-                        .absolute()
-                        .bottom_0()
-                        .left(dp(3.))
-                        .text_size(dp(11.))
-                        .line_height(dp(AXIS))
-                        .text_color(rgb(DIM))
-                        .whitespace_nowrap()
-                        .child(format!("{second} s"))
-                }))
+                .children(
+                    (second % every == 0 && left < LANES + width - 14.).then(|| {
+                        div()
+                            .absolute()
+                            .bottom_0()
+                            .left(dp(3.))
+                            .text_size(dp(11.))
+                            .line_height(dp(AXIS))
+                            .text_color(rgb(DIM))
+                            .whitespace_nowrap()
+                            .child(format!("{second} s"))
+                    }),
+                )
         });
-        let boss = parts.iter().enumerate().map(|(place, part)| {
+        let boss = parts.iter().enumerate().map(|(place, &(at, until))| {
             let wide = |from: Ticks, until: Ticks| time(until.saturating_sub(from)) * scale;
             let number = div().child((place + 1).to_string());
             // Beside a bar too narrow for it, as long as no other part is there.
-            let before = place.checked_sub(1).map_or(0, |place| parts[place].until);
-            let number = if wide(part.at, part.until) >= 11. {
+            let before = place.checked_sub(1).map_or(0, |place| parts[place].1);
+            let number = if wide(at, until) >= 11. {
                 Some(number)
-            } else if wide(before, part.at) >= 20. {
+            } else if wide(before, at) >= 20. {
                 Some(number.absolute().right_full().pr(dp(2.)))
             } else if parts
                 .get(place + 1)
-                .is_none_or(|next| wide(part.until, next.at) >= 20.)
+                .is_none_or(|next| wide(until, next.0) >= 20.)
             {
                 Some(number.absolute().left_full().pl(dp(2.)))
             } else {
                 None
             };
-            bar(0, part.at, part.until, BOSS)
-                .text_center()
-                .children(number)
+            bar(0, at, until, BOSS).text_center().children(number)
         });
         let mut openings = Vec::new();
         let longer = |usual: &Usual| shortest.is_none_or(|least| usual.ticks() > least);
@@ -617,26 +685,32 @@ impl Desktop {
                 bar(1, end, end + shortest, KILLED)
                     .pl(dp(5.))
                     .overflow_hidden()
-                    .children((wide > 44.).then(|| match wide > 94. {
+                    .children((wide > 44.).then(|| match wide > 94. && !is_one {
                         true => format!("{} shortest", seconds(shortest)),
                         false => seconds(shortest),
                     })),
             );
             openings.push(line(end + shortest, 1.).bg(rgba((KILLED << 8) | 0x90)));
         }
-        let you = punish.into_iter().flat_map(|row| {
-            let free = row.measured.until_free();
-            let dodge = row.end().unwrap_or(row.start);
-            let name = row.key.moves.name();
-            let rest = free
-                .map(|free| row.start + free)
-                .filter(|free| *free > dodge)
-                .map(|free| bar(2, row.start, free, YOU).bg(rgba((YOU << 8) | 0x1c)));
-            let main = bar(2, row.start, dodge, YOU)
+        let you = you.iter().enumerate().flat_map(|(place, did)| {
+            let busy = did.busy.filter(|busy| *busy > did.until);
+            let rest = busy.map(|busy| bar(2, did.from, busy, YOU).bg(rgba((YOU << 8) | 0x1c)));
+            let color = if did.is_attack { YOU } else { MUTED };
+            let name = SharedString::from(did.name.clone());
+            let about = name.clone();
+            // Its beginning alone could be any of them.
+            let wide = time(did.until.saturating_sub(did.from)) * scale;
+            let fits = did.is_attack || name.chars().count() as f32 * LETTER + 8. <= wide;
+            let main = bar(2, did.from, did.until, color)
                 .pl(dp(5.))
                 .overflow_hidden()
-                .child(name);
-            rest.into_iter().chain([main])
+                .children(fits.then_some(name))
+                .id((id, place))
+                .tooltip(move |window, cx| {
+                    gpui::component::tooltip::Tooltip::new(about.clone()).build(window, cx)
+                });
+            let rest = rest.map(IntoElement::into_any_element);
+            rest.into_iter().chain([main.into_any_element()])
         });
         div()
             .w_full()

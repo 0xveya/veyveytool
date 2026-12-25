@@ -104,6 +104,7 @@ pub(super) enum InspectorAction {
     #[cfg(feature = "viewer3d")]
     View3d(View3dAction),
     OpenNote(u64),
+    NoteKind(notes::Kind),
     CloseNote,
     DeleteNote(u64),
     Attach(u64, NoteTarget),

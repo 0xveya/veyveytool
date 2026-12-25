@@ -62,6 +62,12 @@ impl Desktop {
                                 let action = Action::Fights(fights::Edit::Category(change));
                                 this.action(action, window, cx)
                             }
+                            #[cfg(feature = "inspector")]
+                            Field::StratName => {
+                                let change = fights::StratChange::Save;
+                                let action = Action::Fights(fights::Edit::Strat(change));
+                                this.action(action, window, cx)
+                            }
                             Field::PresetName => {
                                 this.action(Action::ConfirmPreset(context), window, cx)
                             }
@@ -169,6 +175,8 @@ impl Desktop {
                 .map(|(_, path)| path.clone())
                 .unwrap_or_default(),
             Field::CategoryName => self.category_draft_name(),
+            #[cfg(feature = "inspector")]
+            Field::StratName => self.fights.strats.suggested_name(),
             Field::Saves => self.saves.text.clone(),
             Field::SavesFilter => self.saves.filter.clone(),
             Field::HitRuns => (self.hits.picker.as_ref())
@@ -193,6 +201,8 @@ impl Desktop {
             Field::ActName => "Act name (empty to reset)",
             Field::PresetName => "Layout name",
             Field::CategoryName => "Name",
+            #[cfg(feature = "inspector")]
+            Field::StratName => "Name",
             Field::ItemPresetName(_) => "Name",
             Field::ImagePath(_) => "Path to a PNG, JPG, GIF or SVG",
             Field::WorkspaceName(_) => "Workspace name",

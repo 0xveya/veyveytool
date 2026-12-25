@@ -335,10 +335,14 @@ impl Desktop {
     pub(super) fn attacks_view(
         &mut self,
         context: FeatureContext,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if self.fights.opened.is_some() {
             return self.recorded_fight_view(context, cx);
+        }
+        if let Some(strats) = self.strats_view(context, window, cx) {
+            return strats;
         }
         let Some(list) = self.fights.form() else {
             let nothing = match (&self.fights.book, &self.fights.lists) {
