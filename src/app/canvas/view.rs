@@ -220,7 +220,9 @@ impl Desktop {
         let body = if view.overview() {
             self.canvas_card(view, index, slot, cx)
         } else {
-            self.leaf_view(Scope::Custom(view.id), slot, window, cx)
+            scale::zoomed(view.zoom, || {
+                self.leaf_view(Scope::Custom(view.id), slot, window, cx)
+            })
         };
         placed(view.frame_rect(frame))
             .child(body)

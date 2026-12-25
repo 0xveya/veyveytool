@@ -23,7 +23,7 @@ use std::{
 use veyveytool_core::custom::Slot;
 
 /// Below this zoom, panes render as overview cards instead of live panes.
-const OVERVIEW: f32 = 0.6;
+const OVERVIEW: f32 = 0.25;
 /// Length of an animated camera jump.
 const JUMP: Duration = Duration::from_millis(220);
 /// How far Alt+Shift+arrow moves the selection, in canvas units.
