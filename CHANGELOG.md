@@ -6,6 +6,12 @@ since your build.
 
 ## 0.6.7 — 2026-12-26
 
+### Added
+
+- Vim's keys in every note: motions, text objects, counts, registers, macros,
+  marks, visual modes, `/` and `:s`. The Vim button above a note turns them on,
+  as does Settings → General → Notes.
+
 ### Changed
 
 - Unpacking Elden Ring's files for a map or a model takes about a fifth less

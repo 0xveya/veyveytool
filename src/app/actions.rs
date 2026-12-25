@@ -172,6 +172,7 @@ impl Desktop {
             Action::InstallUpdate(commit) => self.install_update(commit, false, window, cx),
             Action::RestartApp => self.restart(window, cx),
             Action::NoteMode(mode) => self.persistence.note_mode = mode,
+            Action::NoteVim(is_on) => self.set_vim(is_on, cx),
             Action::OpenCustom(_)
             | Action::RenameCustom(_)
             | Action::NewCustom

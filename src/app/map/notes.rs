@@ -87,20 +87,14 @@ impl Desktop {
         games: &[GameEdition],
         cx: &mut Context<Self>,
     ) {
-        use gpui::base::input::{InlineToken, InputContent};
-        let text = state.read(cx).value().to_string();
-        let mut content = InputContent::new(text.clone());
-        for (range, target) in self.resolve_links(games, &text) {
+        use gpui::base::input::InlineToken;
+        let text = state.read(cx).value();
+        let tokens = (self.resolve_links(games, &text).into_iter()).map(|(range, target)| {
             let token = InlineToken::new(link_id(&target), text[range.clone()].to_owned())
                 .with_label(target.name().to_owned());
-            if let Ok(next) = content.clone().with_token(range, token) {
-                content = next;
-            }
-        }
-        state.update(cx, |state, cx| {
-            // A token may not cut through the caret while typing; retry later.
-            let _ = state.set_tokens(content, cx);
+            (range, token)
         });
+        self.set_note_tokens(state, tokens.collect(), cx);
     }
 
     /// Notes that link to `place` (workspace notes and other map notes).
@@ -167,12 +161,14 @@ impl Desktop {
 
     /// A notes text area whose `[[links]]` render as clickable chips.
     pub(in crate::app) fn note_editor(
-        &self,
+        &mut self,
         state: &Entity<gpui::component::input::TextareaState>,
-        cx: &Context<Self>,
-    ) -> gpui::component::input::Textarea {
+        size: EditorSize,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let desktop = cx.entity().downgrade();
-        gpui::component::input::Textarea::new(state)
+        let text_box = gpui::component::input::Textarea::new(state)
             .token(|token, _, _| {
                 let id = token.token().id().to_string();
                 let icon = link_icon(&id);
@@ -185,7 +181,8 @@ impl Desktop {
                 if let Some(desktop) = desktop.upgrade() {
                     desktop.update(cx, |this, cx| this.open_link(&id, window, cx));
                 }
-            })
+            });
+        self.note_box(state, text_box, size, window, cx)
     }
 
     /// Fuzzy picker of places and items that inserts a `[[link]]`.

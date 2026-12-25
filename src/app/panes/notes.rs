@@ -83,12 +83,9 @@ impl Desktop {
                 })
                 .into_any_element()
         });
-        let editor = mode.editor().then(|| {
-            self.note_editor(&state, cx)
-                .h_full()
-                .appearance(false)
-                .into_any_element()
-        });
+        let editor = mode
+            .editor()
+            .then(|| self.note_editor(&state, EditorSize::Fill, window, cx));
         let link = mode.editor().then(|| {
             self.icon_button(
                 format!("notes-link-{id}"),

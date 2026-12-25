@@ -100,6 +100,7 @@ impl Desktop {
         let sections: Vec<AnyElement> = match page {
             SettingsPage::General => vec![
                 self.appearance_view(scroll.clone(), window, cx),
+                self.notes_settings(cx),
                 self.setup_settings(cx),
             ],
             SettingsPage::Saves => self.saves_settings(&scroll, cx),
@@ -319,6 +320,17 @@ impl Desktop {
         (appearance.view())
             .id("settings-appearance")
             .on_prepaint(self.settings_anchor("Appearance", scroll, cx))
+            .into_any_element()
+    }
+
+    fn notes_settings(&self, cx: &Context<Self>) -> AnyElement {
+        let (name, vim) = ("Vim's keys", self.notes.settings.vim);
+        SettingsSection::new("Notes")
+            .setting(
+                name,
+                self.setting_switch("notes-vim", name, vim, Action::NoteVim(!vim), cx),
+            )
+            .view()
             .into_any_element()
     }
 

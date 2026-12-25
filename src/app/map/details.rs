@@ -618,7 +618,7 @@ impl Desktop {
                             cx,
                         )),
                 )
-                .child(self.note_editor(&state, cx).h(dp(120.))),
+                .child(self.note_editor(&state, EditorSize::Height(120.), window, cx)),
         )
     }
 

@@ -210,3 +210,19 @@ fn survives_any_keys() {
         }
     }
 }
+
+#[test]
+fn the_mouse_selects_too() {
+    let mut editor = Editor::new("one two three");
+    let view = View {
+        text: &editor.text,
+        cursor: 4,
+        shown: 0..1,
+    };
+    editor.vim.select(&view, 4..7);
+    assert_eq!(editor.vim.mode(), Mode::Visual);
+    editor.cursor = editor.vim.cursor();
+    assert_eq!(editor.cursor, 6);
+    editor.press("c2<Esc>");
+    assert_eq!(editor.text, "one 2 three");
+}

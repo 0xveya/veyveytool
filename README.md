@@ -20,7 +20,7 @@
 - Import from other save organizers, hit counters and practice tools.
 - 2D maps, and a 3D view of the game's levels.
 - Free camera with saved spots and paths.
-- Notes, and layouts you can build yourself.
+- Notes, with Vim's keys if you like, and layouts you can build yourself.
 - 7TV emotes as icons for saves, folders, profiles, workspaces and runs.
 - Global hotkeys for keyboard and controller.
 

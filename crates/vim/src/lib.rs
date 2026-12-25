@@ -214,6 +214,25 @@ impl Vim {
         keys.collect()
     }
 
+    pub fn cursor(&self) -> usize {
+        self.cursor
+    }
+
+    /// Selects `range`, for example because the mouse did: visual mode.
+    pub fn select(&mut self, view: &View, range: Range<usize>) {
+        self.catch_up(view);
+        if range.is_empty() || matches!(self.mode, Mode::Insert | Mode::Replace) {
+            return;
+        }
+        self.leave_visual();
+        self.pending.clear();
+        self.line = None;
+        self.anchor = range.start.min(self.text.len());
+        self.cursor = text::prev(&self.text, range.end.min(self.text.len()));
+        self.want = None;
+        self.mode = Mode::Visual;
+    }
+
     /// What a register has, without asking the clipboard.
     pub fn register(&self, name: char) -> Option<String> {
         self.registers.get(Some(name), &mut ()).map(|r| r.text)
@@ -226,25 +245,23 @@ impl Vim {
 
     /// Where the last search finds something, while it's being typed too.
     pub fn found(&self, text: &str) -> Vec<Range<usize>> {
-        if self.hides_found && self.line.is_none() {
-            return Vec::new();
-        }
-        let typed = self
-            .line
-            .as_ref()
-            .filter(|l| l.sign != ':')
-            .map(|l| &l.text);
-        let Some(pattern) = typed.or(self.search.as_ref().map(|s| &s.0)) else {
-            return Vec::new();
-        };
-        if pattern.is_empty() {
-            return Vec::new();
-        }
-        let Ok(pattern) = self.pattern(pattern) else {
+        let Some(pattern) = self.search() else {
             return Vec::new();
         };
         let found = pattern.find_iter(text).map(|m| m.range());
         found.filter(|r| !r.is_empty()).collect()
+    }
+
+    /// What to show as found.
+    fn search(&self) -> Option<regex::Regex> {
+        if self.hides_found && self.line.is_none() {
+            return None;
+        }
+        let typed = (self.line.as_ref())
+            .filter(|l| l.sign != ':')
+            .map(|l| &l.text);
+        let pattern = typed.or(self.search.as_ref().map(|s| &s.0))?;
+        self.pattern(pattern).ok().filter(|_| !pattern.is_empty())
     }
 
     pub fn key(&mut self, key: Key, view: &View, clipboard: &mut dyn Clipboard) -> Outcome {

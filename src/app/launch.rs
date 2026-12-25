@@ -4,7 +4,7 @@ use super::saver::Stored;
 use super::*;
 use std::sync::mpsc::{self, Receiver};
 use tokio::sync::watch;
-use veyveytool_core::ds1_practice::WindowGeometry;
+use veyveytool_core::{ds1_practice::WindowGeometry, note_settings::NoteSettings};
 
 /// Preferences the first frame needs.
 pub(super) struct Preferences {
@@ -13,6 +13,7 @@ pub(super) struct Preferences {
     pub(super) bindings: Bindings,
     pub(super) appearance: Appearance,
     pub(super) scale: Scale,
+    pub(super) notes: NoteSettings,
     /// Why some of them are the defaults, or nothing.
     pub(super) problems: String,
 }
@@ -36,12 +37,17 @@ impl Preferences {
             errors.push(format!("Load appearance: {error:#}"));
             Default::default()
         });
+        let notes = NoteSettings::load().unwrap_or_else(|error| {
+            errors.push(format!("Load how notes are written: {error:#}"));
+            Default::default()
+        });
         Self {
             pins,
             pages,
             bindings,
             appearance,
             scale,
+            notes,
             problems: errors.join("; "),
         }
     }
@@ -197,6 +203,7 @@ impl Launch {
         desktop.read_overlay();
         desktop.read_sending();
         desktop.listen_for_own_hotkeys(cx);
+        Desktop::listen_for_vim(cx);
         desktop.open_storage(self.stored, cx);
         fights::keep_time(cx);
         desktop

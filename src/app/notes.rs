@@ -1,0 +1,531 @@
+//! The text box of every note, with Vim's keys if they're on.
+use super::*;
+use gpui::base::input::{InlineToken, InputContent};
+use gpui::component::input::{Textarea, TextareaState};
+use std::ops::Range;
+use veyveytool_core::note_settings::NoteSettings;
+use veyveytool_vim::{Ask, Clipboard, Key, Mode, Scroll, View, Vim};
+
+/// How a note's text box looks where it is.
+#[derive(Clone, Copy)]
+pub(super) enum EditorSize {
+    /// As a box of this height.
+    Height(f32),
+    /// Without a frame, over everything there is.
+    Fill,
+}
+
+type Token = (Range<usize>, InlineToken);
+
+/// A text box of a note that was shown.
+struct Editor {
+    state: WeakEntity<TextareaState>,
+    vim: Vim,
+    cursor: usize,
+    /// What the text box said was selected after the last key: when that's
+    /// something else, the mouse was used.
+    left: Range<usize>,
+    selected: Vec<Range<usize>>,
+    message: Option<String>,
+    tokens: Vec<Token>,
+    /// The line that shows its links as they're written.
+    raw: Option<Range<usize>>,
+}
+
+impl Editor {
+    fn new(state: &Entity<TextareaState>, cx: &App) -> Self {
+        let mut vim = Vim::default();
+        vim.open(&state.read(cx).value());
+        Self {
+            state: state.downgrade(),
+            vim,
+            cursor: 0,
+            left: 0..0,
+            selected: Vec::new(),
+            message: None,
+            tokens: Vec::new(),
+            raw: None,
+        }
+    }
+
+    /// Where Vim's cursor is, unless the mouse has put it elsewhere.
+    fn cursor(&self, state: &TextareaState) -> usize {
+        if state.selected_range() == self.left && self.cursor <= state.text().len() {
+            self.cursor
+        } else {
+            state.cursor()
+        }
+    }
+
+    /// Shows the links outside of the raw line by their names.
+    fn show_tokens(&self, state: &Entity<TextareaState>, cx: &mut App) {
+        let raw = self.raw.clone();
+        let is_shown = |range: &Range<usize>| {
+            (raw.as_ref()).is_none_or(|raw| range.end <= raw.start || raw.end < range.start)
+        };
+        let shown = self.tokens.iter().filter(|(range, _)| is_shown(range));
+        state.update(cx, |state, cx| {
+            let mut content = InputContent::new(state.value());
+            for (range, token) in shown {
+                if let Ok(next) = content.clone().with_token(range.clone(), token.clone()) {
+                    content = next;
+                }
+            }
+            // One may not cut through the selection; the next change tries again.
+            let _ = state.set_tokens(content, cx);
+        });
+    }
+}
+
+pub(super) struct NoteEditors {
+    pub(super) settings: NoteSettings,
+    editors: HashMap<EntityId, Editor>,
+}
+
+impl NoteEditors {
+    pub(super) fn new(settings: NoteSettings) -> Self {
+        Self {
+            settings,
+            editors: HashMap::new(),
+        }
+    }
+}
+
+struct SystemClipboard<'a>(&'a mut App);
+
+impl Clipboard for SystemClipboard<'_> {
+    fn get(&mut self) -> Option<String> {
+        self.0.read_from_clipboard()?.text()
+    }
+
+    fn set(&mut self, text: &str) {
+        (self.0).write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+    }
+}
+
+/// The key as Vim knows it. `None` for those that are the app's.
+fn vim_key(keystroke: &gpui::Keystroke, mode: Mode) -> Option<Key> {
+    let held = keystroke.modifiers;
+    if held.platform {
+        return None;
+    }
+    let name = keystroke.key.as_str();
+    if held.control && !held.alt {
+        let is_typing = matches!(mode, Mode::Insert | Mode::Replace);
+        let known = if is_typing { "[wu" } else { "[rvduefbyax" };
+        let mut chars = name.chars();
+        let c = chars.next().filter(|_| chars.next().is_none())?;
+        return (!held.shift && known.contains(c)).then_some(Key::Ctrl(c));
+    }
+    // AltGr writes characters; Alt alone is for the app.
+    if held.alt && !held.control {
+        return None;
+    }
+    Some(match name {
+        "escape" => Key::Esc,
+        "enter" => Key::Enter,
+        "tab" if !held.shift => Key::Tab,
+        "backspace" => Key::Backspace,
+        "delete" => Key::Delete,
+        "left" => Key::Left,
+        "right" => Key::Right,
+        "up" => Key::Up,
+        "down" => Key::Down,
+        "home" => Key::Home,
+        "end" => Key::End,
+        "space" => Key::Char(' '),
+        _ => {
+            let mut chars = keystroke.key_char.as_deref()?.chars();
+            let c = chars.next().filter(|_| chars.next().is_none())?;
+            Key::Char(c)
+        }
+    })
+}
+
+fn mode_name(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Normal => "NORMAL",
+        Mode::Insert => "INSERT",
+        Mode::Replace => "REPLACE",
+        Mode::Visual => "VISUAL",
+        Mode::VisualLine => "V-LINE",
+        Mode::VisualBlock => "V-BLOCK",
+    }
+}
+
+fn line_of(text: &str, at: usize) -> Range<usize> {
+    let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+    let end = text[at..].find('\n').map_or(text.len(), |i| at + i);
+    start..end
+}
+
+/// The parts of `range` that are each in one line, with a bit of the empty
+/// ones.
+fn lines_of(text: &str, range: &Range<usize>) -> Vec<Range<usize>> {
+    let mut lines = Vec::new();
+    let mut at = range.start;
+    while at < range.end {
+        let end = line_of(text, at).end.min(range.end);
+        lines.push(at..end);
+        at = end + 1;
+    }
+    lines
+}
+
+impl Desktop {
+    /// Hears every key before anything else does.
+    pub(super) fn listen_for_vim(cx: &mut Context<Self>) {
+        let desktop = cx.weak_entity();
+        cx.intercept_keystrokes(move |event, window, cx| {
+            let taken = desktop.update(cx, |this, cx| this.vim_key(&event.keystroke, window, cx));
+            if taken.unwrap_or(false) {
+                cx.stop_propagation();
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn set_vim(&mut self, is_on: bool, cx: &mut Context<Self>) {
+        self.notes.settings.vim = is_on;
+        self.save_now(saver::SaveTarget::NoteSettings, cx);
+        for editor in self.notes.editors.values_mut() {
+            if let Some(state) = editor.state.upgrade() {
+                editor.vim = Vim::default();
+                editor.vim.open(&state.read(cx).value());
+            }
+            editor.selected.clear();
+            editor.message = None;
+        }
+        cx.notify();
+    }
+
+    /// Whether the key was one for the note that has the focus.
+    fn vim_key(
+        &mut self,
+        keystroke: &gpui::Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        use gpui::component::WindowExt as _;
+        if !self.notes.settings.vim {
+            return false;
+        }
+        let Some(focused) = window.focused_input(cx) else {
+            return false;
+        };
+        let Some(state) = focused.as_textarea() else {
+            return false;
+        };
+        let Some(editor) = self.notes.editors.get_mut(&state.entity_id()) else {
+            return false;
+        };
+        let was = editor.vim.mode();
+        let Some(key) = vim_key(keystroke, was) else {
+            return false;
+        };
+        let (text, cursor, selection, shown) = {
+            let state = state.read(cx);
+            (
+                state.value(),
+                editor.cursor(state),
+                state.selected_range(),
+                state.visible_row_range().unwrap_or(0..1),
+            )
+        };
+        let view = |cursor| View {
+            text: &text,
+            cursor,
+            shown: shown.clone(),
+        };
+        // Escape with nothing to leave goes on to the app.
+        if key == Key::Esc && was == Mode::Normal && editor.vim.pending().is_empty() {
+            return false;
+        }
+        let is_typing = matches!(was, Mode::Insert | Mode::Replace);
+        if selection != editor.left && !selection.is_empty() && !is_typing {
+            editor.vim.select(&view(cursor), selection);
+        }
+        let cursor = if editor.vim.mode() == was {
+            cursor
+        } else {
+            editor.vim.cursor()
+        };
+        let outcome = editor.vim.key(key, &view(cursor), &mut SystemClipboard(cx));
+        editor.message = outcome.message;
+        if !outcome.is_handled {
+            editor.selected.clear();
+            return false;
+        }
+        editor.cursor = outcome.cursor;
+        editor.selected = outcome.selected;
+        let is_block = editor.vim.mode() == Mode::VisualBlock;
+        let selected = editor.selected.first().filter(|_| !is_block).cloned();
+        editor.left = state.update(cx, |state, cx| {
+            if let Some(edit) = outcome.edit {
+                // A link would be taken as a whole.
+                let _ = state.set_tokens(InputContent::new(state.value()), cx);
+                state.set_selected_range(edit.range, cx);
+                state.replace(edit.text, window, cx);
+            }
+            match selected {
+                Some(range) => {
+                    let is_reversed = outcome.cursor == range.start;
+                    state.set_selected_range_with_direction(range, is_reversed, cx);
+                }
+                None => state.set_selected_range(outcome.cursor..outcome.cursor, cx),
+            }
+            state.selected_range()
+        });
+        let state = state.clone();
+        for ask in outcome.asks {
+            match ask {
+                // Notes save themselves.
+                Ask::Save => {}
+                Ask::Close => window.focus(&self.ui.focus, cx),
+                Ask::Scroll(to) => scroll(&state, to, cx),
+            }
+        }
+        self.show_raw_line(&state, true, cx);
+        cx.notify();
+        true
+    }
+
+    /// The line with the cursor has its links as they're written, so that
+    /// Vim's keys can go through them.
+    fn show_raw_line(
+        &mut self,
+        state: &Entity<TextareaState>,
+        is_focused: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let is_vim = self.notes.settings.vim;
+        let Some(editor) = self.notes.editors.get_mut(&state.entity_id()) else {
+            return;
+        };
+        let raw = (is_vim && is_focused).then(|| {
+            let state = state.read(cx);
+            line_of(&state.value(), editor.cursor(state))
+        });
+        if raw != editor.raw {
+            editor.raw = raw;
+            editor.show_tokens(state, cx);
+        }
+    }
+
+    /// Shows these parts of a note as links.
+    pub(super) fn set_note_tokens(
+        &mut self,
+        state: &Entity<TextareaState>,
+        tokens: Vec<Token>,
+        cx: &mut Context<Self>,
+    ) {
+        let editors = &mut self.notes.editors;
+        editors.retain(|_, editor| editor.state.upgrade().is_some());
+        let editor = (editors.entry(state.entity_id())).or_insert_with(|| Editor::new(state, cx));
+        editor.tokens = tokens;
+        if editor.raw.is_some() {
+            let state = state.read(cx);
+            editor.raw = Some(line_of(&state.value(), editor.cursor(state)));
+        }
+        editor.show_tokens(state, cx);
+    }
+
+    /// The text box of a note. `text_box` says what its links do.
+    pub(super) fn note_box(
+        &mut self,
+        state: &Entity<TextareaState>,
+        text_box: Textarea,
+        size: EditorSize,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let is_focused = state.read(cx).focus_handle(cx).is_focused(window);
+        self.show_raw_line(state, is_focused, cx);
+        let text_box = match size {
+            EditorSize::Height(_) => text_box.h_full(),
+            EditorSize::Fill => text_box.h_full().appearance(false),
+        };
+        let editor =
+            (self.notes.editors.get(&state.entity_id())).filter(|_| self.notes.settings.vim);
+        let accent = self.ui.appearance.accent();
+        column()
+            .w_full()
+            .map(|column| match size {
+                EditorSize::Height(height) => column.h(dp(height)),
+                EditorSize::Fill => column.h_full(),
+            })
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(text_box)
+                    .children(
+                        editor
+                            .filter(|_| is_focused)
+                            .map(|editor| vim_marks(state, editor, accent, cx)),
+                    ),
+            )
+            .children(editor.map(|editor| vim_line(editor, accent)))
+            .into_any_element()
+    }
+}
+
+fn scroll(state: &Entity<TextareaState>, to: Scroll, cx: &mut App) {
+    state.update(cx, |state, cx| {
+        let Some(height) = state.line_height() else {
+            return;
+        };
+        let height = f64::from(f32::from(height));
+        let by = match to {
+            Scroll::LineDown => -height,
+            Scroll::LineUp => height,
+            Scroll::Top | Scroll::Center | Scroll::Bottom => {
+                let at = state.cursor();
+                let bounds = state.input_bounds();
+                let Some(line) = state.range_to_bounds(&(at..at)) else {
+                    return;
+                };
+                let room = bounds.size.height - line.size.height;
+                let goal = match to {
+                    Scroll::Top => px(0.),
+                    Scroll::Center => room / 2.,
+                    _ => room,
+                };
+                f64::from(f32::from(bounds.top() + goal - line.top()))
+            }
+        };
+        state.scroll_by_y_f64(by, cx);
+    });
+}
+
+/// Draws what the text box can't: the cursor on a character, blocks, and what
+/// a search finds.
+fn vim_marks(state: &Entity<TextareaState>, editor: &Editor, accent: u32, cx: &App) -> AnyElement {
+    let state = state.clone();
+    let mode = editor.vim.mode();
+    let is_block = mode == Mode::VisualBlock;
+    let selected = if is_block {
+        editor.selected.clone()
+    } else {
+        Vec::new()
+    };
+    let text = state.clone();
+    let (cursor, left) = (editor.cursor, editor.left.clone());
+    let has_cursor = !matches!(mode, Mode::Insert | Mode::Replace);
+    let found = editor.vim.found(&state.read(cx).value());
+    canvas(
+        |_, _, _| (),
+        move |_, (), window, cx| {
+            let state = text.read(cx);
+            let value = state.value();
+            let bounds = state.input_bounds();
+            let cursor = if state.selected_range() == left && cursor <= value.len() {
+                cursor
+            } else {
+                state.cursor()
+            };
+            let mut quads = Vec::new();
+            let place = |range: &Range<usize>, color: Rgba| {
+                let mut bounds = state.range_to_bounds(range)?;
+                bounds.size.width = bounds.size.width.max(bounds.size.height * 0.4);
+                Some(gpui::fill(bounds, color))
+            };
+            for found in &found {
+                let lines = lines_of(&value, found);
+                quads.extend(lines.iter().filter_map(|l| place(l, rgba(0xf0c27a40))));
+            }
+            for range in &selected {
+                let lines = lines_of(&value, range);
+                quads.extend(
+                    lines
+                        .iter()
+                        .filter_map(|l| place(l, rgba(accent << 8 | 0x40))),
+                );
+            }
+            if has_cursor {
+                let next = value[cursor..].chars().next().filter(|c| *c != '\n');
+                let end = cursor + next.map_or(0, char::len_utf8);
+                quads.extend(place(&(cursor..end), rgba(accent << 8 | 0x90)));
+            }
+            window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
+                for quad in quads {
+                    window.paint_quad(quad);
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_full()
+    .into_any_element()
+}
+
+/// The mode, and what was typed of a command so far.
+fn vim_line(editor: &Editor, accent: u32) -> Div {
+    let pending = editor.vim.pending();
+    let is_line = pending.starts_with([':', '/', '?']);
+    let recording = editor.vim.recording().map(|name| format!("@{name}"));
+    row()
+        .h(dp(18.))
+        .px_1()
+        .gap_2()
+        .flex_shrink_0()
+        .border_t_1()
+        .border_color(rgb(DIVIDER))
+        .text_size(dp(11.))
+        .font_family("monospace")
+        .child(
+            div()
+                .text_color(rgb(accent))
+                .child(mode_name(editor.vim.mode())),
+        )
+        .children(recording.map(|name| div().text_color(rgb(0xf85149)).child(name)))
+        .when(is_line, |line| line.child(label(pending.clone())))
+        .children((editor.message.clone()).map(|message| muted(message).truncate()))
+        .child(div().flex_1())
+        .when(!is_line, |line| line.child(label(pending)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Key, Mode, gpui, line_of, lines_of, vim_key};
+
+    fn pressed(keys: &'static str, typed: Option<&'static str>) -> gpui::Keystroke {
+        gpui::Keystroke {
+            key_char: typed.map(Into::into),
+            ..gpui::Keystroke::parse(keys).unwrap()
+        }
+    }
+
+    #[test]
+    fn vim_takes_its_keys_and_leaves_those_of_the_app() {
+        let normal = |keys, typed| vim_key(&pressed(keys, typed), Mode::Normal);
+        assert_eq!(normal("shift-4", Some("$")), Some(Key::Char('$')));
+        assert_eq!(normal("space", Some(" ")), Some(Key::Char(' ')));
+        assert_eq!(normal("escape", None), Some(Key::Esc));
+        assert_eq!(normal("ctrl-d", None), Some(Key::Ctrl('d')));
+        // AltGr writes brackets on some keyboards.
+        assert_eq!(normal("ctrl-alt-8", None), None);
+        for keys in ["ctrl-k", "ctrl-s", "alt-1", "ctrl-shift-v", "super-d", "f5"] {
+            assert_eq!(normal(keys, None), None, "{keys}");
+        }
+    }
+
+    #[test]
+    fn while_typing_pasting_stays_as_it_is() {
+        let typing = |keys| vim_key(&pressed(keys, None), Mode::Insert);
+        assert_eq!(typing("ctrl-v"), None);
+        assert_eq!(typing("ctrl-a"), None);
+        assert_eq!(typing("ctrl-w"), Some(Key::Ctrl('w')));
+        assert_eq!(typing("escape"), Some(Key::Esc));
+    }
+
+    #[test]
+    fn selections_are_drawn_line_by_line() {
+        let text = "one\n\nthree";
+        assert_eq!(lines_of(text, &(1..8)), [1..3, 4..4, 5..8]);
+        assert_eq!(lines_of(text, &(0..5)), [0..3, 4..4]);
+        assert_eq!(line_of(text, 4), 4..4);
+        assert_eq!(line_of(text, 10), 5..10);
+    }
+}

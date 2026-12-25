@@ -87,6 +87,7 @@ veyveytool-notes = { path = "crates/notes", optional = true }
 veyveytool-notices = { path = "crates/notices" }
 veyveytool-thumbnails = { path = "crates/thumbnails", optional = true }
 veyveytool-unpacker = { path = "crates/unpacker", optional = true, default-features = false, features = ["cli"] }
+veyveytool-vim = { path = "crates/vim" }
 gpui-kit = "0.11.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

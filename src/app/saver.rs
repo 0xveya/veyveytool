@@ -15,6 +15,7 @@ pub(super) enum SaveTarget {
     Sidebar,
     /// The size of the interface.
     Scale,
+    NoteSettings,
     Layouts,
     /// The order of groups, and what is hidden.
     Pages,
@@ -185,6 +186,7 @@ impl SaveTarget {
             Self::Workspaces => "workspaces",
             Self::Sidebar => "the sidebar",
             Self::Scale => "the size",
+            Self::NoteSettings => "how notes are written",
             Self::HitLook => "how hits look",
             Self::Layouts => "pane layouts",
             Self::Pages => "how pages are arranged",
@@ -318,6 +320,10 @@ impl Desktop {
             SaveTarget::Scale => {
                 let scale = self.ui.scale;
                 Box::new(move || scale.save().map(|()| Vec::new()))
+            }
+            SaveTarget::NoteSettings => {
+                let settings = self.notes.settings;
+                Box::new(move || settings.save().map(|()| Vec::new()))
             }
             SaveTarget::Layouts => {
                 let layouts = self.panes.layouts.clone();
@@ -644,11 +650,25 @@ impl Desktop {
                 .tooltip(mode.tip()),
             );
         }
+        let vim = self.notes.settings.vim;
+        let vim = self
+            .button(
+                format!("note-vim-{id}"),
+                "Vim",
+                Action::NoteVim(!vim),
+                true,
+                cx,
+            )
+            .ghost()
+            .xsmall()
+            .selected(vim)
+            .tooltip("Vim's keys in every note");
         row()
             .h(dp(28.))
             .gap_1()
             .flex_shrink_0()
             .child(modes)
+            .child(vim)
             .child(div().flex_1())
             .children(self.save_indicator(target))
             .children(extra)

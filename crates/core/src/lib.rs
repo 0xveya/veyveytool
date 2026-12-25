@@ -30,6 +30,7 @@ pub mod input;
 pub mod ipc;
 pub mod library;
 pub mod maps;
+pub mod note_settings;
 #[cfg(feature = "overlay")]
 pub mod overlay;
 pub mod own;

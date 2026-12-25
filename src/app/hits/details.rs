@@ -539,7 +539,7 @@ impl Desktop {
         column()
             .gap_1()
             .child(card_title("Notes"))
-            .child(self.note_editor(&state, cx).h(dp(110.)))
+            .child(self.note_editor(&state, EditorSize::Height(110.), window, cx))
             .into_any_element()
     }
 

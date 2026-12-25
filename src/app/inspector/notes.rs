@@ -224,7 +224,7 @@ impl Desktop {
         });
         let editor = mode.editor().then(|| {
             let desktop = cx.entity().downgrade();
-            gpui::component::input::Textarea::new(&state)
+            let text_box = gpui::component::input::Textarea::new(&state)
                 .token(|token, _, _| {
                     gpui::component::input::InputToken::new(token).text_color(rgb(ATTACK))
                 })
@@ -235,8 +235,8 @@ impl Desktop {
                             this.open_reference(title, id, &token, window, cx)
                         });
                     }
-                })
-                .h(dp(150.))
+                });
+            self.note_box(&state, text_box, EditorSize::Height(150.), window, cx)
         });
         column()
             .gap_1()
@@ -254,20 +254,15 @@ impl Desktop {
         state: &Entity<gpui::component::input::TextareaState>,
         cx: &mut Context<Self>,
     ) {
-        use gpui::base::input::{InlineToken, InputContent};
-        let text = state.read(cx).value().to_string();
-        let mut content = InputContent::new(text.clone());
-        for (i, reference) in veyveytool_notes::references(&text).into_iter().enumerate() {
-            let token =
-                InlineToken::new(format!("ref:{i}"), text[reference.span.clone()].to_owned())
-                    .with_label(reference.label());
-            if let Ok(next) = content.clone().with_token(reference.span.clone(), token) {
-                content = next;
-            }
-        }
-        state.update(cx, |state, cx| {
-            let _ = state.set_tokens(content, cx);
+        use gpui::base::input::InlineToken;
+        let text = state.read(cx).value();
+        let references = veyveytool_notes::references(&text).into_iter().enumerate();
+        let tokens = references.map(|(i, reference)| {
+            let source = text[reference.span.clone()].to_owned();
+            let token = InlineToken::new(format!("ref:{i}"), source).with_label(reference.label());
+            (reference.span, token)
         });
+        self.set_note_tokens(state, tokens.collect(), cx);
     }
 
     /// Follow a `[[...]]` link: attacks open their timeline, media open.

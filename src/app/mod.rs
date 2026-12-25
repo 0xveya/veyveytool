@@ -22,6 +22,7 @@ mod map;
 #[cfg(feature = "viewer3d")]
 mod map3d;
 mod mock;
+mod notes;
 mod osd;
 mod panes;
 mod saver;
@@ -64,6 +65,7 @@ use veyveytool_core::{
 
 use app_icon::{APP_ICON, default_app_icon, install_desktop_icon, load_app_icon, stored_app_icon};
 use choices::Choice;
+use notes::EditorSize;
 use palette::{Chosen, Palette, PickItem};
 use scale::dp;
 
@@ -172,6 +174,7 @@ enum Action {
     RenameCustom(u64),
     /// Switch a note editor between editing and its Markdown preview.
     NoteMode(saver::NoteMode),
+    NoteVim(bool),
     CheckUpdates,
     InstallUpdate(String),
     RestartApp,
@@ -290,6 +293,7 @@ pub(super) struct Desktop {
     maps: map::MapState,
     saves: saves::Saves,
     hits: hits::Hits,
+    notes: notes::NoteEditors,
     icons: icons::IconState,
     #[cfg(feature = "overlay")]
     game_panel: game_panel::PanelState,
@@ -322,6 +326,7 @@ fn set_theme(appearance: Appearance, cx: &mut App) {
         theme.colors.button_primary_foreground = rgb(BG).into();
         theme.colors.button_primary_hover = accent.opacity(0.9);
         theme.colors.button_primary_active = accent.opacity(0.8);
+        theme.colors.selection = accent.opacity(0.35);
         theme.colors.list = rgb(POPUP).into();
         theme.colors.list_hover = rgb(POPUP_HOVER).into();
         theme.colors.list_active = rgb(POPUP_HOVER).into();
@@ -399,6 +404,7 @@ impl Desktop {
             bindings,
             appearance,
             scale,
+            notes,
             problems: status,
         } = preferences;
         let mut desktop = Self {
@@ -425,6 +431,7 @@ impl Desktop {
             maps: Default::default(),
             saves: Default::default(),
             hits: Default::default(),
+            notes: notes::NoteEditors::new(notes),
             icons: Default::default(),
             #[cfg(feature = "overlay")]
             game_panel: Default::default(),

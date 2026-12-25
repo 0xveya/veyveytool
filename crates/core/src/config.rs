@@ -89,6 +89,7 @@ fn set_aside_damaged_in(dir: &Path) -> Vec<String> {
         check::<crate::ds1_practice::Settings>(dir.join(crate::ds1_practice::FILE)),
         check::<crate::ds1_practice::WindowGeometry>(dir.join(crate::ds1_practice::WINDOW_FILE)),
         check::<crate::keybind::Config>(dir.join(crate::keybind::FILE)),
+        check::<crate::note_settings::NoteSettings>(dir.join(crate::note_settings::FILE)),
         check::<crate::saves::Preferences>(dir.join(crate::saves::Preferences::FILE)),
         check::<crate::sidebar::Sidebar>(dir.join(crate::sidebar::FILE)),
         check::<crate::startup_spawn::Settings>(dir.join(crate::startup_spawn::FILE)),
