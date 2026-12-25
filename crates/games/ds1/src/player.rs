@@ -210,6 +210,7 @@ stat!(Intelligence, Stat::Intelligence);
 stat!(Faith, Stat::Faith);
 
 unit_command!(Heal { Hp.set(MaxHp.get()?) });
+unit_command!(Die { Hp.set(0) });
 unit_command!(Rtsr { Hp.set(MaxHp.get()?.saturating_mul(20).saturating_div(100).saturating_sub(1)) });
 unit_command!(GiveSouls { Souls.set(Souls.get()?.saturating_add(10_000).min(999_999_999)) });
 unit_command!(RestoreCasts {

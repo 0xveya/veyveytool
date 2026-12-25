@@ -18,6 +18,7 @@ since your build.
   Utility: freeze the world, no roll, guaranteed drops, disable events, hide the
   map, objects, characters or effects, and draw hitboxes, collision, ragdolls,
   event areas, paths and what enemies see.
+- Dark Souls Remastered: die, and hide the map, objects, characters or effects.
 - The target view says who you target in Dark Souls Remastered and III.
 
 ## 0.5.49 — 2026-12-25

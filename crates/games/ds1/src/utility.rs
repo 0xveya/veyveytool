@@ -3,6 +3,11 @@ use {
     veyveytool_game::{toggle_command, unit_command, value_command},
     veyveytool_memory::{
         address::{ChainReadExt, Pointer},
+        aob_scanner::{
+            cached_scan,
+            pattern::{AddressingMode, AobScan},
+        },
+        game_version::Game,
         sys::{
             self,
             sys_error::{SysError, SysResult},
@@ -184,3 +189,45 @@ fn set_bkh_indicator(state: bool) -> anyhow::Result<()> {
         )?)
     })
 }
+
+/// Where the game compares the first of the bytes that say what it shows.
+static SHOWN: AobScan = AobScan {
+    name: "Hiding things",
+    pattern: "80 3D ?? ?? ?? ?? 00 BE 00 00 00 80",
+    scan_origin: 0,
+    offset: 2,
+    scan_mode: AddressingMode::Relative {
+        bytes_to_next_instr: 5,
+    },
+};
+
+/// What the game shows, in the order it keeps it.
+#[derive(Clone, Copy)]
+enum Shown {
+    Map,
+    Objects,
+    Characters,
+    Effects,
+}
+
+impl Shown {
+    fn pointer(self) -> SysResult<Pointer> {
+        mem::ensure_game()?;
+        let feature = SHOWN.name;
+        let first = cached_scan(&SHOWN).map_err(|_| SysError::UnsupportedFeature { feature })?;
+        Ok(Pointer::new(first + self as u64, Some(Game::DarkSouls1)))
+    }
+}
+
+macro_rules! hide_command {
+    ($name:ident, $what:path) => {
+        toggle_command!($name {
+            is: { sys::read::<u8>($what.pointer()?).map(|shown| shown == 0) }
+            set(state): { Ok(sys::write($what.pointer()?, u8::from(!state))?) }
+        });
+    };
+}
+hide_command!(HideMap, Shown::Map);
+hide_command!(HideObjects, Shown::Objects);
+hide_command!(HideCharacters, Shown::Characters);
+hide_command!(HideEffects, Shown::Effects);
