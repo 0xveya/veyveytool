@@ -76,9 +76,11 @@ fn n(e: Option<&Expr>) -> String {
 pub fn question(key: &str) -> String {
     let text = condition(&expr::expr(&format!("ai:{key}")), &Bindings::new());
     if text.is_empty() {
-        key.to_owned()
-    } else {
-        text
+        return key.to_owned();
+    }
+    match text.strip_suffix(" > 0") {
+        Some(timer) if timer.starts_with("timer #") => format!("{timer} runs"),
+        _ => text,
     }
 }
 
@@ -109,6 +111,13 @@ pub fn query(e: &Expr) -> Option<String> {
             n(a.get(3)),
             n(a.last())
         ),
+        // Elden Ring's scripts keep the answer as "EnemyDown_Flg".
+        "HasSpecialEffectId"
+            if target(a.first()) == "you"
+                && matches!(n(a.get(1)).as_str(), "30" | "90" | "6992") =>
+        {
+            "you are down".into()
+        }
         "HasSpecialEffectId" => format!(
             "{} {} special effect {}",
             target(a.first()),

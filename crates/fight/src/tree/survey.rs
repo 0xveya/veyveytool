@@ -1,6 +1,8 @@
 //! Builds the [`Tree`]: runs the fight over situations and keeps what differs.
 use super::sweep::{ARC_STEP, Picks, Sweep, arcs, close, close_all, percent, same_ranges};
-use super::{ActNode, Combo, ComboRange, ComboSide, First, Phase, Range, Side, State, Tree};
+use super::{
+    ActNode, Combo, ComboRange, ComboSide, First, Phase, Range, Side, Special, State, Tree,
+};
 use crate::{Fight, Odds, Outcome, Situation, Step};
 use std::collections::BTreeMap;
 
@@ -36,16 +38,36 @@ impl Fight {
             .map(|(act, sit)| (*act, self.act_node(*act, sit)))
             .collect();
         let watches = self.watches(&situations);
+        let assumptions = self.open_questions(&states, &situations);
         Tree {
+            specials: self.special_cases(&assumptions, &states, &situations),
             combos: self.combos(&acts, &watches, &situations),
             watches,
             signals: BTreeMap::new(),
-            assumptions: self.open_questions(&states, &situations),
+            starts: BTreeMap::new(),
+            assumptions,
             acts,
             after: self.after_plan(base),
             incomplete: survey.incomplete,
             states,
         }
+    }
+
+    /// Its special cases, without those the phases already begin with.
+    fn special_cases(
+        &self,
+        assumptions: &BTreeMap<String, bool>,
+        states: &[State],
+        situations: &[Vec<Situation>],
+    ) -> Vec<Special> {
+        let phases = states.iter().flat_map(|state| &state.phases);
+        let first: Vec<u32> = phases
+            .flat_map(|phase| &phase.first)
+            .filter_map(|first| first.act)
+            .collect();
+        let mut specials = self.specials(assumptions, situations);
+        specials.retain(|special| special.acts.iter().any(|(act, _)| !first.contains(act)));
+        specials
     }
 
     fn act_node(&self, act: u32, sit: &Situation) -> ActNode {
@@ -643,7 +665,9 @@ impl Survey<'_> {
 }
 
 /// Every phase's situation and its place in [`Tree::states`].
-fn places(situations: &[Vec<Situation>]) -> impl Iterator<Item = ((usize, usize), &Situation)> {
+pub(super) fn places(
+    situations: &[Vec<Situation>],
+) -> impl Iterator<Item = ((usize, usize), &Situation)> {
     situations.iter().enumerate().flat_map(|(state, phases)| {
         let place = move |(phase, sit)| ((state, phase), sit);
         phases.iter().enumerate().map(place)
@@ -669,7 +693,7 @@ fn picks(odds: &Odds) -> Picks {
 }
 
 /// `sit` at the places phases and states are compared by.
-fn spots(sit: &Situation) -> impl Iterator<Item = Situation> + '_ {
+pub(super) fn spots(sit: &Situation) -> impl Iterator<Item = Situation> + '_ {
     [1.0f32, 3.0, 6.0, 10.0, 15.0]
         .into_iter()
         .flat_map(|distance| [0.0f32, 90.0, 180.0, 270.0].map(|angle| (distance, angle)))
@@ -738,4 +762,4 @@ fn same_combo_ranges(a: &[ComboRange], b: &[ComboRange]) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

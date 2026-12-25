@@ -18,12 +18,13 @@ pub mod human;
 mod tree;
 
 pub use tree::{
-    ActNode, Combo, ComboRange, ComboSide, First, Phase, Range, Side, State, Tree, Zone,
+    ActNode, Cause, Combo, ComboRange, ComboSide, First, Follow, Phase, Place, Plan, Range, Side,
+    Special, State, Tree, Zone,
 };
 
 use eval::{Interp, Program, Val};
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use veyveytool_luadec::{Block, Exit, FunctionView, Graph, Stmt as LuaStmt};
 
 /// Where the player is and what the AI can see.
@@ -41,6 +42,9 @@ pub struct Situation {
     /// Answers to questions the overview cannot know (special effects,
     /// places, timers), keyed as in [`Odds::assumptions`].
     pub flags: BTreeMap<String, bool>,
+    /// Special effects on the boss: the ones it starts with. An answer in
+    /// `flags` counts more.
+    pub effects: BTreeSet<i64>,
     /// The watched effect that just started on it, in [`Fight::combo`].
     pub signal: Option<i64>,
 }
@@ -54,6 +58,7 @@ impl Default for Situation {
             player_hp: 1.0,
             numbers: BTreeMap::new(),
             flags: BTreeMap::new(),
+            effects: BTreeSet::new(),
             signal: None,
         }
     }
@@ -94,8 +99,28 @@ impl Step {
     }
 }
 
+/// Where `StepSafety` prefers to go: its first four numbers weigh front, back,
+/// left and right, wherever there is room.
+fn safe_step(front: Option<f64>, rest: &[Val]) -> Option<&'static str> {
+    let weight = |index: usize| match rest.get(index) {
+        Some(Val::Num(weight)) => *weight,
+        _ => 0.,
+    };
+    let ways = [
+        (front.unwrap_or(0.), "StepForward"),
+        (weight(0), "StepBack"),
+        (weight(1).max(weight(2)), "StepAside"),
+    ];
+    let most = ways.iter().map(|(weight, _)| *weight).fold(0., f64::max);
+    let mut best = ways
+        .iter()
+        .filter(|(weight, _)| *weight > 0. && *weight >= most);
+    let way = best.next().map(|(_, way)| *way);
+    way.filter(|_| best.next().is_none())
+}
+
 impl Step {
-    pub fn from_goal(goal: &str, anim: Option<f64>, _rest: &[Val]) -> Self {
+    pub fn from_goal(goal: &str, anim: Option<f64>, rest: &[Val]) -> Self {
         let short = goal
             .trim_start_matches("GOAL_COMMON_")
             .trim_start_matches("GOAL_");
@@ -106,6 +131,12 @@ impl Step {
             return Step::Attack {
                 anim,
                 goal: short.to_owned(),
+            };
+        }
+        if short == "StepSafety" {
+            return Step::Move {
+                goal: safe_step(anim, rest).unwrap_or(short).to_owned(),
+                anim: None,
             };
         }
         Step::Move {
@@ -176,6 +207,9 @@ impl Step {
             }
             Step::Move { goal, anim } => {
                 let what = match goal.as_str() {
+                    "StepForward" => "Steps forward",
+                    "StepBack" => "Steps back",
+                    "StepAside" => "Steps aside",
                     g if g.contains("SpinStep") || g.contains("StepSafety") => "Steps/rolls",
                     g if g.contains("SidewayMove") => "Strafes",
                     g if g.contains("LeaveTarget") => "Backs off",
@@ -183,6 +217,9 @@ impl Step {
                     g if g.contains("Wait") => "Waits",
                     g if g.contains("Guard") => "Guards",
                     g if g.contains("Turn") => "Turns to you",
+                    g if g.contains("AfterAttackAct") || g.contains("GetWellSpace") => {
+                        "Repositions"
+                    }
                     g if g.contains("EndureAttack") => "Endure attack",
                     g => {
                         return format!("{g}{}", anim.map(|a| format!(" {a}")).unwrap_or_default());
@@ -199,7 +236,7 @@ impl Step {
             Step::Observe(effect) => format!("Watches for effect {effect} (combo follow-up)"),
             Step::Replan => "Picks a new act".to_owned(),
             Step::Call(name) if name.contains("ActAfter") || name.contains("GetWellSpace") => {
-                "Repositions (after-act spacing)".to_owned()
+                "Repositions".to_owned()
             }
             Step::Call(name) => format!("Runs {name}"),
         }
@@ -878,6 +915,13 @@ mod tests {
             Step::from_goal("GOAL_COMMON_SpinStep", Some(701.), &[]).preview_label(),
             "Steps/rolls"
         );
+        let numbers = |numbers: &[f64]| numbers.iter().copied().map(Val::Num).collect::<Vec<_>>();
+        let step = |front, rest: &[f64]| {
+            Step::from_goal("GOAL_COMMON_StepSafety", Some(front), &numbers(rest)).describe()
+        };
+        assert_eq!(step(-1., &[100., 0., 0.]), "Steps back");
+        assert_eq!(step(-1., &[0., 50., 50.]), "Steps aside");
+        assert_eq!(step(-1., &[50., 50., 50.]), "Steps/rolls");
         assert_eq!(
             Step::from_goal("GOAL_COMMON_Wait", None, &[]).preview_label(),
             "Waits"

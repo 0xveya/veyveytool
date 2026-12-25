@@ -12,8 +12,12 @@ use crate::{Outcome, Step};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+mod plan;
+mod specials;
 mod survey;
 mod sweep;
+pub use plan::{Follow, Place, Plan};
+pub use specials::{Cause, Special};
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Tree {
@@ -28,9 +32,13 @@ pub struct Tree {
     pub watches: Vec<i64>,
     /// Animations that start an effect it follows up on.
     pub signals: BTreeMap<u32, Vec<i64>>,
+    /// The animations that start each effect, followed up on or not.
+    pub starts: BTreeMap<i64, Vec<u32>>,
     /// Questions with an assumed answer that would change what it picks:
     /// change them in [`Situation::flags`].
     pub assumptions: BTreeMap<String, bool>,
+    /// Moves that take over when one thing is different.
+    pub specials: Vec<Special>,
     /// What each act does, and what it leads to.
     pub acts: BTreeMap<u32, ActNode>,
     /// What it does after every act (spacing, steps).
@@ -55,6 +63,11 @@ impl Tree {
     /// Ties the follow-ups to the acts they come after, with the effects
     /// each animation starts.
     pub fn with_signals(mut self, animations: &BTreeMap<u32, Vec<i64>>) -> Self {
+        for (animation, effects) in animations {
+            for effect in effects {
+                self.starts.entry(*effect).or_default().push(*animation);
+            }
+        }
         let follows = |effect: &&i64| self.combos.iter().any(|combo| combo.effect == **effect);
         self.signals = animations
             .iter()
@@ -72,25 +85,61 @@ impl Tree {
         self
     }
 
-    /// The effects that may follow `outcomes`: the ones they watch for
-    /// themselves, and the ones their animations start.
-    pub fn next_effects(&self, outcomes: &[Outcome]) -> Vec<i64> {
-        let mut effects = Vec::new();
-        let watched = outcomes
-            .iter()
-            .flat_map(|o| &o.steps)
-            .filter_map(|s| match s {
-                Step::Observe(effect) => Some(*effect),
-                _ => None,
-            });
-        for effect in watched.chain(signalled(&self.signals, outcomes)) {
-            let follows = self.combos.iter().any(|combo| combo.effect == effect);
-            if follows && !effects.contains(&effect) {
-                effects.push(effect);
+    /// The effects with follow-ups that `animations` start.
+    pub fn started_by(&self, animations: &[u32]) -> Vec<i64> {
+        let started = animations.iter().filter_map(|id| self.signals.get(id));
+        let mut effects: Vec<i64> = Vec::new();
+        for effect in started.flatten() {
+            if self.has_follow_ups(*effect) && !effects.contains(effect) {
+                effects.push(*effect);
             }
         }
         effects
     }
+
+    /// The effects that lead to what can follow `act`. An act often watches
+    /// for the effects of its whole combo: those its own attacks start come
+    /// first, the others only count when the animations tell nothing.
+    pub fn follow_effects(&self, act: u32) -> Vec<i64> {
+        let Some(node) = self.acts.get(&act) else {
+            return Vec::new();
+        };
+        let steps = node.plan.iter().flat_map(|outcome| &outcome.steps);
+        let animations: Vec<u32> = steps.filter_map(Step::animation).collect();
+        let started = self.started_by(&animations);
+        if !started.is_empty() {
+            return started;
+        }
+        let mut observed = node.observes.clone();
+        observed.retain(|effect| self.has_follow_ups(*effect));
+        observed
+    }
+
+    fn has_follow_ups(&self, effect: i64) -> bool {
+        self.combos.iter().any(|combo| combo.effect == effect)
+    }
+
+    /// What can follow any of `effects` with `hp` left, 0–1.
+    pub fn follow_ups(&self, effects: &[i64], hp: f32) -> Vec<FollowUps<'_>> {
+        let here = |(state, phase): &(usize, usize)| {
+            let phase = self.states.get(*state)?.phases.get(*phase)?;
+            phase.contains(hp).then_some(*state)
+        };
+        let of = |effect: &i64| {
+            let effect = *effect;
+            (self.combos.iter()).filter(move |combo| combo.effect == effect)
+        };
+        effects
+            .iter()
+            .flat_map(of)
+            .map(|combo| FollowUps {
+                states: combo.places.iter().filter_map(here).collect(),
+                sides: &combo.sides,
+            })
+            .filter(|follow_ups| !follow_ups.states.is_empty())
+            .collect()
+    }
+
     /// Every place `act` can be picked, across states and HP phases (the same
     /// band and span keeps its highest chance).
     pub fn zones(&self, act: u32) -> Vec<Zone> {
@@ -238,7 +287,7 @@ pub struct Phase {
     pub sides: Vec<Side>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Side {
     /// Angle spans, degrees clockwise from the boss's front, `from..to`
     /// (may wrap); sides that pick the same are merged (left and right).
@@ -246,7 +295,7 @@ pub struct Side {
     pub ranges: Vec<Range>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Range {
     /// Meters, `to = None` for "and beyond".
     pub from: f32,
@@ -267,6 +316,14 @@ pub struct ActNode {
     /// Effects its attacks watch for: the Interrupt follow-ups in
     /// [`Tree::combos`].
     pub observes: Vec<i64>,
+}
+
+/// What can follow an attack at some HP.
+#[derive(Clone, Debug)]
+pub struct FollowUps<'a> {
+    /// The [`Tree::states`] it is like this in.
+    pub states: Vec<usize>,
+    pub sides: &'a [ComboSide],
 }
 
 /// What follows when a watched effect appears, in one state, by distance.
@@ -303,6 +360,10 @@ pub struct ComboRange {
 }
 
 impl ComboRange {
+    pub fn contains(&self, distance: f32) -> bool {
+        distance >= self.from && self.to.is_none_or(|to| distance < to)
+    }
+
     pub fn label(&self) -> String {
         Range {
             from: self.from,
@@ -314,7 +375,23 @@ impl ComboRange {
     }
 }
 
+/// Whether `angle` is in one of the spans, which may wrap.
+fn spans_contain(spans: &[(f32, f32)], angle: f32) -> bool {
+    all_around(spans)
+        || spans
+            .iter()
+            .any(|(from, to)| (angle - from).rem_euclid(360.0) < (to - from).rem_euclid(360.0))
+}
+
 impl Side {
+    pub fn contains(&self, angle: f32) -> bool {
+        spans_contain(&self.spans, angle)
+    }
+
+    pub fn is_all_around(&self) -> bool {
+        all_around(&self.spans)
+    }
+
     pub fn label(&self) -> String {
         spans_label(&self.spans)
     }
@@ -326,6 +403,10 @@ impl Side {
 }
 
 impl ComboSide {
+    pub fn contains(&self, angle: f32) -> bool {
+        spans_contain(&self.spans, angle)
+    }
+
     pub fn label(&self) -> String {
         spans_label(&self.spans)
     }
@@ -347,23 +428,30 @@ fn spans_label(spans: &[(f32, f32)]) -> String {
     if all_around(spans) {
         return "Any angle".into();
     }
-    let names: Vec<&str> = spans
-        .iter()
-        .map(|(from, to)| {
-            let mid = (from + (to - from) / 2.0).rem_euclid(360.0);
-            [
-                "Front",
-                "Front-right",
-                "Right",
-                "Behind-right",
-                "Behind",
-                "Behind-left",
-                "Left",
-                "Front-left",
-            ][(((mid + 22.5) / 45.0) as usize) % 8]
-        })
+    let side = |angle: f32| {
+        [
+            "Front",
+            "Front-right",
+            "Right",
+            "Behind-right",
+            "Behind",
+            "Behind-left",
+            "Left",
+            "Front-left",
+        ][(((angle.rem_euclid(360.0) + 22.5) / 45.0) as usize) % 8]
+    };
+    // Wider than half a circle: told by what is left out.
+    if let [(from, to)] = spans
+        && (to - from).rem_euclid(360.0) > 215.0
+    {
+        let missing = to + (from - to).rem_euclid(360.0) / 2.0;
+        return format!("Not {}", side(missing).to_lowercase())
+            .replace("Not front", "Not in front");
+    }
+    let names: Vec<&str> = (spans.iter())
+        .map(|(from, to)| side(from + (to - from).rem_euclid(360.0) / 2.0))
         .collect();
-    let mut text = names.join(" or ");
+    let mut text = names.join(" or ").to_lowercase();
     if let Some(first) = text.get_mut(0..1) {
         first.make_ascii_uppercase();
     }
@@ -381,22 +469,47 @@ fn spans_degrees(spans: &[(f32, f32)]) -> String {
         .join(", ")
 }
 
+/// A stretch of distance in words.
+fn distance_label(from: f32, to: Option<f32>) -> String {
+    let meters = |distance: f32| crate::expr::num(distance.into());
+    match to {
+        // Distances are to its body, and below 0 inside of it.
+        Some(to) if to < 0.05 => "Touching it".into(),
+        Some(to) if from <= 0.0 => format!("Under {} m", meters(to)),
+        Some(to) => format!("{} to {} m", meters(from), meters(to)),
+        None if from <= 0.0 => "Any distance".into(),
+        None => format!("Over {} m", meters(from)),
+    }
+}
+
 impl Range {
+    pub fn contains(&self, distance: f32) -> bool {
+        distance >= self.from && self.to.is_none_or(|to| distance < to)
+    }
+
     pub fn label(&self) -> String {
-        match self.to {
-            Some(to) if self.from <= 0.0 => format!("distance < {}", crate::expr::num(to.into())),
-            Some(to) => format!(
-                "{} ≤ distance < {}",
-                crate::expr::num(self.from.into()),
-                crate::expr::num(to.into())
-            ),
-            None if self.from <= 0.0 => "Any distance".into(),
-            None => format!("{} ≤ distance", crate::expr::num(self.from.into())),
+        distance_label(self.from, self.to)
+    }
+}
+
+impl Place {
+    pub fn label(&self) -> String {
+        match self {
+            Self::Side(side) => side.label(),
+            Self::Distance { from, to } => distance_label(*from, *to),
         }
     }
 }
 
 impl Phase {
+    /// Whether it is in this phase with `hp` left, 0–1.
+    pub fn contains(&self, hp: f32) -> bool {
+        if self.hp_from >= 1.0 {
+            return hp >= 1.0;
+        }
+        (hp > self.hp_from || self.hp_from <= 0.0) && hp <= self.hp_to
+    }
+
     pub fn label(&self) -> String {
         let pct = |v: f32| {
             let p = v * 100.0;
@@ -407,15 +520,15 @@ impl Phase {
             }
         };
         if self.hp_from >= 1.0 {
-            "HP = 100%".into()
+            "Full HP".into()
         } else if self.hp_from <= 0.0 && self.hp_to >= 1.0 {
             "Whole fight".into()
         } else if self.hp_to >= 1.0 {
-            format!("HP > {}", pct(self.hp_from))
+            format!("Above {} HP", pct(self.hp_from))
         } else if self.hp_from <= 0.0 {
-            format!("HP ≤ {}", pct(self.hp_to))
+            format!("Below {} HP", pct(self.hp_to))
         } else {
-            format!("{} < HP ≤ {}", pct(self.hp_from), pct(self.hp_to))
+            format!("{} to {} HP", pct(self.hp_from), pct(self.hp_to))
         }
     }
 }

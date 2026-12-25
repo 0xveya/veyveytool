@@ -604,6 +604,11 @@ impl<'a> Interp<'a> {
             // Seconds: long enough ago for any script.
             "GetAttackPassedTime" => Val::Usually(call_text(), 9999.0),
             "GetMapHitRadius" => Val::Num(0.6),
+            "HasSpecialEffectId" if args.first().is_some_and(is_self) => {
+                let effect = self.num_arg(args, 1, path).map(|n| n as i64);
+                let has = effect.is_some_and(|effect| sit.effects.contains(&effect));
+                Val::Bool(self.flag(call_text(), has))
+            }
             name if is_question(name) => Val::Bool(self.flag(call_text(), usually(name))),
             "AddSubGoal" | "AddTopGoal" | "AddFrontGoal" => {
                 let goal = match args.first() {

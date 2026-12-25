@@ -32,7 +32,7 @@ fn function(name: &str, blocks: &[(&[&str], Exit)]) -> FunctionView {
 
 /// An `Activate` that sets one line of weights when `cond` holds and
 /// another when it does not.
-fn activate(cond: &str, yes: &str, no: &str) -> FunctionView {
+pub(in crate::tree) fn activate(cond: &str, yes: &str, no: &str) -> FunctionView {
     let branch = Exit::Branch {
         cond: cond.into(),
         yes: 1,
@@ -63,12 +63,12 @@ fn act(number: u32, stmts: &[&str]) -> FunctionView {
     function(&format!("Boss_Act{number:02}"), &[(stmts, Exit::Return)])
 }
 
-fn attack(number: u32, animation: u32) -> FunctionView {
+pub(in crate::tree) fn attack(number: u32, animation: u32) -> FunctionView {
     let text = format!("goal:AddSubGoal(GOAL_COMMON_Attack, 10, {animation}, TARGET_ENE_0)");
     act(number, &[&text])
 }
 
-fn tree(functions: &[FunctionView]) -> Tree {
+pub(in crate::tree) fn tree(functions: &[FunctionView]) -> Tree {
     Fight::new(functions).tree(&Situation::default())
 }
 
@@ -105,8 +105,8 @@ fn distance_splits_where_the_script_compares_it() {
     assert_eq!(
         outline(&tree, 0),
         [
-            "Whole fight | all around | distance < 3.3 | [1]",
-            "Whole fight | all around | 3.3 ≤ distance | [2]",
+            "Whole fight | all around | Under 3.3 m | [1]",
+            "Whole fight | all around | Over 3.3 m | [2]",
         ]
     );
     assert_eq!(tree.act_for_animation(3001), Some(2));
@@ -128,8 +128,8 @@ fn hp_phases_change_at_the_exact_value() {
     assert_eq!(
         outline(&tree, 0),
         [
-            "HP > 62% | all around | Any distance | [2]",
-            "HP ≤ 62% | all around | Any distance | [1]",
+            "Above 62% HP | all around | Any distance | [2]",
+            "Below 62% HP | all around | Any distance | [1]",
         ]
     );
 }
@@ -238,8 +238,8 @@ fn what_it_does_once_does_not_hide_the_rest_of_the_fight() {
     assert_eq!(
         outline(&tree, 0),
         [
-            "HP > 80% | all around | Any distance | [1]",
-            "HP ≤ 80% | all around | Any distance | [1, 2]",
+            "Above 80% HP | all around | Any distance | [1]",
+            "Below 80% HP | all around | Any distance | [1, 2]",
         ]
     );
     let phases = &tree.states[0].phases;
@@ -329,7 +329,7 @@ fn a_phase_may_begin_with_an_attack_that_is_no_act() {
         .map(|state| (tree.states[state].label(), outline(&tree, state)))
         .collect();
     let line = |hp: &str, acts: &str| format!("{hp} | all around | Any distance | {acts}");
-    let both = |acts| vec![line("HP > 50%", acts), line("HP ≤ 50%", acts)];
+    let both = |acts| vec![line("Above 50% HP", acts), line("Below 50% HP", acts)];
     let expected = [
         ("16582", both("[44]")),
         ("5407", both("[41]")),
@@ -415,12 +415,12 @@ fn a_state_only_repeats_the_phases_that_differ() {
     assert_eq!(outline(&tree, 0).len(), 2);
     assert_eq!(
         outline(&tree, 1),
-        ["HP ≤ 50% | all around | Any distance | [2, 3]"]
+        ["Below 50% HP | all around | Any distance | [2, 3]"]
     );
     assert_eq!(tree.places_label(&[(0, 0), (0, 1), (1, 0)]), None);
     assert_eq!(
         tree.places_label(&[(0, 1), (1, 0)]).as_deref(),
-        Some("Usually · HP ≤ 50% / When you are guarding")
+        Some("Usually · Below 50% HP / When you are guarding")
     );
 }
 
@@ -591,13 +591,13 @@ fn combos_split_by_distance_and_chain() {
     assert_eq!(effects, [77, 78], "78 is only watched by the first combo");
     assert!(tree.combos[0].sides[0].is_all_around());
     let ranges = &tree.combos[0].sides[0].ranges;
-    assert_eq!(ranges[0].label(), "distance < 5");
+    assert_eq!(ranges[0].label(), "Under 5 m");
     assert_eq!(
         ranges[0].outcomes[0].steps[0].animation(),
         Some(3010),
         "{ranges:?}"
     );
-    assert_eq!(ranges[1].label(), "5 ≤ distance");
+    assert_eq!(ranges[1].label(), "Over 5 m");
     assert!(ranges[1].outcomes[0].steps.is_empty());
     let chained = &tree.combos[1].sides[0].ranges;
     assert_eq!(chained.len(), 1);
@@ -692,8 +692,14 @@ fn follow_ups_watched_for_from_the_start_belong_to_the_animation_that_starts_the
     let tree = tree.with_signals(&signals);
     assert_eq!(tree.acts[&1].observes, [5026]);
     assert!(tree.acts[&2].observes.is_empty());
-    let after = &tree.combos.iter().find(|c| c.effect == 5026).unwrap().sides[0].ranges[0];
-    assert_eq!(tree.next_effects(&after.outcomes), [5027]);
+    assert_eq!(tree.follow_effects(1), [5026]);
+    assert!(tree.follow_effects(2).is_empty());
+    assert_eq!(tree.started_by(&[3020]), [5027]);
+    let [after] = &tree.follow_ups(&[5026], 0.5)[..] else {
+        panic!("{:?}", tree.follow_ups(&[5026], 0.5));
+    };
+    assert_eq!(after.states, [0]);
+    assert!(after.sides[0].contains(90.) && after.sides[0].ranges[0].contains(3.));
 }
 
 #[test]
@@ -704,5 +710,66 @@ fn a_script_without_an_activate_gives_an_empty_tree() {
     assert_eq!(
         outline(&tree, 0),
         ["Whole fight | all around | Any distance | []"]
+    );
+}
+
+#[test]
+fn a_place_is_in_one_side_one_range_and_one_phase() {
+    use crate::tree::{Phase, Range, Side};
+    let side = |spans| Side {
+        spans,
+        ranges: vec![],
+    };
+    let front = side(vec![(315., 45.)]);
+    assert!(front.contains(0.) && front.contains(315.) && front.contains(44.));
+    assert!(!front.contains(45.) && !front.contains(180.));
+    assert!(side(vec![(0., 360.)]).contains(359.9));
+    let range = |from, to| Range {
+        from,
+        to,
+        acts: vec![],
+        none: 0.,
+    };
+    assert!(range(0., Some(5.)).contains(4.9) && !range(0., Some(5.)).contains(5.));
+    assert!(range(5., None).contains(5.));
+    let phase = |hp_from, hp_to| Phase {
+        hp_from,
+        hp_to,
+        first: vec![],
+        sides: vec![],
+    };
+    assert!(phase(1., 1.).contains(1.) && !phase(1., 1.).contains(0.99));
+    assert!(phase(0.65, 1.).contains(1.) && !phase(0.65, 1.).contains(0.65));
+    assert!(phase(0., 0.65).contains(0.65) && phase(0., 0.65).contains(0.));
+}
+
+#[test]
+fn a_fight_starts_with_the_effects_the_boss_starts_with() {
+    // Like the Godskin Noble, who trades one effect for the next.
+    let effect = |id: u32| format!("ai:HasSpecialEffectId(TARGET_SELF, {id})");
+    let fight = Fight::new(&[
+        cases(
+            &[
+                (&effect(15501), "w[2] = 100"),
+                (&effect(15500), "w[1] = 100"),
+            ],
+            "x = 0",
+        ),
+        attack(1, 3000),
+        attack(2, 3001),
+    ]);
+    let tree = fight.tree(&Situation {
+        effects: [15500].into(),
+        ..Situation::default()
+    });
+    let labels: Vec<String> = tree.states.iter().map(|state| state.label()).collect();
+    assert_eq!(
+        labels,
+        ["Usually", "When it has special effect 15501"],
+        "{tree:#?}"
+    );
+    assert_eq!(
+        outline(&tree, 0),
+        ["Whole fight | all around | Any distance | [1]"]
     );
 }
