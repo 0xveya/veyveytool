@@ -509,6 +509,8 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Div {
         const SIDE: f32 = 16.;
+        /// What the text at the left end takes up.
+        const FIRST: f32 = 64.;
         let axis = Axis::new(doing, tries);
         let bounds = self
             .ui
@@ -523,6 +525,8 @@ impl Desktop {
         }
         let left = |value: f32| SIDE + axis.place(value) * room.max(1.);
         let marks = axis.marks().map(|(value, text)| {
+            let from_left = axis.place(value) * room;
+            let has_room = from_left <= 0. || from_left >= FIRST;
             div()
                 .absolute()
                 .left(dp(left(value)))
@@ -548,7 +552,7 @@ impl Desktop {
                         .line_height(dp(AXIS))
                         .text_color(rgb(DIM))
                         .whitespace_nowrap()
-                        .child(text),
+                        .children(has_room.then_some(text)),
                 )
         });
         let opened = self.fights.shown_at();
