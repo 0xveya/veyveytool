@@ -167,6 +167,7 @@ members = [
     "crates/overlay-dll",
     "crates/overlay-host",
     "crates/panel",
+    "crates/vim",
 ]
 resolver = "3"
 

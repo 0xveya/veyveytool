@@ -9088,6 +9088,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-vim"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "unicode-segmentation",
+]
+
+[[package]]
 name = "veyveytool-windows-resource"
 version = "0.1.0"
 dependencies = [

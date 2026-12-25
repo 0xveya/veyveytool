@@ -1,0 +1,14 @@
+[package]
+name = "veyveytool-vim"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Vim's keys for a text: takes keys, gives back edits, the cursor and what is selected"
+
+[lints]
+workspace = true
+
+[dependencies]
+regex = "1"
+unicode-segmentation = "1"

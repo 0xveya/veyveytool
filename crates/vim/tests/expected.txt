@@ -1,0 +1,924 @@
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	12	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	10	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	5	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	10	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	13	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	5	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	13	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	13	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	5	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	16	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	13	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	22	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	5	3	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	16	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	5	26	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	5	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	6	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	6	4	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	6	4	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	5	18	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	5	25	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	5	25	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	6	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	5	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	10	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	4	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	15	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	10	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	5	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	13	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	14	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	11	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	17	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	6	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	17	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	6	
+lpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	a
+ha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alp
+\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gama\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	15	m
+alha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	3	p
+alpha beta ga\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	13	amm
+beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha 
+gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta 
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+alpha gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	beta 
+alpha beta gamm\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	15	a
+alpha beta gamma\ndelta \n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	6	epsilon
+alpha beta gamma\nepsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	delta 
+alpha beta gamma\ndelta epsilon\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	\n
+ beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha
+ gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta
+alpha  gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	beta
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha 
+alpha beta a\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	12	gamm
+alpha beta \ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	11	gamma
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha 
+\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma
+alpha \ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	6	beta gamma
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+zeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n\n
+alpha beta gamma\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	delta epsilon\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi	5	3	last\n
+	1	1	alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\n
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	alpha beta gamma\ndelta epsilon\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota	4	1	  kappa lambda.  mu nu! xi\nlast\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+	1	1	alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\n
+alpha beta gamma	1	1	delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\n
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+alpha beta gamma\ndelta epsilon\n	3	1	zeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\n
+alpha beta gamma\ndelta epsilon\nlast	3	1	\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\n
+alpha beta gamma\ndelta epsilon\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	\n
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\nmu nu! xi\nlast	5	1	  kappa lambda.  
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! i\nlast	5	25	x
+ beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha
+ gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta
+a beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alph
+alphbeta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	5	a 
+alpha beta ga\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	13	amm
+alpha beta gaa\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	14	mm
+alpha beta gamma\ndelta epsilon\n\nzeta  iota\n  kappa lambda.  mu nu! xi\nlast	4	6	(eta, theta)
+alpha beta gamma\ndelta epsilon\n\nzeta  iota\n  kappa lambda.  mu nu! xi\nlast	4	6	(eta, theta)
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpheta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	5	a b
+delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+eta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha b
+a beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alph
+zeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n\n
+alpha epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	beta gamma\ndelta 
+zeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n\n
+X beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha
+X gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta
+X X gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	3	beta
+X X gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha
+X\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  X\nlast	5	3	  kappa lambda.  mu nu! xi\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  X\nlast	5	3	  kappa lambda.  mu nu! xi\n
+X\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma
+alpha X\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	beta gamma
+X\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+X\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+X	1	1	alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\n
+Xlpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	a
+Xha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alp
+X beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alphaXbeta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	6	 
+alpha beta gamma\ndelta epsilon\n\nX (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	1	zeta
+alpha beta gamma\ndelta epsilon\n\nzeta (X) iota\n  kappa lambda.  mu nu! xi\nlast	4	7	eta, theta
+alpha beta gammX\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	16	a
+alpha beta gamma\ndelta epsilon\nX\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	\n
+alpha beta gamma\ndelta epsilon\nX\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	\n
+alpha beta gamma\nalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	alpha beta gamma\n
+alpha beta gamma\nalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+alpha beta gamma\nalpha beta gamma\nalpha beta gamma\nalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	alpha beta gamma\n
+alpha beta gamma\ndelta epsilon\nalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	alpha beta gamma\ndelta epsilon\n
+alpha beta gamma\ndelta epsilon\n\nalpha beta gamma\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	1	alpha beta gamma\n
+alpha alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	6	alpha 
+aalpha lpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	alpha 
+alpha beta gammaalpha \ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	22	alpha 
+alpha alphabeta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	11	alpha
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlalpha ast	6	7	alpha 
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	5	1	  kappa lambda.  mu nu! xi\nlast\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	12	gamm
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha 
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	delta 
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	12	gamma
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+alpha beta gamma\nalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	7	eta, theta
+Xalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+XXXalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	3	
+aXlpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	2	
+aXXXlpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	4	
+alpha beta gammaX\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	17	
+alpha beta gammaXXX\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	19	
+Xalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  Xkappa lambda.  mu nu! xi\nlast	5	3	
+alpha beta gamma\nX\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	
+alpha beta gamma\nX\nX\nX\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	1	
+X\nalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+X\nX\nalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\n  X\nlast	6	3	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  X\n  kappa lambda.  mu nu! xi\nlast	5	3	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\n\nlast	6	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n\n  kappa lambda.  mu nu! xi\nlast	5	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\n\n\nlast	7	1	
+Xalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\nX  kappa lambda.  mu nu! xi\nlast	5	1	
+XYalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	2	
+ab\ncdalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	2	
+XXXalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+aXlpha beta gamma\ndeXlta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	3	
+alpha beta gamma\nX\ndelta epsilon\nX\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	1	
+alpha beta gammaX\ndelta epsilon\nX\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	
+XXalpha beta gamma\ndXXelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	3	
+XXXXalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	3	
+adalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	2	
+Xlpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+XXXha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	3	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gammX\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	16	
+\nlpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	
+\nha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	
+alpha Xeta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	
+Alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	2	
+ALPHA beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	6	
+ALPHA BETA GAMMA\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	16	
+alpha BEta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	9	
+XYZha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	3	
+XYXYa beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	4	
+alpha beta gammXYZ\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	18	
+Xlpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+XYpha XYta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	8	
+alpha beta gamma delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	17	
+alpha beta gamma delta epsilon\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	30	
+alpha beta gamma delta epsilon zeta (eta, theta) iota kappa lambda.  mu nu! xi last	1	79	
+alpha beta gamma\ndelta epsilon\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	13	
+alpha beta gamma\ndelta epsilon\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota kappa lambda.  mu nu! xi\nlast	4	23	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	6	1	
+alpha beta gammadelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	17	
+alpha beta gammadelta epsilon\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	29	
+alpha beta gamma\ndelta epsilon\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	13	
+alpha beta gamma delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	17	
+alpha beta gamma\ndelta epsilon\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	
+ beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha
+beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha 
+alpha  gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	beta
+alpha gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	beta 
+alphabeta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	6	 
+alpha gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	6	 beta
+beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha 
+gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta 
+\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma
+alpha beta\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	10	 gamma
+alpha beta \ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	11	gamma
+alpha beta gamma\ndelta\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	5	 epsilon
+alpha beta gamma\ndelta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	6	 epsilon\n\nzeta
+ beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha
+beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha 
+alpha beta gamma\ndelta epsilon\n\nzeta eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	6	(
+alpha beta gamma\ndelta epsilon\n\nzeta  theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	6	(eta,
+alpha beta gamma\ndelta epsilon\n\nzeta theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	6	(eta, 
+alpha beta gamma\ndelta epsilon\n\nzeta () iota\n  kappa lambda.  mu nu! xi\nlast	4	7	eta, theta
+alpha beta gamma\ndelta epsilon\n\nzeta  iota\n  kappa lambda.  mu nu! xi\nlast	4	6	(eta, theta)
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	22	
+alpha beta gamma\ndelta epsilon\n\nzeta () iota\n  kappa lambda.  mu nu! xi\nlast	4	7	eta, theta
+alpha beta gamma\ndelta epsilon\n\nzeta  iota\n  kappa lambda.  mu nu! xi\nlast	4	6	(eta, theta)
+alpha beta gamma\ndelta epsilon\n\nzeta () iota\n  kappa lambda.  mu nu! xi\nlast	4	7	eta, theta
+alpha beta gamma\ndelta epsilon\n\nzeta (X) iota\n  kappa lambda.  mu nu! xi\nlast	4	7	eta, theta
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+zeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n\n
+zeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n\n
+alpha beta gamma\ndelta epsilon\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	\n
+alpha beta gamma\ndelta epsilon	2	1	\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\n
+alpha beta gamma\ndelta epsilon\n	3	1	zeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\n
+alpha beta gamma\ndelta epsilon	2	1	\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\n
+alpha beta gamma\ndelta epsilon	2	1	\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\n
+zeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n\n
+	1	1	alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\n
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+alpha beta gamma\ndelta epsilon\n\n  mu nu! xi\nlast	4	1	zeta (eta, theta) iota\n  kappa lambda.
+alpha beta gamma\ndelta epsilon\n\nmu nu! xi\nlast	4	1	zeta (eta, theta) iota\n  kappa lambda.  
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! 	5	24	xi\nlast
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu!	5	23	 xi\nlast
+alpha beta gamma\ndelta epsilon\n\n  mu nu! xi\nlast	4	1	zeta (eta, theta) iota\n  kappa lambda.
+alpha beta gamma\ndelta epsilon\n\nmu nu! xi\nlast	4	1	zeta (eta, theta) iota\n  kappa lambda.  
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	a
+lpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	l
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	l
+lpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	l
+pha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	l
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	\n
+delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	gamma
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\nX\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	7	delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	1	zeta (eta, theta) iota\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	6	1	last\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	a
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	a
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	5	3	k
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	
+lpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	a
+eta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha b
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta g
+ beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha
+elta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\nd
+delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+	1	1	alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	beta gamma\ndelta e
+beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha 
+ beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha
+ gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta
+gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta 
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	beta
+X beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha
+Xeta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha b
+X\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  X\nlast	5	3	  kappa lambda.  mu nu! xi\n
+X\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+Xelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\nd
+XXXXXXXeta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+XXXXXXXXXXXXXXXX\nXelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+XXXXXXXXXXXXXXXX\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+ALPHA Beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+ALPHA BETA GAMMA\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+ALPHA Beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	17	
+alpha beta gamma delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	17	
+alpha beta gamma delta epsilon zeta (eta, theta) iota kappa lambda.  mu nu! xi last	1	79	
+alpha beta gammadelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	17	
+delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+1\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+1\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+lpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	a
+eta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha b
+eta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha b
+eta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha b
+beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	ha 
+ma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	eta gam
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	delta epsilon\n
+  kappa lambda.  mu nu! xi\nlast	1	3	\nzeta (eta, theta) iota\n
+zeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	elta epsilon\n\n
+eta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha b
+alpha balpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	alpha b
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	alpha
+alpha alpha gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	11	beta
+alpha alpha gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	11	alpha
+alpha beta gamma\nalpha beta gamma\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	delta epsilon\n
+alpha beta gamma\ndelta \nalpha beta gamma\n\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	epsilon
+alpha beta gamma\nalpha\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	delta epsilon\n
+alpha beta gamma\nalpha beta gamma\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	delta epsilon\n\n
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+alpha beta gamma\ndelta epsilon\n	3	1	zeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\n
+zeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n\n
+zeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n\n
+	1	1	alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\n
+alpha beta gamma\ndelta epsilon\n\nzeta () iota\n  kappa lambda.  mu nu! xi\nlast	4	7	eta, theta
+alpha beta gamma\ndelta epsilon\n\nzeta  iota\n  kappa lambda.  mu nu! xi\nlast	4	6	(eta, theta)
+alpha beta gamma\ndelta epsilon\n\nzeta () iota\n  kappa lambda.  mu nu! xi\nlast	4	7	eta, theta
+ast	1	1	alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nl
+zeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n\n
+lpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	a
+a beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alph
+lpha beta gamma\nelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	a\nd
+pha beta gamma\nlta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	al\nde
+alpha a gamma\ndelta ilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	bet\neps
+\n\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon
+Xlpha beta gamma\nXelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	a\nd
+alpha Xmma\ndelta X\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	beta ga\nepsilon
+Xalpha beta gamma\nXdelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+aXlpha beta gamma\ndXelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alXpha beta gamma\ndeXlta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gammaX\ndelta epsilonX\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+Xalpha beta gamma\nXdelta epsilon\nX\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+Xalpha beta gamma\nXdelta epsilon\nX\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alphXa beta gamma\ndeltXa epsilon\n    X\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+Xlpha beta gamma\nXelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha XXta gamma\ndelta XXsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	
+ALpha beta gamma\nDElta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gammaal\ndelta epsilon   de\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	17	al\nde
+alalpha beta gamma\ndedelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	al\nde
+aallpha beta gamma\nddeelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	2	al\nde
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlbeast\n ep	6	2	be\nep
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlastal\n    de	6	5	al\nde
+pha beta gamma\nlta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	al\nde
+alphaeta gamma\ndeltapsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	6	 b\n e
+pha beta gamma\nlta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	l\ne
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+\n\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon
+alpha \ndelta \n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	6	beta gamma\nepsilon
+alpha X\ndelta X\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	beta gamma\nepsilon
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	al\nde
+ALPHA beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+ALPHA beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+ALPHA BETA GAMMA\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+ALPHA BETA GAMMA\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+ALPHA BETA GAMMA\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	6	
+ALPHA beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+ALPHA BETA GAMMA\nDELTA EPSILON\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+ALPHA BETA GAMMA\nDELTA EPSILON\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+Alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+ALPHA BETA GAMMA\nDELTA EPSILON\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  KAPPA LAMBDA.  MU NU! XI\nlast	5	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (ETA, THETA) iota\n  kappa lambda.  mu nu! xi\nlast	4	7	
+ALPHA BETA GAMMA\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+ALPHA beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+  alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	3	
+  alpha beta gamma\n  delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	3	
+  alpha beta gamma\n  delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	3	
+  alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	3	
+    alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	5	
+alpha beta gamma\ndelta epsilon\n\n  zeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	3	
+  alpha beta gamma\n  delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	3	
+    alpha beta gamma\n    delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	5	
+    alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	5	
+  alpha beta gamma\n  delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	3	
+  alpha beta gamma\n  delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	3	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\nkappa lambda.  mu nu! xi\nlast	5	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\nkappa lambda.  mu nu! xi\nlast	5	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\nkappa lambda.  mu nu! xi\nlast	4	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+  alpha beta gamma\n  delta epsilon\n\n  zeta (eta, theta) iota\n    kappa lambda.  mu nu! xi\n  last	1	3	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	
+lpha beta gamma\nelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	d
+a beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	h
+\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	gamma
+Xalpha beta gamma\nXdelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	a
+lpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	l
+beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha 
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	beta gamma\ndelta 
+zeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta ) iota\n  kappa lambda.  mu nu! xi\nlast	4	6	(eta, theta
+galpha beta amma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	12	alpha beta 
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	8	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	4	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	3	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	21	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	15	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	21	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	15	
+eta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha b
+zeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n\n
+Xbeta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha 
+alpha beta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	9	ta gamma\ndel
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	
+alpha beta gamma\ndelta epsilon\n\nze (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	3	a
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	7	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	5	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	19	
+lpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	a
+amma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta g
+alpha beta alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	11	alpha beta 
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	2	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	4	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	13	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	6	1	
+delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+alpha beta gamma\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	delta epsilon\n
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+	1	1	alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\n
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+alpha beta gamma	1	1	delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi	5	3	last\n
+delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+alpha beta gamma\ndelta epsilon\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	\n
+alpha beta gamma\ndelta epsilon\n\n  kappa lambda.  mu nu! xi\nlast	4	3	zeta (eta, theta) iota\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\nalpha beta gamma\ndelta epsilon\n	7	1	alpha beta gamma\ndelta epsilon\n\n
+delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\nalpha beta gamma	6	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+\nalpha beta gamma\ndelta epsilon\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+\nzeta (eta, theta) iota\nalpha beta gamma\ndelta epsilon\n  kappa lambda.  mu nu! xi\nlast	4	1	
+delta epsilon\nalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\nalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\nalpha beta gamma\ndelta epsilon	8	1	
+alpha beta gamma delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma delta epsilon\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+Xlpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+XlphX betX gXmmX\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+Xlpha beta gamma\ndeltX epsilon\n\nzetX (eta, theta) iota\n  kXppa lambda.  mu nu! xi\nlXst	6	1	
+XlphX betX gXmmX\ndeltX epsilon\n\nzetX (etX, thetX) iotX\n  kXppX lXmbdX.  mu nu! xi\nlXst	6	1	
+beta alpha gamma\nepsilon delta\n\nzeta (eta, theta) iota\n  lambda kappa.  mu nu! xi\nlast	5	3	
+alpha be[ta] gamma\ndel[ta] epsilon\n\nze[ta] (e[ta], the[ta]) io[ta]\n  kappa lambda.  mu nu! xi\nlast	4	1	
+alpha\nbeta\ngamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	
+alpha beta gmama\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lmabda.  mu nu! xi\nlast	5	3	
+Alpha Beta Gamma\nDelta Epsilon\n\nZeta (Eta, Theta) Iota\n  Kappa Lambda.  Mu Nu! Xi\nLast	6	1	
+alpha beta gamm\ndelta epsilon\n\nzeta (eta, theta) iot\n  kappa lambda.  mu nu! xi\nlast	4	1	
+> alpha beta gamma\n> delta epsilon\n> \n> zeta (eta, theta) iota\n>   kappa lambda.  mu nu! xi\n> last	6	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\nkappa lambda.  mu nu! xi\nlast	5	1	
+alpha x gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	
+Xlpha beta gamma\ndeltX epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	
+\n  kappa lambda.  mu nu! xi\nlast	2	3	zeta (eta, theta) iota\n
+alpha beta gamma\ndelta epsilon\nzeta (eta, theta) iota	3	1	last\n
+alpha beta gamma\ndelta epsilon\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	\n
+Xlpha beta gamma\ndeltX epsilon\n\nzetX (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	1	
+zeta (eta, theta) iota\ndelta epsilon\nalpha beta gamma\n\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gammax\ndelta epsilonx\n\nzeta (eta, theta) iotax\n  kappa lambda.  mu nu! xi\nlast	4	23	
+alpha beta gamma\ndelta epsilon\nzeta (eta, theta) iota	3	1	last\n
+alpha gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	beta 
+alpha beta gammax\ndelta epsilonx\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	14	
+alpha beta gamma\nelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	d
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	16	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+  alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	3	
+  alpha beta gamma\n  delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	3	
+    alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	5	
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+XlphX betX gXmmX\ndeltX epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	
+alpha beta gammax\ndelta epsilonx\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	14	
+alpha beta gamma\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	delta epsilon\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast\nalpha beta gamma	7	1	alpha beta gamma\n
+alpha beta gamma\nalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+alpha beta gamma\ndelta epsilon\n  kappa lambda.  mu nu! xi\nlast	3	3	\nzeta (eta, theta) iota\n
+\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\ndelta epsilon\n
+alpha beta gamma\ndelta epsilon\nalpha beta gamma\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	alpha beta gamma\n
+alpha beta gamma\ndelta epsilon\nalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	alpha beta gamma\ndelta epsilon\n
+aalpha alpha lpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	13	alpha alpha 
+delta epsilon\nalpha beta gamma\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	alpha beta gamma\n
+delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\n\nalpha beta gamma\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	alpha beta gamma\n
+alpha beta gamma\n\nalpha beta gamma\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	delta epsilon\n
+delta epsilon\nalpha beta gamma\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	alpha beta gamma\n
+\ndelta epsilon\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	delta epsilon\n
+zeta (eta, theta) iota\n\n  kappa lambda.  mu nu! xi\nlast	2	1	\n
+lapha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	2	a
+delta epsilon\nalpha beta gamma\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	alpha beta gamma\n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma\n
+lpha beta gamma\ndaelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	2	a
+balpha eta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	alpha 
+delta epsilon\nalpha beta gamma\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	delta epsilon\n
+beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha 
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	6	alpha 
+alpha beta gamma\nalpha beta gamma\nalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	alpha beta gamma\n
+delta epsilon\nalpha beta gamma\nalpha beta gamma\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	alpha beta gamma\n
+beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	ha 
+epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	gamma\ndelta 
+  kappa lambda.  mu nu! xi\nlast	1	3	\nzeta (eta, theta) iota\n
+beta gamma\nepsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	delta 
+alpha beta gamma delta epsilon\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	30	
+  alpha beta gamma\n  delta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	3	
+ALpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	3	
+zeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	delta epsilon\n\n
+beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	lpha 
+ beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	pha
+X beta gamma\nX epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	delta
+alpha 11beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	
+alpha beta gamma11\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	18	
+  gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	2	beta
+gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	beta 
+\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha beta gamma
+XXpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	2	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\nalpha beta gamma\nalpha beta gamma\nalpha beta gamma\nalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	alpha beta gamma\n
+fooalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	3	
+lpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	a
+beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	alpha 
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	3	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	16	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	16	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	16	
+lpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	a
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	5	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	6	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\nalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	alpha beta gamma\n
+alpha beta gamma\nalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	alpha beta gamma\n
+alpha beta gamma\ndelta epsilon\n\nalpha beta gamma\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	5	1	alpha beta gamma\n
+aalpha lpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	8	alpha 
+alpha alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	7	alpha 
+alpha beta gamma\nalpha beta gamma\nalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	1	alpha beta gamma\n
+aalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	3	a
+alpha alpha eta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	13	b
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gammadelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	17	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	6	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	10	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3	1	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	5	10	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	13	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	7	
+alpha beta gamma\ndelta epsilo\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	12	n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4	22	
+yalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gammaabc X\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	21	
+alpha beta gammaX\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	17	
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	16	alpha
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	1	1	
+alpha beta gamma\nalpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	1	alpha beta gamma\n
+alpha beta gamma\nalpha\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2	5	alpha
+= Boss\n- item one\n- item two\n  - "" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	4	6	nested thing
+= Boss\n- item one\n- item two\n  - here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	4	5	"nested thing" 
+= Boss\n- item one\n- item two\n  - "" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	4	6	nested thing
+= Boss\n- item one\n- item two\n  - here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	4	5	"nested thing" 
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	4	23	
+= Boss\n- item one\n- item two\n  - "X" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	4	6	nested thing
+= Boss\n- item one\n- item two\n  - here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	4	5	"nested thing" 
+= Boss\n- item one\n- item two\n  -  here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	4	5	"nested thing"
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[] == {b: 2}) { return; }\nfoo.bar(baz)	7	7	1
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a == {b: 2}) { return; }\nfoo.bar(baz)	7	6	[1]
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif () { return; }\nfoo.bar(baz)	7	5	a[1] == {b: 2}
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif  { return; }\nfoo.bar(baz)	7	4	(a[1] == {b: 2})
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	7	7	
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {}) { return; }\nfoo.bar(baz)	7	14	b: 2
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == ) { return; }\nfoo.bar(baz)	7	13	{b: 2}
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) {}\nfoo.bar(baz)	7	22	 return; 
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) {}\nfoo.bar(baz)	7	22	 return; 
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {}) { return; }\nfoo.bar(baz)	7	14	b: 2
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	7	19	
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	7	8	
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	7	21	
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif ( == {b: 2}) { return; }\nfoo.bar(baz)	7	5	a[1]
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\n More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6	1	Some text.
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nMore text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6	1	Some text. 
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nEnd?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6	1	Some text. More text! 
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text!\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6	21	 End?
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6	12	
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6	23	
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6	1	
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6	23	
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nX More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6	1	Some text.
+= Boss\n- item one\n- item two\n  - "nested thing" here	4	3	\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)\n
+= Boss\n- item one\n- item two\n  - "nested thing" here\n	5	1	Some text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)\n
+Some text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	1	1	= Boss\n- item one\n- item two\n  - "nested thing" here\n\n
+\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	1	1	= Boss\n- item one\n- item two\n  - "nested thing" here\n
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\n.bar(baz)	8	1	foo
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nX.bar(baz)	8	1	foo
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfooXbar(baz)	8	4	.
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nX	8	1	foo.bar(baz)
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nbar(baz)	8	1	foo.
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar()	8	9	baz
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(bazbaz)	8	11	baz
+= Boss\n- item one\n- item two\nX\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	4	1	
+= Boss\n- item two\n- item one\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	3	1	- item one\n
+- item one\n= Boss\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	1	1	- item one\n
+= Boss\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	2	3	- item one\n- item two\n
+= Boss\n  - item one\n  - item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	2	3	
+= Boss\n- item one\n- item two\n    - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	4	5	
+= Boss\n- item one\n- item two\n- "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	4	1	
+= Boss\n- item one\n- item two\n  X\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	4	3	  - "nested thing" here\n
+= Boss\n- item one\n- item two\n  - "nested thing" here\n  X\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	5	3	
+= Boss\n- item one\n- item two\n  X\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	4	3	
+= Boss\n- item one\n- item two\n  - "nested thing" here\n- item one\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	5	1	- item one\n
+= Boss\n- item one!\n- item two!\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	3	11	
+= Boss\n- item one!\n- item two\n  - "nested thing" here!\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	4	24	
+= Boss\n- X one\nX item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	3	1	-
+= Boss\n- item \n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	2	7	one
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	2	10	
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	2	10	
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	2	1	- item one\n- item two\n  - "nested thing" here\n\n
+= Boss\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	2	1	- item one\n- item two\n  - "nested thing" here\n\n
+= Boss\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	2	1	- item one\n- item two\n  - "nested thing" here\n
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	5	1	
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	8	12	
+= Boss\n- item one\n- item two\n  - "nested thing" here	4	3	\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)\n
+= Boss\n* item one\n* item two\n  * "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	4	3	
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome note. More note! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6	1	
+= Boss\n- item one!\n- item two!\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	3	11	
+= Boss\n  - item one\n  - item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	3	3	
+= Boss\n- X one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	2	3	item
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome note. More note! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6	20	text
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	1	3	
+= Boss\n- Boss one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	2	6	item
+= Boss\n- item one;\n- item two;\n  - "nested thing" here;\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	5	1	
+= one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	1	3	Boss\n- item 
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif a[1] == {b: 2}) { return; }\nfoo.bar(baz)	7	4	(
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\n(a[1] == {b: 2}) { return; }\nfoo.bar(baz)	7	1	if 
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\n{b: 2}) { return; }\nfoo.bar(baz)	7	1	if (a[1] == 
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	7	5	a[1] == {b: 2}
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif  { return; }\nfoo.bar(baz)	7	4	(a[1] == {b: 2})
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[] == {b: 2}) { return; }\nfoo.bar(baz)	7	7	1
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif () { return; }\nfoo.bar(baz)	7	5	a[1] == {b: 2}
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif () { return; }\nfoo.bar(baz)	7	5	a[1] == {b: 2}
+= Boss - item one - item two - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	1	29	
+= Boss\n- item one - item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	2	11	
+= Boss- item one- item two  - "nested thing" hereSome text. More text! End?if (a[1] == {b: 2}) { return; }foo.bar(baz)	1	107	
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSOME TEXT. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6	1	
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nMore text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6	1	. 
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6	1	S
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar	8	7	(baz)
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar()	8	8	baz
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(X)	8	9	baz
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. Some text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6	11	Some text. 
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text.Some text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6	10	Some text.
+ord	1	1	w
+	1	1	word\n
+owrd	1	2	w
+\nword	2	1	word\n
+word\n	1	1	word\n
+	1	1	word
+	1	1	word
+	1	1	word
+	1	1	word
+	1	1	word
+X	1	1	word
+X	1	1	word\n
+X	1	1	word
+Xword	1	1	
+wordX	1	5	
+word\nX	2	1	
+X\nword	1	1	
+word	1	1	
+word	1	1	word\n
+word\nword	2	1	word\n
+word	1	1	
+wor	1	3	d
+wo	1	2	r
+wod	1	3	r
+wor	1	3	d
+	1	1	word\n
+	1	1	word\n
+word	1	1	
+  word	1	3	
+Word	1	2	
+WORD	1	4	
+ord	1	1	w
+word	1	1	w
+	1	1	word\n
+word	1	1	word\n
+	1	1	word
+word	1	1	word
+word	1	4	
+wordw	1	5	w
+wword	1	2	w
+wwwword	1	4	w
+owwrd	1	3	w
+word	1	1	
+word	1	1	
+word	1	1	
+word	1	1	
+word	1	4	
+word	1	4	
+word	1	1	
+word	1	1	
+word	1	4	
+word	1	1	
+word	1	4	
+word	1	1	
+word	1	1	
+word	1	1	
+wrd	1	2	o
+ord	1	1	w
+wordX	1	1	
+	1	1	word
+	1	1	word
+	1	1	word\n
+	1	1	word\n
+	1	1	word\n
+X	1	1	word\n
+word	1	1	word\n
+\nword\nword	2	1	word\nword\n
+Xord	1	1	
+12345	1	5	
+ord	1	1	w
+	1	1	d
+	1	1	d
+	1	1	word\n
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	1	5	
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	1	12	
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	1	12	
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	4	7	
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	4	5	
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3	1	
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	4	3	
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	4	3	
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	4	3	
+\n\n  two  \nx-7 and 041\nlast line here	1	1	    indented\n
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	1	1	    indented\n
+    X\n\n\n  two  \nx-7 and 041\nlast line here	1	5	    indented\n
+\n\n\n  two  \nx-7 and 041\nlast line here	1	1	    indented\n
+    indented\n\n\n\n  two  \nx-7 and 041\nlast line here	2	1	
+    indented\n    X\n\n\n  two  \nx-7 and 041\nlast line here	2	5	
+    indented\n    X\n    Y\n\n\n  two  \nx-7 and 041\nlast line here	3	5	
+    indented\n    X\n    X\n\n\n  two  \nx-7 and 041\nlast line here	3	5	
+    indented\n\n  two  \nx-7 and 041\nlast line here	2	1	\n
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	2	1	\n
+    indented	1	5	\n\n  two  \nx-7 and 041\nlast line here\n
+    indented	1	5	\n\n  two  \nx-7 and 041\nlast line here\n
+    indented	1	5	\n\n  two  \nx-7 and 041\nlast line here\n
+  two  \nx-7 and 041\nlast line here	1	3	    indented\n\n\n
+\n\n  two  \nx-7 and 041\nlast line here	1	1	    indented\n
+    indented\n  two  \nx-7 and 041\nlast line here	2	3	\n\n
+    indented	1	5	\n\n  two  \nx-7 and 041\nlast line here\n
+    indented	1	5	\n\n  two  \nx-7 and 041\nlast line here\n
+    indented\n\n\n\n  two  \nx-7 and 041\nlast line here	3	1	\n
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	2	1	
+    indented\n\n    indented\n\n  two  \nx-7 and 041\nlast line here	3	5	    indented\n
+    indented\n    indented\n\n\n  two  \nx-7 and 041\nlast line here	2	5	    indented\n
+    indented\nX\n\n  two  \nx-7 and 041\nlast line here	2	1	\n
+    indented\nX\n\n  two  \nx-7 and 041\nlast line here	2	1	
+    indented\nX\n\n  two  \nx-7 and 041\nlast line here	2	1	
+    indented\nX\n\n  two  \nx-7 and 041\nlast line here	2	1	
+    indented\n\n  two  \nx-7 and 041\nlast line here	2	1	
+    indented\n\ntwo  \nx-7 and 041\nlast line here	3	1	
+    indented\n\n\n  two  x-7 and 041\nlast line here	4	8	
+    indented\n\n  two  \nx-7 and 041\nlast line here	1	12	
+    indented two  \nx-7 and 041\nlast line here	1	13	
+    indented two  x-7 and 041\nlast line here	1	19	
+    indented\n\n\n  two  .\nx-7 and 041\nlast line here	4	8	
+    indented\n\n\ntwo  \nx-7 and 041\nlast line here	4	1	  
+    indented\n\n\n  \nx-7 and 041\nlast line here	4	1	  two
+    indented\n\n\n  \nx-7 and 041\nlast line here	4	2	two  
+    indented\n\n\n  two-7 and 041\nlast line here	4	6	  \nx
+    indented\n\n\n  two  \n-7 and 041\nlast line here	5	1	x
+    indented\n\n\n two  \nx-7 and 041\nlast line here	4	1	 
+    indented\n\n\n\nx-7 and 041\nlast line here	4	1	  two  
+    indented\n\n\n  \nx-7 and 041\nlast line here	4	2	two  
+    indented\n\n\n\nx-7 and 041\nlast line here	4	1	  two  
+    indented\n\n\n  two  \nx-6 and 041\nlast line here	5	3	
+    indented\n\n\n  two  \nx-8 and 041\nlast line here	5	3	
+    indented\n\n\n  two  \nx3 and 041\nlast line here	5	2	
+    indented\n\n\n  two  \nx-6 and 041\nlast line here	5	3	
+    indented\n\n\n  two  \nx-10 and 041\nlast line here	5	4	
+    indented\n\n\n  two  \nx-7 and 042\nlast line here	5	11	
+    indented\n\n\n  two  \nx-7 and 040\nlast line here	5	11	
+    indented\n\n\n  two  \nx-5 and 041\nlast line here	5	3	
+    indented\n\n\n  two  \nx20 and 041\nlast line here	5	3	
+    indented\n\n\n  two  \nx-6 and 041\nlast line here	5	3	
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	1	1	
+    indented\n\n\n  two  \nx-7 and 041\nline here	6	1	last 
+    indented\n\n\n  two  \nx-7 and 041\nlast here	6	6	line 
+    indented\n\n\n  two  \nx-7 and 041\nlast line 	6	10	here
+    indented\n\n\n  two  \nx-7 and 041\nlast 	6	5	line here
+      indented\n\n\n  two  \nx-7 and 041\nlast line here	1	7	
+  indented\n\n\n  two  \nx-7 and 041\nlast line here	1	3	
+indented\n\n\n  two  \nx-7 and 041\nlast line here	1	1	
+  indented\n\n\n  two  \nx-7 and 041\nlast line here	1	3	
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	2	1	
+      indented\n\n\n    two  \n  x-7 and 041\n  last line here	1	7	
+  indented\n\n\ntwo  \nx-7 and 041\nlast line here	1	3	
+  indented\n\n\n  two  \nx-7 and 041\nlast line here	1	3	
+      indented\n\n\n  two  \nx-7 and 041\nlast line here	1	7	
+\n\n  two  \nx-7 and 041\nlast line here	1	1	    indented\n
+\n\n  two  \nx-7 and 041\nlast line here	1	1	    indented\n
+    indented	1	5	\n\n  two  \nx-7 and 041\nlast line here\n
+    indented\n	2	1	\n  two  \nx-7 and 041\nlast line here\n
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3	1	
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	1	1	
+    indented\n	2	1	\n  two  \nx-7 and 041\nlast line here\n
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3	1	
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3	1	
+\n  two  \nx-7 and 041\nlast line here	1	1	    indented\n\n
+\n  two  \nx-7 and 041\nlast line here	1	1	    indented\n\n
+    indented\n  two  \nx-7 and 041\nlast line here	2	1	\n\n
+    indented\n\n  two  \nx-7 and 041\nlast line here	2	1	\n
+    indented\nX\n  two  \nx-7 and 041\nlast line here	2	1	\n\n
+    indented\n\n  two  \nx-7 and 041\nlast line here	2	1	\n
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	2	1	\n
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	1	1	    indented\n\n\n
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	2	1	\n
+X    indented\nX\nX\n  two  \nx-7 and 041\nlast line here	1	1	
+ X   indented\n X\n X\n  two  \nx-7 and 041\nlast line here	1	1	
+ X   indented\n X\n X\n X two  \nx-7 and 041\nlast line here	1	1	
+    iXndented\n     X\n     X\n  twoX  \nx-7 aXnd 041\nlast line here	1	5	
+    Xindented\n\n\n  twXo  \nx-7 Xand 041\nlast line here	1	5	
+    ndented\n\n\n  tw  \nx-7 nd 041\nlast line here	1	5	i\n \n \no\na
+    indentedi\n             \n             \n  two       o\nx-7 and 041 a\nlast line here	1	13	i\n \n \no\na
+    indented\n\n\n  two  \nx-7 and 041\nliast line here\n  \n  \n o\n a	6	2	i\n \n \no\na
+    X\n\n\n  two  \nx-7 and 041\nlast line here	1	5	    indented\n
+    X\n\n\n  two  \nx-7 and 041\nlast line here	1	5	    indented\n
+    indented\n\n\n  X	4	3	  two  \nx-7 and 041\nlast line here\n
+    indented\nX	2	1	\n\n  two  \nx-7 and 041\nlast line here\n
+   indente\n\n\n  two  \nx-7 and 041\nlast line here	1	10	d
+    indented\n\n\n  two \nx-7 and 041\nlast line here	4	6	 
+    indented\n\n\n  two - \nx-7 and 041\nlast line here	4	7	
+    indented\n\n\ntwo  \nx-7 and 041\nlast line here	4	1	  
+    indented\n\n\n  \nx-7 and 041\nlast line here	4	1	  two
+    indented\n\n\n-7 and 041\nlast line here	4	1	  two  \nx
+    indented\n  two  \nx-7 and 041\nlast line here	2	3	\n
+    indented\n\n\n  two\nx-7 and 041\nlast line here	4	3	
+indented\n\n\ntwo  \nx-7 and 041\nlast line here	6	1	
+    -indented\n\n\n  -two  \n-x-7 and 041\n-last line here	6	1	
+    indented two  x-7 and 041 last line here	1	5	
+    indented  two  \nx-7 and 041\nlast line here	1	5	
+    indented\n  two  \nx-7 and 041\nlast line here	2	3	\n
+   indented\n\n\n two  \n-7 and 041\nast line here	6	1	l
+last line here\n    indented\n\n\n  two  \nx-7 and 041\nlast line here	1	1	

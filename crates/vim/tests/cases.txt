@@ -1,0 +1,929 @@
+# A text and the keys for it, a tab between them. `record.vim` runs them in real Vim.
+
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	w
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ww
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3w
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	9w
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	W
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	e
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ee
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	5e
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	E
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	b
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wwb
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	5wge
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	gE
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	j$
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jj
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3j
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jjjj0
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	$
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	$j
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	$jjj
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	^
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4j^
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	g_
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4jg_
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	5|
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	G
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	gg
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3G
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	G2gg
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	}
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	}}
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2}
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	G{
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	G{{
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	)
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	))
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4j)
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4j))
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4j)(
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	G(
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jf(
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	fa
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2fa
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ta
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3fata;;
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	fa;
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	fa;,
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	$Fa
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	$Ta
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	$Ta;
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jf(%
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jf)%
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3j%
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jf(l%
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	x
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3x
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	99x
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	X
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	$X
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3lX
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	$3X
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2dw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	5dw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wdw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	$dw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jwdw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jdw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jjdw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	de
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	d2e
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wde
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	db
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wdb
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	$db
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jdb
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	d0
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wd0
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	d$
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wD
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2D
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2dd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3dd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jdd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	Gdd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	9dd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dj
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	djj
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	Gdk
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dk
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jdk
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dgg
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jdgg
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dG
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jdG
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	d}
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jd}
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	Gd{
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jd{
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	d)
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4jd)
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4j$d(
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dfa
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	d2fa
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dta
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wdFa
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	$dFa
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	$dTa
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jf(d%
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jf)d%
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dge
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wdge
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	d_
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	d2_
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	d<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jd-
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dvj
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dVw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dvw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dve
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dV}
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wdvj
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	d2j
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	cwX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	c2wX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	cwX<Esc>w.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wcwX<Esc>b.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ccX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4jccX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4jSX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	CX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wCX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2ccX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	cjX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	cGX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	sX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3sX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ceX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	cbX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	5lcwX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jcwX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jf(ci(X<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	$cwX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jjcwX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jjccX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yyp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yyP
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yy3p
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2yyjp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yyjjp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ywP
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ywp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yw$p
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yiwwP
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ywGp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yj
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yk
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jyk
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	Gyk
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	y$
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	$yb
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wyb
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jwyb
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yG
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jyG
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yy
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yiw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wwyiw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yip
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jyip
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	Y
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	YP
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	y}
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jyi(
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	iX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3iX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	aX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3aX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	AX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3AX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	IX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4jIX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	oX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3oX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	OX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2OX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4joX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4jOX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4jo<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4jO<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4j2o<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	gIX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4jgIX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	iX<Esc>jgiY<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	iab<CR>cd<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	iX<Esc>..
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	aX<Esc>j.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	oX<Esc>j.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	AX<Esc>jj.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2iX<Esc>j.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	iX<Esc>3.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	iabc<BS><BS>d<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	rX
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3rX
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	99rX
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	$rX
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	r<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3r<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wrX.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	~
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	5~
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	99~
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	w~~
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	RXYZ<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2RXY<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	$RXYZ<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	RXYZ<BS><BS><Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	RXY<Esc>w.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	J
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3J
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	9J
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jJ
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jjJ
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jjjJ
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	GJ
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	gJ
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3gJ
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jgJ
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	kJ
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2jJ
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	diw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	daw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wdiw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wdaw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	5ldiw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	5ldaw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	d2iw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	d2aw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	d3aw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	$daw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	$diw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jwdaw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jwd2aw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	diW
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	daW
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jwdiw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jwdiW
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jwdaW
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jf(di(
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jf(da(
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3j$di(
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jfhdi(
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jfhda(
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jfhdib
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jfhci(X<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dip
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dap
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jdap
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jjdip
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jjdap
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jdip
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jdap
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	Gdap
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	d2ip
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	d2ap
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	das
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dis
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4jdis
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4jdas
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4j$dis
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4j$das
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4jfmdis
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4jfmdas
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	u
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	xu
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	xxu
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	xxuu
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	xxuu<C-r>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	xxuu<C-r><C-r>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ddu
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ddjddu
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ddjdduu
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ddjdduu<C-r>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dwwdwuu
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	oX<Esc>u
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	oX<Esc>uu<C-r>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	cwX<Esc>u
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	iX<Esc>jiY<Esc>uu
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3xu
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dGu
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jdGu
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jwdGu
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yypu
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jddu
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	GddkkuG
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	x3u
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	x9u
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4jwxggu
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jjoX<Esc>ggu
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vwd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vwwy
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ved
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vjd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	v$d
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	v$y
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	Vd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	Vjd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	VGd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	Vy
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	Vjy
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jVky
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jwvky
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vawd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	viwd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vwiwd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vawawd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wviwy
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	viwcX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vwcX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	VcX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4jVcX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	VjcX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vjcX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vwrX
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vjrX
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	VrX
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vwU
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	Vu
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	V~
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vw~
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vjJ
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	VjJ
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	VGJ
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vjgJ
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vwD
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vjD
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vwX
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vwY
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vwC1<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vwS1<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vod
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vwod
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wvbd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vwohd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vlld.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vwd.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	Vd.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	Vjd.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vjd.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vw<Esc>gvd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vwyP
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	viwyw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yiwwviwp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yiwwviwP
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yyjVp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yyjwviwp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yiwjVp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yyjVjp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vipd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jvipd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jvipd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vapd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vipipd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vapapd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jf(vi(d
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jfhva(d
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jfhvi(i(d
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vGd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	v}d
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vggd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	v3ld
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<C-v>jd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<C-v>jld
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	w<C-v>jlld
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<C-v>j$d
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<C-v>jcX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	w<C-v>jecX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<C-v>jIX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<C-v>jAX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<C-v>jlAX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<C-v>j$AX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<C-v>jjIX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3l<C-v>jjIX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3l<C-v>jjAX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<C-v>jrX
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	w<C-v>jlrX
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<C-v>jlU
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<C-v>jly$p
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<C-v>jlyP
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<C-v>jlyp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	w<C-v>jlyGp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<C-v>jlyG$p
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<C-v>jlodd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	w<C-v>jhOd
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<C-v>jd.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<C-v>jIX<Esc>u
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<C-v>jD
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	w<C-v>jD
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	w<C-v>jCX<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<C-v>jlY
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	gUw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	gUiw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	gUU
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	guu
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	g~~
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	gUgU
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	5lgUiw
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	g~w
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	gUj
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jgUk
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vgU
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	gUap
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4jgUU
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jgUi(
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	gU$
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wgU0
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	>>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2>>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	>j
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	>>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	>>.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jV>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	Vj>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	Vj>.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	V2>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	>ip
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	>}
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<lt><lt>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4j<lt><lt>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4jV<lt>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4j<lt>k
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	>>u
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	>G
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jj>>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	qaxjq@a
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	qaxq3@a
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	qadwq@a@@
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	qaiX<Esc>jq@a
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	qaxqu
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	qaxq@au
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	mawd`a
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	majd'a
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	majj`a
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wmajd`a
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wmajjd'a
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jjma'a
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	gg3jG''
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jma``
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	majj'ad
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3jf(ma%d`a
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	mawwd`ap
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jwmaggd'a
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	/eta<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	/ta<CR>n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	/ta<CR>nn
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	/ta<CR>N
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	/ta<CR>NN
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	?ta<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	?ta<CR>n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	d/eta<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	d/zeta<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	c/beta<CR>X<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	/ta<CR>dn
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	*
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	j*
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	w*n
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	#
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wwwg*
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3j/ta<CR>x.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	/\<lt>eta<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	/a\+<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	/[aeiou]\{2}<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	/nope<CR>x
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	v/gamma<CR>d
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	y/gamma<CR>P
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	/e.*n<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	/^$<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	/\vk(ap)+a<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	/l$<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2/ta<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	/a\|k<CR>nn
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	/\Cbeta<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	/BETA\c<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:2<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:$<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:d<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:2d<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:1,2d<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:%d<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:.,+1d<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:2,$d<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:$d<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:-d<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3j:-1d<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:/zeta/d<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:1,3y<CR>Gp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:m$<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:m0<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:3m0<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:1,2m4<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:2t0<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:t.<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:1,2t$<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:j<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:1,2j<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:1,3j<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:s/a/X/<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:s/a/X/g<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:%s/a/X/<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:%s/a/X/g<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:%s/\(\w\+\) \(\w\+\)/\2 \1/<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:%s/ta/[&]/g<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:s/ /\r/g<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:%s/\v(a)(b|m)/\2\1/g<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:%s/\w\+/\u&/g<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:%s/a$//<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:%s/^/> /<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:%s/^  //e<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:s/beta/x/<CR>j:s//y/<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:s/a/X/<CR>j&
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:g/ta/d<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:v/ta/d<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:g/^$/d<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:g/ta/s/a/X/<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:g/ta/m0<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:g/ta/normal Ax<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:g!/ta/d<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:normal wdw<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:1,2normal Ax<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:2normal x<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:g/ta/normal Ax<CR>u
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:%s/a/X/g<CR>u
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:><CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:1,2><CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:>><CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:2ka<CR>d'a
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	V:d<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	Vj:s/a/X/g<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	Vj:normal Ax<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jV<Esc>gg:'<lt>,'>d<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:2pu<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yy:$pu<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yy:pu!<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:1;+1d<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:3;+1d<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	:2,1d<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	"ayyj"ap
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	"ayyj"Ayy"ap
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	"ayw"Aywp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	"add"ap
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	"_ddP
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yyj"_ddp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yyjdd"0p
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dd"1p
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ddddp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dd.."1p
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	xp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ddp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ddkP
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	xj"-p
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	"adw"ap
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yyjddkP
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dw"0p
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ywdw"0P
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yyp.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ddp.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3x.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	d2w.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2dd.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dwj.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	J.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	>>j.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	~.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dd2.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	x5.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	2x3.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	cwX<Esc>j.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wi1<Esc>.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	A1<Esc>.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	diwwl.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	daw.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	D.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	rXl.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	p.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yyp3.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ifoo<Esc>u.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	xu.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	dwu.
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	l<Right>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<Down>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<Down><Up>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<End>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	$<Home>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	l<BS>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	j<BS>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	j0<BS>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<Del>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	20<Space>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	l<CR>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3j-
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	+
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3+
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	_
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	3_
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<C-n>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	j<C-p>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	0
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	G0
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	gp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yygp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yyjgP
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yyjjgp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ywgp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ywgP
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yy2gp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	vygp
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ywwgPx
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	zz
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ZZ
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	gJ
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	j5l5k
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	9lj
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jj9l
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	jjjj9ljk
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	$kj
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	wj
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	$jx
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	4j$k$
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	ix<C-w>y<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	$aabc def<C-w>X<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	$aabc def<C-u>X<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yiwA
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	<C-r>"<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	yyi<C-r>"<Esc>
+alpha beta gamma\ndelta epsilon\n\nzeta (eta, theta) iota\n  kappa lambda.  mu nu! xi\nlast	"ayiwo<C-r>a<Esc>
+
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	3jf"di"
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	3jf"da"
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	3jdi"
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	3jda"
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	3j$di"
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	3jfnci"X<Esc>
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	3jfnda"
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	3jfnd2i"
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6jf[di[
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6jf[da]
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6jf1di(
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6jf1da(
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6jf1d2i(
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6jf{di{
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6jf{da{
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6j$di{
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6j$F{di{
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6jfbdi{
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6j%
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6jf[%
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6j$%
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6jfad%
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	5jdis
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	5jdas
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	5jwd2as
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	5j$das
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	5j)
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	5j))
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	5j)(
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	5j$(
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	5jcisX<Esc>
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	5jdap
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	5jdip
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	jdap
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	jdip
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	7jdiw
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	7jcwX<Esc>
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	7jf.cwX<Esc>
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	7jcWX<Esc>
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	7jdf.
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	7jfzdi(
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	7jfzyi(P
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	jjoX<Esc>
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	jddp
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	jddkP
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	jVjd
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	jVj>
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	3j>>
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	3j<lt><lt>
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	3jccX<Esc>
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	3joX<Esc>
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	3jOX<Esc>
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	jyyjjp
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	jA!<Esc>j.
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	jA!<Esc>jj.
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	jwcwX<Esc>jb.
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	jfodfe
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	j2fe
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	jfe;
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	jV}y
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	jV}d
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	jd}
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	gg}
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	gg}}
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	G{d}
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	:%s/- /* /<CR>
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	:%s/text/note/g<CR>
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	:g/item/normal A!<CR>
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	:2,3><CR>
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	/item<CR>cgnX<Esc>
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	/text<CR>cwnote<Esc>n.
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	*N
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	wyiwjviwp
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	jqaA;<Esc>jq2@a
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	w3dw
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6jwdw
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6jdW
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6j3dW
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6jf(vi(y
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6jf(va(d
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6jf1vi[d
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6jf1vi(d
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	6jf1vi(i(d
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	vipJ
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	jvjJ
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	VGgJ
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	5jgUis
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	5jdwdwdw
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	5jfTx
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	7jva(d
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	7j$F(ci(<Esc>
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	7j$ci(X<Esc>
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	5jy)P
+= Boss\n- item one\n- item two\n  - "nested thing" here\n\nSome text. More text! End?\nif (a[1] == {b: 2}) { return; }\nfoo.bar(baz)	5jyisP
+
+word	x
+word	dd
+word	xp
+word	ddp
+word	ddP
+word	D
+word	dw
+word	de
+word	diw
+word	daw
+word	cwX<Esc>
+word	ccX<Esc>
+word	CX<Esc>
+word	iX<Esc>
+word	AX<Esc>
+word	oX<Esc>
+word	OX<Esc>
+word	u
+word	ddu
+word	yyp
+word	3yyp
+word	$x
+word	$xx
+word	$dh
+word	$dl
+word	dG
+word	dgg
+word	J
+word	>>
+word	~
+word	9~
+word	vd
+word	vy
+word	Vd
+word	V$y
+word	v$d
+word	v$y
+word	$p
+word	yl$p
+word	ylp
+word	yl3p
+word	xp.
+word	dj
+word	dk
+word	k
+word	j
+word	w
+word	e
+word	b
+word	ge
+word	}
+word	{
+word	)
+word	(
+word	%
+word	/word<CR>
+word	/o<CR>x
+word	<C-v>d
+word	<C-v>$AX<Esc>
+word	das
+word	dis
+word	dip
+word	dap
+word	ggVGd
+word	ggVGcX<Esc>
+word	yyVp
+word	yyp:%d<CR>p
+word	rX
+word	R12345<Esc>
+word	s<Esc>
+word	xxxxx
+word	xxxxxx
+word	dd.
+
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	^
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	$
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	g_
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3j$
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3jg_
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jw
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jjw
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3jw
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3j$b
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	dd
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	ddu
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	ccX<Esc>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	S<Esc>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	o<Esc>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	oX<Esc>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	oX<CR>Y<Esc>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	oX<Esc>.
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jdd
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jddu
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jdap
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jjdap
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3jdap
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	dap
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	dip
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jdip
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jd2ip
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jdG
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jyyp
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jp
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	yyjp
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	yyjP
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jcwX<Esc>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jiX<Esc>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jaX<Esc>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jAX<Esc>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jJ
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jjJ
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3jJ
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	2J
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	4J
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	5J
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3jA.<Esc>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3jdiw
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3jdaw
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3jwdaw
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3j$daw
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3jwwdaw
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3jx
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3jD
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3jwD
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3jd$
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	4j<C-a>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	4j<C-x>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	4j10<C-a>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	4jw<C-a>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	4jw3<C-x>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	4j$<C-a>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	4j$<C-x>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	4j<C-a>.
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	4j9<C-a>..
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	4jl<C-a>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	<C-a>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	5jdw
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	5jwdw
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	5j$diw
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	5jwd2w
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	>>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	<lt><lt>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	<lt><lt><lt><lt>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	2<lt><lt>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	j>>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	>G
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	<lt>G
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	V<lt>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	Vj>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	}d{
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	d}
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jd}
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jjd}
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	G{
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	G{{
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	G{d}
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3j{
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	4j{
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	v}d
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	V}d
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jvjd
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jVd
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jVjcX<Esc>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jv$d
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	jv$y
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	vjjy
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	j<C-v>jd
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	<C-v>jjIX<Esc>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	<C-v>jjAX<Esc>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	<C-v>jjjAX<Esc>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	4l<C-v>jjjjAX<Esc>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	4l<C-v>jjjjIX<Esc>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	4l<C-v>jjjjd
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	4l<C-v>jjjjy$p
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	4l<C-v>jjjjyGp
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	wcipX<Esc>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	cipX<Esc>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3jcipX<Esc>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3jcapX<Esc>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	x$x
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3j$x
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3j$i-<Esc>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3jviwd
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3jvawd
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	3jvawawd
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	:g/^$/d<CR>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	:%s/ \+$//<CR>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	:%s/^\s*//<CR>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	:g/./normal I-<CR>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	:%j<CR>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	:1,4j!<CR>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	:v/./d<CR>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	:%norm x<CR>
+    indented\n\n\n  two  \nx-7 and 041\nlast line here	:$t0<CR>
