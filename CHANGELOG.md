@@ -25,6 +25,10 @@ since your build.
 - Splits know what they're about: the boss that ends them, places, items and
   workspaces, their saves with a Load button, and a note with `[[links]]`. Each
   opens where it belongs, and a boss or place on the map lists its splits.
+- Saves can bring settings along: with "Setting when loaded" a save, or a whole
+  folder of them, always has No Death on, or whatever else you choose. The
+  details list what will change, and it's put back when you load a save without
+  it or detach. What you switch by hand stays the way you set it.
 - Share a run as a code: "Share" in its menu copies it, and Import… adds the one
   you copied. Saves, hits and other links stay with you, notes only go along if
   you choose that.

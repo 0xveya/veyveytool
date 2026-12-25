@@ -85,6 +85,7 @@ impl Desktop {
                 let items = self.link_items();
                 self.open_picker(items, "Link a place, item, workspace…", window, cx);
             }
+            SavesAction::PickSwitch => self.pick_switch(window, cx),
             SavesAction::Edit(entries, edits) => self.edit_entries(&entries, &edits),
             SavesAction::About(extra) => self.saves_extra(extra, window, cx),
             SavesAction::Search(list) => self.open_window(list, true, window, cx),

@@ -50,7 +50,7 @@ fn entry_state(
 }
 
 /// The parts of the details that aren't shown, as nothing is in them yet.
-fn missing_details(meta: &Meta) -> Vec<(&'static str, SavesAction)> {
+fn missing_details(meta: &Meta, can_switch: bool) -> Vec<(&'static str, SavesAction)> {
     [
         (
             meta.fields().is_empty(),
@@ -67,6 +67,11 @@ fn missing_details(meta: &Meta) -> Vec<(&'static str, SavesAction)> {
             meta.links.is_empty(),
             "Link to a place or item",
             SavesAction::PickLink,
+        ),
+        (
+            meta.settings.is_empty() && can_switch,
+            "Setting when loaded",
+            SavesAction::PickSwitch,
         ),
     ]
     .into_iter()
@@ -167,6 +172,7 @@ impl Desktop {
                     .children(changes.into_iter().flatten()),
             )
             .children(buttons)
+            .children(self.save_switches(view, id, cx))
             .children(has_fields.then(|| self.save_fields(id, node.is_folder, &meta, cx)))
             .children((!meta.tags.is_empty()).then(|| self.save_tags(id, &meta, cx)))
             .children((!meta.runs.is_empty()).then(|| self.save_runs(id, &meta, cx)))
@@ -227,7 +233,7 @@ impl Desktop {
     /// that asks the game.
     fn add_details(&self, node: &Node, meta: &Meta, cx: &Context<Self>) -> Option<Div> {
         let id = node.id;
-        let missing = missing_details(meta);
+        let missing = missing_details(meta, self.has_switches());
         let can_read = meta.fields().is_empty() && !node.is_folder && self.is_attached_to_library();
         if missing.is_empty() && !can_read {
             return None;
@@ -623,7 +629,7 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::{Meta, entry_state, fixture::Library, missing_details};
-    use veyveytool_saves::meta::Pair;
+    use veyveytool_saves::meta::{Pair, Setting};
 
     #[test]
     fn a_folder_counts_the_saves_in_all_of_it() {
@@ -657,16 +663,23 @@ mod tests {
     #[test]
     fn only_empty_parts_are_offered_to_add() {
         let names = |meta: &Meta| {
-            let missing = missing_details(meta).into_iter();
+            let missing = missing_details(meta, true).into_iter();
             missing.map(|(text, _)| text).collect::<Vec<_>>()
         };
         let mut meta = Meta::default();
         assert_eq!(
             names(&meta),
-            ["Detail", "Tag", "Run split", "Link to a place or item"]
+            [
+                "Detail",
+                "Tag",
+                "Run split",
+                "Link to a place or item",
+                "Setting when loaded"
+            ]
         );
         meta.tags = ["hitless".to_owned()].into_iter().collect();
         meta.runs = vec![Pair::default()];
+        meta.settings = vec![Setting::new("no-death", true)];
         assert_eq!(names(&meta), ["Detail", "Link to a place or item"]);
     }
 }

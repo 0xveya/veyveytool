@@ -19,6 +19,8 @@ impl State {
                     "position": self.snapshot.player,
                     "angle": self.snapshot.ds1_position.as_ref().map(|p| p.angle),
                     "ds2_transform": self.snapshot.ds2_transform,
+                    "save_settings": self.keeper.held()
+                        .collect::<std::collections::BTreeMap<_, _>>(),
                     "hits": {
                         "counting": match &self.snapshot.hits.counting {
                             crate::hits::Counting::Off => "off",
@@ -226,6 +228,7 @@ impl State {
         } else {
             operation()?;
         }
+        self.keeper.by_hand(self.game, &command.name);
         self.refresh_values();
         Ok(String::new())
     }

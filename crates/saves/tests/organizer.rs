@@ -9,11 +9,11 @@ use std::{
     time::Duration,
 };
 use veyveytool_saves::{
-    Describe, Event, Organizer, Request, RunOrder, View, Worker,
+    Describe, Event, Loaded, Organizer, Request, RunOrder, View, Worker,
     filter::Filter,
     import, is_v0,
     keys::Command,
-    meta::{self, Edit, FieldEdit, Link, Meta, Pair, Snapshot},
+    meta::{self, Edit, FieldEdit, Link, Meta, Pair, Setting, Snapshot},
     quick::{self, Quick},
     tree::Tree,
 };
@@ -916,6 +916,9 @@ fn a_load_is_reported_to_other_windows_only() {
     let setup = Setup::new();
     let mut organizer = setup.organizer();
     let save = organizer.import(None, Map::new(), true).unwrap();
+    let no_death = Setting::new("no-death", true);
+    let edit = Edit::Setting(no_death.clone(), true);
+    (organizer.update_metadata(save, |map| edit.apply(map))).unwrap();
     let mut other = Organizer::open(&setup.state()).unwrap();
     let wake = |sender: mpsc::Sender<()>| move || sender.send(()).unwrap_or(());
     let (send, own_events) = mpsc::channel();
@@ -935,6 +938,11 @@ fn a_load_is_reported_to_other_windows_only() {
         organizer.load(save, true).unwrap();
         assert_eq!(reported(&mut other, &other_events), ["DRAKS0005.sl2"]);
         assert!(reported(&mut organizer, &own_events).is_empty());
+        for window in [&mut organizer, &mut other] {
+            let loads = window.take_loads();
+            assert_eq!(loads.len(), 1);
+            assert_eq!(loads[0].settings.as_deref(), Some(&[no_death.clone()][..]));
+        }
     }
 }
 
@@ -1355,4 +1363,35 @@ fn what_the_game_says_later_reaches_the_import() {
         })
         .collect();
     assert_eq!(bosses, ["Gwyn", "Sif"]);
+}
+
+#[test]
+fn a_load_tells_what_the_save_and_its_folders_bring() {
+    let setup = Setup::new();
+    let mut organizer = setup.organizer();
+    let main = organizer.view().profile.unwrap();
+    let folder = (organizer.create_folder(Parent::Profile(main), "Hitless")).unwrap();
+    let inside = Some(Position::Last(Parent::Folder(folder)));
+    let with = organizer.import(inside, Map::new(), false).unwrap();
+    let without = organizer.import(None, Map::new(), false).unwrap();
+    let no_death = Setting::new("no-death", true);
+    let edit = Edit::Setting(no_death.clone(), true);
+    (organizer.update_metadata(folder, |map| edit.apply(map))).unwrap();
+    assert_eq!(organizer.take_loads(), []);
+
+    let loaded = |settings: Option<&[Setting]>| Loaded {
+        game: Some("dark-souls-1"),
+        settings: settings.map(<[Setting]>::to_vec),
+    };
+    organizer.load(with, true).unwrap();
+    organizer.load(without, true).unwrap();
+    organizer.undo_load().unwrap();
+    assert_eq!(
+        organizer.take_loads(),
+        [
+            loaded(Some(std::slice::from_ref(&no_death))),
+            loaded(Some(&[])),
+            loaded(None)
+        ]
+    );
 }

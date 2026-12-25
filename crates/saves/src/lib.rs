@@ -28,6 +28,6 @@ pub use bawa_core::{
     EntryId, GameId, Parent, Position, ProfileId, StoredEntryId, default_state_dir, validate_name,
 };
 pub use migrate::{Migrated, migrate};
-pub use organizer::{Imported, Organizer, RunOrder, is_v0};
+pub use organizer::{Imported, Loaded, Organizer, RunOrder, is_v0};
 pub use view::{GameRow, Linked, Node, Paired, ProfileRow, View};
 pub use worker::{Answer, Describe, Event, Request, Worker};

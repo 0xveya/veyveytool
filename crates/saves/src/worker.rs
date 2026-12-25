@@ -1,7 +1,7 @@
 //! The organizer on its own thread, so a slow disk or a large save never
 //! holds up the UI.
 use crate::{
-    Organizer, RunOrder, View,
+    Loaded, Organizer, RunOrder, View,
     games::{KNOWN, Known},
     import::{self, Source},
     is_v0,
@@ -134,6 +134,8 @@ pub enum Event {
     Quick(Answer),
     /// This entry was just loaded, imported or replaced.
     Used(EntryId),
+    /// A save was put into its game, maybe by another app.
+    Loaded(Loaded),
     /// Saves imported so far, and how many there are.
     Progress(usize, usize),
     Message(String),
@@ -384,6 +386,7 @@ impl State {
             return;
         };
         let (changed, loaded) = organizer.take_changes();
+        let loads = organizer.take_loads();
         if changed || self.stale {
             let view = Arc::new(organizer.view());
             self.last_view = Some(view.clone());
@@ -417,6 +420,9 @@ impl State {
         }
         if let Some(used) = self.used.take() {
             self.emit(Event::Used(used));
+        }
+        for loaded in loads {
+            self.emit(Event::Loaded(loaded));
         }
     }
 
