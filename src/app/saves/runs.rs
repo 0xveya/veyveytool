@@ -191,6 +191,12 @@ impl Desktop {
         self.choose_path(PathFor::Splits, cx);
     }
 
+    /// Ask for the page of a design for the overlay.
+    pub(in crate::app) fn ask_for_page(&mut self, cx: &mut Context<Self>) {
+        self.saves.for_hits = true;
+        self.choose_path(PathFor::Page, cx);
+    }
+
     pub(super) fn splits_chosen(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
         match veyveytool_runs::import(path) {
             Ok(runs) if runs.len() == 1 => {

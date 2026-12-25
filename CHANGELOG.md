@@ -22,6 +22,12 @@ since your build.
   story. Pick several games to play them in a row.
 - "Look" in the Hits tab changes the splits: colors, alternating rows, columns
   and their order, sizes, and areas as a column or as headings that fold.
+- An overlay for OBS: put one address into a browser source and leave it there.
+  The app chooses the design, and hits, runs and colors change on stream right
+  away. It comes with looks after HitCounterManager's pink and classic designs,
+  AutoHitCounter and peepoRun, each with its own colors from a color wheel,
+  font, sizes and areas that fold. HTML designs made for AutoHitCounter or
+  HitCounterManager can be added as they are.
 
 ## 0.5.51 — 2026-12-25
 

@@ -213,10 +213,10 @@ impl Desktop {
                 .into_any_element();
         }
         let below = self.hits.room.get().width <= dp(DETAILS * 2.2);
-        let details = if self.hits.tuning {
-            Some(self.look_panel(below, window, cx))
-        } else {
-            self.hit_details(&run, below, cx)
+        let details = match self.hits.side {
+            Some(Side::Look) => Some(self.look_panel(below, cx)),
+            Some(Side::Overlay) => Some(self.overlay_panel(below, cx)),
+            None => self.hit_details(&run, below, cx),
         };
         page.child(
             div()
@@ -245,9 +245,15 @@ impl Desktop {
             })
             .children(run.map(|run| self.hit_buttons(run, cx)))
             .when(run.is_some(), |tools| {
-                let look = HitsAction::Look(LookEdit::Open(!self.hits.tuning));
-                let look = Action::Hits(look);
-                tools.child(self.icon_button("hits-look", "tune", "Look", look, true, cx))
+                let side = |id: &'static str, glyph, name: &'static str, side| {
+                    let is_open = self.hits.side == Some(side);
+                    let to = HitsAction::Side((!is_open).then_some(side));
+                    self.icon_button(id, glyph, name, Action::Hits(to), true, cx)
+                        .selected(is_open)
+                };
+                tools
+                    .child(side("hits-overlay", "broadcast", "Overlay", Side::Overlay))
+                    .child(side("hits-look", "tune", "Look", Side::Look))
             })
             .child(self.hits_menu(cx));
         row()
@@ -615,7 +621,7 @@ impl Desktop {
         let shown = look.columns.iter().copied().filter(is_told).collect();
         let mut room = scale::units(self.hits.room.get().width);
         let is_beside = room > DETAILS * 2.2;
-        if is_beside && (self.hits.tuning || self.hits.selected.is_some()) {
+        if is_beside && (self.hits.side.is_some() || self.hits.selected.is_some()) {
             room -= DETAILS;
         }
         let has_areas =
@@ -906,7 +912,7 @@ impl Desktop {
                 if event.click_count() == 2 {
                     this.hits_action(HitsAction::Step(Step::Go(at)), window, cx);
                 }
-                this.hits.tuning = false;
+                this.hits.side = None;
                 this.hits.selected = Some(key.clone());
                 cx.notify();
             }))

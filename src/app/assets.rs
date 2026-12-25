@@ -14,6 +14,7 @@ impl AssetSource for Assets {
                 "more" => include_bytes!("../../assets/icons/more.svg"),
                 "person" => include_bytes!("../../assets/icons/person.svg"),
                 "hits" => include_bytes!("../../assets/icons/hits.svg"),
+                "broadcast" => include_bytes!("../../assets/icons/broadcast.svg"),
                 "tune" => include_bytes!("../../assets/icons/tune.svg"),
                 "star" => include_bytes!("../../assets/icons/star.svg"),
                 "star-outline" => include_bytes!("../../assets/icons/star-outline.svg"),

@@ -1,8 +1,7 @@
 //! How the splits look: the panel to change it, which stays open beside them.
+use super::wheel::Swatch;
 use super::*;
-use gpui::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
 use panes::Tile;
-use std::collections::BTreeMap;
 use veyveytool_core::hits::load_look;
 use veyveytool_hits::{Areas, Color, Column, Look, Paint, Total};
 use widgets::card_title;
@@ -10,13 +9,8 @@ use widgets::card_title;
 /// Two tiles fit beside each other.
 const TILE: f32 = (view::DETAILS - 41.) / 2.;
 
-/// The color pickers, kept between frames so that they stay open.
-#[derive(Default)]
-pub(super) struct Pickers(BTreeMap<Paint, (Entity<ColorPickerState>, Subscription)>);
-
 #[derive(Clone, Copy, Debug)]
 pub(in crate::app) enum LookEdit {
-    Open(bool),
     Stripes,
     Areas(Areas),
     Numbers,
@@ -27,8 +21,6 @@ pub(in crate::app) enum LookEdit {
     /// To the place of the other one.
     MoveColumn(Column, Column),
     Total(Total),
-    /// Back to the theme's color.
-    Plain(Paint),
     Reset,
 }
 
@@ -66,7 +58,7 @@ fn blend(under: Rgba, over: Rgba, much: f32) -> Rgba {
     }
 }
 
-fn to_color(color: Hsla) -> Color {
+pub(super) fn to_color(color: Hsla) -> Color {
     let color = Rgba::from(color);
     let [red, green, blue] =
         [color.r, color.g, color.b].map(|channel| (channel * 255.).round() as u8);
@@ -93,10 +85,6 @@ impl Desktop {
                 .clamp(*range.start(), *range.end())
         };
         match edit {
-            LookEdit::Open(is_open) => {
-                self.hits.tuning = is_open;
-                return;
-            }
             LookEdit::Stripes => look.stripes = !look.stripes,
             LookEdit::Areas(areas) => look.areas = areas,
             LookEdit::Numbers => look.numbers = !look.numbers,
@@ -105,51 +93,20 @@ impl Desktop {
             LookEdit::Column(column) => look.toggle_column(column),
             LookEdit::MoveColumn(column, to) => look.move_column(column, to),
             LookEdit::Total(total) => look.toggle_total(total),
-            LookEdit::Plain(paint) => {
-                look.colors.remove(&paint);
-            }
             LookEdit::Reset => *look = Look::default(),
         }
         self.look_changed(cx);
     }
 
-    fn color_picker(
-        &mut self,
-        what: Paint,
-        name: &'static str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> ColorPicker {
-        let shown = paint(&self.hits.look, what, self.ui.appearance.accent());
-        let (state, _) = self.hits.pickers.0.entry(what).or_insert_with(|| {
-            let state = cx.new(|cx| ColorPickerState::new(window, cx));
-            let subscription = cx.subscribe(&state, move |this, _, event, cx| {
-                if let ColorPickerEvent::Change(Some(color)) = event {
-                    this.hits.look.colors.insert(what, to_color(*color));
-                    this.look_changed(cx);
-                }
-            });
-            (state, subscription)
-        });
-        let picker = state.read(cx);
-        let is_shown =
-            (picker.value()).is_some_and(|value| to_color(value) == to_color(shown.into()));
-        // Except under the user's hands.
-        if !picker.is_open() && !is_shown {
-            state.update(cx, |state, cx| state.set_value(shown, window, cx));
-        }
-        ColorPicker::new(state)
-            .small()
-            .anchor(Anchor::TopRight)
-            .accessibility_label(name)
+    pub(super) fn set_paint(&mut self, paint: Paint, color: Option<Color>, cx: &mut Context<Self>) {
+        match color {
+            Some(color) => self.hits.look.colors.insert(paint, color),
+            None => self.hits.look.colors.remove(&paint),
+        };
+        self.look_changed(cx);
     }
 
-    pub(super) fn look_panel(
-        &mut self,
-        below: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn look_panel(&mut self, below: bool, cx: &mut Context<Self>) -> AnyElement {
         let act = |edit| Action::Hits(HitsAction::Look(edit));
         let look = self.hits.look.clone();
         let title = |text: &'static str| self.group_title(text, 0);
@@ -285,29 +242,8 @@ impl Desktop {
         let totals = column().gap_2().child(title("At the top")).child(totals);
 
         let mut colors = column().child(title("Colors"));
-        for (what, name) in Paint::ALL {
-            let is_own = look.color(what).is_some();
-            let plain = is_own.then(|| {
-                self.icon_button(
-                    format!("look-plain-{name}"),
-                    "undo",
-                    "Default color",
-                    act(LookEdit::Plain(what)),
-                    true,
-                    cx,
-                )
-                .small()
-            });
-            let picker = self.color_picker(what, name, window, cx);
-            colors = colors.child(
-                line(name).children(plain).child(
-                    div()
-                        .rounded(dp(6.))
-                        .border_1()
-                        .border_color(rgb(BORDER_STRONG))
-                        .child(picker),
-                ),
-            );
+        for (paint, name) in Paint::ALL {
+            colors = colors.child(self.color_line(Swatch::Look(paint), name, cx));
         }
         let head = row()
             .gap_1()
@@ -328,7 +264,7 @@ impl Desktop {
                     "look-close",
                     "close",
                     "Close",
-                    act(LookEdit::Open(false)),
+                    Action::Hits(HitsAction::Side(None)),
                     true,
                     cx,
                 )
@@ -349,10 +285,7 @@ impl Desktop {
                 }
             })
             .child(head)
-            .child(rows)
-            .child(columns)
-            .child(totals)
-            .child(colors)
+            .children([rows, columns, totals, colors].map(|part| part.flex_shrink_0()))
             .into_any_element()
     }
 }

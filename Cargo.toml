@@ -62,6 +62,7 @@ veyveytool-hits = { path = "crates/hits" }
 veyveytool-runs = { path = "crates/runs" }
 veyveytool-saves = { path = "crates/saves" }
 veyveytool-storage = { path = "crates/storage" }
+veyveytool-stream = { path = "crates/stream" }
 veyveytool-controller = { path = "crates/controller", features = ["listen"] }
 veyveytool-gpu = { path = "crates/gpu", optional = true }
 veyveytool-formats = { path = "crates/formats", optional = true, default-features = false }

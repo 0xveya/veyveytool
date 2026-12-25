@@ -192,6 +192,7 @@ impl Launch {
         }
         desktop.read_hit_settings();
         desktop.read_look();
+        desktop.read_overlay();
         desktop.listen_for_own_hotkeys(cx);
         desktop.open_storage(self.stored, cx);
         desktop
