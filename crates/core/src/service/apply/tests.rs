@@ -22,7 +22,7 @@ fn detached(game: Game) -> State {
         map_watches: Vec::new(),
         map_last_poll: None,
         startup_spawn_modified: None,
-        er_presets_modified: None,
+        presets_modified: [None; 4],
     }
 }
 

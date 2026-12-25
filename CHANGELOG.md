@@ -4,6 +4,21 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.47 — 2026-12-25
+
+### Added
+
+- Items: loadouts for Dark Souls Remastered, II and III. Save items with their
+  upgrade and infusion under a name and spawn them all at once. Files from
+  SilkySouls 2 and 3 can be imported.
+- Travel: Dark Souls II has presets of bonfires that are lit together, like
+  Elden Ring's graces.
+
+### Fixed
+
+- Elden Ring loadouts spawned the wrong item when several have the same name: a
+  spell like Glintblade Phalanx came as the Ash of War.
+
 ## 0.5.46 — 2026-12-25
 
 ### Added

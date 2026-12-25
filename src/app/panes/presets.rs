@@ -1,53 +1,56 @@
-//! Elden Ring loadouts (Items) and grace presets (Travel).
+//! Item loadouts (Items) and grace or bonfire presets (Travel).
 use super::*;
 use gpui::component::menu::DropdownMenu as _;
-use veyveytool_core::library::presets::{Command, Edit, Kind};
+use veyveytool_core::library::presets::{Command, Edit, Kind, Presets, Shelf};
 
-/// A preset pane action; edits go to the service, which owns the file.
+/// A preset pane action; edits go to the service, which owns the files.
 #[derive(Clone, Debug)]
 pub(in crate::app) enum PresetAction {
-    New(Kind),
-    Confirm(Kind),
+    New(Shelf),
+    Confirm(Shelf),
     Cancel,
-    Add(FeatureContext, Kind),
-    Remove(Kind, usize),
-    Run(Kind),
-    Delete(Kind),
-    ImportFile(Kind),
-    Paste(Kind),
-    ExportFile(Kind),
-    Copy(Kind),
+    Add(FeatureContext, Shelf),
+    Remove(Shelf, usize),
+    Run(Shelf),
+    Delete(Shelf),
+    ImportFile(Shelf),
+    Paste(Shelf),
+    ExportFile(Shelf),
+    Copy(Shelf),
 }
 
-pub(in crate::app) fn kind(context: FeatureContext) -> Kind {
-    if context.section == Section::Items {
-        Kind::Loadout
-    } else {
-        Kind::Graces
-    }
-}
-
-fn file_name(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Loadout => "CustomLoadouts.json",
-        Kind::Graces => "GracePresets.json",
+fn file_name(shelf: Shelf) -> &'static str {
+    match (shelf.game, shelf.kind) {
+        // What TarnishedTool calls them.
+        (Game::EldenRing, Kind::Loadout) => "CustomLoadouts.json",
+        (Game::EldenRing, Kind::Graces) => "GracePresets.json",
+        (_, Kind::Loadout) => "Loadouts.json",
+        (_, Kind::Graces) => "BonfirePresets.json",
     }
 }
 
 impl Desktop {
-    /// The preset shown for `kind`: the last one chosen, else the first.
-    fn current_preset(&self, kind: Kind) -> Option<String> {
-        let names = self.snapshot.er_presets.names(kind);
+    fn stored(&self, shelf: Shelf) -> &Presets {
+        self.snapshot.presets.of(shelf.game)
+    }
+
+    pub(in crate::app) fn preset_names(&self, shelf: Shelf) -> Vec<String> {
+        self.stored(shelf).names(shelf.kind)
+    }
+
+    /// The preset shown of `shelf`: the last one chosen, else the first.
+    fn current_preset(&self, shelf: Shelf) -> Option<String> {
+        let names = self.preset_names(shelf);
         self.presets
-            .er_preset
-            .get(&kind)
+            .chosen
+            .get(&shelf)
             .filter(|name| names.contains(name))
             .cloned()
             .or_else(|| names.into_iter().next())
     }
 
-    fn preset_edit(&mut self, edit: Edit) {
-        self.request(Request::ErPreset(Command::Edit(edit)));
+    fn preset_edit(&mut self, game: Game, edit: Edit) {
+        self.request(Request::Preset(game, Command::Edit(edit)));
     }
 
     pub(in crate::app) fn preset_action(
@@ -56,38 +59,38 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let current = |this: &mut Self, kind: Kind| {
-            let name = this.current_preset(kind);
+        let current = |this: &mut Self, shelf: Shelf| {
+            let name = this.current_preset(shelf);
             if name.is_none() {
-                this.set_status(format!("Create a {} first", kind.noun()), true);
+                this.set_status(format!("Create a {} first", shelf.noun()), true);
             }
             name
         };
         match action {
-            PresetAction::New(kind) => {
-                self.presets.er_preset_draft = Some((kind, String::new()));
-                self.focus_after_menu(Field::ErPresetName(kind), window, cx);
+            PresetAction::New(shelf) => {
+                self.presets.draft = Some((shelf, String::new()));
+                self.focus_after_menu(Field::ItemPresetName(shelf), window, cx);
             }
-            PresetAction::Cancel => self.presets.er_preset_draft = None,
-            PresetAction::Confirm(kind) => {
+            PresetAction::Cancel => self.presets.draft = None,
+            PresetAction::Confirm(shelf) => {
                 let name = self
                     .presets
-                    .er_preset_draft
+                    .draft
                     .take()
                     .map(|(_, name)| name.trim().to_owned())
                     .unwrap_or_default();
-                self.presets.er_preset.insert(kind, name.clone());
-                self.preset_edit(Edit::Create(kind, name));
+                self.presets.chosen.insert(shelf, name.clone());
+                self.preset_edit(shelf.game, Edit::Create(shelf.kind, name));
             }
-            PresetAction::Add(context, kind) => {
-                let Some(name) = current(self, kind) else {
+            PresetAction::Add(context, shelf) => {
+                let Some(name) = current(self, shelf) else {
                     return;
                 };
                 let feature = self.workspace.ensure(context);
                 let Some(index) = feature.selected else {
                     return;
                 };
-                let edit = match kind {
+                let edit = match shelf.kind {
                     Kind::Loadout => Edit::AddItem(
                         name,
                         Box::new(library::Action {
@@ -103,32 +106,32 @@ impl Desktop {
                     ),
                     Kind::Graces => Edit::AddGrace(name, index),
                 };
-                self.preset_edit(edit);
+                self.preset_edit(shelf.game, edit);
             }
-            PresetAction::Remove(kind, index) => {
-                if let Some(name) = current(self, kind) {
-                    self.preset_edit(Edit::Remove(kind, name, index));
+            PresetAction::Remove(shelf, index) => {
+                if let Some(name) = current(self, shelf) {
+                    self.preset_edit(shelf.game, Edit::Remove(shelf.kind, name, index));
                 }
             }
-            PresetAction::Run(kind) => {
-                if let Some(name) = current(self, kind) {
-                    self.request(Request::ErPreset(Command::Run(kind, name)));
+            PresetAction::Run(shelf) => {
+                if let Some(name) = current(self, shelf) {
+                    self.request(Request::Preset(shelf.game, Command::Run(shelf.kind, name)));
                 }
             }
-            PresetAction::Delete(kind) => {
-                let Some(name) = current(self, kind) else {
+            PresetAction::Delete(shelf) => {
+                let Some(name) = current(self, shelf) else {
                     return;
                 };
-                if self.presets.er_preset_delete.as_ref() != Some(&(kind, name.clone())) {
-                    self.presets.er_preset_delete = Some((kind, name));
+                if self.presets.deleting.as_ref() != Some(&(shelf, name.clone())) {
+                    self.presets.deleting = Some((shelf, name));
                     cx.notify();
                     return;
                 }
-                self.presets.er_preset_delete = None;
-                self.presets.er_preset.remove(&kind);
-                self.preset_edit(Edit::Delete(kind, name));
+                self.presets.deleting = None;
+                self.presets.chosen.remove(&shelf);
+                self.preset_edit(shelf.game, Edit::Delete(shelf.kind, name));
             }
-            PresetAction::Paste(kind) => {
+            PresetAction::Paste(shelf) => {
                 let text = cx
                     .read_from_clipboard()
                     .and_then(|item| item.text())
@@ -136,23 +139,23 @@ impl Desktop {
                 if text.trim().is_empty() {
                     self.set_status("Clipboard is empty".into(), true);
                 } else {
-                    self.preset_edit(Edit::Import(kind, text));
+                    self.preset_edit(shelf.game, Edit::Import(shelf.kind, text));
                 }
             }
-            PresetAction::Copy(kind) => match self.snapshot.er_presets.export(kind) {
+            PresetAction::Copy(shelf) => match self.stored(shelf).export(shelf.kind) {
                 Ok(json) => {
-                    let count = self.snapshot.er_presets.names(kind).len();
+                    let count = self.preset_names(shelf).len();
                     cx.write_to_clipboard(ClipboardItem::new_string(json));
-                    self.set_status(format!("Copied {count} as TarnishedTool JSON"), false);
+                    self.set_status(format!("Copied {count} as JSON"), false);
                 }
                 Err(error) => self.set_status(format!("{error:#}"), true),
             },
-            PresetAction::ImportFile(kind) => {
+            PresetAction::ImportFile(shelf) => {
                 let picker = cx.prompt_for_paths(PathPromptOptions {
                     files: true,
                     directories: false,
                     multiple: false,
-                    prompt: Some(format!("Import {}s (.json)", kind.noun()).into()),
+                    prompt: Some(format!("Import {}s", shelf.noun()).into()),
                 });
                 cx.spawn(async move |this, cx| {
                     let result = picker.await;
@@ -161,7 +164,10 @@ impl Desktop {
                             Ok(Ok(Some(paths))) => {
                                 if let Some(file) = paths.into_iter().next() {
                                     match std::fs::read_to_string(&file) {
-                                        Ok(text) => this.preset_edit(Edit::Import(kind, text)),
+                                        Ok(text) => this.preset_edit(
+                                            shelf.game,
+                                            Edit::Import(shelf.kind, text),
+                                        ),
                                         Err(error) => this.set_status(
                                             format!("Read {}: {error}", file.display()),
                                             true,
@@ -180,8 +186,8 @@ impl Desktop {
                 })
                 .detach();
             }
-            PresetAction::ExportFile(kind) => {
-                let json = match self.snapshot.er_presets.export(kind) {
+            PresetAction::ExportFile(shelf) => {
+                let json = match self.stored(shelf).export(shelf.kind) {
                     Ok(json) => json,
                     Err(error) => {
                         self.set_status(format!("{error:#}"), true);
@@ -193,7 +199,7 @@ impl Desktop {
                     .ok()
                     .filter(|d| std::fs::create_dir_all(d).is_ok())
                     .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
-                let picker = cx.prompt_for_new_path(&dir, Some(file_name(kind)));
+                let picker = cx.prompt_for_new_path(&dir, Some(file_name(shelf)));
                 cx.spawn(async move |this, cx| {
                     let result = picker.await;
                     let _ = this.update(cx, |this, cx| {
@@ -224,25 +230,21 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if context.game != Game::EldenRing {
-            return column()
-                .p_3()
-                .child(muted("Presets are Elden Ring only."))
-                .into_any_element();
-        }
-        let kind = kind(context);
-        let current = self.current_preset(kind);
+        let Some(shelf) = Shelf::of(context) else {
+            return div().into_any_element();
+        };
+        let current = self.current_preset(shelf);
         let labels = current
             .as_deref()
-            .and_then(|name| self.snapshot.er_presets.labels(kind, name))
+            .and_then(|name| self.stored(shelf).labels(shelf.kind, name))
             .unwrap_or_default();
-        let header = self.preset_header(context, current.as_deref(), window, cx);
+        let header = self.preset_header(context, shelf, current.as_deref(), window, cx);
         let draft = self
             .presets
-            .er_preset_draft
+            .draft
             .clone()
-            .filter(|(k, _)| *k == kind)
-            .map(|(_, draft)| self.preset_draft_row(context, draft, window, cx));
+            .filter(|(of, _)| *of == shelf)
+            .map(|(_, draft)| self.preset_draft_row(context, shelf, draft, window, cx));
         column()
             .size_full()
             .gap_2()
@@ -250,10 +252,10 @@ impl Desktop {
             .py_1()
             .child(header)
             .children(draft)
-            .child(self.preset_entries(context, current.is_some(), &labels, cx))
             .when(current.is_some(), |view| {
-                view.child(self.preset_footer(context, !labels.is_empty(), cx))
+                view.child(self.preset_buttons(context, shelf, !labels.is_empty(), cx))
             })
+            .child(self.preset_entries(shelf, current.is_some(), &labels, cx))
             .into_any_element()
     }
 
@@ -261,23 +263,23 @@ impl Desktop {
     fn preset_header(
         &mut self,
         context: FeatureContext,
+        shelf: Shelf,
         current: Option<&str>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let kind = kind(context);
-        let noun = kind.noun();
-        let names = self.snapshot.er_presets.names(kind);
+        let noun = shelf.noun();
+        let names = self.preset_names(shelf);
         let mut header = row().gap_1();
         if names.is_empty() {
             header = header.child(muted(format!("No {noun}s yet.")).flex_1());
         } else {
             let selected = current.and_then(|name| names.iter().position(|n| n == name));
             header = header.child(div().flex_1().min_w_0().child(self.select(
-                (context, Selection::Preset(kind)),
+                (context, Selection::Preset(shelf)),
                 names,
                 selected,
-                match kind {
+                match shelf.kind {
                     Kind::Loadout => "Choose a loadout",
                     Kind::Graces => "Choose a preset",
                 },
@@ -287,47 +289,47 @@ impl Desktop {
         }
         header
             .child(self.icon_button(
-                format!("preset-new-{kind:?}"),
+                format!("preset-new-{shelf:?}"),
                 "add",
                 format!("New {noun}"),
-                Action::Preset(PresetAction::New(kind)),
+                Action::Preset(PresetAction::New(shelf)),
                 true,
                 cx,
             ))
             .when_some(current, |header, name| {
-                let confirming = (self.presets.er_preset_delete.as_ref())
-                    .is_some_and(|(k, asked)| *k == kind && asked == name);
+                let confirming = (self.presets.deleting.as_ref())
+                    .is_some_and(|(of, asked)| *of == shelf && asked == name);
                 header.child(self.icon_button(
-                    format!("preset-delete-{kind:?}"),
+                    format!("preset-delete-{shelf:?}"),
                     if confirming { "check" } else { "delete" },
                     if confirming {
                         format!("Click again to delete {name}")
                     } else {
                         format!("Delete {noun}")
                     },
-                    Action::Preset(PresetAction::Delete(kind)),
+                    Action::Preset(PresetAction::Delete(shelf)),
                     true,
                     cx,
                 ))
             })
-            .child(preset_menu(kind, cx))
+            .child(preset_menu(shelf, cx))
     }
 
     fn preset_draft_row(
         &mut self,
         context: FeatureContext,
+        shelf: Shelf,
         draft: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let kind = kind(context);
         row()
             .gap_2()
             .child(
                 div().flex_1().child(
                     self.input(
                         context,
-                        Field::ErPresetName(kind),
+                        Field::ItemPresetName(shelf),
                         draft,
                         "Name",
                         window,
@@ -338,9 +340,9 @@ impl Desktop {
             )
             .child(
                 self.button(
-                    format!("preset-save-{kind:?}"),
+                    format!("preset-save-{shelf:?}"),
                     "Create",
-                    Action::Preset(PresetAction::Confirm(kind)),
+                    Action::Preset(PresetAction::Confirm(shelf)),
                     true,
                     cx,
                 )
@@ -349,7 +351,7 @@ impl Desktop {
             )
             .child(
                 self.button(
-                    format!("preset-cancel-{kind:?}"),
+                    format!("preset-cancel-{shelf:?}"),
                     "Cancel",
                     Action::Preset(PresetAction::Cancel),
                     true,
@@ -362,19 +364,14 @@ impl Desktop {
 
     fn preset_entries(
         &mut self,
-        context: FeatureContext,
+        shelf: Shelf,
         has_preset: bool,
         labels: &[String],
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
-        let kind = kind(context);
         let mut list = column();
         if has_preset && labels.is_empty() {
-            let entries = match kind {
-                Kind::Loadout => "items",
-                Kind::Graces => "graces",
-            };
-            list = list.child(muted(format!("No {entries} yet.")));
+            list = list.child(muted(format!("No {}s yet.", shelf.entry())));
         }
         for (i, text) in labels.iter().enumerate() {
             list = list.child(
@@ -384,10 +381,10 @@ impl Desktop {
                     .child(label(text.clone()).truncate().flex_1().min_w_0())
                     .child(
                         self.icon_button(
-                            format!("preset-remove-{kind:?}-{i}"),
+                            format!("preset-remove-{shelf:?}-{i}"),
                             "close",
                             format!("Remove {text}"),
-                            Action::Preset(PresetAction::Remove(kind, i)),
+                            Action::Preset(PresetAction::Remove(shelf, i)),
                             !self.is_working(),
                             cx,
                         )
@@ -398,7 +395,7 @@ impl Desktop {
         let scroll = self
             .ui
             .scrolls
-            .entry(format!("presets-{context:?}"))
+            .entry(format!("presets-{shelf:?}"))
             .or_default()
             .clone();
         div()
@@ -407,7 +404,7 @@ impl Desktop {
             .min_h_0()
             .child(
                 div()
-                    .id(SharedString::from(format!("presets-{context:?}")))
+                    .id(SharedString::from(format!("presets-{shelf:?}")))
                     .h_full()
                     .overflow_y_scroll()
                     .track_scroll(&scroll)
@@ -417,60 +414,62 @@ impl Desktop {
     }
 
     /// Buttons to add the entry selected in the browser and to run the preset.
-    fn preset_footer(
+    fn preset_buttons(
         &mut self,
         context: FeatureContext,
+        shelf: Shelf,
         has_entries: bool,
         cx: &Context<Self>,
     ) -> Div {
-        let kind = kind(context);
         let feature = self.workspace.ensure(context);
         let addable = feature.selected.is_some()
-            && match kind {
+            && match shelf.kind {
                 Kind::Loadout => feature.library == Library::Items,
                 Kind::Graces => feature.library == Library::Checkpoints,
             };
-        let attached =
-            self.snapshot.connection.is_some() && self.snapshot.game == Some(Game::EldenRing);
+        let attached = self.snapshot.connection.is_some() && self.snapshot.game == Some(shelf.game);
         let idle = !self.is_working();
         row()
             .gap_2()
             .child(
                 self.button(
-                    format!("preset-add-{kind:?}"),
-                    format!("Add to {}", kind.noun()),
-                    Action::Preset(PresetAction::Add(context, kind)),
+                    format!("preset-add-{shelf:?}"),
+                    format!("Add to {}", shelf.noun()),
+                    Action::Preset(PresetAction::Add(context, shelf)),
                     addable && idle,
                     cx,
                 )
                 .small()
-                .tooltip(match kind {
-                    Kind::Loadout => "Add the selected item with its options",
-                    Kind::Graces => "Add the selected grace",
+                .tooltip(match shelf.kind {
+                    Kind::Loadout => "Add the selected item with its options".into(),
+                    Kind::Graces => format!("Add the selected {}", shelf.entry()),
                 }),
             )
             .child(div().flex_1())
             .child(
                 self.button(
-                    format!("preset-run-{kind:?}"),
-                    match kind {
+                    format!("preset-run-{shelf:?}"),
+                    match shelf.kind {
                         Kind::Loadout => "Spawn",
+                        Kind::Graces if shelf.game == Game::DarkSouls2 => "Light",
                         Kind::Graces => "Unlock",
                     },
-                    Action::Preset(PresetAction::Run(kind)),
+                    Action::Preset(PresetAction::Run(shelf)),
                     attached && idle && has_entries,
                     cx,
                 )
                 .small()
                 .primary()
-                .when(!attached, |s| s.tooltip("Attach to Elden Ring first")),
+                .when(!attached, |s| {
+                    s.tooltip(format!("Attach to {} first", shelf.game))
+                }),
             )
     }
 }
 
-fn preset_menu(kind: Kind, cx: &Context<Desktop>) -> impl IntoElement + use<> {
+fn preset_menu(shelf: Shelf, cx: &Context<Desktop>) -> impl IntoElement + use<> {
     let desktop = cx.entity();
-    Button::new(SharedString::from(format!("presets-menu-{kind:?}")))
+    Button::new(SharedString::from(format!("presets-menu-{shelf:?}")))
         .ghost()
         .icon(icon("more"))
         .tooltip("Import and export")
@@ -478,24 +477,30 @@ fn preset_menu(kind: Kind, cx: &Context<Desktop>) -> impl IntoElement + use<> {
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
             menu.item(Desktop::menu_action(
                 &desktop,
-                "Import TarnishedTool file",
-                Action::Preset(PresetAction::ImportFile(kind)),
+                match (shelf.game, shelf.kind) {
+                    (Game::EldenRing, _) => "Import TarnishedTool file",
+                    (Game::DarkSouls2 | Game::DarkSouls3, Kind::Loadout) => {
+                        "Import SilkySouls file"
+                    }
+                    _ => "Import from file",
+                },
+                Action::Preset(PresetAction::ImportFile(shelf)),
             ))
             .item(Desktop::menu_action(
                 &desktop,
                 "Paste from clipboard",
-                Action::Preset(PresetAction::Paste(kind)),
+                Action::Preset(PresetAction::Paste(shelf)),
             ))
             .separator()
             .item(Desktop::menu_action(
                 &desktop,
                 "Export to file",
-                Action::Preset(PresetAction::ExportFile(kind)),
+                Action::Preset(PresetAction::ExportFile(shelf)),
             ))
             .item(Desktop::menu_action(
                 &desktop,
                 "Copy as JSON",
-                Action::Preset(PresetAction::Copy(kind)),
+                Action::Preset(PresetAction::Copy(shelf)),
             ))
         })
 }

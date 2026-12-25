@@ -1,5 +1,6 @@
 //! What a save can be bound to: places, items, workspaces and presets.
 use super::*;
+use veyveytool_core::library::presets::{Kind, Shelf};
 
 pub(super) fn kind_of(target: &links::Target) -> String {
     match target {
@@ -17,7 +18,7 @@ impl Desktop {
     }
 
     /// Everything a save can be bound to: places and items of its game,
-    /// workspaces, loadouts and grace presets.
+    /// workspaces, loadouts and presets.
     pub(super) fn link_items(&self) -> Vec<PickItem> {
         let editions = self.saves_editions();
         // What's selected now, whatever is by the time one is picked.
@@ -64,27 +65,22 @@ impl Desktop {
                 workspace.game(),
             )
         }));
-        if editions.contains(&GameEdition::EldenRing) {
-            use veyveytool_core::library::presets::Kind;
+        let games = (LINK_GAMES.into_iter()).filter(|game| editions.contains(&(*game).into()));
+        for game in games {
             for (kind, id) in [(Kind::Loadout, "loadout"), (Kind::Graces, "graces")] {
-                items.extend(
-                    self.snapshot
-                        .er_presets
-                        .names(kind)
-                        .into_iter()
-                        .map(|name| {
-                            item(
-                                Link {
-                                    kind: id.into(),
-                                    game: game_id(Game::EldenRing).into(),
-                                    id: name.clone(),
-                                    name,
-                                },
-                                kind.noun().into(),
-                                Some(Game::EldenRing),
-                            )
-                        }),
-                );
+                let shelf = Shelf { game, kind };
+                items.extend(self.preset_names(shelf).into_iter().map(|name| {
+                    item(
+                        Link {
+                            kind: id.into(),
+                            game: game_id(game).into(),
+                            id: name.clone(),
+                            name,
+                        },
+                        shelf.noun().into(),
+                        Some(game),
+                    )
+                }));
             }
         }
         items
@@ -127,16 +123,16 @@ impl Desktop {
                 }
             }
             ("loadout" | "graces", Some(game)) => {
-                use veyveytool_core::library::presets::Kind;
                 let (kind, section) = if link.kind == "loadout" {
                     (Kind::Loadout, Section::Items)
                 } else {
                     (Kind::Graces, Section::Travel)
                 };
-                if !self.snapshot.er_presets.names(kind).contains(&link.id) {
+                let shelf = Shelf { game, kind };
+                if !self.preset_names(shelf).contains(&link.id) {
                     return self.set_status(gone, true);
                 }
-                self.presets.er_preset.insert(kind, link.id.clone());
+                self.presets.chosen.insert(shelf, link.id.clone());
                 self.go(Location {
                     tab: Tab::Practice,
                     context: FeatureContext { game, section },

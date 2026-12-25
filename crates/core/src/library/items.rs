@@ -260,12 +260,77 @@ pub fn execute(action: &Action) -> Result<()> {
     }
 }
 
-fn number(text: &str, default: u32) -> Result<u32> {
+pub(super) fn number(text: &str, default: u32) -> Result<u32> {
     let text = text.trim();
     if text.is_empty() {
         Ok(default)
     } else {
         Ok(text.parse()?)
+    }
+}
+
+/// What an item is called, and its id in the game.
+pub(super) fn identity(game: Game, index: usize) -> Option<(&'static str, u32)> {
+    match game {
+        Game::DarkSouls1 => (ds1::resources::ITEMS.get(index)).map(|item| (item.name, item.id)),
+        Game::DarkSouls2 => (ds2::resources::items::ITEMS.get(index))
+            .map(|item| (item.name, item.id.cast_unsigned())),
+        Game::DarkSouls3 => {
+            (ds3::resources::items::ITEMS.get(index)).map(|item| (item.name, item.id))
+        }
+        Game::EldenRing => {
+            (er::resources::items::ITEMS.get(index)).map(|item| (item.name, item.id))
+        }
+        Game::Bloodborne => None,
+    }
+}
+
+/// Where an item is in the list: the first one of that name, or the one with
+/// this id.
+pub(super) fn find(game: Game, name: &str, id: Option<u32>) -> Option<usize> {
+    let items = || {
+        (0..count(game, Library::Items))
+            .filter_map(|index| Some((index, identity(game, index)?)))
+            .filter(|(_, (known, _))| *known == name)
+    };
+    (items().find(|(_, (_, known))| id.is_none_or(|id| *known == id)))
+        .or_else(|| items().next())
+        .map(|(index, _)| index)
+}
+
+/// How many of an item can be spawned, and how far it can be upgraded.
+pub(super) struct Limits {
+    pub stack: u32,
+    pub quantity: u32,
+    pub upgrade: u32,
+}
+
+pub(super) fn limits(game: Game, index: usize, modifier: Option<usize>) -> Limits {
+    let (stack, quantity, upgrade) = match game {
+        Game::DarkSouls1 => {
+            let item = &ds1::resources::ITEMS[index];
+            let infusion = modifier
+                .and_then(|index| ds1_infusions(item).get(index).copied())
+                .map_or(ds1::item::Infusion::Normal, |(infusion, _)| infusion);
+            let upgrade = ds1_max_upgrade(item, infusion);
+            (item.stack_size, item.stack_size, upgrade)
+        }
+        Game::DarkSouls2 => {
+            let item = &ds2::resources::items::ITEMS[index];
+            let stack = item.stack_size.unsigned_abs();
+            let upgrade = item.max_upgrade.unwrap_or_default().unsigned_abs();
+            (stack, stack, upgrade)
+        }
+        Game::DarkSouls3 => {
+            let item = &ds3::resources::items::ITEMS[index];
+            (item.stack_size, item.max_quantity(), item.max_upgrade())
+        }
+        Game::EldenRing | Game::Bloodborne => (1, 1, 0),
+    };
+    Limits {
+        stack: stack.max(1),
+        quantity: quantity.max(1),
+        upgrade,
     }
 }
 

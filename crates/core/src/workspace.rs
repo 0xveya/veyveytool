@@ -300,16 +300,18 @@ impl Feature {
                 horizontal: false,
                 ratio: 0.6,
                 a: Box::new(pane(Pane::Browser(BrowserPane::List))),
-                b: Box::new(if self.context.game == Game::EldenRing {
-                    Layout::Split {
-                        horizontal: true,
-                        ratio: 0.55,
-                        a: Box::new(detail),
-                        b: Box::new(pane(Pane::Browser(BrowserPane::Presets))),
-                    }
-                } else {
-                    detail
-                }),
+                b: Box::new(
+                    if crate::library::presets::Shelf::of(self.context).is_some() {
+                        Layout::Split {
+                            horizontal: true,
+                            ratio: 0.55,
+                            a: Box::new(detail),
+                            b: Box::new(pane(Pane::Browser(BrowserPane::Presets))),
+                        }
+                    } else {
+                        detail
+                    },
+                ),
             };
         }
         self.control_layout()

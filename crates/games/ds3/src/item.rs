@@ -29,15 +29,8 @@ pub struct ItemSpawnRequest {
 impl ItemSpawnRequest {
     pub fn clamp_values(&mut self) {
         let item = self.item;
-
-        let max_upgrade = match item.upgrade_type {
-            Some(1) => 10,
-            Some(2) => 5,
-            _ => 0,
-        };
-        self.upgrade = self.upgrade.min(max_upgrade);
-
-        self.quantity = self.quantity.clamp(1, self.max_quantity().max(1));
+        self.upgrade = self.upgrade.min(item.max_upgrade());
+        self.quantity = self.quantity.clamp(1, item.max_quantity().max(1));
 
         if !item.infusable {
             self.infusion = Infusion::Normal
@@ -56,7 +49,7 @@ impl ItemSpawnRequest {
         itemspawn(
             item_id,
             self.quantity,
-            self.max_quantity(),
+            item.max_quantity(),
             item.stack_size > 1,
         )
     }
@@ -72,13 +65,23 @@ impl ItemSpawnRequest {
     pub fn can_infuse(&self) -> bool {
         self.item.infusable
     }
+}
 
-    fn max_quantity(&self) -> u32 {
-        let item = self.item;
-        if item.max_storage > 1 {
-            item.max_storage + item.stack_size
+impl Item {
+    pub fn max_upgrade(&self) -> u32 {
+        match self.upgrade_type {
+            Some(1) => 10,
+            Some(2) => 5,
+            _ => 0,
+        }
+    }
+
+    /// What fits in the inventory and the storage box together.
+    pub fn max_quantity(&self) -> u32 {
+        if self.max_storage > 1 {
+            self.max_storage + self.stack_size
         } else {
-            item.stack_size
+            self.stack_size
         }
     }
 }

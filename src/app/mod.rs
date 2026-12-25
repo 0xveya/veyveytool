@@ -131,7 +131,7 @@ enum Action {
     Log(veyveytool_core::events::Action),
     Ds1Practice(veyveytool_core::ds1_practice::Action),
     StartupSpawn(Game, veyveytool_core::startup_spawn::Change),
-    /// Elden Ring loadouts and grace presets.
+    /// Item loadouts and grace or bonfire presets.
     Preset(panes::presets::PresetAction),
     ConfirmHotkey(bool),
     CancelHotkey,
@@ -230,7 +230,7 @@ enum Field {
     Hotkey,
     ActName,
     PresetName,
-    ErPresetName(veyveytool_core::library::presets::Kind),
+    ItemPresetName(veyveytool_core::library::presets::Shelf),
     WorkspaceName(u64),
     HotkeyValue(usize),
     ScopeName,

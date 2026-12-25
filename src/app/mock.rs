@@ -286,10 +286,10 @@ impl Mock {
             // Settings changes touch no game memory, so they persist as usual.
             Request::Game(_)
             | Request::StartupSpawn(..)
-            | Request::ErPreset(veyveytool_core::library::presets::Command::Edit(_)) => {
+            | Request::Preset(_, veyveytool_core::library::presets::Command::Edit(_)) => {
                 return None;
             }
-            Request::ErPreset(veyveytool_core::library::presets::Command::Run(_, name)) => {
+            Request::Preset(_, veyveytool_core::library::presets::Command::Run(_, name)) => {
                 format!("Mock: ran {name}")
             }
             Request::ErFlask(_) => format!("Mock: {}", request.acknowledgement(game)),

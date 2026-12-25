@@ -60,8 +60,8 @@ impl Desktop {
                             Field::PresetName => {
                                 this.action(Action::ConfirmPreset(context), window, cx)
                             }
-                            Field::ErPresetName(kind) => this.action(
-                                Action::Preset(panes::presets::PresetAction::Confirm(kind)),
+                            Field::ItemPresetName(shelf) => this.action(
+                                Action::Preset(panes::presets::PresetAction::Confirm(shelf)),
                                 window,
                                 cx,
                             ),
@@ -151,9 +151,9 @@ impl Desktop {
                 .cloned()
                 .unwrap_or_default(),
             Field::PresetName => self.presets.name.clone().unwrap_or_default(),
-            Field::ErPresetName(_) => self
+            Field::ItemPresetName(_) => self
                 .presets
-                .er_preset_draft
+                .draft
                 .as_ref()
                 .map(|(_, name)| name.clone())
                 .unwrap_or_default(),
@@ -183,7 +183,7 @@ impl Desktop {
         let placeholder = match field {
             Field::ActName => "Act name (empty to reset)",
             Field::PresetName => "Layout name",
-            Field::ErPresetName(_) => "Name",
+            Field::ItemPresetName(_) => "Name",
             Field::ImagePath(_) => "Path to a PNG, JPG, GIF or SVG",
             Field::WorkspaceName(_) => "Workspace name",
             Field::Saves => "",
@@ -239,8 +239,8 @@ impl Desktop {
                 }
                 return;
             }
-            Field::ErPresetName(_) => {
-                if let Some((_, draft)) = &mut self.presets.er_preset_draft {
+            Field::ItemPresetName(_) => {
+                if let Some((_, draft)) = &mut self.presets.draft {
                     *draft = value;
                 }
                 return;

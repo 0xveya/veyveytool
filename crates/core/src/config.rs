@@ -89,12 +89,15 @@ fn set_aside_damaged_in(dir: &Path) -> Vec<String> {
         check::<crate::ds1_practice::Settings>(dir.join(crate::ds1_practice::FILE)),
         check::<crate::ds1_practice::WindowGeometry>(dir.join(crate::ds1_practice::WINDOW_FILE)),
         check::<crate::keybind::Config>(dir.join(crate::keybind::FILE)),
-        check::<crate::library::presets::Presets>(dir.join(crate::library::presets::FILE)),
         check::<crate::saves::Preferences>(dir.join(crate::saves::Preferences::FILE)),
         check::<crate::sidebar::Sidebar>(dir.join(crate::sidebar::FILE)),
         check::<crate::startup_spawn::Settings>(dir.join(crate::startup_spawn::FILE)),
     ]
     .into_iter()
+    .chain(
+        crate::library::presets::FILES
+            .map(|(_, file)| check::<crate::library::presets::Presets>(dir.join(file))),
+    )
     .flatten()
     .collect()
 }

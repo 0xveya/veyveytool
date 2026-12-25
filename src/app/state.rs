@@ -231,17 +231,17 @@ impl Default for HotkeyState {
     }
 }
 
-/// Layout presets and Elden Ring loadout / grace presets.
+/// Layout presets, item loadouts and grace or bonfire presets.
 #[derive(Default)]
 pub(super) struct PresetState {
     pub(super) store: veyveytool_core::presets::Presets,
     pub(super) name: Option<String>,
-    /// The Elden Ring loadout / grace preset shown in each preset pane.
-    pub(super) er_preset: HashMap<veyveytool_core::library::presets::Kind, String>,
+    /// The loadout or grace preset shown in each preset pane.
+    pub(super) chosen: HashMap<veyveytool_core::library::presets::Shelf, String>,
     /// A new preset's name while it is typed.
-    pub(super) er_preset_draft: Option<(veyveytool_core::library::presets::Kind, String)>,
+    pub(super) draft: Option<(veyveytool_core::library::presets::Shelf, String)>,
     /// The preset waiting for a second click to delete it.
-    pub(super) er_preset_delete: Option<(veyveytool_core::library::presets::Kind, String)>,
+    pub(super) deleting: Option<(veyveytool_core::library::presets::Shelf, String)>,
 }
 
 /// Enemy act names stored across games and inline act-rename state.

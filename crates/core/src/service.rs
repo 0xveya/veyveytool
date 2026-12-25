@@ -32,7 +32,7 @@ pub struct Snapshot {
     /// Every game's startup spawn, as saved on disk.
     pub startup_spawn: crate::startup_spawn::Settings,
     /// Elden Ring loadouts and grace presets, as saved on disk.
-    pub er_presets: library::presets::Presets,
+    pub presets: library::presets::Shelves,
     pub spawn_progress: SpawnProgress,
     pub ds1_event: Option<(u32, bool)>,
     pub ds1_position: Option<darksouls1::travel::Position>,
@@ -126,7 +126,7 @@ pub enum Request {
     /// Change a game's startup spawn. A settings change: no attachment needed.
     StartupSpawn(Game, crate::startup_spawn::Change),
     /// Edit or run an Elden Ring loadout or grace preset.
-    ErPreset(library::presets::Command),
+    Preset(Game, library::presets::Command),
     CancelSpawn,
     SelectDestination {
         game: Game,
@@ -187,11 +187,12 @@ impl Request {
             Self::Ds1Practice(crate::ds1_practice::Action::Skin(_)) => "Skin color changed".into(),
             Self::Ds1Practice(action) => format!("Practice: {action:?}"),
             Self::StartupSpawn(..) => "Startup spawn updated".into(),
-            Self::ErPreset(library::presets::Command::Run(kind, name)) => match kind {
+            Self::Preset(game, library::presets::Command::Run(kind, name)) => match kind {
                 library::presets::Kind::Loadout => format!("Spawned {name}"),
+                _ if *game == Game::DarkSouls2 => format!("Lit {name}"),
                 library::presets::Kind::Graces => format!("Unlocked {name}"),
             },
-            Self::ErPreset(library::presets::Command::Edit(_)) => "Presets saved".into(),
+            Self::Preset(_, library::presets::Command::Edit(_)) => "Presets saved".into(),
             Self::CancelSpawn => "Cancelled spawning".into(),
             Self::SelectDestination {
                 game,
@@ -273,7 +274,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
     let mut problems = crate::config::set_aside_damaged();
     let ds1_settings = load_or_default(crate::ds1_practice::Settings::load, &mut problems);
     let startup_spawn = load_or_default(crate::startup_spawn::Settings::load, &mut problems);
-    let er_presets = load_or_default(library::presets::Presets::load, &mut problems);
+    let presets = load_or_default(library::presets::Shelves::load, &mut problems);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -300,12 +301,12 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                     events: events::Events::new(game),
                     acts_error: None,
                     startup_spawn_modified: crate::startup_spawn::Settings::modified(),
-                    er_presets_modified: library::presets::Presets::modified(),
+                    presets_modified: library::presets::Shelves::modified(),
                 };
                 state.snapshot.game = Some(game);
                 state.snapshot.ds1_settings = state.ds1.settings.clone();
                 state.snapshot.startup_spawn = startup_spawn;
-                state.snapshot.er_presets = er_presets;
+                state.snapshot.presets = presets;
                 if !problems.is_empty() {
                     state.snapshot.notify(problems.join("; "), true);
                 }
@@ -427,7 +428,7 @@ struct State {
     map_watches: Vec<crate::maps::tracking::Watch>,
     map_last_poll: Option<std::time::Instant>,
     startup_spawn_modified: Option<std::time::SystemTime>,
-    er_presets_modified: Option<std::time::SystemTime>,
+    presets_modified: [Option<std::time::SystemTime>; 4],
 }
 impl State {
     // The game crates keep the attachment in a global. Hold the frame
@@ -527,12 +528,12 @@ impl State {
     /// there were any.
     fn reload_changed_files(&mut self) -> bool {
         let mut changed = false;
-        let modified = library::presets::Presets::modified();
-        if modified != self.er_presets_modified {
+        let modified = library::presets::Shelves::modified();
+        if modified != self.presets_modified {
             changed = true;
-            self.er_presets_modified = modified;
-            match library::presets::Presets::load() {
-                Ok(presets) => self.snapshot.er_presets = presets,
+            self.presets_modified = modified;
+            match library::presets::Shelves::load() {
+                Ok(presets) => self.snapshot.presets = presets,
                 Err(error) => self.snapshot.notify(format!("{error:#}"), true),
             }
         }

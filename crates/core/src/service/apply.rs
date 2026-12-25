@@ -71,7 +71,7 @@ impl State {
             Request::ErFlask(action) => self.open_flask(action)?,
             Request::CancelSpawn => self.cancel_spawn(),
             Request::StartupSpawn(game, change) => return self.startup_spawn(game, change),
-            Request::ErPreset(command) => return self.er_preset(command),
+            Request::Preset(game, command) => return self.preset(game, command),
             Request::Ds1Practice(action) => {
                 ensure!(
                     self.game == Game::DarkSouls1,
@@ -151,7 +151,7 @@ impl State {
         };
         self.snapshot.ds1_settings = self.ds1.settings.clone();
         self.snapshot.startup_spawn = crate::startup_spawn::Settings::load()?;
-        self.snapshot.er_presets = library::presets::Presets::load().unwrap_or_default();
+        self.snapshot.presets = library::presets::Shelves::load().unwrap_or_default();
         self.events = events::Events::new(game);
         if let Some(events) = &self.events {
             self.snapshot.events = events.history();
@@ -292,21 +292,24 @@ impl State {
         Ok(())
     }
 
-    fn er_preset(&mut self, command: library::presets::Command) -> Result<String> {
-        use library::presets::{Command, Presets};
+    fn preset(&mut self, game: Game, command: library::presets::Command) -> Result<String> {
+        use library::presets::{Command, Presets, Shelf, Shelves};
         match command {
             Command::Edit(edit) => {
-                let (presets, message) = library::presets::update(edit)?;
-                self.snapshot.er_presets = presets;
-                self.er_presets_modified = Presets::modified();
+                let (presets, message) = library::presets::update(game, edit)?;
+                self.snapshot.presets.set(game, presets);
+                self.presets_modified = Shelves::modified();
                 Ok(message)
             }
             Command::Run(kind, name) => {
-                self.ensure_elden_ring()?;
+                ensure!(
+                    self.snapshot.connection.is_some() && self.game == game,
+                    "Attach to {game} first"
+                );
                 self.ensure_ready()?;
-                let presets = Presets::load()?;
-                let message = presets.run(kind, &name)?;
-                self.snapshot.er_presets = presets;
+                let presets = Presets::load(game)?;
+                let message = presets.run(Shelf { game, kind }, &name)?;
+                self.snapshot.presets.set(game, presets);
                 Ok(message)
             }
         }
