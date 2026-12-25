@@ -57,13 +57,14 @@ pub fn entries(game: Game, library: Library) -> Vec<Entry> {
 pub fn actions(game: Game, library: Library) -> &'static [(&'static str, Operation)] {
     use Operation::*;
     match (game, library) {
-        (Game::EldenRing, Library::Bosses) => {
+        (Game::DarkSouls3 | Game::EldenRing, Library::Bosses) => {
             &[("Revive", Revive), ("First encounter", FirstEncounter)]
         }
         (Game::DarkSouls2, Library::Bosses) => &[("Revive", Revive)],
         (Game::DarkSouls2, Library::Checkpoints) => {
             &[("Rest", Rest), ("Light", Unlock), ("Light all", UnlockAll)]
         }
+        (Game::DarkSouls3, Library::Checkpoints) => &[("Light", Unlock), ("Light all", UnlockAll)],
         (Game::EldenRing, Library::Checkpoints) => &[("Unlock", Unlock), ("Unlock all", UnlockAll)],
         _ => &[],
     }
@@ -100,11 +101,15 @@ pub async fn execute(action: &Action) -> Result<()> {
             }
         }
         (Game::DarkSouls3, Bosses) => {
-            darksouls3::resources::bosses::BOSSES
+            let boss = darksouls3::resources::bosses::BOSSES
                 .get(index)
-                .context("Choose a boss")?
-                .warp()
-                .await
+                .context("Choose a boss")?;
+            match action.operation {
+                Warp => boss.warp().await,
+                Revive => boss.revive(false),
+                FirstEncounter => boss.revive(true),
+                _ => bail!("Unknown boss action"),
+            }
         }
         (Game::Bloodborne, Bosses) => {
             bloodborne::resources::bosses::BOSSES
@@ -125,10 +130,17 @@ pub async fn execute(action: &Action) -> Result<()> {
                 _ => bail!("Unknown bonfire action"),
             }
         }
-        (Game::DarkSouls3, Checkpoints) => darksouls3::resources::bonfires::BONFIRES
-            .get(index)
-            .context("Choose a bonfire")?
-            .warp(),
+        (Game::DarkSouls3, Checkpoints) => {
+            let bonfire = darksouls3::resources::bonfires::BONFIRES
+                .get(index)
+                .context("Choose a bonfire")?;
+            match action.operation {
+                Warp => bonfire.warp(),
+                Unlock => bonfire.light(),
+                UnlockAll => darksouls3::event::light_all_bonfires(),
+                _ => bail!("Unknown bonfire action"),
+            }
+        }
         (Game::Bloodborne, Checkpoints) => bloodborne::resources::bonfires::BONFIRES
             .get(index)
             .context("Choose a lamp")?

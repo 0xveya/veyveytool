@@ -1,15 +1,31 @@
 use {
     crate::{
         mem::run_game_function,
-        offsets::{code_cave::CaveAddr, module_offsets::Function},
+        offsets::{
+            code_cave::CaveAddr,
+            module_offsets::{BasePointer, Function},
+        },
         pointer_cache::ResolvedPtr,
-        resources::ASM,
-        utils::player_loaded_check,
+        resources::{
+            ASM,
+            bonfires::{BONFIRES, Bonfire},
+            bosses::Boss,
+        },
+        utils::{dlc_check, player_loaded_check},
     },
-    veyveytool_game::{command::ToggleCommand, impl_event_logger, toggle_command, unit_command},
+    anyhow::Context,
+    veyveytool_game::{
+        command::ToggleCommand, impl_event_logger, map_flags, toggle_command, unit_command,
+    },
     veyveytool_memory::{
-        address::{Address, POINTER},
-        sys::{call::Arg, install_hook, read, sys_error::SysResult, write, write_bytes},
+        address::{Address, ChainReadExt, POINTER},
+        attached::module_base,
+        sys::{
+            call::Arg,
+            install_hook, read, read_pointer,
+            sys_error::{SysError, SysResult},
+            write, write_bytes,
+        },
     },
 };
 
@@ -55,6 +71,73 @@ fn set_event_flag(flag_id: u32, state: bool) -> anyhow::Result<()> {
     ];
 
     run_game_function(Function::SetEventFlag, &args)
+}
+
+/// The number of a map among the flags, `None` for a map the game doesn't know.
+fn flag_group(area: u32, block: u32) -> SysResult<Option<u32>> {
+    if BasePointer::FieldArea.u64_address() == module_base() {
+        return Err(SysError::UnsupportedFeature {
+            feature: "Event flags of a map in this version",
+        });
+    }
+    let worlds = read_pointer(BasePointer::FieldArea).read_ptr(0x10)?;
+    let list = read_pointer(worlds + 0x10u64)?;
+    // Both counts are small; more is a list changing while it's read.
+    for world in 0..u64::from(read::<u32>(worlds + 0x8u64)?.min(64)) {
+        let world = list + world * 0x38;
+        if u32::from(read::<u8>(world + 0xbu64)?) != area {
+            continue;
+        }
+        let blocks = read_pointer(world + 0x28u64)?;
+        for index in 0..u64::from(read::<u32>(world + 0x20u64)?.min(64)) {
+            let at = blocks + index * 0x70;
+            let id = read::<u32>(at + 0x8u64)?;
+            if id >> 24 == area && id >> 16 & 0xff == block {
+                return Ok(read::<i32>(at + 0x20u64)?.try_into().ok());
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Reads a flag where the game itself looks for it.
+pub fn get_event_flag(flag: u32) -> SysResult<bool> {
+    map_flags::is_on(ResolvedPtr::EventFlagMan.get()?.address, flag, flag_group)
+}
+
+impl Bonfire {
+    /// Whether you own the DLC it is in.
+    pub fn is_available(&self) -> bool {
+        dlc_check(self.dlc).is_ok()
+    }
+
+    pub fn light(&self) -> anyhow::Result<()> {
+        dlc_check(self.dlc)?;
+        set_event_flag(self.flag.context("This one can't be lit")?, true)
+    }
+}
+
+/// Lights every bonfire of the areas you own.
+pub fn light_all_bonfires() -> anyhow::Result<()> {
+    (BONFIRES.iter())
+        .filter(|bonfire| bonfire.is_available())
+        .filter_map(|bonfire| bonfire.flag)
+        .try_for_each(|flag| set_event_flag(flag, true))
+}
+
+impl Boss {
+    /// Brings it back the next time its area loads.
+    pub fn revive(&self, first_encounter: bool) -> anyhow::Result<()> {
+        dlc_check(self.dlc)?;
+        set_event_flag(self.death_flag, false)?;
+        let met: &[u32] = if first_encounter {
+            self.intro_flags
+        } else {
+            &[]
+        };
+        let mut others = self.death_flags.iter().chain(met);
+        others.try_for_each(|flag| set_event_flag(*flag, false))
+    }
 }
 
 unit_command!(UnlockMidir {

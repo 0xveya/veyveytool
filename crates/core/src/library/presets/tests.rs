@@ -266,17 +266,27 @@ fn silkysouls_loadouts_import() {
 }
 
 #[test]
-fn bonfires_of_dark_souls_ii_make_a_preset() {
-    let game = Game::DarkSouls2;
-    let mut presets = Presets::default();
-    let mut apply = |edit| presets.apply(game, edit);
-    apply(Edit::Create(Kind::Graces, "Route".into())).unwrap();
-    let message = apply(Edit::AddGrace("Route".into(), 3)).unwrap();
-    assert_eq!(message, "Added Cardinal Tower to Route");
-    assert!(apply(Edit::AddGrace("Route".into(), 3)).is_err());
-    assert_eq!(presets.graces[0].graces, [Site::from(&BONFIRES[3])]);
+fn bonfires_make_a_preset() {
+    use veyveytool_games::darksouls3::resources::bonfires::BONFIRES as DS3_BONFIRES;
+    for (game, name, site) in [
+        (Game::DarkSouls2, "Cardinal Tower", Site::from(&BONFIRES[3])),
+        (
+            Game::DarkSouls3,
+            DS3_BONFIRES[3].name,
+            Site::from(&DS3_BONFIRES[3]),
+        ),
+    ] {
+        let mut presets = Presets::default();
+        let mut apply = |edit| presets.apply(game, edit);
+        apply(Edit::Create(Kind::Graces, "Route".into())).unwrap();
+        let message = apply(Edit::AddGrace("Route".into(), 3)).unwrap();
+        assert_eq!(message, format!("Added {name} to Route"));
+        assert!(apply(Edit::AddGrace("Route".into(), 3)).is_err());
+        assert_eq!(presets.graces[0].graces, [site]);
+        let kind = Kind::Graces;
+        assert!(Shelf { game, kind }.exists());
+    }
     let shelf = |game, kind| Shelf { game, kind };
-    assert!(shelf(game, Kind::Graces).exists());
     assert!(!shelf(Game::DarkSouls1, Kind::Graces).exists());
     assert!(!shelf(Game::Bloodborne, Kind::Loadout).exists());
 }

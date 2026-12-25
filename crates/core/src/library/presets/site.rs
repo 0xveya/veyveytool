@@ -4,13 +4,15 @@ use serde::{Deserialize, Serialize};
 use veyveytool_games::{
     Game,
     darksouls2::resources::bonfires::{BONFIRES, Bonfire},
+    darksouls3::resources::bonfires as ds3,
     eldenring::{
         self as er,
         resources::graces::{GRACES, Grace},
     },
 };
 
-/// One grace, as TarnishedTool writes it, or one bonfire of Dark Souls II.
+/// One grace, as TarnishedTool writes it, or one bonfire of Dark Souls II
+/// or III.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct Site {
@@ -46,12 +48,24 @@ impl From<&Bonfire> for Site {
     }
 }
 
+impl From<&ds3::Bonfire> for Site {
+    fn from(bonfire: &ds3::Bonfire) -> Self {
+        Self {
+            flag_id: bonfire.bonfire_id,
+            name: bonfire.name.into(),
+            main_area: bonfire.main_area.into(),
+            is_dlc: bonfire.dlc != 0,
+        }
+    }
+}
+
 impl Site {
     /// The one at this place in the Travel browser.
     pub(super) fn at(game: Game, index: usize) -> Option<Self> {
         match game {
             Game::EldenRing => GRACES.get(index).map(Self::from),
             Game::DarkSouls2 => BONFIRES.get(index).map(Self::from),
+            Game::DarkSouls3 => ds3::BONFIRES.get(index).map(Self::from),
             _ => None,
         }
     }
@@ -66,11 +80,19 @@ impl Site {
             .with_context(|| format!("Unknown bonfire {}", self.flag_id))
     }
 
+    fn ds3_bonfire(&self) -> Result<&'static ds3::Bonfire> {
+        (ds3::BONFIRES
+            .iter()
+            .find(|fire| fire.bonfire_id == self.flag_id))
+        .with_context(|| format!("Unknown bonfire {}", self.flag_id))
+    }
+
     /// The entry as the game's own list has it.
     pub(super) fn known(&self, game: Game) -> Result<Self> {
         match game {
             Game::EldenRing => self.grace().map(Self::from),
             Game::DarkSouls2 => self.bonfire().map(Self::from),
+            Game::DarkSouls3 => self.ds3_bonfire().map(Self::from),
             _ => bail!("{game} has no such presets"),
         }
     }
@@ -79,6 +101,13 @@ impl Site {
     pub(super) fn unlock(&self, game: Game) -> Result<bool> {
         if game == Game::DarkSouls2 {
             return self.bonfire()?.light().map(|()| true);
+        }
+        if game == Game::DarkSouls3 {
+            let bonfire = self.ds3_bonfire()?;
+            if !bonfire.is_available() {
+                return Ok(false);
+            }
+            return bonfire.light().map(|()| true);
         }
         let grace = self.grace()?;
         if grace.dlc && !er::is_dlc_available() {

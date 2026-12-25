@@ -142,7 +142,7 @@ fn dark_souls_3() -> (Vec<Place>, Vec<Place>) {
         frame: checkpoint(p.bonfire_id.into()),
         landing: Some((p.coords, yaw(p.angle))),
         map: Some(bonfire_map(p.bonfire_id)),
-        automatic: None,
+        automatic: Some(death_flag(p.death_flag)),
     });
     let bonfires = darksouls3::resources::bonfires::BONFIRES
         .iter()
@@ -152,7 +152,7 @@ fn dark_souls_3() -> (Vec<Place>, Vec<Place>) {
             frame: checkpoint(p.bonfire_id.into()),
             landing: None,
             map: Some(bonfire_map(p.bonfire_id)),
-            automatic: None,
+            automatic: p.flag.map(checkpoint_flag),
         });
     (bosses.collect(), bonfires.collect())
 }
@@ -202,13 +202,17 @@ fn elden_ring() -> (Vec<Place>, Vec<Place>) {
         frame: checkpoint(p.grace_entity_id as u64),
         landing: None,
         map: None,
-        automatic: Some(StatusBinding::EventFlag {
-            flag_id: p.flag_id,
-            when_set: ProgressState::Unlocked,
-            when_clear: ProgressState::Locked,
-        }),
+        automatic: Some(checkpoint_flag(p.flag_id)),
     });
     (bosses.collect(), graces.collect())
+}
+
+fn checkpoint_flag(flag_id: u32) -> StatusBinding {
+    StatusBinding::EventFlag {
+        flag_id,
+        when_set: ProgressState::Unlocked,
+        when_clear: ProgressState::Locked,
+    }
 }
 
 fn coordinate_key(p: [f32; 3]) -> String {

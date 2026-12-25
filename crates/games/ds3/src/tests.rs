@@ -2,7 +2,7 @@
 use crate::{
     chr_ins::{ChrIns, modules_offset},
     chr_ins::{Flag, Resistance},
-    event::StartEventLogger,
+    event::{StartEventLogger, get_event_flag},
     is_player_loaded,
     obj_refs::PLAYER,
     offsets::{
@@ -42,6 +42,8 @@ const PLAYER_DATA: u64 = 0x2_0002_0000;
 const MENU: u64 = 0x2_0003_0000;
 const FLIPPER: u64 = 0x2_0004_0000;
 const DLC: u64 = 0x2_0005_0000;
+const FLAGS: u64 = 0x2_0006_0000;
+const AREAS: u64 = 0x2_0007_0000;
 const PLAYER_CHR: u64 = 0x3_0000_0000;
 const ENEMY_CHR: u64 = 0x4_0000_0000;
 
@@ -58,6 +60,8 @@ fn play<R>(version: DarkSouls3Version, f: impl FnOnce() -> R) -> R {
             BasePointer::MenuMan.ptr(),
             BasePointer::SprjFlipperImp.ptr(),
             BasePointer::CsDlc.ptr(),
+            BasePointer::EventFlagMan.ptr(),
+            BasePointer::FieldArea.ptr(),
             Data::DebugFlags.ptr(),
             Function::SetEventFlag.ptr(),
             Hook::LockedTargetPointer.ptr(),
@@ -79,11 +83,13 @@ fn play<R>(version: DarkSouls3Version, f: impl FnOnce() -> R) -> R {
         MENU,
         FLIPPER,
         DLC,
+        AREAS,
         PLAYER_CHR,
         ENEMY_CHR,
     ] {
         fake.write(object, &[0; 0x5000]);
     }
+    fake.write(FLAGS, &[0; 0xa000]);
     for chr in [PLAYER_CHR, ENEMY_CHR] {
         for part in 0x20..0x29 {
             fake.write(chr + part * 0x1_0000, &[0; 0xc000]);
@@ -534,5 +540,96 @@ fn an_enemy_can_be_read_and_told_what_to_do() {
             assert_eq!((effects.len(), effects[0].id), (1, 5020));
             assert_eq!((effects[0].time_left, effects[0].duration), (1.5, 3.));
         });
+    }
+}
+
+/// Flags as the game keeps them: m30_00 is the third group, m30_01 the fifth.
+fn put_flags() {
+    point(BasePointer::EventFlagMan, FLAGS);
+    let (kinds, groups, bits) = (FLAGS + 0x1000, FLAGS + 0x2000, FLAGS + 0x6000);
+    point(at(FLAGS + 0x218), kinds);
+    for digit in 0..2 {
+        point(at(kinds + digit * 0x18), groups + digit * 0x1000);
+        for group in 0..6 {
+            for thousand in 0..10 {
+                let place = groups + digit * 0x1000 + group * 0xa8 + thousand * 0x10;
+                let index = (digit * 6 + group) * 10 + thousand;
+                point(at(place), bits + index * 0x80);
+            }
+        }
+    }
+    let (worlds, list, blocks) = (AREAS + 0x100, AREAS + 0x200, AREAS + 0x400);
+    point(BasePointer::FieldArea, AREAS);
+    point(at(AREAS + 0x10), worlds);
+    write(at(worlds + 0x8), 2u32).unwrap();
+    point(at(worlds + 0x10), list);
+    write(at(list + 0xb), 31u8).unwrap();
+    write(at(list + 0x38 + 0xb), 30u8).unwrap();
+    write(at(list + 0x38 + 0x20), 2u32).unwrap();
+    point(at(list + 0x38 + 0x28), blocks);
+    for (i, (id, group)) in (0u64..).zip([(0x1e00_0000u32, 2u32), (0x1e01_0000, 4)]) {
+        write(at(blocks + i * 0x70 + 0x8), id).unwrap();
+        write(at(blocks + i * 0x70 + 0x20), group).unwrap();
+    }
+    crate::update();
+}
+
+#[test]
+fn flags_are_read_where_the_game_looks() {
+    // Digit of the ten millions, group, thousand, word and the word's bit.
+    let place = |digit: u64, group: u64, thousand: u64, bit: u64| {
+        let index = (digit * 6 + group) * 10 + thousand;
+        at(FLAGS + 0x6000 + index * 0x80 + bit / 32 * 4)
+    };
+    play(Version1_15_2, || {
+        load();
+        put_flags();
+        for (flag, digit, group, thousand) in [
+            (13_000_800, 1, 3, 0),
+            (13_010_800, 1, 5, 0),
+            (9_301, 0, 0, 9),
+            (6_301, 0, 0, 6),
+        ] {
+            let bit = u64::from(flag % 1000);
+            assert!(!get_event_flag(flag).unwrap());
+            let word = place(digit, group, thousand, bit);
+            write::<u32>(word, 1 << (31 - bit % 32)).unwrap();
+            assert!(get_event_flag(flag).unwrap(), "{flag}");
+            assert!(!get_event_flag(flag + 1).unwrap(), "{flag}");
+            write::<u32>(word, 0).unwrap();
+        }
+        assert!(
+            !get_event_flag(13_100_800).unwrap(),
+            "its blocks aren't there"
+        );
+    });
+    play(Version1_1_1, || {
+        load();
+        assert!(get_event_flag(13_000_800).is_err());
+    });
+}
+
+#[test]
+fn every_boss_has_its_own_death_flag() {
+    let bosses = crate::resources::bosses::BOSSES;
+    let mut flags: Vec<_> = bosses.iter().map(|boss| boss.death_flag).collect();
+    flags.sort_unstable();
+    flags.dedup();
+    assert_eq!(flags.len(), bosses.len());
+    for boss in bosses {
+        // Its bonfire's map is in the flag; Midir's is one block up.
+        let (area, of_flag) = (boss.bonfire_id / 100_000, boss.death_flag / 100_000 - 100);
+        assert_eq!(area, of_flag, "{}", boss.name);
+    }
+}
+
+#[test]
+fn a_bonfires_flag_is_of_its_own_map() {
+    for bonfire in crate::resources::bonfires::BONFIRES {
+        let Some(flag) = bonfire.flag else {
+            continue;
+        };
+        let (area, of_flag) = (bonfire.bonfire_id / 10_000, flag / 10_000 - 1000);
+        assert_eq!(area, of_flag, "{}", bonfire.name);
     }
 }

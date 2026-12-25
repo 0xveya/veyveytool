@@ -6,6 +6,13 @@ since your build.
 
 ## 0.5.49 — 2026-12-25
 
+### Added
+
+- Dark Souls III knows which bosses are dead and which bonfires are lit, on the
+  map too. Travel can light one bonfire, all of them, or a preset of your own.
+- In Dark Souls III bosses can be revived, also as if you had never met them:
+  they are back the next time their area loads.
+
 ### Changed
 
 - Dark Souls Remastered: checking which bosses are dead no longer runs anything

@@ -12,6 +12,7 @@ pub enum BasePointer {
     MenuMan,
     MapItemMan,
     EventFlagMan,
+    FieldArea,
     WorldAiManager,
     CsDlc,
     SprjFlipperImp,

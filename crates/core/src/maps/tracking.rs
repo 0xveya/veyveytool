@@ -4,7 +4,7 @@ use super::{GameEdition, PlaceRef, ProgressState, warp};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use veyveytool_games::{bloodborne, darksouls1, darksouls2, eldenring};
+use veyveytool_games::{bloodborne, darksouls1, darksouls2, darksouls3, eldenring};
 
 /// The player's native position and the map (area, block, ...) it is in.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -115,13 +115,15 @@ pub(crate) fn read(game: GameEdition, binding: &StatusBinding) -> Result<Progres
                 GameEdition::DarkSouls2Scholar => {
                     darksouls2::event::get_event_flag(*flag_id).map_err(anyhow::Error::from)
                 }
+                GameEdition::DarkSouls3 => {
+                    darksouls3::event::get_event_flag(*flag_id).map_err(anyhow::Error::from)
+                }
                 GameEdition::Bloodborne => {
                     bloodborne::event::get_event_flag(*flag_id).map_err(anyhow::Error::from)
                 }
                 GameEdition::EldenRing => {
                     eldenring::event::get_event(*flag_id).map_err(anyhow::Error::from)
                 }
-                _ => anyhow::bail!("No verified event reader for this map binding"),
             }?;
             Ok(if value { *when_set } else { *when_clear })
         }

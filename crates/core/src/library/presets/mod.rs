@@ -72,14 +72,17 @@ impl Shelf {
     pub fn exists(self) -> bool {
         match self.kind {
             Kind::Loadout => file(self.game).is_ok(),
-            Kind::Graces => matches!(self.game, Game::DarkSouls2 | Game::EldenRing),
+            Kind::Graces => matches!(
+                self.game,
+                Game::DarkSouls2 | Game::DarkSouls3 | Game::EldenRing
+            ),
         }
     }
 
     pub fn noun(self) -> &'static str {
         match self.kind {
             Kind::Loadout => "loadout",
-            Kind::Graces if self.game == Game::DarkSouls2 => "bonfire preset",
+            Kind::Graces if self.game != Game::EldenRing => "bonfire preset",
             Kind::Graces => "grace preset",
         }
     }
@@ -88,7 +91,7 @@ impl Shelf {
     pub fn entry(self) -> &'static str {
         match self.kind {
             Kind::Loadout => "item",
-            Kind::Graces if self.game == Game::DarkSouls2 => "bonfire",
+            Kind::Graces if self.game != Game::EldenRing => "bonfire",
             Kind::Graces => "grace",
         }
     }
@@ -401,10 +404,10 @@ impl Presets {
                     bail!("{name} only has DLC {entry}s, and the DLC isn't available");
                 }
                 let total = preset.graces.len();
-                let verb = if game == Game::DarkSouls2 {
-                    "Lit"
-                } else {
+                let verb = if game == Game::EldenRing {
                     "Unlocked"
+                } else {
+                    "Lit"
                 };
                 Ok(if unlocked == total {
                     format!("{verb} {name} ({})", plural(total, entry))

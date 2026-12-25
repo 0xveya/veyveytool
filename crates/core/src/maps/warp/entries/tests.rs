@@ -69,3 +69,13 @@ fn dark_souls_bosses_all_have_a_death_flag() {
     let bonfire = list.iter().find(|e| e.library == Library::Checkpoints);
     assert!(bonfire.unwrap().destination.automatic.is_none());
 }
+
+#[test]
+fn every_boss_says_whether_it_is_dead() {
+    for game in GameEdition::ALL {
+        for boss in (entries(game).iter()).filter(|entry| entry.library == Library::Bosses) {
+            let known = boss.destination.automatic.is_some();
+            assert!(known, "{game:?}: {}", boss.destination.name);
+        }
+    }
+}

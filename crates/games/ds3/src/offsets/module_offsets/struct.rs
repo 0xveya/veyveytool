@@ -15,6 +15,8 @@ pub struct ModuleOffsets {
     pub menu_man: u64,
     pub map_item_man: u64,
     pub event_flag_man: u64,
+    /// 0 in 1.01, where nobody has looked for it.
+    pub field_area: u64,
     pub world_ai_manager: u64,
     pub debug_flags: u64,
     pub set_event_flag: u64,
