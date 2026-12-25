@@ -27,6 +27,8 @@ const V0_ACTIVE_GAME: &str = "active_game";
 pub struct RunOrder {
     pub run: String,
     pub splits: Vec<String>,
+    /// The split being played, if the run's hits are counted.
+    pub at: Option<usize>,
 }
 
 pub struct Organizer {
@@ -584,6 +586,24 @@ impl Organizer {
         }
         let name = self.load(save, true)?;
         self.last_split = Some((order.run.clone(), save, next_idx));
+        Ok((save, name))
+    }
+
+    /// Load the save for the split being played: the active one if it's for
+    /// that split, or else the first.
+    pub fn load_here(&mut self, order: &RunOrder) -> Result<(EntryId, String)> {
+        let at = order.at.context("the run hasn't started")?;
+        let split = order.splits.get(at).context("the run is complete")?;
+        let view = self.view();
+        let saves: Vec<_> = view.saves_for(&order.run, split).collect();
+        let save = (view.active_save.filter(|active| saves.contains(active)))
+            .or_else(|| saves.first().copied())
+            .context("no save is for the current split")?;
+        if view.profile != Some(save.profile()) {
+            self.set_profile(save.profile())?;
+        }
+        let name = self.load(save, true)?;
+        self.last_split = Some((order.run.clone(), save, at));
         Ok((save, name))
     }
 

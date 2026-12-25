@@ -119,19 +119,21 @@ impl Desktop {
         } else {
             Default::default()
         };
-        let order = self
-            .open_run()
-            .filter(|run| {
+        let order_of = |run: &veyveytool_runs::Run| {
+            veyveytool_core::saves::order_at(run, self.hits.board.get(&run.key))
+        };
+        // What's played is what is counted, not what is looked at.
+        let played = (action == Quick::Here)
+            .then(|| self.run_of(game.as_deref().unwrap_or(self.hits_game())))
+            .flatten();
+        let order = played.map(order_of).or_else(|| {
+            let run = self.open_run().filter(|run| {
                 game.is_none() || run.game.is_empty() || game.as_deref() == Some(run.game.as_str())
-            })
-            .map(veyveytool_core::saves::order);
-        let runs = if matches!(action, Quick::Split(_)) && order.is_none() {
-            self.saves
-                .runs
-                .entries
-                .iter()
-                .map(veyveytool_core::saves::order)
-                .collect()
+            })?;
+            Some(order_of(run))
+        });
+        let runs = if action.is_for_run() && order.is_none() {
+            self.saves.runs.entries.iter().map(order_of).collect()
         } else {
             Vec::new()
         };

@@ -706,6 +706,7 @@ fn adjacent_splits_sharing_a_save_keep_advancing() {
     let order = veyveytool_saves::RunOrder {
         run: "any".into(),
         splits: vec!["s1".into(), "s2".into(), "s3".into()],
+        at: None,
     };
     // First next-split loads s1 (shared), second advances to s2 (shared), third to s3 (later).
     let (id1, _) = organizer.load_split(&order, 1).unwrap();
@@ -1393,6 +1394,7 @@ fn splits_are_loaded_in_the_order_of_the_run() {
     let order = RunOrder {
         run: "r1".into(),
         splits: ["a", "b", "c", "d"].map(String::from).into(),
+        at: None,
     };
     assert!(organizer.load_split(&order, 1).is_err());
     let on = |split| Edit::Pair(pair(split), true);
@@ -1404,6 +1406,22 @@ fn splits_are_loaded_in_the_order_of_the_run() {
     // From the first one, over the split without a save, and around.
     let loaded = [1, 1, 1, 1, -1].map(&mut load);
     assert_eq!(loaded, ["plain", "quelaag", "gwyn", "plain", "gwyn"]);
+    // The one being played, whatever was loaded last.
+    let mut here = |at| {
+        let order = RunOrder {
+            at,
+            ..order.clone()
+        };
+        organizer.load_here(&order).map(|(_, name)| name).ok()
+    };
+    assert_eq!(here(Some(1)).as_deref(), Some("quelaag"));
+    assert_eq!(here(Some(0)).as_deref(), Some("plain"));
+    for nothing in [Some(2), Some(4), None] {
+        assert_eq!(here(nothing), None, "{nothing:?}");
+    }
+    here(Some(3));
+    // Going on from there.
+    assert_eq!(organizer.load_split(&order, 1).unwrap().1, "plain");
     let view = organizer.view();
     assert_eq!(view.active_run().unwrap().run, "r1");
     assert_eq!(view.saves_for("r1", "b").count(), 1);

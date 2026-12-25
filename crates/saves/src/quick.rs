@@ -12,6 +12,8 @@ pub enum Quick {
     Random,
     /// Load the save for the split this many after the active save's.
     Split(isize),
+    /// Load the save for the split being played.
+    Here,
     Import,
     /// `None` switches between the two.
     ReadOnly(Option<bool>),
@@ -27,11 +29,12 @@ pub struct Done {
 
 impl Quick {
     /// Every form a hotkey can be bound to, and what to call it.
-    pub const ALL: [(&str, &str); 8] = [
+    pub const ALL: [(&str, &str); 9] = [
         ("load", "Load the active save"),
         ("next", "Load the next save"),
         ("previous", "Load the previous save"),
         ("random", "Load a random save"),
+        ("split", "Load the current split's save"),
         ("next-split", "Load the next split's save"),
         ("previous-split", "Load the previous split's save"),
         ("import", "Import the game's save"),
@@ -44,6 +47,7 @@ impl Quick {
             "next" => Self::Next,
             "previous" | "prev" => Self::Previous,
             "random" => Self::Random,
+            "split" => Self::Here,
             "next-split" => Self::Split(1),
             "previous-split" | "prev-split" => Self::Split(-1),
             "import" => Self::Import,
@@ -57,18 +61,21 @@ impl Quick {
         })
     }
 
-    /// Do it, and say what was done. Only [`Split`](Self::Split) needs the
-    /// order of a run.
+    /// Whether it goes by the splits of a run, so needs their order.
+    pub fn is_for_run(self) -> bool {
+        matches!(self, Self::Split(_) | Self::Here)
+    }
+
+    /// Do it, and say what was done.
     pub fn run(self, organizer: &mut Organizer, order: Option<&RunOrder>) -> Result<Done> {
+        let no_run = "no run is open, and the active save isn't in one";
         let loaded = match self {
             Self::Load => organizer.load_active(),
             Self::Next => organizer.load_beside(1),
             Self::Previous => organizer.load_beside(-1),
             Self::Random => organizer.load_random(),
-            Self::Split(step) => organizer.load_split(
-                order.context("no run is open, and the active save isn't in one")?,
-                step,
-            ),
+            Self::Split(step) => organizer.load_split(order.context(no_run)?, step),
+            Self::Here => organizer.load_here(order.context(no_run)?),
             Self::Import => return Self::import(organizer, Map::new()),
             Self::ReadOnly(to) => {
                 let now = organizer

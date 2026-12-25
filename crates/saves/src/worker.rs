@@ -506,8 +506,8 @@ impl State {
             quick::choose_game(organizer, game)?;
         }
         let resolved;
-        let order = match (action, order) {
-            (Quick::Split(_), None) => {
+        let order = match order {
+            None if action.is_for_run() => {
                 let view = organizer.view();
                 resolved = view
                     .active_run()
@@ -515,7 +515,7 @@ impl State {
                     .cloned();
                 resolved.as_ref()
             }
-            (_, order) => order,
+            order => order,
         };
         let done = if action == Quick::Import {
             Quick::import(organizer, describe_import(&describe))?
