@@ -22,6 +22,7 @@ since your build.
   there too, or next to the button that was clicked. Everything else is asked
   above the list instead of below it.
 - The menu of a save says what goes where and has its keys at the right edge.
+- Images for the app and for workspaces are chosen in the system's file dialog.
 
 ## 0.5.38 — 2026-12-25
 

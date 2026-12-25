@@ -100,16 +100,7 @@ impl Desktop {
                 }
                 self.save_now(saver::SaveTarget::Workspaces, cx);
             }
-            Action::EditImage(id) => {
-                let current = self
-                    .workspaces
-                    .store
-                    .get(id)
-                    .and_then(|w| w.image.clone())
-                    .unwrap_or_default();
-                self.workspaces.image_edit = Some((id, current));
-                self.focus_after_menu(Field::ImagePath(id), window, cx);
-            }
+            Action::EditImage(id) => self.choose_image(id, window, cx),
             Action::ConfirmImage(id) => self.confirm_workspace_image(id, cx),
             Action::PasteImage(id) => self.paste_workspace_image(id, cx),
             Action::ClearImage(id) => {
@@ -269,6 +260,40 @@ impl Desktop {
             }
             Err(error) => self.set_status(format!("{error:#}"), true),
         }
+    }
+
+    /// Asks for an image file with the system's dialog, or for its path if
+    /// there's no such dialog.
+    fn choose_image(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let picker = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Choose an image".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = picker.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                match result {
+                    Ok(Ok(Some(paths))) => {
+                        if let Some(path) = paths.into_iter().next() {
+                            let path = path.to_string_lossy().into_owned();
+                            this.workspaces.image_edit = Some((id, path));
+                            this.confirm_workspace_image(id, cx);
+                        }
+                    }
+                    Ok(Ok(None)) => {}
+                    _ => {
+                        let workspace = this.workspaces.store.get(id);
+                        let current = workspace.and_then(|w| w.image.clone());
+                        this.workspaces.image_edit = Some((id, current.unwrap_or_default()));
+                        this.focus_after_menu(Field::ImagePath(id), window, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn reset_app_icon(&mut self) {
