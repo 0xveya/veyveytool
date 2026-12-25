@@ -19,6 +19,7 @@ pub mod ds1_skin;
 pub mod groups;
 pub mod hits;
 pub mod hotkey;
+pub mod icons;
 pub mod input;
 pub mod ipc;
 pub mod library;

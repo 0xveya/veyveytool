@@ -34,6 +34,7 @@ veyveytool-fights = { path = "../fights" }
 veyveytool-hits = { path = "../hits" }
 veyveytool-hotkeys = { path = "../hotkeys" }
 veyveytool-fuzzy = { path = "../fuzzy" }
+veyveytool-icons = { path = "../icons" }
 veyveytool-map-macros = { path = "../map-macros" }
 veyveytool-names = { path = "../names" }
 veyveytool-ipc = { path = "../ipc" }
