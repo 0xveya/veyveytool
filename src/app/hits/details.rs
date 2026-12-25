@@ -180,7 +180,7 @@ impl Desktop {
     }
 
     /// Show a split of any run in the Hits tab.
-    pub(super) fn open_split(&mut self, run: &str, split: String, cx: &mut Context<Self>) {
+    pub(in crate::app) fn open_split(&mut self, run: &str, split: String, cx: &mut Context<Self>) {
         self.workspaces.open = None;
         self.workspace.location.tab = Tab::Hits;
         self.count_run(run, cx);
@@ -556,13 +556,20 @@ impl Desktop {
             state.set_value(text, window, cx);
             state
         });
-        let editions: Vec<_> = (run.position(&split.key))
+        let games: Vec<_> = (run.position(&split.key))
             .and_then(|at| game_of(run, at))
             .map(Into::into)
             .into_iter()
             .collect();
-        self.refresh_note_tokens(&state, &editions, cx);
         let (run, split) = (run.key.clone(), split.key.clone());
+        let about = About {
+            key: NoteKey::Split {
+                run: run.clone(),
+                split: split.clone(),
+            },
+            games,
+        };
+        self.refresh_note(&state, about.clone(), cx);
         let key = split.clone();
         let subscription = cx.subscribe_in(
             &state,
@@ -577,7 +584,7 @@ impl Desktop {
                 if let Some(own) = own.filter(|own| own.note != text) {
                     own.note = text;
                     this.schedule_save(saver::SaveTarget::Runs, cx);
-                    this.refresh_note_tokens(state, &editions, cx);
+                    this.refresh_note(state, about.clone(), cx);
                 }
             },
         );

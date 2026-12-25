@@ -11,6 +11,9 @@ since your build.
 - Vim's keys in every note: motions, text objects, counts, registers, macros,
   marks, visual modes, `/` and `:s`. The Vim button above a note turns them on,
   as does Settings → General → Notes.
+- Type `[[` or `@` in a note to link something: attacks and acts of the boss with
+  their picture, places, items, workspaces, runs, saves and other notes. The list
+  narrows as you type. A link shows the name of an attack, not its number.
 
 ### Changed
 

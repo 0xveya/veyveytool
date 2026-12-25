@@ -35,6 +35,12 @@ impl Finder {
     /// The rows matching `query`, best first; all of them, in order, if it's
     /// empty.
     pub fn search(&mut self, query: &str) -> Vec<usize> {
+        self.search_ranked(query, |_| 0)
+    }
+
+    /// Like [`search`](Self::search), with the rows of a lower `rank` before
+    /// others that match as well.
+    pub fn search_ranked(&mut self, query: &str, rank: impl Fn(usize) -> u8) -> Vec<usize> {
         self.pattern
             .reparse(query, CaseMatching::Smart, Normalization::Smart);
         let Self {
@@ -47,11 +53,13 @@ impl Finder {
             .enumerate()
             .filter_map(|(row, (title, detail))| {
                 let score = score_atoms(matcher, pattern, title, detail)?;
-                Some((score, title.len(), row))
+                Some((score, rank(row), title.len(), row))
             })
             .collect();
         if !pattern.atoms.is_empty() {
-            found.sort_unstable_by_key(|&(score, len, row)| (u32::MAX - score, len, row));
+            found.sort_unstable_by_key(|&(score, rank, len, row)| {
+                (u32::MAX - score, rank, len, row)
+            });
         }
         found.into_iter().map(|(.., row)| row).collect()
     }
@@ -243,6 +251,8 @@ mod tests {
         assert_eq!(finder.search("quelaag"), [2, 1, 0]);
         assert_eq!(finder.search("quel bon"), [1, 0]);
         assert_eq!(finder.search("quelaag !boss"), [1, 0]);
+        let last = |row| u8::from(row == 2);
+        assert_eq!(finder.search_ranked("quelaag", last), [1, 2, 0]);
     }
 
     #[test]

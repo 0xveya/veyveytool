@@ -576,8 +576,8 @@ impl Desktop {
                 .map(|n| n.note.clone())
                 .unwrap_or_default();
             let state = cx.new(|cx| {
-                let mut state = gpui::component::input::TextareaState::new(window, cx)
-                    .placeholder("Notes for this place. Link others with [[Name]].");
+                let mut state =
+                    gpui::component::input::TextareaState::new(window, cx).placeholder("Notes");
                 state.set_value(text, window, cx);
                 state
             });
@@ -590,10 +590,11 @@ impl Desktop {
                         .active_mut(edition)
                         .edit(&note_target, |n| n.note = value);
                     this.schedule_instances_save(cx);
-                    this.refresh_note_tokens(state, &[edition], cx);
+                    let about = About::place(edition, note_target.clone());
+                    this.refresh_note(state, about, cx);
                 }
             });
-            self.refresh_note_tokens(&state, &[edition], cx);
+            self.refresh_note(&state, About::place(edition, target.clone()), cx);
             self.maps.notes.insert(
                 key.clone(),
                 NotesEntry {

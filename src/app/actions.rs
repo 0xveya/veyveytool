@@ -173,6 +173,14 @@ impl Desktop {
             Action::RestartApp => self.restart(window, cx),
             Action::NoteMode(mode) => self.persistence.note_mode = mode,
             Action::NoteVim(is_on) => self.set_vim(is_on, cx),
+            Action::OpenNote(note) => self.go_to_note(note, window, cx),
+            Action::OpenRun(run) => {
+                self.go(Location {
+                    tab: Tab::Hits,
+                    context: self.context(),
+                });
+                self.count_run(&run, cx);
+            }
             Action::OpenCustom(_)
             | Action::RenameCustom(_)
             | Action::NewCustom

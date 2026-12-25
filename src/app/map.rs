@@ -526,7 +526,7 @@ pub(super) fn state_label(state: ProgressState) -> &'static str {
 }
 
 /// Marker icon name for a link token id.
-fn link_icon(id: &str) -> &'static str {
+pub(super) fn link_icon(id: &str) -> &'static str {
     let mut parts = id.splitn(3, '|');
     match (parts.next(), parts.next(), parts.next()) {
         (Some("place"), Some(game), Some(place)) => veyveytool_core::custom::GAMES

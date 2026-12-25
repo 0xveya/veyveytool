@@ -18,8 +18,7 @@ impl Desktop {
                 .map(|w| w.notes.clone())
                 .unwrap_or_default();
             let state = cx.new(|cx| {
-                let mut state = TextareaState::new(window, cx)
-                    .placeholder("Notes · Markdown · [[links]] to places, bosses and items");
+                let mut state = TextareaState::new(window, cx).placeholder("Notes");
                 state.set_value(text, window, cx);
                 state
             });
@@ -30,12 +29,10 @@ impl Desktop {
                         workspace.notes = value;
                     }
                     this.schedule_custom_save(cx);
-                    let games = this.note_games(id);
-                    this.refresh_note_tokens(state, &games, cx);
+                    this.refresh_note(state, this.about_workspace(id), cx);
                 }
             });
-            let games = self.note_games(id);
-            self.refresh_note_tokens(&state, &games, cx);
+            self.refresh_note(&state, self.about_workspace(id), cx);
             self.workspaces.notes.insert(
                 id,
                 NotesEntry {
@@ -48,15 +45,8 @@ impl Desktop {
         let mode = self.persistence.note_mode;
         let preview = mode.rendered().then(|| {
             let text = state.read(cx).value().to_string();
-            let games = self.note_games(id);
-            let names: std::collections::HashMap<String, String> = self
-                .resolve_links(&games, &text)
-                .into_iter()
-                .map(|(range, target)| {
-                    let inner = text[range].trim_start_matches("[[").trim_end_matches("]]");
-                    (inner.to_owned(), target.name().to_owned())
-                })
-                .collect();
+            let about = self.about_workspace(id);
+            let markdown = self.note_markdown(&about, &text);
             let scroll = self
                 .ui
                 .scrolls
@@ -75,9 +65,7 @@ impl Desktop {
                 } else {
                     gpui::component::text::TextView::markdown(
                         SharedString::from(format!("notes-md-{id}")),
-                        super::super::saver::markdown_with_links(&text, |inner| {
-                            names.get(inner).cloned()
-                        }),
+                        markdown,
                     )
                     .into_any_element()
                 })
@@ -186,13 +174,12 @@ impl Desktop {
             .into_any_element()
     }
 
-    /// Games a workspace's notes can link into.
-    pub(super) fn note_games(&self, id: u64) -> Vec<veyveytool_core::maps::GameEdition> {
-        let current = self.context().game;
-        self.workspaces
-            .store
-            .get(id)
-            .map(|w| super::super::map::scope_games(&w.scope(), current))
-            .unwrap_or_else(|| super::super::map::scope_games(&Default::default(), current))
+    /// The notes of a workspace, with the games they can link into.
+    pub(in crate::app) fn about_workspace(&self, id: u64) -> About {
+        let scope = (self.workspaces.store.get(id)).map_or_else(Default::default, |w| w.scope());
+        About {
+            key: NoteKey::Workspace(id),
+            games: super::super::map::scope_games(&scope, self.context().game),
+        }
     }
 }

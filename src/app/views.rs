@@ -7,6 +7,7 @@ mod sidebar;
 mod workspace;
 
 pub(super) use home::processes_of;
+pub(super) use palette::marked;
 pub(super) use settings::SettingsPage;
 pub(super) use sidebar::{Entry, Reorder, below};
 

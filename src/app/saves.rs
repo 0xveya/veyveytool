@@ -323,6 +323,11 @@ impl Saves {
             .collect()
     }
 
+    /// Every save of the game: its entry, path and profile.
+    pub(super) fn every_save(&self) -> impl Iterator<Item = &(EntryId, String, String)> {
+        self.view.finder.iter()
+    }
+
     pub(super) fn has_saves(&self) -> bool {
         !self.view.finder.is_empty()
     }

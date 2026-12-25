@@ -17,6 +17,13 @@ impl Desktop {
         }
     }
 
+    pub(super) fn about_save(&self, entry: EntryId) -> About {
+        About {
+            key: NoteKey::Save(entry),
+            games: self.saves_editions(),
+        }
+    }
+
     /// Everything a save can be bound to, as rows that bind what's selected
     /// now, whatever is by the time one is picked.
     pub(super) fn link_items(&self) -> Vec<PickItem> {

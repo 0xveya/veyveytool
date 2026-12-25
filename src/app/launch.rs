@@ -203,7 +203,7 @@ impl Launch {
         desktop.read_overlay();
         desktop.read_sending();
         desktop.listen_for_own_hotkeys(cx);
-        Desktop::listen_for_vim(cx);
+        Desktop::listen_for_notes(cx);
         desktop.open_storage(self.stored, cx);
         fights::keep_time(cx);
         desktop

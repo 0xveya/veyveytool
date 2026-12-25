@@ -1,25 +1,35 @@
 //! The text box of every note, with Vim's keys if they're on.
+mod links;
+mod suggest;
+
 use super::*;
 use gpui::base::input::{InlineToken, InputContent};
 use gpui::component::input::{Textarea, TextareaState};
+pub(super) use links::{About, NoteKey};
 use std::ops::Range;
+#[cfg(feature = "inspector")]
+pub(super) use suggest::{Picture, Suggestion};
 use veyveytool_core::note_settings::NoteSettings;
 use veyveytool_vim::{Ask, Clipboard, Key, Mode, Scroll, View, Vim};
 
 /// How a note's text box looks where it is.
 #[derive(Clone, Copy)]
 pub(super) enum EditorSize {
-    /// As a box of this height.
+    /// As a box of this height, or up to three times that for a long text.
     Height(f32),
     /// Without a frame, over everything there is.
     Fill,
 }
+
+/// About how high a line of a note is.
+const LINE: f32 = 21.;
 
 type Token = (Range<usize>, InlineToken);
 
 /// A text box of a note that was shown.
 struct Editor {
     state: WeakEntity<TextareaState>,
+    about: About,
     vim: Vim,
     cursor: usize,
     /// What the text box said was selected after the last key: when that's
@@ -30,14 +40,21 @@ struct Editor {
     tokens: Vec<Token>,
     /// The line that shows its links as they're written.
     raw: Option<Range<usize>>,
+    /// What there was to link to when they were read.
+    linkable: [usize; 4],
+    /// Where the cursor was after the last change.
+    written: Option<usize>,
+    /// Where the list of suggestions was closed, so that it stays closed.
+    closed: Option<usize>,
 }
 
 impl Editor {
-    fn new(state: &Entity<TextareaState>, cx: &App) -> Self {
+    fn new(state: &Entity<TextareaState>, about: About, cx: &App) -> Self {
         let mut vim = Vim::default();
         vim.open(&state.read(cx).value());
         Self {
             state: state.downgrade(),
+            about,
             vim,
             cursor: 0,
             left: 0..0,
@@ -45,6 +62,9 @@ impl Editor {
             message: None,
             tokens: Vec::new(),
             raw: None,
+            linkable: [0; 4],
+            written: None,
+            closed: None,
         }
     }
 
@@ -80,6 +100,7 @@ impl Editor {
 pub(super) struct NoteEditors {
     pub(super) settings: NoteSettings,
     editors: HashMap<EntityId, Editor>,
+    suggest: Option<suggest::Suggest>,
 }
 
 impl NoteEditors {
@@ -87,7 +108,12 @@ impl NoteEditors {
         Self {
             settings,
             editors: HashMap::new(),
+            suggest: None,
         }
+    }
+
+    fn about(&self, editor: EntityId) -> Option<About> {
+        Some(self.editors.get(&editor)?.about.clone())
     }
 }
 
@@ -174,10 +200,13 @@ fn lines_of(text: &str, range: &Range<usize>) -> Vec<Range<usize>> {
 
 impl Desktop {
     /// Hears every key before anything else does.
-    pub(super) fn listen_for_vim(cx: &mut Context<Self>) {
+    pub(super) fn listen_for_notes(cx: &mut Context<Self>) {
         let desktop = cx.weak_entity();
         cx.intercept_keystrokes(move |event, window, cx| {
-            let taken = desktop.update(cx, |this, cx| this.vim_key(&event.keystroke, window, cx));
+            let taken = desktop.update(cx, |this, cx| {
+                this.suggest_key(&event.keystroke, window, cx)
+                    || this.vim_key(&event.keystroke, window, cx)
+            });
             if taken.unwrap_or(false) {
                 cx.stop_propagation();
             }
@@ -313,16 +342,22 @@ impl Desktop {
     }
 
     /// Shows these parts of a note as links.
-    pub(super) fn set_note_tokens(
+    fn set_note_tokens(
         &mut self,
         state: &Entity<TextareaState>,
+        about: About,
         tokens: Vec<Token>,
         cx: &mut Context<Self>,
     ) {
+        let linkable = self.linkable();
         let editors = &mut self.notes.editors;
         editors.retain(|_, editor| editor.state.upgrade().is_some());
-        let editor = (editors.entry(state.entity_id())).or_insert_with(|| Editor::new(state, cx));
+        let editor = (editors.entry(state.entity_id()))
+            .or_insert_with(|| Editor::new(state, about.clone(), cx));
+        editor.about = about;
+        editor.linkable = linkable;
         editor.tokens = tokens;
+        editor.written = Some(state.read(cx).cursor());
         if editor.raw.is_some() {
             let state = state.read(cx);
             editor.raw = Some(line_of(&state.value(), editor.cursor(state)));
@@ -330,8 +365,23 @@ impl Desktop {
         editor.show_tokens(state, cx);
     }
 
+    /// Finds the links to what wasn't there yet when the note was read.
+    fn read_new_links(&mut self, state: &Entity<TextareaState>, cx: &mut Context<Self>) {
+        let id = state.entity_id();
+        let linkable = self.linkable();
+        let editor = self.notes.editors.get(&id);
+        let Some(editor) = editor.filter(|editor| editor.linkable != linkable) else {
+            return;
+        };
+        let (about, written) = (editor.about.clone(), editor.written);
+        self.refresh_note(state, about, cx);
+        if let Some(editor) = self.notes.editors.get_mut(&id) {
+            editor.written = written;
+        }
+    }
+
     /// The text box of a note. `text_box` says what its links do.
-    pub(super) fn note_box(
+    fn note_box(
         &mut self,
         state: &Entity<TextareaState>,
         text_box: Textarea,
@@ -340,7 +390,10 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let is_focused = state.read(cx).focus_handle(cx).is_focused(window);
+        self.read_new_links(state, cx);
         self.show_raw_line(state, is_focused, cx);
+        self.update_suggest(state, is_focused, cx);
+        let suggestions = self.suggest_list(state, cx);
         let text_box = match size {
             EditorSize::Height(_) => text_box.h_full(),
             EditorSize::Fill => text_box.h_full().appearance(false),
@@ -351,7 +404,10 @@ impl Desktop {
         column()
             .w_full()
             .map(|column| match size {
-                EditorSize::Height(height) => column.h(dp(height)),
+                EditorSize::Height(least) => {
+                    let lines = state.read(cx).value().split('\n').count() as f32;
+                    column.h(dp((lines * LINE + 24.).clamp(least, least * 3.)))
+                }
                 EditorSize::Fill => column.h_full(),
             })
             .child(
@@ -367,6 +423,7 @@ impl Desktop {
                     ),
             )
             .children(editor.map(|editor| vim_line(editor, accent)))
+            .children(suggestions)
             .into_any_element()
     }
 }

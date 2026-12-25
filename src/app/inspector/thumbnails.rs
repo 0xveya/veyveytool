@@ -147,7 +147,7 @@ pub(super) struct Thumbnails {
 }
 
 impl Desktop {
-    pub(super) fn ensure_thumbnails(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::app) fn ensure_thumbnails(&mut self, cx: &mut Context<Self>) {
         if self.inspector.thumbnails.listening {
             return;
         }

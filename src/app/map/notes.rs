@@ -58,43 +58,29 @@ impl Desktop {
         cx.notify();
     }
 
-    /// Resolve note links with a cache (fuzzy item matching is not free).
+    /// The places and items `text` links to, from a cache (fuzzy item matching
+    /// is not free).
     pub(in crate::app) fn resolve_links(
         &mut self,
         games: &[GameEdition],
         text: &str,
     ) -> Vec<(std::ops::Range<usize>, links::Target)> {
-        let key_games: String = games.iter().map(|g| format!("{g:?}")).collect();
-        links::parse(text)
-            .into_iter()
-            .filter_map(|(range, inner)| {
-                let key = format!("{key_games}|{inner}");
-                let target = self
-                    .maps
-                    .links
-                    .entry(key)
-                    .or_insert_with(|| links::resolve(games, inner))
-                    .clone()?;
-                Some((range, target))
-            })
+        let links = links::parse(text).into_iter();
+        links
+            .filter_map(|(range, inner)| Some((range, self.resolve_link(games, inner)?)))
             .collect()
     }
 
-    /// Turn every resolved `[[link]]` in a note into a clickable token.
-    pub(in crate::app) fn refresh_note_tokens(
+    pub(in crate::app) fn resolve_link(
         &mut self,
-        state: &Entity<gpui::component::input::TextareaState>,
         games: &[GameEdition],
-        cx: &mut Context<Self>,
-    ) {
-        use gpui::base::input::InlineToken;
-        let text = state.read(cx).value();
-        let tokens = (self.resolve_links(games, &text).into_iter()).map(|(range, target)| {
-            let token = InlineToken::new(link_id(&target), text[range.clone()].to_owned())
-                .with_label(target.name().to_owned());
-            (range, token)
-        });
-        self.set_note_tokens(state, tokens.collect(), cx);
+        inner: &str,
+    ) -> Option<links::Target> {
+        let key_games: String = games.iter().map(|g| format!("{g:?}")).collect();
+        let known = self.maps.links.entry(format!("{key_games}|{inner}"));
+        known
+            .or_insert_with(|| links::resolve(games, inner))
+            .clone()
     }
 
     /// Notes that link to `place` (workspace notes and other map notes).
@@ -157,32 +143,6 @@ impl Desktop {
             }
         }
         found
-    }
-
-    /// A notes text area whose `[[links]]` render as clickable chips.
-    pub(in crate::app) fn note_editor(
-        &mut self,
-        state: &Entity<gpui::component::input::TextareaState>,
-        size: EditorSize,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let desktop = cx.entity().downgrade();
-        let text_box = gpui::component::input::Textarea::new(state)
-            .token(|token, _, _| {
-                let id = token.token().id().to_string();
-                let icon = link_icon(&id);
-                gpui::component::input::InputToken::new(token)
-                    .icon(gpui::component::Icon::default().path(format!("map-icons/{icon}.svg")))
-                    .text_color(rgb(0xf0c27a))
-            })
-            .on_token_click(move |event, window, cx| {
-                let id = event.token().id().to_string();
-                if let Some(desktop) = desktop.upgrade() {
-                    desktop.update(cx, |this, cx| this.open_link(&id, window, cx));
-                }
-            });
-        self.note_box(state, text_box, size, window, cx)
     }
 
     /// Fuzzy picker of places and items that inserts a `[[link]]`.
@@ -260,13 +220,7 @@ impl Desktop {
                         workspace.notes = value;
                     }
                     self.schedule_custom_save(cx);
-                    let games = self
-                        .workspaces
-                        .store
-                        .get(id)
-                        .map(|w| scope_games(&w.scope(), self.context().game))
-                        .unwrap_or_default();
-                    self.refresh_note_tokens(&state, &games, cx);
+                    self.refresh_note(&state, self.about_workspace(id), cx);
                 }
                 LinkTarget::Place(game, index) => {
                     if let Some(geometry) = self.geometry(game)
@@ -277,7 +231,8 @@ impl Desktop {
                             .active_mut(geometry.game)
                             .edit(&annotation, |n| n.note = value);
                         self.schedule_instances_save(cx);
-                        self.refresh_note_tokens(&state, &[geometry.game], cx);
+                        let about = About::place(geometry.game, annotation);
+                        self.refresh_note(&state, about, cx);
                     }
                 }
             }

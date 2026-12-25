@@ -65,7 +65,7 @@ use veyveytool_core::{
 
 use app_icon::{APP_ICON, default_app_icon, install_desktop_icon, load_app_icon, stored_app_icon};
 use choices::Choice;
-use notes::EditorSize;
+use notes::{About, EditorSize, NoteKey};
 use palette::{Chosen, Palette, PickItem};
 use scale::dp;
 
@@ -170,6 +170,8 @@ enum Action {
     ExportLayout(FeatureContext),
     ImportLayout(FeatureContext),
     OpenCustom(u64),
+    OpenNote(NoteKey),
+    OpenRun(String),
     /// Open a workspace with its name selected for typing.
     RenameCustom(u64),
     /// Switch a note editor between editing and its Markdown preview.

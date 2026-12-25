@@ -360,11 +360,12 @@ impl Desktop {
             .map(|n| n.note.clone())
             .unwrap_or_default();
         let state = cx.new(|cx| {
-            let mut state = gpui::component::input::TextareaState::new(window, cx)
-                .placeholder("Notes for this location. Link places with [[Name]].");
+            let mut state =
+                gpui::component::input::TextareaState::new(window, cx).placeholder("Notes");
             state.set_value(text, window, cx);
             state
         });
+        self.refresh_note(&state, About::place(edition, target.clone()), cx);
         let label = label.to_owned();
         let subscription = cx.subscribe_in(&state, window, move |this, state, event, _, cx| {
             if let InputEvent::Change = event {
@@ -376,10 +377,9 @@ impl Desktop {
                     }
                 });
                 this.schedule_instances_save(cx);
-                this.refresh_note_tokens(state, &[edition], cx);
+                this.refresh_note(state, About::place(edition, target.clone()), cx);
             }
         });
-        self.refresh_note_tokens(&state, &[edition], cx);
         NotesEntry {
             state,
             _subscription: subscription,

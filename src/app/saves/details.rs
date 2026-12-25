@@ -518,7 +518,7 @@ impl Desktop {
         let subscription = cx.subscribe_in(
             &state,
             window,
-            |this, state, event: &InputEvent, _, cx| match event {
+            move |this, state, event: &InputEvent, _, cx| match event {
                 InputEvent::Change => {
                     let text = state.read(cx).value().to_string();
                     if let Some(note) = &mut this.saves.note {
@@ -537,15 +537,14 @@ impl Desktop {
                         });
                     })
                     .detach();
-                    let editions = this.saves_editions();
-                    this.refresh_note_tokens(state, &editions, cx);
+                    let about = this.about_save(entry);
+                    this.refresh_note(state, about, cx);
                 }
                 InputEvent::Blur => this.saves.send_note(),
                 _ => {}
             },
         );
-        let editions = self.saves_editions();
-        self.refresh_note_tokens(&state, &editions, cx);
+        self.refresh_note(&state, self.about_save(entry), cx);
         NoteEditor {
             entry,
             state,
@@ -622,7 +621,6 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let editions = self.saves_editions();
         if (self.saves.note.as_ref()).is_none_or(|note| note.entry != entry) {
             self.saves.send_note();
             self.saves.note = Some(self.open_note(entry, stored.clone(), window, cx));
@@ -637,7 +635,7 @@ impl Desktop {
             note.stored = stored.clone();
             if state.read(cx).value().as_ref() != stored {
                 state.update(cx, |state, cx| state.set_value(stored, window, cx));
-                self.refresh_note_tokens(&state, &editions, cx);
+                self.refresh_note(&state, self.about_save(entry), cx);
             }
         }
         column()

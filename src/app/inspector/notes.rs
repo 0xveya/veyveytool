@@ -1,5 +1,6 @@
 mod detail;
 use super::*;
+use crate::app::notes::{Picture, Suggestion};
 
 /// Strategy notes, the open one and its editors.
 #[derive(Default)]
@@ -174,9 +175,8 @@ impl Desktop {
                 .map(|n| n.body.clone())
                 .unwrap_or_default();
             let state = cx.new(|cx| {
-                let mut state = gpui::component::input::TextareaState::new(window, cx).placeholder(
-                    "Strategy in Markdown… link attacks with [[attack:3000]], acts with [[act:224000:1]], media with [[video:1@1:23]]",
-                );
+                let mut state =
+                    gpui::component::input::TextareaState::new(window, cx).placeholder("Notes");
                 state.set_value(text, window, cx);
                 state
             });
@@ -185,10 +185,10 @@ impl Desktop {
                     let value = state.read(cx).value().to_string();
                     this.inspector.notes.book.edit(id, |n| n.body = value);
                     this.schedule_save(super::super::saver::SaveTarget::StrategyNotes, cx);
-                    this.refresh_reference_tokens(state, cx);
+                    this.refresh_note(state, about_note(title, id), cx);
                 }
             });
-            self.refresh_reference_tokens(&state, cx);
+            self.refresh_note(&state, about_note(title, id), cx);
             self.inspector.notes.bodies.insert(
                 id,
                 NotesEntry {
@@ -207,11 +207,7 @@ impl Desktop {
         );
         let preview = mode.rendered().then(|| {
             let text = state.read(cx).value().to_string();
-            let markdown = super::super::saver::markdown_with_links(&text, |inner| {
-                veyveytool_notes::references(&format!("[[{inner}]]"))
-                    .first()
-                    .map(|r| r.label())
-            });
+            let markdown = self.note_markdown(&about_note(title, id), &text);
             if text.trim().is_empty() {
                 muted("Nothing written yet").into_any_element()
             } else {
@@ -222,22 +218,8 @@ impl Desktop {
                 .into_any_element()
             }
         });
-        let editor = mode.editor().then(|| {
-            let desktop = cx.entity().downgrade();
-            let text_box = gpui::component::input::Textarea::new(&state)
-                .token(|token, _, _| {
-                    gpui::component::input::InputToken::new(token).text_color(rgb(ATTACK))
-                })
-                .on_token_click(move |event, window, cx| {
-                    let token = event.token().id().to_string();
-                    if let Some(desktop) = desktop.upgrade() {
-                        desktop.update(cx, |this, cx| {
-                            this.open_reference(title, id, &token, window, cx)
-                        });
-                    }
-                });
-            self.note_box(&state, text_box, EditorSize::Height(150.), window, cx)
-        });
+        let editor =
+            (mode.editor()).then(|| self.note_editor(&state, EditorSize::Height(150.), window, cx));
         column()
             .gap_1()
             .child(toggle)
@@ -249,41 +231,153 @@ impl Desktop {
             .into_any_element()
     }
 
-    pub(super) fn refresh_reference_tokens(
-        &mut self,
-        state: &Entity<gpui::component::input::TextareaState>,
-        cx: &mut Context<Self>,
-    ) {
-        use gpui::base::input::InlineToken;
-        let text = state.read(cx).value();
-        let references = veyveytool_notes::references(&text).into_iter().enumerate();
-        let tokens = references.map(|(i, reference)| {
-            let source = text[reference.span.clone()].to_owned();
-            let token = InlineToken::new(format!("ref:{i}"), source).with_label(reference.label());
-            (reference.span, token)
-        });
-        self.set_note_tokens(state, tokens.collect(), cx);
+    /// What a link of this note to an attack, an act or its media is called.
+    pub(in crate::app) fn reference_name(
+        &self,
+        title: Title,
+        id: u64,
+        inner: &str,
+    ) -> Option<String> {
+        let reference = veyveytool_notes::references(&format!("[[{inner}]]")).pop()?;
+        let name = || {
+            let data = self.current(title)?;
+            match reference.kind {
+                ReferenceKind::Attack { chr, animation } => {
+                    let chr = chr.or_else(|| self.inspector.notes.book.get(id)?.boss());
+                    let animation = u64::from(animation);
+                    let words = self.attack_words(title, &data, &[animation]);
+                    (chr == Some(data.enemy.chr) && words != format!("a{animation}"))
+                        .then_some(words)
+                }
+                ReferenceKind::Act { battle_id, act } => {
+                    let game = game_of(title)?;
+                    let key = self.act_key(game, &data, battle_id);
+                    self.act_name(game, &key, act).map(ToOwned::to_owned)
+                }
+                ReferenceKind::Boss { chr } => title.character_name(chr).map(ToOwned::to_owned),
+                ReferenceKind::Image { .. } | ReferenceKind::Video { .. } => None,
+            }
+        };
+        Some(name().unwrap_or_else(|| reference.label()))
     }
 
-    /// Follow a `[[...]]` link: attacks open their timeline, media open.
-    pub(super) fn open_reference(
+    /// The attacks and acts of the boss, and what's attached to the note.
+    pub(in crate::app) fn reference_suggestions(&self, title: Title, id: u64) -> Vec<Suggestion> {
+        let mut found = Vec::new();
+        let note = self.inspector.notes.book.get(id);
+        let media = note
+            .into_iter()
+            .flat_map(|note| note.media.iter().enumerate());
+        found.extend(media.map(|(index, media)| {
+            let (kind, icon) = match media {
+                Media::Image { .. } => ("image", "image"),
+                Media::Video { .. } => ("video", "videocam"),
+            };
+            let detail = format!("{kind} {}", index + 1);
+            Suggestion {
+                name: match media.caption() {
+                    "" => detail.clone(),
+                    caption => caption.to_owned(),
+                },
+                link: format!("{kind}:{}", index + 1),
+                detail,
+                picture: Picture::Icon(format!("material/{icon}")),
+            }
+        }));
+        let boss = note.and_then(veyveytool_notes::Note::boss);
+        let Some(data) = self
+            .current(title)
+            .filter(|data| boss.is_none_or(|boss| boss == data.enemy.chr))
+        else {
+            return found;
+        };
+        found.extend(data.attacks().into_keys().map(|attack| Suggestion {
+            name: self.attack_label(title, &data, u64::from(attack)),
+            detail: format!("attack {attack}"),
+            link: format!("attack:{attack}"),
+            picture: Picture::Attack(title, u64::from(attack)),
+        }));
+        let Some(game) = game_of(title) else {
+            return found;
+        };
+        for script in &data.scripts {
+            let key = self.act_key(game, &data, script.battle_id);
+            found.extend(script.acts.iter().map(|act| {
+                let detail = format!("act {} · {}", act.number, script.battle_id);
+                let name = self.act_name(game, &key, act.number);
+                Suggestion {
+                    name: name.map_or_else(|| format!("Act {}", act.number), ToOwned::to_owned),
+                    detail,
+                    link: format!("act:{}:{}", script.battle_id, act.number),
+                    picture: match act.attacks.first() {
+                        Some(attack) => Picture::Attack(title, u64::from(attack.animation)),
+                        None => Picture::Icon("material/flow".into()),
+                    },
+                }
+            }));
+        }
+        found
+    }
+
+    #[cfg(not(feature = "viewer3d"))]
+    pub(in crate::app) fn suggestion_picture(&self, _: Title, _: u64) -> AnyElement {
+        div().into_any_element()
+    }
+
+    #[cfg(feature = "viewer3d")]
+    pub(in crate::app) fn suggestion_picture(&self, title: Title, animation: u64) -> AnyElement {
+        match self.current(title) {
+            Some(data) => (self.act_thumbnail(title, &data, Some(animation)))
+                .size(dp(28.))
+                .into_any_element(),
+            None => div().into_any_element(),
+        }
+    }
+
+    /// Every strategy note, with its game.
+    pub(in crate::app) fn strategy_notes(
+        &self,
+    ) -> impl Iterator<Item = (Title, &veyveytool_notes::Note)> {
+        let titles = |note: &veyveytool_notes::Note| {
+            (Title::ALL.into_iter()).find(|title| title.short() == note.game)
+        };
+        let notes = self.inspector.notes.book.notes.iter();
+        notes.filter_map(move |note| Some((titles(note)?, note)))
+    }
+
+    /// Goes to a strategy note, on its boss.
+    pub(in crate::app) fn open_strategy(
         &mut self,
         title: Title,
         id: u64,
-        token: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let boss = (self.inspector.notes.book.get(id)).and_then(veyveytool_notes::Note::boss);
+        self.show_page(title, window, cx);
+        if let Some(boss) = boss
+            && self
+                .current(title)
+                .is_none_or(|data| data.enemy.chr != boss)
+        {
+            self.select_model(title, boss, cx);
+        }
+        self.inspector.notes.open = Some(id);
+    }
+
+    /// Follow a `[[...]]` link: attacks open their timeline, media open.
+    pub(in crate::app) fn open_reference(
+        &mut self,
+        title: Title,
+        id: u64,
+        inner: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(note) = self.inspector.notes.book.get(id).cloned() else {
             return;
         };
-        let Some(index) = token
-            .strip_prefix("ref:")
-            .and_then(|i| i.parse::<usize>().ok())
-        else {
-            return;
-        };
-        let Some(reference) = note.references().into_iter().nth(index) else {
+        let Some(reference) = veyveytool_notes::references(&format!("[[{inner}]]")).pop() else {
             return;
         };
         let is_media = matches!(
@@ -489,6 +583,13 @@ impl Desktop {
                     }),
             )
             .into_any_element()
+    }
+}
+
+fn about_note(title: Title, id: u64) -> About {
+    About {
+        key: NoteKey::Strategy(title, id),
+        games: game_of(title).map(Into::into).into_iter().collect(),
     }
 }
 

@@ -5,7 +5,11 @@ use veyveytool_saves::keys::{Command, Window as SavesWindow, WindowCommand};
 const RESULT: f32 = 52.;
 
 /// `text` with the parts a query matched in the accent color.
-fn marked(text: String, marks: Vec<std::ops::Range<usize>>, accent: u32) -> StyledText {
+pub(in crate::app) fn marked(
+    text: String,
+    marks: Vec<std::ops::Range<usize>>,
+    accent: u32,
+) -> StyledText {
     let marks = marks.into_iter().map(move |range| {
         let style = HighlightStyle {
             color: Some(rgb(accent).into()),
