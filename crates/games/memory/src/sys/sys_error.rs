@@ -36,6 +36,8 @@ pub enum SysError {
     },
     RemoteCallRunning,
     NotAttached,
+    /// The same thread already has what it asked for.
+    InUse,
     UnsupportedFeature {
         feature: &'static str,
     },
@@ -284,6 +286,7 @@ impl Display for SysError {
             Self::RemoteCallRunning => {
                 write!(f, "The game hasn't finished the last action yet")
             }
+            Self::InUse => write!(f, "Already in use"),
             Self::NotAttached => {
                 write!(f, "No attached process")
             }

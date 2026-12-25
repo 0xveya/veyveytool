@@ -417,7 +417,8 @@ pub fn map_coords() -> SysResult<[f32; 3]> {
 
 /// The map block the player is in, and where in it.
 pub fn position() -> SysResult<(u32, [f32; 3])> {
-    Ok((player()?.block_id()?, map_coords()?))
+    let block = player()?.block_id()?;
+    Ok((block, map_coords()?))
 }
 
 /// The player's physics position: the space the camera (`camera::camera`)

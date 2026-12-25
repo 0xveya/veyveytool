@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.53 — 2026-12-25
+
+### Fixed
+
+- Attaching to Elden Ring while in the world works again. It never finished since
+  0.5.51.
+
 ## 0.5.52 — 2026-12-25
 
 ### Added
