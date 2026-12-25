@@ -1,4 +1,5 @@
 use super::{Action, Entry, Library, Operation};
+use crate::maps::warp::entries::ds1_boss_flag;
 use anyhow::{Context, Result, bail};
 use veyveytool_game::command::UnitCommand;
 use veyveytool_games::{Game, bloodborne, darksouls1, darksouls2, darksouls3, eldenring};
@@ -63,7 +64,7 @@ pub fn actions(game: Game, library: Library) -> &'static [(&'static str, Operati
         (Game::DarkSouls3 | Game::EldenRing, Library::Bosses) => {
             &[("Revive", Revive), ("First encounter", FirstEncounter)]
         }
-        (Game::DarkSouls2, Library::Bosses) => &[("Revive", Revive)],
+        (_, Library::Bosses) => &[("Revive", Revive)],
         (Game::DarkSouls2, Library::Checkpoints) => {
             &[("Rest", Rest), ("Light", Unlock), ("Light all", UnlockAll)]
         }
@@ -78,10 +79,17 @@ pub async fn execute(action: &Action) -> Result<()> {
     use Operation::*;
     let index = action.index;
     match (action.game, action.library) {
-        (Game::DarkSouls1, Bosses | Checkpoints) => ds1_locations(action.library)
-            .nth(index)
-            .context("Choose a destination")?
-            .warp(),
+        (Game::DarkSouls1, Bosses | Checkpoints) => {
+            let place =
+                (ds1_locations(action.library).nth(index)).context("Choose a destination")?;
+            match action.operation {
+                Revive if action.library == Bosses => {
+                    let flag = ds1_boss_flag(place.name).context("Unknown boss")?;
+                    darksouls1::event::set_event(flag, false)
+                }
+                _ => place.warp(),
+            }
+        }
         (Game::DarkSouls2, Bosses) => {
             let boss = darksouls2::resources::bosses::BOSSES
                 .get(index)
@@ -115,11 +123,14 @@ pub async fn execute(action: &Action) -> Result<()> {
             }
         }
         (Game::Bloodborne, Bosses) => {
-            bloodborne::resources::bosses::BOSSES
+            let boss = bloodborne::resources::bosses::BOSSES
                 .get(index)
-                .context("Choose a boss")?
-                .warp()
-                .await
+                .context("Choose a boss")?;
+            match action.operation {
+                Warp => boss.warp().await,
+                Revive => boss.revive(),
+                _ => bail!("Unknown boss action"),
+            }
         }
         (Game::DarkSouls2, Checkpoints) => {
             let bonfire = darksouls2::resources::bonfires::BONFIRES

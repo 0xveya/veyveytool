@@ -2,7 +2,7 @@
 //! Execute only through the serialized game service. Catalog coordinates
 //! come from the tables of the game crates; they are not evidence of collision or
 //! live calibration.
-mod entries;
+pub(crate) mod entries;
 
 use super::GameEdition;
 use crate::library::{self, Operation};

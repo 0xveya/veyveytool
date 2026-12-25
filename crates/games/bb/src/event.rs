@@ -6,7 +6,7 @@ use {
             module_offsets::{BasePointer, Function},
         },
         pointer_cache::ResolvedPtr,
-        resources::ASM,
+        resources::{ASM, bosses::Boss},
     },
     veyveytool_game::{command::ToggleCommand, event_flags, impl_event_logger, toggle_command},
     veyveytool_memory::asm::DWORD,
@@ -78,3 +78,10 @@ toggle_command!(BloodMoon {
         set_event_flag(5902, state)
     }
 });
+
+impl Boss {
+    /// Brings it back the next time its area loads.
+    pub fn revive(&self) -> anyhow::Result<()> {
+        set_event_flag(self.death_flag, false)
+    }
+}

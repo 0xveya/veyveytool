@@ -93,10 +93,7 @@ fn dark_souls() -> Vec<Entry> {
                 frame: checkpoint(p.bonfire.into()),
                 landing: p.coords.map(|coords| (coords, yaw(p.angle))),
                 map: Some(bonfire_map(p.bonfire)),
-                automatic: DS1_BOSS_FLAGS
-                    .iter()
-                    .find(|(name, _)| boss && *name == p.name)
-                    .map(|(_, flag)| death_flag(*flag)),
+                automatic: (boss.then(|| ds1_boss_flag(p.name)).flatten()).map(death_flag),
             };
             place.entry(GameEdition::DarkSoulsRemastered, library, index, resource)
         })
@@ -240,6 +237,12 @@ fn death_flag(flag_id: u32) -> StatusBinding {
         when_set: ProgressState::Dead,
         when_clear: ProgressState::Alive,
     }
+}
+
+/// The flag that says that a boss of Dark Souls Remastered is dead.
+pub(crate) fn ds1_boss_flag(name: &str) -> Option<u32> {
+    let mut flags = DS1_BOSS_FLAGS.iter();
+    flags.find(|(boss, _)| *boss == name).map(|(_, flag)| *flag)
 }
 
 /// DSR boss death flags (the event flags SoulSplitter and the community

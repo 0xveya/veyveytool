@@ -12,8 +12,9 @@ since your build.
   the game you play.
 - Dark Souls III knows which bosses are dead and which bonfires are lit, on the
   map too. Travel can light one bonfire, all of them, or a preset of your own.
-- In Dark Souls III bosses can be revived, also as if you had never met them:
-  they are back the next time their area loads.
+- Bosses can be revived in Dark Souls Remastered, III and Bloodborne: they are
+  back the next time their area loads. In Dark Souls III also as if you had
+  never met them.
 
 ### Changed
 
