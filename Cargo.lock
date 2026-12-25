@@ -9029,6 +9029,7 @@ dependencies = [
  "anyhow",
  "glam",
  "image",
+ "rayon",
  "veyveytool-arena",
  "veyveytool-flver",
  "veyveytool-formats",

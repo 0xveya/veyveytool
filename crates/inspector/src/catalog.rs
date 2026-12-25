@@ -450,6 +450,68 @@ impl Catalog {
             .with_context(|| format!("encounter {id} not found"))?;
         let chr = enemy.chr;
         let mut notes = self.diagnostics.clone();
+        // Threads of their own: what is only read once must not be waited for
+        // in rayon's pool, which reads it.
+        let (scripts, animations) = std::thread::scope(|threads| {
+            threads.spawn(|| self.params());
+            let animations = threads.spawn(|| self.animations_with_base(chr));
+            let scripts = self.scripts_of(&enemy, &mut notes);
+            let animations = animations
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            (scripts, animations)
+        });
+        let scripts = scripts?;
+        if enemy.battle_ids.is_empty() && scripts.is_empty() {
+            notes.push("No battle script found for this encounter binding.".into());
+        }
+        let (tae, animations_from) = match animations {
+            Ok(Some((mut tae, path))) => {
+                let npc = enemy.npc_param.and_then(|npc| self.params()?.npc(npc));
+                for offset in npc.iter().flat_map(|npc| npc.animation_offsets) {
+                    if offset > 0 {
+                        tae.shift(u64::from(offset));
+                    }
+                }
+                (Some(tae), Some(path))
+            }
+            Ok(None) => {
+                notes.push("No animation events (TAE) found for this model.".into());
+                (None, None)
+            }
+            Err(error) => {
+                notes.push(format!("Animations: {error:#}"));
+                (None, None)
+            }
+        };
+        let effects = (self.params().zip(enemy.npc_param))
+            .map(|(params, npc)| params.starting_effects(npc))
+            .unwrap_or_default();
+        let parts = self.params().and_then(|params| {
+            let own = params.draw_mask_of(enemy.npc_param?)?;
+            (!own.is_empty() && Some(&own) != params.draw_mask(chr).as_ref()).then_some(own)
+        });
+        let mut data = EnemyData {
+            enemy,
+            blows: Default::default(),
+            parts,
+            effects,
+            scripts,
+            tae,
+            animations_from,
+            notes,
+        };
+        data.use_own_set();
+        if let Some((params, tae)) = self.params().zip(data.tae.as_ref()) {
+            let own = data.enemy.behavior_variation;
+            let variation = own.unwrap_or_else(|| params.behavior_variation(chr));
+            data.blows = crate::blows::read(tae, &params, variation);
+        }
+        Ok(data)
+    }
+
+    /// The AI scripts of an encounter, with the ones they use.
+    fn scripts_of(&self, enemy: &Enemy, notes: &mut Vec<String>) -> Result<Vec<Script>> {
         let mut scripts = Vec::with_capacity(enemy.battle_ids.len());
         let mut binders: BTreeMap<String, Vec<veyveytool_formats::bnd::BinderFile>> =
             BTreeMap::new();
@@ -512,7 +574,7 @@ impl Catalog {
         // Dark Souls II: ezstate AI per model (`/ezstate/ai333000.esd`, variants
         // `ai333010.esd`), one flowchart per state group.
         if self.title == Title::DarkSouls2Scholar {
-            for path in self.source.list(&format!("/ezstate/ai{chr:04}")) {
+            for path in self.source.list(&format!("/ezstate/ai{:04}", enemy.chr)) {
                 if !path.ends_with(".esd") {
                     continue;
                 }
@@ -546,52 +608,7 @@ impl Catalog {
                 });
             }
         }
-        if enemy.battle_ids.is_empty() && scripts.is_empty() {
-            notes.push("No battle script found for this encounter binding.".into());
-        }
-        let (tae, animations_from) = match self.animations_with_base(chr) {
-            Ok(Some((mut tae, path))) => {
-                let npc = enemy.npc_param.and_then(|npc| self.params()?.npc(npc));
-                for offset in npc.iter().flat_map(|npc| npc.animation_offsets) {
-                    if offset > 0 {
-                        tae.shift(u64::from(offset));
-                    }
-                }
-                (Some(tae), Some(path))
-            }
-            Ok(None) => {
-                notes.push("No animation events (TAE) found for this model.".into());
-                (None, None)
-            }
-            Err(error) => {
-                notes.push(format!("Animations: {error:#}"));
-                (None, None)
-            }
-        };
-        let effects = (self.params().zip(enemy.npc_param))
-            .map(|(params, npc)| params.starting_effects(npc))
-            .unwrap_or_default();
-        let parts = self.params().and_then(|params| {
-            let own = params.draw_mask_of(enemy.npc_param?)?;
-            (!own.is_empty() && Some(&own) != params.draw_mask(chr).as_ref()).then_some(own)
-        });
-        let mut data = EnemyData {
-            enemy,
-            blows: Default::default(),
-            parts,
-            effects,
-            scripts,
-            tae,
-            animations_from,
-            notes,
-        };
-        data.use_own_set();
-        if let Some((params, tae)) = self.params().zip(data.tae.as_ref()) {
-            let own = data.enemy.behavior_variation;
-            let variation = own.unwrap_or_else(|| params.behavior_variation(chr));
-            data.blows = crate::blows::read(tae, &params, variation);
-        }
-        Ok(data)
+        Ok(scripts)
     }
 
     /// A model's animations, with its base model's for what a variant lacks,

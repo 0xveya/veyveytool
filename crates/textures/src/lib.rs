@@ -46,6 +46,12 @@ pub fn tpf_first(data: &[u8]) -> Result<Option<(String, Vec<u8>)>> {
     Ok(read_tpf(data, 1)?.pop())
 }
 
+/// `(name, dds bytes)` of every texture in a TPF that isn't compressed, without
+/// copying them.
+pub fn tpf_slices(data: &[u8]) -> Result<Vec<(String, &[u8])>> {
+    tpf_entries(data, usize::MAX)
+}
+
 /// The first `limit` supported textures of a TPF, without copying the rest.
 fn read_tpf(data: &[u8], limit: usize) -> Result<Vec<(String, Vec<u8>)>> {
     let data = veyveytool_formats::dcx::decompress_cow(data)?;

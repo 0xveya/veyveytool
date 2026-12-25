@@ -14,6 +14,7 @@ since your build.
   every game.
 - Elden Ring's and Sekiro's game files are unpacked on every processor core.
 - Textures of the newer games are decoded several times faster.
+- Bosses and enemies open up to seven times faster, most at least twice as fast.
 
 ## 0.5.41 — 2026-12-25
 

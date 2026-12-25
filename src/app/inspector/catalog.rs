@@ -53,6 +53,9 @@ impl Desktop {
                 match result {
                     Ok(catalog) => {
                         let catalog = Arc::new(catalog);
+                        let shared = catalog.clone();
+                        cx.background_spawn(async move { shared.warm_up() })
+                            .detach();
                         if let Some(pending) = this.inspector.enemies.pending.take() {
                             // `c5320@3003`: the enemy, then an animation to play.
                             let (query, animation) = match pending.split_once('@') {

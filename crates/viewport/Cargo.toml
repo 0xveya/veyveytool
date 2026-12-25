@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 glam = "0.33"
+rayon = "1"
 veyveytool-arena = { path = "../arena" }
 veyveytool-flver = { path = "../flver" }
 veyveytool-havok = { path = "../havok" }

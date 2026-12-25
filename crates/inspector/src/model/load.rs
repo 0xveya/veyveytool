@@ -74,28 +74,31 @@ impl Catalog {
     pub fn model_with_quality(&self, chr: u32, quality: TextureQuality) -> Result<Model> {
         let src = self.source();
         let name = format!("c{chr:04}");
-        let mut notes = Vec::new();
         let source = model_path(self.title, &name);
         let raw = src
             .read(&source)
             .with_context(|| format!("read {source}"))?;
-        let (flver, mut packs) = read_model_binder(src, &name, &raw)?;
-        for other in borrowed_models(&flver.meshes, &name) {
-            packs.extend(borrowed_packs(src, &other));
-        }
-        // Then the first texture binder there is.
-        if let Some(path) = texture_binders(self.title, chr)
-            .iter()
-            .find(|p| src.exists(p))
-        {
-            match read_binder(src, path) {
-                Ok(files) => packs.extend(tpf_files(files)),
-                Err(e) => notes.push(format!("Textures: {e:#}")),
-            }
-        }
+        // Threads of their own: what is only read once must not be waited for
+        // in rayon's pool, which reads it.
+        let (mesh, (clips, clip_notes), hints, params) = std::thread::scope(|threads| {
+            let clips = threads.spawn(|| {
+                let mut notes = Vec::new();
+                let clips = if self.title == Title::DarkSouls2Scholar {
+                    Clips::morpheme(src, &name, &mut notes)
+                } else {
+                    Clips::havok(src, chr, &mut notes)
+                };
+                (clips, notes)
+            });
+            let hints = (self.title == Title::EldenRing).then(|| threads.spawn(|| self.matbins()));
+            let params = threads.spawn(|| self.params());
+            let mesh = self.mesh_and_textures(chr, &name, &raw);
+            (mesh, joined(clips), hints.map(joined), joined(params))
+        });
+        let (flver, packs, mut notes) = mesh?;
         let mut textures = Textures::new(chr);
         for pack in &packs {
-            match veyveytool_textures::tpf(pack) {
+            match veyveytool_textures::tpf_slices(pack) {
                 Ok(list) => list
                     .into_iter()
                     .for_each(|(name, dds)| textures.add(&name, dds)),
@@ -104,29 +107,23 @@ impl Catalog {
         }
         let mut dds = textures.dds;
         let missing = missing_object_textures(&flver.meshes, &dds);
-        if !missing.is_empty() {
-            for (n, bytes) in map_textures(src, &missing) {
-                dds.entry(n).or_insert(bytes);
-            }
+        let borrowed = match missing.is_empty() {
+            true => Vec::new(),
+            false => map_textures(src, &missing),
+        };
+        for (n, bytes) in &borrowed {
+            dds.entry(n.clone()).or_insert(bytes);
         }
 
-        let clips = if self.title == Title::DarkSouls2Scholar {
-            Clips::morpheme(src, &name, &mut notes)
-        } else {
-            Clips::havok(src, chr, &mut notes)
-        };
+        notes.extend(clip_notes);
         let mut rig = Rig::new(flver, clips.skeleton);
         static NO_HINTS: OnceLock<HashMap<String, String>> = OnceLock::new();
-        let hints = if self.title == Title::EldenRing {
-            self.matbins()
-        } else {
-            NO_HINTS.get_or_init(HashMap::new)
-        };
+        let hints = hints.unwrap_or_else(|| NO_HINTS.get_or_init(HashMap::new));
         if rig.attach_textures_with(&dds, &name, quality.max_size(), hints) == 0 && !dds.is_empty()
         {
             notes.push("No textures matched the model's materials.".into());
         }
-        let params = self.params().map(|p| {
+        let params = params.map(|p| {
             let variation = p.behavior_variation(chr);
             (p, variation)
         });
@@ -149,6 +146,42 @@ impl Catalog {
             notes,
         })
     }
+
+    /// The mesh in a model binder, every texture pack for it and what went
+    /// wrong.
+    fn mesh_and_textures(
+        &self,
+        chr: u32,
+        name: &str,
+        raw: &[u8],
+    ) -> Result<(Flver, Vec<Vec<u8>>, Vec<String>)> {
+        let src = self.source();
+        // The first texture binder there is.
+        let own = || {
+            let binders = texture_binders(self.title, chr);
+            let path = binders.iter().find(|p| src.exists(p))?;
+            Some(read_packs(src, path))
+        };
+        let (model, own) = rayon::join(|| read_model_binder(src, name, raw), own);
+        let (flver, mut packs) = model?;
+        for other in borrowed_models(&flver.meshes, name) {
+            packs.extend(borrowed_packs(src, &other));
+        }
+        let mut notes = Vec::new();
+        match own {
+            Some(Ok(own)) => packs.extend(own),
+            Some(Err(e)) => notes.push(format!("Textures: {e:#}")),
+            None => {}
+        }
+        Ok((flver, packs, notes))
+    }
+}
+
+/// What a thread returned, or its panic.
+fn joined<T>(thread: std::thread::ScopedJoinHandle<'_, T>) -> T {
+    thread
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
 fn model_path(title: Title, name: &str) -> String {
@@ -180,11 +213,15 @@ fn is_tpf(name: &str) -> bool {
     name.to_lowercase().contains(".tpf")
 }
 
-fn tpf_files(files: Vec<BinderFile>) -> impl Iterator<Item = Vec<u8>> {
-    files
-        .into_iter()
-        .filter(|f| is_tpf(&f.name))
-        .map(|f| f.data)
+/// The texture packs in a binder.
+fn read_packs(src: &dyn Source, path: &str) -> Result<Vec<Vec<u8>>> {
+    bnd::with_entries(&src.read(path)?, |entries| {
+        entries
+            .iter()
+            .filter(|e| is_tpf(&e.name()))
+            .map(|e| e.data_vec())
+            .collect()
+    })
 }
 
 /// The FLVER in a model binder, and its texture packs: in the binder, or in
@@ -257,19 +294,19 @@ fn borrowed_packs(src: &dyn Source, other: &str) -> Vec<Vec<u8>> {
     // Texture-only models (DS3's c5019 for the Nameless King).
     let binder = ["", "_h", "_l"]
         .iter()
-        .find_map(|size| read_binder(src, &format!("/chr/{other}{size}.texbnd.dcx")).ok());
-    packs.extend(binder.into_iter().flat_map(tpf_files));
+        .find_map(|size| read_packs(src, &format!("/chr/{other}{size}.texbnd.dcx")).ok());
+    packs.extend(binder.into_iter().flatten());
     packs
 }
 
 /// A model's textures by the lowercase names its materials use.
-struct Textures {
+struct Textures<'a> {
     /// (name, base model's name) of a variant.
     variant: Option<(String, String)>,
-    dds: HashMap<String, Vec<u8>>,
+    dds: HashMap<String, &'a [u8]>,
 }
 
-impl Textures {
+impl<'a> Textures<'a> {
     fn new(chr: u32) -> Self {
         Self {
             variant: base_model(chr).map(|base| (format!("c{chr:04}"), format!("c{base:04}"))),
@@ -279,15 +316,13 @@ impl Textures {
 
     /// Adds a texture unless its name is taken. Low-detail ones (`_l`) answer
     /// to the plain name, a base model's also to the variant's name.
-    fn add(&mut self, name: &str, dds: Vec<u8>) {
+    fn add(&mut self, name: &str, dds: &'a [u8]) {
         let name = name.to_lowercase();
         let name = name.strip_suffix("_l").unwrap_or(&name);
         if let Some((variant, base)) = &self.variant
             && let Some(rest) = name.strip_prefix(base.as_str())
         {
-            self.dds
-                .entry(format!("{variant}{rest}"))
-                .or_insert_with(|| dds.clone());
+            self.dds.entry(format!("{variant}{rest}")).or_insert(dds);
         }
         self.dds.entry(name.to_owned()).or_insert(dds);
     }
@@ -296,7 +331,7 @@ impl Textures {
 /// Albedos named after a map object (DS3's Ancient Wyvern uses
 /// `o302595_c3140_a`) that aren't in `dds`: they live in the maps' split
 /// texture archives. Sorted.
-fn missing_object_textures(meshes: &[Mesh], dds: &HashMap<String, Vec<u8>>) -> Vec<String> {
+fn missing_object_textures(meshes: &[Mesh], dds: &HashMap<String, &[u8]>) -> Vec<String> {
     meshes
         .iter()
         .filter_map(|m| {
@@ -610,11 +645,13 @@ mod tests {
     #[test]
     fn textures_answer_to_plain_and_variant_names() {
         let mut textures = Textures::new(2031);
-        textures.add("C2031_Body_a", vec![1]);
-        textures.add("c2030_body_a", vec![2]);
-        textures.add("c2030_cloth_a_L", vec![3]);
-        textures.add("c2030_cloth_a", vec![4]);
-        let mut names: Vec<_> = textures.dds.into_iter().collect();
+        textures.add("C2031_Body_a", &[1]);
+        textures.add("c2030_body_a", &[2]);
+        textures.add("c2030_cloth_a_L", &[3]);
+        textures.add("c2030_cloth_a", &[4]);
+        let mut names: Vec<_> = (textures.dds.into_iter())
+            .map(|(name, dds)| (name, dds.to_vec()))
+            .collect();
         names.sort();
         let expected = [
             ("c2030_body_a", 2),
@@ -625,7 +662,7 @@ mod tests {
         ];
         assert_eq!(names, expected.map(|(n, b)| (n.to_owned(), vec![b])));
         let mut base = Textures::new(2030);
-        base.add("c2030_body_a", vec![1]);
+        base.add("c2030_body_a", &[1]);
         assert_eq!(base.dds.len(), 1);
     }
 
@@ -639,7 +676,7 @@ mod tests {
             mesh(&[("g_Albedo", "x/c3140_a.tif")]),
             mesh(&[]),
         ];
-        let have = HashMap::from([("o100_a".to_owned(), Vec::new())]);
+        let have = HashMap::from([("o100_a".to_owned(), &[][..])]);
         assert_eq!(missing_object_textures(&meshes, &have), ["o302595_c3140_a"]);
     }
 

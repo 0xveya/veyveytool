@@ -39,6 +39,17 @@ impl Catalog {
             .ok()
             .cloned()
     }
+
+    /// Reads what every enemy needs and is only read once, so that the first
+    /// one opens as fast as the others.
+    pub fn warm_up(&self) {
+        self.params();
+        #[cfg(feature = "viewer3d")]
+        if self.title == Title::EldenRing {
+            self.matbins();
+        }
+    }
+
     /// Where Elden Ring's dungeons and graces lie.
     pub fn overworld(&self) -> Result<Overworld> {
         anyhow::ensure!(self.title == Title::EldenRing, "only Elden Ring has them");

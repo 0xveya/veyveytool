@@ -1,4 +1,6 @@
 use super::*;
+use rayon::prelude::*;
+use std::collections::HashSet;
 use veyveytool_arena::{Arena, CollectIn as _, filled, scratch_frame};
 use veyveytool_flver::Dummy;
 
@@ -91,7 +93,7 @@ impl Rig {
     /// Returns how many meshes got a texture.
     pub fn attach_textures(
         &mut self,
-        dds: &HashMap<String, Vec<u8>>,
+        dds: &HashMap<String, impl AsRef<[u8]> + Sync>,
         model: &str,
         max: u32,
     ) -> usize {
@@ -102,14 +104,12 @@ impl Rig {
     /// definition base name first (Elden Ring MATBINs).
     pub fn attach_textures_with(
         &mut self,
-        dds: &HashMap<String, Vec<u8>>,
+        dds: &HashMap<String, impl AsRef<[u8]> + Sync>,
         model: &str,
         max: u32,
         hints: &HashMap<String, String>,
     ) -> usize {
-        let mut decoded: HashMap<String, Option<Arc<Texture>>> = HashMap::new();
         let model = model.to_lowercase();
-        let mut count = 0;
         // Last resort for unnamed materials: the model's body/largest albedo.
         let fallback = [format!("{model}_body_a"), format!("{model}_a")]
             .into_iter()
@@ -119,10 +119,10 @@ impl Rig {
                     .filter(|(k, _)| {
                         k.starts_with(model.as_str()) && k.ends_with("_a") && !k.contains("arts")
                     })
-                    .max_by_key(|(_, v)| v.len())
+                    .max_by_key(|(_, v)| v.as_ref().len())
                     .map(|(k, _)| k.clone())
             });
-        for (i, mesh) in self.flver.meshes.iter().enumerate() {
+        let candidates = |mesh: &Mesh| {
             let mtd = mesh.mtd.rsplit(['\\', '/']).next().unwrap_or(&mesh.mtd);
             let mtd = mtd
                 .rsplit_once('.')
@@ -173,24 +173,32 @@ impl Rig {
                 }
             }
             candidates.extend(fallback.clone());
-            let found = candidates.iter().find_map(|c| {
-                if let Some(t) = decoded.get(c) {
-                    return t.clone();
-                }
-                let tex = dds
-                    .get(c)
-                    .or_else(|| dds.get(&format!("{c}_l")))
-                    .and_then(|bytes| veyveytool_textures::decode_dds(c, bytes, max).ok())
-                    .map(Arc::new);
-                decoded.insert(c.clone(), tex.clone());
-                tex
-            });
-            if found.is_some() {
-                count += 1;
-            }
-            self.textures[i] = found;
+            candidates
+        };
+        let candidates: Vec<Vec<String>> = self.flver.meshes.iter().map(candidates).collect();
+
+        let bytes = |name: &String| dds.get(name).or_else(|| dds.get(&format!("{name}_l")));
+        let decode = |name: &String| {
+            bytes(name)
+                .and_then(|dds| veyveytool_textures::decode_dds(name, dds.as_ref(), max).ok())
+                .map(Arc::new)
+        };
+        // Nearly every mesh gets the first one there is, so those are decoded
+        // at the same time.
+        let first: HashSet<&String> = candidates
+            .iter()
+            .filter_map(|names| names.iter().find(|name| bytes(name).is_some()))
+            .collect();
+        let mut decoded: HashMap<&String, Option<Arc<Texture>>> = first
+            .into_par_iter()
+            .map(|name| (name, decode(name)))
+            .collect();
+        for (texture, names) in self.textures.iter_mut().zip(&candidates) {
+            *texture = names
+                .iter()
+                .find_map(|name| decoded.entry(name).or_insert_with(|| decode(name)).clone());
         }
-        count
+        self.textures.iter().flatten().count()
     }
 
     /// Model-space positions of every dummy poly.
