@@ -651,13 +651,10 @@ fn find_boss(npc_param: u32, entity: u32, here: Option<(u32, [f32; 3])>) -> Opti
     }
 }
 
-/// Bosses whose health bar only changes its name or owner when a phase begins.
-/// For others that isn't known, so their phases aren't told apart.
-const KNOWN_PHASES: &[&str] = &[
-    // Morgott, whose name changes halfway.
-    "11000800", // Beast Clergyman, then Maliketh.
-    "13000800",
-];
+/// Bosses whose health bar only changes its name or owner when a phase begins:
+/// Morgott, and Maliketh, who is the Beast Clergyman first. For others that isn't
+/// known, so their phases aren't told apart.
+const KNOWN_PHASES: &[&str] = &["11000800", "13000800"];
 
 pub fn tells_phases_apart(boss: &str) -> bool {
     KNOWN_PHASES.contains(&boss)

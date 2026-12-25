@@ -17,6 +17,8 @@ const SORTS: [(Sort, &str); 6] = [
     (Sort::Ended, "Failed attempts"),
 ];
 
+const PHASES: [&str; 5] = ["Phase 1", "Phase 2", "Phase 3", "Phase 4", "Phase 5"];
+
 /// Something about an attack that is listed beside how often it hit.
 #[derive(Clone, Copy)]
 enum Value {
@@ -78,6 +80,7 @@ pub(super) struct ListedFor {
     period: Period,
     categories: Vec<i64>,
     filters: Filters,
+    phase: Option<usize>,
     /// The NPC parameters that the game's files were found for.
     forms: Vec<u32>,
 }
@@ -277,6 +280,7 @@ impl Desktop {
             period: self.fights.period,
             categories: self.fights.shown_categories(),
             filters: self.fights.filters,
+            phase: self.fights.phase,
             forms: found,
         };
         if self.fights.listed_for.as_ref() == Some(&wanted) {
@@ -301,8 +305,30 @@ impl Desktop {
         .detach();
     }
 
-    /// Switches between the forms of the boss, or the bosses of one fight.
+    /// Switches between the phases of the boss. Where it has another form in each, it
+    /// shows the attacks of that one.
+    pub(super) fn phase_buttons(&self, cx: &Context<Self>) -> Option<Div> {
+        let state = &self.fights;
+        let book = state.book.as_ref().filter(|book| book.phases > 1)?;
+        let names = PHASES.into_iter().enumerate().take(book.phases);
+        if let Some(forms) = &book.phase_forms {
+            let shown = state.form()?.param;
+            let names = names.zip(forms);
+            let choices = names.map(|((_, name), form)| (name, *form == shown, Edit::Form(*form)));
+            return Some(self.segments("fights-phase", choices, cx));
+        }
+        let choice = |name, phase| (name, state.phase == phase, Edit::Phase(phase));
+        let each = names.map(|(phase, name)| choice(name, Some(phase)));
+        let choices = [choice("All", None)].into_iter().chain(each);
+        Some(self.segments("fights-phase", choices, cx))
+    }
+
+    /// Switches between the bosses of one fight, or between forms that phases don't
+    /// tell apart.
     pub(super) fn form_menu(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        if (self.fights.book.as_ref()).is_some_and(|book| book.phase_forms.is_some()) {
+            return None;
+        }
         let lists = self.fights.lists.clone().filter(|lists| lists.len() > 1)?;
         let shown = self.fights.form()?.param;
         let name = |list: &Attacks| {
@@ -497,6 +523,8 @@ impl Desktop {
                 .parts()
                 .map(|(fewest, most)| parts_name(fewest, most)),
         );
+        let phase = attack.phase.filter(|_| self.fights.phase.is_none());
+        about.extend(phase.map(|phase| format!("phase {}", phase + 1)));
         // The last part of a combo tells it from others that begin the same.
         let last = match attack.versions.first() {
             Some(version) => version.attacks.last(),

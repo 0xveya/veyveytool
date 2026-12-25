@@ -17,7 +17,7 @@ use veyveytool_fights::{
     openings::{Opening, openings},
     player::{Did, Doing},
     rules::Rule,
-    share::Share,
+    share::{FEWEST, Share},
     uses::{Use, attack},
 };
 
@@ -54,6 +54,8 @@ pub struct Used {
     /// The place in the versions. `None` when it was cut short, so what it would
     /// have been isn't known.
     pub version: Option<usize>,
+    /// The phase that it began in, the first one is 0.
+    pub phase: usize,
     /// Whether a practice tool made the boss do it.
     pub forced: bool,
     /// Where the player was when the boss picked it.
@@ -91,6 +93,8 @@ pub struct Attack {
     pub ended: usize,
     /// The most common one first.
     pub versions: Vec<Version>,
+    /// The only phase that it comes in, as far as all fights tell. The first one is 0.
+    pub phase: Option<usize>,
     /// The attacks it can use, from the game's files.
     pub known: Vec<i32>,
     /// What else the player could do about it.
@@ -398,6 +402,7 @@ pub fn list(
         .map(|(param, mut met)| {
             let mut others = others.remove(&param).unwrap_or_default();
             others.values_mut().for_each(finish);
+            let phases = only_phases(book.phases, [&met, &others]);
             let form = forms.get(&param).cloned().unwrap_or_default();
             for attack in met.values_mut() {
                 finish(attack);
@@ -416,6 +421,7 @@ pub fn list(
                 .collect();
             let delay = punishes::delay(met.values());
             for attack in met.values_mut().chain(&mut unseen) {
+                attack.phase = phases.get(&attack.act).copied();
                 if let Some(other) = others.get(&attack.act) {
                     add_versions(attack, other);
                 }
@@ -510,6 +516,7 @@ impl<'a> Fought<'a> {
                     story.landed(one.thing, opening.from, opening.until)
                 }),
                 missed: false,
+                phase: entry.phase(one.at),
                 forced: story.is_forced(one),
                 spot: Spot::new(one.distance, one.angle),
                 next: story.next(place),
@@ -654,6 +661,28 @@ impl Version {
     }
 }
 
+/// The acts that only come in one of `phases`. An act that never came in the others is
+/// only one of them when it would have come often enough there to be compared, if it
+/// were as likely.
+fn only_phases(phases: usize, met: [&BTreeMap<u8, Attack>; 2]) -> HashMap<u8, usize> {
+    let mut counts: BTreeMap<u8, Vec<usize>> = BTreeMap::new();
+    let mut all = vec![0; phases];
+    let attacks = met.into_iter().flat_map(BTreeMap::values);
+    for one in attacks.flat_map(|attack| attack.uses.iter().map(|one| (attack.act, one))) {
+        let (act, phase) = (one.0, one.1.phase);
+        counts.entry(act).or_insert_with(|| vec![0; phases])[phase] += 1;
+        all[phase] += 1;
+    }
+    let only = counts.into_iter().filter_map(|(act, counts)| {
+        let phase = counts.iter().position(|count| *count > 0)?;
+        let elsewhere = all.iter().sum::<usize>() - all[phase];
+        let alone = counts.iter().sum::<usize>() == counts[phase];
+        let expected = counts[phase] * elsewhere / all[phase];
+        (alone && expected >= FEWEST).then_some((act, phase))
+    });
+    only.collect()
+}
+
 /// Adds the versions that only `other` has, the same attack in the fights that don't
 /// count.
 fn add_versions(attack: &mut Attack, other: &Attack) {
@@ -766,6 +795,8 @@ mod tests {
         Stamina(i64),
         /// Hits that weren't read.
         Loses(u32),
+        /// The name on someone's health bar changes.
+        Renames(u32),
         /// Someone switches No Death on.
         Cheats,
         Dies,
@@ -781,12 +812,16 @@ mod tests {
     }
 
     fn book_of(fights: &[&[(Ticks, Does)]]) -> Book {
+        book_against("1", fights)
+    }
+
+    fn book_against(boss: &str, fights: &[&[(Ticks, Does)]]) -> Book {
         let folder = tempfile::tempdir().unwrap();
         let store = Fights::open(folder.path()).unwrap();
         for (turn, fight) in (0..).zip(fights) {
             let header = Header {
                 game: "elden-ring".into(),
-                boss: "1".into(),
+                boss: boss.into(),
                 boss_name: "Two of them".into(),
                 category: crate::fights::NORMAL,
                 mode: Mode::Attempt,
@@ -863,6 +898,7 @@ mod tests {
                     Lands(thing, damage) => hit(PLAYER, thing, damage, 9000),
                     Does::Loses(hits) => Event::Missed { hits, frames: 1 },
                     Does::Cheats => changed(PLAYER, Value::Tool, Tool::NoDeath as i64, 1),
+                    Does::Renames(thing) => Event::Mark(Mark::Bar { thing, name: 2 }),
                     Dies => Event::Mark(Mark::PlayerDied),
                 };
                 events.push((at, event));
@@ -1040,6 +1076,7 @@ mod tests {
         let scope = |fights: [bool; 3], filters| Scope {
             fights: fights.to_vec(),
             filters,
+            phase: None,
         };
         // How often it was used, and how often it and its two parts hit.
         let numbers = |scope: &Scope| {
@@ -1092,6 +1129,59 @@ mod tests {
             let has: Vec<bool> = book.entries.iter().map(|entry| sure.has(entry)).collect();
             assert_eq!(has, [true, false, true]);
         }
+    }
+
+    #[test]
+    fn phases_have_their_own_attacks() {
+        // The game's flag of Morgott, whose name changes when the second phase begins.
+        const MORGOTT: &str = "11000800";
+        let acts = [&[7; 8][..], &[9], &[7; 2], &[8; 6]].concat();
+        let mut fight = Vec::new();
+        for (at, act) in (1..).map(|turn| turn * 20).zip(acts) {
+            if at == 200 {
+                fight.push((at, Does::Renames(1)));
+            }
+            fight.extend([
+                (at, Pick(1, act)),
+                (at, Plays(1, 3000)),
+                (at + 9, Plays(1, 0)),
+            ]);
+        }
+        let book = book_against(MORGOTT, &[&fight]);
+        assert_eq!((book.phases, &book.phase_forms), (2, &None));
+        let met = |phase| {
+            let scope = Scope {
+                phase,
+                ..all_of(&[true])
+            };
+            let list = list(&book, &scope, &HashMap::new(), &[]).remove(0);
+            let met = list
+                .met
+                .iter()
+                .map(|one| (one.act, one.uses.len(), one.phase));
+            (met.collect::<Vec<_>>(), list.unseen.len())
+        };
+        // The one that came only once in the first phase could come in both.
+        let all = vec![(7, 10, None), (8, 6, Some(1)), (9, 1, None)];
+        assert_eq!(met(None), (all, 0));
+        assert_eq!(met(Some(0)), (vec![(7, 8, None), (9, 1, None)], 1));
+        assert_eq!(met(Some(1)), (vec![(7, 2, None), (8, 6, Some(1))], 1));
+    }
+
+    #[test]
+    fn a_form_belongs_to_a_phase_when_it_is_alone_in_it() {
+        const MALIKETH: &str = "13000800";
+        let use_ = |at, thing| [(at, Pick(thing, 7)), (at, Plays(thing, 3000))];
+        let forms = |fight: &[(Ticks, Does)]| book_against(MALIKETH, &[fight]).phase_forms;
+        let mut fight = [use_(20, 1), use_(100, 2)].concat();
+        fight.push((60, Does::Renames(2)));
+        assert_eq!(forms(&fight), Some(vec![ONE, OTHER]));
+        fight.extend(use_(140, 1));
+        assert_eq!(
+            forms(&fight),
+            None,
+            "both of them are there in the second one"
+        );
     }
 
     #[test]

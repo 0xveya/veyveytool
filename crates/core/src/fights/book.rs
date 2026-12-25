@@ -303,6 +303,12 @@ impl Entry {
         attempt::played(&self.story.marks, self.summary.start, at)
     }
 
+    /// Which phase was going on at some moment, the first one is 0.
+    pub fn phase(&self, at: Ticks) -> usize {
+        let phases = &self.summary.verdict.phases;
+        phases.partition_point(|phase| phase.began <= at).max(1) - 1
+    }
+
     /// Every time that one of `rules` was broken, in order.
     pub fn broken(&self, rules: &[Rule]) -> Vec<(Rule, Ticks)> {
         let broken = self.story.broken.iter();
@@ -330,6 +336,12 @@ pub struct Book {
     pub category_sizes: HashMap<i64, i64>,
     /// Oldest first.
     pub entries: Vec<Entry>,
+    /// How many phases the boss has, as far as anyone got. 1 when they can't be told
+    /// apart.
+    pub phases: usize,
+    /// The NPC parameter of the form it has in each of them, when that is another one
+    /// every time.
+    pub phase_forms: Option<Vec<u32>>,
     /// The moves of the player in the last fights against others, apart for each of
     /// those bosses.
     pub others: Arc<HashMap<Move, Vec<Samples>>>,
@@ -348,6 +360,27 @@ impl Book {
         }
         rules
     }
+}
+
+/// The one form that attacked in each phase, when there is one and no other phase has
+/// it too.
+fn phase_forms(entries: &[Entry], phases: usize) -> Option<Vec<u32>> {
+    let mut forms = vec![HashSet::new(); phases];
+    for entry in entries {
+        let bosses: HashMap<u32, u32> = entry.story.bosses().collect();
+        for one in &entry.story.uses {
+            if let Some(param) = bosses.get(&one.thing) {
+                forms[entry.phase(one.at)].insert(*param);
+            }
+        }
+    }
+    let only = |forms: &HashSet<u32>| {
+        let one = forms.iter().next().copied();
+        one.filter(|_| forms.len() == 1)
+    };
+    let forms: Vec<u32> = forms.iter().map(only).collect::<Option<_>>()?;
+    let different: HashSet<&u32> = forms.iter().collect();
+    (phases > 1 && different.len() == phases).then_some(forms)
 }
 
 /// Reads the fights against `boss`, or against the last boss that was fought.
@@ -434,6 +467,8 @@ pub fn load(
         Some(before) => Arc::clone(&before.others),
         None => Arc::new(others(fights, game, &bosses, boss.as_ref(), current)?),
     };
+    let phases = entries.iter().map(|one| one.summary.verdict.phases.len());
+    let phases = phases.max().unwrap_or(1).max(1);
     let (database, movement) = fights.size()?;
     Ok(Book {
         bosses,
@@ -441,6 +476,8 @@ pub fn load(
         params,
         categories,
         category_sizes: fights.category_sizes()?,
+        phases,
+        phase_forms: phase_forms(&entries, phases),
         entries,
         others,
         size: (database + movement, movement),

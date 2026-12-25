@@ -26,6 +26,8 @@ pub struct Scope {
     /// category.
     pub fights: Vec<bool>,
     pub filters: Filters,
+    /// Only what happened in this phase, the first one is 0.
+    pub phase: Option<usize>,
 }
 
 impl Filters {
@@ -59,7 +61,9 @@ impl Filters {
 impl Scope {
     /// Whether an attack that began at `at` in one of the fights counts.
     pub(super) fn has(&self, place: usize, entry: &Entry, at: Ticks) -> bool {
-        self.fights.get(place) == Some(&true) && self.filters.has_use(entry, at)
+        self.fights.get(place) == Some(&true)
+            && self.filters.has_use(entry, at)
+            && self.phase.is_none_or(|phase| phase == entry.phase(at))
     }
 
     /// How many attacks there are for which it counts what the player did.

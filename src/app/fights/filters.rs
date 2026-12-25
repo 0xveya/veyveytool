@@ -97,7 +97,7 @@ impl Choices {
         weapons.sort_by_key(|(hands, count)| (std::cmp::Reverse(*count), *hands));
         let mut scope = Scope {
             fights,
-            filters: Filters::default(),
+            ..Scope::default()
         };
         let all = scope.uses(book);
         scope.filters.before_failing = true;

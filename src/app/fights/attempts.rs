@@ -101,6 +101,7 @@ impl FightsState {
         Scope {
             fights: counted(&book.entries, &shown, &self.days, self.period),
             filters: self.filters,
+            phase: self.phase,
         }
     }
 

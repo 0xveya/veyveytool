@@ -50,6 +50,8 @@ since your build.
   an attempt failed, and without fights that had No Death on or where hits may be
   missing. Each filter that is on shows beside the menu and goes away with a
   click.
+- Boss stats can show the attacks of one phase of Morgott and Maliketh, with
+  numbers from that phase only.
 - Hotkeys that start and stop recording boss fights, and that switch between
   attempts and practice. A line over the game says what they did. Add them in
   Settings → Global hotkeys.

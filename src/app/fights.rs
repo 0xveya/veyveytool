@@ -69,6 +69,8 @@ pub(super) enum Edit {
     Back,
     /// Shows the attacks of the boss with these NPC parameters.
     Form(u32),
+    /// Shows only what happened in this phase, or in all of them.
+    Phase(Option<usize>),
     /// Shows the details of an act.
     Attack(u8),
     /// Shows only some uses of that act.
@@ -143,6 +145,8 @@ pub(super) struct FightsState {
     /// What is left out besides, always nothing at first.
     filters: Filters,
     filter_menu: bool,
+    /// The phase that the attacks are from, the first one is 0.
+    phase: Option<usize>,
     measure: Measure,
     view: View,
     folded: bool,
@@ -316,6 +320,7 @@ impl Desktop {
                 state.unseen = false;
                 // Another one was maybe never fought with them.
                 state.filters.hands = None;
+                state.phase = None;
                 self.ui.scrolls.remove("fights-attacks");
             }
             Edit::Period(period) => self.fights.period = period,
@@ -362,6 +367,10 @@ impl Desktop {
                 self.fights.form = Some(param);
                 self.fights.attack = None;
                 self.fights.forget_choices();
+            }
+            Edit::Phase(phase) => {
+                self.fights.phase = phase;
+                self.fights.tried = None;
             }
             Edit::Attack(act) => {
                 if self.fights.attack().map(|attack| attack.act) != Some(act) {
@@ -717,7 +726,14 @@ impl Desktop {
         match pane {
             FightsPane::Attempts => Some(self.attempts_controls(cx)),
             FightsPane::Attacks if self.fights.opened.is_some() => self.fight_menu(cx),
-            FightsPane::Attacks => self.form_menu(cx),
+            FightsPane::Attacks => {
+                let phases = self.phase_buttons(cx);
+                let forms = self.form_menu(cx);
+                (phases.is_some() || forms.is_some()).then(|| {
+                    let both = row().flex_shrink_0().gap_2();
+                    both.children(forms).children(phases).into_any_element()
+                })
+            }
             FightsPane::Details => None,
         }
     }
