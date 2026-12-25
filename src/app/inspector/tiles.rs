@@ -3,7 +3,7 @@
 use super::fight::percent;
 use super::*;
 use gpui::component::menu::ContextMenuExt as _;
-use veyveytool_inspector::tae;
+use veyveytool_inspector::{blows::Kind, tae};
 
 pub(super) const WIDTH: f32 = 112.;
 const PICTURE: f32 = 94.;
@@ -96,11 +96,16 @@ impl Mark {
         let Some(tae) = &data.tae else {
             return Vec::new();
         };
-        let found: Vec<Self> = (tae.animations.iter())
+        let mut found: Vec<Self> = (tae.animations.iter())
             .filter(|animation| animations.contains(&animation.id))
             .flat_map(|animation| &animation.events)
             .filter_map(|event| Self::of(event, tae.flavor))
             .collect();
+        // Some grabs are plain hits to the animation.
+        let hits = animations.iter().filter_map(|id| data.blows.get(id));
+        if hits.flatten().any(|blow| blow.kind == Kind::Grab) {
+            found.push(Self::Grab);
+        }
         let mut marks = Self::ALL.to_vec();
         marks.retain(|mark| found.contains(mark));
         marks
@@ -486,7 +491,8 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{EnemyData, Flavor, Mark, tae};
+    use super::{EnemyData, Flavor, Kind, Mark, tae};
+    use veyveytool_inspector::blows::Blow;
 
     #[test]
     fn marks_come_once_and_in_a_fixed_order() {
@@ -500,6 +506,11 @@ mod tests {
             id,
             motion: id,
             events,
+        };
+        let throw = Blow {
+            at: 0.,
+            kind: Kind::Grab,
+            element: None,
         };
         let data = EnemyData {
             enemy: veyveytool_inspector::Enemy {
@@ -525,7 +536,7 @@ mod tests {
             animations_from: None,
             parts: None,
             effects: vec![],
-            blows: Default::default(),
+            blows: [(3002, vec![throw])].into(),
             notes: vec![],
         };
         let marks = |animations: &[u64]| Mark::all_of(&data, animations);
@@ -535,6 +546,7 @@ mod tests {
             marks(&[3001, 3000]),
             [Mark::Grab, Mark::Parry, Mark::Projectile]
         );
+        assert_eq!(marks(&[3002]), [Mark::Grab], "only its damage says so");
         assert!(marks(&[4000]).is_empty());
     }
 }
