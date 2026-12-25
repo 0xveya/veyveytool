@@ -10,7 +10,8 @@ let frame = frames.next()?;        // BGRA, and how long it's shown
 ```
 
 `Avif` is as small as the file. `Frames` holds what the decoder needs for the
-next frame, about 1.5 MB, and starts over after the last one.
+next frame, about 1.5 MB, and starts over after the last one. `Reel` tells which
+of the frames that are ready is shown when.
 
 ## What it reads
 
