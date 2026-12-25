@@ -25,8 +25,9 @@ If the shell doesn't open after the Rust version in `mise.toml` changed, run `ni
 | `overlay` | ✓ | ✓ | Builds and embeds `veyveytool-overlay-dll` for in-game drawing |
 | `bundled-keys` | ✓ | ✓ | BinderKeys archive keys and dictionaries (~1 MB) |
 | `emotes` | ✓ | ✓ | 7TV emotes and AVIF files as icons |
+| `emotes-asm` | | ✓ | Decodes them four times as fast; needs `nasm` on x86-64 |
 
-Published binaries are built with `mise run build:release` (`--no-default-features --features distributable`). `gh attestation verify <file> -R 0xveya/veyveytool` shows which commit and workflow run made a download. Check all feature combinations with `mise run check:features`.
+Published binaries are built with `mise run build:release` (`--no-default-features --features distributable,emotes-asm`). `gh attestation verify <file> -R 0xveya/veyveytool` shows which commit and workflow run made a download. Check all feature combinations with `mise run check:features`.
 
 ## Crates
 

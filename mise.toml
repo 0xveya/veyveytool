@@ -25,7 +25,7 @@ run = "cargo build --locked"
 [tasks."build:release"]
 description = "Build the binary that releases publish, for this system, into target/dist"
 env = { VEYVEYTOOL_INSTALL_KIND = "release", VEYVEYTOOL_REQUIRE_OVERLAY_DLL = "1" }
-run = "cargo build --locked --profile dist --no-default-features --features distributable"
+run = "cargo build --locked --profile dist --no-default-features --features distributable,emotes-asm"
 
 [tasks."build:setup"]
 description = "Build the installer that releases publish, for this system, into target/setup"
