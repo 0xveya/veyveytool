@@ -28,6 +28,7 @@ pub(in crate::app) struct InspectorState {
     pub(in crate::app) notes: notes::State,
     #[cfg(feature = "viewer3d")]
     pub(super) view3d: model3d::View3d,
+    pub(super) parts: super::part::Parts,
     /// Outlives `view3d`, which is replaced when the game folder changes.
     #[cfg(feature = "viewer3d")]
     pub(super) viewer_settings: model3d::SettingsSave,

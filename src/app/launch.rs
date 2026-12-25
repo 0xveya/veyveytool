@@ -162,6 +162,7 @@ impl Launch {
         #[cfg(feature = "inspector")]
         {
             desktop.inspector.enemies.pending = self.enemy;
+            inspector::redraw_parts_with(cx);
         }
         #[cfg(not(feature = "inspector"))]
         let _ = self.enemy;

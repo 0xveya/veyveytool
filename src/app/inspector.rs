@@ -7,6 +7,7 @@ mod ai;
 mod attacks;
 mod catalog;
 mod notes;
+mod part;
 
 mod fight;
 mod flowchart;
@@ -31,6 +32,8 @@ use gpui::component::ElementExt as _;
 use gpui::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
 #[cfg(feature = "viewer3d")]
 use model3d::{View3d, View3dAction};
+use part::Part;
+pub(super) use part::redraw_parts_with;
 use script::ScriptRef;
 pub(super) use state::InspectorState;
 use std::collections::BTreeMap;
@@ -185,8 +188,8 @@ impl Desktop {
         }
         match pane {
             InspectorPane::Enemies => self.enemies_view(title, window, cx),
-            InspectorPane::Ai => self.ai_view(context, title, in_tab, window, cx),
-            InspectorPane::Animations => self.timeline_view(context, title, window, cx),
+            InspectorPane::Ai => self.part(Part::Fight(context, in_tab), title, window, cx),
+            InspectorPane::Animations => self.part(Part::Attack(context), title, window, cx),
             InspectorPane::Notes => self.strategy_notes_view(title, window, cx),
             #[cfg(feature = "viewer3d")]
             InspectorPane::Model => {
@@ -197,7 +200,7 @@ impl Desktop {
                 {
                     return elsewhere;
                 }
-                self.model_view(title, window, cx)
+                self.part(Part::Model, title, window, cx)
             }
             #[cfg(not(feature = "viewer3d"))]
             InspectorPane::Model => column()

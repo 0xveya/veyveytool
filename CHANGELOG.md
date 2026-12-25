@@ -40,6 +40,8 @@ since your build.
   a boss starts the fight with, and shows his later moves in their own part.
 - Bosses & AI: attacks that use another enemy's animation have a picture. They
   used to say that the animation is missing.
+- Bosses & AI: playing an attack is smooth. The whole window used to be drawn
+  again for every frame, which was slowest with big bosses such as Bayle.
 - Bosses & AI: text no longer runs out of its box in the chart.
 
 ## 0.5.36 — 2026-12-24
