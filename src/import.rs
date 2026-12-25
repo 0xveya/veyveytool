@@ -57,6 +57,9 @@ pub fn find(from: Option<&Path>) -> Result<Vec<Found>> {
     };
     // The others need a question answered, which the Saves tab asks.
     sources.retain(Source::is_ready);
+    if let Some(library) = default_state_dir() {
+        (sources.iter_mut()).for_each(|source| source.measure(&library));
+    }
     let counters = match from {
         None => hits::find(),
         // It may be something else.
@@ -130,7 +133,12 @@ fn import_saves(
 fn saves_detail(source: &Source) -> String {
     let saves = source.saves();
     let word = if saves == 1 { "save" } else { "saves" };
-    format!("{saves} {word} from {}", source.organizer)
+    let space = source.space.map(|space| format!(", {space}"));
+    format!(
+        "{saves} {word} from {}{}",
+        source.organizer,
+        space.unwrap_or_default()
+    )
 }
 
 /// The window doesn't offer again what's been imported.

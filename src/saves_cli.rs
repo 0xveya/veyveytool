@@ -288,6 +288,9 @@ fn migrate(organizer: &mut Organizer, folders: &[PathBuf], game: Option<&str>) -
         println!("No other organizer's saves found");
         return Ok(());
     }
+    (sources.iter_mut()).for_each(|source| source.measure(organizer.dir()));
+    let space: import::Space = sources.iter().filter_map(|source| source.space).sum();
+    println!("Copying the saves {space}");
     let results = organizer.import_sources(&mut sources, &AtomicBool::new(false), |_, _| {})?;
     let mut failed = 0;
     for (source, result) in sources.iter().zip(results) {

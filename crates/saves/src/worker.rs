@@ -452,13 +452,15 @@ impl State {
             Request::Detect => {
                 // Loading a save doesn't wait for folders on a slow disk.
                 let send = self.send.clone();
+                let library = self.state_dir.clone();
                 let detect = move || {
                     let installed = (KNOWN.iter())
                         .flat_map(|known| {
                             (known.save_files().into_iter()).map(move |file| (known, file))
                         })
                         .collect();
-                    let sources = import::detect();
+                    let mut sources = import::detect();
+                    (sources.iter_mut()).for_each(|source| source.measure(&library));
                     let _ = send.send(Message::Found { installed, sources });
                 };
                 let started = std::thread::Builder::new()
@@ -680,7 +682,8 @@ impl State {
             }
             Request::ImportSources(sources) => return self.import_sources(sources),
             Request::ImportFolder(folder) => {
-                let sources = import::folder(&folder, &self.found)?;
+                let mut sources = import::folder(&folder, &self.found)?;
+                (sources.iter_mut()).for_each(|source| source.measure(&self.state_dir));
                 return self.import_sources(sources);
             }
             Request::Relocate(id, folder) => {

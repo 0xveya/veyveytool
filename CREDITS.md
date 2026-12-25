@@ -30,6 +30,7 @@ References, libraries, and data:
 | [DSSkinColorRandomizer](https://github.com/goofball564/DSSkinColorRandomizer) | The idea, and where Dark Souls Remastered keeps the skin color (no code or data copied) |
 | [LiveSplit](https://github.com/LiveSplit/LiveSplit), [HitCounterManager](https://github.com/topeterk/HitCounterManager), [AutoHitCounter](https://github.com/borgCode/AutoHitCounter), [peepoRun](https://github.com/cometpuppy/peeporun) | File formats for importing (no code copied) |
 | [nucleo](https://github.com/helix-editor/nucleo) (MPL-2.0) | Fuzzy matching (`crates/fuzzy`) |
+| [reflink-copy](https://github.com/cargo-bins/reflink-copy) (MIT/Apache-2.0) | Copies that share their data on Btrfs, XFS and ReFS (`crates/clone`) |
 | [Smithbox](https://github.com/vawser/Smithbox) (GPL-3.0) | Character and map names (`crates/names`) |
 | [ESDLang](https://github.com/thefifthmatt/ESDLang) | ESD bytecode opcode reference (`crates/esd`) |
 | [hudhook](https://github.com/veeenu/hudhook), [Dear ImGui](https://github.com/ocornut/imgui) / [imgui-rs](https://github.com/imgui-rs/imgui-rs) (MIT) | In-game DX11/DX12 overlay (`crates/overlay-dll`) |

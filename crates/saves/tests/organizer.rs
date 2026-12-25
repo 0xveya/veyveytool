@@ -1083,6 +1083,101 @@ fn an_import_that_is_stopped_adds_nothing_more() {
     assert_eq!(view.profiles.len(), 1);
 }
 
+/// What programs do to a save: some write into the file, some replace it.
+fn write_in_place(path: &Path, text: &str) {
+    use std::io::Write;
+    let mut file = fs::File::options().write(true).open(path).unwrap();
+    file.write_all(text.as_bytes()).unwrap();
+}
+
+#[test]
+fn imported_saves_and_their_originals_never_change_each_other() {
+    let setup = Setup::new();
+    let names = [
+        "in place",
+        "replaced",
+        "renamed",
+        "deleted",
+        "O'Rourke & ß%",
+    ];
+    let files = names.map(|name| format!("Any%/{name}.sl2"));
+    setup.write("sso", &files.each_ref().map(|file| &**file));
+    let old = setup.dir.path().join("sso/Any%");
+    // Two that are the same stay two.
+    fs::copy(old.join("in place.sl2"), old.join("again.sl2")).unwrap();
+    let list = |folder: &Path| -> std::collections::BTreeMap<String, String> {
+        (fs::read_dir(folder).unwrap().flatten())
+            .map(|item| (item.file_name().into_string().unwrap(), item.path()))
+            .filter(|(name, _)| !name.starts_with('.'))
+            .map(|(name, path)| (name, fs::read_to_string(path).unwrap()))
+            .collect()
+    };
+    let originals = list(&old);
+    let mut source = import::folder(&setup.dir.path().join("sso"), &[])
+        .unwrap()
+        .remove(0);
+    source.set_game("Elden Ring");
+    source.save_file = Some(setup.game_save.clone());
+    let mut organizer = Organizer::open(&setup.state()).unwrap();
+    let none = AtomicBool::new(false);
+    let done = organizer.import_source(&source, &none, |_| {}).unwrap();
+    assert_eq!((done.copied, done.failed.len()), (6, 0));
+    let view = organizer.view();
+    let save = |name: &str| view.nodes.iter().find(|node| node.name == name).unwrap().id;
+    let ours = organizer.path(save("again.sl2")).unwrap();
+    let ours = ours.parent().unwrap().to_owned();
+    assert_eq!(list(&ours), originals);
+
+    // Everything that can be done to a save here.
+    organizer.replace(save("replaced.sl2"), None).unwrap();
+    organizer
+        .rename(save("renamed.sl2"), "new name.sl2")
+        .unwrap();
+    organizer.delete(vec![save("deleted.sl2")]).unwrap();
+    organizer.load(save("in place.sl2"), true).unwrap();
+    write_in_place(&setup.game_save, "the game saved");
+    write_in_place(&ours.join("in place.sl2"), "edited here");
+    assert_eq!(list(&old), originals);
+
+    // And to the originals.
+    let here = list(&ours);
+    write_in_place(&old.join("again.sl2"), "edited there");
+    write_in_place(&old.join("O'Rourke & ß%.sl2"), "edited there");
+    fs::write(old.join("in place.sl2"), "replaced there").unwrap();
+    fs::rename(old.join("replaced.sl2"), old.join("renamed.sl2")).unwrap();
+    fs::remove_file(old.join("deleted.sl2")).unwrap();
+    assert_eq!(list(&ours), here);
+}
+
+#[test]
+fn what_a_cut_off_import_left_is_removed() {
+    let setup = Setup::new();
+    setup.write("sso", &["Any%/zones/a.sl2"]);
+    let ours = "bawa/Elden Ring/Any%/zones";
+    let left = [".veyveytool-1.tmp", ".veyveytool-2.tmp", ".tmpabc"];
+    setup.write(ours, &left);
+    let ours = setup.dir.path().join(ours);
+    let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
+    for name in [left[0], left[2]] {
+        let file = fs::File::options().write(true).open(ours.join(name));
+        file.unwrap().set_modified(long_ago).unwrap();
+    }
+    let mut source = import::folder(&setup.dir.path().join("sso"), &[])
+        .unwrap()
+        .remove(0);
+    source.set_game("Elden Ring");
+    source.save_file = Some(setup.game_save.clone());
+    let mut organizer = Organizer::open(&setup.state()).unwrap();
+    let none = AtomicBool::new(false);
+    organizer.import_source(&source, &none, |_| {}).unwrap();
+    let mut names: Vec<_> = (fs::read_dir(&ours).unwrap().flatten())
+        .map(|item| item.file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    // Another import may be at the new one, and the last isn't ours.
+    assert_eq!(names, [left[2], left[1], "a.sl2"]);
+}
+
 #[cfg(unix)]
 #[test]
 fn an_import_never_leaves_the_library() {
