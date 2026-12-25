@@ -598,6 +598,9 @@ impl Desktop {
             saves.prompt = None;
             self.ui.focus_request = None;
         }
+        if veyveytool_saves::icons::follow(&mut self.icons.all, &self.saves.view, &view) {
+            self.save_now(saver::SaveTarget::Icons, cx);
+        }
         self.saves.view = view;
         if game_changed && self.open_run().is_none() && self.saves.run.is_some() {
             self.finish_splits(cx);
@@ -698,6 +701,14 @@ impl Desktop {
             killed: None,
         };
         (Some(taken), place.into_iter().collect())
+    }
+
+    /// What an action opens, to show the icon of it.
+    pub(super) fn saves_thing(&self, action: &SavesAction) -> Option<veyveytool_icons::Thing> {
+        let SavesAction::Reveal(save) = action else {
+            return None;
+        };
+        veyveytool_saves::icons::entry(&self.saves.view, *save)
     }
 
     /// The saves of the profile, or of the whole game, to pick one from.

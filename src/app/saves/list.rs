@@ -61,6 +61,7 @@ fn entry_menu(
     menu.item(extra("Tag", Extra::Tag))
         .item(extra("Set a detail", Extra::Field))
         .item(extra("Add to a run", Extra::Run))
+        .item(extra("Change icon…", Extra::Icon))
         .item(item(
             "Link to a place, item or workspace",
             None,
@@ -247,12 +248,7 @@ impl Desktop {
                 }
             })
             .child(self.fold_button(id, is_folder.then_some(open), cx))
-            .child(
-                icon(if is_folder { "folder" } else { "saves" })
-                    .size(dp(16.))
-                    .flex_shrink_0()
-                    .text_color(rgb(if active { accent } else { MUTED })),
-            )
+            .child(self.entry_icon(id, is_folder, active))
             .when(marked, |this| {
                 this.child(
                     icon("check")
@@ -312,6 +308,33 @@ impl Desktop {
                 entry_menu(menu, &desktop, &menu_config, id, lock, is_folder)
             })
             .into_any_element()
+    }
+
+    /// The icon of an entry in a list. One that was chosen is larger, but takes
+    /// no more room, so names line up.
+    pub(super) fn entry_icon(&self, id: EntryId, is_folder: bool, active: bool) -> Div {
+        let color = if active {
+            self.ui.appearance.accent()
+        } else {
+            MUTED
+        };
+        let place = row()
+            .size(dp(16.))
+            .flex_shrink_0()
+            .justify_center()
+            .text_color(rgb(color));
+        if let Some(chosen) = self.chosen_entry_icon(id, 22.) {
+            return place.child(chosen);
+        }
+        place.child(icon(if is_folder { "folder" } else { "saves" }).size(dp(16.)))
+    }
+
+    pub(super) fn chosen_entry_icon(&self, id: EntryId, side: f32) -> Option<AnyElement> {
+        if self.icons.all.is_empty() {
+            return None;
+        }
+        let thing = veyveytool_saves::icons::entry(&self.saves.view, id)?;
+        self.chosen_icon(&thing, side)
     }
 
     fn empty_tree(&self, has_profile: bool, cx: &Context<Self>) -> AnyElement {

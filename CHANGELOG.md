@@ -8,10 +8,11 @@ since your build.
 
 ### Added
 
-- Your own icons for workspaces, moving ones too: 7TV emotes, AVIF files or one
-  of the app's icons. Right-click one and choose "Change icon…". Search 7TV by a
-  part of a name, typos allowed, or paste a link, an emote's ID or a file's path.
-  Icons work offline afterwards.
+- Your own icons, moving ones too: 7TV emotes, AVIF files or one of the app's
+  icons for workspaces, saves and save folders. Right-click one and choose
+  "Change icon…", or press B on a save. Search 7TV by a part of a name, typos
+  allowed, or paste a link, an emote's ID or a file's path. Icons stay when you
+  rename or move something, and work offline afterwards.
 
 ## 0.6.2 — 2026-12-25
 

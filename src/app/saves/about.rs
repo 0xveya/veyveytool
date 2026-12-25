@@ -455,6 +455,13 @@ impl Desktop {
             Extra::Tag => self.pick_tag(window, cx),
             Extra::Field => self.pick_field(window, cx),
             Extra::Run => self.pick_run(window, cx),
+            Extra::Icon => {
+                let view = &self.saves.view;
+                let things = (self.edited().iter())
+                    .filter_map(|id| veyveytool_saves::icons::entry(view, *id))
+                    .collect();
+                self.pick_icon(things, window, cx);
+            }
             Extra::Runs => self.open_window(List::Runs, false, window, cx),
         }
         cx.notify();

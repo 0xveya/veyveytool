@@ -68,11 +68,19 @@ pub enum Extra {
     Tag,
     Field,
     Run,
+    Icon,
     Runs,
 }
 
 impl Extra {
-    pub const ALL: [Self; 5] = [Self::Filter, Self::Tag, Self::Field, Self::Run, Self::Runs];
+    pub const ALL: [Self; 6] = [
+        Self::Filter,
+        Self::Tag,
+        Self::Field,
+        Self::Run,
+        Self::Icon,
+        Self::Runs,
+    ];
 
     fn key(self) -> &'static str {
         match self {
@@ -80,6 +88,7 @@ impl Extra {
             Self::Tag => "t",
             Self::Field => "e",
             Self::Run => "u",
+            Self::Icon => "b",
             Self::Runs => "o",
         }
     }
@@ -90,6 +99,7 @@ impl Extra {
             Self::Tag => "Tag",
             Self::Field => "Set a detail",
             Self::Run => "Add to a run",
+            Self::Icon => "Change the icon",
             Self::Runs => "Runs",
         }
     }
