@@ -54,6 +54,8 @@ pub(super) struct State {
     pub standing: bool,
     /// Bring the row for the player's place into view.
     pub reveal: bool,
+    /// Where that row was when it was last brought into view.
+    revealed: Option<graph::Rect>,
     request: u64,
     geometry: HashMap<String, Arc<Geometry>>,
 }
@@ -594,17 +596,23 @@ impl Desktop {
             geometry
         });
         let camera = self.graph_camera(view_key.clone(), geometry.size, cx);
-        if self.inspector.encounters[title].tree.reveal {
+        let follows = self.inspector.live && self.inspector.encounters[title].now.is_some();
+        if follows || self.inspector.encounters[title].tree.reveal {
             let player = &self.inspector.encounters[title].player;
             let (angle, distance) = (player.angle, player.distance);
             let mut rows = geometry.rows.iter();
             let row = rows.find(|row| row.contains(angle, distance));
-            // Above the legend, not under it.
-            let done = row.is_none_or(|row| {
-                let (x, y, w, h) = row.rect;
-                self.graph_reveal(&view_key, (x, y, w, h + 50.))
-            });
-            self.inspector.encounters[title].tree.reveal = !done;
+            let rect = row.map(|row| row.rect);
+            let state = &self.inspector.encounters[title].tree;
+            // While it follows a fight, only when you get to another row.
+            if state.reveal || state.revealed != rect {
+                // Above the legend, not under it.
+                let done = rect
+                    .is_none_or(|(x, y, w, h)| self.graph_reveal(&view_key, (x, y, w, h + 50.)));
+                let state = &mut self.inspector.encounters[title].tree;
+                state.reveal = !done;
+                state.revealed = rect;
+            }
         }
         let chart = self.tree_chart(&view, &geometry, camera, cx);
         let circle = (part != Part::Specials
