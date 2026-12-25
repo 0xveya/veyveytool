@@ -349,7 +349,7 @@ pub fn category(event: &Event, flavor: Flavor) -> Category {
     if flavor == Flavor::Ds2 {
         return match event.kind {
             2200 => Category::Hitbox,
-            2202 => Category::Projectile,
+            2202 | 2300 => Category::Projectile,
             280100 => Category::Movement,
             _ => Category::Other,
         };
@@ -416,6 +416,8 @@ pub fn describe(event: &Event, flavor: Flavor) -> (String, Category) {
                 format!("Bullet {}", event.param_i32(0).unwrap_or(-1)),
                 Category::Projectile,
             ),
+            // Every breath and fireball checked leaves on it.
+            2300 => ("Shot (unconfirmed)".into(), Category::Projectile),
             280100 => ("Turn rate".into(), Category::Movement),
             other => (format!("Event {other}"), Category::Other),
         };

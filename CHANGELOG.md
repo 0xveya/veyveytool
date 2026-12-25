@@ -6,6 +6,10 @@ since your build.
 
 ## 0.5.45 — 2026-12-25
 
+### Added
+
+- Dark Souls II: attacks are told by their hits and shots instead of a number.
+
 ### Fixed
 
 - Camera: in a small window the page scrolls and shows all of it, and the list

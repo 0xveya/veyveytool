@@ -1,6 +1,6 @@
 //! What an attack is, in words: "Slash", "2 fire shots", "Slash → holy
 //! strike". Read from its hits, since the games don't name their attacks.
-use crate::{Flavor, Tae};
+use crate::{Category, Tae};
 use std::collections::BTreeMap;
 use veyveytool_params::{Behavior, Element, GameParams};
 
@@ -88,12 +88,34 @@ fn element_word(element: Element) -> Option<&'static str> {
     })
 }
 
+/// The hits of every animation of Dark Souls II: when it hits and when it
+/// shoots is all its events say.
+pub(crate) fn read_plain(tae: &Tae) -> Blows {
+    let of = |animation: &veyveytool_tae::Animation, category, kind| {
+        let events = animation.events.iter();
+        let events = events.filter(|event| veyveytool_tae::category(event, tae.flavor) == category);
+        let blow = |event: &veyveytool_tae::Event| Blow {
+            at: event.start,
+            kind,
+            element: None,
+        };
+        let mut blows: Vec<Blow> = events.map(blow).collect();
+        blows.sort_by(|a, b| a.at.total_cmp(&b.at));
+        merged(&blows)
+    };
+    let animations = tae.animations.iter().map(|animation| {
+        let hits = of(animation, Category::Hitbox, Kind::Hit);
+        // What flies off a swing is part of the swing.
+        let shots = || of(animation, Category::Projectile, Kind::Shot);
+        let blows = if hits.is_empty() { shots() } else { hits };
+        (animation.id, blows)
+    });
+    animations.filter(|(_, blows)| !blows.is_empty()).collect()
+}
+
 /// The hits of every animation, for an enemy with this behavior variation.
 pub(crate) fn read(tae: &Tae, params: &GameParams, variation: i32) -> Blows {
     let mut out = Blows::new();
-    if tae.flavor == Flavor::Ds2 {
-        return out;
-    }
     for animation in &tae.animations {
         let mut blows: Vec<Blow> = (animation.events.iter())
             .filter_map(|event| {

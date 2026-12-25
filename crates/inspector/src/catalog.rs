@@ -499,7 +499,13 @@ impl Catalog {
             notes,
         };
         data.use_own_set();
-        if let Some((params, tae)) = self.params().zip(data.tae.as_ref()) {
+        if self.title == Title::DarkSouls2Scholar {
+            data.blows = data
+                .tae
+                .as_ref()
+                .map(crate::blows::read_plain)
+                .unwrap_or_default();
+        } else if let Some((params, tae)) = self.params().zip(data.tae.as_ref()) {
             let own = data.enemy.behavior_variation;
             let variation = own.unwrap_or_else(|| params.behavior_variation(chr));
             data.blows = crate::blows::read(tae, &params, variation);
