@@ -5,6 +5,7 @@ mod simd;
 
 use anyhow::{Result, bail, ensure};
 use rav1d::{Picture, PixelLayout, PlanarImageComponent as Plane, pixel::YUVRange};
+use veyveytool_arena::scratch_small;
 
 /// What the numbers of a picture mean.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -303,56 +304,57 @@ impl Scaler {
     fn convert_downscale(&self, src: Source<'_>, matrix: Option<&Matrix>, out: &mut [u8]) {
         let width = self.from.0;
         let to_w = self.to.0;
-        let gray = src.chroma.is_none().then(|| vec![128u8; width]);
         let need_expand = src.chroma.is_some_and(|(_, _, shift)| shift == 1);
-        let mut u_exp = if need_expand {
-            vec![0u8; width]
-        } else {
-            Vec::new()
-        };
-        let mut v_exp = if need_expand {
-            vec![0u8; width]
-        } else {
-            Vec::new()
-        };
-        let mut expanded_chroma_row = usize::MAX;
 
-        let mut horiz = vec![[0u32; 4]; to_w];
-        let mut sums = vec![[0u32; 4]; to_w];
-        let mut cached_row = usize::MAX;
+        scratch_small(|arena| {
+            let gray: &[u8] = if src.chroma.is_none() {
+                arena.alloc_slice_fill(128u8, width)
+            } else {
+                &[]
+            };
+            let (u_exp, v_exp) = if need_expand {
+                (
+                    arena.alloc_slice_zeroed::<u8>(width),
+                    arena.alloc_slice_zeroed::<u8>(width),
+                )
+            } else {
+                (&mut [][..], &mut [][..])
+            };
+            let horiz = arena.alloc_slice_zeroed::<[u32; 4]>(to_w);
+            let sums = arena.alloc_slice_zeroed::<[u32; 4]>(to_w);
+            let mut expanded_chroma_row = usize::MAX;
+            let mut cached_row = usize::MAX;
 
-        for ((first_row, down_shares), out_row) in
-            self.down.iter().zip(out.chunks_exact_mut(to_w * 4))
-        {
-            for (step, (row, &down)) in (first_row..).zip(down_shares).enumerate() {
-                if row != cached_row {
-                    let y = src.y.row(row, width);
-                    let alpha = src.alpha.map(|a| a.row(row, width));
-                    let (u, v) = match &src.chroma {
-                        Some((u_rows, v_rows, 0)) => {
-                            (u_rows.row(row, width), v_rows.row(row, width))
-                        }
-                        Some((u_rows, v_rows, _)) => {
-                            let chroma_row = row >> u_rows.shift.1;
-                            if chroma_row != expanded_chroma_row {
-                                expand_2x(u_rows.row(row, width), &mut u_exp);
-                                expand_2x(v_rows.row(row, width), &mut v_exp);
-                                expanded_chroma_row = chroma_row;
+            for ((first_row, down_shares), out_row) in
+                self.down.iter().zip(out.chunks_exact_mut(to_w * 4))
+            {
+                for (step, (row, &down)) in (first_row..).zip(down_shares).enumerate() {
+                    if row != cached_row {
+                        let y = src.y.row(row, width);
+                        let alpha = src.alpha.map(|a| a.row(row, width));
+                        let (u, v) = match &src.chroma {
+                            Some((u_rows, v_rows, 0)) => {
+                                (u_rows.row(row, width), v_rows.row(row, width))
                             }
-                            (&u_exp[..], &v_exp[..])
-                        }
-                        None => {
-                            let g = gray.as_deref().unwrap();
-                            (g, g)
-                        }
-                    };
-                    horiz_row(&self.across, y, u, v, alpha, &mut horiz);
-                    cached_row = row;
+                            Some((u_rows, v_rows, _)) => {
+                                let chroma_row = row >> u_rows.shift.1;
+                                if chroma_row != expanded_chroma_row {
+                                    expand_2x(u_rows.row(row, width), u_exp);
+                                    expand_2x(v_rows.row(row, width), v_exp);
+                                    expanded_chroma_row = chroma_row;
+                                }
+                                (&*u_exp, &*v_exp)
+                            }
+                            None => (gray, gray),
+                        };
+                        horiz_row(&self.across, y, u, v, alpha, horiz);
+                        cached_row = row;
+                    }
+                    vert_row(horiz, down, sums, step != 0);
                 }
-                vert_row(&horiz, down, &mut sums, step != 0);
+                finish_row(sums, src.alpha.is_some(), matrix, out_row);
             }
-            finish_row(&sums, src.alpha.is_some(), matrix, out_row);
-        }
+        });
     }
 }
 
