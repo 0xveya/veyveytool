@@ -59,6 +59,7 @@ veyveytool-core = { path = "crates/core", default-features = false }
 veyveytool-update = { path = "crates/update" }
 veyveytool-fuzzy = { path = "crates/fuzzy" }
 veyveytool-hits = { path = "crates/hits" }
+veyveytool-hit-post = { path = "crates/hit-post" }
 veyveytool-hotkeys = { path = "crates/hotkeys" }
 veyveytool-practice-tools = { path = "crates/practice-tools" }
 veyveytool-runs = { path = "crates/runs" }
@@ -138,6 +139,7 @@ members = [
     "crates/practice-tools",
     "crates/links",
     "crates/hits",
+    "crates/hit-post",
     "crates/system-fonts",
     "crates/share-code",
     "crates/notices",

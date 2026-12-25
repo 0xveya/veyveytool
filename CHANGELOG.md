@@ -20,6 +20,8 @@ since your build.
   attempt's hits, or forget the best. A split can also end with any event, by its
   number. For games that aren't attached the time can be started and stopped by
   hand.
+- Send each hit to a web address, as AutoHitCounter does, for bots and pages
+  that already work with it.
 - Keys and gamepad buttons for the hit counter that work while the game has the
   focus: add, take back, split, undo, reset, pause, the time and more.
 - Click a run's name to switch to another one: search, favorites, how each one

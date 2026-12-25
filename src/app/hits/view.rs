@@ -361,6 +361,7 @@ impl Desktop {
                 (!run.splits.is_empty()).then(|| (run.key.clone(), picker::has_notes(run))),
             )
         });
+        let is_sending = self.hits.sending.is_on();
         Button::new("hits-more")
             .ghost()
             .icon(icon("more"))
@@ -381,7 +382,15 @@ impl Desktop {
                         &desktop,
                         "Hotkeys…",
                         Action::Go(Destination::Settings("Hits")),
-                    ));
+                    ))
+                    .item(
+                        item("Send hits to a web address…".into(), HitsAction::AskAddress)
+                            .checked(is_sending),
+                    );
+                if is_sending {
+                    let text = "Name sent with the hits…";
+                    menu = menu.item(item(text.into(), HitsAction::AskUser));
+                }
                 if let Some((is_counted, has_best, is_timing, has_areas, shared)) = &run {
                     menu = menu
                         .separator()

@@ -94,6 +94,28 @@ impl Overlay {
     }
 }
 
+/// Where each hit is sent as it's counted.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Sending {
+    /// Nothing is sent without one.
+    pub address: String,
+    /// Who plays, as they call themselves there.
+    pub user: String,
+}
+
+impl Sending {
+    const FILE: &str = "hits-sending.toml";
+
+    pub fn load() -> Result<Self> {
+        crate::config::load(Self::FILE)
+    }
+
+    pub fn save(&self) -> Result<()> {
+        crate::config::save(Self::FILE, self)
+    }
+}
+
 /// How the Hits tab was left, kept for the next start.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -139,6 +161,11 @@ pub fn load_tallies() -> Result<BTreeMap<String, Tally>> {
     Ok((list.entries.into_iter())
         .map(|entry| (entry.key, entry.tally))
         .collect())
+}
+
+/// The time now in UTC, like `2026-12-25T13:00:00Z`.
+pub fn timestamp() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
 /// Blocks on the database; call it off the UI thread.

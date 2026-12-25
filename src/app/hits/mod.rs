@@ -5,6 +5,7 @@ mod import;
 mod look;
 mod overlay;
 mod picker;
+mod sending;
 mod sidebar;
 mod timer;
 mod view;
@@ -38,6 +39,10 @@ pub(super) enum HitsAction {
     Step(Step),
     /// Ask which attempt this is.
     AskAttempts,
+    /// Ask where hits are sent.
+    AskAddress,
+    /// Ask who the sent hits are from.
+    AskUser,
     /// Count in this run.
     Show(String),
     Runs(PickerAction),
@@ -89,6 +94,7 @@ pub(super) struct Hits {
     pub(super) look: Look,
     side: Option<Side>,
     pub(super) overlay: overlay::Overlay,
+    sending: sending::Sending,
     wheel: Option<wheel::Wheel>,
     pub(super) picker: Option<picker::Picker>,
     pub(super) preferences: Preferences,
@@ -117,6 +123,7 @@ impl Default for Hits {
             look: Look::default(),
             side: None,
             overlay: overlay::Overlay::default(),
+            sending: sending::Sending::default(),
             wheel: None,
             picker: None,
             preferences: Preferences::default(),
@@ -278,6 +285,7 @@ impl Desktop {
         self.follow_game();
         self.ask_to_count();
         self.take_in_hits(cx);
+        self.tell_sending_problem(cx);
         self.feed_overlay();
     }
 
@@ -311,7 +319,12 @@ impl Desktop {
         let is_later = hits.board.add_time(&run, played);
         let mut is_changed = false;
         for step in steps {
-            is_changed |= hits.board.apply(&run, step, now_ms());
+            let is_hit = matches!(step, Step::Hit(..));
+            let is_applied = hits.board.apply(&run, step, now_ms());
+            is_changed |= is_applied;
+            if is_hit && is_applied {
+                hits.sending.send(game, &run, hits.board.get(&run.key));
+            }
         }
         if is_changed {
             self.hits_changed(cx);
@@ -476,6 +489,14 @@ impl Desktop {
                     let prompt = Prompt::Attempt(run.key.clone());
                     self.ask_for_hits(prompt, &attempt.to_string(), window, cx);
                 }
+            }
+            HitsAction::AskAddress => {
+                let address = self.hits.sending.settings.address.clone();
+                self.ask_for_hits(Prompt::HitAddress, &address, window, cx);
+            }
+            HitsAction::AskUser => {
+                let user = self.hits.sending.settings.user.clone();
+                self.ask_for_hits(Prompt::HitUser, &user, window, cx);
             }
             HitsAction::Do(change) => {
                 if let Some(run) = self.hit_run().cloned() {

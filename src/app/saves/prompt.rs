@@ -64,6 +64,10 @@ pub(in crate::app) enum Prompt {
     RenameRun(String),
     /// Which attempt of a run this is.
     Attempt(String),
+    /// Where each hit is sent.
+    HitAddress,
+    /// Who the hits sent there are from.
+    HitUser,
     DeleteRun(String),
     /// Asked if the system has no file dialog.
     Path(PathFor),
@@ -90,6 +94,8 @@ impl Prompt {
             | Self::NewRun
             | Self::RenameRun(_)
             | Self::Attempt(_)
+            | Self::HitAddress
+            | Self::HitUser
             | Self::DeleteRun(_)
             | Self::Path(_) => true,
         }
@@ -141,6 +147,11 @@ impl Prompt {
                 let is_number = text.trim().parse::<u32>().is_ok_and(|attempt| attempt > 0);
                 (!is_number).then(|| "Use a number from 1".to_owned())
             }
+            Self::HitAddress if text.trim().is_empty() => None,
+            Self::HitAddress => {
+                (veyveytool_hit_post::check(text.trim()).err()).map(|error| error.to_string())
+            }
+            Self::HitUser => None,
             _ if self.is_text() => veyveytool_saves::validate_name(text.trim())
                 .err()
                 .map(|error| error.to_string()),
@@ -167,6 +178,8 @@ impl Prompt {
                 ("Rename".to_owned(), "Rename")
             }
             Self::Attempt(_) => ("Number of this attempt".to_owned(), "Change"),
+            Self::HitAddress => ("Send each hit to".to_owned(), "Set"),
+            Self::HitUser => ("Name sent with the hits".to_owned(), "Set"),
             Self::NewFolder(_) => ("New folder".to_owned(), "Create"),
             Self::NewProfile(_) => ("New profile".to_owned(), "Create"),
             Self::NewRun => ("New run".to_owned(), "Create"),
@@ -407,6 +420,12 @@ impl Desktop {
                 return;
             }
             Prompt::Attempt(key) => return self.set_attempt(&key, &text, cx),
+            Prompt::HitAddress => {
+                return self.set_sending(|to| text.trim().clone_into(&mut to.address), cx);
+            }
+            Prompt::HitUser => {
+                return self.set_sending(|to| text.trim().clone_into(&mut to.user), cx);
+            }
             Prompt::DeleteRun(key) => {
                 self.delete_run(&key, cx);
                 if let Some(to) = return_to {
