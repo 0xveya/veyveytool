@@ -28,7 +28,7 @@ pub struct Facts {
     pub alive: Vec<String>,
 }
 
-fn bosses(game: Game) -> impl Iterator<Item = Destination> {
+pub(crate) fn bosses(game: Game) -> impl Iterator<Item = Destination> {
     (destinations(game.into()).into_iter())
         .filter(|place| place.kind == DestinationKind::Boss)
         .map(|mut boss| {

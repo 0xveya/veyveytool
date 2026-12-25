@@ -1,0 +1,87 @@
+= All bosses
+# Forest of Fallen Giants
+The Last Giant
+The Pursuer
+# Heide's Tower of Flame
+Dragonrider
+Old Dragonslayer
+# No-man's Wharf
+Flexile Sentry
+# The Lost Bastille
+Ruin Sentinels
+Belfry Gargoyles
+The Lost Sinner
+# Huntsman's Copse
+Skeleton Lords
+Executioner's Chariot
+# Harvest Valley
+Covetous Demon
+Mytha, the Baneful Queen
+# Iron Keep
+Smelter Demon (Red)
+Old Iron King
+# Grave of Saints
+Royal Rat Vanguard
+# The Gutter
+The Rotten
+# Shaded Woods
+Scorpioness Najka
+Royal Rat Authority
+# Brightstone Cove Tseldora
+Prowling Magus & Congregation
+The Duke's Dear Freja
+# Drangleic Castle
+Twin Dragonriders
+Looking Glass Knight
+Darklurker
+# Shrine of Amana
+Demon of Song
+# Undead Crypt
+Velstadt, the Royal Aegis
+# Dragons
+Guardian Dragon
+Ancient Dragon
+# Memories
+Giant Lord
+# Crown of the Sunken King
+Elana, the Squalid Queen
+Sinh, the Slumbering Dragon
+Worshippers of the Dead
+# Crown of the Old Iron King
+Fume Knight
+Sir Alonne
+Smelter Demon (Blue)
+# Crown of the Ivory King
+Aava, the King's Pet
+Burnt Ivory King
+Lud & Zallen, the King's Pets
+# The end
+Vendrick
+Throne Watcher & Throne Defender
+Nashandra
+Aldia, Scholar of the First Sin
+
+= Story
+The Last Giant
+The Pursuer
+Dragonrider
+Old Dragonslayer
+Flexile Sentry
+Ruin Sentinels
+The Lost Sinner
+Skeleton Lords
+Covetous Demon
+Mytha, the Baneful Queen
+Old Iron King
+The Rotten
+Scorpioness Najka
+Prowling Magus & Congregation
+The Duke's Dear Freja
+Twin Dragonriders
+Looking Glass Knight
+Demon of Song
+Velstadt, the Royal Aegis
+Guardian Dragon
+Giant Lord
+Throne Watcher & Throne Defender
+Nashandra
