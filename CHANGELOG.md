@@ -10,6 +10,9 @@ since your build.
 
 - Camera: sliders for how fast the free camera flies and turns and how smooth it
   is, and a switch to invert looking up and down.
+- Right click a split in Hits or in a run to load its saves, warp to its boss or
+  show it on the map, open what's linked to it, make it the current one or tie
+  more to it.
 
 ### Changed
 

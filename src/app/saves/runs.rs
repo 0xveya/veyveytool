@@ -6,7 +6,7 @@ use super::{
     view::counted,
     *,
 };
-use gpui::component::input::TextareaState;
+use gpui::component::{input::TextareaState, menu::ContextMenuExt as _};
 use veyveytool_runs::Run;
 use veyveytool_saves::{RunOrder, meta::Edit};
 
@@ -589,21 +589,35 @@ impl Desktop {
                     }))
             }
         };
-        line.when_some(dragged, |line, dragged| {
-            line.on_drag(dragged, |dragged: &Dragged, grab, _, cx| {
-                dragged.carried(grab, cx)
-            })
-        })
-        .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-            window.focus(&this.ui.focus, cx);
-            this.select_run_row(own.clone(), cx);
-            if event.click_count() == 2
-                && let RunRow::Save { save, .. } = &own
-            {
-                this.saves_action(SavesAction::Load(*save), window, cx);
+        let split = match &own {
+            RunRow::Split(key) if !key.is_empty() => {
+                self.open_run().map(|run| (run.key.clone(), key.clone()))
             }
-        }))
-        .into_any_element()
+            _ => None,
+        };
+        let desktop = cx.entity();
+        let line = line
+            .when_some(dragged, |line, dragged| {
+                line.on_drag(dragged, |dragged: &Dragged, grab, _, cx| {
+                    dragged.carried(grab, cx)
+                })
+            })
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                window.focus(&this.ui.focus, cx);
+                this.select_run_row(own.clone(), cx);
+                if event.click_count() == 2
+                    && let RunRow::Save { save, .. } = &own
+                {
+                    this.saves_action(SavesAction::Load(*save), window, cx);
+                }
+            }));
+        match split {
+            Some((run, split)) => (line.context_menu(move |menu, _, cx| {
+                Self::split_menu(&desktop, &run, &split, menu, cx)
+            }))
+            .into_any_element(),
+            None => line.into_any_element(),
+        }
     }
 
     /// The splits of a run as text.

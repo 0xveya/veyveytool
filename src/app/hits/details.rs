@@ -4,7 +4,10 @@ use super::{
     view::{DETAILS, clock},
     *,
 };
-use gpui::component::{input::TextareaState, menu::DropdownMenu as _};
+use gpui::component::{
+    input::TextareaState,
+    menu::{DropdownMenu as _, PopupMenu},
+};
 use veyveytool_core::{maps::links, ready};
 use veyveytool_hits::Hit;
 use veyveytool_runs::Split;
@@ -23,6 +26,8 @@ pub(in crate::app) enum SplitEdit {
     Link(Link, bool),
     /// Show the boss with this name on the game's map.
     ShowBoss(Game, String),
+    /// Go to the place with this id in the game.
+    Warp(Game, String),
 }
 
 /// The editor of a split's note.
@@ -36,25 +41,57 @@ fn game_of(run: &Run, at: usize) -> Option<Game> {
     (GAMES.into_iter()).find(|game| game_id(*game) == run.game_of(at))
 }
 
-impl Desktop {
-    /// The selected split of the run that's shown.
-    fn selected_split(&self) -> Option<(&Run, usize)> {
-        let run = self.hit_run()?;
-        Some((run, run.position(self.hits.selected.as_deref()?)?))
+/// What does something to one split of a run.
+fn split_act(run: &str, split: &str) -> impl Fn(SplitEdit) -> Action + 'static {
+    let (run, split) = (run.to_owned(), split.to_owned());
+    move |edit| {
+        let edit = Box::new((run.clone(), split.clone(), edit));
+        Action::Hits(HitsAction::SplitOf(edit))
     }
+}
 
+/// The place on the game's map where this boss is.
+fn place_of_boss(game: Game, name: &str) -> Option<String> {
+    (links::catalog(&[game.into()]).into_iter()).find_map(|target| match target {
+        links::Target::Place {
+            kind,
+            name: own,
+            place,
+            ..
+        } if kind == "boss" && own == name => Some(place.place_id.clone()),
+        _ => None,
+    })
+}
+
+impl Desktop {
+    /// Edit the selected split of the run that's shown.
     pub(super) fn edit_split(
         &mut self,
         edit: SplitEdit,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((run, at)) = self.selected_split() else {
+        let selected = (self.hit_run().map(|run| run.key.clone())).zip(self.hits.selected.clone());
+        if let Some((run, split)) = selected {
+            self.edit_split_of(&run, &split, edit, window, cx);
+        }
+    }
+
+    pub(super) fn edit_split_of(
+        &mut self,
+        run_key: &str,
+        split_key: &str,
+        edit: SplitEdit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let found =
+            (self.saves.runs.get(run_key)).and_then(|run| Some((run, run.position(split_key)?)));
+        let Some((run, at)) = found else {
             return;
         };
-        let (run_key, split_key) = (run.key.clone(), run.splits[at].key.clone());
         let games = game_of(run, at).map_or_else(|| GAMES.to_vec(), |game| vec![game]);
-        let act = |edit| Action::Hits(HitsAction::Split(edit));
+        let act = split_act(run_key, split_key);
         match edit {
             SplitEdit::PickBoss => {
                 let items = games.iter().flat_map(|game| {
@@ -66,12 +103,13 @@ impl Desktop {
                     })
                 });
                 let items = items.collect();
+                let typed_act = split_act(run_key, split_key);
                 let typed = move |text: &str| {
                     let flag = text.trim().parse().ok().filter(|flag| *flag > 0)?;
                     Some(PickItem {
                         title: format!("Event {flag}"),
                         detail: "By its number".into(),
-                        action: Action::Hits(HitsAction::Split(SplitEdit::Flag(Some(flag)))),
+                        action: typed_act(SplitEdit::Flag(Some(flag))),
                         game: None,
                     })
                 };
@@ -90,28 +128,33 @@ impl Desktop {
                 self.open_picker(items, "Link a place, item, workspace…", window, cx);
             }
             SplitEdit::PickSave => {
-                let split = run.splits[at].key.clone();
-                let items = self.saves_for(&run_key, &split);
+                let items = self.saves_for(run_key, split_key);
                 self.open_picker(items, "Find a save…", window, cx);
             }
-            SplitEdit::ShowBoss(game, name) => {
-                let place = (links::catalog(&[game.into()]).into_iter()).find(|target| {
-                    matches!(target, links::Target::Place { kind, name: own, .. }
-                        if kind == "boss" && *own == name)
+            SplitEdit::ShowBoss(game, name) => match place_of_boss(game, &name) {
+                Some(place) => {
+                    let id = format!("place|{}|{place}", game_id(game));
+                    self.open_link(&id, window, cx);
+                }
+                None => self.set_status(format!("{name} isn't on the map"), true),
+            },
+            SplitEdit::Warp(game, place) => {
+                let index = self.geometry(game).and_then(|geometry| {
+                    let mut places = geometry.pack.places.iter();
+                    places.position(|own| own.id == place)
                 });
-                match place {
-                    Some(links::Target::Place { place, .. }) => {
-                        let id = format!("place|{}|{}", game_id(game), place.place_id);
-                        self.open_link(&id, window, cx);
+                match index {
+                    Some(index) => {
+                        self.map_action(map::MapAction::Warp(game, index), window, cx);
                     }
-                    _ => self.set_status(format!("{name} isn't on the map"), true),
+                    None => self.set_status("This place isn't on the map".into(), true),
                 }
             }
-            SplitEdit::Flag(flag) => self.change_split(&run_key, &split_key, cx, |split| {
+            SplitEdit::Flag(flag) => self.change_split(run_key, split_key, cx, |split| {
                 split.flag = flag;
             }),
             SplitEdit::Link(link, is_tied) => {
-                self.change_split(&run_key, &split_key, cx, |split| {
+                self.change_split(run_key, split_key, cx, |split| {
                     split.links.retain(|own| !own.same_target(&link));
                     if is_tied {
                         split.links.push(link);
@@ -178,6 +221,103 @@ impl Desktop {
                 )
             })
             .collect()
+    }
+
+    /// What a right click on a split offers: everything it's tied to, and to
+    /// tie it to more.
+    pub(in crate::app) fn split_menu(
+        desktop: &Entity<Self>,
+        run_key: &str,
+        split_key: &str,
+        mut menu: PopupMenu,
+        cx: &App,
+    ) -> PopupMenu {
+        const SAVES: usize = 8;
+        let this = desktop.read(cx);
+        let found =
+            (this.saves.runs.get(run_key)).and_then(|run| Some((run, run.position(split_key)?)));
+        let Some((run, at)) = found else {
+            return menu;
+        };
+        let split = &run.splits[at];
+        let item = |text: String, action| Self::menu_action(desktop, text, action);
+        let edit = split_act(run_key, split_key);
+        let has_file = this.saves.has_file();
+        let saves = this.saves.saves_of(run_key, split_key).into_iter();
+        let saves: Vec<_> = saves.filter(|save| save.is_here).take(SAVES).collect();
+        for save in &saves {
+            let load = Action::Saves(saves::SavesAction::Load(save.entry));
+            menu = menu.item(item(format!("Load {}", save.name), load).disabled(!has_file));
+        }
+        if !saves.is_empty() {
+            menu = menu.separator();
+        }
+        let boss = split.flag.and_then(|flag| {
+            let game = game_of(run, at)?;
+            let name = (ready::boss_flags(game)).find(|(.., own)| *own == flag)?.0;
+            Some((game, place_of_boss(game, &name)?, name))
+        });
+        let linked = split.links.iter().filter(|link| link.kind == "place");
+        let places = linked.filter_map(|link| {
+            let game = GAMES.into_iter().find(|game| game_id(*game) == link.game)?;
+            Some((game, link.id.clone(), link.name.clone()))
+        });
+        let mut places: Vec<_> = boss.iter().cloned().chain(places).collect();
+        // Its boss may be one of its links, too.
+        let mut seen = std::collections::BTreeSet::new();
+        places.retain(|(_, place, _)| seen.insert(place.clone()));
+        // The split already says the name of its only place.
+        let is_only = places.len() == 1;
+        for (game, place, name) in &places {
+            let can_warp = this.ready() && this.snapshot.game == Some(*game);
+            let warp = edit(SplitEdit::Warp(*game, place.clone()));
+            let text = match is_only {
+                true => "Warp there".into(),
+                false => format!("Warp to {name}"),
+            };
+            menu = menu.item(item(text, warp).disabled(!can_warp));
+        }
+        for (game, place, name) in &places {
+            let link = Link {
+                kind: "place".into(),
+                game: game_id(*game).into(),
+                id: place.clone(),
+                name: name.clone(),
+            };
+            let open = Action::Saves(saves::SavesAction::OpenLink(link));
+            let text = match is_only {
+                true => "Show on the map".into(),
+                false => format!("Show {name} on the map"),
+            };
+            menu = menu.item(item(text, open));
+        }
+        let others: Vec<_> = (split.links.iter())
+            .filter(|link| link.kind != "place")
+            .collect();
+        for link in &others {
+            let open = Action::Saves(saves::SavesAction::OpenLink((*link).clone()));
+            menu = menu.item(item(format!("Open {}", link.name), open));
+        }
+        if !(places.is_empty() && others.is_empty()) {
+            menu = menu.separator();
+        }
+        let is_shown = this.hit_run().is_some_and(|own| own.key == run_key);
+        if is_shown && this.hits.board.get(run_key).position(run) != at {
+            let go = Action::Hits(HitsAction::Step(Step::Go(at)));
+            menu = menu.item(item("Make current".into(), go)).separator();
+        }
+        let boss = match split.flag {
+            Some(_) => "Another boss that ends it",
+            None => "Boss that ends it",
+        };
+        if this.saves.has_saves() {
+            menu = menu.item(item("Add a save".into(), edit(SplitEdit::PickSave)));
+        }
+        menu.item(item(
+            "Link a place, item or workspace".into(),
+            edit(SplitEdit::PickLink),
+        ))
+        .item(item(boss.into(), edit(SplitEdit::PickBoss)))
     }
 
     /// The title of a part, with a button to add to it.
