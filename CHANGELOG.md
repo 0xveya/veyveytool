@@ -16,6 +16,7 @@ since your build.
 - Importing a loadout or a preset selects the one you imported.
 - A popped-out pane opens as large as what's in it and can be made as small as a
   single bar. Its status line no longer takes room of its own.
+- Buttons go on the next line in a narrow pane instead of being cut off.
 
 ## 0.5.51 — 2026-12-25
 

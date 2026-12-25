@@ -279,6 +279,7 @@ impl Desktop {
             .id(SharedString::from(format!("group-{title}")))
             .relative()
             .flex_shrink_0()
+            .max_w_full()
             .rounded_lg()
             .when(card || arranging, |s| s.bg(rgb(SURFACE)))
             .child(inside(heading, tiles).when(drag.is_some(), |s| s.opacity(0.)))
