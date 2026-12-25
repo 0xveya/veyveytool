@@ -4,7 +4,12 @@ use std::{cell::RefCell, collections::VecDeque, rc::Rc, time::Instant};
 use veyveytool_inspector::Enemy;
 use veyveytool_thumbnails::{Key, Moment, Status, Thumbnail, Worker, representative};
 
-type Images = Rc<RefCell<VecDeque<(Key, Arc<RenderImage>, [u32; 4])>>>;
+/// A picture in every size, the largest first, each half as wide and high as the one
+/// before. Shrinking the large one while painting would skip most of its pixels.
+type Sizes = Vec<Arc<RenderImage>>;
+type Images = Rc<RefCell<VecDeque<(Key, Sizes, [u32; 4])>>>;
+/// The smallest is still larger than a picture in a list.
+const SIZES: usize = 3;
 const CAPACITY: usize = 256;
 
 /// The preview under the mouse, which plays.
@@ -14,7 +19,7 @@ struct Playing {
     /// When its first frame was there.
     started: Option<Instant>,
     /// The frame on the screen, dropped for the next.
-    shown: Option<(Arc<Thumbnail>, Arc<RenderImage>)>,
+    shown: Option<(Arc<Thumbnail>, Sizes)>,
 }
 
 type Hover = Rc<RefCell<Option<Playing>>>;
@@ -32,7 +37,7 @@ fn is_hovered(hover: &Hover, key: &Key, bounds: Bounds<Pixels>, window: &mut Win
         return inside;
     }
     if let Some((_, old)) = hover.take().and_then(|old| old.shown) {
-        let _ = window.drop_image(old);
+        forget(old, window);
     }
     if inside {
         *hover = Some(Playing {
@@ -51,35 +56,69 @@ fn live_image(
     worker: &Worker,
     catalog: &Arc<Catalog>,
     window: &mut Window,
-) -> Option<(Arc<RenderImage>, [u32; 4])> {
+) -> Option<(Sizes, [u32; 4])> {
     let mut hover = hover.borrow_mut();
     let playing = hover.as_mut()?;
     let elapsed = playing.started.map_or(0., |at| at.elapsed().as_secs_f32());
     let frame = worker.play(playing.key.clone(), catalog.clone(), elapsed)?;
     playing.started.get_or_insert_with(Instant::now);
     let new = (playing.shown.as_ref()).is_none_or(|(shown, _)| !Arc::ptr_eq(shown, &frame));
-    if new && let Some(image) = render_image(&frame) {
-        let old = playing.shown.replace((frame, image));
+    if new && let Some(sizes) = sizes_of(&frame) {
+        let old = playing.shown.replace((frame, sizes));
         if let Some((_, old)) = old {
-            let _ = window.drop_image(old);
+            forget(old, window);
         }
     }
-    (playing.shown.as_ref()).map(|(frame, image)| (image.clone(), frame.subject))
+    (playing.shown.as_ref()).map(|(frame, sizes)| (sizes.clone(), frame.subject))
 }
 
-fn render_image(thumbnail: &Thumbnail) -> Option<Arc<RenderImage>> {
+fn forget(sizes: Sizes, window: &mut Window) {
+    for image in sizes {
+        let _ = window.drop_image(image);
+    }
+}
+
+/// Half as wide and high. Every pixel is the mean of the four that it replaces.
+fn halved(image: &image::RgbaImage) -> image::RgbaImage {
+    image::RgbaImage::from_fn(image.width() / 2, image.height() / 2, |x, y| {
+        let four = [(0, 0), (1, 0), (0, 1), (1, 1)]
+            .map(|(right, down)| image.get_pixel(2 * x + right, 2 * y + down).0);
+        image::Rgba(std::array::from_fn(|channel| {
+            let sum: u16 = four.iter().map(|pixel| u16::from(pixel[channel])).sum();
+            ((sum + 2) / 4) as u8
+        }))
+    })
+}
+
+fn sizes(largest: image::RgbaImage) -> Sizes {
+    let smaller =
+        |image: &image::RgbaImage| (image.width() > 1 && image.height() > 1).then(|| halved(image));
+    std::iter::successors(Some(largest), smaller)
+        .take(SIZES)
+        .map(|image| Arc::new(RenderImage::new(vec![image::Frame::new(image)])))
+        .collect()
+}
+
+fn sizes_of(thumbnail: &Thumbnail) -> Option<Sizes> {
     let Thumbnail { width, height, .. } = *thumbnail;
-    let buffer = image::RgbaImage::from_raw(width, height, thumbnail.bgra.clone())?;
-    Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
+    image::RgbaImage::from_raw(width, height, thumbnail.bgra.clone()).map(sizes)
+}
+
+/// The smallest size that still has a pixel for each of `width` on the screen, or
+/// the largest.
+fn fitting(sizes: &Sizes, width: f32) -> Option<Arc<RenderImage>> {
+    let enough = |image: &&Arc<RenderImage>| image.size(0).width.0 as f32 >= width;
+    let smallest = sizes.iter().rev().find(enough);
+    smallest.or(sizes.first()).cloned()
 }
 
 fn cached_image(
-    images: &mut VecDeque<(Key, Arc<RenderImage>, [u32; 4])>,
+    images: &mut VecDeque<(Key, Sizes, [u32; 4])>,
     key: &Key,
     worker: &Worker,
     catalog: &Arc<Catalog>,
     window: &mut Window,
-) -> Option<(Arc<RenderImage>, [u32; 4])> {
+) -> Option<(Sizes, [u32; 4])> {
     if let Some(i) = images.iter().position(|(k, _, _)| k == key) {
         let entry = images.remove(i)?;
         let found = (entry.1.clone(), entry.2);
@@ -89,14 +128,14 @@ fn cached_image(
     let Status::Ready(thumbnail) = worker.request(key.clone(), catalog.clone()) else {
         return None;
     };
-    let image = render_image(&thumbnail)?;
-    images.push_back((key.clone(), image.clone(), thumbnail.subject));
+    let sizes = sizes_of(&thumbnail)?;
+    images.push_back((key.clone(), sizes.clone(), thumbnail.subject));
     if images.len() > CAPACITY
         && let Some((_, old, _)) = images.pop_front()
     {
-        let _ = window.drop_image(old);
+        forget(old, window);
     }
-    Some((image, thumbnail.subject))
+    Some((sizes, thumbnail.subject))
 }
 
 #[derive(Default)]
@@ -252,7 +291,10 @@ impl Desktop {
                             window.request_animation_frame();
                             shown = live_image(&hover, &worker, &catalog, window).or(shown);
                         }
-                        let Some((image, subject)) = shown else {
+                        let Some((sizes, subject)) = shown else {
+                            return;
+                        };
+                        let Some(whole) = sizes.first().map(|image| image.size(0)) else {
                             return;
                         };
                         let width = f32::from(bounds.size.width);
@@ -264,7 +306,6 @@ impl Desktop {
                             px((width - sw as f32 * scale) / 2. - sx as f32 * scale),
                             px((height - sh as f32 * scale) / 2. - sy as f32 * scale),
                         );
-                        let whole = image.size(0);
                         let frame = Bounds::new(
                             bounds.origin + offset,
                             size(
@@ -272,6 +313,10 @@ impl Desktop {
                                 px(whole.height.0 as f32 * scale),
                             ),
                         );
+                        let width = f32::from(frame.size.width) * window.scale_factor();
+                        let Some(image) = fitting(&sizes, width) else {
+                            return;
+                        };
                         let _ = window.paint_image(
                             bounds,
                             frame,
@@ -299,5 +344,28 @@ impl Desktop {
                         .child(fallback.to_owned()),
                 )
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fitting, sizes};
+
+    #[test]
+    fn a_picture_is_shrunk_by_less_than_half_when_it_is_painted() {
+        // Every other column is white, which has to become grey.
+        let largest = image::RgbaImage::from_fn(320, 200, |x, _| {
+            image::Rgba([if x % 2 == 0 { 255 } else { 0 }; 4])
+        });
+        let sizes = sizes(largest);
+        let used = |width| {
+            let image = fitting(&sizes, width).unwrap();
+            let size = image.size(0);
+            (size.width.0, size.height.0, image.as_bytes(0).unwrap()[0])
+        };
+        assert_eq!(used(640.), (320, 200, 255));
+        assert_eq!(used(161.), (320, 200, 255));
+        assert_eq!(used(160.), (160, 100, 128));
+        assert_eq!(used(50.), (80, 50, 128));
     }
 }

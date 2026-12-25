@@ -38,6 +38,7 @@ since your build.
 
 - Map, Camera and Bosses & AI keep the arrangement of their panes after a
   restart, like the other pages.
+- Small pictures of attacks are smooth instead of grainy.
 
 ## 0.6.1 — 2026-12-25
 
