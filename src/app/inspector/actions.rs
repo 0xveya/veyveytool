@@ -303,7 +303,12 @@ impl Desktop {
         let Some(script) = self.script_with_acts(script) else {
             return;
         };
-        let plan = (self.fight_for(script)).plan(act, &self.situation(title));
+        let read = self.inspector.encounters[title].tree.cache.as_ref();
+        let read = read.and_then(|(_, tree)| tree.as_ref()?.acts.get(&act));
+        let plan = match read.filter(|_| script.is_state_machine()) {
+            Some(act) => act.plan.clone(),
+            None => (self.fight_for(script)).plan(act, &self.situation(title)),
+        };
         let chain: Vec<u64> = (plan.first().into_iter())
             .flat_map(|outcome| &outcome.steps)
             .filter_map(veyveytool_inspector::fight::Step::animation)

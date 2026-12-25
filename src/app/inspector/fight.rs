@@ -49,7 +49,7 @@ impl Desktop {
         std::iter::once(script.index)
             .chain(0..script.data.scripts.len())
             .map(|index| script.at(index))
-            .find(|script| self.fight_for(*script).has_activate())
+            .find(|script| script.get().picks_in_states() || self.fight_for(*script).has_activate())
     }
 
     pub(super) fn situation(&self, title: Title) -> Situation {

@@ -16,12 +16,15 @@ pub(super) fn render_gif(
     // The act whose attack this is, and where the boss can pick it.
     let mut zones = Vec::new();
     let anim = u32::try_from(animations[0] % 1_000_000).unwrap_or(0);
-    for script in &data.scripts {
+    for (index, script) in data.scripts.iter().enumerate() {
         let fight = veyveytool_inspector::Fight::new(&script.functions);
-        if !fight.has_activate() {
+        let tree = match &script.states {
+            Some(_) => data.state_fight(index),
+            None => (fight.has_activate()).then(|| fight.tree(&data.at_the_start())),
+        };
+        let Some(tree) = tree else {
             continue;
-        }
-        let tree = fight.tree(&data.at_the_start());
+        };
         if let Some(act) = tree.act_for_animation(anim) {
             println!("  Act {act:02}");
             zones = tree

@@ -203,6 +203,7 @@ mod tests {
                         function: 0,
                         attacks: (3000..3004).map(attack).collect(),
                     }],
+                    states: None,
                     error: None,
                 }],
                 tae: Some(veyveytool_tae::Tae {

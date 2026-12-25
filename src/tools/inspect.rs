@@ -5,6 +5,7 @@ use clap::Args;
 use std::path::PathBuf;
 use veyveytool_inspector::{
     Catalog, EnemyData, Fight, Script,
+    fight::Tree,
     fight::{Outcome, Step},
 };
 
@@ -91,10 +92,18 @@ pub fn inspect(args: Inspect) -> Result<()> {
         return super::render::render_gif(&catalog, &data, &args.gif, &out);
     }
     if args.tree {
-        for script in &data.scripts {
+        for (index, script) in data.scripts.iter().enumerate() {
             let fight = Fight::new(&script.functions);
-            if fight.has_activate() {
-                print_tree(&script.file, &fight, &data);
+            if script.picks_in_states() || fight.has_activate() {
+                let started = std::time::Instant::now();
+                let tree = match script.states {
+                    Some(_) => data.state_fight(index).unwrap_or_default(),
+                    None => veyveytool_inspector::tie_follow_ups(
+                        fight.tree(&data.at_the_start()),
+                        &data.started_effects(),
+                    ),
+                };
+                print_tree(&script.file, &tree, started.elapsed());
             }
         }
         return Ok(());
@@ -182,6 +191,12 @@ fn check_enemy(catalog: &Catalog, enemy: &veyveytool_inspector::Enemy) -> (Strin
         .first()
         .map(|f| f.odds(&data.at_the_start()).acts.len())
         .unwrap_or(0);
+    // A state machine's fight is read as a whole.
+    let states = (data.scripts.iter()).position(Script::picks_in_states);
+    let odds = match states {
+        Some(script) => data.state_fight(script).map_or(0, |tree| tree.acts.len()),
+        None => odds,
+    };
     parts.push(format!("fight acts@3m {odds}"));
     #[cfg(feature = "viewer3d")]
     match catalog.model(enemy.chr) {
@@ -280,16 +295,11 @@ fn list(catalog: &Catalog, all: bool, json: bool) -> Result<()> {
     Ok(())
 }
 
-fn print_tree(file: &str, fight: &Fight, data: &EnemyData) {
-    let started = std::time::Instant::now();
-    let tree = veyveytool_inspector::tie_follow_ups(
-        fight.tree(&data.at_the_start()),
-        &data.started_effects(),
-    );
+fn print_tree(file: &str, tree: &Tree, took: std::time::Duration) {
     println!(
         "\n{} ({:.2}s{})",
         file,
-        started.elapsed().as_secs_f64(),
+        took.as_secs_f64(),
         if tree.incomplete { ", incomplete" } else { "" }
     );
     for state in &tree.states {

@@ -299,6 +299,7 @@ mod tests {
                 file: "213000_battle.lua".into(),
                 functions: vec![],
                 acts: vec![],
+                states: None,
                 error: None,
             }],
             tae: None,

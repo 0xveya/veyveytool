@@ -115,6 +115,8 @@ impl Desktop {
     /// The fight tree, built in the background (a second for big scripts).
     fn tree_for(&mut self, script: ScriptRef<'_>, cx: &mut Context<Self>) -> Option<Arc<Tree>> {
         let title = script.title;
+        let states = script.get().states.is_some();
+        let (data, index) = (script.data.clone(), script.index);
         let fight = self.fight_for(script);
         // HP, angle and distance are swept; memory and assumptions apply.
         let player = &self.inspector.encounters[title].player;
@@ -137,12 +139,15 @@ impl Desktop {
         self.inspector.encounters[title].tree.cache = Some((key.clone(), None));
         let started = script.data.started_effects();
         cx.spawn(async move |this, cx| {
-            let tree =
-                cx.background_executor()
-                    .spawn(async move {
-                        veyveytool_inspector::tie_follow_ups(fight.tree(&base), &started)
-                    })
-                    .await;
+            let tree = cx
+                .background_executor()
+                .spawn(async move {
+                    if states {
+                        return data.state_fight(index).unwrap_or_default();
+                    }
+                    veyveytool_inspector::tie_follow_ups(fight.tree(&base), &started)
+                })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 if this.inspector.encounters[title].tree.request != request
                     || this.inspector.generation != generation
@@ -526,6 +531,12 @@ impl Desktop {
                 .child(muted("Reading the fight…"))
                 .into_any_element();
         };
+        if tree.states.is_empty() {
+            return column()
+                .p_4()
+                .child(muted("No attacks found in its script"))
+                .into_any_element();
+        }
         let title = script.title;
         let encounter = &self.inspector.encounters[title];
         let hp = encounter.player.boss_hp;

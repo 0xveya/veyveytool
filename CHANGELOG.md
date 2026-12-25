@@ -9,6 +9,9 @@ since your build.
 ### Added
 
 - Dark Souls II: attacks are told by their hits and shots instead of a number.
+- Dark Souls II bosses have the fight chart too: which attacks they pick by HP,
+  distance and where you stand, with the odds, what they open with and how
+  their combos go on.
 
 ### Fixed
 

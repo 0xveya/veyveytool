@@ -1,4 +1,5 @@
 use super::*;
+use veyveytool_inspector::Script;
 
 /// "battle script" for `224000_battle.lua`, "State script" for ezstate files.
 fn script_label(file: &str) -> String {
@@ -17,6 +18,13 @@ fn script_label(file: &str) -> String {
 /// A helper's own name: the part after its module or goal prefix.
 fn short_function_name(name: &str) -> &str {
     name.rsplit(['_', '.']).next().unwrap_or(name)
+}
+
+/// Whether what is known of it are its attacks, not when it picks them: a
+/// state machine that leaves that to the game.
+fn fightless(data: &EnemyData) -> bool {
+    let states = |script: &Script| script.states.is_some();
+    data.scripts.iter().any(states) && !data.scripts.iter().any(Script::picks_in_states)
 }
 
 impl Desktop {
@@ -68,11 +76,9 @@ impl Desktop {
             return div().into_any_element();
         };
         let mode = self.inspector.encounters[title].ai.mode;
-        // Dark Souls II's ezstate AI has no acts to weigh: its attacks and the
-        // state flowchart are what there is to see.
         let shown = self.shown_script(title, &data);
         let states = shown.is_some_and(ScriptRef::is_state_machine);
-        if mode == AiMode::Attacks || (mode == AiMode::Fight && states) {
+        if mode == AiMode::Attacks || (mode == AiMode::Fight && fightless(&data)) {
             return self.attacks_grid(title, &data, cx);
         }
         let Some(source) = shown else {
@@ -163,6 +169,7 @@ impl Desktop {
         };
         let mode = self.inspector.encounters[title].ai.mode;
         let script = self.shown_script(title, &data);
+        let fightless = fightless(&data);
         let states = script.is_some_and(ScriptRef::is_state_machine);
         let assume = script.filter(|_| mode == AiMode::Fight && !states);
         let assume = assume
@@ -186,10 +193,10 @@ impl Desktop {
                     (AiMode::Flow, "Script"),
                 ]
                 .into_iter()
-                .filter(|(shows, _)| !(states && *shows == AiMode::Fight))
+                .filter(|(shows, _)| !(fightless && *shows == AiMode::Fight))
                 .map(|(shows, text)| {
                     let selected = match shows {
-                        AiMode::Attacks if states => {
+                        AiMode::Attacks if fightless => {
                             matches!(mode, AiMode::Fight | AiMode::Attacks)
                         }
                         AiMode::Flow => !matches!(mode, AiMode::Fight | AiMode::Attacks),

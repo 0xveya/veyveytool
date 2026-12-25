@@ -3,6 +3,8 @@ use crate::{Source, Title, source};
 use anyhow::{Context, Result};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use veyveytool_esd::Esd;
 use veyveytool_luadec::{Attack, FunctionView};
 use veyveytool_tae::Tae;
 
@@ -74,6 +76,9 @@ pub struct Script {
     pub file: String,
     pub functions: Vec<FunctionView>,
     pub acts: Vec<Act>,
+    /// Dark Souls II's AI as the state machine it is.
+    #[serde(skip)]
+    pub states: Option<Arc<Esd>>,
     pub error: Option<String>,
 }
 
@@ -606,6 +611,7 @@ impl Catalog {
                         file,
                         functions: veyveytool_esd::functions(&esd, &|_| false),
                         acts: Vec::new(),
+                        states: Some(Arc::new(esd)),
                         error: None,
                     },
                     Err(e) => Script {
@@ -614,6 +620,7 @@ impl Catalog {
                         file,
                         functions: Vec::new(),
                         acts: Vec::new(),
+                        states: None,
                         error: Some(format!("{e:#}")),
                     },
                 });
@@ -705,6 +712,7 @@ fn decompile(battle_id: u32, binder: String, file: String, data: &[u8]) -> Scrip
                 file,
                 functions,
                 acts,
+                states: None,
                 error: None,
             }
         }
@@ -714,6 +722,7 @@ fn decompile(battle_id: u32, binder: String, file: String, data: &[u8]) -> Scrip
             file,
             functions: Vec::new(),
             acts: Vec::new(),
+            states: None,
             error: Some(format!("{error:#}")),
         },
     }

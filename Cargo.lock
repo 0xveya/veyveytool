@@ -8723,6 +8723,7 @@ dependencies = [
  "veyveytool-names",
  "veyveytool-params",
  "veyveytool-sfx",
+ "veyveytool-statefight",
  "veyveytool-storage",
  "veyveytool-tae",
  "veyveytool-textures",

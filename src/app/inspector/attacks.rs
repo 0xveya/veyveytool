@@ -379,6 +379,7 @@ mod tests {
                 },
             }],
             acts: vec![],
+            states: None,
             error: None,
         };
         let act = |attacks| Act {
