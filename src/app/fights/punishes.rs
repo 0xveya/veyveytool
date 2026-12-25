@@ -10,7 +10,7 @@ use veyveytool_core::fights::{
 use veyveytool_fights::{
     lengths::{Lengths, Usual},
     punishes::Place,
-    share::FEWEST,
+    share::{FEWEST, Share},
 };
 
 const BOSS: u32 = 0xd97757;
@@ -205,14 +205,18 @@ fn fit(
 
 /// The rows as they are listed: those that say something, and those that were only
 /// tried a few times.
-struct Tried {
+struct Listed {
     often: Vec<Row>,
     few: Vec<Row>,
     /// Whether those are listed too.
     open: bool,
+    /// Whether these are punishes that were never tried.
+    fits: bool,
+    /// How many were tried, and how many weren't but should fit.
+    counts: [usize; 2],
 }
 
-impl Tried {
+impl Listed {
     fn shown(&self) -> impl Iterator<Item = &Row> {
         self.often
             .iter()
@@ -221,13 +225,24 @@ impl Tried {
 }
 
 impl FightsState {
-    fn tried_punishes(&self, list: &Attacks, attack: &Attack, parts: &[Part]) -> Tried {
-        let mut rows = attack.punishes(self.shown_uses(attack), &list.measured);
+    fn listed_punishes(&self, list: &Attacks, attack: &Attack, parts: &[Part]) -> Listed {
+        let which = self.shown_uses(attack);
+        let tried = attack.punishes(which, &list.measured);
+        let fitting = attack.should_fit(which, &list.measured);
+        let counts = [tried.len(), fitting.len()];
+        let fits = self.fits || attack.uses.is_empty();
+        let mut rows = if fits { fitting } else { tried };
         self.order.sort(&mut rows, parts);
-        let (often, few): (Vec<_>, Vec<_>) =
-            rows.into_iter().partition(|row| row.landed.all >= FEWEST);
-        let open = self.few || often.is_empty();
-        Tried { often, few, open }
+        let (often, few): (Vec<_>, Vec<_>) = rows
+            .into_iter()
+            .partition(|row| fits || row.landed.all >= FEWEST);
+        Listed {
+            open: self.few || often.is_empty(),
+            often,
+            few,
+            fits,
+            counts,
+        }
     }
 
     /// Goes to the next punish in the list. Says whether the key does that.
@@ -241,8 +256,8 @@ impl FightsState {
             return false;
         };
         let (parts, _) = attack.shown_threats(self.shown_uses(attack), &list.form);
-        let tried = self.tried_punishes(list, attack, &parts);
-        let keys: Vec<&Key> = tried.shown().map(|row| &row.key).collect();
+        let listed = self.listed_punishes(list, attack, &parts);
+        let keys: Vec<&Key> = listed.shown().map(|row| &row.key).collect();
         let now = keys
             .iter()
             .position(|key| Some(*key) == self.punish.as_ref());
@@ -263,6 +278,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let which = self.fights.shown_uses(attack);
+        let listed = self.fights.listed_punishes(list, attack, parts);
         let all = attack.openings(which, None);
         let attacked = attack.openings(which, Some(true));
         let waited = attack.openings(which, Some(false));
@@ -272,7 +288,12 @@ impl Desktop {
             _ if attacked.is_empty() => true,
             is_waited => is_waited,
         };
-        let lengths = if is_waited { &waited } else { &attacked };
+        let lengths = match is_waited {
+            // Those that were never tried have to fit into any of them.
+            _ if listed.fits => &all,
+            true => &waited,
+            false => &attacked,
+        };
         let possible = attack.shortest_possible(which, &list.form);
         let usual = lengths.usual();
         let shortest = lengths.shortest();
@@ -316,7 +337,8 @@ impl Desktop {
             };
             facts.push(fact("Missed".into(), value));
         }
-        let choice = (!attacked.is_empty() && !waited.is_empty()).then(|| {
+        let both = !attacked.is_empty() && !waited.is_empty();
+        let choice = (both && !listed.fits).then(|| {
             self.segments(
                 "fights-attacked",
                 [
@@ -341,11 +363,10 @@ impl Desktop {
                 .child(div().flex_1())
                 .children(choice)
         });
-        let tried = self.fights.tried_punishes(list, attack, parts);
-        let chosen = tried
+        let chosen = listed
             .shown()
             .find(|row| Some(&row.key) == self.fights.punish.as_ref())
-            .or_else(|| tried.shown().next())
+            .or_else(|| listed.shown().next())
             .cloned();
         // Combos of different lengths don't share a clock.
         let clocked = match which {
@@ -377,11 +398,28 @@ impl Desktop {
                     chosen.as_ref(),
                 ))
         });
-        let table = match tried.often.is_empty() && tried.few.is_empty() {
-            true => muted("Nothing tried yet").into_any_element(),
-            false => self
-                .punish_table(&tried, chosen.as_ref(), parts, which, cx)
+        let [tried, fitting] = listed.counts;
+        let choices = [
+            ("Tried", tried, !listed.fits, Edit::Fits(false)),
+            ("Should fit", fitting, listed.fits, Edit::Fits(true)),
+        ];
+        let choices = choices
+            .into_iter()
+            .skip(usize::from(attack.uses.is_empty()))
+            .map(|(name, count, on, edit)| (name, Some(count), on, edit));
+        let choice = row().child(self.counted_segments("fights-fits", choices, cx));
+        let table = match (listed.shown().next(), listed.fits) {
+            (Some(_), _) => self
+                .punish_table(&listed, chosen.as_ref(), parts, which, cx)
                 .into_any_element(),
+            _ if !listed.few.is_empty() => self
+                .punish_table(&listed, chosen.as_ref(), parts, which, cx)
+                .into_any_element(),
+            (None, false) => muted("Nothing tried yet").into_any_element(),
+            (None, true) if list.measured.is_empty() => {
+                muted("None of your attacks are recorded yet").into_any_element()
+            }
+            (None, true) => muted("Nothing else fits").into_any_element(),
         };
         div()
             .id("fights-punishes")
@@ -395,6 +433,7 @@ impl Desktop {
                     .gap_2()
                     .children(strip)
                     .children(timeline)
+                    .child(choice)
                     .child(table),
             )
             .into_any_element()
@@ -621,7 +660,7 @@ impl Desktop {
 
     fn punish_table(
         &self,
-        tried: &Tried,
+        listed: &Listed,
         chosen: Option<&Row>,
         parts: &[Part],
         which: Which,
@@ -648,8 +687,17 @@ impl Desktop {
                 .h(dp(24.))
                 .text_size(dp(12.5))
         };
-        let head = COLUMNS.iter().enumerate().map(|(place, column)| {
+        // Nothing can have landed or got the player hit that was never tried.
+        let fits = listed.fits;
+        let has =
+            move |place: usize| !(fits && matches!(COLUMNS[place].0, Column::Landed | Column::Hit));
+        let columns = COLUMNS.iter().enumerate().filter(|(place, _)| has(*place));
+        let head = columns.map(|(place, column)| {
             let (column, name, _, about) = *column;
+            let about = match column {
+                Column::Damage if fits => "Average when it hits",
+                _ => about,
+            };
             let on = order.column == column;
             let arrow = match (on, order.down) {
                 (false, _) => "",
@@ -679,10 +727,10 @@ impl Desktop {
             .border_color(rgb(BORDER))
             .children(head.collect::<Vec<_>>());
         // Weapons are only worth a word when they differ.
-        let mut held = tried
+        let mut held = listed
             .often
             .iter()
-            .chain(&tried.few)
+            .chain(&listed.few)
             .map(|row| row.key.moves.hands);
         let first = held.next();
         let several = held.any(|hands| Some(hands) != first);
@@ -697,16 +745,27 @@ impl Desktop {
             });
             let whole = |value: f32| format!("{value:.0}");
             let hits = row_.hit.some > 0 && row_.hit.all >= FEWEST;
+            let share = |share: Share| format!("{} of {}", share.some, share.all);
             let values = [
-                format!("{} of {}", row_.landed.some, row_.landed.all),
+                share(row_.landed),
                 whole(row_.damage),
                 whole(row_.stance),
                 row_.rate().map_or("–".into(), whole),
-                format!("{} of {}", row_.hit.some, row_.hit.all),
+                share(row_.hit),
             ];
-            let values = values.into_iter().enumerate().map(|(place, value)| {
+            let elsewhere = row_.measured.elsewhere;
+            let values = values.into_iter().enumerate();
+            let values = values.filter(|(place, _)| has(place + 2));
+            let values = values.map(|(place, value)| {
                 cell(place + 2)
+                    .id(("value", place))
                     .when(place == 4 && hits, |s| s.text_color(rgb(FAILED)))
+                    .when(elsewhere, |s| {
+                        s.text_color(rgb(MUTED)).tooltip(|window, cx| {
+                            gpui::component::tooltip::Tooltip::new("Against other bosses")
+                                .build(window, cx)
+                        })
+                    })
                     .child(value)
             });
             line()
@@ -745,11 +804,11 @@ impl Desktop {
                 }))
                 .into_any_element()
         };
-        let few = (!tried.few.is_empty()).then(|| {
+        let few = (!listed.few.is_empty()).then(|| {
             row()
                 .id("fights-few")
                 .role(Role::Button)
-                .aria_expanded(tried.open)
+                .aria_expanded(listed.open)
                 .px(dp(6.))
                 .pt_2()
                 .pb_1()
@@ -758,15 +817,15 @@ impl Desktop {
                 .text_size(dp(12.))
                 .text_color(rgb(MUTED))
                 .hover(|s| s.text_color(rgb(TEXT)))
-                .child(icon(if tried.open { "expand" } else { "chevron" }).size(dp(14.)))
-                .child(format!("Tried a few times · {}", tried.few.len()))
+                .child(icon(if listed.open { "expand" } else { "chevron" }).size(dp(14.)))
+                .child(format!("Tried a few times · {}", listed.few.len()))
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.action(Action::Fights(Edit::Few), window, cx);
                 }))
         });
-        let often: Vec<AnyElement> = tried.often.iter().map(body).collect();
-        let rare: Vec<AnyElement> = match tried.open {
-            true => tried.few.iter().map(body).collect(),
+        let often: Vec<AnyElement> = listed.often.iter().map(body).collect();
+        let rare: Vec<AnyElement> = match listed.open {
+            true => listed.few.iter().map(body).collect(),
             false => Vec::new(),
         };
         let width = COLUMNS.iter().map(|column| column.2).sum::<f32>() + NAME + 12.;

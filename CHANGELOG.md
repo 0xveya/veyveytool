@@ -35,7 +35,9 @@ since your build.
   before would have fit. Every punish you tried is listed with how often it
   landed, its damage, stance damage and damage per second, how often you were
   hit, and a timeline of how it fits. Attacks can be sorted by their opening and
-  by what you land after them.
+  by what you land after them. "Should fit" lists what you never tried against an
+  attack although it is quick enough, reaches far enough and you have the
+  stamina, going by how it went against its other attacks or other bosses.
 - Hotkeys that start and stop recording boss fights, and that switch between
   attempts and practice. A line over the game says what they did. Add them in
   Settings → Global hotkeys.

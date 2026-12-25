@@ -74,6 +74,8 @@ pub(super) enum Edit {
     Waited(bool),
     Punish(veyveytool_core::fights::punishes::Key),
     Order(punishes::Order),
+    /// Lists what should fit but was never tried, or what was.
+    Fits(bool),
     /// Lists the punishes that were only tried a few times, or hides them.
     Few,
     Sort(Sort),
@@ -158,6 +160,8 @@ pub(super) struct FightsState {
     /// The chosen punish, or the first of the list.
     punish: Option<veyveytool_core::fights::punishes::Key>,
     order: punishes::Order,
+    /// Whether to list the punishes that were never tried.
+    fits: bool,
     few: bool,
     sort: Sort,
     /// Whether attacks that were never met are listed.
@@ -343,6 +347,7 @@ impl Desktop {
                 self.fights.order = order;
                 self.keep_fights_view(cx);
             }
+            Edit::Fits(fits) => self.fights.fits = fits,
             Edit::Few => self.fights.few = !self.fights.few,
             Edit::Sort(sort) => {
                 self.fights.sort = sort;
@@ -666,13 +671,28 @@ impl Desktop {
         choices: impl IntoIterator<Item = (&'static str, bool, Edit)>,
         cx: &Context<Self>,
     ) -> Div {
+        let choices = choices.into_iter();
+        self.counted_segments(
+            id,
+            choices.map(|(text, on, edit)| (text, None, on, edit)),
+            cx,
+        )
+    }
+
+    /// Choices with how much there is of each.
+    fn counted_segments(
+        &self,
+        id: &'static str,
+        choices: impl IntoIterator<Item = (&'static str, Option<usize>, bool, Edit)>,
+        cx: &Context<Self>,
+    ) -> Div {
         row()
             .flex_shrink_0()
             .p(dp(2.))
             .gap(dp(2.))
             .rounded_md()
             .bg(rgb(TRACK))
-            .children(choices.into_iter().map(|(text, on, edit)| {
+            .children(choices.into_iter().map(|(text, count, on, edit)| {
                 let desktop = cx.entity();
                 div()
                     .id(SharedString::from(format!("{id}-{text}")))
@@ -687,7 +707,10 @@ impl Desktop {
                     .when(!on, |s| {
                         s.cursor_pointer().hover(|s| s.text_color(rgb(TEXT)))
                     })
+                    .flex()
+                    .gap_1()
                     .child(text)
+                    .children(count.map(|count| label(count.to_string()).text_color(rgb(MUTED))))
                     .on_click(move |_, window, cx| {
                         desktop.update(cx, |this, cx| {
                             this.action(Action::Fights(edit.clone()), window, cx);

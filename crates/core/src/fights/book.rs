@@ -1,6 +1,6 @@
 //! What the Boss stats page shows of the recorded fights.
 use super::{
-    punishes::{Hands, Move, Samples},
+    punishes::{self, Hands, Measured, Move, Once, Samples},
     summary::{self, Summary},
 };
 use crate::route::game_id;
@@ -59,6 +59,12 @@ pub struct Story {
 /// one hit.
 const SAME_HIT: Ticks = SECOND;
 
+/// Stance is only noted every tenth of a second or so.
+const NOTED: Ticks = 2_000_000;
+
+/// How many fights against other bosses to look for moves in.
+const OTHERS: usize = 20;
+
 impl Story {
     fn new(mut events: Vec<Timed>) -> Self {
         let [distances, stance, stamina] = [Value::Distance, Value::Stance, Value::Stamina]
@@ -108,12 +114,18 @@ impl Story {
                 })
                 .last();
             if let Some((last, victim)) = last {
+                let once = Once {
+                    last_hit: last,
+                    distance: self.distances.at(victim, chain.at),
+                    stamina: self.stamina.lost(PLAYER, chain.at, chain.until),
+                    damage: self.landed(victim, chain.at, last + 1) as f32,
+                    stance: self.stance.lost(victim, chain.at, last + NOTED),
+                };
                 let key = Move {
                     names: chain.moves.clone(),
                     hands: self.held(chain.at),
                 };
-                let away = self.distances.at(victim, chain.at);
-                all.entry(key).or_default().add(&chain, last, away);
+                all.entry(key).or_default().add(&chain, once);
             }
         }
         all
@@ -233,6 +245,8 @@ pub struct Book {
     pub categories: Vec<Category>,
     /// Oldest first.
     pub entries: Vec<Entry>,
+    /// What the moves of the player were like in the last fights against others.
+    pub others: Arc<HashMap<Move, Measured>>,
     /// Bytes that all recorded fights take, and how much of it is movement.
     pub size: (u64, u64),
 }
@@ -313,6 +327,14 @@ pub fn load(
     };
     params.sort_unstable();
     params.dedup();
+    let same = before.filter(|before| {
+        let key = |boss: &Option<FoughtBoss>| boss.as_ref().map(|boss| boss.key.clone());
+        key(&before.boss) == key(&boss)
+    });
+    let others = match same {
+        Some(before) => Arc::clone(&before.others),
+        None => Arc::new(others(fights, game, &bosses, boss.as_ref(), current)?),
+    };
     let (database, movement) = fights.size()?;
     Ok(Book {
         bosses,
@@ -320,8 +342,46 @@ pub fn load(
         params,
         categories,
         entries,
+        others,
         size: (database + movement, movement),
     })
+}
+
+/// What the moves of the player were like in the last fights against anyone but
+/// `boss`.
+fn others(
+    fights: &Fights,
+    game: &str,
+    bosses: &[FoughtBoss],
+    boss: Option<&FoughtBoss>,
+    current: Option<i64>,
+) -> Result<HashMap<Move, Measured>> {
+    let mut all: HashMap<Move, Vec<Samples>> = HashMap::new();
+    let mut left = OTHERS;
+    let others = bosses
+        .iter()
+        .filter(|other| Some(&other.key) != boss.map(|boss| &boss.key));
+    for other in others {
+        let attempts = fights.attempts(game, &other.key)?;
+        let attempts = attempts.iter().rev().filter(|one| Some(one.id) != current);
+        let mut against: HashMap<Move, Samples> = HashMap::new();
+        for attempt in attempts.take(left) {
+            left -= 1;
+            for (one, samples) in Story::new(fights.outline(attempt.id)?).samples {
+                against.entry(one).or_default().join(&samples);
+            }
+        }
+        for (one, samples) in against {
+            all.entry(one).or_default().push(samples);
+        }
+        if left == 0 {
+            break;
+        }
+    }
+    let measured = all.into_iter();
+    Ok(measured
+        .map(|(one, bosses)| (one, punishes::elsewhere(&bosses)))
+        .collect())
 }
 
 /// The key and the name of every boss, those who were fought first.
@@ -634,6 +694,8 @@ fn moments(events: &[Timed], entry: &Entry) -> Vec<Moment> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fights::attacks::{self, Form};
+    use veyveytool_fights::attacks::{Moves, Window};
 
     /// An invented week of fights has to read like a real one.
     #[test]
@@ -688,6 +750,23 @@ mod tests {
         assert_eq!(book.boss.as_ref().unwrap().name, "Margit, the Fell Omen");
         assert!(book.entries.is_empty());
         assert_eq!(book.params, [21_300_014]);
+        // What worked against Morgott should fit here too.
+        let window = Window {
+            from: 0.5,
+            until: 0.7,
+            attacks: Vec::new(),
+            reach: Vec::new(),
+        };
+        let form = Form {
+            moves: Some(Moves::new([(3000, vec![window])]).with_ends([(3000, 4.)])),
+            acts: [(1, vec![3000])].into(),
+            ..Form::default()
+        };
+        let forms = HashMap::from([(21_300_014, Arc::new(form))]);
+        let list = attacks::list(&book, &[], &forms).remove(0);
+        let rows = list.unseen[0].should_fit(attacks::Which::All, &list.measured);
+        let charged = rows.iter().find(|row| row.key.moves.name() == "Charged R2");
+        assert!(charged.unwrap().measured.elsewhere);
         // Morgott comes first, once, and everyone has a name of their own.
         let choices = choices(&book);
         assert_eq!(choices[0].0, "11000800");
