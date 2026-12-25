@@ -8412,6 +8412,7 @@ dependencies = [
  "veyveytool-names",
  "veyveytool-notes",
  "veyveytool-notices",
+ "veyveytool-practice-tools",
  "veyveytool-runs",
  "veyveytool-saves",
  "veyveytool-storage",
@@ -8930,6 +8931,15 @@ dependencies = [
  "cbc",
  "rustc-hash 2.1.3",
  "veyveytool-formats",
+]
+
+[[package]]
+name = "veyveytool-practice-tools"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "tempfile",
+ "toml 1.2.2+spec-1.1.0",
 ]
 
 [[package]]

@@ -15,7 +15,7 @@ mod view;
 mod widgets;
 
 use super::*;
-use crate::import::{Found, Imported, hits};
+use crate::import::{Found, Imported, find_settings, hits, tools};
 use mascot::{Mascot, Mood};
 use motion::Spring;
 use offers::Row;
@@ -90,13 +90,14 @@ struct Offer {
 }
 
 impl Offer {
-    /// `here` is what counters add to, as it is in the open app.
-    fn new(from: Found, is_ticked: bool, here: Option<&hits::Here>) -> Self {
+    /// `here` is what they add to, as it is in the open app.
+    fn new(from: Found, is_ticked: bool, here: Option<&(hits::Here, tools::Here)>) -> Self {
         let offer = match (&from, here) {
-            (Found::Hits(found), Some(here)) => crate::import::Offer {
+            (Found::Hits(found), Some((here, _))) => crate::import::Offer {
                 replaces: hits::replaces(found, here),
                 ..hits::offer(found)
             },
+            (Found::Tool(found), Some((_, here))) => tools::offer(found, here.clone()),
             _ => from.offer(),
         };
         let lines = |lines: Vec<String>| lines.into_iter().map(Into::into).collect();
@@ -155,7 +156,7 @@ pub(super) struct Wizard {
     offers: Vec<Offer>,
     /// What the search found, once it's over.
     saves: Option<Vec<(Found, bool)>>,
-    counters: Option<Vec<Found>>,
+    settings: Option<Vec<Found>>,
     /// Why nothing came of the last file or folder that was chosen.
     problem: Option<SharedString>,
     page: Page,
@@ -194,14 +195,13 @@ impl Wizard {
         saves: Option<Vec<(Found, bool)>>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let search = cx.background_spawn(async { hits::find() });
+        let search = cx.background_spawn(async { find_settings() });
         let shown = cx.background_executor().timer(SHOWN);
         cx.spawn(async move |this, cx| {
             let found = search.await;
             shown.await;
             this.update(cx, |this, cx| {
-                let counters = found.into_iter().map(|found| Found::Hits(Box::new(found)));
-                this.counters = Some(counters.collect());
+                this.settings = Some(found);
                 this.offer(cx);
             })
         })
@@ -212,7 +212,7 @@ impl Wizard {
             icon,
             offers: Vec::new(),
             saves,
-            counters: None,
+            settings: None,
             problem: None,
             page: Page::Searching,
             leaving: None,
@@ -250,11 +250,11 @@ impl Wizard {
         if self.page != Page::Searching {
             return;
         }
-        let (Some(saves), Some(counters)) = (&mut self.saves, &mut self.counters) else {
+        let (Some(saves), Some(settings)) = (&mut self.saves, &mut self.settings) else {
             return;
         };
-        let counters = counters.drain(..).map(|found| (found, true));
-        let found: Vec<_> = saves.drain(..).chain(counters).collect();
+        let settings = settings.drain(..).map(|found| (found, true));
+        let found: Vec<_> = saves.drain(..).chain(settings).collect();
         self.offers.clear();
         self.add(found, cx);
         let page = match self.offers.is_empty() {
@@ -268,7 +268,8 @@ impl Wizard {
     fn add(&mut self, found: Vec<(Found, bool)>, cx: &mut Context<Self>) {
         let here = (self.desktop.upgrade()).and_then(|desktop| {
             // Without it, what is set already just isn't listed.
-            desktop.read(cx).what_counts_here().ok()
+            let desktop = desktop.read(cx);
+            Some((desktop.what_counts_here().ok()?, desktop.what_is_set_here()))
         });
         for (found, is_new) in found {
             let new = Offer::new(found, is_new, here.as_ref());
@@ -343,18 +344,20 @@ impl Wizard {
     }
 
     fn import(&mut self, cx: &mut Context<Self>) {
-        let (mut saves, mut counters) = (Vec::new(), Vec::new());
+        let (mut saves, mut counters, mut tools) = (Vec::new(), Vec::new(), Vec::new());
         for offer in self.offers.iter().filter(|offer| offer.row.is_ticked) {
             match &offer.from {
                 Found::Saves(source) => saves.push(source.clone()),
                 Found::Hits(found) => counters.push((found.clone(), offer.row.may_replace)),
+                Found::Tool(found) => tools.push((found.clone(), offer.row.may_replace)),
             }
         }
         self.is_waiting = !saves.is_empty();
         self.is_shown = false;
-        self.opens = match counters.is_empty() {
-            true => Tab::Saves,
-            false => Tab::Hits,
+        self.opens = match (counters.is_empty(), saves.is_empty()) {
+            (false, _) => Tab::Hits,
+            (true, false) => Tab::Saves,
+            (true, true) => Tab::Settings,
         };
         // All of it starts here, so closing the window stops nothing.
         let imported = self.desktop.update(cx, |desktop, cx| {
@@ -363,6 +366,9 @@ impl Wizard {
                 let imported = desktop.take_counter(&found, None, may_replace, cx);
                 all.messages.extend(imported.messages);
                 all.errors.extend(imported.errors);
+            }
+            if !tools.is_empty() {
+                desktop.take_tools(&tools, &mut all, cx);
             }
             if !saves.is_empty() {
                 let ids = saves.iter().map(|source| source.id.clone()).collect();

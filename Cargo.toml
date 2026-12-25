@@ -60,6 +60,7 @@ veyveytool-update = { path = "crates/update" }
 veyveytool-fuzzy = { path = "crates/fuzzy" }
 veyveytool-hits = { path = "crates/hits" }
 veyveytool-hotkeys = { path = "crates/hotkeys" }
+veyveytool-practice-tools = { path = "crates/practice-tools" }
 veyveytool-runs = { path = "crates/runs" }
 veyveytool-saves = { path = "crates/saves" }
 veyveytool-storage = { path = "crates/storage" }
@@ -134,6 +135,7 @@ members = [
     "crates/stream",
     "crates/fuzzy",
     "crates/clone",
+    "crates/practice-tools",
     "crates/links",
     "crates/hits",
     "crates/system-fonts",

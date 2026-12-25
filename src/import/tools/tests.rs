@@ -1,0 +1,228 @@
+use super::*;
+use veyveytool_core::connection;
+use veyveytool_practice_tools::Tool;
+
+fn binding(key: &str, command: &'static str, value: Option<&'static str>) -> Binding {
+    let key = Key::parse(key).unwrap();
+    Binding {
+        key,
+        command,
+        value,
+    }
+}
+
+fn found(tool: Tool, bindings: Vec<Binding>) -> Found {
+    Found {
+        tool,
+        at: "settings.txt".into(),
+        bindings,
+        starts: Vec::new(),
+        left: Vec::new(),
+    }
+}
+
+/// Nothing set, whatever this computer has.
+fn here() -> Here {
+    Here {
+        options: options().map(|(name, _)| (name, OFF.into())).collect(),
+        ..Here::default()
+    }
+}
+
+fn hotkeys(here: &Here) -> Vec<String> {
+    let entries = here.hotkeys.entries.iter();
+    entries
+        .map(|hotkey| {
+            format!(
+                "{} {} {}",
+                hotkey.combo,
+                hotkey.command,
+                hotkey.games.join("+")
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn every_counterpart_exists() {
+    for tool in Tool::ALL {
+        let game = game(tool.game()).unwrap();
+        let mut names = std::collections::BTreeSet::new();
+        for (name, command, value) in tool.actions() {
+            assert!(names.insert(*name), "{name} is there twice");
+            let Some(known) = veyveytool_core::game::commands(game).get_command(command) else {
+                let is_shortcut = SHORTCUTS.iter().any(|(name, _)| name == command);
+                assert!(
+                    is_shortcut && game == Game::DarkSouls1,
+                    "{command} for {name}"
+                );
+                continue;
+            };
+            let value = (!value.is_empty()).then_some(*value);
+            let value = value.or_else(|| template_value(known));
+            let is_ready = prepare(known, value.map(ToOwned::to_owned)).is_ok();
+            assert!(is_ready, "{command} {value:?} for {name}");
+        }
+        let here = here();
+        for (name, option) in tool.starts() {
+            let option = (tool.game(), (*option).to_owned());
+            assert!(here.options.contains_key(&option), "{option:?} for {name}");
+        }
+    }
+    assert_eq!(OFF, "Off");
+    let mut toggles = options().map(|(_, option)| option);
+    let toggle = toggles.find(|option| matches!(option, Command::Toggle(_)));
+    let value = connection::read_value(toggle.unwrap()).unwrap();
+    assert!(["On", OFF].contains(&&*value));
+}
+
+#[test]
+fn keys_come_along_once() {
+    let mut here = here();
+    let tool = found(
+        Tool::TarnishedTool,
+        vec![
+            binding("Ctrl+F1", "no-death", None),
+            binding("F7", "fps-cap", Some("60")),
+            // Typing it would switch it all the time.
+            binding("1", "no-damage", None),
+            binding("h", "heal", None),
+        ],
+    );
+    let taken = here.take(&tool, false);
+    let brings = [
+        r#"Ctrl+F1 for "No Death""#,
+        r#"F7 for "FPS Cap 60""#,
+        r#"Ctrl+Alt+1 for "No Damage", was 1"#,
+        r#"Alt+H for "Heal", was H"#,
+    ];
+    assert_eq!(taken.brings, brings);
+    assert_eq!((taken.replaces.len(), taken.left.len()), (0, 0));
+    let set = hotkeys(&here);
+    let all = [
+        "Ctrl+F1 no-death elden-ring",
+        "F7 fps-cap elden-ring",
+        "Ctrl+Alt+1 no-damage elden-ring",
+        "Alt+H heal elden-ring",
+    ];
+    assert_eq!(set, all);
+    let values: Vec<_> = (here.hotkeys.entries.iter())
+        .map(|hotkey| hotkey.value.as_deref())
+        .collect();
+    assert_eq!(values, [Some("toggle"), Some("60"), Some("toggle"), None]);
+
+    for may_replace in [false, true] {
+        assert_eq!(here.take(&tool, may_replace), Taken::default());
+        assert_eq!(hotkeys(&here), set);
+    }
+    let offer = offer(&tool, here);
+    assert_eq!(offer.detail, "Elden Ring, 4 hotkeys, all here already");
+}
+
+#[test]
+fn what_is_set_stays_unless_it_may_be_replaced() {
+    let mut here = here();
+    let first = [
+        binding("F1", "no-death", None),
+        binding("F2", "one-shot", None),
+        binding("F3", "quitout", None),
+    ];
+    here.take(&found(Tool::ErTool, first.into()), false);
+    here.hotkeys.entries[2].combo.clear();
+    let second = [
+        binding("F2", "no-death", None),
+        binding("F5", "quitout", None),
+    ];
+    let tool = found(Tool::TarnishedTool, second.into());
+    let taken = here.take(&tool, false);
+    let replaces = [r#"F1 for "No Death""#, r#"F2 for "One Shot""#];
+    assert_eq!(taken.replaces, replaces);
+    // One without a key has nothing to lose.
+    assert_eq!(taken.brings, [r#"F5 for "Quitout""#]);
+    let game = "elden-ring";
+    let kept = ["F1 no-death", "F2 one-shot", "F5 quitout"].map(|key| format!("{key} {game}"));
+    assert_eq!(hotkeys(&here), kept);
+
+    let mut said = Imported::default();
+    take(&mut here, &tool, true, &mut said);
+    assert_eq!(said.messages, ["TarnishedTool: imported 1 hotkey"]);
+    let new = ["F2 no-death", " one-shot", "F5 quitout"].map(|key| format!("{key} {game}"));
+    assert_eq!(hotkeys(&here), new);
+}
+
+#[test]
+fn a_key_never_does_two_things() {
+    let mut here = here();
+    here.shortcuts.insert("save-position".into(), "F9".into());
+    here.shortcuts.insert("rtsr".into(), "F8".into());
+    let tool = found(
+        Tool::SilkySouls,
+        vec![
+            binding("F1", "no-death", None),
+            binding("F1", "one-shot", None),
+            binding("F2", "no-death", None),
+            binding("F9", "quitout", None),
+            binding("F8", "rtsr", None),
+            binding("F4", "animation-speed-toggle", None),
+        ],
+    );
+    let taken = here.take(&tool, true);
+    assert_eq!(hotkeys(&here), ["F1 no-death dark-souls-1"]);
+    let left = [
+        r#"F1 for "One Shot", it's for "No Death" already"#,
+        r#"F2 for "No Death", which has F1"#,
+        r#"F9 for "Quitout", it's for "Save position 1" already"#,
+        r#"F4 for "Toggle desired animation speed""#,
+    ];
+    assert_eq!(taken.left, left);
+}
+
+#[test]
+fn one_hotkey_works_in_several_games() {
+    let mut here = here();
+    for tool in [Tool::TarnishedTool, Tool::SilkySouls3, Tool::SilkySouls] {
+        let tool = found(tool, vec![binding("F1", "no-death", None)]);
+        assert_eq!(here.take(&tool, false).brings.len(), 1);
+    }
+    let all = "F1 no-death elden-ring+dark-souls-3+dark-souls-1";
+    assert_eq!(hotkeys(&here), [all]);
+}
+
+#[test]
+fn options_are_set_from_the_start() {
+    let mut here = here();
+    let start = |option, value: &str| Start {
+        option,
+        value: value.into(),
+    };
+    let mut tool = found(Tool::TarnishedTool, Vec::new());
+    tool.starts = vec![start("No Death", "on"), start("FPS Cap", "120")];
+    let brings = [
+        r#""No Death" when attaching"#,
+        r#""FPS Cap" 120 when attaching"#,
+    ];
+    assert_eq!(offer(&tool, here.clone()).brings, brings);
+    here.take(&tool, false);
+    let fps = ("elden-ring", "FPS Cap".to_owned());
+    assert_eq!(here.options[&fps], "120");
+    assert_eq!(here.take(&tool, false), Taken::default());
+
+    tool.starts[1] = start("FPS Cap", "60");
+    let taken = here.take(&tool, false);
+    assert_eq!(taken.replaces, [r#""FPS Cap" 120 when attaching"#]);
+    assert_eq!(here.options[&fps], "120");
+    here.take(&tool, true);
+    assert_eq!(here.options[&fps], "60");
+}
+
+#[test]
+fn the_apps_own_keys_stay_free() {
+    let to = |key: &str| candidates(&Key::parse(key).unwrap());
+    assert_eq!(to("1"), ["Ctrl+Alt+1"]);
+    assert_eq!(to("Shift+2"), ["Ctrl+Alt+Shift+2"]);
+    assert_eq!(to("Delete"), ["Alt+Delete"]);
+    assert_eq!(to("Shift+H"), ["Alt+Shift+H", "Ctrl+Alt+Shift+H"]);
+    // What someone chose is what they get.
+    assert_eq!(to("Alt+1"), ["Alt+1"]);
+    assert_eq!(to("F1"), ["F1"]);
+}

@@ -13,8 +13,12 @@ const IMPORT: Handler = |this, _, cx| this.import(cx);
 const FILE: Handler = |this, window, cx| this.choose(false, window, cx);
 const FOLDER: Handler = |this, window, cx| this.choose(true, window, cx);
 const OPEN: Handler = |this, window, cx| {
-    let action = Action::Go(Destination::Tab(this.opens));
-    this.leave(Some(action), window, cx);
+    let desktop = this.desktop.clone();
+    this.leave(Some(Action::Go(Destination::Tab(this.opens))), window, cx);
+    if this.opens == Tab::Settings {
+        let page = Action::SettingsPage(super::views::SettingsPage::Hotkeys);
+        let _ = desktop.update(cx, |desktop, cx| desktop.action(page, window, cx));
+    }
 };
 
 /// Fades a part in while it slides up to its place.
@@ -38,6 +42,7 @@ impl Wizard {
             Page::Offers => ("Close", CLOSE),
             Page::Nothing => ("Choose a file…", FILE),
             Page::Done if self.opens == Tab::Saves => ("Open Saves", OPEN),
+            Page::Done if self.opens == Tab::Settings => ("Open Hotkeys", OPEN),
             Page::Done => ("Open Hits", OPEN),
             Page::Failed => ("Try again", IMPORT),
         })

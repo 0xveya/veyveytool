@@ -1,8 +1,9 @@
 //! Taking over what other hit counters have, all at once or a single run.
 use super::*;
 use crate::import::{
-    Imported,
+    Folders, Imported,
     hits::{Here, detail, find, library, wanted},
+    tools,
 };
 use palette::PickItem;
 use veyveytool_hits::import::Found;
@@ -47,7 +48,7 @@ impl Desktop {
 
     /// Offers what was found on this computer, and a file of one's own.
     pub(super) fn find_counters(&mut self, cx: &mut Context<Self>) {
-        let search = cx.background_spawn(async { find() });
+        let search = cx.background_spawn(async { find(&Folders::all()) });
         cx.spawn(async move |this, cx| {
             let found = search.await;
             let _ = this.update(cx, |this, cx| {
@@ -207,5 +208,34 @@ impl Desktop {
             self.count_run(&run, cx);
         }
         imported
+    }
+
+    /// What other practice tools' hotkeys and options would add to.
+    pub(in crate::app) fn what_is_set_here(&self) -> tools::Here {
+        let shortcuts = self.snapshot.ds1_settings.hotkeys.clone();
+        tools::Here::with(self.hotkeys.config.clone(), shortcuts)
+    }
+
+    /// Takes over other practice tools' hotkeys and options.
+    pub(in crate::app) fn take_tools(
+        &mut self,
+        found: &[(Box<tools::Found>, bool)],
+        imported: &mut Imported,
+        cx: &mut Context<Self>,
+    ) {
+        let mut here = self.what_is_set_here();
+        for (found, may_replace) in found {
+            tools::take(&mut here, found, *may_replace, imported);
+        }
+        if let Err(error) = here.save_options() {
+            imported.errors.push(format!("Attach options: {error:#}"));
+        }
+        self.hotkeys.config = here.hotkeys;
+        self.save_now(saver::SaveTarget::Hotkeys, cx);
+        self.restart_hotkey_listener(cx);
+        // Reads the options anew, which an attached game does all the time.
+        if self.snapshot.connection.is_none() && self.practice.pending.is_none() {
+            self.request(Request::Game(self.context().game));
+        }
     }
 }
