@@ -4,14 +4,17 @@
     <meta charset="utf-8" />
     <title>Bar</title>
     <style>
+      @font-face {
+        font-family: "Fontdiner Swanky";
+        src: url("/fonts/fontdiner-swanky.ttf");
+        font-display: swap;
+      }
+
       :root {
-        --accent: #e8b75c;
-        --hit: #ff7a66;
-        --clean: #8fd6a4;
         --plate: 78%;
         --size: 24px;
-        --font: "Segoe UI", system-ui, sans-serif;
-        color: #f4efe6;
+        --own-font: "Segoe UI", system-ui, sans-serif;
+        --font: var(--own-font);
         font: 600 var(--size) / 1.2 var(--font);
         font-variant-numeric: tabular-nums;
       }
@@ -25,8 +28,10 @@
       main {
         padding: 0.45em 0.8em 0.55em;
         border-radius: 0.4em;
-        background: rgb(16 14 13 / var(--plate));
-        text-shadow: 0 0.05em 0.15em rgb(0 0 0 / 80%);
+        background: rgb(var(--back) / var(--plate));
+        color: var(--text);
+        /* Readable on any game when the plate is see-through. */
+        text-shadow: var(--shadow);
       }
       #line {
         display: flex;
@@ -47,7 +52,7 @@
         white-space: nowrap;
       }
       dt {
-        color: rgb(244 239 230 / 72%);
+        color: var(--quiet);
         font-size: 0.65em;
       }
       dd {
@@ -66,7 +71,7 @@
       li {
         flex: 1;
         block-size: 0.22em;
-        background: rgb(244 239 230 / 22%);
+        background: var(--later);
         transition: background-color 0.25s;
       }
       li.is-done {
@@ -108,15 +113,8 @@
 
     <script>
       "use strict";
-      const FIRST = {
-        accent: "",
-        font: "",
-        size: 24,
-        plate: 78,
-        attempts: true,
-        best: true,
-        time: false,
-      };
+      const { WHITE, isHex, parse, mix, css, ink, readable } = veyveytool.colors;
+      const PLAIN = { accent: "#f5a3c7", back: "#100e10", hit: "#ff7a66", clean: "#8fd6a4" };
       const root = document.documentElement;
       const get = (id) => document.getElementById(id);
 
@@ -136,15 +134,32 @@
         element.classList.add("is-new");
       }
 
+      function paint(style) {
+        const [accent, back, hit, clean] = ["accent", "back", "hit", "clean"].map((kind) =>
+          parse(isHex(style[kind]) ? style[kind] : PLAIN[kind]),
+        );
+        const over = ink(back);
+        const colors = {
+          back: back.join(" "),
+          text: css(over),
+          quiet: css(readable(mix(over, back, 0.35), [back], over)),
+          later: css(over, 24),
+          // Stripes are easier to see than text.
+          accent: css(readable(accent, [back], over, 3)),
+          hit: css(readable(hit, [back], over)),
+          clean: css(readable(clean, [back], over)),
+          shadow: over === WHITE ? "0 0.05em 0.15em rgb(0 0 0 / 80%)" : "none",
+        };
+        for (const [name, color] of Object.entries(colors)) root.style.setProperty(`--${name}`, color);
+      }
+
       let last;
       veyveytool.listen(({ scene, style }) => {
-        style = { ...FIRST, ...style };
-        const set = (name, value) =>
-          value ? root.style.setProperty(name, value) : root.style.removeProperty(name);
-        set("--accent", style.accent);
-        set("--font", style.font && `"${style.font}", system-ui, sans-serif`);
-        set("--size", `${style.size}px`);
-        set("--plate", `${style.plate}%`);
+        paint(style);
+        root.style.setProperty("--size", `${style.size}px`);
+        root.style.setProperty("--plate", `${style.plate}%`);
+        if (style.font) root.style.setProperty("--font", `"${style.font}", var(--own-font)`);
+        else root.style.removeProperty("--font");
         for (const part of document.querySelectorAll("[data-kind]")) {
           part.hidden = !style[part.dataset.kind];
         }

@@ -268,7 +268,7 @@ fn design_file(
          frame-ancestors 'self' http://127.0.0.1:{port} http://localhost:{port}\r\n"
     );
     let name = path.rsplit('/').next().unwrap_or(path);
-    if let Some(file) = (design.feed).file(name, &live.scene(), &design.style, now_ms()) {
+    if let Some(file) = (design.feed).file(name, &live.scene(), &design.whole_style(), now_ms()) {
         let kind = "text/html; charset=utf-8";
         return reply(stream, "200 OK", kind, &policy, file.as_bytes());
     }
@@ -424,7 +424,7 @@ mod tests {
         let first = message(&mut page);
         let url = first["design"].as_str().unwrap();
         assert!(
-            url.starts_with(&format!("http://splits.localhost:{port}/?v=")),
+            url.starts_with(&format!("http://{FIRST}.localhost:{port}/?v=")),
             "{url}"
         );
         assert_eq!(stream.connected(), 1);

@@ -7,7 +7,9 @@ Code ported or adapted (GPL-3.0 unless noted):
 | [gubtool](https://github.com/scolopendraa/gubtool) (GPL-3.0) | Reference for game crates, practice commands and travel catalogs; DS2/ER enemy names |
 | [TarnishedTool](https://github.com/borgCode/TarnishedTool) (MIT, Shilkey/borgCode) | Elden Ring practice controls, signatures, offsets, hooks (`crates/games/er`) |
 | [SilkySouls](https://github.com/borgCode/SilkySouls) (MIT, Shilkey/borgCode) | DSR practice tools, act repetition hooks, 23 global hotkey actions (`crates/games/ds1`) |
-| [AutoHitCounter](https://github.com/borgCode/AutoHitCounter) (MIT, Shilkey/borgCode) | Counting hits in DSR, DS2, DS3 and Elden Ring: hooks and where they go (`hits` in `crates/games/{ds1,ds2,ds3,er}`); the flags Dark Souls III sets when a boss dies |
+| [AutoHitCounter](https://github.com/borgCode/AutoHitCounter) (MIT, Shilkey/borgCode) | Counting hits in DSR, DS2, DS3 and Elden Ring: hooks and where they go (`hits` in `crates/games/{ds1,ds2,ds3,er}`); the flags Dark Souls III sets when a boss dies; the overlay's look (`crates/stream/web/list.html`) |
+| [HitCounterManager](https://github.com/topeterk/HitCounterManager) (MIT, Peter Kirmeier) | The looks of its pink and classic designs (`crates/stream/web/list.html`), what its pages ask for (`crates/stream/src/feed/hcm.rs`) |
+| [peepoRun](https://github.com/cometpuppy/peeporun) (MIT, Comet) | The look of its overlay (`crates/stream/web/list.html`) |
 | [DSR-Gadget](https://github.com/JKAnderson/DSR-Gadget) | DSR memory layout references (`crates/games/ds1`) |
 | [fromsoftware-rs](https://github.com/vswarte/fromsoftware-rs) (non-AI variants of MIT and Apache-2.0; no code copied) | Game class layout references |
 | [Nuxe](https://github.com/JKAnderson/Nuxe) | `crates/unpacker` Rust port |
@@ -41,6 +43,8 @@ References, libraries, and data:
 - [AutoHitCounter](https://github.com/borgCode/AutoHitCounter) (MIT): `LICENSE.AutoHitCounter` in `crates/games/{ds1,ds2,ds3,er}/src/resources`
 - [BinderKeys](https://github.com/JKAnderson/BinderKeys) (Apache-2.0): [`crates/unpacker/data/binder-keys/LICENSE`](crates/unpacker/data/binder-keys/LICENSE)
 - [Material Symbols](https://fonts.google.com/icons) icons (Apache-2.0): [`assets/icons/LICENSE`](assets/icons/LICENSE)
+- [HitCounterManager](https://github.com/topeterk/HitCounterManager) and [peepoRun](https://github.com/cometpuppy/peeporun) (MIT), like AutoHitCounter: `LICENSE.*` in [`crates/stream/web`](crates/stream/web)
+- [Fontdiner Swanky](https://fonts.google.com/specimen/Fontdiner+Swanky) font (Apache-2.0): [`crates/stream/web/fonts/LICENSE.FontdinerSwanky`](crates/stream/web/fonts/LICENSE.FontdinerSwanky)
 - [Smithbox](https://github.com/vawser/Smithbox) name aliases (GPL-3.0): [`crates/names/data/SOURCE`](crates/names/data/SOURCE)
 - Enemy name tables in `crates/inspector/data/` (DS1–DS3, ER) and original map pin icons in `assets/map-icons/` are GPL-3.0.
 - The 2D maps in [`data/maps/tables`](data/maps/README.md) are made by `mise run maps:build` from installed games and the travel catalogs.

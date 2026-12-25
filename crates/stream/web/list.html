@@ -1,0 +1,731 @@
+<!doctype html>
+<!-- The looks "pink" and "classic" are after the designs of HitCounterManager
+     (https://github.com/topeterk/HitCounterManager),
+     MIT License, Copyright (c) 2016-2026 Peter Kirmeier;
+     "autohitcounter" is after the overlay of AutoHitCounter
+     (https://github.com/borgCode/AutoHitCounter), MIT License, Shilkey;
+     "peeporun" is after the overlay of peepoRun
+     (https://github.com/cometpuppy/peeporun),
+     MIT License, Copyright (c) 2026 Comet. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Hits per split</title>
+    <style>
+      @font-face {
+        font-family: "Fontdiner Swanky";
+        src: url("/fonts/fontdiner-swanky.ttf");
+        font-display: swap;
+      }
+
+      :root {
+        --plate: 86%;
+        --size: 20px;
+        --own-font: "Segoe UI", system-ui, sans-serif;
+        --font: var(--own-font);
+        --high: 1.4rem;
+        --side: 0.7rem;
+        font: 600 var(--size) / 1 var(--font);
+        font-variant-numeric: tabular-nums;
+      }
+
+      body {
+        margin: 0;
+        overflow: hidden;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      main {
+        display: flex;
+        flex-direction: column;
+        box-sizing: border-box;
+        padding-block: 0.4rem 0.1rem;
+        overflow: hidden;
+        border-radius: 0.5rem;
+        background: rgb(var(--back) / var(--plate));
+        color: var(--text);
+        /* Readable on any game when the plate is see-through. */
+        text-shadow: var(--shadow);
+      }
+
+      /* Every line has the same columns, whatever its text size. */
+      .line {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) var(--columns);
+        flex: none;
+        align-items: center;
+        box-sizing: border-box;
+        block-size: var(--high);
+        padding-inline: var(--side);
+      }
+      .line > :not(:first-child) {
+        text-align: end;
+      }
+      .row .name,
+      .row .time {
+        font-size: 0.92rem;
+      }
+      .name {
+        display: flex;
+        align-items: center;
+        line-height: 1.4;
+        white-space: nowrap;
+      }
+      .text {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      #title {
+        display: flex;
+        flex: none;
+        gap: 0.4rem;
+        justify-content: center;
+        padding: 0 var(--side) 0.35rem;
+        color: var(--strong);
+        font-size: 1.15rem;
+        line-height: 1.3;
+        white-space: nowrap;
+      }
+      #game {
+        display: none;
+      }
+      #run {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      #head {
+        border-block-start: 0.1rem solid var(--line);
+        font-size: 0.8rem;
+      }
+      #bar {
+        display: flex;
+        flex: none;
+        gap: 0.1rem;
+        block-size: 0.35rem;
+        margin: 0 var(--side) 0.45rem;
+      }
+      /* With very many the gaps would be all there is. */
+      #bar.is-long {
+        gap: 0;
+      }
+      #bar i {
+        flex: 1;
+        border-radius: 0.1rem;
+        background: var(--later);
+      }
+      #bar .is-done {
+        background: var(--clean);
+      }
+      #bar .is-hit {
+        background: var(--hit);
+      }
+      #bar .is-now {
+        box-shadow: 0 0 0 0.1rem #fff;
+      }
+
+      /* Only this part moves when there are more splits than fit. */
+      #window {
+        box-sizing: border-box;
+        overflow: hidden;
+        border-block: 0.1rem solid var(--line);
+      }
+      .row:nth-child(even) {
+        background: var(--even);
+      }
+      .row {
+        transition: background-color 0.25s;
+      }
+      .row.is-done .hits {
+        color: var(--clean);
+      }
+      .row.is-hit .hits {
+        color: var(--hit);
+        font-weight: 800;
+      }
+      .row.is-now {
+        background: var(--now);
+        color: var(--on-now);
+      }
+      .is-better {
+        color: var(--clean);
+      }
+      .is-worse {
+        color: var(--hit);
+      }
+      .is-gold:not(.is-now) .time {
+        color: var(--gold);
+      }
+      .area .name {
+        color: var(--strong);
+        font-size: 0.8rem;
+        letter-spacing: 0.02em;
+      }
+      .area:not(.is-folded) .name {
+        padding-block-start: 0.15rem;
+      }
+      .is-under .name {
+        padding-inline-start: 0.7rem;
+      }
+      .flag {
+        flex: none;
+        inline-size: 0.75rem;
+        block-size: 0.75rem;
+        margin-inline-start: 0.35rem;
+        fill: var(--gold);
+      }
+      #total {
+        block-size: 1.8rem;
+        color: var(--strong);
+        font-size: 1.1rem;
+      }
+
+      /* Red can't be read on the current split's color, so it's turned around. */
+      :is([data-theme="pink"], [data-theme="classic"]) .is-now > * {
+        color: var(--on-now);
+      }
+      :is([data-theme="pink"], [data-theme="classic"]) .is-now.is-hit .count {
+        margin-inline-end: -0.35rem;
+        padding: 0.12rem 0.35rem;
+        border-radius: 0.25rem;
+        background: #fff;
+        color: #a80f0f;
+        text-shadow: none;
+      }
+
+      [data-theme="splits"] {
+        --high: 1.65rem;
+        --side: 0.9rem;
+        font-weight: 500;
+      }
+      [data-theme="splits"] main {
+        padding-block: 0.7rem 0.3rem;
+      }
+      [data-theme="splits"] #title {
+        justify-content: space-between;
+        color: var(--on-now);
+        font-size: 1rem;
+        font-weight: 650;
+      }
+      [data-theme="splits"] #attempt {
+        color: var(--strong);
+      }
+      [data-theme="splits"] #head {
+        border: 0;
+        font-size: 0.72rem;
+      }
+      [data-theme="splits"] #window {
+        border: 0;
+      }
+      [data-theme="splits"] :is(.row .name, .row .time) {
+        font-size: 1rem;
+      }
+      [data-theme="splits"] .area .name {
+        font-size: 0.8rem;
+        font-weight: 650;
+      }
+      [data-theme="splits"] .is-now {
+        box-shadow: inset 0.22rem 0 var(--line);
+        font-weight: 650;
+      }
+      [data-theme="splits"] #total {
+        block-size: 2.1rem;
+        color: var(--on-now);
+        font-size: 1rem;
+        font-weight: 700;
+      }
+
+      [data-theme="autohitcounter"] {
+        --high: 1.8rem;
+        --side: 0.5rem;
+        font-weight: 400;
+      }
+      [data-theme="autohitcounter"] main {
+        padding-block: 0.15rem 0;
+        border-radius: 0;
+      }
+      [data-theme="autohitcounter"] #title {
+        padding-block: 0.2rem 0.35rem;
+        color: var(--text);
+        font-weight: 600;
+      }
+      [data-theme="autohitcounter"] #head {
+        border: 0;
+        font-size: 0.75rem;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+      [data-theme="autohitcounter"] #window {
+        border-width: 1px;
+        border-color: rgb(255 255 255 / 10%);
+      }
+      [data-theme="autohitcounter"] .row {
+        padding-inline-start: calc(var(--side) - 0.19rem);
+        border-inline-start: 0.19rem solid transparent;
+      }
+      [data-theme="autohitcounter"] .row .name {
+        font-size: 1rem;
+      }
+      [data-theme="autohitcounter"] .is-done:not(.area) {
+        background: var(--tint-clean);
+      }
+      [data-theme="autohitcounter"] .is-done.is-hit:not(.area) {
+        background: var(--tint-hit);
+      }
+      [data-theme="autohitcounter"] .is-hit .hits {
+        color: var(--gold);
+        font-weight: inherit;
+      }
+      [data-theme="autohitcounter"] .is-farthest {
+        border-color: #ffe766;
+      }
+      [data-theme="autohitcounter"] .is-now {
+        border-color: var(--clean);
+      }
+      [data-theme="autohitcounter"] .is-now.is-hit {
+        border-color: var(--hit);
+        background: var(--now-hit);
+      }
+      [data-theme="autohitcounter"] .flag {
+        display: none;
+      }
+      [data-theme="autohitcounter"] .area .name {
+        color: var(--quiet);
+        font-size: 0.85rem;
+        font-weight: 700;
+      }
+      [data-theme="autohitcounter"] #total {
+        color: var(--text);
+        font-size: 1rem;
+      }
+      [data-theme="autohitcounter"] #total .name {
+        color: var(--strong);
+      }
+
+      [data-theme="peeporun"] {
+        --own-font: Consolas, "Courier New", monospace;
+        --high: 1.6rem;
+        --side: 0.25rem;
+        font-weight: 400;
+      }
+      [data-theme="peeporun"] main {
+        padding: 0.7rem 0.9rem 0.5rem;
+        border: 2px solid var(--line);
+        border-radius: 0.6rem;
+      }
+      [data-theme="peeporun"] #title {
+        flex-wrap: wrap;
+        justify-content: start;
+        padding-block-end: 0.5rem;
+        font-size: 0.85rem;
+        font-style: italic;
+      }
+      [data-theme="peeporun"] #game {
+        display: block;
+        flex: 0 0 100%;
+        overflow: hidden;
+        font-size: 1.2rem;
+        font-style: normal;
+        font-weight: 700;
+        text-overflow: ellipsis;
+      }
+      [data-theme="peeporun"] #head {
+        border: 0;
+        color: var(--quiet);
+        font-weight: 700;
+      }
+      [data-theme="peeporun"] #window {
+        border-width: 1px;
+        border-color: rgb(255 255 255 / 22%);
+      }
+      [data-theme="peeporun"] :is(.row .name, .row .time) {
+        font-size: 1rem;
+      }
+      [data-theme="peeporun"] .row:nth-child(even):not(.is-now) {
+        background: none;
+      }
+      [data-theme="peeporun"] .is-done:not(.area) > * {
+        color: var(--clean);
+      }
+      [data-theme="peeporun"] .is-done.is-hit:not(.area) > * {
+        color: var(--hit);
+        font-weight: inherit;
+      }
+      [data-theme="peeporun"] .is-now {
+        border-radius: 0.25rem;
+        text-shadow: none;
+      }
+      [data-theme="peeporun"] .is-now.row > * {
+        color: var(--on-now);
+        font-weight: inherit;
+      }
+      [data-theme="peeporun"] .is-now.is-hit {
+        background: var(--now-hit);
+      }
+      [data-theme="peeporun"] .area .name {
+        font-size: 0.85rem;
+      }
+      [data-theme="peeporun"] #total {
+        font-size: 1rem;
+        font-weight: 700;
+      }
+
+      .count {
+        display: inline-block;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .count.is-new {
+          animation: land 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+        }
+      }
+      @keyframes land {
+        from {
+          transform: scale(1.8);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main role="table" aria-label="Hits per split" hidden>
+      <div id="title" role="caption">
+        <span id="game"></span>
+        <span id="run"></span>
+        <span id="attempt"></span>
+      </div>
+      <div id="head" class="line" role="row">
+        <span class="name" role="columnheader"></span>
+        <span class="hits" role="columnheader"></span>
+        <span class="ahead" role="columnheader">Diff</span>
+        <span class="best" role="columnheader">PB</span>
+        <span class="time" role="columnheader">Time</span>
+      </div>
+      <div id="bar" aria-hidden="true"></div>
+      <div id="window" role="rowgroup"></div>
+      <div id="total" class="line" role="row">
+        <span class="name" role="rowheader">Total</span>
+        <span class="hits" role="cell"><span class="count"></span></span>
+        <span class="ahead" role="cell"></span>
+        <span class="best" role="cell"></span>
+        <span class="time" role="cell"></span>
+      </div>
+    </main>
+    <template id="row">
+      <div class="line row" role="row">
+        <span class="name" role="rowheader"><span class="text"></span></span>
+        <span class="hits" role="cell"><span class="count"></span></span>
+        <span class="ahead" role="cell"></span>
+        <span class="best" role="cell"></span>
+        <span class="time" role="cell"></span>
+      </div>
+    </template>
+    <template id="flag">
+      <svg class="flag" viewBox="0 0 16 16"><path d="M2 0h2v1h11l-3 4 3 4H4v7H2z" /></svg>
+    </template>
+
+    <script>
+      "use strict";
+      const { WHITE, BLACK, isHex, parse, mix, css, ink, readable } = veyveytool.colors;
+
+      // One with a text color is a plain plate; in the others everything takes
+      // on the main color.
+      const THEMES = {
+        pink: { accent: "#ff0099", back: "#22061a", hit: "#ff6a4d", hits: "Now" },
+        classic: {
+          accent: "#d8d8d8",
+          back: "#0e100e",
+          hit: "#ff6b5e",
+          clean: "#4fe06c",
+          now: "#0b6b22",
+          hits: "Now",
+        },
+        splits: {
+          accent: "#f5a3c7",
+          back: "#100e10",
+          hit: "#ff7a66",
+          clean: "#8fd6a4",
+          text: "#c9c4cc",
+        },
+        autohitcounter: {
+          accent: "#c47fd4",
+          back: "#101010",
+          hit: "#ff4c4c",
+          clean: "#00cc66",
+          text: "#e0e0e0",
+          gold: "#e39a50",
+        },
+        peeporun: {
+          accent: "#ffd400",
+          back: "#141414",
+          hit: "#ff5f5f",
+          clean: "#5fd75f",
+          text: "#e4e4e4",
+        },
+      };
+      const WIDTHS = { hits: "2rem", ahead: "2rem", best: "1.8rem", time: "var(--time)" };
+      const root = document.documentElement;
+      const find = (query) => document.querySelector(query);
+      const [main, frame, bar, head, total] = ["main", "#window", "#bar", "#head", "#total"].map(find);
+
+      /** The lines that are shown, by what they're for. */
+      const shown = new Map();
+      /** How far the splits were moved last. */
+      let scrolled;
+
+      const signed = (by) => (by > 0 ? `+${by}` : by < 0 ? `−${-by}` : "0");
+      const clock = (ms) => {
+        const seconds = Math.floor(ms / 1000);
+        const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
+        const two = (part) => String(part).padStart(2, "0");
+        return h ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
+      };
+
+      /** Shows a number, and makes it land when it goes up. */
+      function count(line, hits) {
+        const count = line.querySelector(".count");
+        const before = Number(count.textContent || hits);
+        count.textContent = hits;
+        if (hits <= before) return;
+        count.classList.remove("is-new");
+        void count.offsetWidth;
+        count.classList.add("is-new");
+      }
+
+      function fill(line, { hits, best, ms, isStarted, ahead }) {
+        const [by, pb, time] = [".ahead", ".best", ".time"].map((kind) => line.querySelector(kind));
+        count(line, hits);
+        line.querySelector(".count").hidden = !isStarted;
+        const canCompare = isStarted && ahead !== null;
+        by.textContent = canCompare ? signed(ahead) : "";
+        by.classList.toggle("is-worse", canCompare && ahead > 0);
+        by.classList.toggle("is-better", canCompare && ahead < 0);
+        pb.textContent = best ?? "–";
+        time.textContent = ms ? clock(ms) : "";
+      }
+
+      /** Every color, from the few that were chosen. */
+      function paint(style, name) {
+        const theme = THEMES[name];
+        const pick = (kind) => (isHex(style[kind]) ? style[kind] : theme[kind]);
+        const accent = parse(pick("accent"));
+        // A chosen main color tints the back too, unless that was chosen as
+        // well.
+        const isRetinted = !theme.text && isHex(style.accent) && !isHex(style.back);
+        const back = isRetinted ? mix(accent, BLACK, 0.88) : parse(pick("back"));
+        const over = ink(back);
+        const [chosenHit, chosenClean] = ["hit", "clean"].map((kind) => pick(kind) && parse(pick(kind)));
+
+        // Text has to be read on every one of these.
+        const even = theme.text ? mix(back, over, 0.05) : mix(back, accent, 0.1);
+        const backs = [back, even];
+        if (name === "autohitcounter") {
+          backs.push(...[chosenHit, chosenClean].map((color) => mix(back, color, 0.17)));
+        }
+        if (name === "splits") backs.push(mix(back, over, 0.14));
+
+        const plain = theme.text ? parse(theme.text) : mix(accent, over, 0.72);
+        const text = readable(plain, backs, over, 7);
+        const strong = readable(theme.text ? accent : mix(accent, over, 0.5), backs, over);
+        const hit = readable(chosenHit, backs, over);
+        let clean = chosenClean ? readable(chosenClean, backs, over) : strong;
+        // Not to be mistaken for a hit.
+        const apart = Math.hypot(...clean.map((part, i) => part - hit[i]));
+        if (apart < 90 && !isHex(style.clean)) clean = text;
+
+        const plate = theme.now && !isHex(style.accent) ? parse(theme.now) : accent;
+        let now = readable(plate, [WHITE], BLACK, 6);
+        let nowHit = now;
+        let onNow = WHITE;
+        if (name === "splits") [now, onNow] = [mix(back, over, 0.14), over];
+        if (name === "autohitcounter") {
+          [now, nowHit, onNow] = [mix(back, clean, 0.1), mix(back, hit, 0.1), text];
+        }
+        if (name === "peeporun") {
+          [now, nowHit, onNow] = [mix(clean, WHITE, 0.2), mix(hit, WHITE, 0.25), BLACK];
+        }
+        const colors = {
+          back: back.join(" "),
+          even: theme.text ? css(over, 5) : css(accent, 10),
+          line: css(accent),
+          text: css(text),
+          quiet: css(readable(mix(text, back, 0.4), backs, over)),
+          strong: css(strong),
+          clean: css(clean),
+          hit: css(hit),
+          now: css(now),
+          "now-hit": css(nowHit),
+          "on-now": css(onNow),
+          "tint-clean": css(chosenClean ?? clean, 17),
+          "tint-hit": css(chosenHit, 17),
+          later: css(text, 24),
+          gold: css(readable(parse(theme.gold ?? "#ffc861"), backs, over)),
+          shadow: over === WHITE ? "0 0.06rem 0.12rem rgb(0 0 0 / 75%)" : "none",
+        };
+        for (const [name, color] of Object.entries(colors)) root.style.setProperty(`--${name}`, color);
+      }
+
+      function looks(style, theme) {
+        root.dataset.theme = theme;
+        paint(style, theme);
+        root.style.setProperty("--size", `${style.size}px`);
+        root.style.setProperty("--plate", `${style.plate}%`);
+        if (style.font) root.style.setProperty("--font", `"${style.font}", var(--own-font)`);
+        else root.style.removeProperty("--font");
+        const kinds = Object.keys(WIDTHS).filter((kind) => kind === "hits" || style[kind]);
+        root.style.setProperty("--columns", kinds.map((kind) => WIDTHS[kind]).join(" "));
+        // The total is the longest time.
+        const digits = total.querySelector(".time").textContent.length;
+        root.style.setProperty("--time", `${0.5 + 0.6 * Math.max(digits, 4)}rem`);
+        for (const kind of Object.keys(WIDTHS)) {
+          for (const cell of main.querySelectorAll(`.${kind}`)) cell.hidden = !kinds.includes(kind);
+        }
+      }
+
+      /**
+       * What is shown, in order: splits by their index, and games and areas
+       * with their first split and the one after their last. Those the run
+       * isn't in can be folded into one line.
+       */
+      function lines({ splits, at }, areas) {
+        const end = (from, isSame) => {
+          let to = from + 1;
+          while (to < splits.length && isSame(splits[to], splits[from])) to += 1;
+          return to;
+        };
+        const isGame = (a, b) => a.game === b.game;
+        const isArea = (a, b) => isGame(a, b) && a.group === b.group;
+        const isElsewhere = (from, to) => areas === "fold" && (at < from || at >= to);
+        const lines = [];
+        for (let from = 0; from < splits.length; ) {
+          const { game, group } = splits[from];
+          if (game && areas !== "off" && (from === 0 || !isGame(splits[from - 1], splits[from]))) {
+            const to = end(from, isGame);
+            const isFolded = isElsewhere(from, to);
+            lines.push({ key: `game ${from}`, name: game, from, to, isFolded });
+            if (isFolded) {
+              from = to;
+              continue;
+            }
+          }
+          let to = from + 1;
+          if (group && areas !== "off") {
+            to = end(from, isArea);
+            const isFolded = isElsewhere(from, to);
+            // One split of its own says more than its area.
+            if (!isFolded || to - from > 1) {
+              lines.push({ key: `area ${from}`, name: group, from, to, isFolded });
+            }
+            if (isFolded && to - from > 1) {
+              from = to;
+              continue;
+            }
+          }
+          for (; from < to; from += 1) lines.push({ key: `split ${from}`, split: from });
+        }
+        return lines;
+      }
+
+      function line(key) {
+        const line = shown.get(key) ?? find("#row").content.firstElementChild.cloneNode(true);
+        shown.set(key, line);
+        return line;
+      }
+
+      function splitLine({ splits, at, farthest }, { key, split: index }) {
+        const [split, row] = [splits[index], line(key)];
+        row.className = "line row";
+        row.classList.toggle("is-now", index === at);
+        row.classList.toggle("is-done", split.isDone);
+        row.classList.toggle("is-hit", split.hits > 0);
+        row.classList.toggle("is-farthest", index === farthest);
+        row.classList.toggle("is-gold", split.isDone && split.ms > 0 && split.ms <= split.goldMs);
+        row.querySelector(".text").textContent = split.name;
+        row.querySelector(".flag")?.remove();
+        if (index === farthest) row.firstElementChild.append(find("#flag").content.cloneNode(true));
+        const ahead = split.best === null ? null : split.hits - split.best;
+        fill(row, { ...split, ahead, isStarted: split.isDone || index <= at });
+        return row;
+      }
+
+      function areaLine({ splits, at }, { key, name, from, to, isFolded }) {
+        const row = line(key);
+        const all = splits.slice(from, to);
+        const sum = (kind) => all.reduce((sum, split) => sum + (split[kind] ?? 0), 0);
+        const [hits, ms] = [sum("hits"), sum("ms")];
+        const best = all.every((split) => split.best === null) ? null : sum("best");
+        const isDone = at >= to;
+        row.className = "line row area";
+        row.classList.toggle("is-folded", isFolded);
+        row.classList.toggle("is-done", isFolded && isDone);
+        row.classList.toggle("is-hit", isFolded && hits > 0);
+        row.querySelector(".text").textContent = name;
+        fill(row, { hits, best, ms, isStarted: isDone, ahead: best === null ? null : hits - best });
+        // Its splits are right below and say it themselves.
+        for (const cell of [...row.children].slice(1)) cell.style.visibility = isFolded ? "" : "hidden";
+        return row;
+      }
+
+      veyveytool.listen(({ scene, style }) => {
+        const { splits, at } = scene;
+        const theme = style.theme in THEMES ? style.theme : "pink";
+        const isAuto = theme === "autohitcounter";
+        main.hidden = !splits.length;
+
+        const attempt = style.attempts ? `#${scene.attempts + 1}` : "";
+        find("#title").hidden = !style.title;
+        find("#game").textContent = scene.game;
+        find("#run").textContent = scene.run;
+        find("#attempt").textContent = isAuto ? "" : attempt;
+        const place = `Split ${Math.min(at + 1, splits.length)}/${splits.length}`;
+        head.querySelector(".name").textContent = isAuto || !style.title ? `${place} ${attempt}` : place;
+        head.querySelector(".hits").textContent = THEMES[theme].hits ?? "Hits";
+
+        bar.hidden = !style.bar;
+        bar.classList.toggle("is-long", splits.length > 60);
+        while (bar.children.length > splits.length) bar.lastElementChild.remove();
+        while (bar.children.length < splits.length) bar.append(document.createElement("i"));
+        splits.forEach((split, index) => {
+          const { classList } = bar.children[index];
+          classList.toggle("is-now", index === at);
+          classList.toggle("is-done", split.isDone);
+          classList.toggle("is-hit", split.hits > 0);
+        });
+
+        const rows = lines(scene, style.areas).map((line) =>
+          "split" in line ? splitLine(scene, line) : areaLine(scene, line),
+        );
+        for (const [key, line] of shown) if (!rows.includes(line)) shown.delete(key);
+        // Only if they're others: setting them anew would stop animations.
+        if (rows.length !== frame.children.length || rows.some((row, i) => row !== frame.children[i])) {
+          frame.replaceChildren(...rows);
+        }
+        fill(total, {
+          hits: scene.hits,
+          best: scene.bestHits,
+          ms: scene.timeMs,
+          ahead: scene.aheadBy,
+          isStarted: true,
+        });
+        looks(style, theme);
+
+        // Whole rows only, as many as there's room for.
+        const high = rows[0]?.getBoundingClientRect().height ?? 0;
+        if (!high) return;
+        const around = main.offsetHeight - frame.offsetHeight;
+        const edges = frame.offsetHeight - frame.clientHeight;
+        const room = Math.max(1, Math.floor((innerHeight - around - edges) / high));
+        const visible = Math.min(style.rows || room, room, rows.length);
+        frame.style.blockSize = `${high * visible + edges}px`;
+        // The current split stays a third from the top.
+        const now = rows.findIndex((row) => row.classList.contains("is-now"));
+        const first = Math.max(0, Math.round((now < 0 ? rows.length : now) - visible / 3));
+        const top = Math.min(first, rows.length - visible) * high;
+        // Only when it changes: scrolling anew would hold up what's under way.
+        if (top === scrolled) return;
+        const isCalm = scrolled === undefined || matchMedia("(prefers-reduced-motion: reduce)").matches;
+        scrolled = top;
+        frame.scrollTo({ top, behavior: isCalm ? "auto" : "smooth" });
+      });
+    </script>
+  </body>
+</html>
