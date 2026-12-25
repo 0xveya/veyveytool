@@ -478,7 +478,7 @@ fn preset_menu(kind: Kind, cx: &Context<Desktop>) -> impl IntoElement + use<> {
         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
             menu.item(Desktop::menu_action(
                 &desktop,
-                "Import TarnishedTool file…",
+                "Import TarnishedTool file",
                 Action::Preset(PresetAction::ImportFile(kind)),
             ))
             .item(Desktop::menu_action(
@@ -489,7 +489,7 @@ fn preset_menu(kind: Kind, cx: &Context<Desktop>) -> impl IntoElement + use<> {
             .separator()
             .item(Desktop::menu_action(
                 &desktop,
-                "Export to file…",
+                "Export to file",
                 Action::Preset(PresetAction::ExportFile(kind)),
             ))
             .item(Desktop::menu_action(

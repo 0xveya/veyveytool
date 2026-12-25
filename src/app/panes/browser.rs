@@ -162,7 +162,7 @@ impl Desktop {
             .gap_2()
             .pt_1()
             .child(top)
-            .children((count == 0).then(|| self.no_matches(context, Field::Filter, cx)))
+            .children((count == 0).then(|| muted("No matches").px_3()))
             .child(
                 div()
                     .relative()

@@ -18,6 +18,8 @@ since your build.
   belongs together is in named groups, and the controls have the full height.
 - Lists of places and items show twice as many entries, with their category in
   a column of its own.
+- The filter field has a button that clears it, and panes without a match just
+  say so.
 
 ### Fixed
 

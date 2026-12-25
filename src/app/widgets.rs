@@ -71,7 +71,7 @@ impl Desktop {
     ) -> AnyElement {
         self.button(
             "clear-unmatched-search",
-            "No matches — clear search",
+            "No matches · Clear search",
             Action::ClearSearch(context, field),
             true,
             cx,

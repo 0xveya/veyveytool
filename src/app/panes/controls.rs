@@ -111,7 +111,7 @@ impl Desktop {
         if shows_covenant {
             content = content.child(self.covenant_row(context, ready, window, cx));
         } else if is_empty && !filter.is_empty() {
-            content = content.child(self.no_matches(context, Field::Filter, cx));
+            content = content.child(muted("No matches"));
         }
         if context.game == Game::DarkSouls1 {
             content = self.append_ds1_controls(content, context, (kind, beside), window, cx);

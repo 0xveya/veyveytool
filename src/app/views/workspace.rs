@@ -166,7 +166,8 @@ impl Desktop {
                     window,
                     cx,
                 )
-                .prefix(icon("search").text_color(rgb(MUTED))),
+                .prefix(icon("search").text_color(rgb(MUTED)))
+                .cleanable(true),
             );
         let mut toolbar = row().flex_wrap().gap_2();
         let segment = |this: &Self, id: &'static str, text: &str, action: Action, on: bool| {
@@ -410,7 +411,7 @@ impl Desktop {
                             .icon(icon("paste")),
                     )
                     .item(
-                        Desktop::menu_action(&desktop, "Use an image file…", Action::EditImage(id))
+                        Desktop::menu_action(&desktop, "Use an image file", Action::EditImage(id))
                             .icon(icon("image")),
                     );
                 if has_image {
