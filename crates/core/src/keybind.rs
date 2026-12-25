@@ -13,7 +13,7 @@ bitflags::bitflags! {
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt, str::FromStr};
 
-const FILE: &str = "keybinds.toml";
+pub(crate) const FILE: &str = "keybinds.toml";
 
 #[derive(Subcommand)]
 pub enum Action {
@@ -110,7 +110,7 @@ impl fmt::Display for Shortcut {
 }
 
 #[derive(Default, Serialize, Deserialize)]
-struct Config {
+pub(crate) struct Config {
     #[serde(default)]
     bindings: BTreeMap<String, String>,
 }

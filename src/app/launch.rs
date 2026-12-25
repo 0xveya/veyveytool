@@ -19,7 +19,7 @@ pub(super) struct Preferences {
 
 impl Preferences {
     fn load() -> Self {
-        let mut errors = Vec::new();
+        let mut errors = veyveytool_core::config::set_aside_damaged();
         let pins = Sidebar::load().unwrap_or_else(|error| {
             errors.push(format!("Load pins: {error:#}"));
             Sidebar::default()
@@ -68,13 +68,13 @@ pub fn run(
     let stored = load_stored();
     let mock = mock || std::env::var_os("VEYVEYTOOL_MOCK").is_some_and(|v| v != "0");
     let game = game.unwrap_or(Game::EldenRing);
-    let (client, snapshots) = service::start(game)?;
     let preferences = Preferences::load();
+    let (client, snapshots) = service::start(game)?;
     let (appearance, size) = (preferences.appearance, preferences.scale);
-    let geometry = (game == Game::DarkSouls1)
-        .then(WindowGeometry::load)
-        .transpose()?
-        .unwrap_or_default();
+    let geometry = match game {
+        Game::DarkSouls1 => WindowGeometry::load().unwrap_or_default(),
+        _ => WindowGeometry::default(),
+    };
     let launch = Launch {
         workspace: Workspace::new(tab, game, section.unwrap_or_default()),
         preferences,

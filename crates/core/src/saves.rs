@@ -360,7 +360,7 @@ impl Default for Preferences {
 }
 
 impl Preferences {
-    const FILE: &str = "saves.toml";
+    pub(crate) const FILE: &str = "saves.toml";
 
     pub fn load() -> anyhow::Result<Self> {
         crate::config::load(Self::FILE)

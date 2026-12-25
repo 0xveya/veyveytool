@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use veyveytool_games::Game;
 
-const FILE: &str = "startup-spawn.toml";
+pub(crate) const FILE: &str = "startup-spawn.toml";
 /// CLI and resident command name: `veyveytool command run --game ds1 startup-spawn off`.
 pub const COMMAND: &str = "startup-spawn";
 /// Argument forms accepted by [`COMMAND`], for `command list` and copy buttons.

@@ -64,11 +64,11 @@ impl From<Scale> for u16 {
     }
 }
 
-const FILE: &str = "appearance.toml";
+pub(crate) const FILE: &str = "appearance.toml";
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
-struct Settings {
+pub(crate) struct Settings {
     appearance: Appearance,
     scale: Scale,
 }

@@ -4,7 +4,8 @@ use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-const FILE: &str = "darksouls1-practice.toml";
+pub(crate) const FILE: &str = "darksouls1-practice.toml";
+pub(crate) const WINDOW_FILE: &str = "darksouls1-window.toml";
 pub const HEAL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(64);
 
 #[derive(Serialize, Deserialize)]
@@ -27,10 +28,10 @@ impl Default for WindowGeometry {
 
 impl WindowGeometry {
     pub fn load() -> Result<Self> {
-        config::load("darksouls1-window.toml")
+        config::load(WINDOW_FILE)
     }
     pub fn save(&self) -> Result<()> {
-        config::save("darksouls1-window.toml", self)
+        config::save(WINDOW_FILE, self)
     }
     pub fn dimensions(&self) -> (f32, f32) {
         if !self.width.is_finite() || !self.height.is_finite() {

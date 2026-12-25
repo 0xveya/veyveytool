@@ -17,7 +17,7 @@ use veyveytool_games::eldenring::{
     },
 };
 
-const FILE: &str = "elden-ring-presets.toml";
+pub(crate) const FILE: &str = "elden-ring-presets.toml";
 const MAX_IMPORT: usize = 4 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -240,6 +240,13 @@ impl Client {
     }
 }
 
+fn load_or_default<T: Default>(load: fn() -> Result<T>, problems: &mut Vec<String>) -> T {
+    load().unwrap_or_else(|error| {
+        problems.push(format!("{error:#}"));
+        T::default()
+    })
+}
+
 /// Start one service per process: upstream game attachment is process-global.
 /// No window system or UI toolkit is required.
 pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
@@ -257,12 +264,11 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
     }
     let guard = Guard;
     veyveytool_game::warp::set_stopping(false);
-    let ds1_settings = crate::ds1_practice::Settings::load()?;
-    let startup_spawn = crate::startup_spawn::Settings::load()?;
-    let (er_presets, er_presets_note) = match library::presets::Presets::load() {
-        Ok(presets) => (presets, None),
-        Err(error) => (Default::default(), Some(format!("{error:#}"))),
-    };
+    // No settings file is worth not starting for.
+    let mut problems = crate::config::set_aside_damaged();
+    let ds1_settings = load_or_default(crate::ds1_practice::Settings::load, &mut problems);
+    let startup_spawn = load_or_default(crate::startup_spawn::Settings::load, &mut problems);
+    let er_presets = load_or_default(library::presets::Presets::load, &mut problems);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -295,8 +301,8 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                 state.snapshot.ds1_settings = state.ds1.settings.clone();
                 state.snapshot.startup_spawn = startup_spawn;
                 state.snapshot.er_presets = er_presets;
-                if let Some(note) = er_presets_note {
-                    state.snapshot.notify(note, true);
+                if !problems.is_empty() {
+                    state.snapshot.notify(problems.join("; "), true);
                 }
                 state.snapshot.search = Some(std::sync::Arc::new(crate::search::Index::new(game)));
                 // Stored history shows before attaching.

@@ -3,7 +3,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use veyveytool_games::Game;
 
-const FILE: &str = "sidebar.toml";
+pub(crate) const FILE: &str = "sidebar.toml";
 
 #[derive(Debug, Clone, Copy)]
 pub enum Edit {
