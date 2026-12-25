@@ -200,7 +200,7 @@ impl Desktop {
         self.choose_path(PathFor::Page, cx);
     }
 
-    pub(super) fn splits_chosen(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+    pub(in crate::app) fn splits_chosen(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
         // The files of hit counters have more than splits.
         if self.saves.for_hits
             && let Ok(found) = veyveytool_hits::import::read(path)

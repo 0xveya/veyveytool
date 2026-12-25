@@ -8,6 +8,8 @@ mod confetti;
 mod mascot;
 #[path = "../../crates/installer/src/window/motion.rs"]
 mod motion;
+#[path = "../../crates/installer/src/window/offers.rs"]
+mod offers;
 mod view;
 #[path = "../../crates/installer/src/window/widgets.rs"]
 mod widgets;
@@ -16,8 +18,9 @@ use super::*;
 use crate::import::{Found, Imported, hits};
 use mascot::{Mascot, Mood};
 use motion::Spring;
-use saves::ImportAction;
-use std::{sync::Arc, time::Duration};
+use offers::Row;
+use saves::{ImportAction, SavesAction};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 // What the shared files take from the window they are in.
 const ACCENT: u32 = 0xf69ac0;
@@ -81,24 +84,57 @@ impl Page {
 }
 
 struct Offer {
-    title: SharedString,
-    detail: SharedString,
+    id: String,
     from: Found,
-    ticked: bool,
+    row: Row,
 }
 
 impl Offer {
-    fn new(from: Found, ticked: bool) -> Self {
-        let offer = match &from {
-            // What it would replace isn't shown, so nothing is loaded for it.
-            Found::Hits(found) => hits::offer(found),
-            Found::Saves(_) => from.offer(),
+    /// `here` is what counters add to, as it is in the open app.
+    fn new(from: Found, is_ticked: bool, here: Option<&hits::Here>) -> Self {
+        let offer = match (&from, here) {
+            (Found::Hits(found), Some(here)) => crate::import::Offer {
+                replaces: hits::replaces(found, here),
+                ..hits::offer(found)
+            },
+            _ => from.offer(),
         };
-        Self {
+        let lines = |lines: Vec<String>| lines.into_iter().map(Into::into).collect();
+        let row = Row {
             title: offer.title.into(),
             detail: offer.detail.into(),
-            from,
-            ticked,
+            brings: lines(offer.brings),
+            replaces: lines(offer.replaces),
+            left: lines(offer.left),
+            is_ticked,
+            ..Row::default()
+        };
+        let id = offer.id;
+        Self { id, from, row }
+    }
+}
+
+/// What came of a file or folder that was chosen.
+enum Chosen {
+    Found(Vec<Found>),
+    /// Saves that need a question answered, which the Saves tab asks.
+    Unclear(PathBuf),
+    /// A file of splits.
+    Splits(PathBuf),
+    Nothing(String),
+}
+
+impl Chosen {
+    fn read(path: PathBuf) -> Self {
+        match crate::import::find(Some(&path)) {
+            Err(error) => Self::Nothing(format!("{error:#}")),
+            Ok(found) if !found.is_empty() => Self::Found(found),
+            Ok(_) if veyveytool_saves::import::folder(&path, &[]).is_ok() => Self::Unclear(path),
+            Ok(_) if veyveytool_runs::import(&path).is_ok() => Self::Splits(path),
+            Ok(_) => {
+                let name = path.file_name().unwrap_or(path.as_os_str());
+                Self::Nothing(format!("Nothing to import in {}", name.to_string_lossy()))
+            }
         }
     }
 }
@@ -120,6 +156,8 @@ pub(super) struct Wizard {
     /// What the search found, once it's over.
     saves: Option<Vec<(Found, bool)>>,
     counters: Option<Vec<Found>>,
+    /// Why nothing came of the last file or folder that was chosen.
+    problem: Option<SharedString>,
     page: Page,
     /// The page before, drawn while it fades.
     leaving: Option<Page>,
@@ -175,6 +213,7 @@ impl Wizard {
             offers: Vec::new(),
             saves,
             counters: None,
+            problem: None,
             page: Page::Searching,
             leaving: None,
             page_since: now,
@@ -215,9 +254,9 @@ impl Wizard {
             return;
         };
         let counters = counters.drain(..).map(|found| (found, true));
-        self.offers = (saves.drain(..).chain(counters))
-            .map(|(found, is_new)| Offer::new(found, is_new))
-            .collect();
+        let found: Vec<_> = saves.drain(..).chain(counters).collect();
+        self.offers.clear();
+        self.add(found, cx);
         let page = match self.offers.is_empty() {
             true => Page::Nothing,
             false => Page::Offers,
@@ -225,16 +264,90 @@ impl Wizard {
         self.show(page, cx);
     }
 
+    /// Lists what isn't yet.
+    fn add(&mut self, found: Vec<(Found, bool)>, cx: &mut Context<Self>) {
+        let here = (self.desktop.upgrade()).and_then(|desktop| {
+            // Without it, what is set already just isn't listed.
+            desktop.read(cx).what_counts_here().ok()
+        });
+        for (found, is_new) in found {
+            let new = Offer::new(found, is_new, here.as_ref());
+            match self.offers.iter_mut().find(|offer| offer.id == new.id) {
+                Some(known) => known.row.is_ticked |= is_new,
+                None => self.offers.push(new),
+            }
+        }
+    }
+
+    /// Asks for a file or folder and lists what's in it too.
+    fn choose(&mut self, is_folder: bool, window: &Window, cx: &mut Context<Self>) {
+        let answer = cx.prompt_for_paths(offers::dialog(is_folder));
+        cx.spawn_in(window, async move |this, cx| {
+            let path = match answer.await {
+                Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                Ok(Ok(None)) => None,
+                // Without a dialog the path is typed, in the tab of each.
+                _ => {
+                    let action = if is_folder {
+                        Action::Saves(SavesAction::Import(ImportAction::Folder))
+                    } else {
+                        Action::Hits(crate::app::hits::HitsAction::ImportSplits)
+                    };
+                    return this.update_in(cx, |this, window, cx| {
+                        this.leave(Some(action), window, cx);
+                    });
+                }
+            };
+            let Some(path) = path else { return Ok(()) };
+            let read = cx.background_spawn(async move { Chosen::read(path) });
+            let chosen = read.await;
+            this.update_in(cx, |this, window, cx| this.chosen(chosen, window, cx))
+        })
+        .detach();
+    }
+
+    fn chosen(&mut self, chosen: Chosen, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(self.page, Page::Offers | Page::Nothing) {
+            return;
+        }
+        self.problem = None;
+        match chosen {
+            Chosen::Found(found) => {
+                self.add(found.into_iter().map(|found| (found, true)).collect(), cx);
+                self.scroll.scroll_to_bottom();
+                if self.page == Page::Nothing {
+                    self.show(Page::Offers, cx);
+                }
+            }
+            Chosen::Nothing(problem) => self.problem = Some(problem.into()),
+            Chosen::Unclear(path) => {
+                self.leave(Some(Action::Go(Destination::Tab(Tab::Saves))), window, cx);
+                let _ = self.desktop.update(cx, |desktop, _| {
+                    let request = veyveytool_saves::Request::ImportFolder(path);
+                    desktop.saves.send(request);
+                });
+            }
+            Chosen::Splits(path) => {
+                self.leave(Some(Action::Go(Destination::Tab(Tab::Hits))), window, cx);
+                let _ = self.desktop.update(cx, |desktop, cx| {
+                    desktop.saves.for_hits = true;
+                    desktop.splits_chosen(&path, cx);
+                });
+            }
+        }
+        cx.notify();
+    }
+
     fn is_any_ticked(&self) -> bool {
-        self.offers.iter().any(|offer| offer.ticked)
+        self.offers.iter().any(|offer| offer.row.is_ticked)
     }
 
     fn import(&mut self, cx: &mut Context<Self>) {
         let (mut saves, mut counters) = (Vec::new(), Vec::new());
-        for offer in self.offers.iter().filter(|offer| offer.ticked) {
+        for offer in self.offers.iter().filter(|offer| offer.row.is_ticked) {
             match &offer.from {
-                Found::Saves(source) => saves.push(source.id.clone()),
-                Found::Hits(found) => counters.push(found.clone()),
+                Found::Saves(source) => saves.push(source.clone()),
+                Found::Hits(found) => counters.push((found.clone(), offer.row.may_replace)),
             }
         }
         self.is_waiting = !saves.is_empty();
@@ -246,13 +359,17 @@ impl Wizard {
         // All of it starts here, so closing the window stops nothing.
         let imported = self.desktop.update(cx, |desktop, cx| {
             let mut all = Imported::default();
-            for found in counters {
-                let imported = desktop.take_counter(&found, None, cx);
+            for (found, may_replace) in counters {
+                let imported = desktop.take_counter(&found, None, may_replace, cx);
                 all.messages.extend(imported.messages);
                 all.errors.extend(imported.errors);
             }
             if !saves.is_empty() {
-                desktop.import_action(ImportAction::Start(saves.into()), cx);
+                let ids = saves.iter().map(|source| source.id.clone()).collect();
+                desktop
+                    .saves
+                    .add_sources(saves.into_iter().map(|source| *source));
+                desktop.import_action(ImportAction::Start(ids), cx);
             }
             cx.notify();
             all

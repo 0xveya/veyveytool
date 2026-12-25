@@ -1,6 +1,8 @@
 //! The steps of setup, and what each of them says.
 use super::mascot::Mood;
+use super::offers::Row;
 use gpui_kit::SharedString;
+use std::path::PathBuf;
 use veyveytool_installer::{Step, import::Offer};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -21,6 +23,31 @@ pub enum Progress {
     Import { done: usize, total: usize },
 }
 
+/// Something that can be imported.
+pub struct Choice {
+    pub id: String,
+    /// The file or folder it's in, if that was chosen.
+    pub from: Option<PathBuf>,
+    pub row: Row,
+}
+
+impl Choice {
+    pub fn new(offer: Offer, from: Option<PathBuf>) -> Self {
+        let lines = |lines: Vec<String>| lines.into_iter().map(Into::into).collect();
+        let row = Row {
+            title: offer.title.into(),
+            detail: offer.detail.into(),
+            brings: lines(offer.brings),
+            replaces: lines(offer.replaces),
+            left: lines(offer.left),
+            is_ticked: true,
+            ..Row::default()
+        };
+        let id = offer.id;
+        Self { id, from, row }
+    }
+}
+
 pub enum Page {
     Start {
         installed: bool,
@@ -34,8 +61,11 @@ pub enum Page {
         job: Job,
         progress: Option<Progress>,
     },
-    /// What can be imported, and whether it is ticked.
-    Offers(Vec<(Offer, bool)>),
+    Offers {
+        choices: Vec<Choice>,
+        /// Why nothing came of the last file or folder.
+        problem: Option<SharedString>,
+    },
     Installed {
         version: String,
         imported: Option<SharedString>,
@@ -58,7 +88,7 @@ impl Page {
 
     pub fn mood(&self) -> Mood {
         match self {
-            Self::Start { .. } | Self::Offers(_) => Mood::Idle,
+            Self::Start { .. } | Self::Offers { .. } => Mood::Idle,
             Self::ConfirmReplace { .. } | Self::ConfirmUninstall => Mood::Worried,
             Self::Working { .. } => Mood::Hopping,
             Self::Installed { .. } => Mood::Cheering,
@@ -74,7 +104,7 @@ impl Page {
     /// How large the mascot's stage is. It makes room for what may be long.
     pub fn stage(&self) -> f32 {
         match self {
-            Self::ConfirmReplace { .. } | Self::Offers(_) | Self::Failed { .. } => 0.62,
+            Self::ConfirmReplace { .. } | Self::Offers { .. } | Self::Failed { .. } => 0.62,
             Self::Installed {
                 imported: Some(_), ..
             } => 0.85,
@@ -119,7 +149,8 @@ impl Page {
                 }
                 _ => "Connecting".into(),
             },
-            Self::Offers(_) => "Bring these along?".into(),
+            Self::Offers { choices, .. } if choices.is_empty() => "Nothing to import".into(),
+            Self::Offers { .. } => "Bring these along?".into(),
             Self::Installed { version, .. } => format!("veyveytool {version} is ready").into(),
             Self::Uninstalled => "veyveytool is uninstalled".into(),
             Self::Failed { job, .. } => match job {

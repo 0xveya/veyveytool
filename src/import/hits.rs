@@ -441,10 +441,10 @@ impl Here {
 }
 
 /// Takes all of it over while the app isn't open.
-pub fn import(found: &[Found], replace: bool, imported: &mut Imported) -> Result<()> {
+pub fn import(found: &[(Found, bool)], imported: &mut Imported) -> Result<()> {
     let mut here = Here::load()?;
-    for found in found {
-        here.take(found, &wanted(found), replace, imported);
+    for (found, may_replace) in found {
+        here.take(found, &wanted(found), *may_replace, imported);
     }
     here.save()
 }

@@ -4,18 +4,38 @@
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use std::io::{BufRead, BufReader, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 use veyveytool_update::output_within;
 
 /// Something to import, in the app's own words.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct Offer {
     pub id: String,
     pub title: String,
     pub detail: String,
+    /// What would be added, a line for each.
+    #[serde(default)]
+    pub brings: Vec<String>,
+    /// What is set already and only changes if it may be replaced.
+    #[serde(default)]
+    pub replaces: Vec<String>,
+    /// What stays behind.
+    #[serde(default)]
+    pub left: Vec<String>,
+}
+
+/// What was chosen to import.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Chosen {
+    pub ids: Vec<String>,
+    /// Those of them that may replace what is set already.
+    pub replace: Vec<String>,
+    /// The files and folders that some of them were found in, if someone had
+    /// to choose them.
+    pub from: Vec<PathBuf>,
 }
 
 /// A line the app prints while importing.
@@ -36,24 +56,37 @@ fn app(executable: &Path) -> Command {
     command
 }
 
-pub fn offers(executable: &Path, cancel: &AtomicBool) -> Result<Vec<Offer>> {
+/// What is on this computer, or in a file or folder.
+pub fn offers(executable: &Path, from: Option<&Path>, cancel: &AtomicBool) -> Result<Vec<Offer>> {
     const LONGEST: Duration = Duration::from_secs(60);
-    let output = output_within(app(executable), LONGEST, cancel)
-        .context("Can't ask veyveytool what to import")?;
+    let mut command = app(executable);
+    if let Some(from) = from {
+        command.arg("--from").arg(from);
+    }
+    let output =
+        output_within(command, LONGEST, cancel).context("Can't ask veyveytool what to import")?;
     if !output.status.success() {
         bail!("{}", String::from_utf8_lossy(&output.stderr).trim());
     }
     serde_json::from_slice(&output.stdout).context("Can't read what veyveytool found")
 }
 
-/// Imports the offers with these ids and returns what the app says about it.
+/// Imports what was chosen and returns what the app says about it.
 /// `progress` gets how many files are done, and of how many.
 pub fn import(
     executable: &Path,
-    ids: &[String],
+    chosen: &Chosen,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<String> {
-    let mut child = (app(executable).arg("--").args(ids).spawn())
+    let mut command = app(executable);
+    for from in &chosen.from {
+        command.arg("--from").arg(from);
+    }
+    for id in &chosen.replace {
+        // In one piece, as an id could start like an option.
+        command.arg(format!("--replace={id}"));
+    }
+    let mut child = (command.arg("--").args(&chosen.ids).spawn())
         .context("Can't start veyveytool to import")?;
     let mut errors = child.stderr.take().context("No error output")?;
     let errors = std::thread::spawn(move || {
@@ -78,8 +111,8 @@ pub fn import(
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
-    use super::{Offer, import, offers};
-    use std::path::PathBuf;
+    use super::{Chosen, Offer, import, offers};
+    use std::path::{Path, PathBuf};
     use std::sync::atomic::AtomicBool;
 
     /// A stand-in for the app that runs `script`. Another process writes it:
@@ -99,21 +132,26 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let app = app(
             &folder,
-            r#"[ "$*" = "import --json" ] && echo '[{"id":"a","title":"DS3","detail":"2 saves","new":1}]'"#,
+            r#"[ "$*" = "import --json" ] && echo '[{"id":"a","title":"DS3","detail":"2 saves","left":["x"],"new":1}]'"#,
         );
         let offer = Offer {
             id: "a".into(),
             title: "DS3".into(),
             detail: "2 saves".into(),
+            left: vec!["x".into()],
+            ..Offer::default()
         };
-        assert_eq!(offers(&app, &AtomicBool::new(false)).unwrap(), [offer]);
+        assert_eq!(
+            offers(&app, None, &AtomicBool::new(false)).unwrap(),
+            [offer]
+        );
     }
 
     #[test]
     fn a_version_that_cannot_import_is_an_error() {
         let folder = tempfile::tempdir().unwrap();
         let app = app(&folder, "echo 'unknown command' >&2; exit 2");
-        let error = offers(&app, &AtomicBool::new(false))
+        let error = offers(&app, None, &AtomicBool::new(false))
             .unwrap_err()
             .to_string();
         assert_eq!(error, "unknown command");
@@ -124,7 +162,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let app = app(&folder, "exec sleep 5");
         let started = std::time::Instant::now();
-        assert!(offers(&app, &AtomicBool::new(true)).is_err());
+        assert!(offers(&app, Some(Path::new("/")), &AtomicBool::new(true)).is_err());
         assert!(started.elapsed().as_secs() < 3);
     }
 
@@ -133,12 +171,17 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let app = app(
             &folder,
-            r#"[ "$3" = "--" ] && [ "$4" = "a b" ] || exit 1
+            r#"[ "$*" = "import --json --from /x y --replace=-a -- a b -a" ] && [ "$7" = "a b" ] || exit 1
             echo '{"done":1,"total":2}'; echo '{"done":2,"total":2}'
             echo '{"imported":"Imported 2 saves"}'"#,
         );
         let mut steps = Vec::new();
-        let said = import(&app, &["a b".into()], &mut |done, total| {
+        let chosen = Chosen {
+            ids: vec!["a b".into(), "-a".into()],
+            replace: vec!["-a".into()],
+            from: vec!["/x y".into()],
+        };
+        let said = import(&app, &chosen, &mut |done, total| {
             steps.push((done, total));
         });
         assert_eq!(said.unwrap(), "Imported 2 saves");
@@ -152,7 +195,7 @@ mod tests {
             &folder,
             r#"echo '{"done":0,"total":2}'; echo 'Error: disk full' >&2; exit 1"#,
         );
-        let error = import(&app, &["a".into()], &mut |_, _| {}).unwrap_err();
+        let error = import(&app, &Chosen::default(), &mut |_, _| {}).unwrap_err();
         assert_eq!(error.to_string(), "Error: disk full");
     }
 }
