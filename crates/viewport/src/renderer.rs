@@ -155,6 +155,24 @@ impl Renderer {
     }
 }
 
+/// The corners of the floor in meters: around the middle as far as the zones
+/// `reach`, and below the model wherever its attack takes it. In steps, so it
+/// doesn't grow line by line.
+fn floor(model: Vec3, reach: f32) -> ([i32; 2], [i32; 2]) {
+    const STEP: f32 = 5.0;
+    const AROUND: f32 = 7.0;
+    const FARTHEST: f32 = 60.0;
+    let half = reach.max(10.0);
+    let sides = |at: f32| {
+        let low = (at - AROUND).min(-half).max(-FARTHEST);
+        let high = (at + AROUND).max(half).min(FARTHEST);
+        let step = |meters: f32| (meters * STEP) as i32;
+        (step((low / STEP).floor()), step((high / STEP).ceil()))
+    };
+    let ((left, right), (back, front)) = (sides(model.x), sides(model.z));
+    ([left, back], [right, front])
+}
+
 /// Draws the parts of one frame into its target.
 struct Painter<'a> {
     scene: &'a Scene<'a>,
@@ -181,15 +199,17 @@ impl Painter<'_> {
     fn grid_and_rings(&mut self) {
         let overlay = self.scene.overlay;
         if overlay.grid {
-            for i in -10..=10 {
-                let f = i as f32;
-                let rgb = if i == 0 {
-                    shade(overlay.line, 1.4)
-                } else {
-                    overlay.line
-                };
-                self.line(Vec3::new(f, 0.0, -10.0), Vec3::new(f, 0.0, 10.0), rgb, 0.0);
-                self.line(Vec3::new(-10.0, 0.0, f), Vec3::new(10.0, 0.0, f), rgb, 0.0);
+            let (low, high) = floor(self.scene.root.w_axis.xyz(), overlay.guide_reach());
+            let color = |i: i32| match i {
+                0 => shade(overlay.line, 1.4),
+                _ => overlay.line,
+            };
+            let at = |x: i32, z: i32| Vec3::new(x as f32, 0.0, z as f32);
+            for x in low[0]..=high[0] {
+                self.line(at(x, low[1]), at(x, high[1]), color(x), 0.0);
+            }
+            for z in low[1]..=high[1] {
+                self.line(at(low[0], z), at(high[0], z), color(z), 0.0);
             }
         }
         for r in &overlay.rings {

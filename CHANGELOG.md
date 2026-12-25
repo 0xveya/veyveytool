@@ -16,6 +16,7 @@ since your build.
 - Panes are as tall as what is in them, until you size them yourself.
 - Bosses & AI: the wheel button pans the charts, and a drag may start on an
   attack.
+- Bosses & AI: the floor below the 3D model reaches as far as the attack does.
 - The event log is on the Events page, beside the flags.
 - The pages of Practice are in the sidebar, below Practice, instead of tabs at
   the top. Drag them into your order, and right-click one to hide it.
