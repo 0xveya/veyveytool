@@ -131,6 +131,7 @@ impl Desktop {
         self.inspector.enemies.catalogs.clear();
         self.inspector.enemies.data.clear();
         self.inspector.enemies.travels.clear();
+        self.inspector.enemies.forms.clear();
         self.inspector.enemies.selected.clear();
         self.inspector.clear_encounter(title);
         self.inspector.lua.clear();

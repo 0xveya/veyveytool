@@ -37,6 +37,8 @@ pub(super) struct Kept {
     pub measure: Measure,
     pub view: View,
     pub folded: bool,
+    #[serde(default)]
+    pub sort: Sort,
 }
 
 /// How a fight went, in a word.
@@ -456,7 +458,7 @@ impl Desktop {
                 .filter_map(|(entry, counts)| counts.then_some(entry)),
         )
         .best;
-        let act_name = self.act_names(context);
+        let act_name = self.act_names(context, None);
         let bars: Vec<AnyElement> = visible(&chart.bars, from, from + room)
             .map(|place| {
                 let entry = &book.entries[place];
@@ -620,7 +622,7 @@ impl Desktop {
             .rev()
             .filter(|place| counts[*place])
             .collect();
-        let act_name = self.act_names(context);
+        let act_name = self.act_names(context, None);
         let shown_at = self.fights.shown_at();
         let accent = self.ui.appearance.accent();
         let scroll = self

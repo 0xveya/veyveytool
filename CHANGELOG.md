@@ -20,6 +20,12 @@ since your build.
   they took. Click one to see it from start to end: what the boss did, what hit
   you and what you landed. The status line of every page says what is being
   recorded.
+- Boss stats lists every attack of the boss with how often it hit you, sorted by
+  what hits you most, how likely it hits, how often it is used, or how many
+  attempts it ended. An attack opens to its parts: when each one comes, how
+  often it hit you, and how the numbers differ between the ways a combo can go
+  on. Attacks you haven't met and bosses you haven't fought are there too, read
+  from the installed game.
 - Hotkeys that start and stop recording boss fights, and that switch between
   attempts and practice. A line over the game says what they did. Add them in
   Settings → Global hotkeys.

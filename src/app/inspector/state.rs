@@ -11,6 +11,7 @@ use std::ops::{Index, IndexMut};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
+use veyveytool_core::fights::attacks::Form;
 use veyveytool_inspector::blows::Travel;
 use veyveytool_inspector::{Catalog, EnemyData, Title};
 
@@ -44,6 +45,9 @@ pub(in crate::app) struct EnemyState {
     pub(super) data: HashMap<(Title, u32), Load<Arc<EnemyData>>>,
     /// How far each attack of an enemy takes it, once its model is loaded.
     pub(super) travels: HashMap<(Title, u32), Arc<BTreeMap<u64, Travel>>>,
+    /// What recorded fights are compared with, kept when the enemy itself is
+    /// forgotten.
+    pub(super) forms: HashMap<(Title, u32), Load<Arc<Form>>>,
     pub(super) selected: HashMap<Title, u32>,
     /// The enemies used last, the latest first.
     pub(super) recent: Vec<(Title, u32)>,
@@ -65,6 +69,7 @@ impl Default for EnemyState {
             catalogs: HashMap::new(),
             data: HashMap::new(),
             travels: HashMap::new(),
+            forms: HashMap::new(),
             selected: HashMap::new(),
             recent: Vec::new(),
             pinned: HashMap::new(),
@@ -200,7 +205,7 @@ impl Default for PlayerState {
 
 /// How many enemies stay in memory besides those selected, to go back to them
 /// at once.
-const KEPT: usize = 4;
+pub(super) const KEPT: usize = 4;
 
 impl EnemyState {
     /// Notes that an enemy is used now, and forgets those that weren't for

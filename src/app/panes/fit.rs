@@ -22,7 +22,7 @@ struct Need {
 
 /// What a pane needs to be of use while its contents aren't measured.
 fn least(pane: Option<Pane>) -> f32 {
-    use veyveytool_core::workspace::{CameraPane, InspectorPane};
+    use veyveytool_core::workspace::{CameraPane, FightsPane, InspectorPane};
     match pane {
         Some(Pane::Inspector(InspectorPane::Ai) | Pane::Map(_)) => 440.,
         Some(Pane::Inspector(InspectorPane::Model) | Pane::Browser(BrowserPane::List)) => 320.,
@@ -30,6 +30,8 @@ fn least(pane: Option<Pane>) -> f32 {
         Some(Pane::Camera(CameraPane::Controls)) => 620.,
         Some(Pane::Camera(CameraPane::Bindings)) => 380.,
         None => 320.,
+        Some(Pane::Fights(FightsPane::Attempts)) => 260.,
+        Some(Pane::Fights(_)) => 440.,
         _ => 150.,
     }
 }
@@ -37,7 +39,7 @@ fn least(pane: Option<Pane>) -> f32 {
 /// A window that is too narrow for the panes of a page beside each other.
 const NARROW: f32 = 1000.;
 /// Panes beside each other are this wide at least.
-const COLUMN: f32 = 260.;
+pub(super) const COLUMN: f32 = 260.;
 /// The sidebar and the air beside it.
 const SIDEBAR: f32 = 260.;
 

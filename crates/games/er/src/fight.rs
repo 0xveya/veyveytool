@@ -571,6 +571,42 @@ pub fn identify(npc_param: u32, model: u32, entity: u32) -> Identity {
     }
 }
 
+/// A boss that can be fought, whether or not that ever happened.
+#[derive(Clone, Copy, Debug)]
+pub struct Known {
+    pub name: &'static str,
+    /// Several bosses have the same name in different areas.
+    pub area: &'static str,
+    flag: u32,
+    params: &'static [i32],
+}
+
+impl Known {
+    /// The same as in [`Identity`].
+    pub fn key(&self) -> String {
+        self.flag.to_string()
+    }
+
+    /// The NPC parameters of its forms, as far as they are known.
+    pub fn params(&self) -> impl Iterator<Item = u32> + use<> {
+        self.params
+            .iter()
+            .filter_map(|param| u32::try_from(*param).ok())
+    }
+}
+
+/// Every boss, in the order of the areas in the game.
+pub fn bosses() -> impl Iterator<Item = Known> {
+    BOSSES.iter().filter_map(|boss| {
+        Some(Known {
+            name: boss.name,
+            area: boss.main_area,
+            flag: boss.flags.first()?.0,
+            params: boss.npc_param_ids,
+        })
+    })
+}
+
 fn find_boss(npc_param: u32, entity: u32, here: Option<(u32, [f32; 3])>) -> Option<&'static Boss> {
     // Entities are numbered like the flags of their boss.
     let has_entity = |boss: &&Boss| {

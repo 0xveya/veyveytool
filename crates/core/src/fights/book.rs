@@ -1,5 +1,6 @@
 //! What the Boss stats page shows of the recorded fights.
 use super::summary::{self, Summary};
+use crate::route::game_id;
 use anyhow::Result;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -12,7 +13,7 @@ use veyveytool_fights::{
     record::{self, Category, Event, Kind, Mode, Timed, Value},
     uses::{self, Next, Use},
 };
-use veyveytool_games::eldenring;
+use veyveytool_games::{Game, eldenring};
 use veyveytool_storage::{Fights, FoughtBoss};
 
 const SECOND: Ticks = 10_000_000;
@@ -49,6 +50,14 @@ impl Story {
             uses: uses::uses(&events),
             events,
         }
+    }
+
+    /// The number of each boss that took part, with its NPC parameter.
+    pub fn bosses(&self) -> impl Iterator<Item = (u32, u32)> {
+        self.events.iter().filter_map(|timed| match &timed.event {
+            Event::Thing(thing) if thing.kind == Kind::Boss => Some((thing.number, thing.param)),
+            _ => None,
+        })
     }
 
     /// How often the player was hit. Several hits of one attack use count once.
@@ -127,6 +136,9 @@ pub struct Book {
     /// Everyone who was fought, the last one first.
     pub bosses: Vec<FoughtBoss>,
     pub boss: Option<FoughtBoss>,
+    /// The NPC parameters of its forms: those that were met, or all known ones
+    /// when it was never fought.
+    pub params: Vec<u32>,
     pub categories: Vec<Category>,
     /// Oldest first.
     pub entries: Vec<Entry>,
@@ -135,6 +147,7 @@ pub struct Book {
 }
 
 /// Reads the fights against `boss`, or against the last boss that was fought.
+/// `boss` can be one that never was.
 /// Leaves out `current`, which is still being recorded. What didn't change since
 /// `before` isn't read again.
 pub fn load(
@@ -145,11 +158,21 @@ pub fn load(
     before: Option<&Book>,
 ) -> Result<Book> {
     let bosses = fights.bosses(game)?;
-    let boss = bosses
-        .iter()
-        .find(|known| Some(known.key.as_str()) == boss)
-        .or(bosses.first())
-        .cloned();
+    let fought = bosses.iter().find(|fought| Some(&*fought.key) == boss);
+    let mut known = eldenring::fight::bosses().filter(|_| game == game_id(Game::EldenRing));
+    let new = match (fought, boss) {
+        (None, Some(key)) => known.find(|known| known.key() == key),
+        _ => None,
+    };
+    let boss = match &new {
+        Some(new) => Some(FoughtBoss {
+            key: new.key(),
+            name: new.name.into(),
+            attempts: 0,
+            last: 0,
+        }),
+        None => fought.or(bosses.first()).cloned(),
+    };
     let categories = fights.categories()?;
     let mut attempts = match &boss {
         Some(boss) => fights.attempts(game, &boss.key)?,
@@ -188,15 +211,48 @@ pub fn load(
                 movement: attempt.movement,
             })
         })
-        .collect::<Result<_>>()?;
+        .collect::<Result<Vec<Entry>>>()?;
+    let mut params: Vec<u32> = match new {
+        Some(new) => new.params().collect(),
+        None => entries
+            .iter()
+            .flat_map(|entry| entry.story.bosses())
+            .map(|(_, param)| param)
+            .collect(),
+    };
+    params.sort_unstable();
+    params.dedup();
     let (database, movement) = fights.size()?;
     Ok(Book {
         bosses,
         boss,
+        params,
         categories,
         entries,
         size: (database + movement, movement),
     })
+}
+
+/// The key and the name of every boss, those who were fought first.
+pub fn choices(book: &Book) -> Vec<(String, String)> {
+    let fought = book.bosses.iter().map(|boss| {
+        let name = format!("{} · {}", boss.name, boss.attempts);
+        (boss.key.clone(), name)
+    });
+    let all: Vec<_> = eldenring::fight::bosses().collect();
+    let new = all.iter().filter_map(|boss| {
+        let key = boss.key();
+        if book.bosses.iter().any(|fought| fought.key == key) {
+            return None;
+        }
+        let same = all.iter().filter(|other| other.name == boss.name).count();
+        let name = match same {
+            1 => boss.name.to_owned(),
+            _ => format!("{} · {}", boss.name, boss.area),
+        };
+        Some((key, name))
+    });
+    fought.chain(new).collect()
 }
 
 /// How many fights ended in which way.
@@ -487,6 +543,25 @@ mod tests {
         let last = book.entries.last().unwrap().id;
         let without = load(&fights, "elden-ring", None, Some(last), Some(&book)).unwrap();
         assert_eq!(without.entries, book.entries[..book.entries.len() - 1]);
+    }
+
+    #[test]
+    fn a_boss_that_was_never_fought_can_be_looked_at() {
+        let folder = tempfile::tempdir().unwrap();
+        let fights = Fights::open(folder.path()).unwrap();
+        super::super::sample::invent(&fights, 1_800_000_000_000).unwrap();
+        let book = load(&fights, "elden-ring", Some("10000850"), None, None).unwrap();
+        assert_eq!(book.boss.as_ref().unwrap().name, "Margit, the Fell Omen");
+        assert!(book.entries.is_empty());
+        assert_eq!(book.params, [21_300_014]);
+        // Morgott comes first, once, and everyone has a name of their own.
+        let choices = choices(&book);
+        assert_eq!(choices[0].0, "11000800");
+        let count = |part: fn(&(String, String)) -> &String| {
+            choices.iter().map(part).collect::<HashSet<_>>().len()
+        };
+        assert_eq!(count(|(key, _)| key), choices.len());
+        assert_eq!(count(|(_, name)| name), choices.len());
     }
 
     /// `events` with the times in seconds, as a fight that was recorded.

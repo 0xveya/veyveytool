@@ -2,7 +2,7 @@
 use super::*;
 use std::{cell::RefCell, collections::VecDeque, rc::Rc, time::Instant};
 use veyveytool_inspector::Enemy;
-use veyveytool_thumbnails::{Key, Status, Thumbnail, Worker, representative};
+use veyveytool_thumbnails::{Key, Moment, Status, Thumbnail, Worker, representative};
 
 type Images = Rc<RefCell<VecDeque<(Key, Arc<RenderImage>, [u32; 4])>>>;
 const CAPACITY: usize = 256;
@@ -147,11 +147,38 @@ impl Desktop {
         self.thumbnail(title, data, animations, fallback)
     }
 
+    /// The first of `animations` that the game has, some seconds into it or when
+    /// it first hits.
+    pub(super) fn moment_preview(
+        &self,
+        title: Title,
+        data: &EnemyData,
+        animations: &[u64],
+        seconds: Option<f32>,
+    ) -> Stateful<Div> {
+        let moment = seconds.map(|at| Moment::Milliseconds((at * 1000.).max(0.).round() as u32));
+        let moments = animations
+            .iter()
+            .map(|id| (*id, moment.unwrap_or_else(|| representative(data, *id))));
+        self.posed(title, data, moments, "◇")
+    }
+
     fn thumbnail(
         &self,
         title: Title,
         data: &EnemyData,
         animations: &[u64],
+        fallback: &str,
+    ) -> Stateful<Div> {
+        let moments = animations.iter().map(|id| (*id, representative(data, *id)));
+        self.posed(title, data, moments, fallback)
+    }
+
+    fn posed(
+        &self,
+        title: Title,
+        data: &EnemyData,
+        moments: impl Iterator<Item = (u64, Moment)>,
         fallback: &str,
     ) -> Stateful<Div> {
         let worker = self.inspector.thumbnails.worker.clone();
@@ -160,11 +187,8 @@ impl Desktop {
             _ => None,
         };
         let key = catalog.as_ref().and_then(|catalog| {
-            animations
-                .iter()
-                .map(|animation| {
-                    Key::new(catalog, data, *animation, representative(data, *animation))
-                })
+            moments
+                .map(|(animation, moment)| Key::new(catalog, data, animation, moment))
                 .find(|key| {
                     worker
                         .as_ref()

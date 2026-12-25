@@ -18,6 +18,8 @@ pub(super) enum Selection {
     Tool(usize),
     Covenant,
     Preset(veyveytool_core::library::presets::Shelf),
+    /// The boss of the Boss stats page.
+    FoughtBoss,
 }
 pub(super) struct SelectEntry {
     state: Entity<SelectState<SearchableVec<String>>>,
@@ -441,6 +443,11 @@ impl Desktop {
                         Selection::Preset(shelf) => {
                             if let Some(name) = value.clone() {
                                 this.choose_preset(shelf, name.to_string());
+                            }
+                        }
+                        Selection::FoughtBoss => {
+                            if let Some(index) = index {
+                                this.choose_fought_boss(index, window, cx);
                             }
                         }
                         Selection::Covenant => {

@@ -1,7 +1,7 @@
 //! What keys do in the whole app: [`command`] says what a key means, and
 //! [`Desktop::key`] does it.
 use super::*;
-use veyveytool_core::workspace::{BrowserPane, FightsPane};
+use veyveytool_core::workspace::BrowserPane;
 
 /// A key with its modifiers, as shortcuts name them.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -498,8 +498,8 @@ impl Desktop {
         }
         let practice = self.workspace.location.tab == Tab::Practice;
         if practice
-            && self.workspace.feature().focused == Some(Pane::Fights(FightsPane::Attempts))
-            && self.fights_key(key)
+            && let Some(Pane::Fights(pane)) = self.workspace.feature().focused
+            && self.fights_key(pane, key)
         {
             cx.stop_propagation();
             cx.notify();

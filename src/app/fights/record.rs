@@ -118,30 +118,31 @@ fn notice(color: u32, text: String) -> Div {
 
 impl Desktop {
     /// Which boss the page is about.
-    pub(in crate::app) fn fights_boss_picker(&self, cx: &Context<Self>) -> Option<AnyElement> {
+    pub(in crate::app) fn fights_boss_picker(
+        &mut self,
+        context: FeatureContext,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
         let book = self.fights.book.clone()?;
-        let boss = book.boss.clone()?;
-        let desktop = cx.entity();
-        Some(
-            Button::new("fights-boss")
-                .label(boss.name.clone())
-                .accessibility_label(format!("Boss: {}", boss.name))
-                .dropdown_caret(true)
-                .dropdown_menu(move |mut menu, _, _| {
-                    for known in &book.bosses {
-                        menu = menu.item(
-                            Desktop::menu_action(
-                                &desktop,
-                                format!("{} · {}", known.name, known.attempts),
-                                Action::Fights(Edit::Boss(known.key.clone())),
-                            )
-                            .checked(known.key == boss.key),
-                        );
-                    }
-                    menu.scrollable(true).max_h(dp(420.))
-                })
-                .into_any_element(),
-        )
+        let key = book.boss.as_ref().map(|boss| &boss.key);
+        let shown = key.and_then(|key| self.fights.boss_keys.iter().position(|it| it == key));
+        let choices = self.fights.bosses.clone();
+        let target = (context, widgets::Selection::FoughtBoss);
+        let picker = self.select(target, choices, shown, "Boss", window, cx);
+        Some(div().w(dp(260.)).min_w_0().child(picker))
+    }
+
+    /// Shows the boss at a place in the list of all of them.
+    pub(in crate::app) fn choose_fought_boss(
+        &mut self,
+        place: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(key) = self.fights.boss_keys.get(place).cloned() {
+            self.edit_fights(Edit::Boss(key), window, cx);
+        }
     }
 
     /// The Record button with the other mode beside it, and the menu for

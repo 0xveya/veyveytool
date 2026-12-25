@@ -1,5 +1,6 @@
 use super::frame::PaneFrame;
 use super::*;
+use veyveytool_core::workspace::FightsPane;
 
 /// Where an enemy is picked while none is.
 #[cfg(feature = "inspector")]
@@ -45,7 +46,11 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let fitted = layout.map(|layout| self.fitted(scope, layout, super::fit::narrow(window)));
+        let narrow = super::fit::narrow(window);
+        let fitted = layout.map(|layout| {
+            let layout = self.take_turns(layout, narrow);
+            self.fitted(scope, layout, narrow)
+        });
         let scrolls = fitted.as_ref().and_then(|fitted| fitted.scrolls);
         let layout = fitted.map(|fitted| fitted.layout);
         let preview = self
@@ -168,6 +173,30 @@ impl Desktop {
         root.into_any_element()
     }
 
+    /// The attacks and the details of recorded fights take turns where they don't
+    /// fit beside each other.
+    fn take_turns(&mut self, layout: Layout<Slot>, narrow: Option<f32>) -> Layout<Slot> {
+        let Some(width) = narrow else {
+            self.fights.set_one_pane(false);
+            return layout;
+        };
+        let mut one_pane = false;
+        let shows_details = self.fights.has_chosen_attack();
+        let layout = layout.fit_width_or(width, super::fit::COLUMN, &mut |a, b| {
+            let pane = |slot: Slot| slot.context().map(|(_, pane)| pane);
+            let is = |slot, kind| pane(slot) == Some(Pane::Fights(kind));
+            let (attacks, details) = match () {
+                () if is(a, FightsPane::Attacks) && is(b, FightsPane::Details) => (a, b),
+                () if is(b, FightsPane::Attacks) && is(a, FightsPane::Details) => (b, a),
+                () => return None,
+            };
+            one_pane = true;
+            Some(if shows_details { details } else { attacks })
+        });
+        self.fights.set_one_pane(one_pane);
+        layout
+    }
+
     /// Panes that are taller than the window, all of them in one page.
     fn scrolling_panes(&mut self, scope: Scope, panes: AnyElement, height: f32) -> AnyElement {
         let key = format!("page-{scope:?}");
@@ -233,10 +262,7 @@ impl Desktop {
     fn is_folded(&self, slot: Slot) -> bool {
         matches!(
             slot.context(),
-            Some((
-                _,
-                Pane::Fights(veyveytool_core::workspace::FightsPane::Attempts)
-            ))
+            Some((_, Pane::Fights(FightsPane::Attempts)))
         ) && self.fights.is_folded()
     }
 

@@ -81,12 +81,13 @@ impl Desktop {
         )
     }
 
-    pub(super) fn recorded_fight_view(&mut self, context: FeatureContext) -> AnyElement {
+    pub(super) fn recorded_fight_view(
+        &mut self,
+        context: FeatureContext,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(entry) = self.fights.shown().cloned() else {
-            return column()
-                .p_3()
-                .child(muted("Nothing recorded yet"))
-                .into_any_element();
+            return div().into_any_element();
         };
         let Some(fight) = self
             .fights
@@ -96,7 +97,7 @@ impl Desktop {
         else {
             return div().into_any_element();
         };
-        let act_name = self.act_names(context);
+        let act_name = self.act_names(context, None);
         let scroll = self
             .ui
             .lists
@@ -108,19 +109,45 @@ impl Desktop {
             .h(dp(24.))
             .border_b_1()
             .border_color(rgb(BORDER));
-        let summary = fight_summary(&entry, &fight);
+        let back = self.icon_button(
+            "fights-close",
+            "back",
+            "Back to the attacks",
+            Action::Fights(Edit::Back),
+            true,
+            cx,
+        );
+        let summary = fight_summary(&entry, &fight, back);
+        let chosen = self.fights.attack;
+        let accent = self.ui.appearance.accent();
         let list = uniform_list(
             "fight-moments",
             fight.moments.len(),
-            move |range: std::ops::Range<usize>, _, _| {
+            cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
                 range
                     .map(|place| {
-                        moment_view(&fight.moments[place], &act_name)
+                        let moment = &fight.moments[place];
+                        let act = match moment.what {
+                            What::Act(act) => Some(act),
+                            _ => None,
+                        };
+                        moment_view(moment, &act_name)
+                            .id(place)
                             .h(dp(28.))
                             .when(place % 2 == 1, |s| s.bg(rgb(SURFACE)))
+                            .when(act.is_some() && act == chosen, |s| {
+                                s.bg(rgba((accent << 8) | 0x1c))
+                            })
+                            .when_some(act, |s, act| {
+                                s.cursor_pointer().hover(|s| s.bg(rgb(HOVER))).on_click(
+                                    cx.listener(move |this, _, window, cx| {
+                                        this.action(Action::Fights(Edit::Attack(act)), window, cx);
+                                    }),
+                                )
+                            })
                     })
                     .collect::<Vec<_>>()
-            },
+            }),
         )
         .track_scroll(&scroll)
         .flex_1();
@@ -134,7 +161,7 @@ impl Desktop {
 }
 
 /// How long it took, how it went and what the player fought with.
-fn fight_summary(entry: &Entry, fight: &Fight) -> Div {
+fn fight_summary(entry: &Entry, fight: &Fight, back: impl IntoElement) -> Div {
     let fact = |name: String, value: String| {
         row().flex_shrink_0().gap(dp(6.)).child(muted(name)).child(
             label(value)
@@ -177,6 +204,7 @@ fn fight_summary(entry: &Entry, fight: &Fight) -> Div {
         .py_2()
         .gap_x_4()
         .gap_y_1()
+        .child(back)
         .children(facts)
         .child(muted(with.join(" · ")))
 }

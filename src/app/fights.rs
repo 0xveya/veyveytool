@@ -1,14 +1,17 @@
-//! The Boss stats page: every recorded fight against a boss, and what happened
-//! in one of them.
+//! The Boss stats page: every recorded fight against a boss, what each of its
+//! attacks did in them, and what happened in one of them.
 //!
 //! Fights are read on a background thread, again whenever the service has
 //! stored one. The panes draw what was read last.
+mod attacks;
 mod attempts;
+mod details;
 mod fight;
 mod record;
 
 use super::*;
 use anyhow::Context as _;
+use attacks::ListedFor;
 use attempts::{Measure, Period, View};
 use record::Deletion;
 pub(super) use record::keep_time;
@@ -16,6 +19,7 @@ use std::sync::{Arc, OnceLock};
 use veyveytool_core::{
     fights::{
         Action as Command, State,
+        attacks::{Attacks, Sort, Which},
         book::{self, Book, Entry, Fatal, Fight},
     },
     route::game_id,
@@ -48,6 +52,18 @@ pub(super) enum Edit {
     Fold,
     /// Shows a fight from start to end.
     Open(i64),
+    /// Goes from a fight or, where only one pane fits, from the details back to
+    /// the attacks.
+    Back,
+    /// Shows the attacks of the boss with these NPC parameters.
+    Form(u32),
+    /// Shows the details of an act.
+    Attack(u8),
+    /// Shows only some uses of that act.
+    Which(Which),
+    Sort(Sort),
+    /// Lists the attacks that were never met, or hides them.
+    Unseen,
     /// Makes a fight an attempt or practice after all.
     SetMode(i64, Mode),
     /// Asks before deleting.
@@ -92,7 +108,7 @@ pub(super) struct FightsState {
     /// Whether the pane being drawn is above or below another one, so folding it
     /// gives that one more room.
     foldable: bool,
-    /// The fight to show, or the last one.
+    /// The fight that is shown instead of the attacks.
     opened: Option<i64>,
     fight: Option<Arc<Fight>>,
     /// Why it can't be shown.
@@ -104,6 +120,24 @@ pub(super) struct FightsState {
     to_newest: bool,
     /// Scroll to the shown fight, which was chosen with a key.
     reveal: bool,
+    /// What each form of the boss did, the last time it was worked out.
+    lists: Option<Arc<Vec<Attacks>>>,
+    listed_for: Option<ListedFor>,
+    /// The NPC parameters of the form to show, or the one that hit most.
+    form: Option<u32>,
+    /// The act in the details, or the first of the list.
+    attack: Option<u8>,
+    /// Which of its uses count, or those of the most common version.
+    which: Option<Which>,
+    sort: Sort,
+    /// Whether attacks that were never met are listed.
+    unseen: bool,
+    /// Whether the attacks and the details take turns in one pane.
+    one_pane: bool,
+    /// Everyone to choose from, those who were fought first. The keys are in the
+    /// same order.
+    bosses: Vec<String>,
+    boss_keys: Vec<String>,
 }
 
 /// Minutes and seconds.
@@ -150,6 +184,17 @@ impl FightsState {
         self.foldable = foldable;
     }
 
+    /// Tells whether the attacks and the details take turns in one pane.
+    pub(super) fn set_one_pane(&mut self, one_pane: bool) {
+        self.one_pane = one_pane;
+    }
+
+    /// Whether the reader chose an attack, so its details are what to show where
+    /// only one pane fits.
+    pub(super) fn has_chosen_attack(&self) -> bool {
+        self.attack.is_some()
+    }
+
     /// Whether only the header of the attempts shows, where that is possible.
     pub(super) fn is_folded(&self) -> bool {
         self.folded
@@ -161,7 +206,6 @@ impl FightsState {
         entries
             .iter()
             .position(|entry| Some(entry.id) == self.opened)
-            .or(entries.len().checked_sub(1))
     }
 
     fn shown(&self) -> Option<&Entry> {
@@ -189,9 +233,15 @@ impl Desktop {
             }
             Edit::Retry => self.request(Request::Fights(Command::Retry)),
             Edit::Boss(boss) => {
-                self.fights.boss = Some(boss);
-                self.fights.opened = None;
-                self.fights.asked = None;
+                let state = &mut self.fights;
+                state.boss = Some(boss);
+                state.opened = None;
+                state.asked = None;
+                state.form = None;
+                state.attack = None;
+                state.which = None;
+                state.unseen = false;
+                self.ui.scrolls.remove("fights-attacks");
             }
             Edit::Period(period) => self.fights.period = period,
             Edit::Measure(measure) => {
@@ -206,7 +256,36 @@ impl Desktop {
                 self.fights.folded = !self.fights.folded;
                 self.keep_fights_view(cx);
             }
-            Edit::Open(id) => self.fights.opened = Some(id),
+            Edit::Open(id) => {
+                // It takes the place of the details too.
+                if self.fights.one_pane {
+                    self.fights.attack = None;
+                }
+                self.fights.opened = Some(id);
+            }
+            Edit::Back => {
+                let state = &mut self.fights;
+                if state.one_pane && state.attack.is_some() {
+                    state.attack = None;
+                } else {
+                    state.opened = None;
+                }
+            }
+            Edit::Form(param) => {
+                self.fights.form = Some(param);
+                self.fights.attack = None;
+                self.fights.which = None;
+            }
+            Edit::Attack(act) => {
+                self.fights.attack = Some(act);
+                self.fights.which = None;
+            }
+            Edit::Which(which) => self.fights.which = Some(which),
+            Edit::Sort(sort) => {
+                self.fights.sort = sort;
+                self.keep_fights_view(cx);
+            }
+            Edit::Unseen => self.fights.unseen = !self.fights.unseen,
             Edit::SetMode(id, mode) => {
                 self.change_fights(move |fights| fights.set_mode(id, mode), cx);
             }
@@ -250,6 +329,7 @@ impl Desktop {
             measure: self.fights.measure,
             view: self.fights.view,
             folded: self.fights.folded,
+            sort: self.fights.sort,
         };
         let invented = self.mock.is_some();
         cx.background_executor()
@@ -322,6 +402,7 @@ impl Desktop {
                         let before = state.book.as_deref().map(newest);
                         state.to_newest |=
                             before.is_none_or(|(other, before)| other != boss || last > before);
+                        (state.boss_keys, state.bosses) = book::choices(&book).into_iter().unzip();
                         state.book = Some(Arc::new(book));
                         state.days = days;
                         state.problem = None;
@@ -329,6 +410,7 @@ impl Desktop {
                             state.measure = kept.measure;
                             state.view = kept.view;
                             state.folded = kept.folded;
+                            state.sort = kept.sort;
                         }
                     }
                     Err(error) => state.problem = Some(format!("{error:#}")),
@@ -387,9 +469,12 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.refresh_fights(context, cx);
+        self.refresh_attacks(context, cx);
         let problem = match pane {
-            FightsPane::Attempts => None,
-            FightsPane::Fight => self.fights.fight_problem.as_ref(),
+            FightsPane::Attacks if self.fights.opened.is_some() => {
+                self.fights.fight_problem.as_ref()
+            }
+            _ => None,
         };
         if let Some(problem) = self.fights.problem.as_ref().or(problem) {
             return column()
@@ -411,12 +496,13 @@ impl Desktop {
         }
         // The page asks above its panes.
         let question = match pane {
-            FightsPane::Fight if !on_page => self.fights_question(cx),
+            FightsPane::Attacks if !on_page => self.fights_question(cx),
             _ => None,
         };
         let content = match pane {
             FightsPane::Attempts => self.attempts_view(context, cx),
-            FightsPane::Fight => self.recorded_fight_view(context),
+            FightsPane::Attacks => self.attacks_view(context, cx),
+            FightsPane::Details => self.attack_details(context, cx),
         };
         match question {
             Some(question) => column()
@@ -428,9 +514,31 @@ impl Desktop {
         }
     }
 
-    /// Chooses another fight with the arrow keys. Says whether the key did that.
-    pub(super) fn fights_key(&mut self, key: &str) -> bool {
-        let state = &self.fights;
+    /// Chooses another fight or attack with the arrow keys, or goes back to the
+    /// attacks. Says whether the key did anything.
+    pub(super) fn fights_key(&mut self, pane: FightsPane, key: &str) -> bool {
+        let state = &mut self.fights;
+        if key == "escape" {
+            let shown = state.opened.is_some() || (state.one_pane && state.attack.is_some());
+            if shown && state.one_pane && state.attack.is_some() {
+                state.attack = None;
+            } else {
+                state.opened = None;
+            }
+            return shown;
+        }
+        if pane != FightsPane::Attempts {
+            let by = match key {
+                "up" => -1,
+                "down" => 1,
+                _ => return false,
+            };
+            let free = state.opened.is_none() && !state.one_pane;
+            if free && pane == FightsPane::Attacks {
+                state.step_attack(by);
+            }
+            return free && pane == FightsPane::Attacks;
+        }
         let by = match (state.view, key) {
             (View::Chart, "left") | (View::List, "down") => -1,
             (View::Chart, "right") | (View::List, "up") => 1,
@@ -441,7 +549,12 @@ impl Desktop {
         if let Some(book) = &state.book {
             let counts = attempts::counted(&book.entries, &state.days, state.period);
             let places: Vec<usize> = (0..counts.len()).filter(|place| counts[*place]).collect();
-            if let Some(next) = keyboard::listed_from(&places, state.shown_at(), by) {
+            let next = match state.shown_at() {
+                Some(shown) => keyboard::listed_from(&places, Some(shown), by),
+                // The newest one.
+                None => places.len().checked_sub(1),
+            };
+            if let Some(next) = next {
                 self.fights.opened = Some(book.entries[places[next]].id);
                 self.fights.reveal = true;
             }
@@ -452,8 +565,8 @@ impl Desktop {
     /// What the header of a pane says, when that isn't just its name.
     pub(super) fn fights_title(&self, pane: FightsPane) -> Option<String> {
         match pane {
-            FightsPane::Attempts => None,
-            FightsPane::Fight => {
+            FightsPane::Attempts | FightsPane::Details => None,
+            FightsPane::Attacks => {
                 let entry = self.fights.shown()?;
                 Some(format!("#{} · {}", entry.number, attempts::result(entry)))
             }
@@ -468,7 +581,9 @@ impl Desktop {
     ) -> Option<AnyElement> {
         match pane {
             FightsPane::Attempts => Some(self.attempts_controls(cx)),
-            FightsPane::Fight => self.fight_menu(cx),
+            FightsPane::Attacks if self.fights.opened.is_some() => self.fight_menu(cx),
+            FightsPane::Attacks => self.form_menu(cx),
+            FightsPane::Details => None,
         }
     }
 
@@ -509,8 +624,13 @@ impl Desktop {
             }))
     }
 
-    /// What acts of the shown boss are called.
-    fn act_names(&self, context: FeatureContext) -> impl Fn(u8) -> String + use<> {
+    /// What the acts of a form of the shown boss are called, or of the one whose
+    /// attacks are listed.
+    fn act_names(
+        &self,
+        context: FeatureContext,
+        param: Option<u32>,
+    ) -> impl Fn(u8) -> String + use<> {
         let boss = self
             .fights
             .book
@@ -518,9 +638,20 @@ impl Desktop {
             .and_then(|book| Some(book.boss.as_ref()?.name.clone()))
             .unwrap_or_default();
         #[cfg(feature = "inspector")]
-        let mut keys = self.inspector_act_keys(context.game, &boss);
+        let mut keys = {
+            let book = self.fights.book.as_deref();
+            let wanted = book.and_then(|book| self.wanted_boss(context, book));
+            let param = param.or_else(|| Some(self.fights.form()?.param));
+            match wanted.zip(param) {
+                Some((wanted, param)) => self.boss_act_keys(wanted, param),
+                None => Vec::new(),
+            }
+        };
         #[cfg(not(feature = "inspector"))]
-        let mut keys = Vec::new();
+        let mut keys = {
+            let _ = param;
+            Vec::new()
+        };
         keys.push(boss);
         let names: HashMap<u32, String> = keys
             .iter()

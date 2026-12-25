@@ -84,8 +84,10 @@ pub enum InspectorPane {
 pub enum FightsPane {
     /// Every fight against the boss.
     Attempts,
-    /// One of them from start to end.
-    Fight,
+    /// What the boss can do, or one fight from start to end.
+    Attacks,
+    /// One of the attacks.
+    Details,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub enum CameraPane {
@@ -133,7 +135,8 @@ impl Pane {
             Self::Inspector(InspectorPane::Notes) => "Notes",
             Self::Inspector(InspectorPane::Model) => "3D model",
             Self::Fights(FightsPane::Attempts) => "Attempts",
-            Self::Fights(FightsPane::Fight) => "Fight",
+            Self::Fights(FightsPane::Attacks) => "Attacks",
+            Self::Fights(FightsPane::Details) => "Details",
             _ => "Detached",
         }
     }
@@ -302,7 +305,12 @@ impl Feature {
                 horizontal: true,
                 ratio: 0.27,
                 a: Box::new(pane(Pane::Fights(FightsPane::Attempts))),
-                b: Box::new(pane(Pane::Fights(FightsPane::Fight))),
+                b: Box::new(Layout::Split {
+                    horizontal: false,
+                    ratio: 0.415,
+                    a: Box::new(pane(Pane::Fights(FightsPane::Attacks))),
+                    b: Box::new(pane(Pane::Fights(FightsPane::Details))),
+                }),
             };
         }
         if self.context.section == Section::Map {

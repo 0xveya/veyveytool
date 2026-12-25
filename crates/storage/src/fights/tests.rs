@@ -129,6 +129,7 @@ fn an_attempt_comes_back_as_it_was_added() {
                 Event::Contact(contact) => contact.record.clear(),
                 Event::Act { memory, .. } => memory.clear(),
                 Event::Mark(_) | Event::Animation { .. } => {}
+                Event::Thing(thing) if thing.kind != Kind::Projectile => {}
                 _ => return None,
             }
             Some(timed)

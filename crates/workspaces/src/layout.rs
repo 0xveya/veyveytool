@@ -49,6 +49,17 @@ impl<T: Copy + PartialEq> Layout<T> {
 
     /// Fit columns to a narrow viewport without changing the persisted arrangement.
     pub fn fit_width(&self, width: f32, min_pane_width: f32) -> Self {
+        self.fit_width_or(width, min_pane_width, &mut |_, _| None)
+    }
+
+    /// Like [`fit_width`](Self::fit_width), but two panes that no longer fit side
+    /// by side can be replaced by the one that `instead` returns.
+    pub fn fit_width_or(
+        &self,
+        width: f32,
+        min_pane_width: f32,
+        instead: &mut impl FnMut(T, T) -> Option<T>,
+    ) -> Self {
         match self {
             Self::Pane { value } => Self::Pane { value: *value },
             Self::Split {
@@ -57,9 +68,15 @@ impl<T: Copy + PartialEq> Layout<T> {
                 a,
                 b,
             } => {
-                let horizontal = *horizontal
-                    || width * ratio < min_pane_width
-                    || width * (1. - ratio) < min_pane_width;
+                let narrow = !horizontal
+                    && (width * ratio < min_pane_width || width * (1. - ratio) < min_pane_width);
+                if narrow
+                    && let (Self::Pane { value: a }, Self::Pane { value: b }) = (&**a, &**b)
+                    && let Some(value) = instead(*a, *b)
+                {
+                    return Self::Pane { value };
+                }
+                let horizontal = *horizontal || narrow;
                 let (a_width, b_width) = if horizontal {
                     (width, width)
                 } else {
@@ -68,8 +85,8 @@ impl<T: Copy + PartialEq> Layout<T> {
                 Self::Split {
                     horizontal,
                     ratio: *ratio,
-                    a: Box::new(a.fit_width(a_width, min_pane_width)),
-                    b: Box::new(b.fit_width(b_width, min_pane_width)),
+                    a: Box::new(a.fit_width_or(a_width, min_pane_width, instead)),
+                    b: Box::new(b.fit_width_or(b_width, min_pane_width, instead)),
                 }
             }
         }
@@ -322,5 +339,24 @@ mod tests {
         assert!(layout.put_back(2, &whole));
         assert_eq!(layout.values(), [1, 2, 3, 4, 5]);
         assert!(!Layout::Pane { value: 9 }.put_back(1, &whole));
+    }
+
+    #[test]
+    fn one_of_two_panes_can_stand_in_for_both_where_they_do_not_fit() {
+        let split = |horizontal| Layout::Split {
+            horizontal,
+            ratio: 0.5,
+            a: Box::new(Layout::Pane { value: 1 }),
+            b: Box::new(Layout::Pane { value: 2 }),
+        };
+        let fitted = |horizontal, width| {
+            let layout: Layout<u8> = split(horizontal);
+            layout
+                .fit_width_or(width, 200., &mut |_, b| Some(b))
+                .values()
+        };
+        assert_eq!(fitted(false, 500.), [1, 2]);
+        assert_eq!(fitted(false, 300.), [2]);
+        assert_eq!(fitted(true, 300.), [1, 2], "one above the other fits");
     }
 }

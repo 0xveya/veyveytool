@@ -395,8 +395,8 @@ impl Fights {
         self.read_events(attempt, TABLES)
     }
 
-    /// What everyone did to each other in an attempt, by time: its marks,
-    /// animations, contacts and acts, without the game's own records and what
+    /// What everyone did to each other in an attempt, by time: who took part, its
+    /// marks, animations, contacts and acts, without the game's own records and what
     /// the AI remembered. Far quicker than all [`events`](Self::events).
     pub fn outline(&self, attempt: i64) -> Result<Vec<Timed>> {
         self.read_events(attempt, OUTLINE)
@@ -613,9 +613,29 @@ fn act(row: &SqliteRow) -> Result<Event> {
     })
 }
 
+fn thing(row: &SqliteRow) -> Result<Event> {
+    Ok(Event::Thing(Thing {
+        number: number(row, "number")?,
+        kind: match row.try_get("kind")? {
+            "player" => Kind::Player,
+            "boss" => Kind::Boss,
+            "other" => Kind::Other,
+            "projectile" => Kind::Projectile,
+            other => bail!("Unknown kind {other}"),
+        },
+        model: number(row, "model")?,
+        param: number(row, "param")?,
+        owner: optional_number(row, "owner")?,
+    }))
+}
+
 /// How to load the kinds of events that say what everyone did.
 const OUTLINE: &[(&str, ReadEvent)] = &[
     MARKS,
+    (
+        "SELECT * FROM thing WHERE attempt = ? AND kind <> 'projectile'",
+        thing,
+    ),
     ANIMATIONS,
     (
         "SELECT seq, at, attacker, victim, attack, player_table, landed, damage, stamina_damage, \
@@ -631,21 +651,7 @@ const OUTLINE: &[(&str, ReadEvent)] = &[
 /// How to load each kind of event of one attempt.
 const TABLES: &[(&str, ReadEvent)] = &[
     MARKS,
-    ("SELECT * FROM thing WHERE attempt = ?", |row| {
-        Ok(Event::Thing(Thing {
-            number: number(row, "number")?,
-            kind: match row.try_get("kind")? {
-                "player" => Kind::Player,
-                "boss" => Kind::Boss,
-                "other" => Kind::Other,
-                "projectile" => Kind::Projectile,
-                other => bail!("Unknown kind {other}"),
-            },
-            model: number(row, "model")?,
-            param: number(row, "param")?,
-            owner: optional_number(row, "owner")?,
-        }))
-    }),
+    ("SELECT * FROM thing WHERE attempt = ?", thing),
     ANIMATIONS,
     ("SELECT * FROM contact WHERE attempt = ?", |row| {
         Ok(Event::Contact(contact(row)?))

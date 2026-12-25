@@ -231,7 +231,7 @@ impl Desktop {
             }
             Section::Fights => {
                 toolbar = toolbar
-                    .children(self.fights_boss_picker(cx))
+                    .children(self.fights_boss_picker(context, window, cx))
                     .child(div().flex_1())
                     .child(self.fights_recording(cx));
             }

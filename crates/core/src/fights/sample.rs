@@ -1,6 +1,6 @@
 //! Invented fights, to show the page without having recorded any.
 //!
-//! The boss does what Morgott can do. When, how often and with what result is
+//! The boss does what Morgott can do, with the times and numbers of the game. When, how often and with what result is
 //! made up, and the same every time.
 use anyhow::Result;
 use veyveytool_fights::{
@@ -33,28 +33,28 @@ const MOVES: &[Move] = &[
     Move {
         act: 20,
         animations: &[(3028, 0.05, 4.17), (3005, 2.75, 3.3)],
-        hits: &[(0.9, 2_130_380), (3.5, 2_130_050)],
+        hits: &[(1.95, 2_130_380), (4.07, 2_130_150)],
         length: 5.4,
         odds: [22, 16],
     },
     Move {
         act: 1,
         animations: &[(3000, 0.05, 3.23), (3001, 1.45, 3.07), (3012, 3.05, 2.83)],
-        hits: &[(0.85, 2_130_000), (2.2, 2_130_020), (3.9, 2_130_230)],
+        hits: &[(0.99, 2_130_100), (2.5, 2_130_110), (4.02, 2_130_220)],
         length: 5.6,
         odds: [20, 12],
     },
     Move {
         act: 8,
         animations: &[(3038, 0.1, 3.17)],
-        hits: &[(0.75, 2_130_460)],
+        hits: &[(1.0, 2_130_740)],
         length: 2.7,
         odds: [16, 10],
     },
     Move {
         act: 5,
         animations: &[(3039, 0.05, 3.07)],
-        hits: &[(0.95, 2_130_470)],
+        hits: &[(0.96, 2_130_490)],
         length: 2.9,
         odds: [14, 10],
     },
@@ -62,12 +62,12 @@ const MOVES: &[Move] = &[
         act: 21,
         animations: &[(3029, 0.05, 4.5), (3004, 2.98, 4.2)],
         hits: &[
-            (1.32, 2_130_390),
-            (1.55, 2_130_390),
-            (1.78, 2_130_390),
-            (2.02, 2_130_390),
-            (2.38, 2_130_393),
-            (4.1, 2_130_040),
+            (1.38, 2_130_390),
+            (1.61, 2_130_390),
+            (1.84, 2_130_390),
+            (2.08, 2_130_390),
+            (2.44, 2_130_393),
+            (4.7, 2_130_142),
         ],
         length: 6.4,
         odds: [10, 12],
@@ -75,21 +75,29 @@ const MOVES: &[Move] = &[
     Move {
         act: 15,
         animations: &[(3023, 0.05, 6.13)],
-        hits: &[(1.6, 2_130_330)],
+        hits: &[(3.56, 2_130_330)],
         length: 5.7,
         odds: [10, 8],
     },
     Move {
         act: 14,
         animations: &[(1_003_008, 0.05, 6.33), (3009, 2.1, 4.67)],
-        hits: &[(1.3, 2_130_080), (3.2, 2_130_090)],
-        length: 5.8,
+        hits: &[(3.15, 2_130_195), (4.15, 2_130_196)],
+        length: 6.2,
         odds: [4, 16],
     },
     Move {
         act: 19,
         animations: &[(1_003_026, 0.05, 8.17)],
-        hits: &[(2.4, 2_130_360)],
+        hits: &[
+            (1.2, 2_130_360),
+            (2.35, 2_130_365),
+            (3.1, 2_130_365),
+            (3.65, 2_130_365),
+            (4.3, 2_130_365),
+            (5.2, 2_130_363),
+            (6.3, 2_130_364),
+        ],
         length: 7.8,
         odds: [4, 16],
     },
@@ -249,7 +257,36 @@ fn fight(dice: &mut Dice, skill: f64, practice: bool, wants: &End) -> Vec<Timed>
                 memory: Vec::new(),
             },
         );
-        for &(id, begins, length) in next.animations {
+        // Some combos stop early, and some are cut short by the player.
+        let all = next.animations.len();
+        let shown = if all > 1 && dice.chance(0.3) {
+            all - 1
+        } else {
+            all
+        };
+        let staggers = dice.chance(0.04).then(|| next.hits[0].0 - 0.3);
+        let length = next.animations.get(shown).map_or(next.length, |cut| cut.1);
+        let length = staggers.map_or(length, |at| at + 2.);
+        let hits = || {
+            let come = next.hits.iter().filter(|hit| hit.0 < length);
+            come.filter(|hit| staggers.is_none_or(|at| hit.0 < at))
+        };
+        if let Some(staggers) = staggers {
+            script.note(
+                at + staggers,
+                Event::Animation {
+                    thing: BOSS,
+                    id: 8000,
+                    from: 0.,
+                    length: 2.,
+                    over: false,
+                },
+            );
+        }
+        for &(id, begins, length) in &next.animations[..shown] {
+            if staggers.is_some_and(|at| begins > at) {
+                break;
+            }
             script.note(
                 at + begins,
                 Event::Animation {
@@ -261,7 +298,7 @@ fn fight(dice: &mut Dice, skill: f64, practice: bool, wants: &End) -> Vec<Timed>
                 },
             );
         }
-        for &(hit, attack) in next.hits {
+        for &(hit, attack) in hits() {
             if dice.chance(skill) {
                 continue;
             }
@@ -274,15 +311,15 @@ fn fight(dice: &mut Dice, skill: f64, practice: bool, wants: &End) -> Vec<Timed>
                 break 'fight at + hit + 2.5;
             }
         }
-        let mut free = at + next.hits.last().map_or(0.5, |hit| hit.0) + 0.4;
-        while free < at + next.length - 0.5 && dice.chance(0.62) {
+        let mut free = at + hits().next_back().map_or(0.9, |hit| hit.0) + 0.4;
+        while free < at + length - 0.5 && dice.chance(0.62) {
             let damage = dice.between(240., 620.) as i64;
             script.contact(free, PLAYER, BOSS, 42_032_500, damage, boss_hp);
             boss_hp = (boss_hp - damage).max(0);
             script.value(free, BOSS, Value::Hp, boss_hp);
             free += 1.1;
         }
-        at += next.length + dice.between(0.1, 0.9);
+        at += length + dice.between(0.1, 0.9);
         if boss_hp == 0 {
             script.mark(
                 free,

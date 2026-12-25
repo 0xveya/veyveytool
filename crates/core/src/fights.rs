@@ -4,6 +4,7 @@
 //! a game is attached, it keeps two threads: [`sampler`] reads the game once per
 //! frame, and [`writer`] stores what that adds, so a slow disk never delays the
 //! reading.
+pub mod attacks;
 pub mod book;
 pub mod hotkey;
 pub(crate) mod report;
