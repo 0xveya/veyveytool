@@ -102,7 +102,7 @@ pub(super) fn scope_with_source(
 type MenuBuilder = Box<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu>;
 
 impl Desktop {
-    pub(super) fn ensure_labels(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::app) fn ensure_labels(&mut self, cx: &mut Context<Self>) {
         if self.inspector.labels.loaded || self.inspector.labels.loading {
             return;
         }
@@ -186,6 +186,12 @@ impl Desktop {
                     .to_owned();
                 let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
                 input.update(cx, |input, cx| input.focus(window, cx));
+                cx.subscribe_in(&input, window, |this, _, event, window, cx| {
+                    if matches!(event, InputEvent::PressEnter { .. }) {
+                        this.label_edit(Edit::Save, window, cx);
+                    }
+                })
+                .detach();
                 self.inspector.labels.edit = Some((key, input));
             }
             Edit::Save => {
@@ -307,7 +313,7 @@ impl Desktop {
                 .px_2()
                 .py_1()
                 .items_center()
-                .child(label(format!("Rename {}", key.raw)).text_size(dp(12.)))
+                .child(label(format!("Rename {}", key.describe())).text_size(dp(12.)))
                 .child(div().flex_1().min_w_0().child(Input::new(input).small()))
                 .child(
                     self.chip(
@@ -343,6 +349,58 @@ impl Desktop {
         )
     }
 
+    /// A special effect of a character by its name, which can be changed
+    /// right there, or its number.
+    pub(in crate::app) fn effect_name(
+        &self,
+        game: Game,
+        id: i64,
+        row_id: String,
+        cx: &Context<Self>,
+    ) -> Div {
+        let number = id.to_string();
+        let Some(title) = title_of(game) else {
+            return row().child(label(number));
+        };
+        let key = Key::effect(title.short(), id);
+        let labels = &self.inspector.labels;
+        let edited = labels.edit.as_ref().filter(|(edited, _)| *edited == key);
+        if let Some((_, input)) = edited {
+            return row()
+                .flex_1()
+                .gap_1()
+                .child(div().flex_1().min_w_0().child(Input::new(input).small()))
+                .child(
+                    self.chip(
+                        format!("save-{row_id}"),
+                        "Save",
+                        InspectorAction::Label(Edit::Save),
+                        false,
+                        cx,
+                    )
+                    .xsmall(),
+                );
+        }
+        let name = labels.book.name(&key).map(str::to_owned);
+        row()
+            .flex_1()
+            .min_w_0()
+            .gap_2()
+            .child(label(number).flex_shrink_0())
+            .children(name.map(|name| label(name).flex_1().min_w_0().truncate()))
+            .child(
+                self.icon_button(
+                    format!("name-{row_id}"),
+                    "edit",
+                    "Rename",
+                    Action::Inspector(InspectorAction::Label(Edit::Rename(key))),
+                    true,
+                    cx,
+                )
+                .xsmall(),
+            )
+    }
+
     pub(super) fn symbol_menu(
         &self,
         scope: Scope,
@@ -358,7 +416,8 @@ impl Desktop {
                 .filter(|key| {
                     key.kind != Kind::Global
                         || key.raw.contains('_')
-                        || key.raw.bytes().any(|b| b.is_ascii_uppercase())
+                        // Not the word a sentence begins with.
+                        || key.raw.bytes().skip(1).any(|b| b.is_ascii_uppercase())
                 })
                 .collect();
             if let Some(raw) = text
@@ -380,17 +439,17 @@ impl Desktop {
             if keys.len() == 1 {
                 menu = menu.item(Self::menu_action(
                     &desktop,
-                    format!("Rename {}…", keys[0].raw),
+                    format!("Rename {}", keys[0].describe()),
                     Action::Inspector(InspectorAction::Label(Edit::Rename(keys[0].clone()))),
                 ));
             } else if !keys.is_empty() {
                 let desktop = desktop.clone();
                 let keys = keys.clone();
-                menu = menu.submenu("Rename…", window, cx, move |mut menu, _, _| {
+                menu = menu.submenu("Rename", window, cx, move |mut menu, _, _| {
                     for key in &keys {
                         menu = menu.item(Self::menu_action(
                             &desktop,
-                            format!("{:?} · {}", key.kind, key.raw),
+                            format!("{:?} {}", key.kind, key.raw),
                             Action::Inspector(InspectorAction::Label(Edit::Rename(key.clone()))),
                         ));
                     }
@@ -400,7 +459,7 @@ impl Desktop {
             for key in &named {
                 menu = menu.item(Self::menu_action(
                     &desktop,
-                    format!("Reset name · {}", key.raw),
+                    format!("Reset name of {}", key.describe()),
                     Action::Inspector(InspectorAction::Label(Edit::Reset(key.clone()))),
                 ));
             }

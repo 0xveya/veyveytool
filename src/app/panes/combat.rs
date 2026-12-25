@@ -8,6 +8,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.ensure_labels(cx);
         let target_scroll = self
             .ui
             .scrolls
@@ -72,7 +73,7 @@ impl Desktop {
             TargetPanel::Overview => self.target_overview(view, context, &target, cx),
             TargetPanel::Poise => self.target_poise(view, context, &target),
             TargetPanel::Resistances if context.game != Game::DarkSouls1 => {
-                self.target_resistances_generic(view, &target)
+                self.target_resistances_generic(view, context, &target, cx)
             }
             TargetPanel::Resistances => self.target_resistances_ds1(view, &target),
             TargetPanel::Activity if context.game == Game::DarkSouls1 => {
@@ -156,7 +157,9 @@ impl Desktop {
     fn target_resistances_generic(
         &self,
         mut view: Div,
+        context: FeatureContext,
         target: &veyveytool_core::target::Target,
+        cx: &Context<Self>,
     ) -> Div {
         for resistance in &target.resistances {
             if resistance.immune {
@@ -193,7 +196,12 @@ impl Desktop {
                 view = view.child(
                     row()
                         .gap_2()
-                        .child(label(effect.id.to_string()).w(dp(84.)))
+                        .child(self.effect_name(
+                            context.game,
+                            i64::from(effect.id),
+                            format!("target-effect-{}", effect.id),
+                            cx,
+                        ))
                         .child(muted(format_effect_time(effect.time_left))),
                 );
             }
@@ -524,6 +532,7 @@ impl Desktop {
         context: FeatureContext,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.ensure_labels(cx);
         let scroll = self
             .ui
             .scrolls
@@ -545,8 +554,13 @@ impl Desktop {
                 row()
                     .min_h(dp(36.))
                     .gap_2()
-                    .child(label(effect.id.to_string()).w(dp(96.)))
-                    .child(muted(format_effect_time(effect.time_left)).flex_1())
+                    .child(self.effect_name(
+                        context.game,
+                        i64::from(effect.id),
+                        format!("effect-{i}-{}", effect.id),
+                        cx,
+                    ))
+                    .child(muted(format_effect_time(effect.time_left)))
                     .child(
                         self.icon_button(
                             format!("remove-effect-{i}-{}", effect.id),
@@ -586,6 +600,16 @@ fn format_effect_time(time_left: Option<f32>) -> String {
 
 fn parse_act_number(raw: Option<&str>) -> Option<u32> {
     raw.and_then(|act| act.trim().parse::<u32>().ok())
+}
+
+/// Effects only have names where the app has the Bosses & AI page.
+#[cfg(not(feature = "inspector"))]
+impl Desktop {
+    fn ensure_labels(&self, _: &Context<Self>) {}
+
+    fn effect_name(&self, _: Game, id: i64, _: String, _: &Context<Self>) -> Div {
+        label(id.to_string()).flex_1()
+    }
 }
 
 #[cfg(test)]

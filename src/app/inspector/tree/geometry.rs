@@ -121,7 +121,8 @@ pub(super) fn brief(label: &str) -> String {
     let Some(rest) = label.strip_prefix("When ") else {
         return label.to_owned();
     };
-    let rest = (rest.strip_prefix("it has special ")).unwrap_or(rest);
+    let has = ["it has special ", "it has "];
+    let rest = (has.iter().find_map(|has| rest.strip_prefix(has))).unwrap_or(rest);
     let mut chars = rest.chars();
     let first = chars.next().map(|c| c.to_uppercase().to_string());
     first.unwrap_or_default() + chars.as_str()
@@ -937,6 +938,7 @@ mod tests {
     fn states_are_called_by_what_is_different() {
         assert_eq!(brief("Usually"), "Usually");
         assert_eq!(brief("When it has special effect 18000"), "Effect 18000");
+        assert_eq!(brief("When it has Scarlet bloom"), "Scarlet bloom");
         assert_eq!(brief("When you are guarding"), "You are guarding");
         assert_eq!(brief("After a3024"), "After a3024");
     }

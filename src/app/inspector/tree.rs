@@ -624,8 +624,10 @@ impl Desktop {
         let title = view.script.title;
         let menus = parts.iter().enumerate().map(|(index, (part, text))| {
             let part = *part;
+            let menu = self.symbol_menu(view.scope.clone(), text.clone(), cx);
             let text = geometry::brief(&self.chart_text(view, text));
-            Button::new(SharedString::from(format!("chart-part-{index}")))
+            // A button keeps the right click to itself.
+            let tab = Button::new(SharedString::from(format!("chart-part-{index}")))
                 .label(text)
                 .small()
                 .ghost()
@@ -633,7 +635,11 @@ impl Desktop {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.inspector.encounters[title].tree.part = part;
                     cx.notify();
-                }))
+                }));
+            div()
+                .id(SharedString::from(format!("chart-part-menu-{index}")))
+                .child(tab)
+                .context_menu(menu)
         });
         row()
             .flex_shrink_0()

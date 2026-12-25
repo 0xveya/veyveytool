@@ -16,7 +16,12 @@ pub enum Kind {
     Global,
     Goal,
     Attack,
+    Effect,
+    Region,
 }
+
+/// The script of names that every script of a game shares.
+const WHOLE_GAME: &str = "*";
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Key {
@@ -37,6 +42,29 @@ pub struct Scope {
     pub functions: BTreeSet<String>,
 }
 
+impl Key {
+    /// A special effect's, which is the same one all over the game.
+    pub fn effect(game: &str, effect: i64) -> Self {
+        Self {
+            game: game.into(),
+            script: WHOLE_GAME.into(),
+            function: None,
+            kind: Kind::Effect,
+            raw: effect.to_string(),
+        }
+    }
+
+    /// The number with what it is the number of, for names of numbers that
+    /// say nothing by themselves.
+    pub fn describe(&self) -> String {
+        match self.kind {
+            Kind::Effect => format!("special effect {}", self.raw),
+            Kind::Region => format!("region {}", self.raw),
+            _ => self.raw.clone(),
+        }
+    }
+}
+
 impl Scope {
     pub fn key(&self, kind: Kind, raw: &str) -> Key {
         let raw = match kind {
@@ -46,9 +74,13 @@ impl Scope {
             }
             _ => raw.to_owned(),
         };
+        let script = match kind {
+            Kind::Effect | Kind::Region => WHOLE_GAME,
+            _ => &self.script,
+        };
         Key {
             game: self.game.clone(),
-            script: self.script.clone(),
+            script: script.to_owned(),
             function: matches!(kind, Kind::Local | Kind::State)
                 .then(|| self.function.clone())
                 .flatten(),
@@ -94,12 +126,12 @@ pub struct Merge {
 }
 
 impl Book {
-    /// True if any rename exists for `(game, script)` — lets callers skip
+    /// True if any rename applies to `(game, script)` — lets callers skip
     /// full-document rewriting when a script has no custom labels.
     pub fn has_script_entries(&self, game: &str, script: &str) -> bool {
         self.entries
             .iter()
-            .any(|e| e.key.game == game && e.key.script == script)
+            .any(|e| e.key.game == game && [script, WHOLE_GAME].contains(&e.key.script.as_str()))
     }
 
     pub fn name(&self, key: &Key) -> Option<&str> {
@@ -581,6 +613,10 @@ pub fn symbols(scope: &Scope, text: &str) -> Vec<Symbol> {
                 _ => continue,
             },
             TokenKind::Number if i >= 1 && raw(i - 1).eq_ignore_ascii_case("state") => Kind::State,
+            TokenKind::Number if i >= 2 && raw(i - 1) == "effect" && raw(i - 2) == "special" => {
+                Kind::Effect
+            }
+            TokenKind::Number if i >= 1 && raw(i - 1) == "region" => Kind::Region,
             TokenKind::Number if i >= 1 && raw(i - 1) == "#" => {
                 if i >= 2 && raw(i - 2).eq_ignore_ascii_case("timer") {
                     Kind::Timer
@@ -606,26 +642,47 @@ pub fn symbols(scope: &Scope, text: &str) -> Vec<Symbol> {
                         _ => {}
                     }
                 }
-                if call.is_some_and(|j| {
-                    raw(j) == "AddSubGoal"
-                        && argument == 2
-                        && tokens.get(j + 2).is_some_and(|_| {
-                            raw(j + 2).contains("Attack") || raw(j + 2).contains("Combo")
-                        })
-                }) {
-                    Kind::Attack
-                } else {
+                let Some(call) = call else {
                     continue;
+                };
+                match raw(call) {
+                    "AddSubGoal"
+                        if argument == 2
+                            && tokens.get(call + 2).is_some_and(|_| {
+                                raw(call + 2).contains("Attack") || raw(call + 2).contains("Combo")
+                            }) =>
+                    {
+                        Kind::Attack
+                    }
+                    "HasSpecialEffectId"
+                    | "AddObserveSpecialEffectAttribute"
+                    | "DeleteObserveSpecialEffectAttribute"
+                        if argument == 1 =>
+                    {
+                        Kind::Effect
+                    }
+                    "GetSpecialEffectActivateInterruptId" if argument == 0 => Kind::Effect,
+                    "IsInsideTargetRegion" if argument == 1 => Kind::Region,
+                    "IsInsideMsbRegion" if argument == 3 => Kind::Region,
+                    _ => continue,
                 }
             }
             _ => continue,
         };
+        // In words, a name stands for "special effect 12" as a whole.
+        let words = match kind {
+            _ if i > 0 && raw(i - 1) == "#" => 1,
+            Kind::Effect if i > 1 && raw(i - 1) == "effect" => 2,
+            Kind::Region if i > 0 && raw(i - 1) == "region" => 1,
+            _ => 0,
+        };
+        let start = tokens[i - words].span.start;
+        // Which are no symbols of their own then.
+        while (out.last()).is_some_and(|symbol: &Symbol| symbol.span.start >= start) {
+            out.pop();
+        }
         out.push(Symbol {
-            span: if i > 0 && raw(i - 1) == "#" {
-                tokens[i - 1].span.start..token.span.end
-            } else {
-                token.span.clone()
-            },
+            span: start..token.span.end,
             key: scope.key(kind, value),
         });
     }
@@ -661,6 +718,29 @@ mod tests {
         other.script = "213005_battle.lua".into();
         assert_ne!(a.key(Kind::Memory, "0"), other.key(Kind::Memory, "0"));
     }
+    #[test]
+    fn an_effect_has_one_name_in_every_script_and_in_words() {
+        let scope = scope("Activate");
+        let mut book = Book::default();
+        book.set(Key::effect("er", 18000), "Enraged").unwrap();
+        assert!(book.has_script_entries("er", "other.lua"));
+        assert!(!book.has_script_entries("ds3", "other.lua"));
+        book.set(scope.key(Kind::Region, "12"), "the tower")
+            .unwrap();
+        book.validate().unwrap();
+        let words = "When it has special effect 18000 and you are in region 12";
+        assert_eq!(
+            book.render(&scope, words).text,
+            "When it has Enraged and you are in the tower"
+        );
+        let code = "ai:HasSpecialEffectId(TARGET_SELF, 18000) and ai:IsInsideTargetRegion(TARGET_SELF, 12)";
+        assert_eq!(
+            book.render_lua(&scope, code).text,
+            "ai:HasSpecialEffectId(TARGET_SELF, 18000 --[=[Enraged]=]) and ai:IsInsideTargetRegion(TARGET_SELF, 12 --[=[the tower]=])"
+        );
+        assert_eq!(Key::effect("er", 5).describe(), "special effect 5");
+    }
+
     #[test]
     fn persistence_and_conflicts_round_trip() {
         let dir = tempfile::tempdir().unwrap();

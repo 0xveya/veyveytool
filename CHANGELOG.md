@@ -9,6 +9,8 @@ since your build.
 ### Added
 - Rearrange every page: drag a group or a pane by its title. "Edit layout" in
   the layouts menu also hides what you don't need, and brings it back.
+- Give special effects names, in Bosses & AI by right-clicking them, or in the
+  effects of the player and the target. A name counts everywhere in that game.
 
 ### Changed
 - Switches and buttons are tiles in named groups, such as "Infinite" or the
