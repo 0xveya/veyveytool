@@ -103,6 +103,22 @@ const MOVES: &[Move] = &[
     },
 ];
 
+/// How the player avoids something: their animation, how often in a hundred, for how
+/// long they have been doing it when it comes, and for how long they still do.
+const WAYS: &[(i32, u32, (f64, f64), f64)] = &[
+    // Rolling, sprinting, walking, a charged attack, jumping, crouching and a
+    // backstep.
+    (27_100, 30, (0.02, 0.5), 0.3),
+    (20_200, 10, (0.3, 1.), 0.3),
+    (20_100, 22, (0.3, 1.), 0.3),
+    (42_032_500, 14, (0.1, 0.7), 0.5),
+    (202_020, 10, (0.05, 0.5), 0.3),
+    (320_000, 8, (0.2, 0.6), 0.4),
+    (27_000, 6, (0.05, 0.4), 0.3),
+];
+/// The animation of someone who runs, which is what the player does otherwise.
+const RUNS: i32 = 20_100;
+
 /// A small random generator, so that every run invents the same fights.
 struct Dice(u64);
 
@@ -141,6 +157,18 @@ impl Script {
                 value,
                 detail: 0,
                 now,
+            },
+        );
+    }
+    fn animation(&mut self, at: f64, thing: u32, id: i32, length: f64) {
+        self.note(
+            at,
+            Event::Animation {
+                thing,
+                id,
+                from: 0.,
+                length: length as f32,
+                over: false,
             },
         );
     }
@@ -224,6 +252,7 @@ fn fight(dice: &mut Dice, skill: f64, practice: bool, wants: &End) -> Vec<Timed>
             },
         );
     }
+    script.animation(0., PLAYER, RUNS, 0.73);
     let bar = |name| Mark::Bar { thing: BOSS, name };
     script.mark(0.2, Mark::CanBeMarked);
     script.mark(0.2, bar(902_130_002));
@@ -272,33 +301,37 @@ fn fight(dice: &mut Dice, skill: f64, practice: bool, wants: &End) -> Vec<Timed>
             come.filter(|hit| staggers.is_none_or(|at| hit.0 < at))
         };
         if let Some(staggers) = staggers {
-            script.note(
-                at + staggers,
-                Event::Animation {
-                    thing: BOSS,
-                    id: 8000,
-                    from: 0.,
-                    length: 2.,
-                    over: false,
-                },
-            );
+            script.animation(at + staggers, BOSS, 8000, 2.);
         }
         for &(id, begins, length) in &next.animations[..shown] {
             if staggers.is_some_and(|at| begins > at) {
                 break;
             }
-            script.note(
-                at + begins,
-                Event::Animation {
-                    thing: BOSS,
-                    id,
-                    from: 0.,
-                    length: length as f32,
-                    over: false,
-                },
-            );
+            script.animation(at + begins, BOSS, id, length);
         }
+        script.value(at, BOSS, Value::Distance, (distance * 100.) as i64);
+        let mut avoided = f64::NEG_INFINITY;
         for &(hit, attack) in hits() {
+            // One dodge avoids everything that comes right after it.
+            if hit - avoided > 0.4 {
+                let mut pick = dice.between(0., 100.) as u32;
+                let way = WAYS.iter().find(|(_, odds, ..)| {
+                    let found = pick < *odds;
+                    pick = pick.saturating_sub(*odds);
+                    found
+                });
+                let &(id, _, lead, rest) = way.unwrap_or(&WAYS[0]);
+                script.animation(at + hit - dice.between(lead.0, lead.1), PLAYER, id, 1.7);
+                script.animation(at + hit + rest, PLAYER, RUNS, 0.73);
+                // Sometimes far away from everything.
+                let away = match dice.chance(0.08) {
+                    true => dice.between(9., 16.),
+                    false => dice.between(0.8, 5.5),
+                };
+                let away = (away * 100.) as i64;
+                script.value(at + hit - 0.4, BOSS, Value::Distance, away);
+                avoided = hit;
+            }
             if dice.chance(skill) {
                 continue;
             }
@@ -306,6 +339,8 @@ fn fight(dice: &mut Dice, skill: f64, practice: bool, wants: &End) -> Vec<Timed>
             script.contact(at + hit, BOSS, PLAYER, attack, damage, hp);
             hp = (hp - damage).max(i64::from(practice));
             script.value(at + hit, PLAYER, Value::Hp, hp);
+            script.animation(at + hit + 0.02, PLAYER, 5200, 1.9);
+            script.animation(at + hit + 0.9, PLAYER, RUNS, 0.73);
             if hp == 0 {
                 script.mark(at + hit, Mark::PlayerDied);
                 break 'fight at + hit + 2.5;
@@ -314,11 +349,13 @@ fn fight(dice: &mut Dice, skill: f64, practice: bool, wants: &End) -> Vec<Timed>
         let mut free = at + hits().next_back().map_or(0.9, |hit| hit.0) + 0.4;
         while free < at + length - 0.5 && dice.chance(0.62) {
             let damage = dice.between(240., 620.) as i64;
+            script.animation(free - 0.7, PLAYER, 42_032_500, 2.33);
             script.contact(free, PLAYER, BOSS, 42_032_500, damage, boss_hp);
             boss_hp = (boss_hp - damage).max(0);
             script.value(free, BOSS, Value::Hp, boss_hp);
             free += 1.1;
         }
+        script.animation(free, PLAYER, RUNS, 0.73);
         at += length + dice.between(0.1, 0.9);
         if boss_hp == 0 {
             script.mark(

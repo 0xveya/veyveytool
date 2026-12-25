@@ -12,6 +12,7 @@ pub mod flask;
 pub mod game_state;
 pub mod hits;
 pub mod item;
+pub mod motion;
 mod obj_refs;
 mod offsets;
 mod phase_transition;

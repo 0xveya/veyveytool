@@ -29,6 +29,9 @@ fn enemy<'a>(catalog: &'a Catalog, wanted: Wanted, param: u32) -> Option<&'a Ene
         .or_else(|| find(&has_param))
 }
 
+// Both count in the same steps, so what one worked out fits the other.
+const _: () = assert!(veyveytool_inspector::REACH_RATE == veyveytool_fights::attacks::REACH_RATE);
+
 fn form(catalog: &Catalog, data: &EnemyData) -> Form {
     let moves = catalog.hit_windows(data).map(|animations| {
         Moves::new(animations.into_iter().filter_map(|(id, windows)| {
@@ -40,6 +43,7 @@ fn form(catalog: &Catalog, data: &EnemyData) -> Form {
                     .iter()
                     .filter_map(|attack| u32::try_from(*attack).ok())
                     .collect(),
+                reach: window.reach,
             });
             Some((i32::try_from(id).ok()?, windows.collect()))
         }))

@@ -6,6 +6,7 @@
 mod attacks;
 mod attempts;
 mod details;
+mod dodges;
 mod fight;
 mod record;
 
@@ -52,6 +53,8 @@ pub(super) enum Edit {
     Fold,
     /// Shows a fight from start to end.
     Open(i64),
+    /// Shows a fight at one of the uses of its bosses.
+    OpenAt(i64, usize),
     /// Goes from a fight or, where only one pane fits, from the details back to
     /// the attacks.
     Back,
@@ -61,6 +64,10 @@ pub(super) enum Edit {
     Attack(u8),
     /// Shows only some uses of that act.
     Which(Which),
+    /// Shows the tries of something the player did about a part.
+    Cell(dodges::Cell),
+    /// Shows more about one use of the attack.
+    Try(usize),
     Sort(Sort),
     /// Lists the attacks that were never met, or hides them.
     Unseen,
@@ -110,6 +117,9 @@ pub(super) struct FightsState {
     foldable: bool,
     /// The fight that is shown instead of the attacks.
     opened: Option<i64>,
+    /// The use in it that was asked for, and whether to scroll there.
+    opened_at: Option<usize>,
+    reveal_use: bool,
     fight: Option<Arc<Fight>>,
     /// Why it can't be shown.
     fight_problem: Option<String>,
@@ -129,6 +139,10 @@ pub(super) struct FightsState {
     attack: Option<u8>,
     /// Which of its uses count, or those of the most common version.
     which: Option<Which>,
+    /// What the player did about which part, or what hit them most.
+    cell: Option<dodges::Cell>,
+    /// The place of a use of the attack that was chosen among the tries.
+    tried: Option<usize>,
     sort: Sort,
     /// Whether attacks that were never met are listed.
     unseen: bool,
@@ -208,6 +222,13 @@ impl FightsState {
             .position(|entry| Some(entry.id) == self.opened)
     }
 
+    /// Goes back to what is shown first about an attack.
+    fn forget_choices(&mut self) {
+        self.which = None;
+        self.cell = None;
+        self.tried = None;
+    }
+
     fn shown(&self) -> Option<&Entry> {
         self.book.as_ref()?.entries.get(self.shown_at()?)
     }
@@ -239,7 +260,7 @@ impl Desktop {
                 state.asked = None;
                 state.form = None;
                 state.attack = None;
-                state.which = None;
+                state.forget_choices();
                 state.unseen = false;
                 self.ui.scrolls.remove("fights-attacks");
             }
@@ -262,6 +283,13 @@ impl Desktop {
                     self.fights.attack = None;
                 }
                 self.fights.opened = Some(id);
+                self.fights.opened_at = None;
+            }
+            Edit::OpenAt(id, place) => {
+                self.action(Action::Fights(Edit::Open(id)), window, cx);
+                self.fights.opened_at = Some(place);
+                self.fights.reveal_use = true;
+                self.fights.reveal = true;
             }
             Edit::Back => {
                 let state = &mut self.fights;
@@ -274,13 +302,23 @@ impl Desktop {
             Edit::Form(param) => {
                 self.fights.form = Some(param);
                 self.fights.attack = None;
-                self.fights.which = None;
+                self.fights.forget_choices();
             }
             Edit::Attack(act) => {
+                if self.fights.attack().map(|attack| attack.act) != Some(act) {
+                    self.fights.forget_choices();
+                }
                 self.fights.attack = Some(act);
-                self.fights.which = None;
             }
-            Edit::Which(which) => self.fights.which = Some(which),
+            Edit::Which(which) => {
+                self.fights.forget_choices();
+                self.fights.which = Some(which);
+            }
+            Edit::Cell(cell) => {
+                self.fights.cell = Some(cell);
+                self.fights.tried = None;
+            }
+            Edit::Try(used) => self.fights.tried = Some(used),
             Edit::Sort(sort) => {
                 self.fights.sort = sort;
                 self.keep_fights_view(cx);
@@ -527,6 +565,9 @@ impl Desktop {
             }
             return shown;
         }
+        if pane == FightsPane::Details {
+            return state.step_cell(key);
+        }
         if pane != FightsPane::Attempts {
             let by = match key {
                 "up" => -1,
@@ -534,10 +575,10 @@ impl Desktop {
                 _ => return false,
             };
             let free = state.opened.is_none() && !state.one_pane;
-            if free && pane == FightsPane::Attacks {
+            if free {
                 state.step_attack(by);
             }
-            return free && pane == FightsPane::Attacks;
+            return free;
         }
         let by = match (state.view, key) {
             (View::Chart, "left") | (View::List, "down") => -1,
@@ -556,6 +597,7 @@ impl Desktop {
             };
             if let Some(next) = next {
                 self.fights.opened = Some(book.entries[places[next]].id);
+                self.fights.opened_at = None;
                 self.fights.reveal = true;
             }
         }

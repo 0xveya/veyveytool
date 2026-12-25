@@ -874,10 +874,7 @@ mod tests {
             },
             fatal: None,
             hits: 0,
-            story: Arc::new(Story {
-                events: Vec::new(),
-                uses: Vec::new(),
-            }),
+            story: Arc::new(Story::default()),
             movement: None,
         }
     }

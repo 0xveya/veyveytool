@@ -7,7 +7,8 @@ use std::{
 };
 use veyveytool_fights::{
     Ticks,
-    attacks::{Moves, Tried, tried},
+    attacks::{Came, Fight, Moves, Threat, Tried, tried},
+    player::{Did, Doing},
     share::Share,
     uses::attack,
 };
@@ -31,6 +32,8 @@ pub struct Used {
     /// The animations of its attacks.
     pub attacks: Vec<i32>,
     pub tried: Tried,
+    /// The damage that the player did to the boss meanwhile.
+    pub landed: i64,
     /// The place in the versions. `None` when it was cut short, so what it would
     /// have been isn't known.
     pub version: Option<usize>,
@@ -43,6 +46,8 @@ pub struct Version {
     pub attacks: Vec<i32>,
     /// How many separate threats it has.
     pub parts: usize,
+    pub uses: usize,
+    /// Out of the uses that could have hit the player.
     pub hit: Share,
 }
 
@@ -52,6 +57,7 @@ pub struct Attack {
     pub act: u8,
     /// Oldest first, empty for an act that only the game's files have.
     pub uses: Vec<Used>,
+    /// Out of the uses that could have hit the player.
     pub hit: Share,
     /// How many attempts it made fail.
     pub ended: usize,
@@ -88,15 +94,66 @@ pub struct Part {
     pub animation: i32,
     pub nth: usize,
     pub part: usize,
-    /// After the attack began, as it usually is.
+    /// When it usually gets to the player, after the attack began.
     pub at: Ticks,
+    /// Out of the times it got to the player.
     pub hit: Share,
+    /// How often the player was too far away for it.
+    pub far: usize,
+    /// Every time it got to the player and what they did is known, oldest first.
+    pub tries: Vec<Try>,
+}
+
+/// What the player did about one part of one use.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Try {
+    /// The place of the use in [`Attack::uses`].
+    pub used: usize,
+    /// When the part got to the player.
+    pub at: Ticks,
+    pub hit: bool,
+    pub did: Did,
+    /// For how long they had been doing it then, in seconds. Negative when they
+    /// only began afterwards.
+    pub lead: f32,
+    /// Between them and the boss, in metres.
+    pub distance: Option<f32>,
+}
+
+/// Everything the player did about a part in the same way.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Way {
+    pub doing: Doing,
+    pub hit: Share,
+    pub tries: Vec<Try>,
+}
+
+impl Part {
+    /// What the player did about it, in no order.
+    pub fn ways(&self) -> Vec<Way> {
+        let mut ways: Vec<Way> = Vec::new();
+        for one in &self.tries {
+            let place = ways.iter().position(|way| way.doing == one.did.doing);
+            let place = place.unwrap_or_else(|| {
+                ways.push(Way {
+                    doing: one.did.doing,
+                    hit: Share::default(),
+                    tries: Vec::new(),
+                });
+                ways.len() - 1
+            });
+            ways[place].hit.add(one.hit);
+            ways[place].tries.push(*one);
+        }
+        ways
+    }
 }
 
 impl Attack {
     /// Whether any part of it can hit.
     pub fn can_hit(&self) -> bool {
-        self.uses.iter().any(|one| one.tried.could_hit())
+        let mut tried = self.uses.iter().map(|one| &one.tried);
+        tried.any(|tried| tried.hit() || !tried.threats.is_empty())
     }
 
     /// The fewest and the most parts it has when nothing cuts it short.
@@ -105,25 +162,21 @@ impl Attack {
         Some((parts().min()?, parts().max()?))
     }
 
-    pub fn interrupted(&self) -> Share {
-        self.share(Which::Interrupted)
-    }
-
-    pub fn share(&self, which: Which) -> Share {
-        let mut share = Share::default();
-        for one in self.uses.iter().filter(|one| which.has(one)) {
-            share.add(one.tried.hit());
-        }
-        share
+    /// How many uses there are of a kind.
+    pub fn count(&self, which: Which) -> usize {
+        self.uses.iter().filter(|one| which.has(one)).count()
     }
 
     /// The parts of the uses in question by when they come, and how often
     /// something hit that none of them explains.
     pub fn threats(&self, which: Which) -> (Vec<Part>, usize) {
-        type Found = (Vec<Ticks>, Part);
+        // The times at which it got to the player, and at which it came out in the
+        // other uses.
+        type Found = ([Vec<Ticks>; 2], Part);
         let mut parts: BTreeMap<(i32, usize, usize), Found> = BTreeMap::new();
         let mut other = 0;
-        for one in self.uses.iter().filter(|one| which.has(one)) {
+        let uses = self.uses.iter().enumerate();
+        for (used, one) in uses.filter(|(_, one)| which.has(one)) {
             other += usize::from(one.tried.other.is_some());
             for threat in &one.tried.threats {
                 let animation = one.attacks[threat.attack];
@@ -137,16 +190,39 @@ impl Attack {
                         part: threat.part,
                         at: 0,
                         hit: Share::default(),
+                        far: 0,
+                        tries: Vec::new(),
                     };
-                    (Vec::new(), part)
+                    (Default::default(), part)
                 });
-                times.push(threat.from.saturating_sub(one.at));
+                let (kind, at) = match threat.came {
+                    Came::Close { at, .. } => (0, at),
+                    _ => (1, threat.from),
+                };
+                times[kind].push(at.saturating_sub(one.at));
+                if !threat.could_hit() {
+                    part.far += 1;
+                    continue;
+                }
                 part.hit.add(threat.hit.is_some());
+                if let (Came::Close { at, distance }, Some(did), Some(lead)) =
+                    (threat.came, threat.answer, threat.lead())
+                {
+                    part.tries.push(Try {
+                        used,
+                        at,
+                        hit: threat.hit.is_some(),
+                        did,
+                        lead,
+                        distance,
+                    });
+                }
             }
         }
         let mut parts: Vec<Part> = parts
             .into_values()
-            .map(|(mut times, mut part)| {
+            .map(|([close, others], mut part)| {
+                let mut times = if close.is_empty() { others } else { close };
                 let middle = times.len() / 2;
                 part.at = *times.select_nth_unstable(middle).1;
                 part
@@ -168,6 +244,8 @@ impl Attack {
                     part,
                     at: (window.from * 10_000_000.) as Ticks,
                     hit: Share::default(),
+                    far: 0,
+                    tries: Vec::new(),
                 });
             }
         }
@@ -214,7 +292,7 @@ pub fn list(book: &Book, counts: &[bool], forms: &HashMap<u32, Arc<Form>>) -> Ve
                 })
                 .collect();
             for attack in met.values_mut() {
-                finish(attack);
+                finish(attack, book);
                 attack.known = form.acts.get(&attack.act).cloned().unwrap_or_default();
             }
             Attacks {
@@ -240,20 +318,26 @@ fn add(
     let story = &entry.story;
     let bosses: HashMap<u32, u32> = story.bosses().collect();
     let moves = |thing| forms.get(bosses.get(&thing)?)?.moves.as_ref();
-    let tried = tried(&story.events, &story.uses, moves);
+    let fight = Fight {
+        events: &story.events,
+        uses: &story.uses,
+        player: &story.player,
+        distances: &story.distances,
+    };
+    let tried = tried(fight, moves);
     for ((use_place, one), tried) in story.uses.iter().enumerate().zip(tried) {
         let Some(&param) = bosses.get(&one.thing) else {
             continue;
         };
         let attack = met.entry(param).or_default().entry(one.act).or_default();
         attack.act = one.act;
-        attack.hit.add(tried.hit());
         attack.uses.push(Used {
             entry: place,
             place: use_place,
             at: one.at,
             attacks: one.attacks().map(|played| played.id).collect(),
             tried,
+            landed: story.landed_during(one),
             // Until every version is known.
             version: (!one.interrupted).then_some(0),
         });
@@ -274,8 +358,55 @@ fn add(
     }
 }
 
-/// Finds the versions of an attack once all of its uses are there.
-fn finish(attack: &mut Attack) {
+/// Notes how far the parts of an attack reach, going by where they hit, because
+/// the poses they are worked out from leave out how the boss moves between two
+/// frames. Notes also when something that they shoot gets to the player.
+fn learn_reach(attack: &mut Attack, book: &Book) {
+    // By the number of the attack animation and the part of it.
+    let key = |one: &Used, threat: &Threat| {
+        let animation = one.attacks[threat.attack];
+        (self::attack(animation).unwrap_or(animation), threat.part)
+    };
+    // From how far away each hit, and how long after the part came out if it was
+    // something that it shot.
+    type Hits = (f32, Vec<Option<Ticks>>);
+    let mut hits: HashMap<(i32, usize), Hits> = HashMap::new();
+    for one in &attack.uses {
+        for threat in one.tried.threats.iter().filter(|one| one.hit.is_some()) {
+            let (farthest, delays) = hits.entry(key(one, threat)).or_default();
+            if let Came::Close {
+                distance: Some(distance),
+                ..
+            } = threat.came
+            {
+                *farthest = farthest.max(distance);
+            }
+            delays.push(threat.delay());
+        }
+    }
+    for one in &mut attack.uses {
+        let story = &book.entries[one.entry].story;
+        let thing = story.uses[one.place].thing;
+        for place in 0..one.tried.threats.len() {
+            let Some((farthest, delays)) = hits.get_mut(&key(one, &one.tried.threats[place]))
+            else {
+                continue;
+            };
+            let middle = delays.len() / 2;
+            let delay = *delays.select_nth_unstable(middle).1;
+            one.tried.threats[place].learn(*farthest, delay, &story.player, |at| {
+                story.distances.at(thing, at)
+            });
+        }
+    }
+}
+
+/// Counts what an attack did and finds its versions, once all uses are there.
+fn finish(attack: &mut Attack, book: &Book) {
+    learn_reach(attack, book);
+    for one in attack.uses.iter().filter(|one| one.tried.could_hit()) {
+        attack.hit.add(one.tried.hit());
+    }
     let numbers = |attacks: &[i32]| -> Vec<Option<i32>> {
         attacks.iter().copied().map(self::attack).collect()
     };
@@ -286,13 +417,17 @@ fn finish(attack: &mut Attack) {
             .or_insert_with(|| Version {
                 attacks: one.attacks.clone(),
                 parts: 0,
+                uses: 0,
                 hit: Share::default(),
             });
         version.parts = version.parts.max(one.tried.threats.len());
-        version.hit.add(one.tried.hit());
+        version.uses += 1;
+        if one.tried.could_hit() {
+            version.hit.add(one.tried.hit());
+        }
     }
     let mut versions: Vec<_> = versions.into_iter().collect();
-    versions.sort_by(|(a, one), (b, other)| other.hit.all.cmp(&one.hit.all).then_with(|| a.cmp(b)));
+    versions.sort_by(|(a, one), (b, other)| other.uses.cmp(&one.uses).then_with(|| a.cmp(b)));
     let places: HashMap<_, _> = versions
         .iter()
         .enumerate()
@@ -326,7 +461,7 @@ pub fn sorted(attacks: &[Attack], sort: Sort) -> (Vec<usize>, Vec<usize>) {
         let first = match sort {
             Sort::TimesHit => b.hit.some.cmp(&a.hit.some),
             Sort::ShareHit => share(b).total_cmp(&share(a)),
-            Sort::Uses => b.hit.all.cmp(&a.hit.all),
+            Sort::Uses => b.uses.len().cmp(&a.uses.len()),
             Sort::Ended => b.ended.cmp(&a.ended).then(b.hit.some.cmp(&a.hit.some)),
         };
         let hits_first = match sort {
@@ -351,9 +486,10 @@ mod tests {
     use super::*;
     use crate::fights::book;
     use veyveytool_fights::{
+        attacks::Window,
         attempt::Mark,
         contact::{Contact, PLAYER},
-        record::{Event, Header, Kind, Mode, Thing, Timed},
+        record::{Event, Header, Kind, Mode, Thing, Timed, Value},
     };
     use veyveytool_storage::Fights;
 
@@ -370,9 +506,13 @@ mod tests {
         Plays(u32, i32),
         /// Someone hits the player.
         Hits(u32, i32),
+        /// How far the player is from someone, in centimetres.
+        Away(u32, i64),
+        /// An animation of the player.
+        Moves(i32),
         Dies,
     }
-    use Does::{Dies, Hits, Pick, Plays};
+    use Does::{Away, Dies, Hits, Pick, Plays};
 
     fn book_of(fights: &[&[(Ticks, Does)]]) -> Book {
         let folder = tempfile::tempdir().unwrap();
@@ -419,6 +559,19 @@ mod tests {
                         length: 1.,
                         over: false,
                     },
+                    Does::Moves(id) => Event::Animation {
+                        thing: PLAYER,
+                        id,
+                        from: 0.,
+                        length: 1.,
+                        over: false,
+                    },
+                    Away(thing, now) => Event::Changed {
+                        thing,
+                        value: Value::Distance,
+                        detail: 0,
+                        now,
+                    },
                     Hits(thing, hp_before) => Event::Contact(Contact {
                         attacker: Some(thing),
                         victim: PLAYER,
@@ -447,6 +600,18 @@ mod tests {
             store.finish(id).unwrap();
         }
         book::load(&store, "elden-ring", None, None, None).unwrap()
+    }
+
+    /// What the first boss does with act 7, when its attack 3000 can hit in `window`.
+    fn attack_with(book: &Book, window: Window) -> Attack {
+        let form = Form {
+            moves: Some(Moves::new([(3000, vec![window])])),
+            ..Form::default()
+        };
+        let forms = HashMap::from([(ONE, Arc::new(form))]);
+        let lists = list(book, &vec![true; book.entries.len()], &forms);
+        let list = lists.iter().find(|list| list.param == ONE).unwrap();
+        list.met[0].clone()
     }
 
     fn lists(book: &Book) -> Vec<Attacks> {
@@ -503,7 +668,7 @@ mod tests {
             .map(|version| (version.attacks.clone(), version.hit.all))
             .collect();
         assert_eq!(versions, [(vec![3000, 3002], 2), (vec![3000, 3001], 1)]);
-        assert_eq!(attack.interrupted().all, 1);
+        assert_eq!(attack.count(Which::Interrupted), 1);
         // The first attack is the same part in all of them.
         let (parts, _) = attack.threats(Which::All);
         let parts: Vec<_> = parts
@@ -520,6 +685,80 @@ mod tests {
         let lists = list(&book, &[false, true], &HashMap::new());
         assert_eq!(lists[0].met[0].hit.all, 1);
         assert_eq!(lists[0].met[0].uses[0].entry, 1);
+    }
+
+    #[test]
+    fn attacks_that_never_got_to_the_player_say_nothing_about_dodging() {
+        // Each time from another distance. The game's files say 4 m, but it hits
+        // once at 5 m.
+        let fights = [300, 460, 500, 520, 900].map(|away| {
+            let mut fight = vec![
+                (0, Away(1, away)),
+                (0, Does::Moves(20_100)),
+                (10, Pick(1, 7)),
+                (10, Plays(1, 3000)),
+                // A roll.
+                (18, Does::Moves(27_100)),
+                (40, Plays(1, 0)),
+            ];
+            if away == 500 {
+                fight.push((20, Hits(1, 900)));
+            }
+            fight
+        });
+        let book = book_of(&fights.each_ref().map(|fight| &fight[..]));
+        let window = Window {
+            from: 1.,
+            until: 1.2,
+            attacks: vec![1],
+            reach: vec![4.; 6],
+        };
+        let attack = attack_with(&book, window);
+        // 5.2 and 9 m are too far.
+        assert_eq!(attack.uses.len(), 5);
+        assert_eq!((attack.hit.some, attack.hit.all), (1, 3));
+        let (parts, _) = attack.threats(Which::All);
+        assert_eq!((parts[0].hit.all, parts[0].far), (3, 2));
+        let ways = parts[0].ways();
+        assert_eq!(ways.len(), 1);
+        assert_eq!((ways[0].doing, ways[0].hit), (Doing::Rolling, attack.hit));
+        assert!(
+            ways[0]
+                .tries
+                .iter()
+                .all(|one| (one.lead - 0.2).abs() < 0.01)
+        );
+    }
+
+    #[test]
+    fn what_was_shot_is_avoided_when_it_lands() {
+        let shot = |hits: Option<(Ticks, Does)>| {
+            let mut fight = vec![
+                (0, Away(1, 700)),
+                (0, Does::Moves(20_100)),
+                (10, Pick(1, 7)),
+                (10, Plays(1, 3000)),
+                (42, Does::Moves(27_100)),
+                (60, Plays(1, 0)),
+            ];
+            fight.extend(hits);
+            fight
+        };
+        let fights = [shot(Some((45, Hits(1, 900)))), shot(None)];
+        let book = book_of(&fights.each_ref().map(|fight| &fight[..]));
+        let window = Window {
+            from: 0.,
+            until: 0.1,
+            attacks: vec![1],
+            reach: vec![2.; 3],
+        };
+        let attack = attack_with(&book, window);
+        let (parts, _) = attack.threats(Which::All);
+        assert_eq!(parts[0].at, 35 * TENTH);
+        let ways = parts[0].ways();
+        assert_eq!(ways.len(), 1);
+        assert_eq!(ways[0].doing, Doing::Rolling);
+        assert_eq!((ways[0].hit.some, ways[0].hit.all), (1, 2));
     }
 
     #[test]

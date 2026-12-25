@@ -97,6 +97,7 @@ fn an_attempt_comes_back_as_it_was_added() {
             detail: 3,
             now: -7,
         },
+        hp(1, Value::Distance, 350),
         Event::Missed { hits: 2, frames: 9 },
         Event::Mark(Mark::Cutscene { on: true }),
         Event::Mark(Mark::Cutscene { on: false }),
@@ -129,6 +130,7 @@ fn an_attempt_comes_back_as_it_was_added() {
                 Event::Contact(contact) => contact.record.clear(),
                 Event::Act { memory, .. } => memory.clear(),
                 Event::Mark(_) | Event::Animation { .. } => {}
+                Event::Changed { value, .. } if *value == Value::Distance => {}
                 Event::Thing(thing) if thing.kind != Kind::Projectile => {}
                 _ => return None,
             }

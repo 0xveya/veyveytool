@@ -1,0 +1,246 @@
+//! What the player did at any moment of a fight.
+use crate::{
+    Ticks,
+    contact::PLAYER,
+    record::{Event, Timed},
+};
+
+/// What someone does, as far as it can be told from their animation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Doing {
+    Rolling,
+    Backstepping,
+    Jumping,
+    /// Also during a skill or a spell.
+    Attacking,
+    /// Without attacking.
+    Crouching,
+    Guarding,
+    UsingItem,
+    Sprinting,
+    Walking,
+    Standing,
+    Riding,
+    /// Hit, grabbed or on the ground, and unable to do anything.
+    Reeling,
+}
+
+impl Doing {
+    /// Whether it takes a while and then ends by itself, so that when it began
+    /// decides what it avoids. Anything else goes on as long as someone likes.
+    pub fn is_timed(self) -> bool {
+        match self {
+            Self::Rolling
+            | Self::Backstepping
+            | Self::Jumping
+            | Self::Attacking
+            | Self::UsingItem
+            | Self::Reeling => true,
+            Self::Crouching
+            | Self::Guarding
+            | Self::Sprinting
+            | Self::Walking
+            | Self::Standing
+            | Self::Riding => false,
+        }
+    }
+}
+
+/// What an animation of the player is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Motion {
+    pub doing: Doing,
+    /// What players call the attack.
+    pub name: Option<&'static str>,
+    /// Whether it is the rest of what the animation before it began.
+    pub goes_on: bool,
+}
+
+/// Something the player did, until the next one begins.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Did {
+    pub at: Ticks,
+    pub doing: Doing,
+    pub name: Option<&'static str>,
+}
+
+/// Everything the player did in a fight, in order.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct History(Vec<Did>);
+
+impl History {
+    /// `motion` says what an animation is, `None` for one that changes nothing.
+    pub fn new(events: &[Timed], motion: impl Fn(i32) -> Option<Motion>) -> Self {
+        let mut moves: Vec<Did> = Vec::new();
+        // What the body does while a guard may be up.
+        let mut body = Doing::Standing;
+        let mut guarding = false;
+        for Timed { at, event } in events {
+            let Event::Animation {
+                thing: PLAYER,
+                id,
+                over,
+                ..
+            } = *event
+            else {
+                continue;
+            };
+            let Some(motion) = motion(id) else {
+                continue;
+            };
+            // The arms can guard while the legs walk.
+            if over && matches!(motion.doing, Doing::Guarding | Doing::Standing) {
+                guarding = motion.doing == Doing::Guarding;
+            } else {
+                body = motion.doing;
+                guarding &= !body.is_timed();
+            }
+            let doing = if guarding { Doing::Guarding } else { body };
+            match moves.last_mut() {
+                Some(last) if last.doing == doing && !doing.is_timed() => {}
+                Some(last) if last.doing == doing && motion.goes_on => {
+                    last.name = motion.name.or(last.name);
+                }
+                _ => moves.push(Did {
+                    at: *at,
+                    doing,
+                    name: motion.name,
+                }),
+            }
+        }
+        Self(moves)
+    }
+
+    /// What the player did at a moment.
+    pub fn at(&self, at: Ticks) -> Option<&Did> {
+        let begun = self.0.partition_point(|did| did.at <= at);
+        self.0[..begun].last()
+    }
+
+    /// What answered something that came at `at`: what was going on, or what the
+    /// player began until `until` if they weren't busy.
+    pub fn answer(&self, at: Ticks, until: Ticks) -> Option<&Did> {
+        let begun = self.0.partition_point(|did| did.at <= at);
+        let now = self.0[..begun].last();
+        if now.is_some_and(|did| did.doing.is_timed()) {
+            return now;
+        }
+        let late = self.0[begun..].iter().take_while(|did| did.at <= until);
+        // Being hit isn't an answer.
+        let mut late = late.take_while(|did| did.doing != Doing::Reeling);
+        late.find(|did| did.doing.is_timed()).or(now)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Made-up numbers for what this needs to tell apart.
+    fn motion(id: i32) -> Option<Motion> {
+        let (doing, name, goes_on) = match id {
+            1 => (Doing::Walking, None, false),
+            2 => (Doing::Rolling, None, false),
+            3 => (Doing::Attacking, Some("Charged R2"), false),
+            4 => (Doing::Attacking, Some("R2"), true),
+            5 => (Doing::Guarding, None, false),
+            6 => (Doing::Standing, None, false),
+            7 => (Doing::Reeling, None, false),
+            _ => return None,
+        };
+        Some(Motion {
+            doing,
+            name,
+            goes_on,
+        })
+    }
+
+    /// `over` for animations that only move the arms.
+    fn moves(animations: &[(Ticks, i32, bool)]) -> History {
+        let events: Vec<Timed> = animations
+            .iter()
+            .map(|&(at, id, over)| Timed {
+                at,
+                event: Event::Animation {
+                    thing: PLAYER,
+                    id,
+                    from: 0.,
+                    length: 1.,
+                    over,
+                },
+            })
+            .collect();
+        History::new(&events, motion)
+    }
+
+    fn list(moves: &History) -> Vec<(Ticks, Doing, Option<&str>)> {
+        let did = moves.0.iter();
+        did.map(|did| (did.at, did.doing, did.name)).collect()
+    }
+
+    #[test]
+    fn a_move_lasts_until_another_one_begins() {
+        // Walking plays one step after another, and a released attack goes on
+        // with its end.
+        let moves = moves(&[
+            (0, 1, false),
+            (7, 1, false),
+            (10, 99, false),
+            (20, 3, false),
+            (25, 4, false),
+            (30, 3, false),
+            (40, 2, false),
+            (50, 2, false),
+        ]);
+        assert_eq!(
+            list(&moves),
+            [
+                (0, Doing::Walking, None),
+                (20, Doing::Attacking, Some("R2")),
+                (30, Doing::Attacking, Some("Charged R2")),
+                (40, Doing::Rolling, None),
+                (50, Doing::Rolling, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_guard_stays_up_while_walking_until_it_is_lowered_or_dropped() {
+        let moves = moves(&[
+            (0, 1, false),
+            (5, 5, true),
+            (10, 1, false),
+            (15, 6, true),
+            (20, 5, true),
+            (25, 2, false),
+            (30, 1, false),
+        ]);
+        assert_eq!(
+            list(&moves),
+            [
+                (0, Doing::Walking, None),
+                (5, Doing::Guarding, None),
+                (15, Doing::Walking, None),
+                (20, Doing::Guarding, None),
+                (25, Doing::Rolling, None),
+                (30, Doing::Walking, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_dodge_can_come_a_little_late() {
+        let moves = moves(&[
+            (0, 1, false),
+            (10, 2, false),
+            (20, 1, false),
+            (30, 7, false),
+        ]);
+        let answer = |at, until| moves.answer(at, until).map(|did| (did.at, did.doing));
+        assert_eq!(answer(5, 8), Some((0, Doing::Walking)));
+        assert_eq!(answer(5, 12), Some((10, Doing::Rolling)));
+        assert_eq!(answer(15, 25), Some((10, Doing::Rolling)));
+        // What hit them came after what they did about it.
+        assert_eq!(answer(25, 35), Some((20, Doing::Walking)));
+    }
+}

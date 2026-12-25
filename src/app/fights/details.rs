@@ -2,7 +2,7 @@
 use super::*;
 use attacks::{parts_name, seconds, share_view};
 use gpui::component::menu::DropdownMenu as _;
-use veyveytool_core::fights::attacks::{Attack, Part, Which};
+use veyveytool_core::fights::attacks::{Attack, Part};
 
 /// How many versions have a tab. The rest are in a menu.
 const TABS: usize = 3;
@@ -35,23 +35,40 @@ fn part_line(part: Div, at: Div, did: Option<[Div; 2]>) -> Div {
         }))
 }
 
+impl FightsState {
+    /// Which uses of an attack the details are about.
+    pub(super) fn shown_uses(&self, attack: &Attack) -> Which {
+        match self.which {
+            Some(Which::Version(place)) if place >= attack.versions.len() => usual(attack),
+            Some(which) => which,
+            None => usual(attack),
+        }
+    }
+}
+
 impl Desktop {
     pub(super) fn attack_details(
         &mut self,
         context: FeatureContext,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let Some((list, attack)) = self.fights.form().zip(self.fights.attack()) else {
+        let Some(lists) = self.fights.lists.clone() else {
+            return div().into_any_element();
+        };
+        let shown = self.fights.form().zip(self.fights.attack());
+        let shown = shown.map(|(list, attack)| (list.param, attack.act));
+        let found = shown.and_then(|(param, act)| {
+            let list = lists.iter().find(|list| list.param == param)?;
+            let mut all = list.met.iter().chain(&list.unseen);
+            Some((list, all.find(|attack| attack.act == act)?))
+        });
+        let Some((list, attack)) = found else {
             return div().into_any_element();
         };
         let param = list.param;
         let name = self.act_names(context, Some(param))(attack.act);
         let met = !attack.uses.is_empty();
-        let which = match self.fights.which {
-            Some(Which::Version(place)) if place >= attack.versions.len() => usual(attack),
-            Some(which) => which,
-            None => usual(attack),
-        };
+        let which = self.fights.shown_uses(attack);
         let moves = list.form.moves.as_ref();
         let (parts, other) = match (met, moves) {
             (true, _) => attack.threats(which),
@@ -68,7 +85,7 @@ impl Desktop {
                 cx,
             )
         });
-        let hit = attack.share(Which::All);
+        let hit = attack.hit;
         let title = row()
             .flex_shrink_0()
             .px_3()
@@ -82,7 +99,7 @@ impl Desktop {
                     .text_size(dp(16.))
                     .font_weight(FontWeight::SEMIBOLD),
             )
-            .children((met && attack.can_hit()).then(|| {
+            .children((hit.all > 0 && attack.can_hit()).then(|| {
                 let numbers = match hit.share() {
                     Some(share) => {
                         format!("{} of {}  {}", hit.some, hit.all, attempts::percent(share))
@@ -96,6 +113,16 @@ impl Desktop {
                     .child(muted("Hit you"))
                     .child(label(numbers).font_weight(FontWeight::SEMIBOLD))
             }));
+        let versions = self.versions_view(context, param, attack, which, cx);
+        if let Some(dodges) = self.dodges_view(context, param, attack, (&parts, other), cx) {
+            return column()
+                .flex_1()
+                .gap_2()
+                .child(title)
+                .children(versions)
+                .child(dodges)
+                .into_any_element();
+        }
         let lines = parts
             .iter()
             .enumerate()
@@ -125,7 +152,7 @@ impl Desktop {
             .flex_1()
             .gap_2()
             .child(title)
-            .children(self.versions_view(context, param, attack, which, cx))
+            .children(versions)
             .child(
                 div()
                     .id("fights-details")
@@ -146,7 +173,7 @@ impl Desktop {
         which: Which,
         cx: &Context<Self>,
     ) -> Option<Div> {
-        let interrupted = attack.interrupted().all;
+        let interrupted = attack.count(Which::Interrupted);
         if attack.versions.len() + usize::from(interrupted > 0) < 2 {
             return None;
         }
@@ -159,9 +186,9 @@ impl Desktop {
             let name = parts_name(version.parts, version.parts);
             if shown(place) {
                 let last = version.attacks.last().copied();
-                choices.push((choice, name, version.hit.all, last));
+                choices.push((choice, name, version.uses, last));
             } else {
-                others.push((format!("{name} · {}", version.hit.all), choice));
+                others.push((format!("{name} · {}", version.uses), choice));
             }
         }
         if interrupted > 0 {
@@ -222,6 +249,19 @@ impl Desktop {
         )
     }
 
+    /// The boss when a part begins to hit.
+    pub(super) fn part_picture(
+        &self,
+        context: FeatureContext,
+        param: u32,
+        part: &Part,
+    ) -> Option<Stateful<Div>> {
+        let moves = self.fights.form().and_then(|list| list.form.moves.as_ref());
+        let window = moves.and_then(|moves| moves.parts(part.animation)?.get(part.part));
+        let seconds = window.map(|window| window.pose());
+        self.attack_picture(context, param, Some(part.animation), seconds)
+    }
+
     fn part_view(
         &self,
         context: FeatureContext,
@@ -230,14 +270,7 @@ impl Desktop {
         part: &Part,
         met: bool,
     ) -> Div {
-        let moves = self.fights.form().and_then(|list| list.form.moves.as_ref());
-        let window = moves.and_then(|moves| moves.parts(part.animation)?.get(part.part));
-        let picture = self.attack_picture(
-            context,
-            param,
-            Some(part.animation),
-            window.map(|window| window.pose()),
-        );
+        let picture = self.part_picture(context, param, part);
         let likely = part.hit.likely().map_or(String::new(), |(low, high)| {
             format!("{:.0}–{:.0}%", low * 100., high * 100.)
         });

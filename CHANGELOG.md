@@ -26,6 +26,10 @@ since your build.
   often it hit you, and how the numbers differ between the ways a combo can go
   on. Attacks you haven't met and bosses you haven't fought are there too, read
   from the installed game.
+- Boss stats tells what worked against each part of an attack: how often it hit
+  you while you rolled, jumped, ducked, attacked or walked, with every try in a
+  chart by how early you dodged or how far away you were. A try opens its fight
+  at that attack. Attacks that never got near you don't count.
 - Hotkeys that start and stop recording boss fights, and that switch between
   attempts and practice. A line over the game says what they did. Add them in
   Settings → Global hotkeys.

@@ -397,7 +397,7 @@ impl Fights {
 
     /// What everyone did to each other in an attempt, by time: who took part, its
     /// marks, animations, contacts and acts, without the game's own records and what
-    /// the AI remembered. Far quicker than all [`events`](Self::events).
+    /// the AI remembered, and how far the player was from everyone. Far quicker than all [`events`](Self::events).
     pub fn outline(&self, attempt: i64) -> Result<Vec<Timed>> {
         self.read_events(attempt, OUTLINE)
     }
@@ -613,6 +613,15 @@ fn act(row: &SqliteRow) -> Result<Event> {
     })
 }
 
+fn changed(row: &SqliteRow) -> Result<Event> {
+    Ok(Event::Changed {
+        thing: number(row, "thing")?,
+        value: value(row.try_get("value")?)?,
+        detail: row.try_get("detail")?,
+        now: row.try_get("now")?,
+    })
+}
+
 fn thing(row: &SqliteRow) -> Result<Event> {
     Ok(Event::Thing(Thing {
         number: number(row, "number")?,
@@ -646,6 +655,11 @@ const OUTLINE: &[(&str, ReadEvent)] = &[
         "SELECT seq, at, thing, act, distance, angle, NULL AS memory FROM act WHERE attempt = ?",
         act,
     ),
+    // `Value::Distance`
+    (
+        "SELECT * FROM changed WHERE attempt = ? AND value = 18",
+        changed,
+    ),
 ];
 
 /// How to load each kind of event of one attempt.
@@ -657,14 +671,7 @@ const TABLES: &[(&str, ReadEvent)] = &[
         Ok(Event::Contact(contact(row)?))
     }),
     ("SELECT * FROM act WHERE attempt = ?", act),
-    ("SELECT * FROM changed WHERE attempt = ?", |row| {
-        Ok(Event::Changed {
-            thing: number(row, "thing")?,
-            value: value(row.try_get("value")?)?,
-            detail: row.try_get("detail")?,
-            now: row.try_get("now")?,
-        })
-    }),
+    ("SELECT * FROM changed WHERE attempt = ?", changed),
     ("SELECT * FROM missed WHERE attempt = ?", |row| {
         Ok(Event::Missed {
             hits: number(row, "hits")?,

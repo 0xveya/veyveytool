@@ -104,6 +104,13 @@ impl Desktop {
             .entry(format!("fight-{}", entry.id))
             .or_default()
             .clone();
+        let asked = self.fights.opened_at;
+        if asked.is_some()
+            && std::mem::take(&mut self.fights.reveal_use)
+            && let Some(row) = fight.moments.iter().position(|one| one.used == asked)
+        {
+            scroll.scroll_to_item(row, ScrollStrategy::Center);
+        }
         let [taken, landed] = ["Hit you", "You hit"].map(|name| muted(name).text_size(dp(12.)));
         let header = fight_row(div(), div(), Some([taken, landed]))
             .h(dp(24.))
@@ -137,6 +144,9 @@ impl Desktop {
                             .when(place % 2 == 1, |s| s.bg(rgb(SURFACE)))
                             .when(act.is_some() && act == chosen, |s| {
                                 s.bg(rgba((accent << 8) | 0x1c))
+                            })
+                            .when(asked.is_some() && moment.used == asked, |s| {
+                                s.bg(rgba((accent << 8) | 0x40))
                             })
                             .when_some(act, |s, act| {
                                 s.cursor_pointer().hover(|s| s.bg(rgb(HOVER))).on_click(

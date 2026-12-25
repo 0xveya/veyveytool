@@ -72,6 +72,16 @@ impl Catalog {
 
     /// Load a model with a separate cap for decoded texture mips.
     pub fn model_with_quality(&self, chr: u32, quality: TextureQuality) -> Result<Model> {
+        self.read_model(chr, Some(quality))
+    }
+
+    /// Load a model without its textures, to work out where it is and not to
+    /// draw it.
+    pub fn bare_model(&self, chr: u32) -> Result<Model> {
+        self.read_model(chr, None)
+    }
+
+    fn read_model(&self, chr: u32, quality: Option<TextureQuality>) -> Result<Model> {
         let src = self.source();
         let name = format!("c{chr:04}");
         let source = model_path(self.title, &name);
@@ -90,9 +100,14 @@ impl Catalog {
                 };
                 (clips, notes)
             });
-            let hints = (self.title == Title::EldenRing).then(|| threads.spawn(|| self.matbins()));
+            let hints = (quality.is_some() && self.title == Title::EldenRing)
+                .then(|| threads.spawn(|| self.matbins()));
             let params = threads.spawn(|| self.params());
-            let mesh = self.mesh_and_textures(chr, &name, &raw);
+            let mesh = match quality {
+                Some(_) => self.mesh_and_textures(chr, &name, &raw),
+                None => read_model_binder(src, &name, &raw)
+                    .map(|(flver, _)| (flver, Vec::new(), Vec::new())),
+            };
             (mesh, joined(clips), hints.map(joined), joined(params))
         });
         let (flver, packs, mut notes) = mesh?;
@@ -107,7 +122,7 @@ impl Catalog {
         }
         let mut dds = textures.dds;
         let missing = missing_object_textures(&flver.meshes, &dds);
-        let borrowed = match missing.is_empty() {
+        let borrowed = match quality.is_none() || missing.is_empty() {
             true => Vec::new(),
             false => map_textures(src, &missing),
         };
@@ -119,7 +134,9 @@ impl Catalog {
         let mut rig = Rig::new(flver, clips.skeleton);
         static NO_HINTS: OnceLock<HashMap<String, String>> = OnceLock::new();
         let hints = hints.unwrap_or_else(|| NO_HINTS.get_or_init(HashMap::new));
-        if rig.attach_textures_with(&dds, &name, quality.max_size(), hints) == 0 && !dds.is_empty()
+        if let Some(quality) = quality
+            && rig.attach_textures_with(&dds, &name, quality.max_size(), hints) == 0
+            && !dds.is_empty()
         {
             notes.push("No textures matched the model's materials.".into());
         }

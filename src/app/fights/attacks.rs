@@ -119,7 +119,7 @@ impl FightsState {
         let next = now.map_or(0, |now| now.saturating_add_signed(by).min(acts.len() - 1));
         if let Some(act) = acts.get(next) {
             self.attack = Some(*act);
-            self.which = None;
+            self.forget_choices();
         }
     }
 }
@@ -397,9 +397,12 @@ impl Desktop {
             None => attack.known.last(),
         };
         let accent = self.ui.appearance.accent();
-        let numbers = match attack.hit.all {
-            0 => None,
-            uses if !attack.can_hit() => Some(muted(format!("{uses} uses"))),
+        let numbers = match (attack.uses.len(), attack.hit.all) {
+            (0, _) => None,
+            // It can't hit, or was always out of reach.
+            (1, 0) => Some(muted("1 use")),
+            (uses, 0) => Some(muted(format!("{uses} uses"))),
+            _ if !attack.can_hit() => Some(muted(format!("{} uses", attack.uses.len()))),
             _ => Some(share_view(attack.hit, 104.)),
         };
         row()

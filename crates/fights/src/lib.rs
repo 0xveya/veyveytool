@@ -2,8 +2,10 @@
 pub mod attacks;
 pub mod attempt;
 pub mod contact;
+pub mod distance;
 pub mod health;
 pub mod movement;
+pub mod player;
 pub mod record;
 pub mod recorder;
 pub mod share;

@@ -8,8 +8,10 @@ use std::{
 };
 use veyveytool_fights::{
     Ticks,
-    attempt::{self, Cause, Mark, Outcome},
+    attempt::{self, Cause, Mark, Noted, Outcome},
     contact::{Contact, PLAYER},
+    distance::Distances,
+    player::History,
     record::{self, Category, Event, Kind, Mode, Timed, Value},
     uses::{self, Next, Use},
 };
@@ -32,12 +34,15 @@ pub enum Fatal {
 }
 
 /// What everyone did to each other in a fight.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Story {
     /// By time, see [`Fights::outline`].
     pub events: Vec<Timed>,
     /// What bosses did, in order.
     pub uses: Vec<Use>,
+    pub player: History,
+    pub distances: Distances,
+    pub marks: Vec<Noted>,
 }
 
 /// Hits of the same attack this close together, outside of any act, are ticks of
@@ -45,9 +50,15 @@ pub struct Story {
 const SAME_HIT: Ticks = SECOND;
 
 impl Story {
-    fn new(events: Vec<Timed>) -> Self {
+    fn new(mut events: Vec<Timed>) -> Self {
+        let distances = Distances::new(&events);
+        // They are most of the events, and take far less room there.
+        events.retain(|timed| !matches!(timed.event, Event::Changed { .. }));
         Self {
             uses: uses::uses(&events),
+            player: History::new(&events, eldenring::motion::motion),
+            distances,
+            marks: record::for_judging(&events).0,
             events,
         }
     }
@@ -58,6 +69,24 @@ impl Story {
             Event::Thing(thing) if thing.kind == Kind::Boss => Some((thing.number, thing.param)),
             _ => None,
         })
+    }
+
+    /// The damage that the player did to the one who acts while it lasts.
+    pub fn landed_during(&self, one: &Use) -> i64 {
+        let from = self.events.partition_point(|timed| timed.at < one.at);
+        let during = self.events[from..]
+            .iter()
+            .take_while(|timed| timed.at < one.until);
+        during
+            .filter_map(|timed| match &timed.event {
+                Event::Contact(contact)
+                    if contact.attacker == Some(PLAYER) && contact.victim == one.thing =>
+                {
+                    Some(i64::from(contact.damage.max(0)))
+                }
+                _ => None,
+            })
+            .sum()
     }
 
     /// How often the player was hit. Several hits of one attack use count once.
@@ -127,6 +156,12 @@ impl Entry {
             .verdict
             .kill_time
             .unwrap_or(self.summary.length)
+    }
+
+    /// How far into the fight something is, counted from the first health bar
+    /// without cutscenes.
+    pub fn played(&self, at: Ticks) -> Ticks {
+        attempt::played(&self.story.marks, self.summary.start, at)
     }
 }
 
@@ -333,6 +368,8 @@ pub struct Moment {
     /// How often the player hit, and the damage of it all.
     pub landed: usize,
     pub damage: i64,
+    /// The place of an act in the uses of the story.
+    pub used: Option<usize>,
 }
 
 /// One fight from start to end.
@@ -398,7 +435,6 @@ fn setup(events: &[Timed]) -> Setup {
 
 /// `events` in the lines that a reader follows.
 fn moments(events: &[Timed], entry: &Entry) -> Vec<Moment> {
-    let (marks, _) = record::for_judging(events);
     let bosses: HashSet<u32> = events
         .iter()
         .filter_map(|timed| match &timed.event {
@@ -412,11 +448,16 @@ fn moments(events: &[Timed], entry: &Entry) -> Vec<Moment> {
         taken: Vec::new(),
         landed: 0,
         damage: 0,
+        used: None,
     };
     let uses = &entry.story.uses;
     let mut moments: Vec<Moment> = uses
         .iter()
-        .map(|one| line(one.at, What::Act(one.act)))
+        .enumerate()
+        .map(|(place, one)| Moment {
+            used: Some(place),
+            ..line(one.at, What::Act(one.act))
+        })
         .collect();
     // What happened after each use and before the next one, by its place.
     let mut between: BTreeMap<usize, Moment> = BTreeMap::new();
@@ -492,7 +533,7 @@ fn moments(events: &[Timed], entry: &Entry) -> Vec<Moment> {
     }
     moments.sort_by_key(|moment| moment.at);
     for moment in &mut moments {
-        moment.at = attempt::played(&marks, entry.summary.start, moment.at);
+        moment.at = entry.played(moment.at);
     }
     moments
 }
