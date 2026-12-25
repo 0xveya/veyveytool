@@ -74,8 +74,9 @@ impl Avif {
     /// Decodes every frame once, to find out now if one of them is damaged.
     pub fn check(&self) -> Result<()> {
         let mut frames = self.frames(1)?;
+        let mut pixels = Vec::new();
         for _ in 0..self.samples.len() {
-            frames.next()?;
+            frames.next_into(&mut pixels)?;
         }
         Ok(())
     }

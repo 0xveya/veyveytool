@@ -9,7 +9,7 @@ mod reel;
 mod tests;
 
 pub use container::Avif;
-pub use frames::{Frame, Frames};
+pub use frames::{Frame, FrameInfo, Frames};
 pub use reel::Reel;
 
 /// The most pixels a picture is wide or high.

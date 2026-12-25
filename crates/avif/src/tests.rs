@@ -60,6 +60,27 @@ fn frames_come_in_order_with_their_times_and_start_over() {
 }
 
 #[test]
+fn next_into_reuses_buffer_and_matches_next() {
+    let avif = Avif::read(MOVING).unwrap();
+    let mut owned = avif.frames(16).unwrap();
+    let mut reused = avif.frames(16).unwrap();
+    let mut buf = Vec::new();
+    let mut ptr = None;
+    for _ in 0..6 {
+        let expected = owned.next().unwrap();
+        let info = reused.next_into(&mut buf).unwrap();
+        assert_eq!(info.width, expected.width);
+        assert_eq!(info.height, expected.height);
+        assert_eq!(info.lasts, expected.lasts);
+        assert_eq!(buf, expected.pixels);
+        match ptr {
+            None => ptr = Some(buf.as_ptr()),
+            Some(first) => assert_eq!(buf.as_ptr(), first, "buffer should not reallocate"),
+        }
+    }
+}
+
+#[test]
 fn what_converters_write_has_the_same_colors() {
     for file in [LIMITED, RGB] {
         let frame = Avif::read(file).unwrap().still(16).unwrap();
