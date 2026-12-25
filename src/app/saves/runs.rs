@@ -198,6 +198,13 @@ impl Desktop {
     }
 
     pub(super) fn splits_chosen(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        // The files of hit counters have more than splits.
+        if self.saves.for_hits
+            && let Ok(found) = veyveytool_hits::import::read(path)
+        {
+            self.offer_counter(found, cx);
+            return;
+        }
         match veyveytool_runs::import(path) {
             Ok(runs) if runs.len() == 1 => {
                 let done = format!("Imported {}", runs[0].name);

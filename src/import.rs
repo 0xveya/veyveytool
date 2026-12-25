@@ -1,5 +1,7 @@
 //! What other programs on this computer have that veyveytool can take over.
 //! `veyveytool import`, setup and Settings all offer what [`find`] finds.
+pub mod hits;
+
 use anyhow::{Result, ensure};
 use serde::Serialize;
 use std::{collections::BTreeSet, path::Path, sync::atomic::AtomicBool};
@@ -14,6 +16,8 @@ use veyveytool_saves::{
 pub enum Found {
     /// A game's saves in a save organizer.
     Saves(Box<Source>),
+    /// What another hit counter has.
+    Hits(Box<veyveytool_hits::import::Found>),
 }
 
 /// What taking something over would do, before it's done.
@@ -53,11 +57,14 @@ pub fn find(from: Option<&Path>) -> Result<Vec<Found>> {
     };
     // The others need a question answered, which the Saves tab asks.
     sources.retain(Source::is_ready);
-    Ok(sources
-        .into_iter()
-        .map(Box::new)
-        .map(Found::Saves)
-        .collect())
+    let counters = match from {
+        None => hits::find(),
+        // It may be something else.
+        Some(path) => veyveytool_hits::import::read(path).into_iter().collect(),
+    };
+    let saves = sources.into_iter().map(Box::new).map(Found::Saves);
+    let counters = counters.into_iter().map(Box::new).map(Found::Hits);
+    Ok(saves.chain(counters).collect())
 }
 
 impl Found {
@@ -69,6 +76,12 @@ impl Found {
                 detail: saves_detail(source),
                 ..Offer::default()
             },
+            Self::Hits(found) => Offer {
+                replaces: hits::Here::load()
+                    .map(|here| hits::replaces(found, &here))
+                    .unwrap_or_default(),
+                ..hits::offer(found)
+            },
         }
     }
 }
@@ -78,18 +91,22 @@ impl Found {
 /// `progress` gets how much is done, and of how much.
 pub fn import(
     found: Vec<Found>,
-    _replace: bool,
+    replace: bool,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<Imported> {
     let mut imported = Imported::default();
-    let mut sources = Vec::new();
+    let (mut sources, mut counters) = (Vec::new(), Vec::new());
     for found in found {
         match found {
             Found::Saves(source) => sources.push(*source),
+            Found::Hits(found) => counters.push(*found),
         }
     }
     if !sources.is_empty() {
         import_saves(sources, progress, &mut imported)?;
+    }
+    if !counters.is_empty() {
+        hits::import(&counters, replace, &mut imported)?;
     }
     Ok(imported)
 }

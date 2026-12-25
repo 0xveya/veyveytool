@@ -12,3 +12,7 @@ middle of an attempt.
 `Watcher` turns what the attached game reports into steps: hits, event flags
 that end a split, new games and the time played. It's told what it sees and
 never touches a game itself.
+
+`import` reads what AutoHitCounter, HitCounterManager and peepoRun saved: runs
+with their hits, hotkeys and overlay looks, as `Found`. It only reads.
+`cargo run --example found PATH` prints what it finds in a file or folder.

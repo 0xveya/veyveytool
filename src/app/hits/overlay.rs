@@ -1,6 +1,7 @@
 //! The page that shows the run on stream: its address, the designs and how the
 //! chosen one looks. Open pages follow every change at once.
 use super::{wheel::Swatch, *};
+use crate::import::hits::library;
 use anyhow::Context as _;
 use gpui::{ExternalPaths, component::menu::ContextMenuExt as _};
 use panes::Tile;
@@ -80,6 +81,10 @@ pub(in crate::app) struct Overlay {
 }
 
 impl Overlay {
+    pub(super) fn settings(&self) -> &core::Overlay {
+        &self.settings
+    }
+
     fn chosen(&self) -> Option<&Design> {
         let by = |id: &str| self.designs.iter().find(|design| design.id == id);
         by(&self.settings.design).or_else(|| by(FIRST))
@@ -89,12 +94,6 @@ impl Overlay {
         let id = self.chosen()?.id.clone();
         self.designs.iter_mut().find(|design| design.id == id)
     }
-}
-
-fn library() -> anyhow::Result<Library> {
-    Ok(Library::new(
-        veyveytool_storage::data_dir()?.join("overlay"),
-    ))
 }
 
 /// A color of one of ours, and whether it was chosen.
@@ -175,6 +174,16 @@ impl Desktop {
         match library() {
             Ok(library) => self.hits.overlay.designs = library.list(),
             Err(error) => self.set_status(format!("Read the designs: {error:#}"), true),
+        }
+    }
+
+    /// After an import, which may have chosen a design.
+    pub(super) fn set_overlay(&mut self, settings: core::Overlay) {
+        self.read_designs();
+        if self.hits.overlay.settings != settings {
+            let design = settings.design.clone();
+            self.hits.overlay.settings = settings;
+            self.choose_design(&design);
         }
     }
 
