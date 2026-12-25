@@ -9031,6 +9031,7 @@ dependencies = [
  "toml 1.2.2+spec-1.1.0",
  "toml_edit 0.25.15+spec-1.1.0",
  "veyveytool-clone",
+ "veyveytool-icons",
  "veyveytool-links",
  "windows-sys 0.61.2",
 ]

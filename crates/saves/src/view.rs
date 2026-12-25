@@ -86,6 +86,10 @@ pub struct View {
     /// Every save of the active game: its entry, path and profile.
     pub finder: Arc<Vec<(EntryId, String, String)>>,
     pub(crate) finder_index: Arc<HashMap<EntryId, usize>>,
+    /// The game and name of every profile that could be read.
+    pub(crate) places: HashMap<ProfileId, (String, String)>,
+    /// What bawa stores about an entry of any profile to know it again.
+    pub(crate) stored: HashMap<EntryId, StoredEntryId>,
 }
 
 impl View {
@@ -191,7 +195,7 @@ impl View {
         let mut metas = HashMap::new();
         for game in library.games() {
             for profile in game.profiles().into_iter().flatten() {
-                view.describe(library, profile, &mut metas);
+                view.describe(library, game, profile, &mut metas);
             }
         }
         let Some(game) = view.game.and_then(|id| library.game(id).ok()) else {
@@ -286,12 +290,15 @@ impl View {
     fn describe(
         &mut self,
         library: &SaveLibrary,
+        game: &bawa_core::Game,
         profile: &bawa_core::Profile,
         metas: &mut HashMap<EntryId, Arc<Meta>>,
     ) {
         let Ok(entries) = library.entries(profile.id()) else {
             return;
         };
+        let names = [game.name(), profile.name()].map(|name| name.to_string_lossy().into_owned());
+        self.places.insert(profile.id(), names.into());
         // The runs of the folders around the current entry, and how many
         // there were before the one at each depth.
         let mut around: Vec<(EntryId, Pair)> = Vec::new();
@@ -306,6 +313,8 @@ impl View {
             }
             starts.truncate(item.depth);
             starts.push(around.len());
+            self.stored
+                .extend(entry.stored_id().map(|stored| (id, stored)));
             let meta = if entry.metadata().is_empty() {
                 None
             } else {

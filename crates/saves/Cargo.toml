@@ -20,6 +20,7 @@ serde_json = "1"
 toml = "1"
 toml_edit = "0.25"
 veyveytool-clone = { path = "../clone" }
+veyveytool-icons = { path = "../icons" }
 veyveytool-links = { path = "../links" }
 
 [target.'cfg(windows)'.dependencies]
