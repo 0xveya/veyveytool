@@ -2,15 +2,25 @@ use crate::{Hit, Step};
 use anyhow::{Result, bail};
 
 /// What a hotkey can do to the run that's counted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Quick {
     Step(Step),
     Undo,
+    /// Count in another run.
+    Run(To),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum To {
+    Next,
+    Previous,
+    /// By its name or key.
+    Named(String),
 }
 
 impl Quick {
     /// Every form a hotkey can be bound to, and what to call it.
-    pub const ALL: [(&str, &str); 8] = [
+    pub const ALL: [(&str, &str); 10] = [
         ("add", "Add a hit"),
         ("remove", "Remove a hit"),
         ("add-on-the-way", "Add a hit on the way"),
@@ -19,9 +29,15 @@ impl Quick {
         ("undo", "Undo the last hit or split"),
         ("reset", "Start another attempt"),
         ("save-best", "Save the attempt as the best"),
+        ("next-run", "Next run"),
+        ("previous-run", "Previous run"),
     ];
 
+    /// One of [`ALL`](Self::ALL), or `run` with the name of one.
     pub fn parse(text: &str) -> Result<Self> {
+        if let Some(name) = text.trim().strip_prefix("run ") {
+            return Ok(Self::Run(To::Named(name.trim().to_owned())));
+        }
         Ok(Self::Step(
             match text.trim().to_ascii_lowercase().as_str() {
                 "add" => Step::Hit(Hit::Any, 1),
@@ -32,8 +48,10 @@ impl Quick {
                 "undo" => return Ok(Self::Undo),
                 "reset" => Step::Reset,
                 "save-best" => Step::SaveBest,
+                "next-run" => return Ok(Self::Run(To::Next)),
+                "previous-run" => return Ok(Self::Run(To::Previous)),
                 _ => bail!(
-                    "Supply {}, not {text:?}",
+                    "Supply {}|run NAME, not {text:?}",
                     Self::ALL.map(|(name, _)| name).join("|")
                 ),
             },

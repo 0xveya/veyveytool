@@ -196,6 +196,20 @@ impl Tally {
         )
     }
 
+    /// What was counted in the splits from one index up to another.
+    pub fn area(&self, run: &Run, from: usize, to: usize) -> crate::Area {
+        let splits = run.splits.get(from..to).unwrap_or_default();
+        let best = (splits.iter()).filter_map(|split| self.best_mark(&split.key));
+        crate::Area {
+            from,
+            to,
+            hits: (splits.iter()).fold(0, |sum, split| {
+                sum.saturating_add(self.mark(&split.key).total())
+            }),
+            best: best.map(|mark| mark.total()).reduce(u32::saturating_add),
+        }
+    }
+
     /// Whether the best attempt has every split of the run. One that was
     /// saved halfway or before the run was edited doesn't.
     pub fn is_best_whole(&self, run: &Run) -> bool {
