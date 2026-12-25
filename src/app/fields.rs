@@ -288,6 +288,15 @@ impl Desktop {
             _ => {}
         }
         if matches!(field, Field::Palette) {
+            if self
+                .ui
+                .palette
+                .as_ref()
+                .is_some_and(|palette| palette.icons)
+            {
+                self.search_icons(value, cx);
+                return self.show_picked(ScrollStrategy::Top);
+            }
             if let Some(palette) = &mut self.ui.palette {
                 palette.query = value;
                 palette.selected = 0;

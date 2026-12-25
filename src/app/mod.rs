@@ -13,6 +13,7 @@ mod capture;
 mod choices;
 mod error_log;
 mod hits;
+mod icons;
 #[cfg(feature = "inspector")]
 mod inspector;
 mod map;
@@ -186,12 +187,14 @@ enum Action {
     RemoveSlot(u64, veyveytool_core::custom::Slot),
     ExportCustom(u64),
     ImportCustom,
-    SetGlyph(u64, &'static str),
     EditImage(u64),
     ConfirmImage(u64),
     ClearImage(u64),
     PasteImage(u64),
     ResetAppIcon,
+    /// Pick another icon for these.
+    ChangeIcon(std::rc::Rc<[veyveytool_icons::Thing]>),
+    SetIcon(std::rc::Rc<[veyveytool_icons::Thing]>, icons::Choice),
     AddHotkey,
     NewHotkey(Game, String, Option<String>),
     RemoveHotkey(usize),
@@ -278,6 +281,7 @@ pub(super) struct Desktop {
     maps: map::MapState,
     saves: saves::Saves,
     hits: hits::Hits,
+    icons: icons::IconState,
     #[cfg(feature = "inspector")]
     inspector: inspector::InspectorState,
 }
@@ -408,6 +412,7 @@ impl Desktop {
             maps: Default::default(),
             saves: Default::default(),
             hits: Default::default(),
+            icons: Default::default(),
             #[cfg(feature = "inspector")]
             inspector: Default::default(),
         };
@@ -1005,6 +1010,7 @@ impl Desktop {
         if let Some(workspace) = self.workspaces.store.get_mut(id) {
             workspace.image = Some(path.to_string_lossy().into_owned());
         }
+        self.forget_icon(&icons::workspace(id), cx);
         self.save_now(saver::SaveTarget::Workspaces, cx);
         self.feedback.status = "Updated workspace icon".into();
     }

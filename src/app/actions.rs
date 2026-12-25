@@ -1,6 +1,9 @@
 mod hotkeys;
 mod workspaces;
 
+#[cfg(feature = "emotes")]
+pub(super) use workspaces::expand_user_path;
+
 use super::*;
 
 /// Maps a game library to the Practice section that displays it.
@@ -50,6 +53,7 @@ impl Desktop {
         if !matches!(action, Action::RunLibrary(_, library::Operation::UnlockAll)) {
             self.practice.confirm_progression = None;
         }
+        self.icons.wake();
         match action {
             Action::Camera(edit) => self.camera_edit(edit, cx),
             Action::Go(destination) => self.navigate_destination(destination, window, cx),
@@ -71,8 +75,11 @@ impl Desktop {
             Action::ClosePalette => {
                 self.ui.palette = None;
                 self.saves.clear_count();
+                self.close_icon_picker(cx);
                 window.focus(&self.ui.focus, cx);
             }
+            Action::ChangeIcon(things) => self.pick_icon(things, window, cx),
+            Action::SetIcon(things, choice) => self.choose_icon(&things, choice, window, cx),
             Action::PaletteMove(amount) => {
                 if let Some(palette) = &mut self.ui.palette {
                     palette.step(amount);
@@ -174,7 +181,6 @@ impl Desktop {
             | Action::RemoveSlot(_, _)
             | Action::ExportCustom(_)
             | Action::ImportCustom
-            | Action::SetGlyph(_, _)
             | Action::EditImage(_)
             | Action::ConfirmImage(_)
             | Action::PasteImage(_)

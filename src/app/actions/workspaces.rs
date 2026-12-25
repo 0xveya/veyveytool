@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 /// Normalizes a user-entered image path (stripping whitespace/quotes and
 /// expanding a leading `~/`). Returns `None` when the input is blank.
-fn expand_user_path(raw: &str, home: Option<&OsStr>) -> Option<PathBuf> {
+pub(in crate::app) fn expand_user_path(raw: &str, home: Option<&OsStr>) -> Option<PathBuf> {
     let trimmed = raw.trim().trim_matches('"');
     if trimmed.is_empty() {
         return None;
@@ -118,13 +118,6 @@ impl Desktop {
                     Err(error) => self.set_status(format!("Import workspace: {error:#}"), true),
                 }
             }
-            Action::SetGlyph(id, glyph) => {
-                if let Some(workspace) = self.workspaces.store.get_mut(id) {
-                    workspace.glyph = Some(glyph.into());
-                    workspace.image = None;
-                }
-                self.save_now(saver::SaveTarget::Workspaces, cx);
-            }
             Action::EditImage(id) => self.choose_image(id, window, cx),
             Action::ConfirmImage(id) => self.confirm_workspace_image(id, cx),
             Action::PasteImage(id) => self.paste_workspace_image(id, cx),
@@ -202,6 +195,7 @@ impl Desktop {
         if self.workspaces.confirm_delete == Some(id) {
             self.workspaces.store.remove(id);
             self.workspaces.notes.remove(&id);
+            self.forget_icon(&icons::workspace(id), cx);
             self.workspaces.open = None;
             self.workspaces.confirm_delete = None;
             self.save_now(saver::SaveTarget::Workspaces, cx);

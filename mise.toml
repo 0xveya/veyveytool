@@ -76,6 +76,8 @@ cargo check --locked --no-default-features --features inspector,unpacker,oodle,b
 cargo check --locked --no-default-features --features viewer3d
 cargo check --locked --no-default-features --features viewer3d,unpacker,oodle
 cargo check --locked --no-default-features --features overlay
+cargo check --locked --no-default-features --features emotes
+cargo check --locked --no-default-features --features inspector,viewer3d,unpacker,oodle,bundled-keys,overlay
 cargo check --locked --no-default-features --features distributable
 cargo test --locked -p veyveytool-core --no-default-features
 """

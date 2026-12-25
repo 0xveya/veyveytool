@@ -314,7 +314,7 @@ impl Desktop {
             } else {
                 TEXT
             }))
-            .child(workspace_icon(workspace));
+            .child(self.workspace_icon(workspace));
         let button = Button::new(SharedString::from(format!("custom-{id}")))
             .ghost()
             .selected(selected)

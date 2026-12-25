@@ -276,40 +276,19 @@ impl Desktop {
     }
 }
 
-const WORKSPACE_GLYPHS: [&str; 9] = [
-    "dashboard",
-    "target",
-    "travel",
-    "items",
-    "person",
-    "events",
-    "tools",
-    "saves",
-    "pin",
-];
-fn glyph_label(glyph: &str) -> &'static str {
-    match glyph {
-        "dashboard" => "Dashboard",
-        "target" => "Target",
-        "travel" => "Travel",
-        "items" => "Items",
-        "person" => "Player",
-        "events" => "Events",
-        "tools" => "Tools",
-        "saves" => "Saves",
-        _ => "Pin",
-    }
-}
-/// Sidebar and header icon for a custom workspace: its image if set,
-/// otherwise its built-in glyph.
-fn workspace_icon(workspace: &veyveytool_core::custom::CustomWorkspace) -> AnyElement {
-    match &workspace.image {
-        Some(path) => img(std::path::PathBuf::from(path))
-            .size(dp(18.))
-            .rounded(dp(4.))
-            .object_fit(ObjectFit::Cover)
-            .into_any_element(),
-        None => icon(workspace.glyph.as_deref().unwrap_or("dashboard")).into_any_element(),
+impl Desktop {
+    /// Sidebar and header icon for a custom workspace: the one chosen for it,
+    /// its image if set, otherwise its built-in glyph.
+    fn workspace_icon(&self, workspace: &veyveytool_core::custom::CustomWorkspace) -> AnyElement {
+        let chosen = self.chosen_icon(&icons::workspace(workspace.id), 20.);
+        chosen.unwrap_or_else(|| match &workspace.image {
+            Some(path) => img(std::path::PathBuf::from(path))
+                .size(dp(18.))
+                .rounded(dp(4.))
+                .object_fit(ObjectFit::Cover)
+                .into_any_element(),
+            None => icon(workspace.glyph.as_deref().unwrap_or("dashboard")).into_any_element(),
+        })
     }
 }
 
@@ -324,6 +303,7 @@ fn workspace_menu(
             "Rename",
             Action::RenameCustom(id),
         ))
+        .item(icons::change_icon(&desktop, icons::workspace(id)))
         .item(Desktop::menu_action(
             &desktop,
             "Delete",

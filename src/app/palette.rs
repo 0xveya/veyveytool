@@ -38,6 +38,8 @@ pub(super) struct Palette {
     pub(super) placeholder: &'static str,
     /// Offers what was typed as a row of its own, after this many others.
     pub(super) typed: Option<(usize, Typed)>,
+    /// It picks an icon, so its rows come from [`Desktop::search_icons`].
+    pub(super) icons: bool,
     /// One of bawa's windows, which takes its keys until a search is typed.
     pub(super) window: Option<veyveytool_saves::keys::Window>,
 }
@@ -152,6 +154,13 @@ impl Palette {
             .retain(|item| items[*item].game.is_some_and(|game| wanted.contains(&game)));
     }
 
+    /// Show these rows as they are, whatever is typed.
+    pub(super) fn show_items(&mut self, items: Vec<PickItem>) {
+        self.picked = (0..items.len()).collect();
+        self.items = items;
+        self.selected = 0;
+    }
+
     fn finder(&mut self) -> &mut veyveytool_fuzzy::Finder {
         let items = &self.items;
         self.finder.get_or_insert_with(|| {
@@ -209,6 +218,7 @@ impl Desktop {
             only_items: false,
             placeholder: "Search features, games, commands, workspaces, saves…",
             typed: None,
+            icons: false,
             window: None,
         };
         palette.pick();
@@ -238,6 +248,7 @@ impl Desktop {
             only_items: true,
             placeholder,
             typed: None,
+            icons: false,
             window: None,
         };
         palette.pick();
@@ -376,6 +387,7 @@ mod tests {
             only_items: false,
             placeholder: "",
             typed: None,
+            icons: false,
             window: None,
         }
     }
