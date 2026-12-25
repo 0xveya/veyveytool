@@ -9,6 +9,11 @@ description = "Small AVIF pictures and animations, decoded a frame at a time at 
 [lints]
 workspace = true
 
+[features]
+# Hand-written SIMD in rav1d; needs `nasm` at build time on x86-64.
+# rav1d's asm links against 16-bpc symbols even when only 8-bit is decoded.
+asm = ["rav1d/asm", "rav1d/bitdepth_16"]
+
 [dependencies]
 anyhow = "1"
 # The release (1.1.0) ends the whole program on a damaged frame, and has no
