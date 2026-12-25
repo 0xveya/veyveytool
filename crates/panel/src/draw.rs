@@ -22,6 +22,7 @@ const MUTED: Color = Color::rgb(0xa0, 0xa0, 0xad);
 const BACK: Color = Color::rgba(0x0c, 0x0c, 0x10, 0xf0);
 const RAISED: Color = Color::rgb(0x22, 0x22, 0x2b);
 const OFF: Color = Color::rgb(0x3a, 0x3a, 0x46);
+const ERROR: Color = Color::rgb(0xf8, 0x71, 0x71);
 const ON_ACCENT: Color = Color::rgb(0x16, 0x0d, 0x12);
 
 /// A place the mouse can click.
@@ -346,6 +347,37 @@ impl<A> Panel<A> {
             }
         }
     }
+}
+
+/// Some text at the top in the middle. `lit` goes from 1 to 0 while it lights
+/// up.
+pub fn message(
+    frame: &mut Frame,
+    display: [f32; 2],
+    text: &str,
+    is_error: bool,
+    accent: Color,
+    lit: f32,
+) {
+    let scale = (display[1] / 1080.).max(0.66);
+    let s = |value: f32| value * scale;
+    let size = s(TEXT);
+    let text = cut(text, size, (display[0] - s(120.)).min(s(900.)));
+    let width = width_of(&text, size) + s(36.);
+    let area = Area::new((display[0] - width) / 2., s(48.), width, s(44.));
+    let light = if is_error { ERROR } else { accent };
+    frame.fill_rect(area.min, area.max, mix(BACK, light, 0.55 * lit), s(ROUND));
+    let ink = if is_error { ERROR } else { INK };
+    frame.text_with(area.middle(), &text, ink, size, p::CENTERED | p::PLAIN);
+}
+
+fn mix(from: Color, to: Color, part: f32) -> Color {
+    let (from, to) = (from.to_rgba(), to.to_rgba());
+    let [r, g, b] = [0, 1, 2].map(|at| {
+        let (from, to) = (f32::from(from[at]), f32::from(to[at]));
+        (from + (to - from) * part).round() as u8
+    });
+    Color::rgba(r, g, b, from[3])
 }
 
 /// The small line in the corner that stays while the panel is closed: where

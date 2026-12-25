@@ -152,6 +152,23 @@ fn drawn(panel: &Panel<u32>, display: [f32; 2]) -> Drawn {
     drawn
 }
 
+#[test]
+fn a_message_stays_inside_whatever_its_length() {
+    for display in [HD, [640., 360.]] {
+        for text in ["Loaded Asylum", &"No save of this name ".repeat(20)] {
+            let mut frame = Frame::new();
+            draw::message(&mut frame, display, text, false, Color::WHITE, 1.);
+            let mut drawn = Drawn::default();
+            render::render(&frame.encode(), None, display, &mut drawn).unwrap();
+            let [[min, max]] = drawn.areas[..] else {
+                panic!("one area");
+            };
+            assert!(min[0] > 0. && max[0] < display[0]);
+            assert!(text.starts_with(drawn.texts[0].0.trim_end_matches('…')));
+        }
+    }
+}
+
 fn long(rows: u32) -> Panel<u32> {
     let mut pages = pages();
     pages[0].rows = (0..rows)

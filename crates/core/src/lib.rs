@@ -17,6 +17,8 @@ pub mod ds1_hotkeys;
 pub mod ds1_practice;
 pub mod ds1_skin;
 #[cfg(feature = "overlay")]
+pub mod game_message;
+#[cfg(feature = "overlay")]
 mod game_overlay;
 #[cfg(feature = "overlay")]
 pub mod game_panel;

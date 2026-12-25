@@ -27,9 +27,10 @@ pub const BLOCK_ALL: u32 = p::CONTROL_BLOCK_ALL;
 pub enum Layer {
     Camera,
     Panel,
+    Message,
 }
 
-const LAYERS: usize = 2;
+const LAYERS: usize = 3;
 
 pub type Shared = Arc<Mutex<GameOverlay>>;
 
@@ -124,6 +125,13 @@ impl GameOverlay {
                 None
             }
         }
+    }
+
+    /// Whether the player looks at the game and there's something to draw in
+    /// it with. Loads nothing.
+    pub fn is_in_front(&mut self) -> bool {
+        matches!(self.link, Link::Ready(_))
+            && (self.sample(Layer::Message)).is_some_and(|(input, _)| input.foreground())
     }
 
     /// Goes on connecting in the background, if it isn't yet.
@@ -313,6 +321,13 @@ mod tests {
         world.frame.as_mut().unwrap().0.projection = Projection::Matrix(Mat4::IDENTITY);
         let both = merge(&[world, drawn(2, now)], now).unwrap();
         assert_ne!(both.projection, Projection::None);
+    }
+
+    #[test]
+    fn asking_who_is_in_front_loads_nothing() {
+        let mut overlay = GameOverlay::new(Game::EldenRing);
+        assert!(!overlay.is_in_front());
+        assert!(matches!(overlay.link, Link::Idle(None)));
     }
 
     #[test]

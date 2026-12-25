@@ -96,6 +96,12 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         let accent = self.ui.appearance.accent();
+        #[cfg(feature = "overlay")]
+        if let Some(game) = self.panel_game()
+            && veyveytool_core::game_message::show(game, &text, is_error, accent)
+        {
+            return;
+        }
         if let Some(osd) = &mut self.ui.osd {
             if let Some(window) = osd.window {
                 let shown = window.update(cx, |_, window, cx| {

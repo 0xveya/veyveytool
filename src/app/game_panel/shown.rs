@@ -294,7 +294,7 @@ impl Desktop {
         }
     }
 
-    fn panel_game(&self) -> Option<Game> {
+    pub(in crate::app) fn panel_game(&self) -> Option<Game> {
         (self.snapshot.game).filter(|_| self.snapshot.connection.is_some() && self.mock.is_none())
     }
 

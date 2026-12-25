@@ -21,6 +21,9 @@ since your build.
 
 - The game gets keyboard, mouse and controller back when veyveytool crashes or
   is closed while the free camera has them.
+- Dark Souls III could freeze on Linux when a message of veyveytool came up over
+  it. With the panel, the corner line or the camera in use, messages are now
+  drawn in the game itself.
 
 ## 0.6.3 — 2026-12-25
 
