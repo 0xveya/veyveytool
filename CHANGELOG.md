@@ -23,6 +23,9 @@ since your build.
   story. Pick several games to play them in a row.
 - "Look" in the Hits tab changes the splits: colors, alternating rows, columns
   and their order, sizes, and areas as a column or as headings that fold.
+- Splits know what they're about: the boss that ends them, places, items and
+  workspaces, their saves with a Load button, and a note with `[[links]]`. Each
+  opens where it belongs, and a boss or place on the map lists its splits.
 - An overlay for OBS: put one address into a browser source and leave it there.
   The app chooses the design, and hits, runs and colors change on stream right
   away. It comes with looks after HitCounterManager's pink and classic designs,

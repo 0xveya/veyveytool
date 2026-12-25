@@ -3,7 +3,6 @@ use gpui::component::ElementExt as _;
 use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
 use std::collections::BTreeSet;
 use veyveytool_hits::{Area, Areas, Column, Hit, Paint, Total};
-use widgets::card_title;
 
 pub(super) const DETAILS: f32 = 300.;
 const GOOD: u32 = 0x5cc98a;
@@ -61,7 +60,7 @@ pub(super) fn splits(count: usize) -> String {
     format!("{count} {}", if count == 1 { "split" } else { "splits" })
 }
 
-fn clock(ms: u64) -> String {
+pub(super) fn clock(ms: u64) -> String {
     let seconds = ms / 1000;
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
     if hours > 0 {
@@ -216,7 +215,7 @@ impl Desktop {
         let details = match self.hits.side {
             Some(Side::Look) => Some(self.look_panel(below, cx)),
             Some(Side::Overlay) => Some(self.overlay_panel(below, cx)),
-            None => self.hit_details(&run, below, cx),
+            None => self.hit_details(&run, below, window, cx),
         };
         page.child(
             div()
@@ -913,106 +912,6 @@ impl Desktop {
                 cx.notify();
             }))
             .into_any_element()
-    }
-
-    fn hit_details(&self, run: &Run, below: bool, cx: &Context<Self>) -> Option<AnyElement> {
-        let at = run.position(self.hits.selected.as_deref()?)?;
-        let split = &run.splits[at];
-        let tally = self.hits.board.get(&run.key);
-        let mark = tally.mark(&split.key);
-        let stepper = |id: &'static str, name: &'static str, count: u32, kind| {
-            let change = |by| Action::Hits(HitsAction::Step(Step::HitIn(at, kind, by)));
-            row()
-                .gap_2()
-                .child(label(name).flex_1())
-                .child(
-                    self.icon_button(
-                        format!("{id}-less"),
-                        "remove",
-                        "One less",
-                        change(-1),
-                        count > 0,
-                        cx,
-                    )
-                    .small(),
-                )
-                .child(
-                    label(count.to_string())
-                        .w(dp(28.))
-                        .text_center()
-                        .font_weight(FontWeight::SEMIBOLD),
-                )
-                .child(
-                    self.icon_button(format!("{id}-more"), "add", "One more", change(1), true, cx)
-                        .small(),
-                )
-        };
-        let fact = |name: &'static str, value: String| {
-            row()
-                .gap_2()
-                .child(muted(name).flex_1())
-                .child(label(value))
-        };
-        let best = tally.best_mark(&split.key);
-        let gold = tally.gold.get(&split.key).copied().unwrap_or(0);
-        let facts: Vec<_> = [
-            best.map(|best| fact("Best attempt", hits(best.total()))),
-            (mark.ms > 0).then(|| fact("Time", clock(mark.ms))),
-            (gold > 0).then(|| fact("Best time", clock(gold))),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
-        let is_now = at == tally.position(run);
-        let panel = column()
-            .id("hit-details")
-            .flex_shrink_0()
-            .overflow_y_scroll()
-            .p_4()
-            .gap_4()
-            .border_color(rgb(BORDER))
-            .map(|panel| {
-                if below {
-                    panel.w_full().max_h(dp(220.)).border_t_1()
-                } else {
-                    panel.w(dp(DETAILS)).h_full().border_l_1()
-                }
-            })
-            .child(
-                row()
-                    .gap_2()
-                    .child(card_title(split.name.clone()).flex_1())
-                    .child(
-                        self.icon_button(
-                            "hit-details-close",
-                            "close",
-                            "Close",
-                            Action::Hits(HitsAction::Select(None)),
-                            true,
-                            cx,
-                        )
-                        .small(),
-                    ),
-            )
-            .child(
-                column()
-                    .gap_1()
-                    .child(stepper("hit-any", "Hits", mark.hits, Hit::Any))
-                    .child(stepper("hit-way", "On the way", mark.way, Hit::OnTheWay)),
-            )
-            .when(!facts.is_empty(), |panel| {
-                panel.child(column().gap_2().children(facts))
-            })
-            .when(!is_now, |panel| {
-                panel.child(row().child(self.button(
-                    "hit-go",
-                    "Go to this split",
-                    Action::Hits(HitsAction::Step(Step::Go(at))),
-                    true,
-                    cx,
-                )))
-            });
-        Some(panel.into_any_element())
     }
 
     /// Bring the current split into view.

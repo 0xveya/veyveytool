@@ -17,6 +17,7 @@ mod view;
 mod windows;
 
 use super::wizard::News;
+pub(super) use details::link_glyph;
 pub(super) use keys::is_app_key;
 use prompt::PathFor;
 use prompt::Place;
@@ -140,6 +141,17 @@ pub(super) enum ImportAction {
     Folder,
     Dismiss(Rc<[String]>),
     Stop,
+}
+
+/// A save for a split of a run.
+pub(super) struct SplitSave {
+    pub(super) entry: EntryId,
+    /// What the split was set on: the save, or a folder it's in.
+    pub(super) holder: EntryId,
+    pub(super) pair: veyveytool_saves::meta::Pair,
+    pub(super) name: String,
+    /// It's in the library's open game.
+    pub(super) is_here: bool,
 }
 
 struct NoteEditor {
@@ -287,6 +299,34 @@ impl Saves {
     }
 
     /// Saves and folders bound to a map place.
+    /// The saves for a split.
+    pub(super) fn saves_of(&self, run: &str, split: &str) -> Vec<SplitSave> {
+        let paired = (self.view.paired.iter())
+            .filter(|paired| paired.pair.run == run && paired.pair.split == split);
+        paired
+            .map(|paired| {
+                let found = self.view.finder_entry(paired.save);
+                let name = found.map_or("In another game", |(path, _)| path);
+                SplitSave {
+                    entry: paired.save,
+                    holder: paired.holder,
+                    pair: paired.pair.clone(),
+                    name: name.strip_suffix(".sl2").unwrap_or(name).to_owned(),
+                    is_here: found.is_some(),
+                }
+            })
+            .collect()
+    }
+
+    pub(super) fn has_saves(&self) -> bool {
+        !self.view.finder.is_empty()
+    }
+
+    /// Whether it's known where the game keeps its save.
+    pub(super) fn has_file(&self) -> bool {
+        self.view.save_file.is_some()
+    }
+
     pub(super) fn linked_to_place(&self, game: Game, place: &str) -> Vec<(String, Action)> {
         self.view
             .linked
