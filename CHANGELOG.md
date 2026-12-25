@@ -32,6 +32,9 @@ since your build.
   splits, areas, attempts and best hits, plus hotkeys and overlays. The app and
   the setup find them by themselves, or open one of their files. Their own files
   stay as they are, and importing again only adds what's new.
+- Setup's import in the app: Settings → General → Import… (or search for a
+  tool's name with Ctrl+K) looks for other save organizers and hit counters and
+  brings along what you tick.
 
 ## 0.5.45 — 2026-12-25
 

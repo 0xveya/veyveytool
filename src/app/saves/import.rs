@@ -2,6 +2,7 @@
 //! say everything, and the one thing that's missing in the row when not.
 use super::view::{counted, size};
 use super::*;
+use crate::import::Found;
 use gpui::component::menu::DropdownMenu as _;
 use std::collections::BTreeSet;
 use veyveytool_saves::games::KNOWN;
@@ -11,6 +12,7 @@ use widgets::card_title;
 #[derive(Default)]
 pub(in crate::app) struct Sources {
     found: Vec<Source>,
+    is_searched: bool,
     /// The ids of what was imported or dismissed, also in earlier sessions.
     pub(in crate::app) handled: BTreeSet<String>,
 }
@@ -18,6 +20,7 @@ pub(in crate::app) struct Sources {
 impl Sources {
     pub(super) fn set(&mut self, found: Vec<Source>) {
         self.found = found;
+        self.is_searched = true;
     }
 
     pub(super) fn all(&self) -> &[Source] {
@@ -49,8 +52,26 @@ fn ids(sources: &[&Source]) -> Rc<[String]> {
     sources.iter().map(|source| source.id.clone()).collect()
 }
 
+impl super::Saves {
+    /// What can be imported without asking anything, and whether it's new.
+    /// `None` until the search is over.
+    pub(in crate::app) fn ready_sources(&self) -> Option<Vec<(Found, bool)>> {
+        let ready = self.sources.found.iter().filter(|source| source.is_ready());
+        let ready = ready.map(|source| {
+            let is_new = !self.sources.handled.contains(&source.id);
+            (Found::Saves(Box::new(source.clone())), is_new)
+        });
+        self.sources.is_searched.then(|| ready.collect())
+    }
+
+    /// How many saves are imported, and of how many, while an import runs.
+    pub(in crate::app) fn progress(&self) -> Option<(usize, usize)> {
+        self.progress
+    }
+}
+
 impl Desktop {
-    pub(super) fn import_action(&mut self, action: ImportAction, cx: &mut Context<Self>) {
+    pub(in crate::app) fn import_action(&mut self, action: ImportAction, cx: &mut Context<Self>) {
         let sources = &mut self.saves.sources;
         match action {
             ImportAction::Start(ids) => {
