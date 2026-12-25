@@ -113,10 +113,24 @@ fn capture_hooks(id: u64, desktop: WeakEntity<Desktop>) -> impl IntoElement {
             });
             let press = desktop.clone();
             window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
-                if phase != DispatchPhase::Capture
-                    || event.button != MouseButton::Middle
+                if phase != DispatchPhase::Capture || !bounds.contains(&event.position) {
+                    return;
+                }
+                if event.modifiers.alt
+                    && matches!(event.button, MouseButton::Left | MouseButton::Right)
+                    && let Some(desktop) = press.upgrade()
+                {
+                    let grabbed = desktop.update(cx, |this, cx| {
+                        cx.notify();
+                        this.canvas_grab(id, event)
+                    });
+                    if grabbed {
+                        cx.stop_propagation();
+                    }
+                    return;
+                }
+                if event.button != MouseButton::Middle
                     || (event.modifiers.shift && !event.modifiers.alt)
-                    || !bounds.contains(&event.position)
                 {
                     return;
                 }
@@ -336,8 +350,11 @@ impl Desktop {
                         id,
                         start: event.position,
                         frame,
-                        right: !matches!(edge, ResizeEdge::Bottom),
-                        bottom: !matches!(edge, ResizeEdge::Right),
+                        edges: match edge {
+                            ResizeEdge::Right => (1, 0),
+                            ResizeEdge::Bottom => (0, 1),
+                            ResizeEdge::Corner => (1, 1),
+                        },
                     });
                 }
                 cx.stop_propagation();

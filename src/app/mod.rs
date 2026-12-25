@@ -812,6 +812,14 @@ impl Desktop {
                 }),
             )
             .on_mouse_up(
+                MouseButton::Right,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| this.canvas_release(cx)),
+            )
+            .on_mouse_up_out(
+                MouseButton::Right,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| this.canvas_release(cx)),
+            )
+            .on_mouse_up(
                 MouseButton::Middle,
                 cx.listener(|this, _: &MouseUpEvent, _, cx| {
                     this.canvas_pan_end(cx);

@@ -8,7 +8,9 @@
 //! - Zoom: Alt+scroll anywhere (Ctrl+scroll or a pinch work too), around the
 //!   pointer. Far out, panes turn into an overview of cards.
 //! - Panes: drag a header to move it (or the whole selection); drag an edge
-//!   or corner to resize. Drag on empty space to select several; Shift adds.
+//!   or corner to resize. With Alt held, drag anywhere in a pane to move it,
+//!   and with the right button to resize it. Drag on empty space to select
+//!   several; Shift adds.
 //! - Keys: Alt+arrows jump to the neighbouring pane, Alt+Shift+arrows move
 //!   the selection, Alt+= / Alt+- / Alt+0 zoom, Alt+F fits everything,
 //!   Ctrl+A selects all, Delete removes the selection, Esc clears it.
@@ -50,13 +52,13 @@ pub(super) enum CanvasDrag {
         frames: Vec<Frame>,
         moved: bool,
     },
-    /// Resizing a pane from its right edge, bottom edge or corner.
+    /// Resizing a pane by an edge or a corner: -1 is its left or top one, 1
+    /// its right or bottom one, and 0 neither.
     Resize {
         id: u64,
         start: Point<Pixels>,
         frame: Frame,
-        right: bool,
-        bottom: bool,
+        edges: (i8, i8),
     },
     /// A selection rectangle, in canvas units.
     Select {
@@ -94,6 +96,27 @@ impl CanvasJump {
             y: lerp(from.0.y, to.0.y),
         };
         (camera, lerp(from.1, to.1), t >= 1.)
+    }
+}
+
+/// `frame` with these edges moved, the others staying where they are.
+fn resized(frame: Frame, (x, y): (i8, i8), (dx, dy): (f32, f32)) -> Frame {
+    let along = |edge: i8, at: f32, length: f32, by: f32, least: f32| match edge {
+        1 => (at, (length + by).max(least)),
+        -1 => {
+            let to = (length - by).max(least);
+            (at + length - to, to)
+        }
+        _ => (at, length),
+    };
+    let (left, w) = along(x, frame.x, frame.w, dx, Canvas::MIN_WIDTH);
+    let (top, h) = along(y, frame.y, frame.h, dy, Canvas::MIN_HEIGHT);
+    Frame {
+        x: left,
+        y: top,
+        w,
+        h,
+        ..frame
     }
 }
 
@@ -359,6 +382,40 @@ impl Desktop {
         });
     }
 
+    /// Alt and a button were pressed: move the pane under the pointer with the
+    /// left one, or resize it by its nearest corner with the right one.
+    fn canvas_grab(&mut self, id: u64, event: &MouseDownEvent) -> bool {
+        let (x, y) = self.canvas_point(id, event.position);
+        let frames = self.frames_of(id);
+        let Some(frame) = frames.into_iter().rfind(|frame| frame.contains(x, y)) else {
+            return false;
+        };
+        if event.button == MouseButton::Left {
+            self.canvas_begin_move(id, frame.slot, event.position, event.modifiers.shift);
+            return true;
+        }
+        self.pin_frames(id);
+        self.select_panes(id, vec![frame.slot]);
+        let center = frame.center();
+        self.workspaces.drag = Some(CanvasDrag::Resize {
+            id,
+            start: event.position,
+            frame,
+            edges: (
+                if x < center.0 { -1 } else { 1 },
+                if y < center.1 { -1 } else { 1 },
+            ),
+        });
+        true
+    }
+
+    /// Clicking in a pane selects it, and only it.
+    pub(super) fn canvas_click(&mut self, id: u64, slot: Slot, shift: bool) {
+        if !shift && !self.selected(id).contains(&slot) {
+            self.select_panes(id, vec![slot]);
+        }
+    }
+
     /// Pointer moved anywhere in the window. Returns whether to re-render.
     pub(super) fn canvas_pointer(&mut self, position: Point<Pixels>) -> bool {
         if let Some(pan) = &self.workspaces.pan {
@@ -407,19 +464,14 @@ impl Desktop {
                 id,
                 start,
                 frame,
-                right,
-                bottom,
+                edges,
             } => {
-                let (id, start, frame, right, bottom) = (*id, *start, *frame, *right, *bottom);
+                let (id, start, frame, edges) = (*id, *start, *frame, *edges);
                 let zoom = self.zoom_of(id);
                 let dx = f32::from(position.x - start.x) / zoom;
                 let dy = f32::from(position.y - start.y) / zoom;
                 if let Some(workspace) = self.workspaces.store.get_mut(id) {
-                    workspace.canvas.set_frame(Frame {
-                        w: if right { frame.w + dx } else { frame.w },
-                        h: if bottom { frame.h + dy } else { frame.h },
-                        ..frame
-                    });
+                    workspace.canvas.set_frame(resized(frame, edges, (dx, dy)));
                 }
             }
             CanvasDrag::Select { id, .. } => {
@@ -441,7 +493,7 @@ impl Desktop {
         true
     }
 
-    /// The left button came up: finish moving, resizing or selecting.
+    /// The left or right button came up: finish moving, resizing or selecting.
     pub(super) fn canvas_release(&mut self, cx: &mut Context<Self>) {
         match self.workspaces.drag.take() {
             Some(CanvasDrag::Move { moved: true, .. }) | Some(CanvasDrag::Resize { .. }) => {
@@ -662,5 +714,28 @@ impl Desktop {
             let zoom = self.zoom_of(id).max(OVERVIEW);
             self.jump_to_frame(id, frame, zoom);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Canvas, Frame, Slot, resized};
+
+    #[test]
+    fn resizing_keeps_the_other_edges_and_a_least_size() {
+        let frame = Frame {
+            slot: Slot::Notes,
+            x: 100.,
+            y: 100.,
+            w: 500.,
+            h: 400.,
+        };
+        let sides = |frame: Frame| (frame.x, frame.y, frame.right(), frame.bottom());
+        let by = (30., -20.);
+        assert_eq!(sides(resized(frame, (1, 1), by)), (100., 100., 630., 480.));
+        assert_eq!(sides(resized(frame, (-1, -1), by)), (130., 80., 600., 500.));
+        assert_eq!(sides(resized(frame, (0, 1), by)), (100., 100., 600., 480.));
+        let least = resized(frame, (-1, 0), (900., 0.));
+        assert_eq!((least.w, least.right()), (Canvas::MIN_WIDTH, 600.));
     }
 }

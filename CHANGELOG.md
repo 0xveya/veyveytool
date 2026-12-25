@@ -6,11 +6,21 @@ since your build.
 
 ## 0.5.40 — 2026-12-25
 
+### Added
+
+- On a canvas, drag anywhere in a pane with `Alt` held to move it, and with
+  `Alt` and the right button to resize it by its nearest corner.
+
 ### Changed
 
 - Zooming a workspace's canvas makes the panes themselves smaller or larger,
   with everything in them, so more fits on the screen. They become icons only
   when zoomed very far out.
+- Panes on a canvas can be made smaller, down to a few lines.
+
+### Fixed
+
+- Clicking panes on a canvas marked several of them.
 
 ## 0.5.39 — 2026-12-25
 

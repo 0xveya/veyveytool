@@ -91,13 +91,17 @@ impl Desktop {
             })
             // Clicking anywhere in a pane focuses it (capture phase, so the
             // click still reaches the control under the pointer).
-            .capture_any_mouse_down(cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+            .capture_any_mouse_down(cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                 if this.panes.in_use != Some((scope, slot)) {
                     this.panes.in_use = Some((scope, slot));
                     cx.notify();
                 }
                 if this.saves.has_keys != (slot == Slot::Saves) {
                     this.saves.has_keys = slot == Slot::Saves;
+                    cx.notify();
+                }
+                if let Some(id) = this.canvas_of(scope) {
+                    this.canvas_click(id, slot, event.modifiers.shift);
                     cx.notify();
                 }
                 if let Some((context, pane)) = focus
@@ -136,7 +140,10 @@ impl Desktop {
     /// to the shortcuts that go from pane to pane.
     fn is_pane_focused(&mut self, frame: &PaneFrame) -> bool {
         match frame.host {
-            Host::Custom(_) => self.panes.in_use == Some((frame.scope, frame.slot)),
+            // On a canvas the selection says it.
+            Host::Custom(id) => {
+                !self.shows_canvas(id) && self.panes.in_use == Some((frame.scope, frame.slot))
+            }
             Host::Detached => false,
             Host::Feature => {
                 self.ui.modifiers.control

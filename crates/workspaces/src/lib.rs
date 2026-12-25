@@ -153,8 +153,8 @@ impl<S: PartialEq + Copy> Canvas<S> {
     pub const MAX_ZOOM: f32 = 2.;
     pub const DEFAULT_WIDTH: f32 = 520.;
     pub const DEFAULT_HEIGHT: f32 = 760.;
-    pub const MIN_WIDTH: f32 = 240.;
-    pub const MIN_HEIGHT: f32 = 160.;
+    pub const MIN_WIDTH: f32 = 160.;
+    pub const MIN_HEIGHT: f32 = 72.;
     /// Space between panes placed automatically.
     pub const GAP: f32 = 24.;
 
@@ -508,7 +508,7 @@ mod tests {
             h: 100.,
         });
         let frames = canvas.frames_for(&[1, 2, 3, 4]);
-        assert_eq!((frames[2].x, frames[2].w, frames[2].h), (-500., 240., 160.));
+        assert_eq!((frames[2].x, frames[2].w, frames[2].h), (-500., 160., 100.));
         assert_eq!(frames[3].x, 868.);
         canvas.set_frame(frames[0]);
         let frames = canvas.frames_for(&[1, 4]);
