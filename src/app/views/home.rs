@@ -18,9 +18,27 @@ impl Desktop {
                     .overflow_y_scroll()
                     .track_scroll(&scroll)
                     .vertical_scrollbar(&scroll)
-                    .child(column().gap_5().p_4().child(content)),
+                    .child(
+                        column()
+                            .gap_4()
+                            .p_4()
+                            .child(self.unfinished())
+                            .child(content),
+                    ),
             )
             .into_any_element()
+    }
+
+    fn unfinished(&self) -> Div {
+        let accent = self.ui.appearance.accent();
+        row()
+            .gap_3()
+            .px_4()
+            .py_2()
+            .rounded_md()
+            .bg(rgba((accent << 8) | 0x1a))
+            .child(icon("tools").text_color(rgb(accent)))
+            .child(label("Home isn't finished yet"))
     }
 
     /// The selected game, with status and general tools beside it when `wide`.
