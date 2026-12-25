@@ -446,7 +446,7 @@ impl Desktop {
     fn delete_note(&mut self, id: u64, cx: &mut Context<Self>) {
         self.inspector.notes.book.remove(id);
         self.inspector.notes.bodies.remove(&id);
-        self.fights.strats.forget(id);
+        self.close_strat(id);
         if self.inspector.notes.open == Some(id) {
             self.inspector.notes.open = None;
         }

@@ -33,7 +33,7 @@ pub(super) use strats::Change as StratChange;
 use veyveytool_core::{
     fights::{
         Action as Command, State,
-        attacks::{Attacks, Sort, Which},
+        attacks::{Attacks, PartId, Sort, Which},
         book::{self, Book, BossAct, Entry, Fatal, Fight},
         choose_category,
         scope::{Company, Filters, Scope},
@@ -41,7 +41,7 @@ use veyveytool_core::{
     route::game_id,
     workspace::FightsPane,
 };
-use veyveytool_fights::{Ticks, record::Mode};
+use veyveytool_fights::{Ticks, player::Doing, record::Mode};
 use veyveytool_storage::Fights;
 
 const KILLED: u32 = 0x5cc98a;
@@ -88,9 +88,9 @@ pub(super) enum Edit {
     /// Shows only some uses of that act.
     Which(Which),
     /// Shows the tries of something the player did about a part.
-    Cell(dodges::Cell),
-    /// Shows more about one use of the attack.
-    Try(usize),
+    Cell(Doing, PartId),
+    /// Shows more about one use of the attack, by its fight and its place in there.
+    Try(i64, usize),
     Tab(details::Tab),
     /// Shows how long openings are in which the player attacked, or waited.
     Waited(bool),
@@ -143,6 +143,8 @@ pub(super) struct FightsState {
     /// The day each fight of the book began on, where the player is.
     days: Vec<jiff::civil::Date>,
     problem: Option<String>,
+    /// Whether what is remembered between starts was read, so it can be replaced.
+    recalled: bool,
     /// What the book was read for, and what is being read.
     read: Option<Version>,
     reading: bool,
@@ -195,10 +197,13 @@ pub(super) struct FightsState {
     attack: Option<u8>,
     /// Which of its uses count, or those of the most common version.
     which: Option<Which>,
+    /// The attacks of the version to show once the boss was read.
+    wanted_version: Option<Vec<i32>>,
     /// What the player did about which part, or what hit them most.
-    cell: Option<dodges::Cell>,
-    /// The place of a use of the attack that was chosen among the tries.
-    tried: Option<usize>,
+    cell: Option<(Doing, PartId)>,
+    /// The use of the attack that was chosen among the tries, by its fight and its
+    /// place in there.
+    tried: Option<(i64, usize)>,
     tab: details::Tab,
     /// Whether to show how long the openings are in which the player waited, not
     /// those in which they attacked.
@@ -296,12 +301,73 @@ impl FightsState {
         order.copied().unwrap_or_default()
     }
 
+    /// Stops naming a strat, asking whether to delete something, or changing a
+    /// category. Says whether any of that was going on.
+    pub(super) fn cancel(&mut self) -> bool {
+        self.strats.cancel() || self.asked.take().is_some() || self.drop_draft()
+    }
+
     /// Goes back to what is shown first about an attack.
     fn forget_choices(&mut self) {
         self.which = None;
+        self.wanted_version = None;
         self.cell = None;
         self.tried = None;
         self.punish = None;
+    }
+
+    /// Goes back to what is shown first about a boss.
+    fn forget_boss(&mut self) {
+        self.opened = None;
+        self.strats.close();
+        self.asked = None;
+        self.form = None;
+        self.attack = None;
+        self.forget_choices();
+        self.unseen = false;
+        // Another one was maybe never fought with them.
+        self.filters.hands = None;
+        self.phase = None;
+        self.company = Company::Any;
+    }
+
+    /// Whether the fights that were read last are those of the boss that was chosen
+    /// last.
+    fn is_read(&self) -> bool {
+        let read = self.read.as_ref();
+        read.is_some_and(|read| read.boss == self.boss)
+    }
+
+    /// Shows what was read, without what is no longer there.
+    fn take_book(&mut self, book: Book, days: Vec<jiff::civil::Date>) {
+        let newest = |book: &Book| {
+            let boss = book.boss.as_ref().map(|boss| boss.key.clone());
+            (boss, book.entries.last().map(|entry| entry.id))
+        };
+        let (boss, last) = newest(&book);
+        let before = self.book.as_deref().map(newest);
+        self.to_newest |= match &before {
+            Some((other, before)) => *other != boss || last > *before,
+            None => true,
+        };
+        if before.is_some_and(|(other, _)| other != boss) {
+            // The names of the acts are already those of the new one.
+            self.lists = None;
+            self.listed_for = None;
+            if self.boss != boss {
+                self.forget_boss();
+            }
+        }
+        self.phase = self.phase.filter(|phase| *phase < book.phases);
+        if book.together < 2 {
+            self.company = Company::Any;
+        }
+        let is_there = |id: &i64| book.entries.iter().any(|entry| entry.id == *id);
+        self.opened = self.opened.filter(is_there);
+        (self.boss_keys, self.bosses) = book::choices(&book).into_iter().unzip();
+        self.book = Some(Arc::new(book));
+        self.days = days;
+        self.problem = None;
     }
 
     fn shown(&self) -> Option<&Entry> {
@@ -348,17 +414,7 @@ impl Desktop {
             Edit::Boss(boss) => {
                 let state = &mut self.fights;
                 state.boss = Some(boss);
-                state.opened = None;
-                state.strats.close();
-                state.asked = None;
-                state.form = None;
-                state.attack = None;
-                state.forget_choices();
-                state.unseen = false;
-                // Another one was maybe never fought with them.
-                state.filters.hands = None;
-                state.phase = None;
-                state.company = Company::Any;
+                state.forget_boss();
                 self.ui.scrolls.remove("fights-attacks");
             }
             Edit::Period(period) => self.fights.period = period,
@@ -434,11 +490,11 @@ impl Desktop {
                 self.fights.forget_choices();
                 self.fights.which = Some(which);
             }
-            Edit::Cell(cell) => {
-                self.fights.cell = Some(cell);
+            Edit::Cell(doing, part) => {
+                self.fights.cell = Some((doing, part));
                 self.fights.tried = None;
             }
-            Edit::Try(used) => self.fights.tried = Some(used),
+            Edit::Try(fight, place) => self.fights.tried = Some((fight, place)),
             Edit::Tab(tab) => self.fights.tab = tab,
             Edit::Waited(waited) => self.fights.waited = waited,
             Edit::Punish(key) => self.fights.punish = Some(key),
@@ -475,6 +531,7 @@ impl Desktop {
                 if let Some(deletion) = self.fights.asked.take() {
                     if matches!(deletion, Deletion::Category { .. }) {
                         self.fights.draft = None;
+                        window.focus(&self.ui.focus, cx);
                     }
                     self.change_fights(move |fights| deletion.run(fights), cx);
                 }
@@ -507,6 +564,9 @@ impl Desktop {
 
     /// Remembers what is shown and how.
     fn keep_fights_view(&mut self, cx: &mut Context<Self>) {
+        if !self.fights.recalled {
+            return;
+        }
         let categories = self.fights.shown_categories();
         let record_in = categories[0];
         let view = attempts::Kept {
@@ -552,7 +612,7 @@ impl Desktop {
 
     fn read_fights(&mut self, context: FeatureContext, version: Version, cx: &mut Context<Self>) {
         self.fights.reading = true;
-        let first = self.fights.read.is_none();
+        let first = !self.fights.recalled;
         let invented = self.mock.is_some();
         let game = game_id(context.game);
         let (boss, current) = (version.boss.clone(), version.current);
@@ -580,19 +640,12 @@ impl Desktop {
                 state.reading = false;
                 state.read = Some(version);
                 match read {
+                    // They would take away what was chosen about the other boss, whose
+                    // fights are read next.
+                    Ok(_) if !state.is_read() => {}
                     Ok((book, days, kept)) => {
-                        let newest = |book: &Book| {
-                            let boss = book.boss.as_ref().map(|boss| boss.key.clone());
-                            (boss, book.entries.last().map(|entry| entry.id))
-                        };
-                        let (boss, last) = newest(&book);
-                        let before = state.book.as_deref().map(newest);
-                        state.to_newest |=
-                            before.is_none_or(|(other, before)| other != boss || last > before);
-                        (state.boss_keys, state.bosses) = book::choices(&book).into_iter().unzip();
-                        state.book = Some(Arc::new(book));
-                        state.days = days;
-                        state.problem = None;
+                        state.take_book(book, days);
+                        state.recalled = true;
                         if let Some(kept) = kept {
                             state.measure = kept.measure;
                             state.view = kept.view;
@@ -619,6 +672,7 @@ impl Desktop {
         };
         let Some(entry) = self.fights.shown().cloned() else {
             self.fights.fight = None;
+            self.fights.reading_fight = None;
             return;
         };
         let wanted = (entry.id, version);
@@ -649,6 +703,12 @@ impl Desktop {
             });
         })
         .detach();
+    }
+
+    /// Counts what changed in recorded fights, while recording and on the page.
+    #[cfg(feature = "inspector")]
+    pub(super) fn fights_changes(&self) -> (u64, u64) {
+        (self.snapshot.fights.changes, self.fights.edits)
     }
 
     /// Counts how often the acts of the enemy with these NPC parameters and names
@@ -731,6 +791,9 @@ impl Desktop {
     pub(super) fn fights_key(&mut self, pane: FightsPane, key: &str) -> bool {
         let state = &mut self.fights;
         if key == "escape" {
+            if state.asked.take().is_some() {
+                return true;
+            }
             if state.one_pane && state.attack.is_some() {
                 state.attack = None;
                 return true;
@@ -772,9 +835,13 @@ impl Desktop {
                 None => places.len().checked_sub(1),
             };
             if let Some(next) = next {
-                self.fights.opened = Some(book.entries[places[next]].id);
-                self.fights.opened_at = None;
-                self.fights.reveal = true;
+                state.opened = Some(book.entries[places[next]].id);
+                state.opened_at = None;
+                state.reveal = true;
+                // It takes the place of the details too.
+                if state.one_pane {
+                    state.attack = None;
+                }
             }
         }
         true
@@ -932,5 +999,120 @@ fn fatal_name(fatal: Fatal, act_name: &impl Fn(BossAct) -> String) -> String {
         Fatal::Attack(attack) => format!("Attack {attack}"),
         Fatal::Hazard => "A hazard".into(),
         Fatal::Death => "A death without a hit".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Book, Fights, FightsState, book};
+    use veyveytool_core::fights::attacks;
+    use veyveytool_storage::FoughtBoss;
+
+    fn invented() -> Book {
+        let folder = tempfile::tempdir().unwrap();
+        let fights = Fights::open(folder.path()).unwrap();
+        veyveytool_core::fights::sample::invent(&fights, 1_800_000_000_000).unwrap();
+        book::load(&fights, "elden-ring", None, None, None).unwrap()
+    }
+
+    /// The page was left at choices that only fit the boss of [`invented`].
+    fn chosen() -> FightsState {
+        let mut state = FightsState::default();
+        let book = invented();
+        let last = book.entries.last().unwrap().id;
+        state.take_book(book, Vec::new());
+        state.attack = Some(3);
+        state.phase = Some(1);
+        state.opened = Some(last);
+        state
+    }
+
+    fn other() -> Book {
+        Book {
+            boss: Some(FoughtBoss {
+                key: "other".into(),
+                name: "Someone else".into(),
+                attempts: 0,
+                last: 0,
+            }),
+            phases: 1,
+            ..Book::default()
+        }
+    }
+
+    #[test]
+    fn choices_about_one_boss_do_not_stay_when_the_page_follows_another() {
+        let mut state = chosen();
+        state.take_book(other(), Vec::new());
+        assert_eq!(
+            (state.attack, state.phase, state.opened),
+            (None, None, None)
+        );
+    }
+
+    #[test]
+    fn an_attack_that_was_asked_for_with_its_boss_stays() {
+        let mut state = chosen();
+        // What a link does before the fights are read.
+        state.boss = Some("other".into());
+        state.forget_boss();
+        state.attack = Some(5);
+        state.take_book(other(), Vec::new());
+        assert_eq!(state.attack, Some(5));
+    }
+
+    #[test]
+    fn a_version_that_was_asked_for_with_its_boss_waits_for_its_fights() {
+        let read = |boss: Option<&str>| super::Version {
+            boss: boss.map(Into::into),
+            changes: 0,
+            edits: 0,
+            current: None,
+        };
+        let combos = |attacks: &[i32]| {
+            let versions = attacks.iter().map(|attack| attacks::Version {
+                attacks: vec![*attack],
+                parts: 1,
+                uses: 1,
+                elsewhere: Vec::new(),
+                hit: Default::default(),
+            });
+            let attack = attacks::Attack {
+                act: 5,
+                versions: versions.collect(),
+                ..Default::default()
+            };
+            vec![attacks::Attacks {
+                param: 1,
+                met: vec![attack],
+                ..Default::default()
+            }]
+        };
+        let mut state = FightsState {
+            read: Some(read(None)),
+            ..FightsState::default()
+        };
+        state.take_lists(combos(&[3000, 3001]));
+        // The attack that is shown is the same one of another boss.
+        state.boss = Some("other".into());
+        state.attack = Some(5);
+        let act = book::BossAct { param: 1, act: 5 };
+        state.show_version(act, vec![3001]);
+        state.take_lists(combos(&[3000, 3001]));
+        // Its fights are there, and then their attacks.
+        state.read = Some(read(Some("other")));
+        state.lists = None;
+        state.take_lists(combos(&[3001, 3000]));
+        assert_eq!(state.which, Some(attacks::Which::Version(0)));
+    }
+
+    #[test]
+    fn a_fight_that_is_gone_is_closed_and_nothing_else() {
+        let mut state = chosen();
+        let mut book = invented();
+        book.entries.pop();
+        state.take_book(book, Vec::new());
+        assert_eq!(state.opened, None);
+        assert_eq!((state.attack, state.phase), (Some(3), Some(1)));
     }
 }

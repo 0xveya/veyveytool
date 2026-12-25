@@ -867,14 +867,20 @@ fn attempt_bar(
 
 fn tooltip(book: &Book, entry: &Entry, act_name: &impl Fn(BossAct) -> String) -> String {
     let mut parts = vec![format!("#{} · {}", entry.number, result(entry))];
+    let time = clock(entry.time());
+    let mut failed = None;
     if let (Some(fatal), Some(after)) = (entry.fatal, entry.summary.failed_after) {
         parts.push(format!(
             "{} at {}",
             fatal_name(fatal, act_name),
             clock(after)
         ));
+        failed = Some(clock(after));
     }
-    parts.push(clock(entry.time()));
+    // Most fail at the very end.
+    if failed.as_ref() != Some(&time) {
+        parts.push(time);
+    }
     if let Some(left) = entry.summary.boss_left.filter(|left| *left > 0.) {
         parts.push(format!("boss at {}", percent(left)));
     }

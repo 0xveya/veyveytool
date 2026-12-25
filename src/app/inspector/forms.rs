@@ -227,7 +227,7 @@ impl Desktop {
         let param = u32::try_from(data.enemy.npc_param?).ok()?;
         let game = game_of(title).filter(|game| *game == Game::EldenRing)?;
         let id = data.enemy.id;
-        let changes = self.snapshot.fights.changes;
+        let changes = self.fights_changes();
         let known = self.inspector.enemies.met.get(&(title, id));
         let met = known.and_then(|counted| counted.met.clone());
         if known.is_some_and(|counted| counted.changes == changes) {

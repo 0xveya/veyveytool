@@ -435,7 +435,7 @@ impl Desktop {
                     "–" => format!("{moves}, {{act}}"),
                     place => format!("{moves}, {{act}} {place}"),
                 };
-                self.star(Spot::Punish, moment, name, cx)
+                self.star(&self.saved(), (Spot::Punish, moment), name, cx)
             });
             let head = (fits.is_some() || star.is_some()).then(|| {
                 row()

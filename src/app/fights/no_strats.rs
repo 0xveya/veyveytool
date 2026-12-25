@@ -5,6 +5,14 @@ pub(super) use veyveytool_core::fights::strats::Moment;
 #[derive(Default)]
 pub(in crate::app) struct State;
 
+pub(super) struct Saved;
+
+impl Saved {
+    pub(super) fn has(&self, _: Moment) -> bool {
+        false
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(in crate::app) enum Spot {
     Try,
@@ -37,16 +45,16 @@ impl Desktop {
 
     pub(super) fn star(
         &self,
-        _: Spot,
-        _: Moment,
+        _: &Saved,
+        _: (Spot, Moment),
         _: String,
         _: &Context<Self>,
     ) -> Option<AnyElement> {
         None
     }
 
-    pub(super) fn is_saved(&self, _: Moment) -> bool {
-        false
+    pub(super) fn saved(&self) -> Saved {
+        Saved
     }
 
     pub(super) fn is_saving(&self, _: Spot, _: Moment) -> bool {

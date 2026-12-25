@@ -42,7 +42,7 @@ pub(in crate::app) struct InspectorState {
 /// How often the acts of an enemy were met in recorded fights.
 pub(super) struct Counted {
     /// How often those had changed until then.
-    pub(super) changes: u64,
+    pub(super) changes: (u64, u64),
     /// `None` when they can't be recorded, or until they are counted.
     pub(super) met: Option<Arc<Met>>,
 }

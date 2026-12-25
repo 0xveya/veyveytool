@@ -60,6 +60,7 @@ impl FightsState {
     pub(super) fn shown_uses(&self, attack: &Attack) -> Which {
         match self.which {
             Some(Which::Version(place)) if place >= attack.versions.len() => usual(attack),
+            Some(Which::Interrupted) if attack.count(Which::Interrupted) == 0 => usual(attack),
             Some(which) => which,
             None => usual(attack),
         }
@@ -87,8 +88,8 @@ impl Desktop {
         };
         let param = list.param;
         let name = self.act_names(context, param)(attack.act);
-        let met = !attack.uses.is_empty();
         let which = self.fights.shown_uses(attack);
+        let met = attack.count(which) > 0;
         let (parts, other) = attack.shown_threats(which, &list.form);
         let back = self.fights.one_pane.then(|| {
             self.icon_button(
@@ -371,7 +372,11 @@ impl Desktop {
             row()
                 .id(SharedString::from(format!("version-{choice:?}")))
                 .role(Role::RadioButton)
-                .aria_label(format!("{name}, {uses} uses"))
+                .aria_label(match uses {
+                    0 => name.clone(),
+                    1 => format!("{name}, 1 use"),
+                    uses => format!("{name}, {uses} uses"),
+                })
                 .aria_selected(on)
                 .h(dp(28.))
                 .px_2()

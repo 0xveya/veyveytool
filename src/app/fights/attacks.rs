@@ -80,6 +80,8 @@ pub(super) struct ListedFor {
     filters: Filters,
     phase: Option<usize>,
     company: Company,
+    /// The day it is, when only its fights count.
+    today: Option<jiff::civil::Date>,
     /// The NPC parameters that the game's files were found for.
     forms: Vec<u32>,
 }
@@ -145,11 +147,8 @@ pub(super) fn parts_name(fewest: usize, most: usize) -> String {
 impl FightsState {
     /// The form of the boss whose attacks are shown.
     pub(super) fn form(&self) -> Option<&Attacks> {
-        let lists = self.lists.as_deref()?;
-        lists
-            .iter()
-            .find(|list| Some(list.param) == self.form)
-            .or(lists.first())
+        let chosen = self.form.and_then(|param| self.list_of(param));
+        chosen.or(self.lists.as_deref()?.first())
     }
 
     /// The list that has the attacks of the boss with these NPC parameters.
@@ -193,10 +192,32 @@ impl FightsState {
         };
         let chosen = chosen.map(|version| version.attacks.clone());
         self.lists = Some(Arc::new(lists));
-        if let Some(chosen) = chosen {
-            let versions = self.attack().map_or(&[][..], |attack| &attack.versions);
-            let place = versions.iter().position(|one| one.is(&chosen));
-            self.which = place.map(Which::Version);
+        let wanted = if self.is_read() {
+            self.wanted_version.take()
+        } else {
+            None
+        };
+        if let Some(chosen) = wanted.or(chosen) {
+            self.which = self.version(&chosen);
+        }
+    }
+
+    /// The version of the shown attack that has these attacks.
+    fn version(&self, attacks: &[i32]) -> Option<Which> {
+        let mut versions = self.attack()?.versions.iter();
+        let place = versions.position(|one| one.is(attacks));
+        place.map(Which::Version)
+    }
+
+    /// Shows a version of an act, or does so once the boss was read.
+    #[cfg(feature = "inspector")]
+    pub(super) fn show_version(&mut self, BossAct { param, act }: BossAct, attacks: Vec<i32>) {
+        // Another boss can have the same parameters.
+        let is_shown = self.is_read() && self.list_of(param).is_some();
+        if is_shown && self.attack().is_some_and(|attack| attack.act == act) {
+            self.which = self.version(&attacks);
+        } else {
+            self.wanted_version = Some(attacks);
         }
     }
 
@@ -287,6 +308,7 @@ impl Desktop {
             filters: self.fights.filters,
             phase: self.fights.phase,
             company: self.fights.company,
+            today: (self.fights.period == Period::Today).then(|| jiff::ZonedDateTime::now().date()),
             forms: found,
         };
         if self.fights.listed_for.as_ref() == Some(&wanted) {
@@ -492,21 +514,26 @@ impl Desktop {
                 .text_right()
                 .text_size(dp(13.))
         });
-        let numbers = match (attack.uses.len(), attack.hit.all) {
-            (0, _) => None,
+        let hit = attack.hit;
+        let (about_it, numbers) = match attack.uses.len() {
+            0 => (name.clone(), None),
             // It can't hit, or was always out of reach.
-            (1, 0) => Some(muted("1 use")),
-            (uses, 0) => Some(muted(format!("{uses} uses"))),
-            _ if !attack.can_hit() => Some(muted(format!("{} uses", attack.uses.len()))),
-            _ => Some(share_view(attack.hit, 104.)),
+            uses if hit.all == 0 || !attack.can_hit() => {
+                let uses = match uses {
+                    1 => "1 use".to_owned(),
+                    uses => format!("{uses} uses"),
+                };
+                (format!("{name}, {uses}"), Some(muted(uses)))
+            }
+            _ => {
+                let about = format!("{name}, hit you {} of {}", hit.some, hit.all);
+                (about, Some(share_view(hit, 104.)))
+            }
         };
         row()
             .id(("attack", usize::from(act)))
             .role(Role::ListBoxOption)
-            .aria_label(format!(
-                "{name}, hit you {} of {}",
-                attack.hit.some, attack.hit.all
-            ))
+            .aria_label(about_it)
             .aria_selected(chosen)
             .w_full()
             .h(dp(48.))

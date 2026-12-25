@@ -23,7 +23,7 @@ const FRAMES: f32 = 60.;
 
 /// One cell of the table: something the player did about a part.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::app) struct Cell {
+struct Cell {
     pub doing: Doing,
     /// The place of the part among those that are shown.
     pub part: usize,
@@ -228,22 +228,26 @@ fn result_name(hit: bool) -> &'static str {
 
 impl FightsState {
     /// The table of the parts that are shown, if what the player did is known.
-    fn dodge_table(&self) -> Option<(Table, Cell)> {
+    fn dodge_table(&self) -> Option<(Table, Cell, Vec<PartId>)> {
         let attack = self.attack()?;
         let (parts, _) = attack.threats(self.shown_uses(attack));
         let table = Table::new(&parts);
-        let chosen = self.cell.filter(|cell| table.way(*cell).is_some());
+        let chosen = self.cell.and_then(|(doing, id)| {
+            let part = parts.iter().position(|part| part.id == id)?;
+            Some(Cell { doing, part })
+        });
+        let chosen = chosen.filter(|cell| table.way(*cell).is_some());
         let cell = chosen.or_else(|| table.first())?;
-        Some((table, cell))
+        Some((table, cell, parts.iter().map(|part| part.id).collect()))
     }
 
     /// Goes to the next cell in a direction. Says whether there is a table.
     pub(super) fn step_cell(&mut self, key: &str) -> bool {
-        let Some((table, cell)) = self.dodge_table() else {
+        let Some((table, cell, parts)) = self.dodge_table() else {
             return false;
         };
         if let Some(next) = table.step(cell, key) {
-            self.cell = Some(next);
+            self.cell = Some((next.doing, parts[next.part]));
             self.tried = None;
         }
         true
@@ -254,7 +258,13 @@ impl FightsState {
     fn shown_try<'a>(&self, attack: &Attack, tries: &'a [Try]) -> Option<&'a Try> {
         let opened = self.shown_at();
         let is_opened = |one: &&Try| Some(attack.uses[one.used].entry) == opened;
-        let chosen = tries.iter().find(|one| Some(one.used) == self.tried);
+        let entries = self.book.as_ref().map_or(&[][..], |book| &book.entries);
+        let is_chosen = |one: &&Try| {
+            let used = &attack.uses[one.used];
+            let entry = entries.get(used.entry);
+            entry.map(|entry| (entry.id, used.place)) == self.tried
+        };
+        let chosen = self.tried.and_then(|_| tries.iter().find(is_chosen));
         let of_opened = || tries.iter().rfind(is_opened);
         let hit = || tries.iter().rfind(|one| one.hit);
         chosen
@@ -275,7 +285,7 @@ impl Desktop {
         (parts, other): (&[Part], usize),
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let (table, cell) = self.fights.dodge_table()?;
+        let (table, cell, _) = self.fights.dodge_table()?;
         let way = table.way(cell)?.clone();
         let tries = self.tries_view(attack, cell, parts.len(), &way, cx);
         let caption = |text: String| muted(text).text_size(dp(12.));
@@ -316,6 +326,7 @@ impl Desktop {
                     doing: *doing,
                     part,
                 };
+                let choose = Edit::Cell(*doing, parts[part].id);
                 let frame = div()
                     .id(SharedString::from(format!("way-{doing:?}-{part}")))
                     .flex_1()
@@ -349,7 +360,7 @@ impl Desktop {
                     .when(!on, |s| s.hover(|s| s.bg(rgb(HOVER))))
                     .child(way_view(way))
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.action(Action::Fights(Edit::Cell(here)), window, cx);
+                        this.action(Action::Fights(choose.clone()), window, cx);
                     }))
                     .into_any_element()
             });
@@ -597,16 +608,14 @@ impl Desktop {
         on: bool,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let used = one.used;
+        let used = &attack.uses[one.used];
+        let entries = self.fights.book.as_ref().map(|book| &book.entries);
+        let entry = entries.and_then(|entries| entries.get(used.entry));
+        let choose = entry.map(|entry| Edit::Try(entry.id, used.place));
         let mut about = vec![result_name(one.hit).to_owned()];
         about.extend(value_name(one, along));
         about.extend(one.did.name.map(str::to_owned));
-        if let Some(entry) = self
-            .fights
-            .book
-            .as_ref()
-            .and_then(|book| book.entries.get(attack.uses[used].entry))
-        {
+        if let Some(entry) = entry {
             about.push(format!(
                 "#{} at {}",
                 entry.number,
@@ -615,7 +624,7 @@ impl Desktop {
         }
         let about = SharedString::from(about.join(" · "));
         div()
-            .id(("try", used))
+            .id(("try", one.used))
             .role(Role::RadioButton)
             .aria_label(about.clone())
             .aria_selected(on)
@@ -629,7 +638,9 @@ impl Desktop {
                 gpui::component::tooltip::Tooltip::new(about.clone()).build(window, cx)
             })
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.action(Action::Fights(Edit::Try(used)), window, cx);
+                if let Some(choose) = choose.clone() {
+                    this.action(Action::Fights(choose), window, cx);
+                }
             }))
     }
 
@@ -651,7 +662,8 @@ impl Desktop {
         };
         let did = one.did.name.unwrap_or(doing.name());
         let part = part.map_or(String::new(), |part| format!(" part {part}"));
-        let star = self.star(Spot::Try, moment, format!("{did}, {{act}}{part}"), cx);
+        let star = format!("{did}, {{act}}{part}");
+        let star = self.star(&self.saved(), (Spot::Try, moment), star, cx);
         let along = Axis::new(doing, &[]).along;
         let accent = self.ui.appearance.accent();
         let color = if one.hit { FAILED } else { KILLED };

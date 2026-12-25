@@ -22,6 +22,10 @@ pub(in crate::app) struct State {
     name: String,
 }
 
+/// Moments with the numbers of the notes that they are in.
+#[derive(Default)]
+pub(super) struct Saved(Vec<(Moment, u64)>);
+
 /// A moment that gets a name.
 struct Saving {
     spot: Spot,
@@ -52,6 +56,18 @@ pub(in crate::app) enum Change {
     Cancel,
 }
 
+impl Saved {
+    /// The number of the note that a moment is in.
+    fn note(&self, moment: Moment) -> Option<u64> {
+        let mut all = self.0.iter();
+        all.find_map(|(one, note)| one.is_with(moment).then_some(*note))
+    }
+
+    pub(super) fn has(&self, moment: Moment) -> bool {
+        self.note(moment).is_some()
+    }
+}
+
 impl State {
     pub(super) fn is_shown(&self) -> bool {
         self.listed
@@ -78,11 +94,6 @@ impl State {
         self.name.clone()
     }
 
-    /// Closes a strat that is no longer there.
-    pub(in crate::app) fn forget(&mut self, id: u64) {
-        self.opened.take_if(|opened| *opened == id);
-    }
-
     /// Follows notes that were stored under other ids.
     pub(in crate::app) fn renumber(&mut self, ids: &HashMap<u64, u64>) {
         let new = self.opened.and_then(|id| ids.get(&id));
@@ -104,16 +115,17 @@ impl Desktop {
         strats.into_iter().flatten()
     }
 
-    /// The number of the note that a moment is in.
-    fn saved(&self, moment: Moment) -> Option<u64> {
-        let book = self.fights.book.as_deref()?;
-        let is_it = |strat: &Strat| Moment::of(strat, book).is_some_and(|one| one.is_with(moment));
-        let mut strats = self.strats();
-        strats.find_map(|(note, strat)| is_it(strat).then_some(note.id))
-    }
-
-    pub(super) fn is_saved(&self, moment: Moment) -> bool {
-        self.saved(moment).is_some()
+    /// The moments that were saved.
+    pub(super) fn saved(&self) -> Saved {
+        let Some(book) = self.fights.book.as_deref() else {
+            return Saved::default();
+        };
+        let strats = self.strats();
+        Saved(
+            strats
+                .filter_map(|(note, strat)| Some((Moment::of(strat, book)?, note.id)))
+                .collect(),
+        )
     }
 
     pub(super) fn load_strats(&mut self, cx: &mut Context<Self>) {
@@ -199,15 +211,15 @@ impl Desktop {
             act: strat.act,
         };
         self.action(Action::Fights(Edit::AttackOf(act)), window, cx);
-        let attack = self
-            .fights
-            .attack()
-            .filter(|attack| attack.act == strat.act);
-        let mut versions = attack.map_or(&[][..], |attack| &attack.versions).iter();
-        let version = versions.position(|version| version.is(&strat.attacks));
-        if let Some(place) = version {
-            let which = Edit::Which(Which::Version(place));
-            self.action(Action::Fights(which), window, cx);
+        self.fights.show_version(act, strat.attacks);
+    }
+
+    /// Stops showing a strat that was deleted.
+    pub(in crate::app) fn close_strat(&mut self, id: u64) {
+        let state = &mut self.fights.strats;
+        state.opened.take_if(|opened| *opened == id);
+        if self.strats().next().is_none() {
+            self.fights.strats.close();
         }
     }
 
@@ -240,13 +252,13 @@ impl Desktop {
     /// `name` is what it is called at first, where `{act}` stands for the attack.
     pub(super) fn star(
         &self,
-        spot: Spot,
-        moment: Moment,
+        saved: &Saved,
+        (spot, moment): (Spot, Moment),
         name: String,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
         let id = SharedString::from(format!("strat-star-{spot:?}"));
-        if let Some(saved) = self.saved(moment) {
+        if let Some(saved) = saved.note(moment) {
             let accent = self.ui.appearance.accent();
             let action = Action::Fights(Edit::Strat(Change::Open(saved)));
             let open = self

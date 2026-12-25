@@ -157,6 +157,7 @@ impl Desktop {
         let summary = fight_summary(&entry, &fight, broken.unwrap_or_default(), back);
         let chosen = self.fights.attack;
         let accent = self.ui.appearance.accent();
+        let saved = self.saved();
         let list = uniform_list(
             "fight-moments",
             fight.moments.len(),
@@ -181,8 +182,8 @@ impl Desktop {
                             punish: None,
                         });
                         let star = used.and_then(|one| {
-                            let star = this.star(Spot::Fight, one, "{act}".into(), cx)?;
-                            let always = this.is_saved(one) || this.is_saving(Spot::Fight, one);
+                            let star = this.star(&saved, (Spot::Fight, one), "{act}".into(), cx)?;
+                            let always = saved.has(one) || this.is_saving(Spot::Fight, one);
                             let star = div().child(star).when(!always, |s| {
                                 s.opacity(0.).group_hover("fight-moment", |s| s.opacity(1.))
                             });

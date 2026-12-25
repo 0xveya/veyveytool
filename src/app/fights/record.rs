@@ -237,7 +237,22 @@ impl Desktop {
             name: boss.name.clone(),
             fights: book.entries.iter().map(|entry| entry.id).collect(),
         };
-        let choices = [
+        let shown = self.fights.shown_categories();
+        let is_shown = |entry: &&Entry| shown.contains(&entry.category);
+        let names: Vec<&str> = shown
+            .iter()
+            .filter_map(|id| self.fights.category_name(*id))
+            .collect();
+        let in_shown = (book.entries.iter().any(|entry| !is_shown(&entry))).then(|| {
+            (
+                format!(
+                    "Delete movement against this boss in {}…",
+                    names.join(" and ")
+                ),
+                movement(book.entries.iter().filter(is_shown)),
+            )
+        });
+        let mut choices = vec![
             (
                 format!("Delete movement against this boss older than {OLD} days…"),
                 movement(book.entries.iter().filter(is_old)),
@@ -251,6 +266,8 @@ impl Desktop {
                 Some(everything),
             ),
         ];
+        // From the least to the most.
+        choices.splice(1..1, in_shown);
         let (total, moved) = book.size;
         Some(
             Button::new("fights-storage")
@@ -386,6 +403,8 @@ impl Desktop {
         Some(
             row()
                 .id("fights-status")
+                .role(Role::Button)
+                .aria_label(text.clone())
                 .h(dp(26.))
                 .flex_shrink_0()
                 .px_4()
