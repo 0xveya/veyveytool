@@ -98,24 +98,31 @@ impl State {
                 serde_json::json!({ "flag": id, "set": self.event_flag(id, state)? })
             }
             "@item" => {
-                ensure!(
-                    self.game == Game::DarkSouls1,
-                    "Item spawning from the agent is supported for DS1 only"
-                );
                 self.ensure_ready()?;
                 let value = command.value.as_deref().context("Supply an item")?;
                 let (quantity, query) = value.split_once(' ').context("Supply an item")?;
-                let quantity: u32 = quantity.parse()?;
-                let items = darksouls1::resources::ITEMS;
-                let item = query
-                    .parse::<u32>()
-                    .ok()
-                    .and_then(|id| items.iter().find(|i| i.id == id))
-                    .or_else(|| items.iter().find(|i| i.name.eq_ignore_ascii_case(query)))
-                    .with_context(|| format!("No DS1 item named {query:?}"))?;
-                item.spawn_request(quantity, 0, darksouls1::item::Infusion::Normal)?
-                    .spawn()?;
-                serde_json::json!({ "spawned": item.name, "id": item.id, "quantity": quantity })
+                let items = library::entries(self.game, library::Library::Items);
+                let by_name = |item: &library::Entry| item.name.eq_ignore_ascii_case(query);
+                let index = items.iter().position(by_name).or_else(|| {
+                    let id: u32 = query.parse().ok()?;
+                    let items = darksouls1::resources::ITEMS;
+                    let index = items.iter().position(|item| item.id == id);
+                    index.filter(|_| self.game == Game::DarkSouls1)
+                });
+                let index =
+                    index.with_context(|| format!("No {} item named {query:?}", self.game))?;
+                library::execute(library::Action {
+                    game: self.game,
+                    library: library::Library::Items,
+                    index,
+                    operation: library::Operation::Spawn,
+                    quantity: quantity.into(),
+                    upgrade: String::new(),
+                    modifier: None,
+                    affinity: None,
+                })
+                .await?;
+                serde_json::json!({ "spawned": items[index].name, "quantity": quantity.parse::<u32>()? })
             }
             "@damage" => match command.value.as_deref() {
                 Some("stop") => self

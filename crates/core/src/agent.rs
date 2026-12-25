@@ -49,7 +49,7 @@ pub enum Step {
         id: u32,
         value: Option<bool>,
     },
-    /// Spawn an item by catalog name or id (DS1).
+    /// Spawn an item by its name in the catalog, or by its id in DS1.
     Item {
         game: Game,
         item: String,
@@ -136,7 +136,7 @@ Batch steps, one per line (# starts a comment):
   warp <game> <target>              destination id, place id or name
   flag <game> <id> [on|off]         read or set an event flag (ds1),
                                     e.g. flag ds1 3 off  (respawn Bell Gargoyles)
-  item <game> <name or id> [count]  spawn an item (ds1), e.g. item ds1 \"Homeward Bone\" 5
+  item <game> <name> [count]        spawn an item, e.g. item ds1 \"Homeward Bone\" 5
   progress <game>
   facts <game>
   hits <game> on|off

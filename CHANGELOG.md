@@ -13,6 +13,8 @@ since your build.
   take one away.
 - Dark Souls II: give yourself an effect by its number. An item's effect has the
   number of the item, like 60010000 for the healing of a Lifegem.
+- `veyveytool agent item` gives items in every game that has the Items page, not
+  only in Dark Souls Remastered.
 
 ## 0.6.5 — 2026-12-25
 
