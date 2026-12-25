@@ -14,6 +14,11 @@ since your build.
   name, typos allowed, or paste a link, an emote's ID or a file's path. Icons
   stay when you rename or move something, and work offline afterwards.
 
+### Fixed
+
+- The free camera waits until the game has loaded. Turned on during a loading
+  screen, it started somewhere far away from the map.
+
 ## 0.6.2 — 2026-12-25
 
 Boss stats, recording boss fights and the fixes in this version are by

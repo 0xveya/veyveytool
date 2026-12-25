@@ -483,6 +483,22 @@ impl Backend {
     }
 }
 
+/// Whether the game's camera is still where it was before a map was loaded.
+/// Dark Souls III takes seconds to move it after the player is there.
+fn is_left_behind(api: &CameraApi) -> Result<bool> {
+    const FAR: f32 = 100.;
+    const FRAMES: Duration = Duration::from_millis(50);
+    let place = || Ok::<_, anyhow::Error>(Vec3::from((api.read)()?.position));
+    let camera = place()?;
+    let (player, _) = (api.player)()?;
+    if camera.distance(player.into()) < FAR {
+        return Ok(false);
+    }
+    // In a cutscene it can be far away, too, but then it moves.
+    std::thread::sleep(FRAMES);
+    Ok(place()? == camera)
+}
+
 impl CameraBackend for Backend {
     fn attached(&self) -> bool {
         self.mock || attached::game().ok() == Some(self.game)
@@ -501,6 +517,11 @@ impl CameraBackend for Backend {
             return self.release_camera();
         }
         if let Some(api) = self.live()? {
+            ensure!(
+                (veyveytool_games::lifecycle(self.game).is_player_loaded)()
+                    && !is_left_behind(api)?,
+                "Wait until the game has loaded"
+            );
             self.aspect = (api.read)()?.aspect;
             self.controls.model_available =
                 api.hide_model.as_ref().is_some_and(|h| (h.available)());
