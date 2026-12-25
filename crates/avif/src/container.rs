@@ -47,7 +47,17 @@ impl Avif {
     }
 
     pub fn moves(&self) -> bool {
-        self.samples.len() > 1
+        self.count() > 1
+    }
+
+    /// How many frames it has.
+    pub fn count(&self) -> usize {
+        self.samples.len()
+    }
+
+    /// How many bytes the file has.
+    pub fn bytes(&self) -> usize {
+        self.file.len()
     }
 
     /// Decodes one frame after the other, scaled down to `height`.

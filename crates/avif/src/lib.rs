@@ -4,11 +4,13 @@ mod boxes;
 mod color;
 mod container;
 mod frames;
+mod reel;
 #[cfg(test)]
 mod tests;
 
 pub use container::Avif;
 pub use frames::{Frame, Frames};
+pub use reel::Reel;
 
 /// The most pixels a picture is wide or high.
 pub const MAX_SIDE: u32 = 1024;
