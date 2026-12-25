@@ -775,6 +775,41 @@ fn a_fight_starts_with_the_effects_the_boss_starts_with() {
 }
 
 #[test]
+fn a_phase_shows_even_if_a_later_one_has_all_of_its_acts() {
+    // Like the Tree Sentinel, who dashes at you once, and gets all of his
+    // attacks only later.
+    let effect = |id: u32| format!("ai:HasSpecialEffectId(TARGET_SELF, {id})");
+    let behind = "ai:IsInsideTargetCustom(TARGET_SELF, TARGET_ENE_0, AI_DIR_TYPE_B, 90, 180, 100)";
+    let attacks = (1..=6).map(|act| attack(act, 3000 + act));
+    let sources: Vec<FunctionView> = [cases(
+        &[
+            (
+                &effect(13771),
+                "w[1], w[2], w[3], w[4], w[5] = 20, 20, 20, 20, 20",
+            ),
+            (&effect(13770), "w[1], w[2], w[3], w[4] = 25, 25, 25, 25"),
+            (behind, "w[4] = 100"),
+        ],
+        "w[6] = 100",
+    )]
+    .into_iter()
+    .chain(attacks)
+    .collect();
+    let labels = |tree: &Tree| -> Vec<String> {
+        let labels = tree.states.iter().map(|state| state.label());
+        labels.collect()
+    };
+    let late = "When it has special effect 13771";
+    let early = "When it has special effect 13770";
+    assert_eq!(labels(&tree(&sources)), ["Usually", early, late]);
+    let tree = tree(&sources).with_signals(&[(3006, vec![13770])].into());
+    assert_eq!(labels(&tree), ["Usually", late]);
+    let usual = &tree.states[0].phases[0];
+    assert_eq!(usual.first[0].act, Some(6));
+    assert_eq!(usual.sides[0].ranges[0].acts.len(), 4);
+}
+
+#[test]
 fn the_fight_after_its_opener_is_the_usual_one() {
     // Like Midra, who has nothing but one move until that gives him an effect.
     let effect = "ai:HasSpecialEffectId(TARGET_SELF, 20010260)";

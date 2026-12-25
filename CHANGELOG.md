@@ -71,6 +71,8 @@ since your build.
 - "Kill All But Target" works in Elden Ring 1.17.2.
 - "Live" shows on which side of the enemy you stand in Elden Ring too. It always
   said you were in front.
+- The flowcharts of the Tree Sentinel, Loretta, Radahn and a few others have the
+  first part of the fight. Only the opening or a later part was shown.
 
 ## 0.5.54 — 2026-12-25
 

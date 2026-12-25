@@ -1,4 +1,5 @@
 //! Builds the [`Tree`]: runs the fight over situations and keeps what differs.
+use super::opener::own_effect;
 use super::sweep::{ARC_STEP, Picks, Sweep, arcs, close, close_all, percent, same_ranges};
 use super::{
     ActNode, Combo, ComboRange, ComboSide, First, Phase, Range, Side, Special, State, Tree,
@@ -572,7 +573,8 @@ impl Survey<'_> {
             .map(|(question, answer)| vec![(question.clone(), !answer)])
             .collect();
         let mut shown = vec![self.picks_with(situations, &[]).0];
-        let (mut out, mut tried) = (Vec::new(), 0);
+        let usual_acts = acts_in(&shown[0]).len().max(1);
+        let (mut out, mut left, mut tried) = (Vec::new(), Vec::new(), 0);
         for _ in 0..MAX_ANSWERS {
             let (mut found, mut deeper) = (Vec::new(), Vec::new());
             for when in std::mem::take(&mut level) {
@@ -606,22 +608,39 @@ impl Survey<'_> {
                 }) else {
                     break;
                 };
-                let (when, picks) = found.remove(best);
-                let acts = acts_in(&picks);
+                let acts = acts_in(&found[best].1);
                 let reveals = new(&acts, &self.seen) > 0;
+                if !reveals && !few {
+                    break;
+                }
+                let (when, picks) = found.remove(best);
                 let differs = few && out.is_empty() && !acts.is_empty();
                 if !reveals && !(differs && !shown.iter().any(|s| close_all(s, &picks))) {
-                    if few {
-                        continue;
-                    }
-                    break;
+                    continue;
                 }
                 shown.push(picks);
                 out.push(self.other_state(when, usual, &situations[0]));
             }
+            left.extend(found);
             level = deeper;
         }
-        out
+        // An effect it gets early on can stand for most of the fight, even if
+        // a later part has all of its acts as well.
+        let mut early = Vec::new();
+        for (when, picks) in left {
+            let is_effect = matches!(&when[..], [(question, true)]
+                if own_effect(question).is_some());
+            if is_effect
+                && out.len() + early.len() < MAX_STATES
+                && acts_in(&picks).len() >= 2 * usual_acts
+                && !shown.iter().any(|shown| close_all(shown, &picks))
+            {
+                shown.push(picks);
+                early.push(self.other_state(when, usual, &situations[0]));
+            }
+        }
+        early.append(&mut out);
+        early
     }
 
     /// The state for the answers `when`, without the phases that `usual`
