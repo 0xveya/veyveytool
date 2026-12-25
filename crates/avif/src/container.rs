@@ -67,7 +67,7 @@ impl Avif {
 
     /// The first frame.
     pub fn still(&self, height: u32) -> Result<Frame> {
-        self.frames(height)?.next()
+        Frames::still(self.clone(), height)
     }
 
     /// Decodes every frame once, to find out now if one of them is damaged.

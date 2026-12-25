@@ -42,6 +42,10 @@ fn decoder() -> Result<Decoder> {
     settings.set_n_threads(1);
     settings.set_max_frame_delay(1);
     settings.set_frame_size_limit(MAX_SIDE * MAX_SIDE);
+    // Tiny UI pictures don't need film grain synthesis or scalable layers.
+    settings.set_apply_grain(false);
+    settings.set_all_layers(false);
+    settings.set_operating_point(0);
     Decoder::with_settings(&settings).map_err(|error| anyhow!("{error}"))
 }
 
@@ -60,7 +64,10 @@ fn decode(decoder: &mut Decoder, data: &[u8]) -> Result<Picture> {
 
 impl Frames {
     pub(crate) fn new(avif: Avif, height: u32) -> Result<Self> {
-        let has_alpha = avif.samples.iter().any(|sample| sample.alpha.is_some());
+        // Stills reuse one decoder for alpha after flushing; animations need
+        // separate decoders to keep inter-frame reference state.
+        let separate_alpha =
+            avif.moves() && avif.samples.iter().any(|sample| sample.alpha.is_some());
         Ok(Self {
             avif,
             height,
@@ -68,9 +75,23 @@ impl Frames {
             scaler: None,
             decoders: Some(Decoders {
                 color: decoder()?,
-                alpha: has_alpha.then(decoder).transpose()?,
+                alpha: separate_alpha.then(decoder).transpose()?,
             }),
         })
+    }
+
+    pub(crate) fn still(avif: Avif, height: u32) -> Result<Frame> {
+        let mut frames = Self {
+            avif,
+            height,
+            next: 0,
+            scaler: None,
+            decoders: Some(Decoders {
+                color: decoder()?,
+                alpha: None,
+            }),
+        };
+        frames.next()
     }
 
     /// The next frame, and the first one again after the last. After an error
@@ -101,6 +122,13 @@ impl Frames {
         let color = decode(&mut decoders.color, bytes(&sample.color))?;
         let alpha = match (&mut decoders.alpha, &sample.alpha) {
             (Some(decoder), Some(range)) => Some(decode(decoder, bytes(range))?),
+            (None, Some(range)) => {
+                decoders.color.flush();
+                let picture = decode(&mut decoders.color, bytes(range))?;
+                // Drop alpha references before the next call on a looping still.
+                decoders.color.flush();
+                Some(picture)
+            }
             _ => None,
         };
         let scaler = match &mut self.scaler {

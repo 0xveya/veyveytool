@@ -35,6 +35,10 @@ fn a_still_has_its_colors_and_its_alpha() {
     assert_eq!(frame.pixels.len(), 24 * 16 * 4);
     assert_close(pixel(&frame, 5), [200, 100, 50, 255]);
     assert_eq!(pixel(&frame, 18)[3], 0);
+    // Looping a still through `Frames` reuses one decoder for color and alpha.
+    let mut frames = avif.frames(100).unwrap();
+    assert_eq!(frames.next().unwrap(), frame);
+    assert_eq!(frames.next().unwrap(), frame);
 }
 
 #[test]
