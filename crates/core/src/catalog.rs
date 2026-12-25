@@ -77,6 +77,8 @@ mod darksouls1_controls {
         Command::Value(ValCmd::U32(&darksouls1::player::Souls)),
         Command::Value(ValCmd::U32(&darksouls1::player::Humanity)),
         Command::Value(ValCmd::F32(&darksouls1::player::AnimationSpeed)),
+        Command::Value(ValCmd::U32(&darksouls1::effect::ApplyEffect)),
+        Command::Value(ValCmd::U32(&darksouls1::effect::RemoveEffect)),
         Command::Unit(&darksouls1::player::Heal),
         Command::Unit(&darksouls1::player::Rtsr),
         Command::Unit(&darksouls1::player::GiveSouls),

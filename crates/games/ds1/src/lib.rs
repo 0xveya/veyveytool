@@ -4,6 +4,7 @@ use veyveytool_game::command_registry::{CommandRegistration, CommandRegistry};
 
 pub mod camera;
 pub mod debug_draw;
+pub mod effect;
 pub mod event;
 pub mod hits;
 pub mod item;

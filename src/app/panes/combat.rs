@@ -75,7 +75,10 @@ impl Desktop {
             TargetPanel::Resistances if context.game != Game::DarkSouls1 => {
                 self.target_resistances_generic(view, context, &target, cx)
             }
-            TargetPanel::Resistances => self.target_resistances_ds1(view, &target),
+            TargetPanel::Resistances => {
+                let view = self.target_resistances_ds1(view, &target);
+                self.target_effects(view, context, &target, cx)
+            }
             TargetPanel::Activity if context.game == Game::DarkSouls1 => {
                 self.target_activity_ds1(view, context, &target, window, cx)
             }
@@ -191,6 +194,16 @@ impl Desktop {
                     })),
             );
         }
+        self.target_effects(view, context, target, cx)
+    }
+
+    fn target_effects(
+        &self,
+        mut view: Div,
+        context: FeatureContext,
+        target: &veyveytool_core::target::Target,
+        cx: &Context<Self>,
+    ) -> Div {
         if !target.effects.is_empty() {
             view = view.child(label(format!("Effects  {}", target.effects.len())));
             for effect in &target.effects {
@@ -520,7 +533,7 @@ impl Desktop {
             .into_any_element()
     }
 
-    /// The player's active special effects, newest first, each removable.
+    /// The player's active special effects, each removable.
     pub(super) fn effects_view(
         &mut self,
         context: FeatureContext,

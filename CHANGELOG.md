@@ -4,6 +4,14 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.6.6 — 2026-12-25
+
+### Added
+
+- Dark Souls Remastered shows the active effects of your character and of the
+  target, with the time they have left. Give yourself one by its number, or
+  take one away.
+
 ## 0.6.5 — 2026-12-25
 
 ### Fixed

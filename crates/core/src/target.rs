@@ -78,6 +78,11 @@ fn defenses(values: [f32; 8], last: &'static str) -> Vec<(&'static str, f32)> {
 /// The player's active effects, in the games that can list them.
 pub fn player_effects(game: Game) -> Vec<Effect> {
     match game {
+        Game::DarkSouls1 => darksouls1::player::pointer()
+            .map_err(anyhow::Error::from)
+            .and_then(darksouls1::effect::active)
+            .map(effects)
+            .unwrap_or_default(),
         Game::EldenRing => veyveytool_games::eldenring::player::player()
             .map_err(anyhow::Error::from)
             .and_then(|mut player| elden_ring_effects(&mut player))
@@ -229,7 +234,7 @@ pub fn read(game: Game) -> Option<Target> {
     match game {
         Game::DarkSouls1 => {
             use veyveytool_game::command::ValueCommand;
-            darksouls1::target::pointer().ok()?;
+            let target = darksouls1::target::pointer().ok()?;
             let resistances = darksouls1::target::resistances().ok();
             let there = darksouls1::target::position().ok();
             let here = darksouls1::travel::coords().ok().map(|(at, _)| at);
@@ -255,6 +260,9 @@ pub fn read(game: Game) -> Option<Target> {
                     .as_ref()
                     .and_then(|r| Gauge::new(r.poise.current, r.poise.max, 1)),
                 timer: resistances.as_ref().map(|r| r.poise_timer.max(0.0)),
+                effects: darksouls1::effect::active(target)
+                    .map(effects)
+                    .unwrap_or_default(),
                 resistances: resistances
                     .map(|r| {
                         use crate::ds1_practice::Meter;

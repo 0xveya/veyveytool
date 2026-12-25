@@ -286,6 +286,7 @@ impl Mock {
         let effects: &[(u32, Option<f32>)] = match game {
             Game::EldenRing => &[(3450, None), (110, Some(12.4)), (1680, Some(41.))],
             Game::DarkSouls3 => &[(3290, None), (130, Some(25.))],
+            Game::DarkSouls1 => &[(2200, None), (6300, None), (40, Some(1.))],
             _ => &[],
         };
         snapshot.player_effects = (effects.iter())
@@ -367,7 +368,7 @@ impl Mock {
             ),
             _ => (&[], &[]),
         };
-        let has_effects = matches!(game, Game::EldenRing | Game::DarkSouls3);
+        let has_effects = !matches!(game, Game::DarkSouls2 | Game::Bloodborne);
         snapshot.target = Some(Target {
             model,
             think_param: None,
