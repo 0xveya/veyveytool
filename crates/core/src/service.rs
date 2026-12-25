@@ -210,6 +210,7 @@ impl Request {
             Self::RepeatAct(Some(act)) => format!("Repeats act {act}"),
             Self::RepeatAct(None) => "Picks by itself again".into(),
             Self::Ds1Practice(crate::ds1_practice::Action::Skin(_)) => "Skin color changed".into(),
+            Self::Ds1Practice(crate::ds1_practice::Action::Shortcuts(_)) => String::new(),
             Self::Ds1Practice(action) => format!("Practice: {action:?}"),
             Self::StartupSpawn(..) => "Startup spawn updated".into(),
             Self::Preset(game, library::presets::Command::Run(kind, name)) => match kind {

@@ -313,6 +313,8 @@ pub enum Action {
         combination: String,
         replace: bool,
     },
+    /// The keys of all shortcuts, by name. Works with any game selected.
+    Shortcuts(std::collections::BTreeMap<String, String>),
     ApplyNiri {
         remove: bool,
     },
@@ -433,6 +435,12 @@ impl Runtime {
             } => {
                 let mut settings = self.settings.clone();
                 crate::ds1_hotkeys::set(&mut settings.hotkeys, index, &combination, replace)?;
+                settings.save()?;
+                self.settings = settings;
+            }
+            Action::Shortcuts(hotkeys) => {
+                let mut settings = self.settings.clone();
+                settings.hotkeys = hotkeys;
                 settings.save()?;
                 self.settings = settings;
             }

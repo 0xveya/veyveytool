@@ -20,9 +20,8 @@ use veyveytool_practice_tools::{self as practice_tools, Binding, Key, Places, St
 #[derive(Clone, Default)]
 pub struct Here {
     pub hotkeys: Hotkeys,
-    /// The keys of Dark Souls Remastered's own shortcuts, by name. They stay
-    /// as they are.
-    shortcuts: BTreeMap<String, String>,
+    /// The keys of Dark Souls Remastered's own shortcuts, by name.
+    pub shortcuts: BTreeMap<String, String>,
     /// The attach options with their values, by game and name.
     options: BTreeMap<(&'static str, String), String>,
 }
@@ -55,6 +54,11 @@ impl Here {
 
     fn save(&self) -> Result<()> {
         self.hotkeys.save()?;
+        let mut practice = ds1_practice::Settings::load()?;
+        if practice.hotkeys != self.shortcuts {
+            practice.hotkeys.clone_from(&self.shortcuts);
+            practice.save()?;
+        }
         self.save_options()
     }
 
@@ -90,21 +94,32 @@ struct Deed {
     game: &'static str,
     command: &'static str,
     value: Option<&'static str>,
+    /// Only a shortcut of Dark Souls Remastered can do it.
+    is_shortcut: bool,
 }
 
 impl Deed {
     /// `None` if this version has no hotkeys for it.
     fn new(game_id: &'static str, binding: &Binding) -> Option<Self> {
-        let commands = veyveytool_core::game::commands(game(game_id)?);
-        let command = commands.get_command(binding.command)?;
+        let game = game(game_id)?;
+        let command = veyveytool_core::game::commands(game).get_command(binding.command);
+        let is_shortcut = command.is_none();
+        let is_known = SHORTCUTS.iter().any(|(name, _)| *name == binding.command);
+        if is_shortcut && !(game == Game::DarkSouls1 && is_known) {
+            return None;
+        }
         Some(Self {
             game: game_id,
             command: binding.command,
-            value: binding.value.or_else(|| template_value(command)),
+            value: binding.value.or_else(|| template_value(command?)),
+            is_shortcut,
         })
     }
 
     fn label(&self) -> String {
+        if self.is_shortcut {
+            return shortcut_label(self.command);
+        }
         let name = display_name(self.command);
         match self.value {
             None | Some("toggle") => name,
@@ -205,9 +220,13 @@ impl Here {
         let line = format!("{typed} for \"{label}\"");
         let candidates = candidates(&binding.key);
         let place = self.place(&deed);
-        let own = place.map_or("", |at| &self.hotkeys.entries[at].combo);
         let shortcut = self.shortcuts.get(deed.command);
         let shortcut = shortcut.filter(|_| deed.game == game_id(Game::DarkSouls1));
+        let own = match place {
+            Some(at) => &self.hotkeys.entries[at].combo,
+            None if deed.is_shortcut => shortcut.map_or("", String::as_str),
+            None => "",
+        };
         let is_set = |combo: &&String| *combo == own || Some(*combo) == shortcut;
         if let Some(own) = candidates.iter().find(is_set) {
             claimed.entry(own.clone()).or_insert(label);
@@ -254,6 +273,10 @@ impl Here {
         taken.brings.push(format!("{combo} for \"{label}\"{was}"));
         taken.hotkeys += 1;
         claimed.insert(combo.clone(), label);
+        if deed.is_shortcut {
+            self.shortcuts.insert(deed.command.into(), combo);
+            return;
+        }
         let at = place.unwrap_or_else(|| self.add(&deed, &combo));
         self.hotkeys.entries[at].combo = combo;
     }

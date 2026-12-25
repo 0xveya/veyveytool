@@ -86,7 +86,8 @@ impl State {
             Request::Preset(game, command) => return self.preset(game, command),
             Request::Ds1Practice(action) => {
                 ensure!(
-                    self.game == Game::DarkSouls1,
+                    self.game == Game::DarkSouls1
+                        || matches!(action, crate::ds1_practice::Action::Shortcuts(_)),
                     "Select Dark Souls Remastered first"
                 );
                 let result = self.practice(action).await;

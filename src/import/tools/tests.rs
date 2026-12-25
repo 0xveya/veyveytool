@@ -172,9 +172,67 @@ fn a_key_never_does_two_things() {
         r#"F1 for "One Shot", it's for "No Death" already"#,
         r#"F2 for "No Death", which has F1"#,
         r#"F9 for "Quitout", it's for "Save position 1" already"#,
-        r#"F4 for "Toggle desired animation speed""#,
     ];
     assert_eq!(taken.left, left);
+}
+
+#[test]
+fn what_only_a_shortcut_can_do_becomes_one() {
+    let mut here = here();
+    here.shortcuts.insert("warp-selected".into(), "F7".into());
+    let mut other = found(Tool::SilkySouls3, Vec::new());
+    other.bindings = vec![binding("F3", "no-death", None)];
+    here.take(&other, false);
+    let tool = found(
+        Tool::SilkySouls,
+        vec![
+            binding("F4", "animation-speed-toggle", None),
+            binding("F5", "animation-speed-toggle", None),
+            binding("F4", "target-options-toggle", None),
+            binding("F3", "resistance-overlay-toggle", None),
+            binding("F8", "warp-selected", None),
+        ],
+    );
+    let taken = here.clone().take(&tool, false);
+    assert_eq!(
+        taken.replaces,
+        [
+            r#"F3 for "No Death""#,
+            r#"F7 for "Warp to selected destination""#
+        ]
+    );
+
+    let taken = here.take(&tool, true);
+    let left = [
+        r#"F5 for "Toggle desired animation speed", which has F4"#,
+        r#"F4 for "Enable target options", it's for "Toggle desired animation speed" already"#,
+    ];
+    assert_eq!(taken.left, left);
+    let keys: Vec<_> = here.shortcuts.iter().collect();
+    let expected = [
+        ("animation-speed-toggle", "F4"),
+        ("resistance-overlay-toggle", "F3"),
+        ("warp-selected", "F8"),
+    ]
+    .map(|(name, key)| (name.to_owned(), key.to_owned()));
+    assert_eq!(
+        keys,
+        expected.iter().map(|(a, b)| (a, b)).collect::<Vec<_>>()
+    );
+    assert_eq!(hotkeys(&here), [" no-death dark-souls-3"]);
+
+    // The same again has nothing to do.
+    let mut again = found(Tool::SilkySouls, Vec::new());
+    again.bindings = vec![binding("F8", "warp-selected", None)];
+    assert_eq!(here.take(&again, true), Taken::default());
+
+    // Another game doesn't have them.
+    let tool = found(
+        Tool::SilkySouls3,
+        vec![binding("F6", "warp-selected", None)],
+    );
+    let taken = here.take(&tool, true);
+    assert_eq!(taken.left, [r#"F6 for "Warp to selected destination""#]);
 }
 
 #[test]

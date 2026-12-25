@@ -10,6 +10,9 @@ since your build.
 
 - Where panes of a workspace lie over each other, a click, the wheel or the
   pointer only reaches the one on top.
+- Importing SilkySouls or DSR-Gadget brings all their hotkeys: those for the
+  animation speed, target options, resistances and the selected warp stayed
+  behind.
 
 ## 0.6.4 — 2026-12-25
 
