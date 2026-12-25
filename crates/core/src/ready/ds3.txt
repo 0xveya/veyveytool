@@ -1,0 +1,58 @@
+= All bosses
+# Cemetery of Ash
+Iudex Gundyr
+# High Wall of Lothric
+Vordt of the Boreal Valley
+# Undead Settlement
+Curse-Rotted Greatwood
+# Road of Sacrifices
+Crystal Sage
+# Cathedral of the Deep
+Deacons of the Deep
+# Farron Keep
+Abyss Watchers
+# Catacombs of Carthus
+High Lord Wolnir
+# Smouldering Lake
+Old Demon King
+# Irithyll
+Pontiff Sulyvahn
+Yhorm the Giant
+Aldrich, Devourer of Gods
+# Lothric Castle
+Dancer of the Boreal Valley
+Dragonslayer Armour
+# Consumed King's Garden
+Oceiros, the Consumed King
+# Untended Graves
+Champion Gundyr
+# Archdragon Peak
+Ancient Wyvern
+Nameless King
+# Grand Archives
+Twin Princes
+# Ashes of Ariandel
+Champion's Gravetender
+Sister Friede
+# The Ringed City
+Demon Prince
+Halflight, Spear of the Church
+Darkeater Midir
+Slave Knight Gael
+# Kiln of the First Flame
+Soul of Cinder
+
+= Story
+Iudex Gundyr
+Vordt of the Boreal Valley
+Crystal Sage
+Deacons of the Deep
+Abyss Watchers
+High Lord Wolnir
+Pontiff Sulyvahn
+Yhorm the Giant
+Aldrich, Devourer of Gods
+Dancer of the Boreal Valley
+Dragonslayer Armour
+Twin Princes
+Soul of Cinder

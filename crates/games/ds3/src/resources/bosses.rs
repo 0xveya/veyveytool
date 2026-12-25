@@ -7,6 +7,8 @@ pub struct Boss {
     pub coords: [f32; 3],
     pub angle: f32,
     pub dlc: u8,
+    /// From AutoHitCounter's list of events.
+    pub death_flag: u32,
 }
 
 pub const BOSSES: &[Boss] = &veyveytool_game_macros::table!(Boss, "src/resources/bosses.tsv");

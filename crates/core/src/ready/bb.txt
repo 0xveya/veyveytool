@@ -1,0 +1,46 @@
+= All bosses
+# Central Yharnam
+Cleric Beast
+Father Gascoigne
+# Old Yharnam
+Blood-starved Beast
+Darkbeast Paarl
+# Cathedral Ward
+Vicar Amelia
+# Hemwick Charnel Lane
+Witches of Hemwick
+# Forbidden Woods
+Shadows of Yharnam
+# Byrgenwerth
+Rom, the Vacuous Spider
+# Cainhurst
+Martyr Logarius
+# Yahar'gul
+The One Reborn
+# Upper Cathedral Ward
+Celestial Emissary
+Ebrietas, Daughter of the Cosmos
+# Nightmare Frontier
+Amygdala
+# The Old Hunters
+Ludwig the Accursed
+Laurence, the First Vicar
+Living Failures
+Lady Maria of the Astral Clocktower
+Orphan of Kos
+# Nightmare of Mensis
+Micolash, Host of the Nightmare
+Mergo's Wet Nurse
+# Hunter's Dream
+Gehrman, the First Hunter
+Moon Presence
+
+= Story
+Father Gascoigne
+Vicar Amelia
+Shadows of Yharnam
+Rom, the Vacuous Spider
+The One Reborn
+Micolash, Host of the Nightmare
+Mergo's Wet Nurse
+Gehrman, the First Hunter
