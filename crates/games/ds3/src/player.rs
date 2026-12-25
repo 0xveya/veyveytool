@@ -1,11 +1,28 @@
 use {
-    crate::{offsets::module_offsets::Data, pointer_cache::ResolvedPtr},
-    veyveytool_game::{toggle_command, value_command},
+    crate::{
+        camera,
+        chr_ins::{ChrIns, Flag},
+        game_state::{self, StateFlag},
+        obj_refs::PLAYER,
+        offsets::module_offsets::Data,
+        pointer_cache::ResolvedPtr,
+        utils::player_loaded_check,
+    },
+    anyhow::{Context, ensure},
+    std::sync::{Mutex, PoisonError},
+    strum::Display,
+    veyveytool_game::{
+        command::StatCommand, obj_ref::ObjGuard, toggle_command, unit_command, value_command,
+    },
     veyveytool_memory::{
         address::{Address, ChainReadExt},
         sys::{read, sys_error::SysResult, write},
     },
 };
+
+pub fn player() -> SysResult<ObjGuard<'static, ChrIns>> {
+    PLAYER.obj()
+}
 
 #[repr(u64)]
 enum DebugFlag {
@@ -89,3 +106,177 @@ value_command!(Souls, u32 {
         Ok(())
     }
 });
+
+/// A switch of the player's character, set again after every load.
+macro_rules! impl_kept_command {
+    ($struct_name:ident, |$chr:ident, $state:ident| $set:expr) => {
+        toggle_command!($struct_name {
+            is: { game_state::is_flag(StateFlag::$struct_name) }
+
+            set(state): {
+                game_state::set_flag(StateFlag::$struct_name, state)?;
+                if game_state::is_loaded() {
+                    #[allow(unused_mut)]
+                    let mut $chr = player()?;
+                    let $state = state;
+                    $set?;
+                }
+                Ok(())
+            }
+        });
+    };
+}
+
+impl_kept_command!(NoDamage, |chr, state| chr.set_no_damage(state));
+impl_kept_command!(NoHit, |chr, state| chr.set_flag(Flag::NoHit, state));
+impl_kept_command!(InfinitePoise, |chr, state| chr.set_infinite_poise(state));
+impl_kept_command!(InfiniteConsumables, |chr, state| chr
+    .set_flag(Flag::InfiniteConsumables, state));
+
+value_command!(Health, i32 {
+    get: { player()?.get_hp() }
+    set(val): { Ok(player()?.set_hp(val)?) }
+});
+
+value_command!(Fp, i32 (display = "FP") {
+    get: { player()?.fp().read::<i32>() }
+    set(val): { Ok(player()?.fp().write::<i32>(val)?) }
+});
+
+value_command!(Stamina, i32 {
+    get: { player()?.stamina().read::<i32>() }
+    set(val): { Ok(player()?.stamina().write::<i32>(val)?) }
+});
+
+unit_command!(Heal {
+    let mut chr = player()?;
+    let max = chr.get_max_hp()?;
+    Ok(chr.set_hp(max)?)
+});
+
+unit_command!(Die {
+    Ok(player()?.set_hp(0)?)
+});
+
+value_command!(AnimationSpeed, f32 {
+    get: { player()?.animation_speed().read::<f32>() }
+
+    set(val): {
+        ensure!(val.is_finite() && val >= 0.0, "The animation speed can't be negative");
+        Ok(player()?.animation_speed().write::<f32>(val)?)
+    }
+});
+
+#[repr(u64)]
+#[derive(Debug, Clone, Copy, Display)]
+#[strum(serialize_all = "title_case")]
+pub enum Stat {
+    Vigor = 0x44,
+    Attunement = 0x48,
+    Endurance = 0x4c,
+    Strength = 0x50,
+    Dexterity = 0x54,
+    Intelligence = 0x58,
+    Faith = 0x5c,
+    Luck = 0x60,
+    Vitality = 0x6c,
+}
+
+const SOUL_LEVEL: u64 = 0x70;
+const TOTAL_SOULS: u64 = 0x78;
+
+impl StatCommand for Stat {
+    fn get(&self) -> anyhow::Result<u32> {
+        player_loaded_check()?;
+        Ok(read::<u32>(
+            ResolvedPtr::PlayerGameData.get()? + *self as u64,
+        )?)
+    }
+
+    fn set(&self, value: u32) -> anyhow::Result<()> {
+        player_loaded_check()?;
+        let data = ResolvedPtr::PlayerGameData.get()?;
+        let value = value.clamp(1, 99) as i32;
+        let old = read::<i32>(data + *self as u64)?;
+        let level = read::<i32>(data + SOUL_LEVEL)?;
+        let new_level = level_after(level, old, value)?;
+        // The game compares the level with all souls ever found.
+        let cost: u32 = (level + 1..=new_level).map(level_up_cost).sum();
+        if cost > 0 {
+            let total = read::<u32>(data + TOTAL_SOULS)?;
+            write::<u32>(data + TOTAL_SOULS, total.saturating_add(cost))?;
+        }
+        write::<i32>(data + SOUL_LEVEL, new_level)?;
+        Ok(write::<i32>(data + *self as u64, value)?)
+    }
+}
+
+/// The level that belongs to a stat going from `old` to `new`.
+fn level_after(level: i32, old: i32, new: i32) -> anyhow::Result<i32> {
+    level
+        .checked_add(new.saturating_sub(old))
+        .filter(|level| (1..=802).contains(level))
+        .context("This would put the soul level outside 1 to 802")
+}
+
+/// What going up to `level` costs.
+fn level_up_cost(level: i32) -> u32 {
+    const FIRST: [u32; 10] = [673, 690, 707, 724, 741, 758, 775, 793, 811, 829];
+    if let Some(cost) = usize::try_from(level - 2).ok().and_then(|i| FIRST.get(i)) {
+        return *cost;
+    }
+    let x = f64::from(level);
+    (0.02 * x.powi(3) + 3.06 * x.powi(2) + 105.6 * x - 895.)
+        .max(0.)
+        .round() as u32
+}
+
+/// Where you are: the map block, the position in it and the angle you face.
+pub fn position() -> anyhow::Result<(u32, [f32; 3], f32)> {
+    let block = player()?.block_id()?;
+    let (at, angle) = camera::player()?;
+    ensure!(at.iter().all(|v| v.is_finite()), "Position unavailable");
+    Ok((block, at, angle))
+}
+
+type SavedPosition = (u32, [f32; 3], f32);
+static POSITIONS: Mutex<[Option<SavedPosition>; 2]> = Mutex::new([None; 2]);
+
+fn save_position(slot: usize) -> anyhow::Result<()> {
+    player_loaded_check()?;
+    let saved = position()?;
+    POSITIONS.lock().unwrap_or_else(PoisonError::into_inner)[slot] = Some(saved);
+    Ok(())
+}
+
+fn restore_position(slot: usize) -> anyhow::Result<()> {
+    player_loaded_check()?;
+    let saved = POSITIONS.lock().unwrap_or_else(PoisonError::into_inner)[slot];
+    let (block, at, angle) = saved.context("No saved position")?;
+    ensure!(
+        player()?.block_id()? == block,
+        "This position is in another area"
+    );
+    camera::move_player(at)?;
+    camera::turn_player(angle)
+}
+
+unit_command!(SavePosition { save_position(0) });
+unit_command!(RestorePosition { restore_position(0) });
+unit_command!(SavePosition2 { save_position(1) });
+unit_command!(RestorePosition2 { restore_position(1) });
+
+#[cfg(test)]
+mod tests {
+    use super::{level_after, level_up_cost};
+
+    #[test]
+    fn levels_cost_what_the_game_asks() {
+        assert_eq!(level_up_cost(2), 673);
+        assert_eq!(level_up_cost(11), 829);
+        assert_eq!(level_up_cost(12), 847);
+        assert_eq!(level_up_cost(1), 0);
+        assert_eq!(level_after(10, 5, 8).unwrap(), 13);
+        assert!(level_after(1, 10, 9).is_err());
+    }
+}

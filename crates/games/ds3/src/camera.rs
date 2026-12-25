@@ -113,27 +113,31 @@ pub fn set_hud_hidden(on: bool) -> Result<()> {
     Ok(())
 }
 
-/// The player's position and facing angle (0 faces -Z, the camera's space).
-pub fn player() -> Result<([f32; 3], f32)> {
+fn player_physics() -> Result<u64> {
     let physics = read_pointer(BasePointer::WorldChrManImp)
         .read_ptr(0x80)
         .read_ptr(modules_offset())
         .read_ptr(PHYSICS)?;
     ensure!(!physics.is_null(), "player unavailable");
-    let at = u64::from(physics);
+    Ok(u64::from(physics))
+}
+
+/// The player's position and facing angle (0 faces -Z, the camera's space).
+pub fn player() -> Result<([f32; 3], f32)> {
+    let at = player_physics()?;
     Ok((read::<[f32; 3]>(at + POSITION)?, read::<f32>(at + ANGLE)?))
 }
 
 /// Put the player at `position`, in the space of [`player`].
 pub fn move_player(position: [f32; 3]) -> Result<()> {
     ensure!(position.iter().all(|v| v.is_finite()), "Invalid position");
-    let physics = read_pointer(BasePointer::WorldChrManImp)
-        .read_ptr(0x80)
-        .read_ptr(modules_offset())
-        .read_ptr(PHYSICS)?;
-    ensure!(!physics.is_null(), "player unavailable");
-    write::<[f32; 3]>(u64::from(physics) + POSITION, position)?;
-    Ok(())
+    Ok(write::<[f32; 3]>(player_physics()? + POSITION, position)?)
+}
+
+/// Make the player face `angle`, as [`player`] gives it.
+pub fn turn_player(angle: f32) -> Result<()> {
+    ensure!(angle.is_finite(), "Invalid angle");
+    Ok(write::<f32>(player_physics()? + ANGLE, angle)?)
 }
 
 /// The player model's opacity, found live on 1.15.2 (0.5 turns the model

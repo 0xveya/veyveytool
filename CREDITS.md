@@ -7,6 +7,7 @@ Code ported or adapted (GPL-3.0 unless noted):
 | [gubtool](https://github.com/scolopendraa/gubtool) (GPL-3.0) | Reference for game crates, practice commands and travel catalogs; DS2/ER enemy names |
 | [TarnishedTool](https://github.com/borgCode/TarnishedTool) (MIT, Shilkey/borgCode) | Elden Ring practice controls, signatures, offsets, hooks (`crates/games/er`) |
 | [SilkySouls](https://github.com/borgCode/SilkySouls) (MIT, Shilkey/borgCode) | DSR practice tools, act repetition hooks, 23 global hotkey actions (`crates/games/ds1`) |
+| [SilkySouls3](https://github.com/borgCode/SilkySouls3) (MIT, borgCode) | DS3 addresses per version, player, target and enemy switches (`crates/games/ds3`) |
 | [DSR-Gadget](https://github.com/JKAnderson/DSR-Gadget) | DSR memory layout references (`crates/games/ds1`) |
 | [fromsoftware-rs](https://github.com/vswarte/fromsoftware-rs) (non-AI variants of MIT and Apache-2.0; no code copied) | Game class layout references |
 | [Nuxe](https://github.com/JKAnderson/Nuxe) | `crates/unpacker` Rust port |

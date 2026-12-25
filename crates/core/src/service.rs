@@ -660,6 +660,15 @@ impl State {
                 });
             }
         }
+        if self.snapshot.player_loaded && self.game == Game::DarkSouls3 {
+            self.snapshot.player =
+                veyveytool_games::darksouls3::player::position()
+                    .ok()
+                    .map(|(block, coords, _)| crate::maps::tracking::PlayerPosition {
+                        coords,
+                        map: block.to_be_bytes(),
+                    });
+        }
         if self.game == Game::DarkSouls1 {
             self.snapshot.ds1_ready =
                 darksouls1::state::snapshot().is_ok_and(|snapshot| snapshot.ready);

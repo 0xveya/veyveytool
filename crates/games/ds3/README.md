@@ -2,8 +2,9 @@
 
 Dark Souls III, from the launch patch through 1.15.2.
 
-- **Practice (`player`, `target`, `chr_ins`, `utility`)**: no death, stats,
-  souls, speed, target HP and position slots.
+- **Practice (`player`, `target`, `chr_ins`, `utility`)**: no death, no damage,
+  no hit, stats, souls, speed and position slots; the target's HP, resistances,
+  effects and current act, and repeating an act.
 - **Travel and items (`travel`, `event`, `item`)**: bonfire and boss warps, event
   flags and item spawns.
 - **Enemy AI (`esd`)**: live ezstate (ESD) state for the Bosses & AI views.
@@ -16,4 +17,4 @@ Offsets per version live in `src/offsets/module_offsets/versions.tsv`.
 
 ## Credits
 
-Written with AI as part of [veyveytool](../../../README.md#credits), using [gubtool](https://github.com/scolopendraa/gubtool) (GPL-3.0) as a reference.
+Written with AI as part of [veyveytool](../../../README.md#credits), using [gubtool](https://github.com/scolopendraa/gubtool) (GPL-3.0) as a reference, and addresses from [SilkySouls3](https://github.com/borgCode/SilkySouls3) (MIT).

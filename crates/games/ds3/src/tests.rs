@@ -1,6 +1,7 @@
 //! Dark Souls III's pointers and code patches against made-up game memory.
 use crate::{
     chr_ins::{ChrIns, modules_offset},
+    chr_ins::{Flag, Resistance},
     event::StartEventLogger,
     is_player_loaded,
     obj_refs::PLAYER,
@@ -8,13 +9,13 @@ use crate::{
         code_cave::CaveAddr,
         module_offsets::{BasePointer, Data, Function, Hook, Patch},
     },
-    player::{self, Souls},
-    target::{Kill, SaveTargetHook, target},
+    player::{self, Souls, Stat},
+    target::{self, Kill, SaveTargetHook, target},
     utility::{AccessFullShops, ClearCount, DisableCameraFollow, FpsCap, GameSpeed, Quitout},
     utils::dlc_check,
 };
 use std::sync::{Mutex, PoisonError};
-use veyveytool_game::command::{ToggleCommand, UnitCommand, ValueCommand};
+use veyveytool_game::command::{StatCommand, ToggleCommand, UnitCommand, ValueCommand};
 use veyveytool_memory::{
     address::{Address, Pointer},
     game_version::{DarkSouls3Version, DarkSouls3Version::*, GameVersion},
@@ -83,6 +84,11 @@ fn play<R>(version: DarkSouls3Version, f: impl FnOnce() -> R) -> R {
     ] {
         fake.write(object, &[0; 0x5000]);
     }
+    for chr in [PLAYER_CHR, ENEMY_CHR] {
+        for part in 0x20..0x29 {
+            fake.write(chr + part * 0x1_0000, &[0; 0xc000]);
+        }
+    }
     let run = || {
         crate::reset();
         crate::init();
@@ -101,13 +107,25 @@ fn at(address: u64) -> Pointer {
     Pointer::from(address)
 }
 
-/// A character with 150 of 600 HP; its id is four digits in UTF-16.
+/// A character with 150 of 600 HP in m30_01; its id is four digits in UTF-16.
 fn put_chr(chr: u64, id: &str) {
+    let (com, think, npc) = (chr + 0x20_0000, chr + 0x21_0000, chr + 0x22_0000);
+    let (behavior, resist, act) = (chr + 0x23_0000, chr + 0x24_0000, chr + 0x25_0000);
+    let (parts, block) = (chr + 0x26_0000, chr + 0x27_0000);
+    point(at(chr + 0x58), com);
+    point(at(com + 0x320), think);
+    point(at(think + 0x20), npc);
+    point(at(chr + 0x1ac8), parts);
+    point(at(parts + 0x18), block);
+    write::<u32>(at(block + 0x4e8), 0x1e01_0000).unwrap();
     let (modules, data, armor) = (chr + 0x3000, chr + 0x4000, chr + 0x4800);
     point(at(chr) + modules_offset(), modules);
     point(at(modules + 0x18), data);
     point(at(modules + 0x40), armor);
     write(at(data + 0xd8), [150i32, 600]).unwrap();
+    point(at(modules + 0x10), act);
+    point(at(modules + 0x20), resist);
+    point(at(modules + 0x28), behavior);
     let physics = chr + 0x4a00;
     point(at(modules + 0x68), physics);
     write(at(physics + 0x74), 0.5f32).unwrap();
@@ -361,4 +379,160 @@ fn what_cannot_be_read_neither_loads_nor_unloads() {
         crate::update();
         assert!(matches!(loaded(), Ok(false)) && !is_player_loaded());
     });
+}
+
+#[test]
+fn switches_come_back_after_a_loading_screen() {
+    let toggles: [&dyn ToggleCommand; 4] = [
+        &player::NoDamage,
+        &player::NoHit,
+        &player::InfinitePoise,
+        &player::InfiniteConsumables,
+    ];
+    for version in VERSIONS {
+        play(version, || {
+            load();
+            let on = |chr: u64| {
+                let mut chr = ChrIns::new(at(chr));
+                [
+                    chr.is_no_damage().unwrap(),
+                    chr.flag(Flag::NoHit).unwrap(),
+                    chr.is_infinite_poise().unwrap(),
+                    chr.flag(Flag::InfiniteConsumables).unwrap(),
+                ]
+            };
+            for (i, toggle) in toggles.iter().enumerate() {
+                toggle.set(true).unwrap();
+                assert!(toggle.is().unwrap());
+                let expected: Vec<_> = (0..4).map(|n| n <= i).collect();
+                assert_eq!(on(PLAYER_CHR), *expected, "{version}: {toggle}");
+            }
+            // The next save loads another character.
+            set_player(0);
+            put_chr(ENEMY_CHR, "0000");
+            set_player(ENEMY_CHR);
+            assert_eq!(on(ENEMY_CHR), [true; 4], "{version}");
+            for toggle in toggles {
+                toggle.set(false).unwrap();
+            }
+            assert_eq!(on(ENEMY_CHR), [false; 4], "{version}");
+        });
+    }
+}
+
+#[test]
+fn stats_take_the_level_along() {
+    play(Version1_15_2, || {
+        load();
+        write(at(PLAYER_DATA + 0x44), [10u32; 8]).unwrap();
+        write(at(PLAYER_DATA + 0x6c), [10u32, 10, 500, 9000]).unwrap();
+        let data = || read::<[u32; 4]>(at(PLAYER_DATA + 0x6c)).unwrap();
+        Stat::Vigor.set(12).unwrap();
+        assert_eq!(Stat::Vigor.get().unwrap(), 12);
+        assert_eq!(data(), [10, 12, 500, 9000 + 829 + 847]);
+        Stat::Vitality.set(9).unwrap();
+        assert_eq!(
+            data(),
+            [9, 11, 500, 9000 + 829 + 847],
+            "nothing is paid back"
+        );
+        Stat::Luck.set(4000).unwrap();
+        assert_eq!(Stat::Luck.get().unwrap(), 99);
+        assert_eq!(data()[1], 100);
+    });
+}
+
+#[test]
+fn a_position_is_only_restored_in_its_own_area() {
+    play(Version1_15_2, || {
+        load();
+        assert!(player::RestorePosition2.execute().is_err());
+        player::SavePosition.execute().unwrap();
+        let physics = PLAYER_CHR + 0x4a00;
+        write(at(physics + 0x80), [50f32, 60., 70.]).unwrap();
+        write(at(physics + 0x74), 2f32).unwrap();
+        player::RestorePosition.execute().unwrap();
+        assert_eq!(
+            player::position().unwrap(),
+            (0x1e01_0000, [1., 2., 3.], 0.5)
+        );
+        write::<u32>(at(PLAYER_CHR + 0x27_0000 + 0x4e8), 0x1f00_0000).unwrap();
+        let error = player::RestorePosition.execute().unwrap_err();
+        assert_eq!(error.to_string(), "This position is in another area");
+    });
+}
+
+#[test]
+fn an_enemy_can_be_read_and_told_what_to_do() {
+    for version in VERSIONS {
+        play(version, || {
+            load();
+            put_chr(ENEMY_CHR, "1240");
+            point(CaveAddr::SavedTargetPointer, ENEMY_CHR);
+            crate::update();
+            let part = |part: u64| ENEMY_CHR + part * 0x1_0000;
+            let (think, npc, resist, act) = (part(0x21), part(0x22), part(0x24), part(0x25));
+
+            assert!(target::RepeatLastAction.set(true).is_err(), "nothing yet");
+            write::<u8>(at(think + 0xb682), 7).unwrap();
+            target::RepeatLastAction.set(true).unwrap();
+            assert_eq!(target().unwrap().repeating_act().unwrap(), Some(7));
+            target().unwrap().repeat_act(12).unwrap();
+            assert_eq!(read::<[u8; 2]>(at(think + 0xb681)).unwrap(), [12, 7]);
+            target::RepeatLastAction.set(false).unwrap();
+            assert!(!target::RepeatLastAction.is().unwrap());
+
+            let toggles: [&dyn ToggleCommand; 5] = [
+                &target::NoDamage,
+                &target::NoStagger,
+                &target::DisableAi,
+                &target::NoAttack,
+                &target::NoMove,
+            ];
+            for toggle in toggles {
+                assert!(!toggle.is().unwrap());
+                toggle.set(true).unwrap();
+                assert!(toggle.is().unwrap(), "{version}: {toggle}");
+            }
+            assert!(!PLAYER.obj().unwrap().is_no_damage().unwrap());
+            for toggle in toggles {
+                toggle.set(false).unwrap();
+            }
+            target::Speed.set(0.5).unwrap();
+            assert_eq!(target::Speed.get().unwrap(), 0.5);
+            assert!(target::Speed.set(-1.).is_err());
+            target::HealthPercentage.set(50.).unwrap();
+            assert_eq!(target::Health.get().unwrap(), 300);
+
+            write::<i32>(at(act + 0xd0), 3004).unwrap();
+            write(at(npc + 0x60), [0i32, 30010]).unwrap();
+            write(at(npc + 0x19c), [1f32, 0.9, 1.1, 1., 0.5, 0.6, 0.7, 0.8]).unwrap();
+            write(at(resist + 0x10), [5i32, 6, 7, 0, 8, 100, 200, 300, 0, 400]).unwrap();
+            let mut enemy = target().unwrap();
+            assert_eq!(enemy.animation().unwrap(), 3004);
+            assert_eq!(enemy.defenses().unwrap()[7], 0.8);
+            let meter = |current, max, immune| Resistance {
+                current,
+                max,
+                immune,
+            };
+            assert_eq!(
+                enemy.resistances().unwrap(),
+                [
+                    meter(5, 100, false),
+                    meter(6, 200, true),
+                    meter(7, 300, false),
+                    meter(8, 400, false)
+                ]
+            );
+            let (effects, effect) = (part(0x28), part(0x28) + 0x100);
+            point(at(ENEMY_CHR + 0x11c8), effects);
+            point(at(effects + 0x8), effect);
+            write(at(effect), [1.5f32, 3.]).unwrap();
+            write::<u32>(at(effect + 0x60), 5020).unwrap();
+            let effects = enemy.active_effects().unwrap();
+            assert_eq!((effects.len(), effects[0].id), (1, 5020));
+            assert_eq!((effects[0].time_left, effects[0].duration), (1.5, 3.));
+        });
+    }
 }

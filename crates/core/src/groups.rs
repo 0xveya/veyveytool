@@ -76,6 +76,7 @@ const GROUPS: &[Group] = &[
             ("All No Move", "No Move"),
             ("All Disable AI", "No AI"),
             ("Disable AI", "No AI"),
+            ("All No Update", "Freeze"),
         ],
     ),
     group(

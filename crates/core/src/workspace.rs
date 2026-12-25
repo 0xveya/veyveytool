@@ -352,7 +352,7 @@ impl Feature {
         if section != Section::Target {
             return controls;
         }
-        let resistances = matches!(game, Game::DarkSouls1 | Game::EldenRing);
+        let resistances = matches!(game, Game::DarkSouls1 | Game::DarkSouls3 | Game::EldenRing);
         let target = stack([
             Some((Target(TargetPanel::Overview), 1.)),
             Some((Target(TargetPanel::Poise), 1.)),

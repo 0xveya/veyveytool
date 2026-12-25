@@ -44,14 +44,34 @@ pub struct Effect {
 pub fn elden_ring_effects(
     chr: &mut veyveytool_games::eldenring::chr_ins::ChrIns,
 ) -> anyhow::Result<Vec<Effect>> {
-    Ok(chr
-        .active_effects()?
-        .into_iter()
+    chr.active_effects().map(effects)
+}
+
+fn effects(active: Vec<veyveytool_game::effects::ActiveEffect>) -> Vec<Effect> {
+    (active.into_iter())
         .map(|e| Effect {
             id: e.id,
             time_left: (e.duration > 0. && e.time_left >= 0.).then_some(e.time_left),
         })
-        .collect())
+        .collect()
+}
+
+/// Damage taken per hit type. The games only differ in the last one.
+fn defenses(values: [f32; 8], last: &'static str) -> Vec<(&'static str, f32)> {
+    [
+        "Standard",
+        "Slash",
+        "Strike",
+        "Thrust",
+        "Magic",
+        "Fire",
+        "Lightning",
+        last,
+    ]
+    .into_iter()
+    .zip(values)
+    .filter(|(_, v)| v.is_finite())
+    .collect()
 }
 
 /// The player's active effects, for the Elden Ring effect browser.
@@ -98,7 +118,7 @@ fn around(enemy: [f32; 3], facing: f32, you: [f32; 3]) -> Option<f32> {
 
 /// Whether the enemy you target can be made to repeat an act by its number.
 pub fn repeats(game: Game) -> bool {
-    matches!(game, Game::DarkSouls1 | Game::EldenRing)
+    matches!(game, Game::DarkSouls1 | Game::DarkSouls3 | Game::EldenRing)
 }
 
 /// Makes the enemy you target do `act` over and over, or pick by itself again.
@@ -109,8 +129,65 @@ pub fn repeat_act(game: Game, act: Option<u32>) -> anyhow::Result<()> {
             let act = u8::try_from(act.unwrap_or(0))?;
             Ok(eldenring::target::target()?.repeat_act(act)?)
         }
+        Game::DarkSouls3 => {
+            let act = u8::try_from(act.unwrap_or(0))?;
+            Ok(darksouls3::target::target()?.repeat_act(act)?)
+        }
         _ => anyhow::bail!("{game} has no way to repeat an act yet"),
     }
+}
+
+fn read_ds3() -> Option<Target> {
+    let mut target = darksouls3::target::target().ok()?;
+    let poise = target.poise().ok();
+    let here = darksouls3::camera::player().ok();
+    let places = target.place().ok().zip(here);
+    // From edge to edge, like the enemy measures it.
+    let radii = target.hit_radius().unwrap_or(0.)
+        + (darksouls3::player::player().ok())
+            .and_then(|mut player| player.hit_radius().ok())
+            .unwrap_or(0.);
+    let last_act = target.last_act().ok();
+    Some(Target {
+        distance: places
+            .and_then(|((there, _), (here, _))| between(there, here))
+            .map(|distance| distance - radii),
+        angle: places.and_then(|((there, facing), (here, _))| around(there, facing, here)),
+        name: target.name_from_chr_id().into(),
+        model: target.chr_id().ok().filter(|id| *id != 0),
+        health: Gauge::new(
+            target.get_hp().ok()? as f32,
+            target.get_max_hp().ok()? as f32,
+            0,
+        ),
+        poise: poise
+            .as_ref()
+            .and_then(|poise| Gauge::new(poise.current, poise.max, 1)),
+        timer: poise.map(|poise| poise.timer),
+        last_act: last_act.map(|act| act.to_string()),
+        act: last_act.map(u32::from),
+        repeating_act: target.repeating_act().ok().flatten().map(u32::from),
+        animation: target.animation().ok().map(|value| value.to_string()),
+        effects: target.active_effects().map(effects).unwrap_or_default(),
+        defenses: (target.defenses())
+            .map(|values| defenses(values, "Dark"))
+            .unwrap_or_default(),
+        resistances: (target.resistances())
+            .map(|meters| {
+                ["Poison", "Toxic", "Bleed", "Frost"]
+                    .into_iter()
+                    .zip(meters)
+                    .map(|(label, r)| ResistanceMeter {
+                        label,
+                        kind: None,
+                        gauge: Gauge::new(r.current as f32, r.max as f32, 0),
+                        immune: r.immune,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        ..Target::default()
+    })
 }
 
 pub fn read(game: Game) -> Option<Target> {
@@ -198,28 +275,7 @@ pub fn read(game: Game) -> Option<Target> {
                 ..Target::default()
             })
         }
-        Game::DarkSouls3 => {
-            let mut target = darksouls3::target::target().ok()?;
-            let poise = target.poise().ok();
-            let here = darksouls3::camera::player().ok();
-            let places = target.place().ok().zip(here);
-            Some(Target {
-                distance: places.and_then(|((there, _), (here, _))| between(there, here)),
-                angle: places.and_then(|((there, facing), (here, _))| around(there, facing, here)),
-                name: target.name_from_chr_id().into(),
-                model: target.chr_id().ok().filter(|id| *id != 0),
-                health: Gauge::new(
-                    target.get_hp().ok()? as f32,
-                    target.get_max_hp().ok()? as f32,
-                    0,
-                ),
-                poise: poise
-                    .as_ref()
-                    .and_then(|poise| Gauge::new(poise.current, poise.max, 1)),
-                timer: poise.map(|poise| poise.timer),
-                ..Target::default()
-            })
-        }
+        Game::DarkSouls3 => read_ds3(),
         Game::Bloodborne => {
             let mut target = bloodborne::target::target().ok()?;
             Some(Target {
@@ -285,22 +341,7 @@ pub fn read(game: Game) -> Option<Target> {
                 })
                 .unwrap_or_default();
             info.defenses = eldenring::target::defenses(&mut target)
-                .map(|values| {
-                    [
-                        "Standard",
-                        "Slash",
-                        "Strike",
-                        "Thrust",
-                        "Magic",
-                        "Fire",
-                        "Lightning",
-                        "Holy",
-                    ]
-                    .into_iter()
-                    .zip(values)
-                    .filter(|(_, v)| v.is_finite())
-                    .collect()
-                })
+                .map(|values| defenses(values, "Holy"))
                 .unwrap_or_default();
             Some(info)
         }
@@ -333,8 +374,8 @@ mod tests {
     #[test]
     fn only_some_games_can_repeat_an_act_by_number() {
         assert!(repeats(Game::EldenRing) && repeats(Game::DarkSouls1));
-        assert!(!repeats(Game::DarkSouls3));
-        assert!(repeat_act(Game::DarkSouls3, Some(1)).is_err());
+        assert!(!repeats(Game::DarkSouls2));
+        assert!(repeat_act(Game::DarkSouls2, Some(1)).is_err());
         assert!(repeat_act(Game::EldenRing, Some(1000)).is_err(), "too big");
     }
 }

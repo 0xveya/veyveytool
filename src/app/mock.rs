@@ -187,7 +187,7 @@ impl Mock {
             _ => None,
         };
         let fight = Fight::at(self.since.elapsed().as_secs_f32(), self.repeating);
-        let acts = game == Game::EldenRing;
+        let acts = matches!(game, Game::EldenRing | Game::DarkSouls3);
         snapshot.target = Some(Target {
             model,
             think_param: None,
@@ -208,9 +208,13 @@ impl Mock {
                         immune: i == 4,
                     })
                     .collect()
-            } else if game == Game::EldenRing {
-                ["Poison", "Scarlet Rot", "Bleed", "Frost", "Sleep"]
-                    .into_iter()
+            } else if acts {
+                let labels: &[_] = if game == Game::EldenRing {
+                    &["Poison", "Scarlet Rot", "Bleed", "Frost", "Sleep"]
+                } else {
+                    &["Poison", "Toxic", "Bleed", "Frost"]
+                };
+                (labels.iter())
                     .enumerate()
                     .map(|(i, label)| ResistanceMeter {
                         label,
@@ -222,7 +226,7 @@ impl Mock {
             } else {
                 Vec::new()
             },
-            defenses: if game == Game::EldenRing {
+            defenses: if acts {
                 vec![
                     ("Standard", 0.9),
                     ("Slash", 0.9),
@@ -231,12 +235,19 @@ impl Mock {
                     ("Magic", 0.8),
                     ("Fire", 1.2),
                     ("Lightning", 0.8),
-                    ("Holy", 0.6),
+                    (
+                        if game == Game::EldenRing {
+                            "Holy"
+                        } else {
+                            "Dark"
+                        },
+                        0.6,
+                    ),
                 ]
             } else {
                 Vec::new()
             },
-            effects: if game == Game::EldenRing {
+            effects: if acts {
                 vec![
                     Effect {
                         id: 90020,
@@ -265,7 +276,7 @@ impl Mock {
             animation: acts.then(|| fight.animation.to_string()),
             distance: Some(fight.distance),
             // Elden Ring doesn't tell.
-            angle: (!acts).then_some(fight.angle),
+            angle: (game != Game::EldenRing).then_some(fight.angle),
         });
         if game == Game::DarkSouls1 {
             snapshot.ds1_soul_level = Some(42);

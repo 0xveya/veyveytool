@@ -13,6 +13,15 @@ since your build.
   SilkySouls 2 and 3 can be imported.
 - Travel: Dark Souls II has presets of bonfires that are lit together, like
   Elden Ring's graces.
+- Dark Souls III catches up. Player: no damage, no hit, infinite poise and
+  consumables, HP, FP and stamina, heal, die, animation speed, every stat, and
+  two saved positions. Target: HP, speed, no damage, no stagger, no attack, no
+  move, no AI, and repeat an attack. Utility: no death, damage, attacks or
+  movement for everyone, and freeze.
+- The target view in Dark Souls III shows poison, toxic, bleed and frost, damage
+  taken per type, active effects and the attack it does, so "Live" lights up its
+  attacks too.
+- Maps show where you are in Dark Souls III.
 
 ### Fixed
 

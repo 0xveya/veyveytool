@@ -13,6 +13,7 @@ pub enum CaveAddr {
     TalkCommandArgs = 0x950, // 0x10
 
     SavedTargetPointer = 0x960, // u64
+    StateFlags = 0x970,         // 0x4
 
     // Hooks
     EventLogHook = 0x1000,   // 0x43
@@ -32,6 +33,7 @@ mod tests {
     use {
         super::CaveAddr::{self, *},
         crate::resources::ASM,
+        strum::EnumCount as _,
         veyveytool_game::cave::{self, Extent, bytes, value},
     };
 
@@ -44,6 +46,10 @@ mod tests {
         (ItemSpawnOutput, bytes(0x10)),
         (TalkCommandArgs, bytes(0x10)),
         (SavedTargetPointer, bytes(0x8)),
+        (
+            StateFlags,
+            bytes(crate::game_state::StateFlag::COUNT as u64),
+        ),
         (CustomFunction, cave::custom_function()),
         (EventLogWriteIdx, bytes(0x4)),
         (EventLogBuffer, bytes(0x1000)),

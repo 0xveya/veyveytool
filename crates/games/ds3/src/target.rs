@@ -1,16 +1,16 @@
 pub use crate::obj_refs::target;
 use {
     crate::{
-        chr_ins,
+        chr_ins::{self, Flag},
         offsets::{code_cave::CaveAddr, module_offsets::Hook},
         resources::ASM,
     },
-    veyveytool_game::{toggle_command, unit_command},
+    veyveytool_game::{toggle_command, unit_command, value_command, value_command_set},
     veyveytool_memory::asm::DWORD,
     veyveytool_memory::{
-        address::{Address, POINTER},
+        address::{Address, ChainReadExt, POINTER},
         slice_ops::write_to_slice,
-        sys::{install_hook, read, write_bytes},
+        sys::{install_hook, read, sys_error::SysResult, write_bytes},
     },
 };
 
@@ -39,4 +39,56 @@ toggle_command!(SaveTargetHook {
 
 unit_command!(Kill (cli_name = "target-kill") {
     Ok(target()?.kill()?)
+});
+
+value_command!(Health, i32 (cli_name = "target-health") {
+    get: { target()?.get_hp() }
+    set(val): { Ok(target()?.set_hp(val)?) }
+});
+
+value_command!(HealthPercentage, f32 (display = "Health %") (cli_name = "target-health-percentage") {
+    get: { target()?.get_hp_pct() }
+    set(val): { target()?.set_hp_pct(val) }
+});
+
+value_command_set!(RepeatAction, u8 (cli_name = "target-repeat-action") {
+    set(val): { Ok(target()?.repeat_act(val)?) }
+});
+
+toggle_command!(RepeatLastAction (cli_name = "target-repeat-last-action") {
+    is: { Ok(target()?.repeating_act()?.is_some()) }
+    set(state): { target()?.repeat_last_act(state) }
+});
+
+toggle_command!(NoDamage (cli_name = "target-no-damage") {
+    is: { target()?.is_no_damage() }
+    set(state): { Ok(target()?.set_no_damage(state)?) }
+});
+
+toggle_command!(NoStagger (cli_name = "target-no-stagger") {
+    is: { target()?.is_infinite_poise() }
+    set(state): { Ok(target()?.set_infinite_poise(state)?) }
+});
+
+value_command!(Speed, f32 (cli_name = "target-speed") {
+    get: { target()?.animation_speed().read::<f32>() }
+    set(value): {
+        anyhow::ensure!(value.is_finite() && value >= 0., "Enter a nonnegative target speed");
+        Ok(target()?.animation_speed().write::<f32>(value)?)
+    }
+});
+
+toggle_command!(DisableAi (cli_name = "target-disable-ai") {
+    is: { target()?.flag(Flag::DisableAi) }
+    set(state): { Ok(target()?.set_flag(Flag::DisableAi, state)?) }
+});
+
+toggle_command!(NoAttack (cli_name = "target-no-attack") {
+    is: { target()?.flag(Flag::NoAttack) }
+    set(state): { Ok(target()?.set_flag(Flag::NoAttack, state)?) }
+});
+
+toggle_command!(NoMove (cli_name = "target-no-move") {
+    is: { target()?.flag(Flag::NoMove) }
+    set(state): { Ok(target()?.set_flag(Flag::NoMove, state)?) }
 });
