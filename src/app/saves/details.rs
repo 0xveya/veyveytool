@@ -13,7 +13,7 @@ use veyveytool_saves::{
 };
 use widgets::card_title;
 
-fn link_glyph(link: &Link) -> &'static str {
+pub(in crate::app) fn link_glyph(link: &Link) -> &'static str {
     match &*link.kind {
         "place" => "map",
         "item" | "loadout" => "items",
