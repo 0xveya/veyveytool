@@ -154,6 +154,9 @@ const MAX_SIDES: usize = 7;
 /// What another question costs, in rows: less than one, so it only decides
 /// between plans of the same length.
 const QUESTION: f32 = 0.1;
+/// More questions than this after the first one are hard to follow. Side and
+/// distance, each asked once, can always tell everything apart.
+const FURTHER: u8 = 1;
 
 /// Some of the sides, as bits, and distances `from..to`, as cut indices.
 type Region = (u32, usize, usize);
@@ -170,12 +173,15 @@ enum Split {
     Distance(usize),
 }
 
+/// What is asked about a region, and how many other questions may follow.
+type Asked = (Region, Question, u8);
+
 struct Grid<'a> {
     sides: &'a [Side],
     cuts: Vec<f32>,
     /// What each side picks between two cuts: the same number, the same pick.
     cells: Vec<Vec<usize>>,
-    best: HashMap<(Region, Question), (f32, Option<Split>)>,
+    best: HashMap<Asked, (f32, Option<Split>)>,
 }
 
 impl Phase {
@@ -198,7 +204,7 @@ impl Phase {
         }
         let mut grid = Grid::new(&sides);
         let all = ((1 << sides.len()) - 1, 0, grid.cuts.len());
-        grid.plan(all)
+        grid.plan(all, FURTHER)
     }
 }
 
@@ -277,21 +283,26 @@ impl<'a> Grid<'a> {
     }
 
     /// Rows a region takes under a question of the kind `above`.
-    fn cost(&mut self, region: Region, above: Question) -> f32 {
+    fn cost(&mut self, region: Region, above: Question, further: u8) -> f32 {
         if self.is_one_pick(region) {
             return 1.;
         }
         let mut cost = |question| {
             // Answers to the same kind of question join the one above.
-            let extra = if question == above { 0. } else { QUESTION };
-            self.solve(region, question) + extra
+            if question == above {
+                self.solve(region, question, further)
+            } else if further > 0 {
+                self.solve(region, question, further - 1) + QUESTION
+            } else {
+                f32::INFINITY
+            }
         };
         cost(Question::Side).min(cost(Question::Distance))
     }
 
     /// The fewest rows when `question` is asked first.
-    fn solve(&mut self, region: Region, question: Question) -> f32 {
-        if let Some((cost, _)) = self.best.get(&(region, question)) {
+    fn solve(&mut self, region: Region, question: Question, further: u8) -> f32 {
+        if let Some((cost, _)) = self.best.get(&(region, question, further)) {
             return *cost;
         }
         let (sides, from, to) = region;
@@ -304,8 +315,8 @@ impl<'a> Grid<'a> {
         match question {
             Question::Distance => {
                 for cut in from + 1..to {
-                    let near = self.cost((sides, from, cut), question);
-                    let far = self.cost((sides, cut, to), question);
+                    let near = self.cost((sides, from, cut), question, further);
+                    let far = self.cost((sides, cut, to), question, further);
                     consider(near + far, Split::Distance(cut));
                 }
             }
@@ -319,8 +330,8 @@ impl<'a> Grid<'a> {
                         let rest = sides & !part;
                         // Sides next to each other read better together.
                         let apart = self.spans(part).len() + self.spans(rest).len();
-                        let cost = self.cost((part, from, to), question)
-                            + self.cost((rest, from, to), question)
+                        let cost = self.cost((part, from, to), question, further)
+                            + self.cost((rest, from, to), question, further)
                             + 0.01 * apart as f32;
                         consider(cost, Split::Sides(part));
                     }
@@ -328,7 +339,7 @@ impl<'a> Grid<'a> {
                 }
             }
         }
-        self.best.insert((region, question), best);
+        self.best.insert((region, question, further), best);
         best.0
     }
 
@@ -353,7 +364,7 @@ impl<'a> Grid<'a> {
         spans
     }
 
-    fn plan(&mut self, region: Region) -> Plan {
+    fn plan(&mut self, region: Region, further: u8) -> Plan {
         let (sides, from, to) = region;
         if self.is_one_pick(region) {
             let side = self.members(sides).next().unwrap_or_default();
@@ -368,15 +379,15 @@ impl<'a> Grid<'a> {
                 none,
             });
         }
-        let by_side = self.solve(region, Question::Side);
-        let by_distance = self.solve(region, Question::Distance);
+        let by_side = self.solve(region, Question::Side, further);
+        let by_distance = self.solve(region, Question::Distance, further);
         let question = if by_side <= by_distance {
             Question::Side
         } else {
             Question::Distance
         };
         let mut answers = Vec::new();
-        self.answers(region, question, &mut answers);
+        self.answers((region, question, further), &mut answers);
         // The front first, then around clockwise.
         answers.sort_by_key(|(place, _)| match place {
             Place::Side(side) => side.spans.first().map_or(0, |(from, to)| {
@@ -389,24 +400,25 @@ impl<'a> Grid<'a> {
     }
 
     /// The answers to one question, however many splits it takes.
-    fn answers(&mut self, region: Region, question: Question, out: &mut Vec<(Place, Plan)>) {
+    fn answers(&mut self, asked: Asked, out: &mut Vec<(Place, Plan)>) {
+        let (region, question, further) = asked;
         let (sides, from, to) = region;
         let own = if self.is_one_pick(region) {
             None
         } else {
-            let cost = self.solve(region, question);
+            let cost = self.solve(region, question, further);
             // Another question first can be shorter.
-            (cost <= self.cost(region, question)).then_some(())
+            (cost <= self.cost(region, question, further)).then_some(())
         };
-        let split = own.and_then(|()| self.best.get(&(region, question))?.1);
+        let split = own.and_then(|()| self.best.get(&asked)?.1);
         match split {
             Some(Split::Distance(cut)) => {
-                self.answers((sides, from, cut), question, out);
-                self.answers((sides, cut, to), question, out);
+                self.answers(((sides, from, cut), question, further), out);
+                self.answers(((sides, cut, to), question, further), out);
             }
             Some(Split::Sides(part)) => {
-                self.answers((part, from, to), question, out);
-                self.answers((sides & !part, from, to), question, out);
+                self.answers(((part, from, to), question, further), out);
+                self.answers(((sides & !part, from, to), question, further), out);
             }
             None => {
                 let place = match question {
@@ -419,7 +431,7 @@ impl<'a> Grid<'a> {
                         to: self.cuts.get(to).copied(),
                     },
                 };
-                let plan = self.plan(region);
+                let plan = self.plan(region, further.saturating_sub(1));
                 out.push((place, plan));
             }
         }

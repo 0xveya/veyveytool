@@ -68,16 +68,20 @@ fn sides_that_only_differ_up_close_share_the_far_rows() {
     assert_eq!(
         lines(&phase(sides).plan()),
         [
-            "Not behind",
-            "  Under 5 m",
-            "    Front: 6 1",
-            "    Right: 2 4",
-            "    Left: 5",
-            "  5 to 8 m: 20",
-            "  Over 8 m: 10",
-            "Behind",
-            "  Under 7 m: 8",
-            "  Over 7 m: 47",
+            "Under 5 m",
+            "  Front: 6 1",
+            "  Right: 2 4",
+            "  Behind: 8",
+            "  Left: 5",
+            "5 to 7 m",
+            "  Not behind: 20",
+            "  Behind: 8",
+            "7 to 8 m",
+            "  Not behind: 20",
+            "  Behind: 47",
+            "Over 8 m",
+            "  Not behind: 10",
+            "  Behind: 47",
         ]
     );
 }
@@ -113,6 +117,17 @@ fn every_place_keeps_its_picks() {
     ];
     let phase = phase(sides);
     let plan = phase.plan();
+    // Side, distance, side would be shorter here, but harder to follow.
+    fn questions(plan: &Plan) -> usize {
+        match plan {
+            Plan::Pick(_) => 0,
+            Plan::Ask(answers) => {
+                let next = answers.iter().map(|(_, plan)| questions(plan));
+                1 + next.max().unwrap_or(0)
+            }
+        }
+    }
+    assert_eq!(questions(&plan), 2);
     fn at(plan: &Plan, angle: f32, distance: f32) -> Vec<Vec<u32>> {
         match plan {
             Plan::Pick(range) => vec![range.acts.iter().map(|(act, _)| *act).collect()],
