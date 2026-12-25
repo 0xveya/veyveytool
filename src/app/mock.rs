@@ -7,8 +7,8 @@
 use super::*;
 use std::collections::HashMap;
 use veyveytool_core::maps::{
-    PlaceRef, ProgressState,
-    tracking::{LiveSnapshot, Observation, ObservationState, PlayerPosition, StatusBinding},
+    ProgressState, library,
+    tracking::{self, LiveSnapshot, Observation, ObservationState, PlayerPosition, StatusBinding},
     warp,
 };
 use veyveytool_core::{
@@ -57,25 +57,29 @@ pub(super) struct Mock {
 
 /// A run that killed every third boss and lit every second bonfire.
 fn progress(game: Game) -> LiveSnapshot {
-    let destinations = warp::destinations(game.into()).into_iter().enumerate();
-    let observations = destinations.filter_map(|(index, place)| {
-        let state = match place.automatic? {
-            StatusBinding::EventFlag { when_set, .. } if index % 3 == 0 => when_set,
-            StatusBinding::EventFlag { when_clear, .. } => when_clear,
-            StatusBinding::Ds2Bonfire { .. } if index % 2 == 0 => ProgressState::Unlocked,
-            StatusBinding::Ds2Bonfire { .. } => ProgressState::Locked,
-        };
-        Some(Observation {
-            place: PlaceRef {
-                pack_id: String::new(),
-                place_id: String::new(),
-            },
-            destination_id: place.id,
-            state: ObservationState::Known { state },
-        })
-    });
+    let edition = game.into();
+    let destinations: HashMap<String, StatusBinding> = (warp::destinations(edition).into_iter())
+        .filter_map(|place| Some((place.id, place.automatic?)))
+        .collect();
+    let watches = tracking::watches(edition, library::pack(edition).ok());
+    let observations = watches
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, watch)| {
+            let state = match destinations.get(&watch.destination_id)? {
+                StatusBinding::EventFlag { when_set, .. } if index % 3 == 0 => *when_set,
+                StatusBinding::EventFlag { when_clear, .. } => *when_clear,
+                StatusBinding::Ds2Bonfire { .. } if index % 2 == 0 => ProgressState::Unlocked,
+                StatusBinding::Ds2Bonfire { .. } => ProgressState::Locked,
+            };
+            Some(Observation {
+                place: watch.place,
+                destination_id: watch.destination_id,
+                state: ObservationState::Known { state },
+            })
+        });
     LiveSnapshot {
-        game: game.into(),
+        game: edition,
         pid: 4242,
         observed_at_unix_ms: 0,
         observations: observations.collect(),
@@ -470,8 +474,23 @@ impl Mock {
 
 #[cfg(test)]
 mod tests {
-    use super::{Game, Mock, Request};
+    use super::{Game, Mock, Request, library, progress};
     use veyveytool_core::game::eldenring::flask::Action;
+
+    #[test]
+    fn places_on_the_map_have_been_read() {
+        let pack = library::pack(Game::EldenRing.into()).unwrap();
+        let progress = progress(Game::EldenRing);
+        let read = |place: &str| {
+            let mut all = progress.observations.iter();
+            all.any(|seen| seen.place.pack_id == pack.id && seen.place.place_id == place)
+        };
+        let boss = pack
+            .places
+            .iter()
+            .find(|place| place.name == "Godrick the Grafted");
+        assert!(read(&boss.unwrap().id));
+    }
 
     #[test]
     fn flask_requests_stay_in_mock_mode() {
