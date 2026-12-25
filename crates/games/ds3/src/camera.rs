@@ -34,8 +34,8 @@ const OPTIONS: u64 = 0x58;
 const HUD: u64 = 0x11;
 /// `ChrPhysicsModule`: facing angle at +0x74, position at +0x80.
 const PHYSICS: u64 = 0x68;
-const ANGLE: u64 = 0x74;
-const POSITION: u64 = 0x80;
+pub(crate) const ANGLE: u64 = 0x74;
+pub(crate) const POSITION: u64 = 0x80;
 
 #[derive(Clone, Copy)]
 struct Sites {

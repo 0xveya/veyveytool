@@ -73,6 +73,13 @@ impl ChrCtrl {
         read::<[f32; 3]>(self.base + offsets::chr_ctrl::COORDS)
     }
 
+    /// The angle it faces, as [`crate::camera::player`] gives yours.
+    pub fn facing(&mut self) -> SysResult<Option<f32>> {
+        let [x, _, z] = read::<[f32; 3]>(self.base + offsets::chr_ctrl::FORWARD)?;
+        let faces = (0.9..1.1).contains(&x.hypot(z));
+        Ok(faces.then(|| (-x).atan2(-z)))
+    }
+
     pub fn get_distance(&mut self, other: &mut ChrCtrl) -> SysResult<f32> {
         let self_pos = self.coords()?;
         let other_pos = other.coords()?;

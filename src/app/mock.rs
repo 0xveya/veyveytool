@@ -47,6 +47,47 @@ pub(super) struct Mock {
     skin_color: Option<veyveytool_core::ds1_skin::Rgb>,
     logging: bool,
     events: std::sync::Arc<Vec<veyveytool_core::events::EventRow>>,
+    since: Instant,
+}
+
+/// A fight that goes on: the act it does, its animation and how far away you
+/// are.
+struct Fight {
+    act: u32,
+    animation: u32,
+    distance: f32,
+    angle: f32,
+    health: f32,
+}
+
+impl Fight {
+    /// Margit, who does each of some acts for a while and rests between them.
+    fn at(seconds: f32, repeating: Option<u32>) -> Self {
+        const ACTS: [(u32, u32); 6] = [
+            (1, 3000),
+            (4, 3014),
+            (11, 3019),
+            (3, 3011),
+            (7, 3029),
+            (2, 3006),
+        ];
+        const EACH: f32 = 4.;
+        let turn = (seconds / EACH) as usize;
+        let of_turn = ACTS[turn % ACTS.len()];
+        let repeated = repeating.map(|act| {
+            let known = ACTS.iter().find(|(number, _)| *number == act);
+            known.copied().unwrap_or((act, 0))
+        });
+        let (act, animation) = repeated.unwrap_or(of_turn);
+        let rests = seconds % EACH > EACH - 1.;
+        Self {
+            act,
+            animation: if rests { 0 } else { animation },
+            distance: 6. + 5. * (seconds / 5.).sin(),
+            angle: (seconds * 12.) % 360.,
+            health: 1. - (seconds / 90.) % 1.,
+        }
+    }
 }
 
 impl Mock {
@@ -59,6 +100,7 @@ impl Mock {
             skin_color: None,
             logging: false,
             events: Default::default(),
+            since: Instant::now(),
         }
     }
 
@@ -138,11 +180,19 @@ impl Mock {
                 fraction_digits: 0,
             })
         };
+        let model = match game {
+            Game::DarkSouls2 => Some(3330),
+            Game::DarkSouls3 => Some(5110),
+            Game::EldenRing => Some(2130),
+            _ => None,
+        };
+        let fight = Fight::at(self.since.elapsed().as_secs_f32(), self.repeating);
+        let acts = game == Game::EldenRing;
         snapshot.target = Some(Target {
-            model: None,
+            model,
             think_param: None,
             name: "Mock target".into(),
-            health: gauge(4174., 6000.),
+            health: gauge((6000. * fight.health).round(), 6000.),
             poise: gauge(38., 90.),
             posture: (game == Game::EldenRing)
                 .then(|| gauge(120., 300.))
@@ -210,9 +260,12 @@ impl Mock {
             battle_id: Some(if game == Game::DarkSouls1 { 224000 } else { 1 }),
             repeating_act: self.repeating,
             timer: Some(12.4),
-            last_act: Some("3010".into()),
-            animation: Some("Attack 3010".into()),
-            distance: Some(6.2),
+            last_act: Some(fight.act.to_string()),
+            act: acts.then_some(fight.act),
+            animation: acts.then(|| fight.animation.to_string()),
+            distance: Some(fight.distance),
+            // Elden Ring doesn't tell.
+            angle: (!acts).then_some(fight.angle),
         });
         if game == Game::DarkSouls1 {
             snapshot.ds1_soul_level = Some(42);
@@ -248,7 +301,8 @@ impl Mock {
                 self.attached = false;
                 "Mock: detached".into()
             }
-            Request::Ds1Practice(veyveytool_core::ds1_practice::Action::RepeatAct(act)) => {
+            Request::RepeatAct(act)
+            | Request::Ds1Practice(veyveytool_core::ds1_practice::Action::RepeatAct(act)) => {
                 self.repeating = *act;
                 match act {
                     Some(a) => format!("Mock: repeating act {a}"),

@@ -17,6 +17,12 @@ pub const COORDS: Offset = Offset {
     x64: 0x90,
 };
 
+/// The way it faces, a vector of length one.
+pub const FORWARD: Offset = Offset {
+    x86: 0x70,
+    x64: 0x80,
+};
+
 pub const HEALTH: Offset = Offset {
     x86: 0xfc,
     x64: 0x168,

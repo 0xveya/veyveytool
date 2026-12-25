@@ -16,8 +16,12 @@ pub struct Target {
     pub posture: Option<Gauge>,
     pub timer: Option<f32>,
     pub last_act: Option<String>,
+    /// The act of its battle script it did last, where the game says so.
+    pub act: Option<u32>,
     pub animation: Option<String>,
     pub distance: Option<f32>,
+    /// Where you stand around it: degrees clockwise from its front.
+    pub angle: Option<f32>,
 }
 
 #[derive(Clone)]
@@ -78,15 +82,53 @@ impl Gauge {
     }
 }
 
+/// How far `you` are from an enemy, center to center.
+fn between(enemy: [f32; 3], you: [f32; 3]) -> Option<f32> {
+    let squares = enemy.iter().zip(you).map(|(a, b)| (a - b).powi(2));
+    Some(squares.sum::<f32>().sqrt()).filter(|distance| distance.is_finite())
+}
+
+/// Degrees clockwise from the front of an enemy that faces `facing`, where 0
+/// is -Z, to `you`.
+fn around(enemy: [f32; 3], facing: f32, you: [f32; 3]) -> Option<f32> {
+    let (x, z) = (you[0] - enemy[0], you[2] - enemy[2]);
+    let angle = x.atan2(z) - facing - std::f32::consts::PI;
+    Some(angle.to_degrees().rem_euclid(360.)).filter(|angle| angle.is_finite())
+}
+
+/// Whether the enemy you target can be made to repeat an act by its number.
+pub fn repeats(game: Game) -> bool {
+    matches!(game, Game::DarkSouls1 | Game::EldenRing)
+}
+
+/// Makes the enemy you target do `act` over and over, or pick by itself again.
+/// Dark Souls does it with a [practice action](crate::ds1_practice::Action::RepeatAct).
+pub fn repeat_act(game: Game, act: Option<u32>) -> anyhow::Result<()> {
+    match game {
+        Game::EldenRing => {
+            let act = u8::try_from(act.unwrap_or(0))?;
+            Ok(eldenring::target::target()?.repeat_act(act)?)
+        }
+        _ => anyhow::bail!("{game} has no way to repeat an act yet"),
+    }
+}
+
 pub fn read(game: Game) -> Option<Target> {
     match game {
         Game::DarkSouls1 => {
             use veyveytool_game::command::ValueCommand;
             darksouls1::target::pointer().ok()?;
             let resistances = darksouls1::target::resistances().ok();
+            let there = darksouls1::target::position().ok();
+            let here = darksouls1::travel::coords().ok().map(|(at, _)| at);
+            let places = there.zip(here);
+            let facing = darksouls1::target::facing().ok();
             Some(Target {
                 name: "Locked target".into(),
                 battle_id: darksouls1::target::battle_id().ok(),
+                distance: places.and_then(|(there, here)| between(there, here)),
+                angle: (places.zip(facing))
+                    .and_then(|((there, here), facing)| around(there, facing, here)),
                 health: Gauge::new(
                     darksouls1::target::TargetHp.get().ok()? as f32,
                     darksouls1::target::TargetMaxHp.get().ok()? as f32,
@@ -127,8 +169,15 @@ pub fn read(game: Game) -> Option<Target> {
             let distance = darksouls2::player::player()
                 .ok()
                 .and_then(|mut player| target.get_distance(&mut player).ok());
+            let here = darksouls2::player::player().ok();
+            let here = here.and_then(|mut player| player.coords().ok());
+            let facing = target.facing().ok().flatten();
+            let angle = (target.coords().ok().zip(facing).zip(here))
+                .and_then(|((there, facing), here)| around(there, facing, here));
             Some(Target {
                 name: target.name_from_chr_id().into(),
+                model: target.chr_id().ok().and_then(|id| id.try_into().ok()),
+                angle,
                 health: Gauge::new(
                     target.get_hp().ok()? as f32,
                     target.max_hp().ok()? as f32,
@@ -152,8 +201,13 @@ pub fn read(game: Game) -> Option<Target> {
         Game::DarkSouls3 => {
             let mut target = darksouls3::target::target().ok()?;
             let poise = target.poise().ok();
+            let here = darksouls3::camera::player().ok();
+            let places = target.place().ok().zip(here);
             Some(Target {
+                distance: places.and_then(|((there, _), (here, _))| between(there, here)),
+                angle: places.and_then(|((there, facing), (here, _))| around(there, facing, here)),
                 name: target.name_from_chr_id().into(),
+                model: target.chr_id().ok().filter(|id| *id != 0),
                 health: Gauge::new(
                     target.get_hp().ok()? as f32,
                     target.get_max_hp().ok()? as f32,
@@ -205,6 +259,8 @@ pub fn read(game: Game) -> Option<Target> {
                     .and_then(|(current, max)| Gauge::new(current, max, 1)),
                 timer: target.get_poise_timer().ok().map(f32::abs),
                 last_act: target.get_last_act().ok().map(|value| value.to_string()),
+                act: target.get_last_act().ok().map(u32::from),
+                repeating_act: target.repeating_act().ok().flatten().map(u32::from),
                 animation: target
                     .get_current_animation()
                     .ok()
@@ -248,5 +304,37 @@ pub fn read(game: Game) -> Option<Target> {
                 .unwrap_or_default();
             Some(info)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Game, around, between, repeat_act, repeats};
+    use std::f32::consts::{FRAC_PI_2, PI};
+
+    #[test]
+    fn where_you_stand_is_clockwise_from_its_front() {
+        let enemy = [10., 3., 20.];
+        let side = |facing, [x, z]: [f32; 2]| {
+            let you = [enemy[0] + x, 0., enemy[2] + z];
+            around(enemy, facing, you).map(|angle| angle.round() % 360.)
+        };
+        // 0 faces -Z, half a turn +Z, where +X is to the right.
+        assert_eq!(side(0., [0., -5.]), Some(0.));
+        assert_eq!(side(0., [0., 5.]), Some(180.));
+        assert_eq!(side(PI, [0., 5.]), Some(0.));
+        assert_eq!(side(PI, [5., 0.]), Some(90.));
+        assert_eq!(side(PI, [-5., 0.]), Some(270.));
+        assert_eq!(side(FRAC_PI_2, [-5., 0.]), Some(0.));
+        assert_eq!(side(f32::NAN, [5., 0.]), None);
+        assert_eq!(between(enemy, [13., 3., 24.]), Some(5.));
+    }
+
+    #[test]
+    fn only_some_games_can_repeat_an_act_by_number() {
+        assert!(repeats(Game::EldenRing) && repeats(Game::DarkSouls1));
+        assert!(!repeats(Game::DarkSouls3));
+        assert!(repeat_act(Game::DarkSouls3, Some(1)).is_err());
+        assert!(repeat_act(Game::EldenRing, Some(1000)).is_err(), "too big");
     }
 }

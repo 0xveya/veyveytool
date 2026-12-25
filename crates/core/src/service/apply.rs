@@ -107,6 +107,10 @@ impl State {
                     self.snapshot.hotkey = Some((sequence, name));
                 }
             }
+            Request::RepeatAct(act) => {
+                self.ensure_attached()?;
+                crate::target::repeat_act(self.game, act)?;
+            }
             Request::Covenant(value) => {
                 ensure!(
                     self.snapshot.connection.is_some() && self.game == Game::DarkSouls2,

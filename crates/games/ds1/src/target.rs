@@ -151,6 +151,13 @@ pub fn position() -> anyhow::Result<[f32; 3]> {
     Ok(sys::read(pointer()? + offsets::low(0x2c0))?)
 }
 
+/// The angle it faces, as [`crate::camera::player`] gives yours.
+pub fn facing() -> anyhow::Result<f32> {
+    let controls = mem::non_null(Ok(pointer()?).read_ptr(offsets::low(0x68)));
+    let physics = mem::non_null(controls.read_ptr(0x28))?;
+    Ok(sys::read(physics + 4u64)?)
+}
+
 pub fn battle_id() -> anyhow::Result<u32> {
     Ok(Ok(pointer()?)
         .read_ptr(if offsets::old_layout() { 0xa60 } else { 0xad0 })

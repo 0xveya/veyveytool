@@ -1,11 +1,11 @@
 use {
-    crate::resources::chr_names::CHR_NAMES,
+    crate::{camera, resources::chr_names::CHR_NAMES},
     veyveytool_game::pointer_cache::{PointerCache, PointerKey},
     veyveytool_memory::{
         address::{ChainReadExt, Pointer},
         attached::version,
         game_version::DarkSouls3Version::{self, *},
-        sys::{read_pointer, sys_error::SysResult},
+        sys::{read, read_pointer, sys_error::SysResult},
     },
 };
 
@@ -49,6 +49,14 @@ impl ChrIns {
             .add_offset(0x132)
             .read::<[u16; 4]>()?;
         Ok(chr_id_from_utf16(digits))
+    }
+
+    /// Where it is and the angle it faces, as [`crate::camera::player`] gives
+    /// yours.
+    pub fn place(&mut self) -> SysResult<([f32; 3], f32)> {
+        let physics = self.get_ptr(ResolvedChrPtr::PhysicsModule)?;
+        let position = read::<[f32; 3]>(physics + camera::POSITION)?;
+        Ok((position, read::<f32>(physics + camera::ANGLE)?))
     }
 
     pub fn name_from_chr_id(&mut self) -> &'static str {

@@ -204,6 +204,15 @@ impl ChrIns {
             .map(|val| val != 0x0)
     }
 
+    /// The act it is made to repeat.
+    pub fn repeating_act(&mut self) -> SysResult<Option<u8>> {
+        let act = self
+            .get_ptr(ResolvedChrPtr::AiThink)
+            .add_offset(ai_think_offsets::force_act())
+            .read::<u8>()?;
+        Ok((act != 0).then_some(act))
+    }
+
     pub fn repeat_act(&mut self, act: u8) -> SysResult {
         self.get_ptr(ResolvedChrPtr::AiThink)
             .add_offset(ai_think_offsets::force_act())

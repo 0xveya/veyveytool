@@ -550,6 +550,9 @@ fn distance_is_between_two_characters() {
         write(at(ENEMY) + chr::COORDS, [4f32, 2., 7.]).unwrap();
         let (mut player, mut enemy) = (ChrCtrl::new(at(PLAYER)), ChrCtrl::new(at(ENEMY)));
         assert_eq!(player.get_distance(&mut enemy).unwrap(), 5.);
+        assert_eq!(enemy.facing().unwrap(), None, "no way at all");
+        write(at(ENEMY) + chr::FORWARD, [0f32, 0., -1.]).unwrap();
+        assert_eq!(enemy.facing().unwrap().map(f32::abs), Some(0.));
         assert_eq!(enemy.get_hp_pct().unwrap(), 0., "nothing of nothing");
         assert!(enemy.set_hp_pct(50.).is_err());
     });

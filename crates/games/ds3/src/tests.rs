@@ -108,6 +108,10 @@ fn put_chr(chr: u64, id: &str) {
     point(at(modules + 0x18), data);
     point(at(modules + 0x40), armor);
     write(at(data + 0xd8), [150i32, 600]).unwrap();
+    let physics = chr + 0x4a00;
+    point(at(modules + 0x68), physics);
+    write(at(physics + 0x74), 0.5f32).unwrap();
+    write(at(physics + 0x80), [1f32, 2., 3.]).unwrap();
     write(at(armor + 0x28), [20f32, 80., 0., 5.]).unwrap();
     for (i, digit) in (0u64..).zip(id.encode_utf16()) {
         write::<u16>(at(data + 0x132 + 2 * i), digit).unwrap();
@@ -303,6 +307,8 @@ fn target_commands_act_on_the_locked_enemy() {
                 assert_eq!(enemy.get_max_hp().unwrap(), 600);
                 let poise = enemy.poise().unwrap();
                 assert_eq!((poise.current, poise.max, poise.timer), (20., 80., 5.));
+                assert_eq!(enemy.chr_id().unwrap(), 1000);
+                assert_eq!(enemy.place().unwrap(), ([1., 2., 3.], 0.5));
             }
             Kill.execute().unwrap();
             assert_eq!(target().unwrap().get_hp().unwrap(), 0, "{version}");

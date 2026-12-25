@@ -120,6 +120,8 @@ pub enum Request {
     Utility(utility::Tool, usize),
     ErFlask(flask::Action),
     Covenant(u8),
+    /// Make the enemy you target repeat an act, or pick by itself again.
+    RepeatAct(Option<u32>),
     Ds1Practice(crate::ds1_practice::Action),
     /// Change a game's startup spawn. A settings change: no attachment needed.
     StartupSpawn(Game, crate::startup_spawn::Change),
@@ -150,6 +152,7 @@ impl Request {
                 | Self::Ds1Practice(_)
                 | Self::Event(_)
                 | Self::Covenant(_)
+                | Self::RepeatAct(_)
         )
     }
 
@@ -179,6 +182,8 @@ impl Request {
             }
             .into(),
             Self::Covenant(_) => "Covenant changed".into(),
+            Self::RepeatAct(Some(act)) => format!("Repeats act {act}"),
+            Self::RepeatAct(None) => "Picks by itself again".into(),
             Self::Ds1Practice(crate::ds1_practice::Action::Skin(_)) => "Skin color changed".into(),
             Self::Ds1Practice(action) => format!("Practice: {action:?}"),
             Self::StartupSpawn(..) => "Startup spawn updated".into(),
