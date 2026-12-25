@@ -229,7 +229,7 @@ impl Desktop {
         frame: &Frame,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let slot = frame.slot;
         let accent = self.ui.appearance.accent();
         let is_selected = self.selected(view.id).contains(&slot);
@@ -245,7 +245,16 @@ impl Desktop {
         } else {
             (dp(HEADER_HEIGHT) * view.zoom).into()
         };
-        placed(view.frame_rect(frame))
+        // Panes may lie over each other. A click, the wheel and hovering are for
+        // the one on top, or for the canvas itself where the pane has no use
+        // for them.
+        let pane = placed(view.frame_rect(frame))
+            .id(SharedString::from(format!(
+                "canvas-pane-{}-{index}",
+                view.id
+            )))
+            .occlude();
+        Self::attach_canvas_input(pane, view.id, cx)
             .child(body)
             .child(self.canvas_pane_menu(view.id, slot, menu_height, cx))
             .when(is_selected, |s| s.child(selection_outline(accent)))

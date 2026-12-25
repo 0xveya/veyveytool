@@ -816,53 +816,12 @@ impl Desktop {
             }))
             .capture_key_down(cx.listener(Self::key))
             .on_key_down(cx.listener(Self::local_key))
-            // Pointer tracking for pane drags and divider resizes lives on the
-            // window root so it keeps working over the sidebar and headers.
-            // Clicking anywhere cancels shortcut recording (the field itself
-            // re-arms on click).
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    if this.hotkeys.capture.is_some() {
-                        this.set_capture(None, cx);
-                        this.hotkeys.pad_recorder = None;
-                        cx.notify();
-                    }
-                }),
-            )
             .on_drag_move(cx.listener(
                 |this, event: &DragMoveEvent<views::SidebarDrag>, window, cx| {
                     cx.set_active_drag_cursor_style(CursorStyle::ClosedHand, window);
                     this.reorder_to(event.event.position.y, cx);
                 },
             ))
-            .on_drop(cx.listener(|this, _: &views::SidebarDrag, window, cx| {
-                this.finish_reorder(window, cx);
-            }))
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                // Let go outside the window.
-                if this.ui.reorder.is_some() && !cx.has_active_drag() {
-                    this.ui.reorder = None;
-                    cx.notify();
-                }
-                if (this.panes.drag.is_some()
-                    || this.panes.resize.is_some()
-                    || this.panes.group.is_some())
-                    && this.pointer(event.position)
-                {
-                    cx.notify();
-                }
-                if this.canvas_pointer(event.position) {
-                    cx.notify();
-                }
-                #[cfg(feature = "viewer3d")]
-                if this.workspaces.pan.is_none()
-                    && this.workspaces.drag.is_none()
-                    && this.map3d_drag_move(event)
-                {
-                    cx.notify();
-                }
-            }))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseUpEvent, window, cx| {
@@ -924,9 +883,78 @@ impl Desktop {
                     }
                 },
             )
+            .child(pointer_hooks(cx.entity().downgrade()))
             .child(content)
             .children(palette)
             .children(self.ui.wizard.clone())
+    }
+}
+
+/// Pointer tracking for drags and divider resizes. It listens to the window,
+/// so it goes on over the sidebar and headers, and over panes that keep the
+/// pointer from what is below them.
+fn pointer_hooks(desktop: WeakEntity<Desktop>) -> impl IntoElement {
+    gpui::canvas(
+        |_, _, _| (),
+        move |_, (), window, _| {
+            let press = desktop.clone();
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+                if phase == DispatchPhase::Bubble && event.button == MouseButton::Left {
+                    press.update(cx, Desktop::pointer_pressed).ok();
+                }
+            });
+            let moved = desktop.clone();
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                if phase == DispatchPhase::Bubble {
+                    moved
+                        .update(cx, |this, cx| this.pointer_moved(event, cx))
+                        .ok();
+                }
+            });
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                if phase == DispatchPhase::Bubble && event.button == MouseButton::Left {
+                    desktop
+                        .update(cx, |this, cx| this.finish_reorder(window, cx))
+                        .ok();
+                }
+            });
+        },
+    )
+    .absolute()
+}
+
+impl Desktop {
+    /// Clicking anywhere cancels shortcut recording (the field itself re-arms
+    /// on click).
+    fn pointer_pressed(&mut self, cx: &mut Context<Self>) {
+        if self.hotkeys.capture.is_some() {
+            self.set_capture(None, cx);
+            self.hotkeys.pad_recorder = None;
+            cx.notify();
+        }
+    }
+
+    fn pointer_moved(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        // Let go outside the window.
+        if self.ui.reorder.is_some() && !cx.has_active_drag() {
+            self.ui.reorder = None;
+            cx.notify();
+        }
+        let dragging =
+            self.panes.drag.is_some() || self.panes.resize.is_some() || self.panes.group.is_some();
+        if dragging && self.pointer(event.position) {
+            cx.notify();
+        }
+        if self.canvas_pointer(event.position) {
+            cx.notify();
+        }
+        #[cfg(feature = "viewer3d")]
+        if self.workspaces.pan.is_none()
+            && self.workspaces.drag.is_none()
+            && self.map3d_drag_move(event)
+        {
+            cx.notify();
+        }
     }
 }
 

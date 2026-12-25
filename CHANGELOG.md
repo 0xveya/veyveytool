@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.6.5 — 2026-12-25
+
+### Fixed
+
+- Where panes of a workspace lie over each other, a click, the wheel or the
+  pointer only reaches the one on top.
+
 ## 0.6.4 — 2026-12-25
 
 ### Added
