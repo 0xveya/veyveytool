@@ -154,7 +154,8 @@ impl Desktop {
         .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
             this.map3d_handle_mouse_move(e, &move_scene, cx);
         }))
-        .on_scroll(cx.listener(move |this, e: &ScrollEvent, _, cx| {
+        .on_scroll(cx.listener(move |this, e: &ScrollEvent, window, cx| {
+            let e = &keyhints::scrolled(e, window);
             this.map3d_scroll(e, &scroll_scene);
             cx.stop_propagation();
             cx.notify();

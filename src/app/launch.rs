@@ -179,6 +179,8 @@ impl Launch {
             if window.is_window_active() {
                 this.save_settings_shown();
                 cx.notify();
+            } else {
+                this.forget_modifiers(cx);
             }
         })
         .detach();

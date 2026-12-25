@@ -95,7 +95,8 @@ fn capture_hooks(id: u64, desktop: WeakEntity<Desktop>) -> impl IntoElement {
         move |bounds, _, _| bounds,
         move |bounds, _, window, _| {
             let wheel = desktop.clone();
-            window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
+            window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
+                let event = &keyhints::scrolled(event, window);
                 if phase != DispatchPhase::Capture
                     || !event.modifiers.alt
                     || !bounds.contains(&event.position)
@@ -415,7 +416,8 @@ impl Desktop {
                 cx.notify();
             }),
         )
-        .on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
+        .on_scroll(cx.listener(move |this, event: &ScrollEvent, window, cx| {
+            let event = &keyhints::scrolled(event, window);
             if this.canvas_wheel(id, event, false, cx) {
                 cx.stop_propagation();
                 cx.notify();

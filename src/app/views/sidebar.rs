@@ -79,21 +79,25 @@ impl Desktop {
             .id(SharedString::from(format!("{group:?}-heading")))
             .relative()
             .child(nav)
-            .when(!pins.is_rail(), |heading| {
-                heading.child(
-                    row().absolute().top_0().right_1().h_full().child(
-                        self.icon_button(
-                            format!("{group:?}-fold"),
-                            if folded { "chevron" } else { "expand" },
-                            format!("{} {what}", if folded { "Show" } else { "Hide" }),
-                            Action::Pin(PinEdit::Collapse(group)),
-                            true,
-                            cx,
-                        )
-                        .xsmall(),
-                    ),
-                )
-            })
+            // A shortcut takes its place while they show.
+            .when(
+                !pins.is_rail() && self.ui.hints.shown().is_none(),
+                |heading| {
+                    heading.child(
+                        row().absolute().top_0().right_1().h_full().child(
+                            self.icon_button(
+                                format!("{group:?}-fold"),
+                                if folded { "chevron" } else { "expand" },
+                                format!("{} {what}", if folded { "Show" } else { "Hide" }),
+                                Action::Pin(PinEdit::Collapse(group)),
+                                true,
+                                cx,
+                            )
+                            .xsmall(),
+                        ),
+                    )
+                },
+            )
     }
 
     /// Hides `page`, and switches any page on or off.

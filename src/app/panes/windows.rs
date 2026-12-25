@@ -128,11 +128,19 @@ impl Desktop {
                                     });
                                 },
                             );
+                            let active = cx.observe_window_activation(
+                                window,
+                                |this: &mut PaneWindow, window, cx| {
+                                    if !window.is_window_active() {
+                                        this.desktop.update(cx, Desktop::forget_modifiers);
+                                    }
+                                },
+                            );
                             PaneWindow {
                                 desktop,
                                 context,
                                 pane,
-                                _bounds: bounds,
+                                _subscriptions: [bounds, active],
                             }
                         })
                     },

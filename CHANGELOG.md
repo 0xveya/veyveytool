@@ -6,10 +6,21 @@ since your build.
 
 ## 0.5.53 — 2026-12-25
 
+### Changed
+
+- Ctrl+J and Ctrl+Shift+J go to the next and previous pane, so it no longer needs
+  an F-key. Ctrl+F6 still works.
+- While you hold Ctrl, only the pane the shortcut goes to shows it. The hints stay
+  for a moment after Ctrl goes up, for keyboards that let go of it when you press
+  Fn.
+
 ### Fixed
 
 - Attaching to Elden Ring while in the world works again. It never finished since
   0.5.51.
+- Ctrl no longer seems stuck after you switch to another window or monitor while
+  holding it.
+- Shortcuts in the sidebar are no longer cut off or under an arrow.
 
 ## 0.5.52 — 2026-12-25
 

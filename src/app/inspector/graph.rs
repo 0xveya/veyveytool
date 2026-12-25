@@ -298,7 +298,8 @@ impl Desktop {
                     }
                 });
             })
-            .on_scroll(cx.listener(move |this, e: &ScrollEvent, _, cx| {
+            .on_scroll(cx.listener(move |this, e: &ScrollEvent, window, cx| {
+                let e = &keyhints::scrolled(e, window);
                 let Some(view) = this.graph_view(&scroll_key) else {
                     return;
                 };

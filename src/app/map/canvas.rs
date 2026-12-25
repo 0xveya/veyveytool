@@ -316,7 +316,8 @@ impl Desktop {
         let move_bounds = bounds_cell.clone();
         let move_geometry = geometry.clone();
         let move_visible = visible.clone();
-        el.on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
+        el.on_scroll(cx.listener(move |this, event: &ScrollEvent, window, cx| {
+            let event = &keyhints::scrolled(event, window);
             scroll_settle(this);
             let delta = event.delta.pixel_delta(px(20.));
             if event.modifiers.control || event.modifiers.platform {

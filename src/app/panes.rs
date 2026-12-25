@@ -223,7 +223,7 @@ struct PaneWindow {
     desktop: Entity<Desktop>,
     context: FeatureContext,
     pane: Pane,
-    _bounds: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 impl Render for PaneWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -237,8 +237,7 @@ impl Render for PaneWindow {
                 .text_size(px(14.))
                 .track_focus(&desktop.ui.focus)
                 .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, _, cx| {
-                    this.ui.modifiers = event.modifiers;
-                    cx.notify();
+                    this.hold_modifiers(event.modifiers, cx);
                 }))
                 .capture_key_down(cx.listener(Desktop::key))
                 .child(column().size_full().child(content))

@@ -170,6 +170,9 @@ fn page_command(Pressed { key, modifiers }: Pressed, screen: &Screen) -> Option<
             })
             .map(KeyCommand::Feature);
     }
+    if practice && key == "j" && (ctrl || ctrl_shift) {
+        return Some(KeyCommand::FocusPane { back: ctrl_shift });
+    }
     if ctrl && key == "p" {
         return Some(KeyCommand::FindWorkspace);
     }
@@ -188,8 +191,9 @@ fn page_command(Pressed { key, modifiers }: Pressed, screen: &Screen) -> Option<
             Section::Travel | Section::Items => Some(KeyCommand::SwitchLibrary),
             _ => None,
         },
-        "f6" if modifiers.contains(Modifiers::CTRL)
-            || matches!(section, Section::Travel | Section::Items) =>
+        "f6" if practice
+            && (modifiers.contains(Modifiers::CTRL)
+                || matches!(section, Section::Travel | Section::Items)) =>
         {
             Some(KeyCommand::FocusPane {
                 back: modifiers.contains(Modifiers::SHIFT),
@@ -263,6 +267,7 @@ impl Desktop {
             cx.stop_propagation();
             return;
         }
+        self.ui.hints.press();
         let pressed = Pressed::new(&event.keystroke);
         if self.ui.palette.is_none() && self.canvas_key(pressed.key, pressed.modifiers, window, cx)
         {
@@ -420,17 +425,20 @@ impl Desktop {
     }
 
     fn focus_next_pane(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let feature = self.workspace.feature_mut();
-        let panes = (feature.layout.as_ref())
-            .map(|layout| layout.values())
-            .unwrap_or_default();
-        let Some(next) = neighbour(&panes, feature.focused, back) else {
+        let Some(next) = self.pane_beside(back) else {
             return false;
         };
-        feature.focused = Some(next);
+        self.workspace.feature_mut().focused = Some(next);
         window.focus(&self.ui.focus, cx);
         cx.notify();
         true
+    }
+
+    /// The pane after the one in use, or before it. None if there's no other.
+    pub(super) fn pane_beside(&self, back: bool) -> Option<Pane> {
+        let feature = self.workspace.feature();
+        let panes = feature.layout.as_ref()?.values();
+        neighbour(&panes, feature.focused, back).filter(|next| Some(*next) != feature.focused)
     }
 
     fn moved_pane(&self, window: &Window) -> Option<Action> {
@@ -655,6 +663,15 @@ mod tests {
         assert_eq!(go("f6", Section::Items), forward);
         assert_eq!(go("f6", Section::Player), None);
         assert_eq!(go("ctrl-f6", Section::Player), forward);
+        assert_eq!(go("ctrl-j", Section::Player), forward);
+        assert_eq!(
+            go("ctrl-shift-j", Section::Player),
+            Some(KeyCommand::FocusPane { back: true })
+        );
+        assert_eq!(
+            press("ctrl-j", at(Tab::Settings, Section::Player), None),
+            None
+        );
         assert_eq!(
             go("shift-f6", Section::Items),
             Some(KeyCommand::FocusPane { back: true })

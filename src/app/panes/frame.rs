@@ -151,12 +151,26 @@ impl Desktop {
             }
             Host::Detached => false,
             Host::Feature => {
-                self.ui.modifiers.control
+                self.ui.hints.control().is_some()
                     && frame.focus.is_some_and(|(context, pane)| {
                         self.workspace.ensure(context).focused == Some(pane)
                     })
             }
         }
+    }
+
+    /// The shortcut that goes to this pane, on the one it goes to.
+    fn pane_hint(&self, frame: &PaneFrame) -> Option<&'static str> {
+        let shown = self.ui.hints.control()?;
+        let (context, pane) = frame.focus?;
+        let goes_there = frame.host == Host::Feature
+            && context == self.context()
+            && self.pane_beside(shown.shift) == Some(pane);
+        goes_there.then_some(if shown.shift {
+            "Ctrl+Shift+J"
+        } else {
+            "Ctrl+J"
+        })
     }
 
     /// The workspace of a scope, if its panes are shown on a canvas.
@@ -205,10 +219,7 @@ impl Desktop {
                             .when(focused, |s| s.text_color(rgb(self.ui.appearance.accent())))
                             .truncate(),
                     )
-                    .children(
-                        (self.ui.modifiers.control && frame.focus.is_some())
-                            .then(|| kbd("Ctrl+F6")),
-                    ),
+                    .children(self.pane_hint(frame).map(kbd)),
             )
             .child(self.zoom_button(frame, key, cx))
             .children(window_action(frame).map(|(action, glyph, tip)| {

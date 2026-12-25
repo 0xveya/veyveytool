@@ -3,6 +3,7 @@ mod app_icon;
 mod assets;
 mod fields;
 mod keyboard;
+mod keyhints;
 mod launch;
 mod palette;
 
@@ -628,7 +629,7 @@ impl Desktop {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let text = text.into();
-        let hint = if self.ui.modifiers.control || self.ui.modifiers.alt {
+        let hint = if self.ui.hints.shown().is_some() {
             match &action {
                 Action::Go(Destination::Tab(tab)) => self.ui.bindings.for_tab(*tab),
                 Action::Go(Destination::Feature(section)) => (self.ui.pins)
@@ -693,10 +694,9 @@ impl Desktop {
                         TEXT
                     }))
                     .child(icon(glyph))
-                    .child(label(text))
-                    .child(div().flex_1())
+                    .child(label(text).flex_1())
                     .children(update_dot)
-                    .children(hint.map(|hint| muted(hint).text_size(dp(11.)))),
+                    .children(hint.map(|hint| muted(hint).flex_shrink_0().text_size(dp(11.)))),
             )
             .on_click(
                 cx.listener(move |this, _, window, cx| this.action(action.clone(), window, cx)),
@@ -777,8 +777,7 @@ impl Desktop {
             .font_family("Inter")
             .track_focus(&self.ui.focus)
             .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, _, cx| {
-                this.ui.modifiers = event.modifiers;
-                cx.notify();
+                this.hold_modifiers(event.modifiers, cx);
             }))
             .capture_key_down(cx.listener(Self::key))
             .on_key_down(cx.listener(Self::local_key))

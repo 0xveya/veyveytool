@@ -141,7 +141,8 @@ impl Desktop {
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
                 this.viewport_mouse_move(e, cx);
             }))
-            .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {
+            .on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| {
+                let e = &keyhints::scrolled(e, window);
                 this.inspector.view3d.scroll(e);
                 cx.stop_propagation();
                 cx.notify();
