@@ -16,6 +16,7 @@ pub const FIELDS: &str = "veyveytool.fields";
 pub const TAGS: &str = "veyveytool.tags";
 pub const RUNS: &str = "veyveytool.runs";
 pub const READ_ONLY: &str = "veyveytool.read_only";
+pub const SETTINGS: &str = "veyveytool.settings";
 
 /// Fields every save can have, in the order they're shown. Others are the
 /// user's own.
@@ -72,6 +73,51 @@ impl Pair {
     }
 }
 
+/// A setting of the game that's changed when the save is loaded, by the name
+/// of its command, like `no-death`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Setting {
+    pub command: String,
+    /// What the command takes: `on` or `off`.
+    pub value: String,
+}
+
+impl Setting {
+    pub fn new(command: &str, on: bool) -> Self {
+        Self {
+            command: command.into(),
+            value: if on { "on" } else { "off" }.into(),
+        }
+    }
+
+    /// `None` if it takes something else, which a newer version stored.
+    pub fn on(&self) -> Option<bool> {
+        match &*self.value {
+            "on" => Some(true),
+            "off" => Some(false),
+            _ => None,
+        }
+    }
+}
+
+/// What applies to an entry, given its own settings and then those of the
+/// folders around it, from the inside out: the nearest wins. Each comes with
+/// how far out it was found.
+pub fn effective<'a>(around: impl Iterator<Item = &'a [Setting]>) -> Vec<(usize, &'a Setting)> {
+    let mut found: Vec<(usize, &Setting)> = Vec::new();
+    for (far, settings) in around.enumerate() {
+        for setting in settings {
+            if !found
+                .iter()
+                .any(|(_, near)| near.command == setting.command)
+            {
+                found.push((far, setting));
+            }
+        }
+    }
+    found
+}
+
 /// A field to show, with the user's value or else the detected one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Field<'a> {
@@ -94,6 +140,8 @@ pub struct Meta {
     pub runs: Vec<Pair>,
     /// The game can't save over it once it's loaded.
     pub read_only: bool,
+    /// What it changes in the game when it's loaded.
+    pub settings: Vec<Setting>,
     /// Keys other apps stored, with their values as text.
     pub other: Vec<(String, String)>,
 }
@@ -135,6 +183,11 @@ impl Meta {
                         .collect();
                 }
                 READ_ONLY => meta.read_only = value.as_bool() == Some(true),
+                SETTINGS => {
+                    meta.settings = (value.as_array().into_iter().flatten())
+                        .filter_map(|setting| Setting::deserialize(setting).ok())
+                        .collect();
+                }
                 key if key.starts_with("veyveytool.") => {}
                 _ => meta.other.push((
                     key.clone(),
@@ -252,6 +305,8 @@ pub enum Edit {
     Pair(Pair, bool),
     Link(Link, bool),
     ReadOnly(bool),
+    /// Change this when it's loaded, or no longer.
+    Setting(Setting, bool),
 }
 
 impl Edit {
@@ -261,6 +316,7 @@ impl Edit {
             Self::Tag(tag, on) => set_tag(map, tag, *on),
             Self::Pair(pair, on) => set_pair(map, pair, *on),
             Self::Link(link, on) => set_link(map, link, *on),
+            Self::Setting(setting, on) => set_setting(map, setting, *on),
             Self::ReadOnly(true) => {
                 map.insert(READ_ONLY.into(), true.into());
             }
@@ -323,6 +379,15 @@ pub fn set_pair(map: &mut Map<String, Value>, pair: &Pair, paired: bool) {
     let is_it = |value: &Value| Pair::deserialize(value).is_ok_and(|other| other.same_target(pair));
     let value = serde_json::to_value(pair).expect("pairs are plain data");
     set_listed(map, RUNS, value, is_it, paired);
+}
+
+/// Add a setting, in place of what its command was set to, or remove it.
+pub fn set_setting(map: &mut Map<String, Value>, setting: &Setting, kept: bool) {
+    let is_it = |value: &Value| {
+        Setting::deserialize(value).is_ok_and(|other| other.command == setting.command)
+    };
+    let value = serde_json::to_value(setting).expect("settings are plain data");
+    set_listed(map, SETTINGS, value, is_it, kept);
 }
 
 pub fn set_note(map: &mut Map<String, Value>, note: &str) {
@@ -419,6 +484,32 @@ mod tests {
         assert!(!map.contains_key(FIELDS));
         assert_eq!(Meta::parse(&map).field("boss"), Some("Quelaag"));
         assert_eq!(Meta::parse(&map).field("ng"), Some("0"));
+    }
+
+    #[test]
+    fn settings_are_replaced_by_command_and_the_nearest_wins() {
+        let mut map = Map::new();
+        map.insert(SETTINGS.into(), json!([{ "shape": "newer" }]));
+        for (command, on) in [("no-death", true), ("one-shot", true), ("no-death", false)] {
+            set_setting(&mut map, &Setting::new(command, on), true);
+        }
+        let own = Meta::parse(&map).settings;
+        assert_eq!(
+            own,
+            [
+                Setting::new("no-death", false),
+                Setting::new("one-shot", true)
+            ]
+        );
+        let folder = [Setting::new("no-death", true), Setting::new("silent", true)];
+        assert_eq!(
+            effective([&own[..], &[], &folder].into_iter()),
+            [(0, &own[0]), (0, &own[1]), (2, &folder[1])]
+        );
+        for setting in &own {
+            set_setting(&mut map, setting, false);
+        }
+        assert_eq!(map[SETTINGS], json!([{ "shape": "newer" }]));
     }
 
     #[test]

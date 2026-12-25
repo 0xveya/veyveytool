@@ -8,6 +8,7 @@ use super::*;
 use std::collections::HashMap;
 use veyveytool_core::{
     game::{Command, ValCmd},
+    save_settings::{self, Keeper},
     target::{Effect, Gauge, ResistanceMeter, Target},
 };
 
@@ -47,9 +48,49 @@ pub(super) struct Mock {
     skin_color: Option<veyveytool_core::ds1_skin::Rgb>,
     logging: bool,
     events: std::sync::Arc<Vec<veyveytool_core::events::EventRow>>,
+    keeper: Keeper,
+}
+
+/// The made-up values, as settings a save can change.
+struct Values<'a>(&'a mut Mock, Game);
+
+impl Values<'_> {
+    fn find(&self, command: &str) -> Option<(Section, usize, &'static Command)> {
+        let (section, _, command) =
+            save_settings::offered(self.1).find(|(_, key, _)| *key == command)?;
+        let at = (catalog::controls(self.1, section).iter())
+            .position(|other| other.key() == command.key())?;
+        Some((section, at, command))
+    }
+}
+
+impl save_settings::Switches for Values<'_> {
+    fn is_on(&self, command: &str) -> Option<bool> {
+        let (section, at, command) = self.find(command)?;
+        Some(self.0.value(self.1, section, at, command)? == "On")
+    }
+
+    fn set(&mut self, command: &str, on: bool) -> anyhow::Result<()> {
+        if let Some((section, at, _)) = self.find(command) {
+            let value = if on { "On" } else { "Off" };
+            (self.0.values).insert(key(self.1, section, at), value.into());
+        }
+        Ok(())
+    }
 }
 
 impl Mock {
+    /// Load the character of a save that comes with these settings.
+    fn load_save(&mut self, game: Game, settings: &[save_settings::Setting]) -> String {
+        let mut keeper = std::mem::take(&mut self.keeper);
+        keeper.want(game, settings, false);
+        let now = std::time::Instant::now();
+        let ready = save_settings::Character::Ready;
+        let changes = keeper.poll(game, ready, now, &mut Values(self, game));
+        self.keeper = keeper;
+        changes.describe(game)
+    }
+
     pub(super) fn new() -> Self {
         Self {
             attached: true,
@@ -59,6 +100,7 @@ impl Mock {
             skin_color: None,
             logging: false,
             events: Default::default(),
+            keeper: Keeper::default(),
         }
     }
 
@@ -250,7 +292,11 @@ impl Mock {
                 self.attached = true;
                 "Mock: attached".into()
             }
+            Request::SaveSettings(game, settings) => self.load_save(*game, settings),
             Request::Detach => {
+                let mut keeper = std::mem::take(&mut self.keeper);
+                keeper.let_go(&mut Values(self, game));
+                self.keeper = keeper;
                 self.attached = false;
                 "Mock: detached".into()
             }
@@ -281,6 +327,9 @@ impl Mock {
                 let Some(command) = catalog::controls(game, *section).get(*index) else {
                     return Some("Mock: unknown control".into());
                 };
+                if let Some(key) = command.key() {
+                    self.keeper.by_hand(game, key);
+                }
                 let key = key(game, *section, *index);
                 let current = self
                     .value(game, *section, *index, command)

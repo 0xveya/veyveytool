@@ -12,6 +12,7 @@ mod list;
 mod prompt;
 mod quick;
 pub(super) mod runs;
+mod switches;
 mod view;
 mod windows;
 
@@ -96,6 +97,8 @@ pub(super) enum SavesAction {
     Confirm,
     Cancel,
     PickLink,
+    /// Choose what the edited entries turn on when they're loaded.
+    PickSwitch,
     Edit(Rc<[EntryId]>, Rc<[Edit]>),
     OpenLink(Link),
     /// Insert a `[[link]]` into the note.
@@ -170,6 +173,8 @@ pub(super) struct Saves {
     ready: bool,
     /// The save that was last loaded or imported, which lights up for a moment.
     used: Option<(EntryId, std::time::Instant)>,
+    /// What the saves in the games come with.
+    wanted: switches::Wanted,
     /// How big the tab or its pane is.
     room: Rc<std::cell::Cell<gpui::Size<gpui::Pixels>>>,
     /// Whether the keys are for this pane of a workspace.
@@ -297,7 +302,6 @@ impl Saves {
         self.worker = None;
     }
 
-    /// Saves and folders bound to a map place.
     /// The saves for a split.
     pub(super) fn saves_of(&self, run: &str, split: &str) -> Vec<SplitSave> {
         let paired = (self.view.paired.iter())
@@ -326,6 +330,7 @@ impl Saves {
         self.view.save_file.is_some()
     }
 
+    /// Saves and folders bound to a map place.
     pub(super) fn linked_to_place(&self, game: Game, place: &str) -> Vec<(String, Action)> {
         self.view
             .linked
@@ -554,6 +559,7 @@ impl Desktop {
                 self.saves.used = Some((entry, std::time::Instant::now()));
                 self.saves.game_file.loaded = Some(SystemTime::now());
             }
+            Event::Loaded(loaded) => self.follow_loaded(loaded, cx),
             Event::Error(error) => {
                 self.saves.ready = true;
                 self.saves.reopen_after_view = None;

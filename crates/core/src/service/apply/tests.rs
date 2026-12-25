@@ -16,6 +16,7 @@ fn detached(game: Game) -> State {
         events: None,
         acts_error: None,
         hits: crate::hits::Watch::default(),
+        keeper: Default::default(),
         ds1: ds1_practice::Runtime::new(Default::default()),
         ds1_destination: None,
         spawn_job: None,

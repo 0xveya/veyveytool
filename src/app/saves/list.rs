@@ -66,6 +66,7 @@ fn entry_menu(
             None,
             SavesAction::PickLink,
         ))
+        .item(item("Setting when loaded", None, SavesAction::PickSwitch))
         .item(item("Show in file manager", None, SavesAction::ShowFile))
         .separator()
         .item(command("Delete", Command::DeleteFile))

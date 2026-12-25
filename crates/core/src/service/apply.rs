@@ -24,6 +24,11 @@ impl State {
                     self.poll_hits();
                 }
             }
+            Request::SaveSettings(game, settings) => {
+                let is_playing =
+                    self.game == game && self.snapshot.connection.is_some() && self.player_loaded();
+                self.keeper.want(game, &settings, is_playing);
+            }
             Request::Control {
                 section,
                 index,
@@ -195,6 +200,7 @@ impl State {
         self.map_last_poll = None;
         self.snapshot.map = None;
         self.cancel_spawn();
+        self.let_go_of_settings();
         self.stop_hits();
         attached::detach();
         self.ds1.reset();
@@ -218,6 +224,9 @@ impl State {
             self.ds1.execute_control(command, input, clear)?;
         } else {
             connection::execute(command, input, clear)?;
+        }
+        if let Some(key) = command.key() {
+            self.keeper.by_hand(self.game, key);
         }
         self.refresh_values();
         Ok(())

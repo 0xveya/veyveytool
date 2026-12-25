@@ -3,7 +3,7 @@ use crate::{
     View,
     games::{self, Known},
     import::{self, Source},
-    meta::Meta,
+    meta::{self, Meta, Setting},
 };
 use anyhow::{Context, Result, bail};
 use bawa_core::{
@@ -42,6 +42,17 @@ pub struct Organizer {
     /// The last split loaded via [`load_split`](Self::load_split), so adjacent
     /// splits sharing a save keep advancing instead of sticking on the first.
     last_split: Option<(String, EntryId, usize)>,
+    /// What was loaded since `take_loads`, also by another app.
+    loads: Vec<Loaded>,
+}
+
+/// What was put into a game, and which game that is if it's known.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Loaded {
+    pub game: Option<&'static str>,
+    /// The settings that come with the save, or `None` if it's the one the
+    /// last load replaced.
+    pub settings: Option<Vec<Setting>>,
 }
 
 /// What became of the saves of a [`Source`].
@@ -123,6 +134,7 @@ impl Organizer {
             loaded: None,
             told: None,
             last_split: None,
+            loads: Vec::new(),
         };
         organizer.read_all()?;
         Ok(organizer)
@@ -259,7 +271,44 @@ impl Organizer {
         self.keep(&file, &current)?;
         let written = write_save(source, &file, Some(&current), unlock)?;
         promote(&current, &kept)?;
-        written
+        written?;
+        self.loads.push(Loaded {
+            game: self.known_id(game),
+            settings: None,
+        });
+        Ok(())
+    }
+
+    fn known_id(&self, game: GameId) -> Option<&'static str> {
+        let game = self.library.game(game).ok()?;
+        games::identify(&game.name().to_string_lossy(), game.save_file_path())?.game
+    }
+
+    /// What a save changes in the game: its own settings and those of the
+    /// folders it's in.
+    pub fn settings(&self, save: EntryId) -> Vec<Setting> {
+        let Ok(entries) = self.library.entries(save.profile()) else {
+            return Vec::new();
+        };
+        let around: Vec<_> = std::iter::successors(Some(save), |id| entries.parent(*id))
+            .filter_map(|id| Some(Meta::parse(entries.get(id)?.metadata()).settings))
+            .collect();
+        (meta::effective(around.iter().map(Vec::as_slice)).into_iter())
+            .map(|(_, setting)| setting.clone())
+            .collect()
+    }
+
+    fn was_loaded(&mut self, save: EntryId) {
+        let game = self.game_of(save.profile()).ok();
+        self.loads.push(Loaded {
+            game: game.and_then(|game| self.known_id(game)),
+            settings: Some(self.settings(save)),
+        });
+    }
+
+    /// What was loaded since the last call, oldest first.
+    pub fn take_loads(&mut self) -> Vec<Loaded> {
+        std::mem::take(&mut self.loads)
     }
 
     /// Where an entry is on disk.
@@ -278,6 +327,7 @@ impl Organizer {
         // operation, so it's only on for changes that aren't known already.
         self.library.track_changes(true);
         let result = self.library.catch_up();
+        let mut observed = None;
         for change in self.library.drain_changes() {
             self.changed = true;
             if let Change::SaveLoaded {
@@ -288,10 +338,14 @@ impl Organizer {
                 let name = save.name.to_string_lossy().into_owned();
                 if self.told.take().as_ref() != Some(&name) {
                     self.loaded = Some(name);
+                    observed = Some(save.id);
                 }
             }
         }
         self.library.track_changes(false);
+        if let Some(save) = observed {
+            self.was_loaded(save);
+        }
         let result = match result {
             Err(Error::Busy) => return Ok(None),
             Err(Error::CatchUpFailed { failed }) => {
@@ -396,6 +450,7 @@ impl Organizer {
         }
         drop(lock);
         written?;
+        self.was_loaded(save);
         if mark_active {
             self.library
                 .set_active_save(save)

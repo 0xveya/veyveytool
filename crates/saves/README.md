@@ -38,6 +38,7 @@ Keys under `veyveytool.`; everything else is shown and never changed.
 | `veyveytool.fields` | Details that were set by hand, by name; these come before detected ones |
 | `veyveytool.tags` | `["hitless", "pb"]` |
 | `veyveytool.runs` | The runs and splits it's paired with, by their keys, see [veyveytool-runs](../runs/) |
+| `veyveytool.settings` | `[{ "command", "value" }]`: what is turned on or off when it's loaded, like `no-death`. A folder's count for everything in it, and the closest one wins |
 
 ## Organizers
 
