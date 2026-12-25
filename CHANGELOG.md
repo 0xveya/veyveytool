@@ -15,6 +15,8 @@ since your build.
 - Enemies with the same name show what tells them apart.
 - A filter that finds nothing says so once and not in every pane, and an attack
   without a name shows its number once.
+- The 3D map only says what is in it. How long it took to load is in the
+  tooltip.
 
 ## 0.5.42 — 2026-12-25
 

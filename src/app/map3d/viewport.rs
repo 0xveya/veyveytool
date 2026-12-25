@@ -12,27 +12,24 @@ struct ShownScene {
     picker_overlay: Option<AnyElement>,
 }
 
-fn format_map3d_readout(
-    shading: MapShading,
-    load_stats: &MapLoadStats,
-    full_res: bool,
-    render_stats: MapRenderStats,
-) -> String {
+/// What is in the map.
+fn map_contents(stats: &MapLoadStats) -> String {
+    format!("{} enemies · {} triggers", stats.enemies, stats.regions)
+}
+
+/// How long it took to load and draw.
+fn map_timings(load_stats: &MapLoadStats, full_res: bool, render_stats: MapRenderStats) -> String {
     format!(
-        "{} · {:.0} ms load (io {:.0} / parse {:.0}{}) · {:.1} ms frame · {}k tris · {} enemies · {} triggers",
-        shading.label(),
+        "Loaded in {:.0} ms (reading {:.0}, unpacking {:.0}{}) · drawn in {:.1} ms",
         load_stats.total_ms,
         load_stats.io_ms,
         load_stats.parse_ms,
         if full_res {
-            format!(" / tex {:.0}", load_stats.texture_ms)
+            format!(", textures {:.0}", load_stats.texture_ms)
         } else {
             String::new()
         },
         render_stats.frame_ms,
-        render_stats.visible_triangles / 1000,
-        load_stats.enemies,
-        load_stats.regions,
     )
 }
 
@@ -87,12 +84,8 @@ impl Desktop {
         let pins = self.map3d_pins(game, &scene, live_player, camera_scene.as_ref(), cx);
         let map = &self.maps.map3d;
         let render = map.renderer.status();
-        let readout = format_map3d_readout(
-            map.display.shading,
-            &scene.stats,
-            map.display.full_res(),
-            render.stats,
-        );
+        let contents = map_contents(&scene.stats);
+        let timings = map_timings(&scene.stats, map.display.full_res(), render.stats);
         let edge_hovered = map.hover.region.is_some();
         let focus_handle = self.maps.map3d.focus_handle(cx);
 
@@ -118,6 +111,7 @@ impl Desktop {
             .children(self.map3d_cut_bar(game, cx))
             .child(
                 div()
+                    .id("map3d-contents")
                     .absolute()
                     .bottom_2()
                     .left_2()
@@ -125,9 +119,10 @@ impl Desktop {
                     .py_1()
                     .rounded(dp(4.))
                     .bg(rgba(0x111114cc))
-                    .border_1()
-                    .border_color(rgb(BORDER))
-                    .child(muted(readout).text_size(dp(11.))),
+                    .tooltip(move |window, cx| {
+                        gpui::component::tooltip::Tooltip::new(timings.clone()).build(window, cx)
+                    })
+                    .child(muted(contents).text_size(dp(11.))),
             )
             .children(self.map3d_render_error_overlay(render.error, render.has_image, cx))
             .children(self.map3d_region_hover_callout(&scene))
