@@ -10,12 +10,29 @@ pub(in crate::app) fn is_app_key(pressed: &gpui::Keystroke) -> bool {
         || ((held.alt || held.control) && key.parse::<u8>().is_ok())
 }
 
+/// Keys every file manager has. They work too, unless bawa's config gives them
+/// something else to do.
+const USUAL: [(&str, Command); 2] = [("delete", Command::DeleteFile), ("f2", Command::Rename)];
+
+fn usual(config: &Config) -> impl Iterator<Item = (Chord, Command)> {
+    (USUAL.into_iter())
+        .map(|(key, command)| (Chord::new(key, false, false, false), command))
+        .filter(|(chord, _)| config.command(chord).is_none())
+}
+
+/// What a key does.
+fn command(config: &Config, chord: &Chord) -> Option<Command> {
+    (config.command(chord)).or_else(|| usual(config).find(|(key, _)| key == chord).map(|u| u.1))
+}
+
 /// Every command that has keys, with them.
 fn listed_keys(config: &Config) -> Vec<(&'static str, Vec<String>)> {
     let commands = (Command::ALL.iter())
         .filter(|command| **command != Command::Quit)
         .map(|command| {
-            let keys: Vec<_> = config.keys(*command).map(ToString::to_string).collect();
+            let usual = (usual(config)).filter_map(|(key, on)| (on == *command).then_some(key));
+            let keys = config.keys(*command).cloned().chain(usual);
+            let keys: Vec<_> = keys.map(|key| key.to_string()).collect();
             (command.label(), keys)
         });
     let counted = [
@@ -143,7 +160,7 @@ impl Desktop {
             cx.notify();
             return true;
         }
-        match self.saves.config.command(&chord) {
+        match command(&self.saves.config, &chord) {
             Some(command) => {
                 self.saves_command(command, window, cx);
                 true
@@ -315,7 +332,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Command, Config, is_app_key, listed_keys};
+    use super::{Chord, Command, Config, command, is_app_key, listed_keys};
     use gpui_kit::Keystroke;
 
     #[test]
@@ -327,6 +344,15 @@ mod tests {
         for keys in ["k", "5", "ctrl-d", "ctrl-alt-k", "alt-k"] {
             assert!(!is_app(keys), "{keys}");
         }
+    }
+
+    #[test]
+    fn the_usual_keys_work_unless_bawa_uses_them() {
+        let delete = Chord::new("delete", false, false, false);
+        let bound = |config: &Config| command(config, &delete);
+        assert_eq!(bound(Config::defaults()), Some(Command::DeleteFile));
+        let config = Config::parse("[key_bindings]\ndelete = \"rename\"").unwrap();
+        assert_eq!(bound(&config), Some(Command::Rename));
     }
 
     #[test]

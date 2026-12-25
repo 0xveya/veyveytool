@@ -71,6 +71,11 @@ fn entry_menu(
         .item(command("Delete", Command::DeleteFile))
 }
 
+/// An entry and the folders it's in.
+fn within(view: &View, index: usize) -> impl Iterator<Item = usize> {
+    std::iter::successors(Some(index), |at| view.nodes[*at].parent)
+}
+
 impl Desktop {
     pub(super) fn saves_tree(&mut self, view: &Arc<View>, cx: &mut Context<Self>) -> AnyElement {
         if view.nodes.is_empty() {
@@ -172,8 +177,8 @@ impl Desktop {
         let is_folder = node.is_folder;
         let open = is_folder && tree.is_open(id);
         // What the open question is about.
-        let to_delete =
-            matches!(&self.saves.prompt, Some(Prompt::Delete(all)) if all.contains(&id));
+        let to_delete = matches!(&self.saves.prompt, Some(Prompt::Delete(all))
+            if within(view, index).any(|at| all.contains(&view.nodes[at].id)));
         let name = shown_name(node, &self.saves.config);
         let dragged = Dragged {
             what: What::Entries(if marked {

@@ -6,6 +6,11 @@ since your build.
 
 ## 0.5.44 — 2026-12-25
 
+### Added
+
+- Saves: Delete and F2 delete and rename, and everything a delete takes with it
+  is marked.
+
 ### Changed
 
 - Dragging looks and works the same everywhere: panes, tiles, pages, saves and
