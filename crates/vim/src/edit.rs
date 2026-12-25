@@ -706,7 +706,7 @@ impl Vim {
             let Some((text, cursor)) = self.history.undo(&self.text) else {
                 return (n > 0).then_some(());
             };
-            self.set_text(&text, cursor);
+            self.restore(&text, cursor);
         }
         Some(())
     }
@@ -716,12 +716,12 @@ impl Vim {
             let Some((text, cursor)) = self.history.redo(&self.text) else {
                 return (n > 0).then_some(());
             };
-            self.set_text(&text, cursor);
+            self.restore(&text, cursor);
         }
         Some(())
     }
 
-    fn set_text(&mut self, text: &str, cursor: usize) {
+    fn restore(&mut self, text: &str, cursor: usize) {
         if let Some((range, new)) = difference(&self.text, text) {
             let new = new.to_owned();
             self.replace(range, &new);

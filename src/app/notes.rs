@@ -316,6 +316,7 @@ impl Desktop {
                 Ask::Save => {}
                 Ask::Close => window.focus(&self.ui.focus, cx),
                 Ask::Scroll(to) => scroll(&state, to, cx),
+                Ask::Command(_) | Ask::Call(_) => {}
             }
         }
         self.show_raw_line(&state, true, cx);

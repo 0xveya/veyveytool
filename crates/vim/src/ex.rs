@@ -1,5 +1,5 @@
 //! Lines after `:`.
-use crate::{Ask, Vim, key::Key, parse::Op, register::Clipboard, text::*};
+use crate::{Ask, Does, MapMode, Mapping, Vim, key::Key, parse::Op, register::Clipboard, text::*};
 use regex::Captures;
 
 /// What `&` and `:s` without a pattern do again.
@@ -38,6 +38,46 @@ impl Vim {
         self.command(name, args, lines, clipboard)
     }
 
+    /// `:nnoremap a b` and the like. False if it's another command.
+    fn map_line(&mut self, name: &str, args: &str) -> bool {
+        use MapMode::{Insert, Normal, Operator, Visual};
+        let kinds = [("noremap", false), ("unmap", false), ("map", true)];
+        let found = kinds.iter().find_map(|(end, is_remap)| {
+            let modes: &[MapMode] = match name.strip_suffix(end)? {
+                "" => &[Normal, Visual, Operator],
+                "n" => &[Normal],
+                "v" | "x" => &[Visual],
+                "i" => &[Insert],
+                "o" => &[Operator],
+                _ => return None,
+            };
+            Some((modes, *end == "unmap", *is_remap))
+        });
+        let Some((modes, is_unmap, is_remap)) = found else {
+            return false;
+        };
+        let args = args.trim_start();
+        let (from, to) = args.split_once(' ').unwrap_or((args, ""));
+        let from = self.keymap.keys(from);
+        let keys = self.keymap.keys(to.trim_start());
+        for mode in modes {
+            if is_unmap {
+                self.keymap.remove(*mode, &from);
+            } else {
+                let does = Does::Keys {
+                    keys: keys.clone(),
+                    is_remap,
+                };
+                self.keymap.set(Mapping {
+                    mode: *mode,
+                    from: from.clone(),
+                    does,
+                });
+            }
+        }
+        true
+    }
+
     fn refuse(&mut self, why: impl Into<String>) -> Option<()> {
         self.message = Some(why.into());
         None
@@ -54,6 +94,9 @@ impl Vim {
         let (first, last) = lines.unwrap_or((here, here));
         let arg = args.trim();
         let register = arg.chars().next().filter(|c| !c.is_ascii_digit());
+        if self.map_line(name, args) {
+            return Some(());
+        }
         match name {
             "" => {
                 self.cursor = first_word(&self.text, start_of(&self.text, last));
@@ -145,6 +188,10 @@ impl Vim {
                     }
                 }
             },
+            _ if name.starts_with(|c: char| c.is_ascii_uppercase()) => {
+                let line = format!("{name}{}", args.trim_end());
+                self.asks.push(Ask::Command(line));
+            }
             _ => return self.refuse(format!("There's no command :{name}")),
         }
         Some(())

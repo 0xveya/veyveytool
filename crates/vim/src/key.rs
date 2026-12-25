@@ -34,9 +34,16 @@ const NAMED: [(Key, &str, char); 11] = [
     (Key::End, "end", '\u{e005}'),
 ];
 
+/// Characters that have a name too, as they can't be seen or mean something.
+const SIGNS: [(char, &str); 4] = [(' ', "space"), ('<', "lt"), ('|', "bar"), ('\\', "bslash")];
+
 impl Key {
-    /// Reads keys written like `dw`, `<Esc>`, `<C-r>` and `<lt>`.
+    /// Reads keys written like `dw`, `<Esc>`, `<C-r>` and `<lt>`. `<Nop>` is
+    /// none.
     pub fn parse(keys: &str) -> Vec<Self> {
+        if keys.eq_ignore_ascii_case("<nop>") {
+            return Vec::new();
+        }
         let mut out = Vec::new();
         let mut rest = keys;
         while let Some(c) = rest.chars().next() {
@@ -58,12 +65,29 @@ impl Key {
     fn named(name: &str) -> Option<Self> {
         let name = name.to_lowercase();
         if let Some(c) = name.strip_prefix("c-") {
-            return c.chars().next().map(Self::Ctrl);
+            return match c {
+                "space" => None,
+                c => c.chars().next().map(Self::Ctrl),
+            };
         }
-        if name == "lt" {
-            return Some(Self::Char('<'));
+        let sign = SIGNS.iter().find(|sign| sign.1 == name);
+        if let Some((sign, _)) = sign {
+            return Some(Self::Char(*sign));
         }
+        let name = match name.as_str() {
+            "return" | "enter" => "cr",
+            name => name,
+        };
         NAMED.iter().find(|n| n.1 == name).map(|n| n.0)
+    }
+
+    /// How it's shown while a command isn't finished.
+    pub(crate) fn shown(self) -> String {
+        match self {
+            Self::Char(' ') => "␣".into(),
+            Self::Ctrl(c) => format!("^{}", c.to_uppercase()),
+            key => key.as_text().into(),
+        }
     }
 
     pub(crate) fn as_text(self) -> char {

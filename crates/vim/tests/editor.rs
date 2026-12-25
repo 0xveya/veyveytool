@@ -1,5 +1,7 @@
 //! What the editor sees, and what Vim can't be asked about.
-use veyveytool_vim::{Ask, Clipboard, Edit, Key, Mode, Options, Outcome, View, Vim};
+use veyveytool_vim::{
+    Ask, Clipboard, Does, Edit, Key, MapMode, Mapping, Mode, Options, Outcome, View, Vim,
+};
 
 struct Editor {
     vim: Vim,
@@ -183,9 +185,16 @@ fn survives_any_keys() {
         .into_iter()
         .chain([Key::Esc; 6])
         .collect::<Vec<_>>();
+    let maps = [
+        (MapMode::Normal, "gw", "ciwé<Esc>u"),
+        (MapMode::Insert, "ii", "<Esc>uxp"),
+        (MapMode::Visual, "wb", "dO"),
+        (MapMode::Operator, "p", "2w"),
+    ];
     let mut random = 0x2545_f491_4f6c_dd1d_u64;
     for round in 0..300 {
-        let mut editor = Editor::new("é one (two)\n\n  \"three\" <b>four</b>.\n🏴‍☠️ - 41\n");
+        let maps = if round % 2 == 0 { &maps[..] } else { &[] };
+        let mut editor = mapped(maps, "é one (two)\n\n  \"three\" <b>four</b>.\n🏴‍☠️ - 41\n");
         let mut pressed = Pressed(Vec::new());
         for _ in 0..200 {
             random ^= random << 13;
@@ -225,4 +234,183 @@ fn the_mouse_selects_too() {
     assert_eq!(editor.cursor, 6);
     editor.press("c2<Esc>");
     assert_eq!(editor.text, "one 2 three");
+}
+
+fn mapped(maps: &[(MapMode, &str, &str)], text: &str) -> Editor {
+    let mut editor = Editor::new(text);
+    editor.vim.keymap.leader = Key::parse("<Space>");
+    for (mode, from, to) in maps {
+        let keymap = &mut editor.vim.keymap;
+        let (from, keys) = (keymap.keys(from), keymap.keys(to));
+        let does = Does::Keys {
+            keys,
+            is_remap: false,
+        };
+        keymap.set(Mapping {
+            mode: *mode,
+            from,
+            does,
+        });
+    }
+    editor
+}
+
+impl Editor {
+    fn wait(&mut self) -> &mut Self {
+        let view = View {
+            text: &self.text,
+            cursor: self.cursor,
+            shown: 0..10,
+        };
+        let outcome = self.vim.timeout(&view, &mut self.clipboard);
+        if let Some(Edit { range, text }) = &outcome.edit {
+            self.text.replace_range(range.clone(), text);
+        }
+        self.cursor = outcome.cursor;
+        self.last = outcome;
+        self
+    }
+}
+
+#[test]
+fn letters_that_leave_insert_mode_go_away_again() {
+    let mut editor = mapped(&[(MapMode::Insert, "jk", "<Esc>")], "one");
+    assert_eq!(editor.press("A j").text, "one j");
+    assert!(editor.last.waits && !editor.last.is_handled);
+    assert_eq!(editor.press("k").text, "one ");
+    assert_eq!(editor.vim.mode(), Mode::Normal);
+    assert_eq!(editor.press("u").text, "one");
+    // Anything else stays, also after a moment, and `jjk` has one `j` too many.
+    assert_eq!(editor.press("Aj!").text, "onej!");
+    editor.press("j").wait().press("k");
+    assert_eq!(
+        (editor.text.as_str(), editor.vim.mode()),
+        ("onej!jk", Mode::Insert)
+    );
+    assert_eq!(editor.press("jjk").text, "onej!jkj");
+    assert_eq!(editor.vim.mode(), Mode::Normal);
+    // `.` and macros have what was typed, without the mapping.
+    let mut editor = mapped(&[(MapMode::Insert, "jk", "<Esc>")], "one\ntwo\nsix");
+    assert_eq!(editor.press("qaA!jkjq@a").text, "one!\ntwo!\nsix");
+    assert_eq!(editor.press(".").text, "one!\ntwo!\nsix!");
+    // In replace mode what was there comes back.
+    let mut editor = mapped(&[(MapMode::Insert, "jk", "<Esc>")], "one");
+    assert_eq!(editor.press("Rj").text, "jne");
+    assert_eq!(editor.press("k").text, "one");
+}
+
+#[test]
+fn a_mapping_is_one_step_for_undo() {
+    let mut editor = mapped(&[(MapMode::Normal, "<leader>x", "xxx")], "one two");
+    assert_eq!(editor.press("<Space>").vim.pending(), "␣");
+    assert_eq!(editor.press("x").text, " two");
+    assert_eq!(editor.press("u").text, "one two");
+    assert_eq!(editor.press("<C-r>").text, " two");
+    // Esc forgets the keys so far, a moment runs them.
+    assert_eq!(editor.press("<Space><Esc>x").text, "two");
+    editor.press("<Space>").wait();
+    assert_eq!((editor.cursor, editor.last.waits), (1, false));
+}
+
+#[test]
+fn mappings_that_undo_leave_the_steps_as_they_are() {
+    let maps = [
+        (MapMode::Normal, "U", "<C-r>"),
+        (MapMode::Normal, "Q", "uuxxx"),
+    ];
+    let mut editor = mapped(&maps, "abcdefgh");
+    assert_eq!(editor.press("xxuU").text, "cdefgh");
+    assert_eq!(editor.press("uu").text, "abcdefgh");
+    assert_eq!(editor.press("xxQ").text, "defgh");
+    assert_eq!(editor.press("uuu").text, "abcdefgh");
+}
+
+#[test]
+fn mappings_know_where_they_work() {
+    let maps = [
+        (MapMode::Normal, "H", "^"),
+        (MapMode::Operator, "H", "^"),
+        (MapMode::Normal, "0", "x"),
+        (MapMode::Normal, "a", "x"),
+        (MapMode::Visual, "a", "<Esc>x"),
+    ];
+    let mut editor = mapped(&maps, "  one a two");
+    assert_eq!(editor.press("$dH").text, "  o");
+    let mut editor = mapped(&maps, "  one a two");
+    // Not after `f`, `i` and `r`, and a zero may belong to a count.
+    assert_eq!(editor.press("fara").text, "  one a two");
+    assert_eq!(editor.press("diw").text, "  one  two");
+    assert_eq!(editor.press("$10h").cursor, 0);
+    assert_eq!(editor.press("3a").text, "ne  two");
+    assert_eq!(editor.press("va").text, "e  two");
+    assert_eq!(editor.press("/a").vim.pending(), "/a");
+}
+
+#[test]
+fn mappings_in_mappings_come_to_an_end() {
+    let map = |from: &str, to: &str| Mapping {
+        mode: MapMode::Normal,
+        from: Key::parse(from),
+        does: Does::Keys {
+            keys: Key::parse(to),
+            is_remap: true,
+        },
+    };
+    let mut editor = Editor::new("one\ntwo\nthree");
+    editor.vim.keymap.set(map("j", "jx"));
+    editor.vim.keymap.set(map("s", "jj"));
+    assert_eq!(editor.press("s").text, "one\nwo\nhree");
+    editor.vim.keymap.set(map("a", "b"));
+    editor.vim.keymap.set(map("b", "a"));
+    editor.press("a");
+    assert_eq!(
+        editor.last.message.as_deref(),
+        Some("The mapping never ends")
+    );
+}
+
+#[test]
+fn asks_for_what_it_does_not_know() {
+    let mut editor = mapped(
+        &[(MapMode::Normal, "<leader>f", ":Find any name<CR>")],
+        "one",
+    );
+    editor.vim.keymap.set(Mapping {
+        mode: MapMode::Normal,
+        from: Key::parse("K"),
+        does: Does::Call(3),
+    });
+    let find = Ask::Command("Find any name".into());
+    assert_eq!(editor.press("<Space>f").last.asks, vec![find]);
+    assert_eq!(editor.press("K").last.asks, vec![Ask::Call(3)]);
+}
+
+#[test]
+fn several_things_at_once() {
+    let mut editor = Editor::new("one two");
+    let view = View {
+        text: "one two",
+        cursor: 0,
+        shown: 0..1,
+    };
+    let outcome = editor.vim.at_once(&view, |vim| {
+        vim.run_line("s/one/six/", &mut ());
+        vim.set_text(&format!("{}!", vim.text()), 4);
+        vim.press_all(&Key::parse("x"), false, &mut ());
+    });
+    assert_eq!((editor.vim.text(), outcome.cursor), ("six wo!", 4));
+    editor.text = "six wo!".into();
+    editor.cursor = 4;
+    assert_eq!(editor.press("u").text, "one two");
+}
+
+#[test]
+fn maps_with_lines_too() {
+    let mut editor = Editor::new("one two");
+    editor.press(":nnoremap Q dw<CR>Q");
+    assert_eq!(editor.text, "two");
+    editor.press(":nunmap Q<CR>Q");
+    assert_eq!(editor.text, "two");
+    editor.press(":imap ü ue<CR>iü<Esc>");
+    assert_eq!(editor.text, "uetwo");
 }

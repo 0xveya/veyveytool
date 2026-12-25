@@ -4,6 +4,7 @@ mod ex;
 mod history;
 mod insert;
 mod key;
+mod keymap;
 mod motion;
 mod object;
 mod parse;
@@ -12,6 +13,7 @@ mod register;
 mod text;
 
 pub use key::Key;
+pub use keymap::{Does, Keymap, MapMode, Mapping};
 pub use parse::Scroll;
 pub use register::Clipboard;
 
@@ -69,11 +71,15 @@ pub struct View<'a> {
     pub shown: Range<usize>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ask {
     Save,
     Close,
     Scroll(Scroll),
+    /// A line after `:` that isn't Vim's. Those start with a capital.
+    Command(String),
+    /// The function of a mapping, see [`Does::Call`].
+    Call(usize),
 }
 
 /// Put `text` in the place of `range`.
@@ -94,6 +100,9 @@ pub struct Outcome {
     pub selected: Vec<Range<usize>>,
     pub asks: Vec<Ask>,
     pub message: Option<String>,
+    /// The keys so far may become a longer mapping. After a moment without
+    /// another key, call [`Vim::timeout`].
+    pub waits: bool,
 }
 
 /// The line typed after `:`, `/` or `?`.
@@ -115,6 +124,7 @@ struct Repeat {
 
 pub struct Vim {
     pub options: Options,
+    pub keymap: Keymap,
     text: String,
     cursor: usize,
     /// The column `j` and `k` try to stay in.
@@ -125,6 +135,8 @@ pub struct Vim {
     /// Without the last key: what was selected before, and how.
     last_visual: Option<(usize, usize, Look)>,
     pending: Vec<Token>,
+    /// Typed keys that may become a mapping.
+    waiting: Vec<Key>,
     line: Option<Line>,
     registers: Registers,
     history: History,
@@ -142,6 +154,10 @@ pub struct Vim {
     /// How deep macros are in each other. Keys from one are typed here, not by
     /// the editor.
     depth: usize,
+    /// The same for the keys of mappings, which macros record.
+    types_itself: bool,
+    /// How deep mappings are in each other.
+    mapped: usize,
     has_failed: bool,
     /// Changes are part of a bigger step for undo.
     is_quiet: bool,
@@ -166,6 +182,7 @@ impl Vim {
     pub fn new(options: Options) -> Self {
         Self {
             options,
+            keymap: Keymap::default(),
             text: String::new(),
             cursor: 0,
             want: None,
@@ -173,6 +190,7 @@ impl Vim {
             anchor: 0,
             last_visual: None,
             pending: Vec::new(),
+            waiting: Vec::new(),
             line: None,
             registers: Registers::default(),
             history: History::default(),
@@ -186,6 +204,8 @@ impl Vim {
             recording: None,
             played: None,
             depth: 0,
+            types_itself: false,
+            mapped: 0,
             has_failed: false,
             is_quiet: false,
             hides_found: false,
@@ -207,11 +227,13 @@ impl Vim {
             return format!("{}{}", line.sign, line.text);
         }
         let keys = self.pending.iter().map(|token| match token {
-            Token::Key(Key::Ctrl(c)) => format!("^{}", c.to_uppercase()),
-            Token::Key(key) => key.as_text().to_string(),
+            Token::Key(key) => key.shown(),
             Token::Line(line) => line.clone(),
         });
-        keys.collect()
+        // In insert mode they're in the text.
+        let is_typing = matches!(self.mode, Mode::Insert | Mode::Replace);
+        let waiting = self.waiting.iter().filter(|_| !is_typing);
+        keys.chain(waiting.map(|key| key.shown())).collect()
     }
 
     pub fn cursor(&self) -> usize {
@@ -226,6 +248,7 @@ impl Vim {
         }
         self.leave_visual();
         self.pending.clear();
+        self.waiting.clear();
         self.line = None;
         self.anchor = range.start.min(self.text.len());
         self.cursor = text::prev(&self.text, range.end.min(self.text.len()));
@@ -265,11 +288,33 @@ impl Vim {
     }
 
     pub fn key(&mut self, key: Key, view: &View, clipboard: &mut dyn Clipboard) -> Outcome {
+        self.act(view, |vim| vim.typed_key(key, clipboard))
+    }
+
+    /// Nothing was typed for a moment: the keys so far are all there is.
+    pub fn timeout(&mut self, view: &View, clipboard: &mut dyn Clipboard) -> Outcome {
+        self.act(view, |vim| {
+            let is_typing = matches!(vim.mode, Mode::Insert | Mode::Replace);
+            let written = if is_typing { vim.waiting.len() } else { 0 };
+            vim.settle(written, true, clipboard)
+        })
+    }
+
+    /// Does several things that `u` takes back at once.
+    pub fn at_once(&mut self, view: &View, does: impl FnOnce(&mut Self)) -> Outcome {
+        self.act(view, |vim| {
+            vim.waiting.clear();
+            vim.as_one_step(does);
+            true
+        })
+    }
+
+    fn act(&mut self, view: &View, does: impl FnOnce(&mut Self) -> bool) -> Outcome {
         self.catch_up(view);
         self.registers.uses_clipboard = self.options.uses_clipboard;
         self.message = None;
         let before = self.text.clone();
-        let is_handled = self.press(key, clipboard).is_some();
+        let is_handled = does(self);
         let edit = text::difference(&before, &self.text).map(|(range, text)| Edit {
             range,
             text: text.to_owned(),
@@ -281,7 +326,51 @@ impl Vim {
             selected: self.selected(),
             asks: std::mem::take(&mut self.asks),
             message: self.message.take(),
+            waits: !self.waiting.is_empty(),
         }
+    }
+
+    fn as_one_step(&mut self, does: impl FnOnce(&mut Self)) {
+        if self.insert.is_some() {
+            // What was typed before belongs to it.
+            return does(self);
+        }
+        let (before, cursor) = (self.text.clone(), self.cursor);
+        let start = self.history.start();
+        does(self);
+        self.history.join(start, &before, &self.text, cursor);
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Puts the text and the cursor as they should be. A step for undo.
+    pub fn set_text(&mut self, text: &str, cursor: usize) {
+        let before = (self.text.clone(), self.cursor);
+        if let Some((range, new)) = text::difference(&before.0, text) {
+            self.replace(range, new);
+        }
+        if self.insert.is_none() {
+            self.history.add(&before.0, text, before.1);
+        }
+        self.cursor = cursor.min(self.text.len());
+        self.keep_on_chars();
+        self.want = None;
+        if self.mode == Mode::Normal {
+            self.cursor = text::on_char(&self.text, self.cursor);
+        }
+    }
+
+    /// Runs a line as if it was typed after `:`.
+    pub fn run_line(&mut self, line: &str, clipboard: &mut dyn Clipboard) {
+        let command = Command {
+            register: None,
+            count: None,
+            what: What::Ex(line.to_owned()),
+        };
+        self.has_failed = false;
+        self.run_whole(&command, clipboard);
     }
 
     /// Another text is edited from now on: there's nothing of it to undo.
@@ -296,6 +385,7 @@ impl Vim {
         self.history = History::default();
         self.marks.clear();
         self.pending.clear();
+        self.waiting.clear();
         self.line = None;
     }
 
@@ -342,11 +432,7 @@ impl Vim {
         if self.pending.is_empty() {
             return Some(());
         }
-        let context = Context {
-            visual: self.look(),
-            recording: self.recording.is_some(),
-        };
-        match parse::command(&self.pending, context) {
+        match parse::command(&self.pending, self.context()) {
             Ok(command) => {
                 let tokens = std::mem::take(&mut self.pending);
                 self.record(&tokens, &command);
@@ -370,6 +456,13 @@ impl Vim {
             }
         }
         Some(())
+    }
+
+    fn context(&self) -> Context {
+        Context {
+            visual: self.look(),
+            recording: self.recording.is_some(),
+        }
     }
 
     fn line_key(&mut self, key: Key) {

@@ -14,6 +14,16 @@ pub struct History {
     changes: Vec<Change>,
     /// How many of them are done; the rest can be redone.
     done: usize,
+    /// The fewest there were since [`History::start`].
+    fewest: usize,
+}
+
+/// Where steps start that may become one.
+#[derive(Clone, Copy)]
+pub struct Start {
+    done: usize,
+    /// For the start this one is in.
+    fewest: usize,
 }
 
 impl History {
@@ -31,9 +41,28 @@ impl History {
         self.done += 1;
     }
 
+    pub fn start(&mut self) -> Start {
+        let start = Start {
+            done: self.done,
+            fewest: self.fewest,
+        };
+        self.fewest = self.done;
+        start
+    }
+
+    /// Makes one step of those since `start`, unless older ones were undone.
+    pub fn join(&mut self, start: Start, before: &str, after: &str, cursor: usize) {
+        if self.done > start.done + 1 && self.fewest >= start.done {
+            self.done = start.done;
+            self.add(before, after, cursor);
+        }
+        self.fewest = self.fewest.min(start.fewest);
+    }
+
     /// The text before the last change, and the cursor there.
     pub fn undo(&mut self, text: &str) -> Option<(String, usize)> {
         self.done = self.done.checked_sub(1)?;
+        self.fewest = self.fewest.min(self.done);
         let change = &self.changes[self.done];
         Some(swapped(text, change, &change.new, &change.old))
     }

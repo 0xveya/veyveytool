@@ -192,7 +192,7 @@ impl Vim {
             Key::Ctrl('u') => self.rub_out(line_start),
             key if self.mode == Mode::Replace => return self.replace_key(key),
             // The editor's own keys, except in a macro.
-            _ if self.depth == 0 => return None,
+            _ if self.depth == 0 && !self.types_itself => return None,
             Key::Char(c) => self.type_text(c.encode_utf8(&mut [0; 4])),
             Key::Enter | Key::Ctrl('m' | 'j') => self.type_text("\n"),
             Key::Tab => self.type_text("\t"),
@@ -205,7 +205,7 @@ impl Vim {
         Some(())
     }
 
-    fn replace_key(&mut self, key: Key) -> Option<()> {
+    pub(crate) fn replace_key(&mut self, key: Key) -> Option<()> {
         let at = self.cursor;
         match key {
             Key::Char(c) => {
@@ -256,7 +256,7 @@ impl Vim {
         self.take_away(from);
     }
 
-    fn take_away(&mut self, from: usize) {
+    pub(crate) fn take_away(&mut self, from: usize) {
         self.replace(from..self.cursor, "");
         self.cursor = from;
         if let Some(insert) = &mut self.insert {

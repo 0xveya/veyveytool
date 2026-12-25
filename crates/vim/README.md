@@ -27,6 +27,20 @@ assert_eq!((edit.range, edit.text.as_str()), (0..7, ""));
 - `open` is for another text: undo and marks start over, registers and macros
   stay.
 
+## Mappings
+
+`Vim::keymap` has keys that stand for other keys or for a function of the
+editor, in normal, visual and insert mode and after an operator.
+
+- `Outcome::waits` says that the keys so far may become a longer mapping. The
+  editor calls `timeout` when nothing was typed for a moment.
+- In insert mode the letters of a mapping like `jk` are in the text until it's
+  complete.
+- `u` takes back what a mapping did in one step, and so it does with several
+  things done in `at_once`.
+- A function comes back as `Ask::Call`, and a line after `:` with a capital,
+  like `:FindNote`, as `Ask::Command`.
+
 ## What it knows
 
 Counts, registers (`"a`, `"A`, `"0` to `"9`, `"-`, `"_`, the clipboard as `"+`),
@@ -39,7 +53,7 @@ marks, macros, `.`, undo and redo.
 | Objects | `w W s p " ' ( [ { < t` with `i` or `a`, `gn` |
 | Changes | `x X D C s S r R ~ J gJ p P gp gP i a I A o O gi gI &` Ctrl+A X |
 | Visual | by character, line and block, with `o O I A gv` |
-| Lines after `:` | `s g v d y m t j pu norm k > < u red noh set w q x`, with ranges |
+| Lines after `:` | `s g v d y m t j pu norm k > < u red noh set w q x`, with ranges; `map` and `noremap` with `n v x o i`, `unmap` |
 | Patterns | Vim's, with `\v`, `\V`, `\c` and `\C`; without `\zs`, `\ze`, `\@` and `\1` |
 
 Not there: folds, windows, `gq`, `=`, `U`, the undo tree beyond a line of steps,
