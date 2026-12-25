@@ -40,7 +40,9 @@ fn entry_state(
     let modified = (modified.flatten())
         .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
         .map(|time| veyveytool_core::events::date(time.as_millis() as i64));
-    let state: Vec<_> = [active, bytes.map(size), modified]
+    let is_read_only = node.meta.as_ref().is_some_and(|meta| meta.read_only);
+    let read_only = is_read_only.then_some("Read-only".to_owned());
+    let state: Vec<_> = [active, read_only, bytes.map(size), modified]
         .into_iter()
         .flatten()
         .collect();

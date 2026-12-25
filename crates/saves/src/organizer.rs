@@ -3,6 +3,7 @@ use crate::{
     View,
     games::{self, Known},
     import::{self, Source},
+    meta::Meta,
 };
 use anyhow::{Context, Result, bail};
 use bawa_core::{
@@ -254,8 +255,9 @@ impl Organizer {
         }
         let current = free_name(&kept);
         let source = fs::File::open(&kept).context("couldn't read the save that was replaced")?;
+        let unlock = self.was_read_only(game).then_some(false);
         self.keep(&file, &current)?;
-        let written = write_save(source, &file, Some(&current))?;
+        let written = write_save(source, &file, Some(&current), unlock)?;
         promote(&current, &kept)?;
         written
     }
@@ -347,7 +349,9 @@ impl Organizer {
             .context("the profile no longer exists")
     }
 
-    /// Copy a save over the game's, which keeps being read-only if it was.
+    /// Copy a save over the game's. That becomes read-only for a save that's
+    /// to stay as it is, and no longer is after such a save; otherwise it
+    /// keeps being what it was.
     ///
     /// bawa's own `load` reads again where the game's save is and can't be
     /// told which file is meant. So the copy is made here, to the file that
@@ -356,14 +360,15 @@ impl Organizer {
         let game = self.game_of(save.profile())?;
         let file = self.writable_save_file(game)?;
         self.library.read_profile(save.profile())?;
-        let name = self
-            .library
-            .entries(save.profile())?
-            .get(save)
-            .context("the save no longer exists")?
-            .name()
-            .to_string_lossy()
-            .into_owned();
+        let entries = self.library.entries(save.profile())?;
+        let entry = entries.get(save).context("the save no longer exists")?;
+        let name = entry.name().to_string_lossy().into_owned();
+        let stays = Meta::parse(entry.metadata()).read_only;
+        let read_only = if stays && self.can_be_read_only(game, &file)? {
+            Some(true)
+        } else {
+            self.was_read_only(game).then_some(false)
+        };
         let lock = self.lock()?;
         let source = self.path(save).context("the save no longer exists")?;
         let source = fs::File::open(source).with_context(|| format!("couldn't read {name}"))?;
@@ -373,7 +378,7 @@ impl Organizer {
         if let Some(replaced) = &replaced {
             self.keep(&file, replaced)?;
         }
-        let written = write_save(source, &file, replaced.as_deref())?;
+        let written = write_save(source, &file, replaced.as_deref(), read_only)?;
         self.last_split = None;
         match &replaced {
             Some(replaced) => {
@@ -397,6 +402,22 @@ impl Organizer {
                 .with_context(|| format!("{name} was loaded, but not made the active save"))?;
         }
         Ok(name)
+    }
+
+    fn can_be_read_only(&self, game: GameId, file: &Path) -> Result<bool> {
+        let name = self.library.game(game)?.name().to_string_lossy();
+        Ok(games::identify(&name, Some(file)).is_none_or(|known| known.read_only))
+    }
+
+    /// Whether the save that was loaded before is one that made the game's
+    /// file read-only.
+    fn was_read_only(&self, game: GameId) -> bool {
+        let active = self.library.game(game).ok().and_then(|game| {
+            let entries = self.library.entries(game.active_profile()?).ok()?;
+            let entry = entries.get(entries.active_save()?)?;
+            Some(Meta::parse(entry.metadata()).read_only)
+        });
+        active == Some(true)
     }
 
     /// Write bawa's load record, so bawa and other windows can say what was
@@ -904,12 +925,18 @@ fn same_name(a: &str, b: &str) -> bool {
 }
 
 /// Write `source` into the game's save `file`, which stays the same file for
-/// the game and as read-only as it was. `good` is a copy of what it holds.
+/// the game and as read-only as it was, unless `read_only` says what it
+/// becomes. `good` is a copy of what it holds.
 ///
 /// Fails when `file` still, or again, holds what it did, or `good` was kept
 /// for the user; the outer result says so. The inner one fails when `file`
 /// was written but isn't read-only again.
-fn write_save(mut source: fs::File, file: &Path, good: Option<&Path>) -> Result<Result<()>> {
+fn write_save(
+    mut source: fs::File,
+    file: &Path,
+    good: Option<&Path>,
+    read_only: Option<bool>,
+) -> Result<Result<()>> {
     let locked = is_read_only(file) == Some(true);
     let lock = |read_only| {
         if locked {
@@ -931,7 +958,10 @@ fn write_save(mut source: fs::File, file: &Path, good: Option<&Path>) -> Result<
             error
         }
     });
-    let locked = lock(true);
+    let locked = match read_only {
+        Some(read_only) if written.is_ok() => set_read_only(file, read_only),
+        _ => lock(true),
+    };
     written.map(|()| locked)
 }
 

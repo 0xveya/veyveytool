@@ -8,6 +8,8 @@ since your build.
 
 ### Added
 
+- A save can be read-only: right-click it. Once it's loaded the game can't save
+  over it, and loading another save lets it again.
 - A button for a new folder next to Import.
 
 ### Changed

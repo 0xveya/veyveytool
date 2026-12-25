@@ -67,6 +67,8 @@ pub(super) enum SavesAction {
     Search(List),
     /// The command, from the details, which ask there if anything.
     InDetails(Command),
+    /// Whether the game may save over these once they're loaded.
+    LockSaves(Rc<[EntryId]>, bool),
     /// Show the entry's file in the file manager.
     ShowFile,
     Game(GameId),

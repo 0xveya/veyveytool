@@ -22,6 +22,19 @@ impl Desktop {
                     self.saves.asked = Place::Details;
                 }
             }
+            SavesAction::LockSaves(entries, on) => {
+                let saves: Vec<_> = (entries.iter().copied())
+                    .filter(|entry| view.node(*entry).is_some_and(|node| !node.is_folder))
+                    .collect();
+                self.edit_entries(&saves, &[Edit::ReadOnly(on)]);
+                // The game has it already.
+                if view
+                    .active_save
+                    .is_some_and(|active| saves.contains(&active))
+                {
+                    self.saves.send(Do::SetReadOnly(on));
+                }
+            }
             SavesAction::Load(save) => self.saves.send(Do::Load {
                 save,
                 mark_active: true,

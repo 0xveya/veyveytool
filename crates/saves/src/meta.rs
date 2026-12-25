@@ -14,6 +14,7 @@ pub const SNAPSHOT: &str = "veyveytool.snapshot";
 pub const FIELDS: &str = "veyveytool.fields";
 pub const TAGS: &str = "veyveytool.tags";
 pub const RUNS: &str = "veyveytool.runs";
+pub const READ_ONLY: &str = "veyveytool.read_only";
 
 /// Fields every save can have, in the order they're shown. Others are the
 /// user's own.
@@ -111,6 +112,8 @@ pub struct Meta {
     pub fields: BTreeMap<String, Option<String>>,
     pub tags: Vec<String>,
     pub runs: Vec<Pair>,
+    /// The game can't save over it once it's loaded.
+    pub read_only: bool,
     /// Keys other apps stored, with their values as text.
     pub other: Vec<(String, String)>,
 }
@@ -151,6 +154,7 @@ impl Meta {
                         .filter_map(|pair| Pair::deserialize(pair).ok())
                         .collect();
                 }
+                READ_ONLY => meta.read_only = value.as_bool() == Some(true),
                 key if key.starts_with("veyveytool.") => {}
                 _ => meta.other.push((
                     key.clone(),
@@ -267,6 +271,7 @@ pub enum Edit {
     Tag(String, bool),
     Pair(Pair, bool),
     Link(Link, bool),
+    ReadOnly(bool),
 }
 
 impl Edit {
@@ -276,6 +281,12 @@ impl Edit {
             Self::Tag(tag, on) => set_tag(map, tag, *on),
             Self::Pair(pair, on) => set_pair(map, pair, *on),
             Self::Link(link, on) => set_link(map, link, *on),
+            Self::ReadOnly(true) => {
+                map.insert(READ_ONLY.into(), true.into());
+            }
+            Self::ReadOnly(false) => {
+                map.remove(READ_ONLY);
+            }
         }
     }
 }

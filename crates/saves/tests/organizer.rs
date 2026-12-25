@@ -149,6 +149,47 @@ fn loading_keeps_the_games_file_read_only_or_not() {
 }
 
 #[test]
+fn a_read_only_save_locks_the_games_file_until_another_is_loaded() {
+    let setup = Setup::new();
+    let elden_ring = setup.dir.path().join("game/ER0000.sl2");
+    fs::write(&elden_ring, "live").unwrap();
+    let mut organizer = Organizer::open(&setup.state()).unwrap();
+    organizer.create_game("Elden Ring", &elden_ring).unwrap();
+    let locked = organizer.import(None, Map::new(), false).unwrap();
+    let other = organizer.import(None, Map::new(), false).unwrap();
+    let lock = |organizer: &mut Organizer, on| {
+        (organizer.update_metadata(locked, |map| Edit::ReadOnly(on).apply(map))).unwrap();
+    };
+    let read_only = || elden_ring.metadata().unwrap().permissions().readonly();
+
+    lock(&mut organizer, true);
+    assert!(!read_only());
+    organizer.load(locked, true).unwrap();
+    assert!(read_only());
+    organizer.load(locked, true).unwrap();
+    assert!(read_only());
+    organizer.load(other, true).unwrap();
+    assert!(!read_only());
+
+    // What the user locked stays locked.
+    organizer.set_read_only(true).unwrap();
+    organizer.load(other, true).unwrap();
+    assert!(read_only());
+    organizer.set_read_only(false).unwrap();
+
+    organizer.load(locked, true).unwrap();
+    organizer.undo_load().unwrap();
+    assert!(!read_only());
+
+    // DSR can't run with a read-only save.
+    let mut organizer = setup.organizer();
+    let save = organizer.import(None, Map::new(), false).unwrap();
+    (organizer.update_metadata(save, |map| Edit::ReadOnly(true).apply(map))).unwrap();
+    organizer.load(save, true).unwrap();
+    assert!(!setup.game_save.metadata().unwrap().permissions().readonly());
+}
+
+#[test]
 fn replacing_drops_what_was_known_about_the_old_contents() {
     let setup = Setup::new();
     let mut organizer = setup.organizer();

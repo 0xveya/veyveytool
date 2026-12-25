@@ -13,6 +13,9 @@ fn entry_menu(
     desktop: &Entity<Desktop>,
     config: &Config,
     id: EntryId,
+    // The saves to lock or not, and whether they are; `None` if the game
+    // can't have that.
+    lock: Option<(Rc<[EntryId]>, bool)>,
     is_folder: bool,
 ) -> PopupMenu {
     let item = |text: &'static str, keys: Option<String>, action: SavesAction| {
@@ -48,9 +51,14 @@ fn entry_menu(
             Command::ReplaceSaveFile,
         ))
     };
-    menu.separator()
-        .item(command("Rename", Command::Rename))
-        .item(extra("Tag", Extra::Tag))
+    let menu = (menu.separator()).item(command("Rename", Command::Rename));
+    let menu = match lock {
+        Some((saves, is_locked)) => menu.item(
+            item("Read-only", None, SavesAction::LockSaves(saves, !is_locked)).checked(is_locked),
+        ),
+        None => menu,
+    };
+    menu.item(extra("Tag", Extra::Tag))
         .item(extra("Set a detail", Extra::Field))
         .item(extra("Add to a run", Extra::Run))
         .item(item(
@@ -181,11 +189,21 @@ impl Desktop {
             accent,
         };
         let meta = node.meta.as_deref();
+        let is_read_only = meta.is_some_and(|meta| meta.read_only);
         let show_summary = self.saves.room.get().width >= dp(340.);
         let summary = show_summary.then(|| meta.and_then(summary)).flatten();
         let has_note = meta.is_some_and(|meta| !meta.note.is_empty());
         let desktop = cx.entity();
         let menu_config = self.saves.config.clone();
+        let can_lock = !is_folder && view.known.is_none_or(|known| known.read_only);
+        let lock = can_lock.then(|| {
+            let entries = if marked {
+                all_marked.clone()
+            } else {
+                Rc::new([id])
+            };
+            (entries, is_read_only)
+        });
         let guides = (0..node.depth).map(|level| {
             div()
                 .absolute()
@@ -254,6 +272,9 @@ impl Desktop {
                 )
             })
             .child(div().flex_1())
+            .when(is_read_only, |this| {
+                this.child(icon("lock").size(dp(13.)).text_color(rgb(MUTED)))
+            })
             .when(has_note, |this| {
                 this.child(icon("events").size(dp(13.)).text_color(rgb(MUTED)))
             })
@@ -280,7 +301,10 @@ impl Desktop {
                 let dragged = dragged.clone();
                 cx.new(|_| dragged)
             })
-            .context_menu(move |menu, _, _| entry_menu(menu, &desktop, &menu_config, id, is_folder))
+            .context_menu(move |menu, _, _| {
+                let lock = lock.clone();
+                entry_menu(menu, &desktop, &menu_config, id, lock, is_folder)
+            })
             .into_any_element()
     }
 
