@@ -9,7 +9,7 @@ Code ported or adapted (GPL-3.0 unless noted):
 | [SilkySouls](https://github.com/borgCode/SilkySouls) (MIT, Shilkey/borgCode) | DSR practice tools, act repetition hooks, 23 global hotkey actions (`crates/games/ds1`) |
 | [SilkySouls2](https://github.com/borgCode/SilkySouls2) (MIT, borgCode) | DS2 addresses per version, player, target and enemy switches (`crates/games/ds2`) |
 | [SilkySouls3](https://github.com/borgCode/SilkySouls3) (MIT, borgCode) | DS3 addresses per version, player, target and enemy switches (`crates/games/ds3`) |
-| [AutoHitCounter](https://github.com/borgCode/AutoHitCounter) (MIT, Shilkey/borgCode) | Counting hits in DSR, DS2, DS3 and Elden Ring: hooks and where they go (`hits` in `crates/games/{ds1,ds2,ds3,er}`); the overlay's look (`crates/stream/web/list.html`) |
+| [AutoHitCounter](https://github.com/borgCode/AutoHitCounter) (MIT, Shilkey/borgCode) | Counting hits in DSR, DS2, DS3 and Elden Ring: hooks and where they go (`hits` in `crates/games/{ds1,ds2,ds3,er}`); the switches No Baby Jumps, No Double Click, Stutter Fix in Dark Souls III and No Achievements; the overlay's look (`crates/stream/web/list.html`) |
 | [HitCounterManager](https://github.com/topeterk/HitCounterManager) (MIT, Peter Kirmeier) | The looks of its pink and classic designs (`crates/stream/web/list.html`), what its pages ask for (`crates/stream/src/feed/hcm.rs`) |
 | [peepoRun](https://github.com/cometpuppy/peeporun) (MIT, Comet) | The look of its overlay (`crates/stream/web/list.html`) |
 | [DSR-Gadget](https://github.com/JKAnderson/DSR-Gadget) | DSR memory layout references (`crates/games/ds1`) |

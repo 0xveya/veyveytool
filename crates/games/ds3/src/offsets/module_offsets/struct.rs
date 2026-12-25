@@ -21,6 +21,7 @@ pub struct ModuleOffsets {
     pub debug_flags: u64,
     pub set_event_flag: u64,
     pub cs_dlc: u64,
+    pub user_input_manager: u64,
     pub bonfire_warp: u64,
     pub warp_coords: u64,
     pub warp_angle: u64,

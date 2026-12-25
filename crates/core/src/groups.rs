@@ -103,6 +103,7 @@ const GROUPS: &[Group] = &[
             ("No Roll", "No Roll"),
             ("Disable Jump", "No Jump"),
             ("Disable Backstep", "No Backstep"),
+            ("No Baby Jumps", "No Baby Jumps"),
         ],
     ),
     group(
@@ -130,6 +131,8 @@ const GROUPS: &[Group] = &[
             ("Fast Quitout", "Fast Quitout"),
             ("Freeze World", "Freeze World"),
             ("Stutter Fix", "Stutter Fix"),
+            ("Disable Achievements", "No Achievements"),
+            ("Disable Double Click", "No Double Click"),
             ("Mute Music", "Mute Music"),
             ("Disable Logos", "Skip Logos"),
             ("Skip Credits", "Skip Credits"),

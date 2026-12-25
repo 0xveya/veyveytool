@@ -19,6 +19,7 @@ pub struct ModuleOffsets {
     pub cs_flipper_imp: u64,
     pub cs_dlc_imp: u64,
     pub lock_tgt_man_imp: u64,
+    pub cs_trophy_imp: u64,
     pub grace_warp: u64,
     pub block_warp: u64,
     pub get_player_item_quantity_by_id: u64,

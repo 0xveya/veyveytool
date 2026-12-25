@@ -15,6 +15,7 @@ pub enum BasePointer {
     FieldArea,
     WorldAiManager,
     CsDlc,
+    UserInputManager,
     SprjFlipperImp,
     DamageMan,
     SprjDbgEvent,

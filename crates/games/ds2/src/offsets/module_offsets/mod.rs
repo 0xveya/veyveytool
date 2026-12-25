@@ -45,6 +45,7 @@ pub enum Hook {
     FasterMenu,
     SetSharedFlag,
     EventLog,
+    JumpSpeed,
     DisableAi,
     DamageDealt,
     DropCount,

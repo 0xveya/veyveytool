@@ -45,6 +45,7 @@ pub enum CaveAddr {
     KeepHealthHook = 0x1430,  // asm
     DamageDealtHook = 0x14e0, // asm
     DropCountHook = 0x1530,   // asm
+    JumpSpeedHook = 0x1550,   // asm
 
     RunThreadAsm = 0x2001, // 0x60
 
@@ -98,6 +99,7 @@ mod tests {
         (KeepHealthHook, "keep_health"),
         (DamageDealtHook, "one_shot"),
         (DropCountHook, "drop_count"),
+        (JumpSpeedHook, "jump_speed"),
         (InfinitePoiseHook, "infinite_poise_hook"),
         (SaveTargetHook, "save_target_hook"),
         (CreditsSkipHook, "credits_skip"),

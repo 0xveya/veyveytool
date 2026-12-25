@@ -24,6 +24,8 @@ pub struct Ds2AttachConfig {
     pub FastQuitout: bool,
     pub DisableRoll: bool,
     pub DisableBackstep: bool,
+    pub NoBabyJumps: bool,
+    pub DisableDoubleClick: bool,
     pub SkipIvoryKingGauntlet: bool,
     pub DisableLoyceKnights: bool,
     pub StartEventLogger: bool,

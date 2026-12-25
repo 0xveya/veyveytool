@@ -58,6 +58,8 @@ impl_attach_field_bool!(SkipCredits, utility);
 impl_attach_field_bool!(FastQuitout, utility);
 impl_attach_field_bool!(DisableRoll, utility);
 impl_attach_field_bool!(DisableBackstep, utility);
+impl_attach_field_bool!(NoBabyJumps, utility);
+impl_attach_field_bool!(DisableDoubleClick, utility);
 impl_attach_field_bool!(SkipIvoryKingGauntlet, event);
 impl_attach_field_bool!(DisableLoyceKnights, event);
 impl_attach_field_bool!(StartEventLogger, event);

@@ -19,6 +19,7 @@ pub enum BasePointer {
     CsFlipperImp,
     CsDlcImp,
     LockTgtManImp,
+    CsTrophyImp,
 }
 
 #[base_address]

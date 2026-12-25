@@ -32,6 +32,7 @@ pub struct ModuleOffsets {
     pub credits_skip: u64,
     pub faster_menu: u64,
     pub event_log: u64,
+    pub jump_speed: u64,
     pub player_no_damage: u64,
     pub infinite_poise: u64,
     pub infinite_stamina: u64,

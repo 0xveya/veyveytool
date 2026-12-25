@@ -6,7 +6,7 @@ use {
             code_cave::CaveAddr,
             cs_flipper_imp, damage_manager, dl_user_input_manager_impl, game_data_man, game_man,
             map_dbg_flags,
-            module_offsets::{Data, Hook, Patch},
+            module_offsets::{BasePointer, Data, Hook, Patch},
         },
         pointer_cache::ResolvedPtr,
         resources::ASM,
@@ -14,8 +14,8 @@ use {
     },
     veyveytool_game::{toggle_command, unit_command, value_command},
     veyveytool_memory::{
-        address::{Address, ChainReadExt, POINTER},
-        sys::{install_hook, read, sys_error::SysResult, write, write_bytes},
+        address::{Address, ChainReadExt, POINTER, Pointer},
+        sys::{install_hook, read, read_pointer, sys_error::SysResult, write, write_bytes},
     },
 };
 
@@ -217,6 +217,17 @@ impl StutterFix {
             .write::<u8>(state as u8)
     }
 }
+
+/// Whether the game hands out achievements.
+fn awards_achievements() -> SysResult<Pointer> {
+    read_pointer(BasePointer::CsTrophyImp)
+        .read_ptr(0x8)
+        .add_offset(0x4c)
+}
+toggle_command!(DisableAchievements {
+    is: { awards_achievements().read::<u8>().map(|val| val == 0) }
+    set(state): { Ok(awards_achievements().write::<u8>(!state as u8)?) }
+});
 
 value_command!(GameSpeed, f32 {
     get: {

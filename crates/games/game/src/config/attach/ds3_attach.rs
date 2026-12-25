@@ -21,4 +21,5 @@ pub struct Ds3AttachConfig {
     pub FpsCap: Option<f32>,
     pub GameSpeed: Option<f32>,
     pub AccessFullShops: bool,
+    pub StutterFix: bool,
 }

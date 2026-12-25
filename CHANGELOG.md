@@ -13,6 +13,11 @@ since your build.
   and choose "Change icon…", or press B on a save. Search 7TV by a part of a
   name, typos allowed, or paste a link, an emote's ID or a file's path. Icons
   stay when you rename or move something, and work offline afterwards.
+- Dark Souls II: "No Baby Jumps" makes a running jump always go its full
+  distance, and "No Double Click" turns off actions bound to a double click,
+  which delay the ones of a single click.
+- Dark Souls III: "Stutter Fix", like the one in Elden Ring.
+- Elden Ring: "No Achievements".
 
 ### Fixed
 

@@ -22,7 +22,7 @@ Offsets per version live in `src/offsets/module_offsets/versions.tsv`.
 
 Written with AI as part of [veyveytool](../../../README.md#credits), using [gubtool](https://github.com/scolopendraa/gubtool) (GPL-3.0) as a reference, and addresses from [SilkySouls3](https://github.com/borgCode/SilkySouls3) (MIT).
 
-How hits are counted ports
+How hits are counted and `StutterFix` port
 [AutoHitCounter](https://github.com/borgCode/AutoHitCounter) (MIT,
 Shilkey/borgCode; license kept in
 [`src/resources/LICENSE.AutoHitCounter`](src/resources/LICENSE.AutoHitCounter)).

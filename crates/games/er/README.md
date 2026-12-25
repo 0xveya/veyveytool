@@ -39,7 +39,7 @@ practice controls, debug views and boss hooks port
 [TarnishedTool](https://github.com/borgCode/TarnishedTool) (MIT, Shilkey/borgCode;
 license kept in [`src/resources/LICENSE.TarnishedTool`](src/resources/LICENSE.TarnishedTool)).
 
-How hits are counted ports
+How hits are counted and `DisableAchievements` port
 [AutoHitCounter](https://github.com/borgCode/AutoHitCounter) (MIT,
 Shilkey/borgCode; license kept in
 [`src/resources/LICENSE.AutoHitCounter`](src/resources/LICENSE.AutoHitCounter)).

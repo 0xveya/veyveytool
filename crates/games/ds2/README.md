@@ -28,7 +28,7 @@ with `resources/asm_vanilla`, and `resources/scholar_patterns.tsv` with
 
 Written with AI as part of [veyveytool](../../../README.md#credits), using [gubtool](https://github.com/scolopendraa/gubtool) (GPL-3.0) as a reference, and addresses from [SilkySouls2](https://github.com/borgCode/SilkySouls2) (MIT).
 
-How hits are counted ports
+How hits are counted, `NoBabyJumps` and `DisableDoubleClick` port
 [AutoHitCounter](https://github.com/borgCode/AutoHitCounter) (MIT,
 Shilkey/borgCode; license kept in
 [`src/resources/LICENSE.AutoHitCounter`](src/resources/LICENSE.AutoHitCounter)).

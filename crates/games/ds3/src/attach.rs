@@ -59,6 +59,7 @@ impl_attach_field_bool!(GuaranteedDrop, utility);
 impl_attach_field_option!(FpsCap, utility, f32);
 impl_attach_field_option!(GameSpeed, utility, f32);
 impl_attach_field_bool!(AccessFullShops, utility);
+impl_attach_field_bool!(StutterFix, utility);
 
 #[linkme::distributed_slice]
 static DARK_SOULS_3_ATTACH_ENTRIES: [&'static dyn AttachEntry];

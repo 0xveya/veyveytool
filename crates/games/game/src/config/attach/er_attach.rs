@@ -26,6 +26,7 @@ pub struct ErAttachConfig {
     pub MuteMusic: bool,
     pub DisableAreaWelcomeMessage: bool,
     pub StutterFix: bool,
+    pub DisableAchievements: bool,
     pub MapInCombat: bool,
     pub TravelInDungeons: bool,
     pub DrawHitboxes: bool,

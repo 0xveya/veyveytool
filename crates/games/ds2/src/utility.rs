@@ -1,7 +1,7 @@
 use {
     crate::{
         camera,
-        code_switch::CodeSwitch,
+        code_switch::{CodeSwitch, ensure_known},
         game_state::{self, StateFlag},
         mem::*,
         offsets::{
@@ -9,7 +9,7 @@ use {
             game_manager_imp::{
                 self, game_data_manager_offsets::clearcount_ptr_offsets, save_load_system_offsets,
             },
-            module_offsets::{Data, Function, Hook, Patch},
+            module_offsets::{BasePointer, Data, Function, Hook, Patch},
         },
         pointer_cache::ResolvedPtr,
         resources::asm_function,
@@ -17,11 +17,11 @@ use {
     },
     veyveytool_game::{toggle_command, unit_command, value_command},
     veyveytool_memory::{
-        address::{Address, ChainReadExt, POINTER},
+        address::{Address, ChainReadExt, POINTER, Pointer},
         attached::is_32,
         sys::{
             call::Convention,
-            install_hook, install_hook_and_patch_return_offset, read,
+            install_hook, install_hook_and_patch_return_offset, read, read_pointer,
             sys_error::{SysError, SysResult},
             write, write_bytes,
         },
@@ -180,6 +180,58 @@ toggle_command!(DisableBackstep {
         let bytes = if state { [0x30, 0xc0, 0x90] } else { DISABLE_BACKSTEP_ORIGINAL };
         Ok(write_bytes(Patch::NoBackstep, &bytes)?)
     }
+});
+
+/// Works out how fast a jump goes, from how fast the player is right then.
+fn jump_speed() -> &'static [u8] {
+    match is_32() {
+        true => &[0x0f, 0x51, 0xc0, 0x0f, 0x29, 0x45, 0xb0],
+        false => &[0x0f, 0x29, 0x44, 0x24, 0x20],
+    }
+}
+toggle_command!(NoBabyJumps {
+    is: { Ok(read::<u8>(Hook::JumpSpeed)? == 0xe9) }
+
+    set(state): {
+        let original = jump_speed();
+        if state == NoBabyJumps.is()? {
+            return Ok(());
+        }
+        if !state {
+            return Ok(write_bytes(Hook::JumpSpeed, original)?);
+        }
+        ensure_known(Hook::JumpSpeed, &[original])?;
+        let mut fun = asm_function("jump_speed");
+        fun.patch::<POINTER>("game_man_imp", BasePointer::GameManagerImp);
+        Ok(install_hook_and_patch_return_offset(
+            fun,
+            CaveAddr::JumpSpeedHook,
+            Hook::JumpSpeed,
+            original.len() as u64,
+        )?)
+    }
+});
+
+/// Whether the game ignores the actions bound to a double click, which delay
+/// the ones of a single click.
+fn no_double_click() -> SysResult<Pointer> {
+    let app = read_pointer(BasePointer::KatanaMainApp);
+    match is_32() {
+        true => app
+            .read_ptr(0x3c)
+            .read_ptr(0x0)
+            .read_ptr(0x4)
+            .add_offset(0x39),
+        false => app
+            .read_ptr(0x60)
+            .read_ptr(0x0)
+            .read_ptr(0x8)
+            .add_offset(0x6d),
+    }
+}
+toggle_command!(DisableDoubleClick {
+    is: { no_double_click().read::<u8>().map(|val| val != 0) }
+    set(state): { Ok(no_double_click().write::<u8>(state as u8)?) }
 });
 
 const ALL_NO_AI: CodeSwitch = CodeSwitch {

@@ -2,7 +2,7 @@ use {
     crate::{
         offsets::{
             code_cave::CaveAddr,
-            module_offsets::{Data, Hook, Patch},
+            module_offsets::{BasePointer, Data, Hook, Patch},
         },
         pointer_cache::ResolvedPtr,
         resources::ASM,
@@ -14,7 +14,7 @@ use {
     },
     veyveytool_memory::{
         address::{ChainReadExt, Pointer},
-        sys::{install_hook, read, sys_error::SysResult, write, write_bytes},
+        sys::{install_hook, read, read_pointer, sys_error::SysResult, write, write_bytes},
     },
 };
 
@@ -44,6 +44,15 @@ toggle_command!(DisableCameraFollow {
         Ok(write::<[u8; 8]>(Patch::CameraRotation, bytes)?)
     }
 });
+
+toggle_command!(StutterFix {
+    is: { steam_input().read::<u8>().map(|val| val != 0) }
+    set(state): { Ok(steam_input().write::<u8>(state as u8)?) }
+});
+
+fn steam_input() -> SysResult<Pointer> {
+    read_pointer(BasePointer::UserInputManager).add_offset(0x24b)
+}
 
 value_command!(ClearCount, u32 {
     get: {
