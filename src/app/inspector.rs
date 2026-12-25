@@ -62,7 +62,7 @@ pub(super) fn title_of(game: Game) -> Option<Title> {
     }
 }
 
-fn game_of(title: Title) -> Option<Game> {
+pub(super) fn game_of(title: Title) -> Option<Game> {
     match title {
         Title::DarkSoulsRemastered | Title::DarkSoulsPtde => Some(Game::DarkSouls1),
         Title::DarkSouls2Scholar => Some(Game::DarkSouls2),

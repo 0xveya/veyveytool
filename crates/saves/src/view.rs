@@ -47,6 +47,15 @@ pub struct Linked {
 }
 
 /// A save that's for a run.
+/// A note on an entry.
+#[derive(Clone, Debug)]
+pub struct Noted {
+    pub entry: EntryId,
+    pub name: String,
+    pub game: String,
+    pub text: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct Paired {
     pub save: EntryId,
@@ -79,6 +88,8 @@ pub struct View {
     pub linked: Vec<Linked>,
     /// What every entry of every game is about, as text to search.
     pub about: HashMap<EntryId, String>,
+    /// The notes of every entry of every game.
+    pub notes: Vec<Noted>,
     /// The runs of every save of every game.
     pub paired: Vec<Paired>,
     /// The values in use per field, and the tags as [`meta::TAG_KEY`].
@@ -342,6 +353,14 @@ impl View {
                 self.paired.extend(own);
             } else {
                 around.extend(meta.runs.iter().map(|pair| (id, pair.clone())));
+            }
+            if !meta.note.is_empty() {
+                self.notes.push(Noted {
+                    entry: id,
+                    name: entry.name().to_string_lossy().into_owned(),
+                    game: self.places[&profile.id()].0.clone(),
+                    text: meta.note.clone(),
+                });
             }
             let about = meta.text();
             if !about.is_empty() {

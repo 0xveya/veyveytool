@@ -42,6 +42,8 @@ pub(super) struct Palette {
     pub(super) icons: bool,
     /// One of bawa's windows, which takes its keys until a search is typed.
     pub(super) window: Option<veyveytool_saves::keys::Window>,
+    /// It looks for notes, which are shown beside the list.
+    pub(super) notes: Option<notes::NoteSearch>,
 }
 
 impl Palette {
@@ -220,6 +222,7 @@ impl Desktop {
             typed: None,
             icons: false,
             window: None,
+            notes: None,
         };
         palette.pick();
         self.saves.clear_count();
@@ -250,6 +253,7 @@ impl Desktop {
             typed: None,
             icons: false,
             window: None,
+            notes: None,
         };
         palette.pick();
         self.saves.clear_count();
@@ -389,6 +393,7 @@ mod tests {
             typed: None,
             icons: false,
             window: None,
+            notes: None,
         }
     }
 

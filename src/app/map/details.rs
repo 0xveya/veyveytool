@@ -590,11 +590,15 @@ impl Desktop {
                         .active_mut(edition)
                         .edit(&note_target, |n| n.note = value);
                     this.schedule_instances_save(cx);
-                    let about = About::place(edition, note_target.clone());
+                    let about = About::place(edition, instance_id, note_target.clone());
                     this.refresh_note(state, about, cx);
                 }
             });
-            self.refresh_note(&state, About::place(edition, target.clone()), cx);
+            self.refresh_note(
+                &state,
+                About::place(edition, instance_id, target.clone()),
+                cx,
+            );
             self.maps.notes.insert(
                 key.clone(),
                 NotesEntry {

@@ -14,6 +14,10 @@ since your build.
 - Type `[[` or `@` in a note to link something: attacks and acts of the boss with
   their picture, places, items, workspaces, runs, saves and other notes. The list
   narrows as you type. A link shows the name of an attack, not its number.
+- Find any note with Ctrl+Shift+N, or search in every line of all of them with
+  Ctrl+Shift+F: of bosses, places on the map, workspaces, splits and saves. The
+  note is shown beside the list, and Enter goes to the line. `@er` first looks in
+  one game only, and patterns like `roll|dodge` work.
 
 ### Changed
 

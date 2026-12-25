@@ -24,6 +24,10 @@ pub enum Destination {
     EventLog,
     /// Taking over what other tools have.
     Import,
+    /// Looking for a note, by its name or in the text of all.
+    Notes {
+        in_text: bool,
+    },
 }
 #[derive(Clone, Debug)]
 pub struct Entry {
@@ -110,6 +114,8 @@ impl Index {
             ("Scan", Destination::Scan),
             ("Detach", Destination::Detach),
             ("Event log", Destination::EventLog),
+            ("Find a note", Destination::Notes { in_text: false }),
+            ("Search in every note", Destination::Notes { in_text: true }),
         ] {
             add(label.into(), "Command".into(), destination, '>');
         }

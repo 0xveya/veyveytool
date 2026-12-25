@@ -323,6 +323,10 @@ impl Saves {
             .collect()
     }
 
+    pub(super) fn every_note(&self) -> &[veyveytool_saves::Noted] {
+        &self.view.notes
+    }
+
     /// Every save of the game: its entry, path and profile.
     pub(super) fn every_save(&self) -> impl Iterator<Item = &(EntryId, String, String)> {
         self.view.finder.iter()

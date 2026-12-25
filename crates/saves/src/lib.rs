@@ -30,5 +30,5 @@ pub use bawa_core::{
 };
 pub use migrate::{Migrated, migrate};
 pub use organizer::{Imported, Loaded, Organizer, RunOrder, is_v0};
-pub use view::{GameRow, Linked, Node, Paired, ProfileRow, View};
+pub use view::{GameRow, Linked, Node, Noted, Paired, ProfileRow, View};
 pub use worker::{Answer, Describe, Event, Request, Worker};

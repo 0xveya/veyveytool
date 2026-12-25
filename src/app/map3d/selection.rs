@@ -365,7 +365,8 @@ impl Desktop {
             state.set_value(text, window, cx);
             state
         });
-        self.refresh_note(&state, About::place(edition, target.clone()), cx);
+        let notes = self.maps.instances.active_mut(edition).id;
+        self.refresh_note(&state, About::place(edition, notes, target.clone()), cx);
         let label = label.to_owned();
         let subscription = cx.subscribe_in(&state, window, move |this, state, event, _, cx| {
             if let InputEvent::Change = event {
@@ -377,7 +378,7 @@ impl Desktop {
                     }
                 });
                 this.schedule_instances_save(cx);
-                this.refresh_note(state, About::place(edition, target.clone()), cx);
+                this.refresh_note(state, About::place(edition, notes, target.clone()), cx);
             }
         });
         NotesEntry {

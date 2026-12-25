@@ -1,8 +1,10 @@
 //! The text box of every note, with Vim's keys if they're on.
+mod finder;
 mod links;
 mod suggest;
 
 use super::*;
+pub(super) use finder::NoteSearch;
 use gpui::base::input::{InlineToken, InputContent};
 use gpui::component::input::{Textarea, TextareaState};
 pub(super) use links::{About, NoteKey};
@@ -41,7 +43,7 @@ struct Editor {
     /// The line that shows its links as they're written.
     raw: Option<Range<usize>>,
     /// What there was to link to when they were read.
-    linkable: [usize; 4],
+    linkable: [usize; 6],
     /// Where the cursor was after the last change.
     written: Option<usize>,
     /// Where the list of suggestions was closed, so that it stays closed.
@@ -62,7 +64,7 @@ impl Editor {
             message: None,
             tokens: Vec::new(),
             raw: None,
-            linkable: [0; 4],
+            linkable: [0; 6],
             written: None,
             closed: None,
         }
@@ -101,6 +103,7 @@ pub(super) struct NoteEditors {
     pub(super) settings: NoteSettings,
     editors: HashMap<EntityId, Editor>,
     suggest: Option<suggest::Suggest>,
+    jump: Option<finder::Jump>,
 }
 
 impl NoteEditors {
@@ -109,6 +112,7 @@ impl NoteEditors {
             settings,
             editors: HashMap::new(),
             suggest: None,
+            jump: None,
         }
     }
 
@@ -386,10 +390,11 @@ impl Desktop {
         state: &Entity<TextareaState>,
         text_box: Textarea,
         size: EditorSize,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let is_focused = state.read(cx).focus_handle(cx).is_focused(window);
+        self.arrive(state, window, cx);
         self.read_new_links(state, cx);
         self.show_raw_line(state, is_focused, cx);
         self.update_suggest(state, is_focused, cx);

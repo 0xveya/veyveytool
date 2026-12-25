@@ -231,7 +231,8 @@ impl Desktop {
                             .active_mut(geometry.game)
                             .edit(&annotation, |n| n.note = value);
                         self.schedule_instances_save(cx);
-                        let about = About::place(geometry.game, annotation);
+                        let notes = self.maps.instances.active_mut(geometry.game).id;
+                        let about = About::place(geometry.game, notes, annotation);
                         self.refresh_note(&state, about, cx);
                     }
                 }

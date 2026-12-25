@@ -45,7 +45,9 @@ impl Desktop {
                 (entry.label.clone(), entry.detail.clone())
             }
         };
+        let found = palette.notes.as_ref().and_then(|notes| notes.marks(index));
         let (in_title, in_detail) = match &mut palette.finder {
+            _ if found.is_some() => (found.unwrap_or_default(), Vec::new()),
             Some(finder) if !picks_icon && !palette.query.trim().is_empty() => {
                 finder.marks(&title, &detail)
             }
@@ -143,6 +145,10 @@ impl Desktop {
         } else if let Some(palette) = &self.ui.palette
             && !picks_icon
         {
+            if let Some(notes) = &palette.notes {
+                let other = if notes.in_text { "Names" } else { "Text" };
+                keys.push(("Ctrl+F".into(), other));
+            }
             let prefixes = palette.prefixes().iter();
             keys.extend(prefixes.map(|(sign, name)| ((*sign).to_owned(), *name)));
         }
@@ -165,6 +171,7 @@ impl Desktop {
         let shown_items = palette.picked.len();
         let query_empty = query.trim().is_empty();
         let picks_icon = palette.icons;
+        let finds_notes = palette.notes.is_some();
         let count_badge = (only_items && !picks_icon).then(|| {
             if query_empty {
                 format!("{total_items}")
@@ -179,9 +186,10 @@ impl Desktop {
         let viewport_h = scale::units(window.viewport_size().height);
         let max_rows = ((viewport_h * 0.72 - 104.).max(RESULT * 3.) / RESULT).floor() as usize;
         let visible_rows = count.clamp(1, max_rows.max(3));
-        let results_h = if picks_icon {
+        let results_h = if picks_icon || finds_notes {
             // The same while a search runs.
-            dp(max_rows.clamp(3, 8) as f32 * RESULT + 16.)
+            let most = if finds_notes { 11 } else { 8 };
+            dp(max_rows.clamp(3, most) as f32 * RESULT + 16.)
         } else if count == 0 {
             dp(56.)
         } else {
@@ -237,6 +245,7 @@ impl Desktop {
             .h_full()
             .into_any_element()
         };
+        let preview = self.note_preview();
         let keys = self.palette_keys(picker).into_iter().map(|(key, name)| {
             row()
                 .gap_2()
@@ -261,7 +270,7 @@ impl Desktop {
                 )
                 .child(
                     column()
-                        .w(dp(620.))
+                        .w(dp(if finds_notes { 1000. } else { 620. }))
                         .max_w(relative(0.92))
                         .max_h(relative(0.84))
                         .bg(rgb(SURFACE))
@@ -285,13 +294,35 @@ impl Desktop {
                                 .children(count_badge.map(|c| muted(c).text_size(dp(11.)))),
                         )
                         .child(
-                            div()
-                                .relative()
+                            row()
+                                .items_start()
                                 .h(results_h)
                                 .min_h_0()
-                                .py_2()
-                                .child(results)
-                                .vertical_scrollbar(&scroll),
+                                .child(
+                                    div()
+                                        .relative()
+                                        .map(|list| match finds_notes {
+                                            true => list.w(relative(0.45)),
+                                            false => list.w_full(),
+                                        })
+                                        .h_full()
+                                        .py_2()
+                                        .child(results)
+                                        .vertical_scrollbar(&scroll),
+                                )
+                                .when(finds_notes, |results| {
+                                    results.child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .h_full()
+                                            .py_3()
+                                            .border_l_1()
+                                            .border_color(rgb(BORDER))
+                                            .overflow_hidden()
+                                            .children(preview),
+                                    )
+                                }),
                         )
                         .child(
                             column()

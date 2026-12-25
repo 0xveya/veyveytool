@@ -170,7 +170,11 @@ enum Action {
     ExportLayout(FeatureContext),
     ImportLayout(FeatureContext),
     OpenCustom(u64),
-    OpenNote(NoteKey),
+    OpenNote(NoteKey, Option<std::ops::Range<usize>>),
+    /// Find a note by its name, or by what's in it.
+    FindNote {
+        in_text: bool,
+    },
     OpenRun(String),
     /// Open a workspace with its name selected for typing.
     RenameCustom(u64),

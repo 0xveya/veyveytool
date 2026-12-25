@@ -670,6 +670,17 @@ impl Desktop {
             .child(modes)
             .child(vim)
             .child(div().flex_1())
+            .child(
+                self.icon_button(
+                    format!("note-find-{id}"),
+                    "search",
+                    "Search in every note · Ctrl+Shift+F",
+                    Action::FindNote { in_text: true },
+                    true,
+                    cx,
+                )
+                .xsmall(),
+            )
             .children(self.save_indicator(target))
             .children(extra)
     }

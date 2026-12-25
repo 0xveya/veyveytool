@@ -10,6 +10,8 @@ impl Desktop {
                     ("Collapse / expand sidebar", "Ctrl+B"),
                     ("Back / forward", "Ctrl+O / Ctrl+I"),
                     ("Search jump history", "Ctrl+Shift+K"),
+                    ("Find a note", "Ctrl+Shift+N"),
+                    ("Search in every note", "Ctrl+Shift+F"),
                     ("Search a list instead of opening it", "Shift+click"),
                     ("Half a page down / up in a list", "Ctrl+D / Ctrl+U"),
                     ("Return from Settings", "Esc"),

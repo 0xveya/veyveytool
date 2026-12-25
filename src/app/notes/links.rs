@@ -15,7 +15,8 @@ pub(in crate::app) enum NoteKey {
     Workspace(u64),
     #[cfg(feature = "inspector")]
     Strategy(Title, u64),
-    Place(GameEdition, AnnotationTarget),
+    /// On the map, in the notes with this number.
+    Place(GameEdition, u64, AnnotationTarget),
     Save(EntryId),
     Split {
         run: String,
@@ -31,9 +32,9 @@ pub(in crate::app) struct About {
 }
 
 impl About {
-    pub(in crate::app) fn place(game: GameEdition, place: AnnotationTarget) -> Self {
+    pub(in crate::app) fn place(game: GameEdition, notes: u64, place: AnnotationTarget) -> Self {
         Self {
-            key: NoteKey::Place(game, place),
+            key: NoteKey::Place(game, notes, place),
             games: vec![game],
         }
     }
@@ -92,7 +93,7 @@ impl Desktop {
             kind: "note",
             name: note.title.clone(),
             detail: format!("note · {}", title.short().to_uppercase()),
-            action: Action::OpenNote(NoteKey::Strategy(title, note.id)),
+            action: Action::OpenNote(NoteKey::Strategy(title, note.id), None),
         }));
         found.extend(self.workspaces.store.entries.iter().map(|workspace| Named {
             kind: "workspace",
@@ -120,13 +121,15 @@ impl Desktop {
     }
 
     /// Changes with what there is to link to, which loads after the notes.
-    pub(super) fn linkable(&self) -> [usize; 4] {
+    pub(super) fn linkable(&self) -> [usize; 6] {
         #[cfg(feature = "inspector")]
-        let strategy = self.strategy_notes().count();
+        let (strategy, [bosses, moves]) = (self.strategy_notes().count(), self.known_attacks());
         #[cfg(not(feature = "inspector"))]
-        let strategy = 0;
+        let (strategy, [bosses, moves]) = (0, [0; 2]);
         [
             strategy,
+            bosses,
+            moves,
             self.workspaces.store.entries.len(),
             self.saves.runs.entries.len(),
             self.saves.every_save().count(),
@@ -180,7 +183,7 @@ impl Desktop {
     }
 
     /// Opens a note where it's shown.
-    pub(in crate::app) fn go_to_note(
+    pub(super) fn go_to_note(
         &mut self,
         note: NoteKey,
         window: &mut Window,
@@ -190,8 +193,11 @@ impl Desktop {
             NoteKey::Workspace(id) => self.action(Action::OpenCustom(id), window, cx),
             #[cfg(feature = "inspector")]
             NoteKey::Strategy(title, id) => self.open_strategy(title, id, window, cx),
-            NoteKey::Place(game, place) => {
-                let game = game.backend();
+            NoteKey::Place(edition, notes, place) => {
+                let game = edition.backend();
+                if (self.maps.instances.active(edition)).is_none_or(|active| active.id != notes) {
+                    self.map_action(map::MapAction::Instance(game, notes), window, cx);
+                }
                 let index = self.geometry(game).and_then(|geometry| {
                     let mut places = geometry.pack.places.iter();
                     places.position(|p| geometry.pack.annotation_target(p) == place)

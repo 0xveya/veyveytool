@@ -68,6 +68,7 @@ veyveytool-update = { path = "crates/update" }
 veyveytool-fights = { path = "crates/fights" }
 veyveytool-emotes = { path = "crates/emotes", optional = true }
 veyveytool-fuzzy = { path = "crates/fuzzy" }
+veyveytool-grep = { path = "crates/grep" }
 veyveytool-icons = { path = "crates/icons" }
 veyveytool-hits = { path = "crates/hits" }
 veyveytool-hit-post = { path = "crates/hit-post" }

@@ -8293,6 +8293,7 @@ dependencies = [
  "veyveytool-formats",
  "veyveytool-fuzzy",
  "veyveytool-gpu",
+ "veyveytool-grep",
  "veyveytool-hit-post",
  "veyveytool-hits",
  "veyveytool-hotkeys",
@@ -8631,6 +8632,13 @@ dependencies = [
  "veyveytool-textures",
  "veyveytool-viewport",
  "wgpu",
+]
+
+[[package]]
+name = "veyveytool-grep"
+version = "0.1.0"
+dependencies = [
+ "regex",
 ]
 
 [[package]]

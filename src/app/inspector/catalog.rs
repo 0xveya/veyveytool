@@ -79,7 +79,10 @@ impl Desktop {
                                         .enemies
                                         .catalogs
                                         .insert(title, Load::Ready(catalog));
+                                    // The one the boss was opened for.
+                                    let note = this.inspector.notes.open;
                                     this.select_enemy(title, chr, cx);
+                                    this.inspector.notes.open = note;
                                     if let Some(id) = animation {
                                         this.inspector.encounters[title].playback.start(id);
                                     }
@@ -128,7 +131,11 @@ impl Desktop {
     pub(super) fn select_model(&mut self, title: Title, chr: u32, cx: &mut Context<Self>) {
         let id = match self.inspector.enemies.catalogs.get(&title) {
             Some(Load::Ready(catalog)) => catalog.enemy(chr).map(|enemy| enemy.id),
-            _ => None,
+            // Chosen once the list is there.
+            _ => {
+                self.inspector.enemies.pending = Some(format!("c{chr:04}"));
+                None
+            }
         };
         if let Some(id) = id {
             self.select_enemy(title, id, cx);
@@ -188,6 +195,14 @@ impl Desktop {
             });
         })
         .detach();
+    }
+
+    /// Changes when the names of a boss' attacks may have.
+    pub(in crate::app) fn known_attacks(&self) -> [usize; 2] {
+        let titles = Title::ALL.into_iter();
+        let loaded = titles.filter(|title| self.current(*title).is_some());
+        // Some names come with the model.
+        [loaded.count(), self.inspector.enemies.travels.len()]
     }
 
     pub(super) fn current(&self, title: Title) -> Option<Arc<EnemyData>> {

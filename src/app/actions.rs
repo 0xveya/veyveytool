@@ -44,7 +44,8 @@ fn location_of(destination: &Destination, from: Location) -> Option<Location> {
         | Destination::Detach
         | Destination::Theme(_)
         | Destination::Copy(_)
-        | Destination::Import => return None,
+        | Destination::Import
+        | Destination::Notes { .. } => return None,
     })
 }
 
@@ -173,7 +174,8 @@ impl Desktop {
             Action::RestartApp => self.restart(window, cx),
             Action::NoteMode(mode) => self.persistence.note_mode = mode,
             Action::NoteVim(is_on) => self.set_vim(is_on, cx),
-            Action::OpenNote(note) => self.go_to_note(note, window, cx),
+            Action::OpenNote(note, place) => self.open_note_at(note, place, window, cx),
+            Action::FindNote { in_text } => self.find_note(in_text, window, cx),
             Action::OpenRun(run) => {
                 self.go(Location {
                     tab: Tab::Hits,
@@ -284,6 +286,7 @@ impl Desktop {
             Destination::Scan => self.request(Request::Scan),
             Destination::Detach => self.request(Request::Detach),
             Destination::Import => self.open_wizard(cx),
+            Destination::Notes { in_text } => return self.find_note(in_text, window, cx),
             Destination::Theme(appearance) => match appearance.save() {
                 Ok(()) => {
                     self.ui.appearance = appearance;

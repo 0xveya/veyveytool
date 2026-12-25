@@ -95,6 +95,7 @@ impl Desktop {
                         Ok(book) => {
                             this.inspector.notes.book = book;
                             this.inspector.notes.ready = true;
+                            this.reload_note_search();
                         }
                         Err(error) => {
                             this.inspector.notes.failed = true;
@@ -363,6 +364,12 @@ impl Desktop {
             self.select_model(title, boss, cx);
         }
         self.inspector.notes.open = Some(id);
+        // The pane is small beside the fight.
+        let context = self.context();
+        let pane =
+            veyveytool_core::custom::Slot::pane(context, Pane::Inspector(InspectorPane::Notes));
+        let notes = (panes::Scope::Feature(context), pane);
+        self.action(Action::ZoomPane(Some(notes)), window, cx);
     }
 
     /// Follow a `[[...]]` link: attacks open their timeline, media open.

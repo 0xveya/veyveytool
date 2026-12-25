@@ -73,6 +73,10 @@ enum KeyCommand {
     PaletteMove(isize),
     PaletteRun(usize),
     SearchHistory,
+    /// The picker of notes, by name or by what's in them.
+    FindNote {
+        in_text: bool,
+    },
     Tab(Tab),
     Feature(Section),
     /// Go to the page before or after this one.
@@ -132,6 +136,11 @@ fn command(pressed: Pressed, screen: &Screen) -> Option<KeyCommand> {
         }
         "k" if modifiers == (Modifiers::CTRL | Modifiers::SHIFT) => {
             return Some(KeyCommand::SearchHistory);
+        }
+        "n" | "f" if modifiers == (Modifiers::CTRL | Modifiers::SHIFT) => {
+            return Some(KeyCommand::FindNote {
+                in_text: key == "f",
+            });
         }
         _ => {}
     }
@@ -320,10 +329,15 @@ impl Desktop {
             KeyCommand::SwitchLibrary => {
                 Action::Library(context, other_library(self.workspace.feature().library))
             }
+            KeyCommand::FindNote { in_text } => Action::FindNote { in_text },
             KeyCommand::MovePane => match self.moved_pane(window) {
                 Some(action) => action,
                 None => return false,
             },
+            // Between the names of notes and what's in them.
+            KeyCommand::Find if let Some(in_text) = self.finds_notes() => {
+                Action::FindNote { in_text: !in_text }
+            }
             KeyCommand::Find if self.has_local_search() => {
                 self.focus_field(Field::Filter, window, cx);
                 return true;

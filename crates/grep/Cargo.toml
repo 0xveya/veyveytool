@@ -1,0 +1,13 @@
+[package]
+name = "veyveytool-grep"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Finds lines in many texts at once, like grep does in files"
+
+[lints]
+workspace = true
+
+[dependencies]
+regex = "1"
