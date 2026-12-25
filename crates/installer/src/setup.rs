@@ -1,4 +1,4 @@
-use crate::import::{self, Offer};
+use crate::import::{self, Chosen, Offer};
 use crate::{Layout, REPOSITORY, system};
 use anyhow::{Context, Result, bail};
 use std::io::ErrorKind;
@@ -162,16 +162,21 @@ impl Setup {
         Ok(())
     }
 
-    /// What the installed app can take over from other tools.
-    pub fn offers(&self, cancel: &AtomicBool) -> Result<Vec<Offer>> {
-        import::offers(&self.layout.executable, cancel)
+    /// What the installed app can take over from other tools, on this computer
+    /// or in a file or folder.
+    pub fn offers(&self, from: Option<&Path>, cancel: &AtomicBool) -> Result<Vec<Offer>> {
+        import::offers(&self.layout.executable, from, cancel)
     }
 
-    /// Has the installed app import the offers with these ids and returns what
+    /// Has the installed app import what was chosen and returns what
     /// it says about it. `progress` gets how many files are done, and of how
     /// many. The app finishes on its own if setup ends early.
-    pub fn import(&self, ids: &[String], progress: &mut dyn FnMut(usize, usize)) -> Result<String> {
-        import::import(&self.layout.executable, ids, progress)
+    pub fn import(
+        &self,
+        chosen: &Chosen,
+        progress: &mut dyn FnMut(usize, usize),
+    ) -> Result<String> {
+        import::import(&self.layout.executable, chosen, progress)
     }
 
     /// Starts the installed app, which goes on when setup ends. On Windows this

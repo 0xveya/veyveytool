@@ -115,6 +115,36 @@ pub fn checkbox(
         )
 }
 
+/// Shows or hides the rest of what `label` names.
+pub fn fold(id: impl Into<ElementId>, label: SharedString, is_open: bool) -> Button {
+    let what = if is_open { "Less" } else { "More" };
+    let shape = canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            let at = |x: f32, y: f32| bounds.origin + point(px(x), px(y));
+            let (edge, middle) = if is_open { (8., 4.) } else { (4., 8.) };
+            let mut path = PathBuilder::stroke(px(1.8));
+            path.move_to(at(2., edge));
+            path.line_to(at(6., middle));
+            path.line_to(at(10., edge));
+            if let Ok(path) = path.build() {
+                window.paint_path(path, rgb(MUTED));
+            }
+        },
+    );
+    Button::new(id)
+        .accessibility_label(format!("{label}: {what}"))
+        .cursor_pointer()
+        .flex_none()
+        .size(px(30.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(transparent_black())
+        .focus_visible(|button| button.border_color(rgb(BORDER_STRONG)))
+        .hover(|button| button.bg(rgb(HOVER)))
+        .child(shape.size(px(12.)))
+}
+
 /// A list that scrolls. It fades at an edge that hides more; the bar beside it
 /// is as visible as `shown`.
 pub fn scrolling(

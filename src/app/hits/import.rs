@@ -131,11 +131,23 @@ impl Desktop {
         run: Option<usize>,
         cx: &mut Context<Self>,
     ) {
-        let imported = self.take_counter(found, run, cx);
+        let imported = self.take_counter(found, run, false, cx);
         let is_error = !imported.errors.is_empty();
         let text = [imported.messages, imported.errors].concat().join("; ");
         self.set_status(text, is_error);
         cx.notify();
+    }
+
+    /// What an import would add to.
+    pub(in crate::app) fn what_counts_here(&self) -> Result<Here> {
+        Ok(Here {
+            runs: self.saves.runs.clone(),
+            tallies: self.hits.board.tallies().clone(),
+            kept: self.hits.kept.clone(),
+            hotkeys: self.hotkeys.config.clone(),
+            overlay: self.hits.overlay.settings().clone(),
+            library: library()?,
+        })
     }
 
     /// Takes over a single run, or everything.
@@ -143,24 +155,17 @@ impl Desktop {
         &mut self,
         found: &Found,
         run: Option<usize>,
+        may_replace: bool,
         cx: &mut Context<Self>,
     ) -> Imported {
-        let library = match library() {
-            Ok(library) => library,
+        let mut here = match self.what_counts_here() {
+            Ok(here) => here,
             Err(error) => {
                 return Imported {
                     errors: vec![format!("{error:#}")],
                     ..Imported::default()
                 };
             }
-        };
-        let mut here = Here {
-            runs: self.saves.runs.clone(),
-            tallies: self.hits.board.tallies().clone(),
-            kept: self.hits.kept.clone(),
-            hotkeys: self.hotkeys.config.clone(),
-            overlay: self.hits.overlay.settings().clone(),
-            library,
         };
         let mut imported = Imported::default();
         let mut single;
@@ -174,7 +179,7 @@ impl Desktop {
             }
             None => (found, wanted(found)),
         };
-        here.take(found, &runs, false, &mut imported);
+        here.take(found, &runs, may_replace, &mut imported);
         let shown = (runs.first())
             .and_then(|_| found.current.filter(|at| runs.contains(at)))
             .or(runs.first().copied())

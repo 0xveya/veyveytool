@@ -64,6 +64,16 @@ impl super::Saves {
         self.sources.is_searched.then(|| ready.collect())
     }
 
+    /// Makes sources that were found elsewhere known here.
+    pub(in crate::app) fn add_sources(&mut self, sources: impl Iterator<Item = Source>) {
+        for source in sources {
+            match self.sources.get_mut(&source.id) {
+                Some(known) => *known = source,
+                None => self.sources.found.push(source),
+            }
+        }
+    }
+
     /// How many saves are imported, and of how many, while an import runs.
     pub(in crate::app) fn progress(&self) -> Option<(usize, usize)> {
         self.progress

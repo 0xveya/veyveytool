@@ -1,7 +1,7 @@
 //! What stands below the title of each page. A page that is leaving is drawn
 //! too while it fades, so everything here takes the page to draw.
 use super::page::{Job, Page};
-use super::{MUTED, SetupWindow, widgets};
+use super::{MUTED, SetupWindow, offers, widgets};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -59,10 +59,10 @@ impl SetupWindow {
                 Action::new("Uninstall", UNINSTALL).tip("Settings and saves stay")
             }
             Page::Working { .. } => return None,
-            Page::Offers(offers) if offers.iter().any(|(_, ticked)| *ticked) => {
+            Page::Offers { choices, .. } if choices.iter().any(|choice| choice.row.is_ticked) => {
                 Action::new("Import", Self::import_ticked)
             }
-            Page::Offers(_) => Action::new("Continue", SKIP_IMPORT),
+            Page::Offers { .. } => Action::new("Continue", SKIP_IMPORT),
             Page::Installed { .. } => Action::new("Open veyveytool", OPEN),
             Page::Uninstalled => Action::new("Close", CLOSE),
             Page::Failed { job, .. } => {
@@ -78,8 +78,9 @@ impl SetupWindow {
         })
     }
 
-    fn second(page: &Page) -> Option<Action> {
-        Some(match page {
+    /// The quiet buttons below it.
+    fn others(page: &Page) -> Vec<Action> {
+        let others = match page {
             Page::Start { installed: true } => Action::new("Uninstall", |this, window, cx| {
                 this.show(Page::ConfirmUninstall, window, cx);
             }),
@@ -89,14 +90,19 @@ impl SetupWindow {
             Page::ConfirmUninstall => Action::new("Cancel", |this, window, cx| {
                 this.show(Page::Start { installed: true }, window, cx);
             }),
-            Page::Offers(_)
+            Page::Offers { choices, .. } if choices.is_empty() => return Vec::new(),
+            Page::Offers { .. }
             | Page::Failed {
                 job: Job::Search | Job::Import,
                 ..
-            } => Action::new("Skip", SKIP_IMPORT).tip("The Saves tab still offers them"),
+            } => Action::new("Skip", SKIP_IMPORT).tip("Later under Settings → General"),
+            Page::Installed { imported: None, .. } => {
+                return vec![Action::new("Import…", SEARCH), Action::new("Close", CLOSE)];
+            }
             Page::Installed { .. } | Page::Failed { .. } => Action::new("Close", CLOSE),
-            Page::Start { .. } | Page::Working { .. } | Page::Uninstalled => return None,
-        })
+            Page::Start { .. } | Page::Working { .. } | Page::Uninstalled => return Vec::new(),
+        };
+        vec![others]
     }
 
     /// The main button of a page, or the progress bar while it works.
@@ -110,10 +116,14 @@ impl SetupWindow {
     }
 
     pub fn quiet_part(page: &Page, cx: &Context<Self>) -> Option<AnyElement> {
-        let Action { label, tip, run } = Self::second(page)?;
-        let button = widgets::quiet_button(label, tip)
-            .on_click(cx.listener(move |this, _, window, cx| run(this, window, cx)));
-        Some(button.into_any_element())
+        let buttons: Vec<_> = (Self::others(page).into_iter())
+            .map(|Action { label, tip, run }| {
+                widgets::quiet_button(label, tip)
+                    .on_click(cx.listener(move |this, _, window, cx| run(this, window, cx)))
+            })
+            .collect();
+        let row = div().flex().gap(px(6.));
+        (!buttons.is_empty()).then(|| row.children(buttons).into_any_element())
     }
 
     /// What stands between the title and the buttons.
@@ -147,22 +157,27 @@ impl SetupWindow {
                 )
             }
             Page::Working { .. } => page.amount(self.filled.at).map(|text| line(text.into())),
-            Page::Offers(offers) => {
-                let rows = offers.iter().enumerate().map(|(index, (offer, ticked))| {
-                    widgets::checkbox(
-                        ("offer", index),
-                        offer.title.clone().into(),
-                        Some(offer.detail.clone().into()),
-                        *ticked,
-                        cx.listener(move |this, checked: &bool, _, cx| {
-                            if let Page::Offers(offers) = &mut this.page {
-                                offers[index].1 = *checked;
+            Page::Offers { choices, problem } => {
+                let this = cx.weak_entity();
+                let rows = choices.iter().enumerate().map(|(index, choice)| {
+                    let this = this.clone();
+                    let change = move |change, _: &mut Window, cx: &mut App| {
+                        let _ = this.update(cx, |this, cx| {
+                            if let Page::Offers { choices, .. } = &mut this.page {
+                                choices[index].row.change(change);
                                 cx.notify();
                             }
-                        }),
-                    )
+                        });
+                    };
+                    offers::row(index, &choice.row, change, cx)
                 });
-                let rows = rows.map(|row| div().flex_none().child(row));
+                let choose = {
+                    let this = this.clone();
+                    move |is_folder, window: &mut Window, cx: &mut App| {
+                        let _ = this.update(cx, |this, cx| this.choose(is_folder, window, cx));
+                    }
+                };
+                let rows = rows.chain([offers::choose(problem.clone(), choose)]);
                 Some(widgets::scrolling(&self.scroll, self.scrollbar(cx), rows).into_any_element())
             }
             Page::Installed { imported, .. } => imported.clone().map(line),

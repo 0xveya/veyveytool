@@ -1,5 +1,6 @@
 //! Runs the jobs off the UI thread and turns what they return into pages.
-use super::page::{Job, Page, Progress};
+use super::offers;
+use super::page::{Choice, Job, Page, Progress};
 use super::{Context, SetupWindow, Window};
 use anyhow::Result;
 use gpui_kit::TaskExt;
@@ -7,7 +8,10 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use veyveytool_installer::{Choices, Setup, import::Offer};
+use veyveytool_installer::{
+    Choices, Setup,
+    import::{Chosen, Offer},
+};
 
 /// Lets the bar fill up before it turns into a button.
 const FILL: Duration = Duration::from_millis(450);
@@ -28,7 +32,7 @@ enum Outcome {
 struct Task {
     setup: Arc<Setup>,
     choices: Choices,
-    import: Vec<String>,
+    import: Chosen,
     cancel: Arc<AtomicBool>,
 }
 
@@ -36,7 +40,7 @@ impl Task {
     fn run(&self, job: Job, progress: &dyn Fn(Progress)) -> Result<Outcome> {
         match job {
             Job::Install => self.install(progress),
-            Job::Search => self.setup.offers(&self.cancel).map(Outcome::Found),
+            Job::Search => self.setup.offers(None, &self.cancel).map(Outcome::Found),
             Job::Import => self
                 .setup
                 .import(&self.import, &mut |done, total| {
@@ -62,7 +66,7 @@ impl Task {
         let offers = if update {
             Ok(Vec::new())
         } else {
-            self.setup.offers(&self.cancel)
+            self.setup.offers(None, &self.cancel)
         };
         Ok(Outcome::Installed { version, offers })
     }
@@ -124,10 +128,13 @@ impl SetupWindow {
                 self.version = version;
                 offers.map_or_else(
                     |error| Page::failed(Job::Search, &error),
-                    |offers| self.offer(offers),
+                    |offers| match offers.is_empty() {
+                        true => self.installed(None),
+                        false => Self::offer(offers),
+                    },
                 )
             }
-            Ok(Outcome::Found(offers)) => self.offer(offers),
+            Ok(Outcome::Found(offers)) => Self::offer(offers),
             Ok(Outcome::Imported(said)) => self.installed(Some(said.into())),
             Ok(Outcome::Opened) => return cx.quit(),
             Ok(Outcome::Uninstalled) => Page::Uninstalled,
@@ -136,18 +143,88 @@ impl SetupWindow {
         self.show(page, window, cx);
     }
 
-    fn offer(&self, offers: Vec<Offer>) -> Page {
-        if offers.is_empty() {
-            return self.installed(None);
+    fn offer(offers: Vec<Offer>) -> Page {
+        let choices = offers.into_iter().map(|offer| Choice::new(offer, None));
+        Page::Offers {
+            choices: choices.collect(),
+            problem: None,
         }
-        Page::Offers(offers.into_iter().map(|offer| (offer, true)).collect())
     }
 
     pub fn import_ticked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Page::Offers(offers) = &self.page {
-            let ticked = offers.iter().filter(|(_, ticked)| *ticked);
-            self.import = ticked.map(|(offer, _)| offer.id.clone()).collect();
-            self.start(Job::Import, window, cx);
+        let Page::Offers { choices, .. } = &self.page else {
+            return;
+        };
+        self.import = Chosen::default();
+        for choice in choices.iter().filter(|choice| choice.row.is_ticked) {
+            self.import.ids.push(choice.id.clone());
+            if choice.row.may_replace {
+                self.import.replace.push(choice.id.clone());
+            }
+            if let Some(from) = &choice.from
+                && !self.import.from.contains(from)
+            {
+                self.import.from.push(from.clone());
+            }
         }
+        self.start(Job::Import, window, cx);
+    }
+
+    /// Asks for a file or folder and lists what's in it too.
+    pub fn choose(&mut self, is_folder: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let answer = cx.prompt_for_paths(offers::dialog(is_folder));
+        let setup = self.setup.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let path = match answer.await {
+                Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                Ok(Ok(None)) => None,
+                Ok(Err(error)) => {
+                    return this.update(cx, |this, cx| {
+                        this.found(Err(format!("{error:#}")), cx);
+                    });
+                }
+                Err(_) => None,
+            };
+            let Some(path) = path else { return Ok(()) };
+            let from = path.clone();
+            let search = cx
+                .background_executor()
+                .spawn(async move { setup.offers(Some(&from), &AtomicBool::new(false)) });
+            let found = match search.await {
+                Ok(offers) if offers.is_empty() => {
+                    let name = path.file_name().unwrap_or(path.as_os_str());
+                    Err(format!("Nothing to import in {}", name.to_string_lossy()))
+                }
+                Ok(offers) => {
+                    let choices = offers.into_iter();
+                    Ok(choices
+                        .map(|offer| Choice::new(offer, Some(path.clone())))
+                        .collect())
+                }
+                Err(error) => Err(format!("{error:#}")),
+            };
+            this.update(cx, |this, cx| this.found(found, cx))
+        })
+        .detach_and_log_err(cx);
+    }
+
+    fn found(&mut self, found: Result<Vec<Choice>, String>, cx: &mut Context<Self>) {
+        let Page::Offers { choices, problem } = &mut self.page else {
+            return;
+        };
+        *problem = None;
+        match found {
+            Ok(found) => {
+                for new in found {
+                    match choices.iter_mut().find(|choice| choice.id == new.id) {
+                        Some(known) => known.row.is_ticked = true,
+                        None => choices.push(new),
+                    }
+                }
+                self.scroll.scroll_to_bottom();
+            }
+            Err(error) => *problem = Some(error.into()),
+        }
+        cx.notify();
     }
 }
