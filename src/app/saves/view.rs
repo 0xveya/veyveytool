@@ -93,8 +93,8 @@ impl Desktop {
         }
         if view.game.is_none() {
             return page
-                .child(self.found_view(cx))
                 .children(self.prompt_bar(window, cx))
+                .child(self.found_view(cx))
                 .children(self.saves_keys_view(cx))
                 .into_any_element();
         }
@@ -103,6 +103,9 @@ impl Desktop {
         let below = room.width <= dp(DETAILS * 2.);
         let details = (!below || room.height >= dp(DETAILS * 1.5))
             .then(|| self.save_details(&view, window, cx))
+            .flatten();
+        let asked = (self.asked_at(details.is_some()) == Some(Place::Bar))
+            .then(|| self.prompt_bar(window, cx))
             .flatten();
         let tree = if self.open_run().is_some() {
             self.run_view(&view, window, cx)
@@ -142,8 +145,8 @@ impl Desktop {
                         .when(!below, |list| list.h_full())
                         .children(self.saves_problems(&view, cx))
                         .children(self.offers_bar(cx))
-                        .child(tree_area)
-                        .children(self.prompt_bar(window, cx)),
+                        .children(asked)
+                        .child(tree_area),
                 )
                 .children(details),
         )
@@ -238,6 +241,14 @@ impl Desktop {
                 config.hint("Keys", Command::ToggleHelp),
                 run(Command::ToggleHelp),
                 true,
+                cx,
+            ))
+            .child(self.icon_button(
+                "saves-new-folder",
+                "folder-add",
+                config.hint("New folder", Command::CreateFolder),
+                run(Command::CreateFolder),
+                view.profile.is_some(),
                 cx,
             ))
             .child(self.more_menu(view, cx))
@@ -361,47 +372,41 @@ impl Desktop {
                         ));
                     }
                 }
-                actions.push(("Add another game…".into(), SavesAction::ChooseFile(None)));
+                actions.push(("Add another game".into(), SavesAction::ChooseFile(None)));
                 if let Some(row) = view.game_row() {
                     let name = &row.name;
                     actions.extend([
                         (
-                            format!("Change save file of {name}…"),
+                            format!("Change save file of {name}"),
                             SavesAction::ChooseFile(Some(row.id)),
                         ),
-                        (format!("Rename {name}…"), SavesAction::RenameGame(row.id)),
-                        (format!("Delete {name}…"), SavesAction::DeleteGame(row.id)),
+                        (format!("Rename {name}"), SavesAction::RenameGame(row.id)),
+                        (format!("Delete {name}"), SavesAction::DeleteGame(row.id)),
                     ]);
                 }
             }
             List::Profiles => {
-                actions.push(("New profile…".into(), SavesAction::NewProfile));
+                actions.push(("New profile".into(), SavesAction::NewProfile));
                 if let Some(row) = view.profile_row() {
                     let name = &row.name;
                     actions.extend([
-                        (
-                            format!("Rename {name}…"),
-                            SavesAction::RenameProfile(row.id),
-                        ),
-                        (
-                            format!("Delete {name}…"),
-                            SavesAction::DeleteProfile(row.id),
-                        ),
+                        (format!("Rename {name}"), SavesAction::RenameProfile(row.id)),
+                        (format!("Delete {name}"), SavesAction::DeleteProfile(row.id)),
                     ]);
                 }
             }
             List::Runs => {
-                actions.push(("New run…".into(), SavesAction::NewRun));
-                actions.push(("Import splits…".into(), SavesAction::ImportSplits));
+                actions.push(("New run".into(), SavesAction::NewRun));
+                actions.push(("Import splits".into(), SavesAction::ImportSplits));
                 if let Some(run) = self.open_run() {
                     let (name, key) = (&run.name, &run.key);
                     actions.extend([
                         (
-                            format!("Rename {name}…"),
+                            format!("Rename {name}"),
                             SavesAction::RenameRun(key.clone()),
                         ),
                         (
-                            format!("Delete {name}…"),
+                            format!("Delete {name}"),
                             SavesAction::DeleteRun(key.clone()),
                         ),
                     ]);
@@ -565,7 +570,6 @@ impl Desktop {
                 let item = |text: &str, action| {
                     Self::menu_action(&desktop, text.to_owned(), Action::Saves(action))
                 };
-                menu = menu.item(item("New folder…", SavesAction::Run(Command::CreateFolder)));
                 if has_saves {
                     menu = menu
                         .item(item(
@@ -573,7 +577,7 @@ impl Desktop {
                             SavesAction::Run(Command::LoadRandomSaveFile),
                         ))
                         .item(item(
-                            "Find in every profile…",
+                            "Find in every profile",
                             SavesAction::Run(Command::OpenFuzzyFinderGlobal),
                         ));
                 }
@@ -587,7 +591,7 @@ impl Desktop {
                 }
                 menu.item(
                     item(
-                        "Import from a folder…",
+                        "Import from a folder",
                         SavesAction::Import(ImportAction::Folder),
                     )
                     .disabled(!idle),
@@ -688,14 +692,14 @@ impl Desktop {
                 .gap_2()
                 .child(self.button(
                     "saves-choose-file",
-                    "Choose a save file…",
+                    "Choose a save file",
                     Action::Saves(SavesAction::ChooseFile(None)),
                     true,
                     cx,
                 ))
                 .child(self.button(
                     "saves-import-folder",
-                    "Import from a folder…",
+                    "Import from a folder",
                     Action::Saves(SavesAction::Import(ImportAction::Folder)),
                     self.saves.progress.is_none(),
                     cx,

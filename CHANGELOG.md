@@ -4,6 +4,19 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.39 — 2026-12-25
+
+### Added
+
+- A button for a new folder next to Import.
+
+### Changed
+
+- Renaming a save happens in its row, and deleting or replacing one is asked
+  there too, or next to the button that was clicked. Everything else is asked
+  above the list instead of below it.
+- The menu of a save says what goes where and has its keys at the right edge.
+
 ## 0.5.38 — 2026-12-25
 
 ### Added

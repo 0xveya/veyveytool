@@ -1,6 +1,10 @@
-//! The bar below the tree that asks for a name, a search, a path or a
-//! confirmation, and what happens with the answer.
-use super::{view::counted, *};
+//! What asks for a name, a search, a path or a confirmation: the row or the
+//! details it's about, or else a bar above the tree. And what happens with the
+//! answer.
+use super::{
+    view::{counted, shown_name},
+    *,
+};
 use std::ops::Range;
 
 /// What a chosen file or folder is for.
@@ -25,7 +29,19 @@ impl PathFor {
     }
 }
 
-/// What the bar below the tree asks for.
+/// Where something is asked.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) enum Place {
+    /// In a bar above the tree.
+    #[default]
+    Bar,
+    /// In the row of this entry.
+    Row(EntryId),
+    /// In the details of the selected entry.
+    Details,
+}
+
+/// What's asked for.
 #[derive(Clone, Debug)]
 pub(super) enum Prompt {
     Rename(EntryId),
@@ -73,6 +89,17 @@ impl Prompt {
         }
     }
 
+    /// The entry to ask it at, of those it's about.
+    fn entry(&self, selected: Option<EntryId>) -> Option<EntryId> {
+        match self {
+            Self::Rename(entry) | Self::Replace(entry) => Some(*entry),
+            Self::Delete(entries) => selected
+                .filter(|selected| entries.contains(selected))
+                .or(entries.first().copied()),
+            _ => None,
+        }
+    }
+
     pub(super) fn is_text(&self) -> bool {
         !matches!(
             self,
@@ -108,6 +135,18 @@ impl Prompt {
                 .err()
                 .map(|error| error.to_string()),
             _ => None,
+        }
+    }
+
+    /// The question for where the name of what it's about can be seen.
+    fn short_question(&self, view: &View) -> String {
+        match self {
+            Self::Replace(_) => "Replace with the game's save?".to_owned(),
+            Self::Delete(entries) if entries.len() == 1 => match count_inside(entries[0], view) {
+                0 => "Delete?".to_owned(),
+                inside => format!("Delete with {} in it?", counted(inside, "entry", "entries")),
+            },
+            _ => self.question(view, &veyveytool_runs::Runs::default()).0,
         }
     }
 
@@ -170,13 +209,16 @@ fn name_of(entry: EntryId, view: &View) -> String {
         .unwrap_or_default()
 }
 
+fn count_inside(entry: EntryId, view: &View) -> usize {
+    view.position(entry)
+        .map_or(0, |index| view.nodes[index].end - index - 1)
+}
+
 /// Says how much goes, also when a folder and something in it are both listed.
 fn delete_question(entries: &[EntryId], view: &View) -> String {
     match entries {
         [entry] => {
-            let inside = view
-                .position(*entry)
-                .map_or(0, |index| view.nodes[index].end - index - 1);
+            let inside = count_inside(*entry, view);
             let with = if inside > 0 {
                 format!(" and {} in it", counted(inside, "entry", "entries"))
             } else {
@@ -237,6 +279,16 @@ impl Desktop {
     ) {
         // Below 80 ms a menu that was just closed would take the focus back.
         let is_text = prompt.is_text();
+        let tree = &self.saves.tree;
+        let entry = (prompt.entry(tree.selected)).filter(|_| self.open_run().is_none());
+        let at = entry.and_then(|entry| {
+            let index = self.saves.view.position(entry)?;
+            Some((entry, tree.rows.iter().position(|row| *row == index)?))
+        });
+        self.saves.asked = at.map_or(Place::Bar, |(entry, _)| Place::Row(entry));
+        if let (Some((_, row)), Some(scroll)) = (at, self.ui.lists.get("saves")) {
+            scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        }
         self.saves.text = text.to_owned();
         self.saves.prompt = Some(prompt);
         if is_text {
@@ -398,6 +450,7 @@ impl Desktop {
                         });
                         this.saves.text = String::new();
                         this.saves.prompt = Some(Prompt::Path(wanted));
+                        this.saves.asked = Place::Bar;
                         this.ui.focus_request = Some(Field::Saves);
                     }
                 }
@@ -463,6 +516,7 @@ impl Desktop {
                     _ => {
                         self.saves.text = String::new();
                         self.saves.prompt = Some(Prompt::NewGame(path));
+                        self.saves.asked = Place::Bar;
                         self.ui.focus_request = Some(Field::Saves);
                     }
                 }
@@ -470,7 +524,110 @@ impl Desktop {
         }
     }
 
-    /// The bar at the bottom that asks for a name or a confirmation.
+    /// Where the prompt is asked now: rows and details can go away.
+    pub(super) fn asked_at(&self, has_details: bool) -> Option<Place> {
+        let prompt = self.saves.prompt.as_ref()?;
+        let tree = &self.saves.tree;
+        let is_there = match self.saves.asked {
+            Place::Bar => true,
+            Place::Row(entry) => {
+                self.open_run().is_none()
+                    && (self.saves.view.position(entry))
+                        .is_some_and(|index| tree.rows.contains(&index))
+            }
+            Place::Details => {
+                has_details
+                    && tree.selected.is_some()
+                    && prompt.entry(tree.selected) == tree.selected
+            }
+        };
+        Some(if is_there {
+            self.saves.asked
+        } else {
+            Place::Bar
+        })
+    }
+
+    /// The buttons that answer the prompt, small enough for a row if it's in
+    /// one.
+    pub(super) fn answer_buttons(
+        &self,
+        prompt: &Prompt,
+        in_row: bool,
+        cx: &Context<Self>,
+    ) -> [Button; 2] {
+        let (_, answer) = prompt.question(&self.saves.view, &self.saves.runs);
+        let button = |id: &'static str, text, action| {
+            let button = self.button(id, text, Action::Saves(action), true, cx);
+            if in_row {
+                button.xsmall()
+            } else {
+                button.small()
+            }
+        };
+        let confirm = button("saves-confirm", answer, SavesAction::Confirm);
+        [
+            if prompt.deletes() {
+                confirm.danger()
+            } else {
+                confirm.primary()
+            },
+            button("saves-cancel", "Cancel", SavesAction::Cancel).ghost(),
+        ]
+    }
+
+    /// What takes the place of the name in the row or the details that ask
+    /// for a new one.
+    pub(super) fn name_input(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Input {
+        let text = self.saves.text.clone();
+        self.input(self.context(), Field::Saves, text, "", window, cx)
+            .small()
+    }
+
+    /// What the row of an entry asks, after its icon, and the entry.
+    pub(super) fn row_question(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(EntryId, AnyElement)> {
+        let Place::Row(entry) = self.asked_at(false)? else {
+            return None;
+        };
+        let prompt = self.saves.prompt.clone()?;
+        let view = self.saves.view.clone();
+        let input = (prompt.is_text()).then(|| self.name_input(window, cx));
+        let buttons = self.answer_buttons(&prompt, true, cx);
+        let asks = row().flex_1().gap_2();
+        let asks = match input {
+            Some(input) => asks.child(div().flex_1().min_w_0().max_w(dp(420.)).child(input)),
+            None => {
+                let node = view.node(entry)?;
+                asks.child(label(shown_name(node, &self.saves.config)).truncate())
+                    .child(
+                        label(prompt.short_question(&view))
+                            .flex_shrink_0()
+                            .font_weight(FontWeight::MEDIUM),
+                    )
+            }
+        };
+        Some((entry, asks.children(buttons).into_any_element()))
+    }
+
+    /// What the details ask in the place of their buttons.
+    pub(super) fn details_question(&self, cx: &Context<Self>) -> Option<Div> {
+        let prompt = self.saves.prompt.as_ref()?;
+        let [confirm, cancel] = self.answer_buttons(prompt, false, cx);
+        Some(
+            column()
+                .gap_2()
+                .when(!prompt.is_text(), |this| {
+                    this.child(label(prompt.short_question(&self.saves.view)))
+                })
+                .child(row().gap_2().justify_end().child(cancel).child(confirm)),
+        )
+    }
+
+    /// The bar above the tree that asks for what no row or details do.
     pub(super) fn prompt_bar(
         &mut self,
         window: &mut Window,
@@ -478,7 +635,7 @@ impl Desktop {
     ) -> Option<AnyElement> {
         let prompt = self.saves.prompt.clone()?;
         let view = self.saves.view.clone();
-        let (question, answer) = prompt.question(&view, &self.saves.runs);
+        let (question, _) = prompt.question(&view, &self.saves.runs);
         let is_text = prompt.is_text();
         let search_miss = matches!(prompt, Prompt::Search { .. })
             && !self.saves.text.is_empty()
@@ -494,7 +651,7 @@ impl Desktop {
             .px_4()
             .py_2()
             .gap_3()
-            .border_t_1()
+            .border_b_1()
             .border_color(rgb(BORDER))
             .bg(rgb(SURFACE))
             .child(if is_text {
@@ -512,34 +669,8 @@ impl Desktop {
                 }),
             ));
         }
-        let confirm = self
-            .button(
-                "saves-confirm",
-                answer,
-                Action::Saves(SavesAction::Confirm),
-                true,
-                cx,
-            )
-            .small();
-        Some(
-            bar.child(if prompt.deletes() {
-                confirm.danger()
-            } else {
-                confirm.primary()
-            })
-            .child(
-                self.button(
-                    "saves-cancel",
-                    "Cancel",
-                    Action::Saves(SavesAction::Cancel),
-                    true,
-                    cx,
-                )
-                .small()
-                .ghost(),
-            )
-            .into_any_element(),
-        )
+        let buttons = self.answer_buttons(&prompt, false, cx);
+        Some(bar.children(buttons).into_any_element())
     }
 }
 
@@ -584,6 +715,25 @@ mod tests {
         // What's in the folder goes once.
         assert_eq!(ask(&[folder, inside, single]), "Delete 1 folder (3 saves)?");
         assert_eq!(ask(&[inside, folder]), "Delete 1 folder (2 saves)?");
+    }
+
+    #[test]
+    fn a_question_is_asked_at_what_it_is_about() {
+        let mut library = Library::new();
+        let folder = library.folder("Any%");
+        library.save(Some(folder), "a");
+        let [one, two] = ["b", "c"].map(|name| library.save(None, name));
+        let view = library.view();
+        let both = Prompt::Delete(vec![one, two]);
+        assert_eq!(both.entry(Some(two)), Some(two));
+        assert_eq!(both.entry(Some(folder)), Some(one));
+        assert_eq!(Prompt::Rename(one).entry(Some(two)), Some(one));
+        assert_eq!(Prompt::NewRun.entry(Some(two)), None);
+        // The name is there already.
+        let short = |entries: &[_]| Prompt::Delete(entries.to_vec()).short_question(&view);
+        assert_eq!(short(&[one]), "Delete?");
+        assert_eq!(short(&[folder]), "Delete with 1 entry in it?");
+        assert_eq!(short(&[one, two]), "Delete 2 saves?");
     }
 
     #[test]

@@ -1,5 +1,8 @@
 //! What the tab does for an action, and for each of bawa's commands.
-use super::{prompt::Prompt, *};
+use super::{
+    prompt::{Place, Prompt},
+    *,
+};
 use veyveytool_saves::Node;
 
 impl Desktop {
@@ -13,6 +16,12 @@ impl Desktop {
         let view = self.saves.view.clone();
         match action {
             SavesAction::Run(command) => return self.saves_command(command, window, cx),
+            SavesAction::InDetails(command) => {
+                self.saves_command(command, window, cx);
+                if self.saves.prompt.is_some() {
+                    self.saves.asked = Place::Details;
+                }
+            }
             SavesAction::Load(save) => self.saves.send(Do::Load {
                 save,
                 mark_active: true,

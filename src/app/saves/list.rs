@@ -1,12 +1,12 @@
 //! The tree of saves and folders.
 use super::{
     drag::{Dragged, What},
-    prompt::Prompt,
+    prompt::{Place, Prompt},
     runs::summary,
     view::{ROW, counted, indent, run, shown_name},
     *,
 };
-use gpui::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use gpui::component::menu::{ContextMenuExt as _, PopupMenu};
 
 fn entry_menu(
     menu: PopupMenu,
@@ -15,37 +15,52 @@ fn entry_menu(
     id: EntryId,
     is_folder: bool,
 ) -> PopupMenu {
-    let item = |text: &str, action: SavesAction| -> PopupMenuItem {
-        Desktop::menu_action(desktop, text.to_owned(), Action::Saves(action))
+    let item = |text: &'static str, keys: Option<String>, action: SavesAction| {
+        Desktop::menu_action_with_keys(desktop, text, keys, Action::Saves(action))
     };
-    let command = |text: &str, command: Command| -> PopupMenuItem {
-        item(&config.hint(text, command), SavesAction::Run(command))
+    let run = |text, command: Command, action| {
+        item(
+            text,
+            config.keys(command).next().map(ToString::to_string),
+            action,
+        )
     };
-    let extra = |text: &str, extra: Extra| -> PopupMenuItem {
-        let key = config.extra_key(extra);
-        let text = key.map_or(text.to_owned(), |key| format!("{text} · {key}"));
-        item(&text, SavesAction::About(extra))
+    let command = |text, command: Command| run(text, command, SavesAction::Run(command));
+    let extra = |text, extra: Extra| {
+        let keys = config.extra_key(extra).map(|key| key.to_string());
+        item(text, keys, SavesAction::About(extra))
     };
     let menu = if is_folder {
-        menu.item(command("Import here", Command::ImportSaveFile))
+        menu.item(command(
+            "Copy the game's save here",
+            Command::ImportSaveFile,
+        ))
+        .item(command("New folder", Command::CreateFolder))
     } else {
-        menu.item(item(
-            &config.hint("Load", Command::LoadSaveFile),
+        menu.item(run(
+            "Load into the game",
+            Command::LoadSaveFile,
             SavesAction::Load(id),
         ))
         .item(command("Make active", Command::MarkSaveFile))
-        .item(command("Replace…", Command::ReplaceSaveFile))
+        .item(command(
+            "Replace with the game's save",
+            Command::ReplaceSaveFile,
+        ))
     };
     menu.separator()
-        .item(command("Rename…", Command::Rename))
-        .item(extra("Tag…", Extra::Tag))
-        .item(extra("Set a detail…", Extra::Field))
-        .item(extra("Add to a run…", Extra::Run))
-        .item(item("Link…", SavesAction::PickLink))
-        .item(command("New folder…", Command::CreateFolder))
-        .item(item("Show in file manager", SavesAction::ShowFile))
+        .item(command("Rename", Command::Rename))
+        .item(extra("Tag", Extra::Tag))
+        .item(extra("Set a detail", Extra::Field))
+        .item(extra("Add to a run", Extra::Run))
+        .item(item(
+            "Link to a place, item or workspace",
+            None,
+            SavesAction::PickLink,
+        ))
+        .item(item("Show in file manager", None, SavesAction::ShowFile))
         .separator()
-        .item(command("Delete…", Command::DeleteFile))
+        .item(command("Delete", Command::DeleteFile))
 }
 
 impl Desktop {
@@ -69,14 +84,18 @@ impl Desktop {
             cx.processor(
                 move |this,
                       range: std::ops::Range<usize>,
-                      _: &mut Window,
+                      window: &mut Window,
                       cx: &mut Context<Self>| {
+                    let mut asked = this.row_question(window, cx);
                     // Worked out once, as every marked row drags all of them.
                     let marked: Rc<[EntryId]> = this.saves.tree.marked(&nodes).into();
                     range
                         .filter_map(|row| {
                             let index = *this.saves.tree.rows.get(row)?;
-                            Some(this.save_row(&nodes, (row, index), &marked, cx))
+                            let id = nodes.nodes[index].id;
+                            let asks = asked.take_if(|(entry, _)| *entry == id);
+                            let asks = asks.map(|(_, asks)| asks);
+                            Some(this.save_row(&nodes, (row, index), &marked, asks, cx))
                         })
                         .collect()
                 },
@@ -132,6 +151,7 @@ impl Desktop {
         view: &Arc<View>,
         (at, index): (usize, usize),
         all_marked: &Rc<[EntryId]>,
+        asks: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let accent = self.ui.appearance.accent();
@@ -175,7 +195,7 @@ impl Desktop {
                 .w(dp(1.))
                 .bg(rgb(DIVIDER))
         });
-        row()
+        let shown = row()
             .id(SharedString::from(format!("save-{id:?}")))
             .relative()
             .w_full()
@@ -189,7 +209,7 @@ impl Desktop {
                 if self.is_drop_row(at) {
                     row.bg(rgba((accent << 8) | 0x50))
                 } else if to_delete {
-                    row.bg(Theme::global(cx).danger.opacity(0.3))
+                    row.bg(Theme::global(cx).danger.opacity(0.14))
                 } else if let Some(color) = self.saves.used_color(id, accent) {
                     row.bg(color)
                 } else if selected {
@@ -215,7 +235,12 @@ impl Desktop {
                         .flex_shrink_0()
                         .text_color(rgb(accent)),
                 )
-            })
+            });
+        // Clicks are for what it asks, not for the row.
+        if let Some(asks) = asks {
+            return shown.child(asks).into_any_element();
+        }
+        shown
             .child(label(name).truncate().flex_shrink_1().when(active, |this| {
                 this.text_color(rgb(accent)).font_weight(FontWeight::MEDIUM)
             }))
@@ -318,6 +343,10 @@ impl Desktop {
     ) {
         let view = self.saves.view.clone();
         window.focus(&self.ui.focus, cx);
+        // What another row asked is given up.
+        if matches!(self.saves.asked, Place::Row(_)) {
+            self.saves.prompt = None;
+        }
         if event.modifiers().secondary(cx) && !self.saves.tree.marked.remove(&id) {
             self.saves.tree.marked.insert(id);
         }

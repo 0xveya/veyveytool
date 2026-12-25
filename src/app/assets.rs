@@ -20,6 +20,7 @@ impl AssetSource for Assets {
                 "tools" => include_bytes!("../../assets/icons/tools.svg"),
                 "saves" => include_bytes!("../../assets/icons/saves.svg"),
                 "folder" => include_bytes!("../../assets/icons/folder.svg"),
+                "folder-add" => include_bytes!("../../assets/icons/folder-add.svg"),
                 "edit" => include_bytes!("../../assets/icons/edit.svg"),
                 "lock" => include_bytes!("../../assets/icons/lock.svg"),
                 "lock-open" => include_bytes!("../../assets/icons/lock-open.svg"),

@@ -15,7 +15,7 @@ mod view;
 mod windows;
 
 pub(super) use keys::is_app_key;
-use prompt::{PathFor, Prompt};
+use prompt::{PathFor, Place, Prompt};
 use windows::ReturnTo;
 
 use super::*;
@@ -65,6 +65,8 @@ pub(super) enum SavesAction {
     Reveal(EntryId),
     /// Search a list that's too long for a menu.
     Search(List),
+    /// The command, from the details, which ask there if anything.
+    InDetails(Command),
     /// Show the entry's file in the file manager.
     ShowFile,
     Game(GameId),
@@ -164,6 +166,8 @@ pub(super) struct Saves {
     pub(super) config_problem: Option<String>,
     pub(super) preferences: veyveytool_core::saves::Preferences,
     prompt: Option<Prompt>,
+    /// Where the prompt was asked.
+    asked: Place,
     /// What's typed in the prompt.
     pub(super) text: String,
     searched: String,

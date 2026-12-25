@@ -94,6 +94,32 @@ impl Desktop {
             desktop.update(cx, |this, cx| this.action(action, window, cx));
         })
     }
+
+    /// [`Self::menu_action`] with its keys at the right edge of the menu.
+    pub(super) fn menu_action_with_keys(
+        desktop: &Entity<Desktop>,
+        text: &'static str,
+        keys: Option<String>,
+        action: Action,
+    ) -> PopupMenuItem {
+        let Some(keys) = keys.map(SharedString::from) else {
+            return Self::menu_action(desktop, text, action);
+        };
+        let desktop = desktop.clone();
+        PopupMenuItem::element(move |_, _| {
+            row()
+                .flex_1()
+                .gap_6()
+                .justify_between()
+                .child(text)
+                .child(muted(keys.clone()).text_size(dp(12.)))
+        })
+        .on_click(move |_, window, cx| {
+            let action = action.clone();
+            desktop.update(cx, |this, cx| this.action(action, window, cx));
+        })
+    }
+
     /// Icon-only ghost button. The tooltip doubles as the accessible name so
     /// secondary actions stay discoverable without adding text clutter.
     pub(super) fn icon_button(

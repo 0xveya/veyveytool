@@ -1,8 +1,9 @@
 //! The details of the selected save or folder.
 use super::{
     about::{field_name, field_value},
+    prompt::{Place, Prompt},
     runs::RunRow,
-    view::{DETAILS, counted, run, shown_name, size},
+    view::{DETAILS, counted, shown_name, size},
     *,
 };
 use gpui::component::menu::DropdownMenu as _;
@@ -51,16 +52,20 @@ fn missing_details(meta: &Meta) -> Vec<(&'static str, SavesAction)> {
     [
         (
             meta.fields().is_empty(),
-            "Detail…",
+            "Detail",
             SavesAction::About(Extra::Field),
         ),
-        (meta.tags.is_empty(), "Tag…", SavesAction::About(Extra::Tag)),
+        (meta.tags.is_empty(), "Tag", SavesAction::About(Extra::Tag)),
         (
             meta.runs.is_empty(),
-            "Run split…",
+            "Run split",
             SavesAction::About(Extra::Run),
         ),
-        (meta.links.is_empty(), "Link…", SavesAction::PickLink),
+        (
+            meta.links.is_empty(),
+            "Link to a place or item",
+            SavesAction::PickLink,
+        ),
     ]
     .into_iter()
     .filter_map(|(is_missing, text, action)| is_missing.then_some((text, action)))
@@ -130,17 +135,36 @@ impl Desktop {
             node,
             info.map(|(_, bytes, modified)| (bytes, modified)),
         );
+        let is_asked = self.asked_at(true) == Some(Place::Details);
+        let is_text = self.saves.prompt.as_ref().is_some_and(Prompt::is_text);
+        let name = (is_asked && is_text).then(|| self.name_input(window, cx));
+        let question = is_asked.then(|| self.details_question(cx)).flatten();
+        let changes = question.is_none().then(|| self.change_buttons(cx));
+        let buttons =
+            question.or_else(|| (!node.is_folder).then(|| self.save_buttons(view, id, cx)));
         let title = column()
+            .flex_1()
             .gap_1()
-            .child(card_title(shown_name(node, &self.saves.config)).truncate())
+            .child(match name {
+                Some(name) => name.into_any_element(),
+                None => card_title(shown_name(node, &self.saves.config))
+                    .truncate()
+                    .into_any_element(),
+            })
             .children(state.map(|text| muted(text).text_size(dp(12.))));
         let meta = node.meta.clone().unwrap_or_default();
         let has_fields = !meta.fields().is_empty();
         let body = column()
             .gap_3()
             .p_4()
-            .child(title)
-            .child(self.entry_buttons(view, node, cx))
+            .child(
+                row()
+                    .items_start()
+                    .gap_1()
+                    .child(title)
+                    .children(changes.into_iter().flatten()),
+            )
+            .children(buttons)
             .children(has_fields.then(|| self.save_fields(id, node.is_folder, &meta, cx)))
             .children((!meta.tags.is_empty()).then(|| self.save_tags(id, &meta, cx)))
             .children((!meta.runs.is_empty()).then(|| self.save_runs(id, &meta, cx)))
@@ -167,51 +191,34 @@ impl Desktop {
             && self.snapshot.game == self.saves_game()
     }
 
-    fn entry_buttons(&self, view: &View, node: &Node, cx: &Context<Self>) -> Div {
+    fn save_buttons(&self, view: &View, save: EntryId, cx: &Context<Self>) -> Div {
         let config = &self.saves.config;
-        let mut actions = row().gap_2();
-        if !node.is_folder {
-            actions = actions
-                .child(
-                    self.button(
-                        "save-load",
-                        "Load",
-                        Action::Saves(SavesAction::Load(node.id)),
-                        view.save_file.is_some(),
-                        cx,
-                    )
+        let has_file = view.save_file.is_some();
+        let load = Action::Saves(SavesAction::Load(save));
+        let replace = Action::Saves(SavesAction::InDetails(Command::ReplaceSaveFile));
+        row()
+            .gap_2()
+            .child(
+                self.button("save-load", "Load", load, has_file, cx)
                     .primary()
                     .tooltip(config.hint("Copy over the game's save", Command::LoadSaveFile)),
-                )
-                .child(
-                    self.button(
-                        "save-replace",
-                        "Replace…",
-                        run(Command::ReplaceSaveFile),
-                        view.save_file.is_some(),
-                        cx,
-                    )
+            )
+            .child(
+                self.button("save-replace", "Replace", replace, has_file, cx)
                     .tooltip(config.hint("Replace with the game's save", Command::ReplaceSaveFile)),
-                );
-        }
-        actions
-            .child(div().flex_1())
-            .child(self.icon_button(
-                "save-rename",
-                "edit",
-                config.hint("Rename", Command::Rename),
-                run(Command::Rename),
-                true,
-                cx,
-            ))
-            .child(self.icon_button(
-                "save-delete",
-                "delete",
-                config.hint("Delete", Command::DeleteFile),
-                run(Command::DeleteFile),
-                true,
-                cx,
-            ))
+            )
+    }
+
+    fn change_buttons(&self, cx: &Context<Self>) -> [Button; 2] {
+        [
+            ("save-rename", "edit", "Rename", Command::Rename),
+            ("save-delete", "delete", "Delete", Command::DeleteFile),
+        ]
+        .map(|(id, glyph, text, command)| {
+            let hint = self.saves.config.hint(text, command);
+            let action = Action::Saves(SavesAction::InDetails(command));
+            self.icon_button(id, glyph, hint, action, true, cx).small()
+        })
     }
 
     /// What can still be said about the entry, in one menu, and the button
@@ -596,14 +603,14 @@ impl Desktop {
                 row().child(card_title("Notes").flex_1()).child(
                     self.button(
                         "save-note-link",
-                        "[[link]]",
+                        "Insert link",
                         Action::Saves(SavesAction::PickNoteLink),
                         true,
                         cx,
                     )
                     .ghost()
                     .xsmall()
-                    .tooltip("Insert a [[link]] to a place or item"),
+                    .tooltip("Link to a place or item, written as [[its name]]"),
                 ),
             )
             .child(self.note_editor(&state, cx).h(dp(130.)))
@@ -652,9 +659,12 @@ mod tests {
             missing.map(|(text, _)| text).collect::<Vec<_>>()
         };
         let mut meta = Meta::default();
-        assert_eq!(names(&meta), ["Detail…", "Tag…", "Run split…", "Link…"]);
+        assert_eq!(
+            names(&meta),
+            ["Detail", "Tag", "Run split", "Link to a place or item"]
+        );
         meta.tags = ["hitless".to_owned()].into_iter().collect();
         meta.runs = vec![Pair::default()];
-        assert_eq!(names(&meta), ["Detail…", "Link…"]);
+        assert_eq!(names(&meta), ["Detail", "Link to a place or item"]);
     }
 }
