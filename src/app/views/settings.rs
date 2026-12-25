@@ -93,7 +93,10 @@ impl Desktop {
             .or_default()
             .clone();
         let sections: Vec<AnyElement> = match page {
-            SettingsPage::General => vec![self.appearance_view(scroll.clone(), window, cx)],
+            SettingsPage::General => vec![
+                self.appearance_view(scroll.clone(), window, cx),
+                self.setup_settings(cx),
+            ],
             SettingsPage::Saves => self.saves_settings(&scroll, cx),
             SettingsPage::SaveKeys => self.save_keys_settings(&scroll, cx),
             SettingsPage::Hits => self.hits_settings(&scroll, cx),
@@ -310,6 +313,18 @@ impl Desktop {
         (appearance.view())
             .id("settings-appearance")
             .on_prepaint(self.settings_anchor("Appearance", scroll, cx))
+            .into_any_element()
+    }
+
+    fn setup_settings(&self, cx: &Context<Self>) -> AnyElement {
+        let import = Action::Go(Destination::Import);
+        let button = self.button("settings-import", "Import…", import, true, cx);
+        (SettingsSection::new("Setup"))
+            .setting(
+                "Other tools",
+                (button.small()).tooltip("Saves, splits, hotkeys and overlays"),
+            )
+            .view()
             .into_any_element()
     }
 

@@ -15,6 +15,7 @@ pub(super) mod runs;
 mod view;
 mod windows;
 
+use super::wizard::News;
 pub(super) use keys::is_app_key;
 use prompt::PathFor;
 use prompt::Place;
@@ -479,24 +480,31 @@ impl Desktop {
                 if self.mock.is_some() {
                     // Real ones have no place in a demo.
                     self.saves.sources.set(Vec::new());
-                    let Ok(dir) = veyveytool_storage::data_dir() else {
-                        return;
-                    };
-                    let dir = dir.join("mock-saves");
-                    self.saves.installed = veyveytool_saves::games::KNOWN
-                        .iter()
-                        .map(|known| (known, mock_file(&dir, known)))
-                        .collect();
+                    if let Ok(dir) = veyveytool_storage::data_dir() {
+                        let dir = dir.join("mock-saves");
+                        self.saves.installed = veyveytool_saves::games::KNOWN
+                            .iter()
+                            .map(|known| (known, mock_file(&dir, known)))
+                            .collect();
+                    }
                 }
+                let ready = self.saves.ready_sources().unwrap_or_default();
+                self.tell_wizard(News::Found(ready), cx);
             }
-            Event::Imported { done, waiting } => self.imported(done, waiting, cx),
+            Event::Imported { done, waiting } => {
+                self.imported(done, waiting, cx);
+                self.tell_wizard(News::Ended, cx);
+            }
             Event::Info(entry, bytes, modified) => {
                 self.saves.info = Some((entry, bytes, modified));
             }
             Event::Progress(done, total) => {
                 self.saves.progress = (done < total).then_some((done, total));
             }
-            Event::Message(message) => self.set_status(message, false),
+            Event::Message(message) => {
+                self.tell_wizard(News::Said(message.clone()), cx);
+                self.set_status(message, false);
+            }
             Event::Quick(answer) => {
                 let failed = answer.is_err();
                 let text = answer.unwrap_or_else(|error| error);
@@ -509,6 +517,7 @@ impl Desktop {
             Event::Error(error) => {
                 self.saves.ready = true;
                 self.saves.reopen_after_view = None;
+                self.tell_wizard(News::Failed(error.clone()), cx);
                 self.set_status(format!("Saves: {error}"), true);
             }
         }
