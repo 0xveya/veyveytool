@@ -12,7 +12,7 @@ use {
             world_chr_man,
         },
         pointer_cache::ResolvedPtr,
-        resources::{ASM, chr_names::CHR_NAMES},
+        resources::ASM,
     },
     anyhow::ensure,
     std::time::Duration,
@@ -326,11 +326,6 @@ impl ChrIns {
         self.get_ptr(ResolvedChrPtr::AiThink)
             .add_offset(ai_think_offsets::NPC_THINK_PARAM_ID)
             .read::<i32>()
-    }
-
-    pub fn name_from_chr_id(&mut self) -> &'static str {
-        let chr_id = self.chr_id().unwrap_or_default();
-        CHR_NAMES.get(&chr_id).map_or("", |v| *v)
     }
 }
 

@@ -178,12 +178,6 @@ impl ChrCtrl {
         read::<f32>(self.base + offsets::chr_ctrl::MAX_POSTURE)
     }
 
-    pub fn name_from_chr_id(&mut self) -> &'static str {
-        crate::resources::chr_names::CHR_NAMES
-            .get(&self.chr_id().unwrap_or_default())
-            .map_or("", |v| *v)
-    }
-
     pub fn last_act(&mut self) -> Option<i32> {
         let chr_ai = self.get_ptr(ResolvedChrPtr::ChrAi).ok()?;
         act_logger().get(chr_ai.address)

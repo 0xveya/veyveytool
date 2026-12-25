@@ -108,6 +108,26 @@ impl Gauge {
     }
 }
 
+/// What an enemy with this model is called.
+pub fn name_of(game: Game, model: Option<u32>) -> Option<&'static str> {
+    use veyveytool_names as names;
+    let model = model?;
+    // What people wrote about an enemy is kept under these names.
+    let own = match game {
+        Game::DarkSouls2 => (darksouls2::resources::chr_names::CHR_NAMES).get(&(model as i32)),
+        Game::EldenRing => (eldenring::resources::chr_names::CHR_NAMES).get(&(model as i32)),
+        _ => None,
+    };
+    let title = match game {
+        Game::DarkSouls1 => names::Game::DarkSoulsRemastered,
+        Game::DarkSouls2 => names::Game::DarkSouls2Scholar,
+        Game::DarkSouls3 => names::Game::DarkSouls3,
+        Game::EldenRing => names::Game::EldenRing,
+        Game::Bloodborne => return None,
+    };
+    own.copied().or_else(|| names::character(title, model))
+}
+
 /// How far `you` are from an enemy, center to center.
 fn between(enemy: [f32; 3], you: [f32; 3]) -> Option<f32> {
     let squares = enemy.iter().zip(you).map(|(a, b)| (a - b).powi(2));
@@ -162,13 +182,14 @@ fn read_ds3() -> Option<Target> {
             .and_then(|mut player| player.hit_radius().ok())
             .unwrap_or(0.);
     let last_act = target.last_act().ok();
+    let model = target.chr_id().ok().filter(|id| *id != 0);
     Some(Target {
         distance: places
             .and_then(|((there, _), (here, _))| between(there, here))
             .map(|distance| distance - radii),
         angle: places.and_then(|((there, facing), (here, _))| around(there, facing, here)),
-        name: target.name_from_chr_id().into(),
-        model: target.chr_id().ok().filter(|id| *id != 0),
+        name: name_of(Game::DarkSouls3, model).unwrap_or_default().into(),
+        model,
         health: Gauge::new(
             target.get_hp().ok()? as f32,
             target.get_max_hp().ok()? as f32,
@@ -214,8 +235,10 @@ pub fn read(game: Game) -> Option<Target> {
             let here = darksouls1::travel::coords().ok().map(|(at, _)| at);
             let places = there.zip(here);
             let facing = darksouls1::target::facing().ok();
+            let model = darksouls1::target::chr_id().ok();
             Some(Target {
-                name: "Locked target".into(),
+                name: name_of(game, model).unwrap_or("Locked target").into(),
+                model,
                 battle_id: darksouls1::target::battle_id().ok(),
                 distance: places.and_then(|(there, here)| between(there, here)),
                 angle: (places.zip(facing))
@@ -263,11 +286,12 @@ pub fn read(game: Game) -> Option<Target> {
             let here = darksouls2::player::player().ok();
             let here = here.and_then(|mut player| player.coords().ok());
             let facing = target.facing().ok().flatten();
+            let model = target.chr_id().ok().and_then(|id| id.try_into().ok());
             let angle = (target.coords().ok().zip(facing).zip(here))
                 .and_then(|((there, facing), here)| around(there, facing, here));
             Some(Target {
-                name: target.name_from_chr_id().into(),
-                model: target.chr_id().ok().and_then(|id| id.try_into().ok()),
+                name: name_of(game, model).unwrap_or_default().into(),
+                model,
                 angle,
                 health: Gauge::new(
                     target.get_hp().ok()? as f32,
@@ -338,9 +362,10 @@ pub fn read(game: Game) -> Option<Target> {
                 .ok()
                 .and_then(|mut player| target.get_distance(&mut player).ok());
             let effects = elden_ring_effects(&mut target).unwrap_or_default();
+            let model = target.chr_id().ok().and_then(|id| id.try_into().ok());
             let mut info = Target {
-                name: target.name_from_chr_id().into(),
-                model: target.chr_id().ok().and_then(|id| id.try_into().ok()),
+                name: name_of(game, model).unwrap_or_default().into(),
+                model,
                 think_param: target.npc_think_param_id().ok(),
                 health: Gauge::new(
                     target.get_current_hp().ok()? as f32,
@@ -389,8 +414,19 @@ pub fn read(game: Game) -> Option<Target> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Game, around, between, repeat_act, repeats};
+    use super::{Game, around, between, name_of, repeat_act, repeats};
     use std::f32::consts::{FRAC_PI_2, PI};
+
+    #[test]
+    fn an_enemy_has_its_name_in_every_souls_game() {
+        let name = |game, model| name_of(game, Some(model));
+        assert_eq!(name(Game::DarkSouls1, 2240), Some("Capra Demon"));
+        assert_eq!(name(Game::DarkSouls2, 1020), Some("Hollow Soldier"));
+        assert_eq!(name(Game::DarkSouls3, 1090), Some("Pus of Man"));
+        assert_eq!(name(Game::EldenRing, 2130), Some("Morgott, the Omen King"));
+        assert_eq!(name(Game::DarkSouls3, 9999), None);
+        assert_eq!(name_of(Game::DarkSouls3, None), None);
+    }
 
     #[test]
     fn where_you_stand_is_clockwise_from_its_front() {

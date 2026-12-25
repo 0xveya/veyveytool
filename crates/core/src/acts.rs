@@ -40,25 +40,13 @@ pub fn enemy_key(game: Game, target: &crate::target::Target) -> String {
 
 /// Act-name key for an enemy model when no target is locked on, matching
 /// [`enemy_key`]: the battle id in Dark Souls Remastered, otherwise the name
-/// the target view shows for that model (the game crate's chr name table).
+/// the target view shows for that model.
 pub fn model_key(game: Game, battle_id: Option<u32>, chr: u32) -> Option<String> {
-    use veyveytool_games::{darksouls2, darksouls3, eldenring};
-    let name = match game {
-        Game::DarkSouls1 => return battle_id.map(|id| id.to_string()),
-        Game::DarkSouls2 => darksouls2::resources::chr_names::CHR_NAMES
-            .get(&(chr as i32))
-            .copied(),
-        Game::DarkSouls3 => darksouls3::resources::chr_names::CHR_NAMES
-            .get(&chr)
-            .copied(),
-        Game::EldenRing => eldenring::resources::chr_names::CHR_NAMES
-            .get(&(chr as i32))
-            .copied(),
-        _ => None,
-    };
-    name.map(str::trim)
-        .filter(|n| !n.is_empty())
-        .map(str::to_owned)
+    if game == Game::DarkSouls1 {
+        return battle_id.map(|id| id.to_string());
+    }
+    let name = crate::target::name_of(game, Some(chr))?.trim();
+    (!name.is_empty()).then(|| name.to_owned())
 }
 
 fn game_from_id(id: &str) -> Option<Game> {

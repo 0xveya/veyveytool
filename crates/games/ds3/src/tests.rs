@@ -449,7 +449,6 @@ fn target_commands_act_on_the_locked_enemy() {
             crate::update();
             {
                 let mut enemy = target().unwrap();
-                assert_eq!(enemy.name_from_chr_id(), "Invisible");
                 assert_eq!(enemy.get_max_hp().unwrap(), 600);
                 let poise = enemy.poise().unwrap();
                 assert_eq!((poise.current, poise.max, poise.timer), (20., 80., 5.));
@@ -469,7 +468,6 @@ fn an_unloading_character_is_an_error() {
         let mut chr = ChrIns::new(at(ENEMY_CHR));
         assert!(chr.get_hp().is_err() && chr.kill().is_err());
         assert!(chr.poise().is_err());
-        assert_eq!(chr.name_from_chr_id(), "");
     });
 }
 

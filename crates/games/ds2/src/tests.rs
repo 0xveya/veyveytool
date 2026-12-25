@@ -436,7 +436,7 @@ fn target_commands_act_on_the_locked_enemy() {
             put_chr(ENEMY, 1020, 250);
             point(CaveAddr::SavedTargetPointer, ENEMY);
             crate::update();
-            assert_eq!(target().unwrap().name_from_chr_id(), "Hollow Soldier");
+            assert_eq!(target().unwrap().chr_id().unwrap(), 1020);
             assert_eq!(HealthPercentage.get().unwrap(), 25.);
             HealthPercentage.set(50.).unwrap();
             assert_eq!(target().unwrap().get_hp().unwrap(), 500);

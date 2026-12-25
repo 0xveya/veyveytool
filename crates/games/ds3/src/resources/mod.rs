@@ -1,6 +1,5 @@
 pub mod bonfires;
 pub mod bosses;
-pub mod chr_names;
 pub mod items;
 pub mod talk_commands;
 

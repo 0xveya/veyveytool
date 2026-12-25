@@ -147,6 +147,22 @@ pub fn resistances() -> anyhow::Result<Resistances> {
     })
 }
 
+/// The number of its model, like 2240 for `c2240`, 0 for a human.
+pub fn chr_id() -> anyhow::Result<u32> {
+    let parameters = sys::read(pointer()? + offsets::low(0xc8))?;
+    Ok(model_of(parameters))
+}
+
+/// The model of the character with this row of parameters: the second Bell
+/// Gargoyle, 535001, is a c5350. Humans have shorter numbers.
+fn model_of(parameters: u32) -> u32 {
+    if parameters < 100_000 {
+        0
+    } else {
+        parameters / 100
+    }
+}
+
 pub fn position() -> anyhow::Result<[f32; 3]> {
     Ok(sys::read(pointer()? + offsets::low(0x2c0))?)
 }
@@ -212,7 +228,7 @@ pub fn available_acts() -> anyhow::Result<Vec<u32>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{act_of, immunities};
+    use super::{act_of, immunities, model_of};
 
     #[test]
     fn acts_belong_to_exactly_one_battle_goal() {
@@ -220,6 +236,13 @@ mod tests {
         assert_eq!(act_of("Nata2_224000_Act12", 224000), Some(12));
         assert_eq!(act_of("Goal120000_Act03", 20000), None);
         assert_eq!(act_of("Goal120000_ActRate", 120000), None);
+    }
+
+    #[test]
+    fn the_parameters_tell_the_model() {
+        assert_eq!(model_of(535001), 5350);
+        assert_eq!(model_of(224000), 2240);
+        assert_eq!(model_of(6540), 0);
     }
 
     #[test]

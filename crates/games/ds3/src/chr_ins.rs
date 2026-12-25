@@ -1,5 +1,5 @@
 use {
-    crate::{camera, resources::chr_names::CHR_NAMES},
+    crate::camera,
     anyhow::ensure,
     veyveytool_game::{
         command::NOTHING_TO_REPEAT,
@@ -271,11 +271,6 @@ impl ChrIns {
         let physics = self.get_ptr(ResolvedChrPtr::PhysicsModule)?;
         let position = read::<[f32; 3]>(physics + camera::POSITION)?;
         Ok((position, read::<f32>(physics + camera::ANGLE)?))
-    }
-
-    pub fn name_from_chr_id(&mut self) -> &'static str {
-        let chr_id = self.chr_id().unwrap_or_default();
-        CHR_NAMES.get(&chr_id).map_or("", |v| *v)
     }
 }
 
