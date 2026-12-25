@@ -335,9 +335,11 @@ impl Desktop {
             (true, false) => (height, height),
             (false, _) => (width, px(PICTURE * scale)),
         };
+        // There is no room for words in a small one.
+        let fallback = if small { "" } else { &tile.fallback };
         #[cfg(feature = "viewer3d")]
         let preview = self
-            .act_preview(title, data, &tile.preview, &tile.fallback)
+            .act_preview(title, data, &tile.preview, fallback)
             .id(SharedString::from(format!("{}-preview", tile.id)))
             .w(picture_width)
             .h(picture_height);
@@ -353,7 +355,7 @@ impl Desktop {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(muted(tile.fallback.clone()).text_size(px(12.)))
+                .child(muted(fallback.to_owned()).text_size(px(12.)))
         };
         let grabs = marks.contains(&Mark::Grab);
         let dot = px(if small { 6. } else { 9. } * scale);

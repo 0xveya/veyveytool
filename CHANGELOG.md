@@ -13,6 +13,8 @@ since your build.
 - Bosses & AI starts with a picture of every boss or enemy. The four squares
   beside a boss's name lead back to it.
 - Enemies with the same name show what tells them apart.
+- A filter that finds nothing says so once and not in every pane, and an attack
+  without a name shows its number once.
 
 ## 0.5.42 — 2026-12-25
 

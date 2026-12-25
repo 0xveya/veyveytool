@@ -476,7 +476,7 @@ impl Catalog {
                 (Some(tae), Some(path))
             }
             Ok(None) => {
-                notes.push("No animation events (TAE) found for this model.".into());
+                notes.push("No attacks found in its files.".into());
                 (None, None)
             }
             Err(error) => {

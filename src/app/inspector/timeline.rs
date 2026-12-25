@@ -116,8 +116,7 @@ impl Desktop {
         if anim.is_none() && focus.is_none() {
             return column()
                 .p_4()
-                .child(muted("Pick an attack"))
-                .children(data.notes.iter().map(|note| muted(note.clone())))
+                .children(data.tae.is_some().then(|| muted("Pick an attack")))
                 .into_any_element();
         }
         let clip = anim.map(|(anim, flavor)| {

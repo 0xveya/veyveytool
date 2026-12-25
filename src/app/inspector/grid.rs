@@ -146,15 +146,16 @@ impl Desktop {
         acts: String,
         cx: &Context<Self>,
     ) -> Div {
-        let under = match acts.as_str() {
-            "" => format!("a{id}"),
-            acts => format!("a{id} · {acts}"),
-        };
+        let label = self.attack_words(title, data, &[id]);
+        // Where nothing is known about an attack, its number is its name.
+        let number = Some(format!("a{id}")).filter(|number| *number != label);
+        let acts = Some(acts).filter(|acts| !acts.is_empty());
+        let under: Vec<String> = number.into_iter().chain(acts).collect();
         let selected = self.inspector.encounters[title].playback.animation == Some(id);
         let tile = tiles::Tile {
             id: format!("attack-{id}"),
             look: tiles::Look::Picture,
-            label: self.attack_words(title, data, &[id]),
+            label,
             number: format!("a{id}"),
             since: None,
             chance: None,
@@ -172,7 +173,7 @@ impl Desktop {
             .gap_0p5()
             .child(self.act_tile(title, data, tile, cx))
             .child(
-                muted(under)
+                muted(under.join(" · "))
                     .w(px(tiles::WIDTH))
                     .px_1()
                     .truncate()

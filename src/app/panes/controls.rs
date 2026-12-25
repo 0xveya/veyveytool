@@ -52,6 +52,32 @@ impl Desktop {
         }
     }
 
+    /// Whether this pane is the one to say that the filter finds nothing: on a
+    /// page only its first pane, and only if no other one has a match.
+    fn says_no_matches(
+        &mut self,
+        context: FeatureContext,
+        kind: ControlPane,
+        scope: Scope,
+    ) -> bool {
+        if matches!(scope, Scope::Custom(_)) {
+            return true;
+        }
+        let feature = self.workspace.ensure(context);
+        let panes = feature.layout.as_ref().map(Layout::values);
+        let first = panes.is_none_or(|panes| {
+            !panes.contains(&Pane::Control(kind)) || panes.first() == Some(&Pane::Control(kind))
+        });
+        let filter = feature.filter.trim().to_lowercase();
+        let all = catalog::controls(context.game, context.section).iter();
+        let all = all.enumerate().map(|(index, command)| Shown {
+            index,
+            command,
+            value: String::new(),
+        });
+        first && matching(context.section, all.collect(), &filter).is_empty()
+    }
+
     pub(super) fn controls_view(
         &mut self,
         context: FeatureContext,
@@ -110,7 +136,7 @@ impl Desktop {
             && filter.is_empty();
         if shows_covenant {
             content = content.child(self.covenant_row(context, ready, window, cx));
-        } else if is_empty && !filter.is_empty() {
+        } else if is_empty && !filter.is_empty() && self.says_no_matches(context, kind, scope) {
             content = content.child(muted("No matches"));
         }
         if context.game == Game::DarkSouls1 {
