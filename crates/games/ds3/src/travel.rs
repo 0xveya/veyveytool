@@ -1,6 +1,6 @@
 use {
     crate::{
-        game_state,
+        game_state::{self, GAME_STATE},
         mem::run_game_function,
         offsets::{
             code_cave::CaveAddr,
@@ -57,7 +57,10 @@ async fn bonfire_warp_with_coords(
     angle_hook.patch::<POINTER>("property_loc", CaveAddr::WarpAngle);
     angle_hook.patch::<DWORD>("property_offset", 0xa50);
 
+    // Nothing else looks at the game meanwhile, so this has to notice that it
+    // loads another player.
     wait_until("The warp didn't start", || {
+        GAME_STATE.update();
         Ok(matches!(game_state::loaded(), Ok(false)))
     })
     .await?;
@@ -88,6 +91,7 @@ async fn bonfire_warp_with_coords(
     )?;
 
     wait_until("The game didn't finish loading", || {
+        GAME_STATE.update();
         Ok(game_state::is_loaded())
     })
     .await?;

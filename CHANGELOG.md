@@ -4,6 +4,14 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.54 — 2026-12-25
+
+### Fixed
+
+- Health, stats, your place on the map and switches like No Death work right after
+  a warp to a boss in Elden Ring and Dark Souls III. They were stuck on the
+  character from before the loading screen until the next one.
+
 ## 0.5.53 — 2026-12-25
 
 ### Changed

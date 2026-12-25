@@ -1,6 +1,7 @@
 use {
     crate::{
         emevd, event,
+        game_state::GAME_STATE,
         mem::*,
         offsets::{
             code_cave::CaveAddr,
@@ -128,8 +129,13 @@ async fn hook_warp_coord(coords: [f32; 3], angle: f32, is_night: bool) -> anyhow
 const COORD_HOOK_ORIGINAL: [u8; 7] = [0x0f, 0x11, 0x80, 0xa0, 0x0a, 0x00, 0x00];
 const ANGLE_HOOK_ORIGINAL: [u8; 7] = [0x0f, 0x11, 0x80, 0xb0, 0x0a, 0x00, 0x00];
 
-/// Waits until the screen has faded out and in again.
-async fn wait_for_arrival() -> anyhow::Result<()> {
+/// Waits until the screen has faded out and in again. Nothing else looks at the
+/// game meanwhile, so this has to notice that it loads another player.
+pub(crate) async fn wait_for_arrival() -> anyhow::Result<()> {
+    let is_faded = || {
+        GAME_STATE.update();
+        is_faded()
+    };
     wait_until("The warp didn't start", is_faded).await?;
     wait_until("The game didn't finish loading", || {
         is_faded().map(|faded| !faded)

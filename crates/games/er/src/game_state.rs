@@ -253,7 +253,10 @@ mod tests {
     use {
         super::*,
         crate::offsets::chr_ins,
-        std::sync::{Mutex, MutexGuard, PoisonError},
+        std::{
+            sync::{Mutex, MutexGuard, PoisonError},
+            time::Duration,
+        },
         veyveytool_memory::{
             game_version::{EldenRingVersion, GameVersion},
             testing::{FakeGame, without_page},
@@ -317,6 +320,55 @@ mod tests {
             assert!(protected().is_err());
             state.update();
             assert!(protected().unwrap());
+        });
+    }
+
+    #[test]
+    fn a_warp_notices_the_player_it_loads() {
+        const MENU: u64 = 0x5400_0000;
+        const NEW_PLAYER: u64 = 0x5500_0000;
+        let _turn = turn();
+        let version = GameVersion::EldenRing(EldenRingVersion::Version2_7_2);
+        let ([world, menu, flags], mut game) = FakeGame::new(version).run(|| {
+            [
+                BasePointer::WorldChrMan.u64_address(),
+                BasePointer::MenuMan.u64_address(),
+                CaveAddr::StateHandlerFlags.ptr().address,
+            ]
+        });
+        game.put(world, WORLD)
+            .put(menu, MENU)
+            .put(flags, [0u8; 0x20])
+            .write(MENU, &[0; 0x1000])
+            .write(WORLD + 0x1e000, &[0; 0x1000]);
+        game.run(|| {
+            let show = |player: u64, is_faded: bool| {
+                write::<u64>(WORLD + world_chr_man::player_ins() as u64, player).unwrap();
+                let fade = if is_faded { u8::MAX } else { 0 };
+                write::<u8>(MENU + menu_man::is_fading() as u64, fade).unwrap();
+            };
+            let player = || crate::obj_refs::player().map(|player| player.base.address);
+            show(PLAYER_INS, false);
+            GAME_STATE.update();
+            assert_eq!(player().unwrap(), PLAYER_INS);
+
+            let loads = async {
+                for (is_loaded, is_faded) in [(None, true), (Some(NEW_PLAYER), true)] {
+                    show(is_loaded.unwrap_or_default(), is_faded);
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                show(NEW_PLAYER, false);
+                Ok(())
+            };
+            tokio::runtime::Builder::new_current_thread()
+                .enable_time()
+                .build()
+                .unwrap()
+                .block_on(async { tokio::try_join!(crate::travel::wait_for_arrival(), loads) })
+                .unwrap();
+            assert_eq!(player().unwrap(), NEW_PLAYER);
+            show(0, false);
+            GAME_STATE.update();
         });
     }
 
