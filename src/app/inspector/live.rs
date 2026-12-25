@@ -56,28 +56,56 @@ fn state(tree: &Tree, effects: &[Effect]) -> usize {
         .map_or(0, |(index, _)| index)
 }
 
-/// Whether `animation` is of `act`. The game counts variants of an animation
-/// in millions.
+/// The animation it plays, as its script calls it. The games number the
+/// variants of a model's animations on top.
+fn animation(game: Game, target: &Target) -> Option<u32> {
+    let animation: u32 = target.animation.as_deref()?.trim().parse().ok()?;
+    let variant = match game {
+        Game::DarkSouls1 => 10_000,
+        _ => 1_000_000,
+    };
+    Some(animation % variant)
+}
+
+/// Whether `animation` is of `act`.
 fn does(tree: &Tree, act: u32, animation: u32) -> bool {
     let plans = tree.acts.get(&act).map(|node| node.plan.as_slice());
     let steps = plans
         .unwrap_or_default()
         .iter()
         .flat_map(|plan| &plan.steps);
-    (steps.filter_map(Step::animation)).any(|of_act| of_act == animation % 1_000_000)
+    (steps.filter_map(Step::animation)).any(|of_act| of_act == animation)
 }
 
-/// What it does, by the act the game names or else by its animation.
-fn doing(tree: &Tree, target: &Target) -> (Option<u32>, bool) {
-    let animation = target.animation.as_deref();
-    let animation = animation.and_then(|text| text.trim().parse::<u32>().ok());
+/// Whether `act` can begin with `animation`.
+fn begins(tree: &Tree, act: u32, animation: u32) -> bool {
+    let plans = tree.acts.get(&act).map(|node| node.plan.as_slice());
+    (plans.unwrap_or_default().iter())
+        .any(|plan| plan.steps.iter().find_map(Step::animation) == Some(animation))
+}
+
+/// What it does and whether it still does, by the act the game names or else
+/// by its animation. `last` is what it did before.
+fn doing(
+    tree: &Tree,
+    named: Option<u32>,
+    animation: Option<u32>,
+    last: Option<u32>,
+) -> (Option<u32>, bool) {
+    let acts = || tree.acts.keys().copied();
     let by_animation = || {
-        let mut acts = tree.acts.keys().copied();
         let animation = animation?;
-        acts.find(|act| does(tree, *act, animation))
+        // More than one act can have it: it goes on with the last one, if
+        // that has it later on.
+        let goes_on =
+            last.filter(|act| !begins(tree, *act, animation) && does(tree, *act, animation));
+        goes_on
+            .or_else(|| last.filter(|act| begins(tree, *act, animation)))
+            .or_else(|| acts().find(|act| begins(tree, *act, animation)))
+            .or_else(|| acts().find(|act| does(tree, *act, animation)))
     };
-    let known = target.act.filter(|act| tree.acts.contains_key(act));
-    let act = known.or_else(by_animation);
+    let named = named.filter(|act| tree.acts.contains_key(act));
+    let act = named.or_else(by_animation).or(last);
     let running = act.zip(animation);
     (
         act,
@@ -207,7 +235,8 @@ impl Desktop {
             act: dash.or(target.act),
             ..target
         };
-        let (act, running) = doing(&tree, &target);
+        let last = encounter.now.and_then(|now| now.act);
+        let (act, running) = doing(&tree, target.act, animation(game, &target), last);
         let before = encounter.now.replace(Now {
             act,
             running,
@@ -259,7 +288,9 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Effect, Enemy, Step, Target, Tree, doing, own_effect, state, who};
+    use super::{
+        Effect, Enemy, Game, Step, Target, Tree, animation, doing, own_effect, state, who,
+    };
     use veyveytool_inspector::fight::{ActNode, Outcome, State};
 
     fn enemy(id: u32, chr: u32, think: i32, boss: bool) -> Enemy {
@@ -350,20 +381,57 @@ mod tests {
             acts: [(1, act(3000)), (2, act(3006))].into(),
             ..Tree::default()
         };
-        let now = |act, animation: Option<&str>| {
+        assert_eq!(doing(&tree, Some(1), Some(3000), None), (Some(1), true));
+        assert_eq!(doing(&tree, Some(1), Some(0), None), (Some(1), false));
+        assert_eq!(doing(&tree, Some(77), None, None).0, None);
+    }
+
+    #[test]
+    fn the_animation_tells_the_act_where_the_game_does_not() {
+        let attacks = |anims: &[u32]| ActNode {
+            plan: vec![Outcome {
+                chance: 1.,
+                steps: (anims.iter())
+                    .map(|anim| Step::Attack {
+                        anim: *anim,
+                        goal: "Attack".into(),
+                    })
+                    .collect(),
+            }],
+            cooldown: vec![],
+            sets: Default::default(),
+            next: vec![],
+            observes: vec![],
+        };
+        let tree = Tree {
+            acts: [
+                (1, attacks(&[3000, 3006])),
+                (2, attacks(&[3006])),
+                (3, attacks(&[3009, 3010])),
+            ]
+            .into(),
+            ..Tree::default()
+        };
+        assert_eq!(doing(&tree, None, Some(3006), None), (Some(2), true));
+        assert_eq!(doing(&tree, None, Some(3006), Some(1)), (Some(1), true));
+        assert_eq!(doing(&tree, None, Some(3006), Some(3)), (Some(2), true));
+        assert_eq!(doing(&tree, None, Some(3010), None), (Some(3), true));
+        // What it did stays while it does nothing.
+        assert_eq!(doing(&tree, None, Some(0), Some(2)), (Some(2), false));
+        assert_eq!(doing(&tree, None, Some(0), None).0, None);
+    }
+
+    #[test]
+    fn variants_of_an_animation_are_the_same_attack() {
+        let plays = |game, text: &str| {
             let target = Target {
-                act,
-                animation: animation.map(Into::into),
+                animation: Some(text.into()),
                 ..Target::default()
             };
-            doing(&tree, &target)
+            animation(game, &target)
         };
-        assert_eq!(now(Some(1), Some("3000")), (Some(1), true));
-        assert_eq!(now(Some(1), Some("20003000")), (Some(1), true));
-        assert_eq!(now(Some(1), Some("0")), (Some(1), false));
-        // Where the game doesn't name the act.
-        assert_eq!(now(None, Some("3006")), (Some(2), true));
-        assert_eq!(now(None, Some("0")).0, None);
-        assert_eq!(now(Some(77), Some("-1")).0, None);
+        assert_eq!(plays(Game::EldenRing, "20003000"), Some(3000));
+        assert_eq!(plays(Game::DarkSouls1, "23000"), Some(3000));
+        assert_eq!(plays(Game::DarkSouls1, "-1"), None);
     }
 }

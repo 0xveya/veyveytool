@@ -319,9 +319,10 @@ impl Mock {
             battle_id: Some(if game == Game::DarkSouls1 { 224000 } else { 1 }),
             repeating_act: self.repeating,
             timer: Some(12.4),
-            last_act: Some(fight.act.to_string()),
+            // Dark Souls only tells the animation, Dark Souls II only the act.
+            last_act: (game != Game::DarkSouls1).then(|| fight.act.to_string()),
             act: (!status.is_empty()).then_some(fight.act),
-            animation: has_effects.then(|| fight.animation.to_string()),
+            animation: (game != Game::DarkSouls2).then(|| fight.animation.to_string()),
             distance: Some(fight.distance),
             // Elden Ring doesn't tell.
             angle: (game != Game::EldenRing).then_some(fight.angle),

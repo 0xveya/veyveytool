@@ -240,6 +240,9 @@ pub fn read(game: Game) -> Option<Target> {
                 name: name_of(game, model).unwrap_or("Locked target").into(),
                 model,
                 battle_id: darksouls1::target::battle_id().ok(),
+                animation: darksouls1::target::animation()
+                    .ok()
+                    .map(|value| value.to_string()),
                 distance: places.and_then(|(there, here)| between(there, here)),
                 angle: (places.zip(facing))
                     .and_then(|((there, here), facing)| around(there, facing, here)),

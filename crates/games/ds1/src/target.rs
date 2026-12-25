@@ -174,6 +174,13 @@ pub fn facing() -> anyhow::Result<f32> {
     Ok(sys::read(physics + 4u64)?)
 }
 
+/// The animation it plays, which DSR-Gadget knows where to find.
+pub fn animation() -> anyhow::Result<i32> {
+    let controls = mem::non_null(Ok(pointer()?).read_ptr(offsets::low(0x68)));
+    let actions = mem::non_null(controls.read_ptr(0x48))?;
+    Ok(sys::read(actions + 0x80u64)?)
+}
+
 pub fn battle_id() -> anyhow::Result<u32> {
     Ok(Ok(pointer()?)
         .read_ptr(if offsets::old_layout() { 0xa60 } else { 0xad0 })

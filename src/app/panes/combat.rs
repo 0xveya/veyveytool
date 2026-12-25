@@ -270,6 +270,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        view = view.child(playing(target));
         view = view.child(muted(if target.acts.is_empty() {
             "This target has no exported AI acts."
         } else {
@@ -407,12 +408,7 @@ impl Desktop {
                 );
             }
         }
-        view.child(
-            row()
-                .gap_2()
-                .child(muted("Animation").w(dp(84.)))
-                .child(label(target.animation.clone().unwrap_or("—".into())).truncate()),
-        )
+        view.child(playing(target))
     }
 
     /// Inline editor for an act name, shown while that act is being named.
@@ -608,6 +604,15 @@ impl Desktop {
     fn effect_name(&self, _: Game, id: i64, _: String, _: &Context<Self>) -> Div {
         label(id.to_string()).flex_1()
     }
+}
+
+/// The animation an enemy plays.
+fn playing(target: &veyveytool_core::target::Target) -> Div {
+    let animation = target.animation.clone().unwrap_or("—".into());
+    row()
+        .gap_2()
+        .child(muted("Animation").w(dp(84.)))
+        .child(label(animation).truncate())
 }
 
 #[cfg(test)]
