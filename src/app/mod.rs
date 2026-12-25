@@ -316,6 +316,23 @@ fn icon(name: &str) -> gpui::component::Icon {
 fn column() -> Div {
     div().flex().flex_col().min_h_0().min_w_0()
 }
+/// How far a press goes before it drags, in window pixels.
+const DRAG_STARTS: f32 = 4.;
+
+/// What follows the pointer while it is dragged.
+fn lifted() -> Div {
+    div()
+        .rounded_lg()
+        .bg(rgb(HOVER))
+        .text_color(rgb(TEXT))
+        .shadow_lg()
+}
+
+/// The color of the place something dragged goes to.
+fn landing(accent: u32) -> Rgba {
+    rgba((accent << 8) | 0x2e)
+}
+
 fn row() -> Div {
     div().flex().items_center().min_w_0()
 }
@@ -774,11 +791,12 @@ impl Desktop {
                     }
                 }),
             )
-            .on_drag_move(
-                cx.listener(|this, event: &DragMoveEvent<views::SidebarDrag>, _, cx| {
+            .on_drag_move(cx.listener(
+                |this, event: &DragMoveEvent<views::SidebarDrag>, window, cx| {
+                    cx.set_active_drag_cursor_style(CursorStyle::ClosedHand, window);
                     this.reorder_to(event.event.position.y, cx);
-                }),
-            )
+                },
+            ))
             .on_drop(cx.listener(|this, _: &views::SidebarDrag, window, cx| {
                 this.finish_reorder(window, cx);
             }))
@@ -853,7 +871,8 @@ impl Desktop {
                 |s| s.cursor_grabbing(),
             )
             .when(
-                self.panes.drag.as_ref().is_some_and(|d| d.is_active()),
+                self.panes.drag.as_ref().is_some_and(|d| d.is_active())
+                    || self.panes.group.as_ref().is_some_and(|d| d.is_active()),
                 |s| s.cursor_grabbing(),
             )
             .when_some(

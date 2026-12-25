@@ -170,11 +170,13 @@ impl Desktop {
         let bounds = self.sidebar_bounds(item);
         let reorder = self.ui.reorder.as_ref();
         let dragged = reorder.is_some_and(|reorder| reorder.item == item);
+        let offset = reorder.map_or(0., |reorder| reorder.offset(item));
+        let accent = self.ui.appearance.accent();
         let desktop = cx.weak_entity();
         div()
             .id(SharedString::from(format!("reorder-{item:?}")))
             .relative()
-            .top(px(reorder.map_or(0., |reorder| reorder.offset(item))))
+            .top(px(offset))
             .rounded_md()
             .on_prepaint(move |at, _, _| bounds.set(at))
             .on_drag(SidebarDrag, move |_, grab, _, cx| {
@@ -188,9 +190,16 @@ impl Desktop {
                 if !dragged {
                     return s.child(content);
                 }
+                let place = (div()
+                    .absolute()
+                    .inset_0()
+                    .top(px(-offset))
+                    .bottom(px(offset)))
+                .rounded_lg()
+                .bg(landing(accent));
                 // Drawn last, so it passes over the others.
-                let lifted = div().w_full().rounded_md().shadow_lg().bg(rgb(HOVER));
-                s.child(gpui::deferred(lifted.child(content)))
+                s.child(place)
+                    .child(gpui::deferred(lifted().w_full().child(content)))
             })
     }
 

@@ -479,7 +479,7 @@ impl Desktop {
                     RunRow::Split(_) => None,
                 };
                 if self.is_drop_row(index) {
-                    row.bg(rgba((accent << 8) | 0x50))
+                    row.bg(landing(accent))
                 } else if let Some(color) = used {
                     row.bg(color)
                 } else if selected {
@@ -496,8 +496,9 @@ impl Desktop {
                 let name = number.and_then(|at| Some(run?.splits[at].name.clone()));
                 dragged = name.clone().map(|name| Dragged {
                     what: What::Split(key.clone()),
+                    icon: None,
                     label: name.into(),
-                    accent,
+                    grab: px(0.),
                 });
                 let has_save = matches!(rows.get(index + 1), Some(RunRow::Save { .. }));
                 line.child(
@@ -530,8 +531,9 @@ impl Desktop {
                 // One that's here because of its folder stays with that.
                 dragged = (save == holder).then(|| Dragged {
                     what: What::Paired(*save, pair.clone()),
+                    icon: Some("saves"),
                     label: path.clone().into(),
-                    accent,
+                    grab: px(0.),
                 });
                 line.pl(dp(48.))
                     .child(
@@ -553,9 +555,8 @@ impl Desktop {
             }
         };
         line.when_some(dragged, |line, dragged| {
-            line.on_drag(dragged, |dragged: &Dragged, _, _, cx| {
-                let dragged = dragged.clone();
-                cx.new(|_| dragged)
+            line.on_drag(dragged, |dragged: &Dragged, grab, _, cx| {
+                dragged.carried(grab, cx)
             })
         })
         .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {

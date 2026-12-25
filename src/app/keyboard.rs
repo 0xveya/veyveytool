@@ -250,7 +250,9 @@ impl Desktop {
         if self.capture_key(event, window, cx) {
             return;
         }
-        if event.keystroke.key == "escape" && cx.stop_active_drag(window) {
+        let stopped = event.keystroke.key == "escape"
+            && (cx.stop_active_drag(window) || self.cancel_canvas_drag());
+        if stopped {
             self.saves.forget_drop();
             self.ui.reorder = None;
             cx.notify();

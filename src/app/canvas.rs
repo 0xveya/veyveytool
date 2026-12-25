@@ -32,8 +32,6 @@ const JUMP: Duration = Duration::from_millis(220);
 const NUDGE: f32 = 40.;
 /// A new pane is no taller than this, however much is in it.
 const TALLEST: f32 = 1100.;
-/// A press must move this far (window px) before it drags.
-const SLOP: f32 = 3.;
 
 type Canvas = veyveytool_core::custom::Canvas;
 type Frame = veyveytool_core::custom::Frame;
@@ -552,7 +550,7 @@ impl Desktop {
                     f32::from(position.x - start.x),
                     f32::from(position.y - start.y),
                 );
-                if !*moved && dx.abs().max(dy.abs()) < SLOP {
+                if !*moved && dx.abs() + dy.abs() < DRAG_STARTS {
                     return false;
                 }
                 *moved = true;
@@ -611,6 +609,25 @@ impl Desktop {
             Some(_) => cx.notify(),
             None => {}
         }
+    }
+
+    /// Puts back what is being moved, resized or selected; whether something was.
+    pub(super) fn cancel_canvas_drag(&mut self) -> bool {
+        let (id, frames) = match self.workspaces.drag.take() {
+            Some(CanvasDrag::Move { id, frames, .. }) => (id, frames),
+            Some(CanvasDrag::Resize { id, frame, .. }) => (id, vec![frame]),
+            Some(CanvasDrag::Select { id, base, .. }) => {
+                self.select_panes(id, base);
+                return true;
+            }
+            None => return false,
+        };
+        if let Some(workspace) = self.workspaces.store.get_mut(id) {
+            for frame in frames {
+                workspace.canvas.set_frame(frame);
+            }
+        }
+        true
     }
 
     /// The middle button came up: stop panning.

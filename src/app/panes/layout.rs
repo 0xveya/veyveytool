@@ -70,7 +70,7 @@ impl Desktop {
                     div()
                         .size_full()
                         .rounded_lg()
-                        .bg(rgba((self.ui.appearance.accent() << 8) | 0x1f))
+                        .bg(landing(self.ui.appearance.accent()))
                         .into_any_element()
                 } else {
                     self.leaf_view(scope, slot, window, cx)
@@ -153,17 +153,15 @@ impl Desktop {
             });
         if let Some((title, position, width)) = ghost {
             root = root.child(
-                row()
+                lifted()
                     .absolute()
                     .left(position.x)
                     .top(position.y)
                     .w(width)
                     .h(dp(36.))
                     .px_3()
-                    .gap_2()
-                    .bg(rgb(HOVER))
-                    .rounded_lg()
-                    .shadow_lg()
+                    .flex()
+                    .items_center()
                     .child(label(title).font_weight(FontWeight::MEDIUM).truncate()),
             );
         }

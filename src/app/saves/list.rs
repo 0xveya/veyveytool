@@ -186,7 +186,8 @@ impl Desktop {
             } else {
                 name.clone().into()
             },
-            accent,
+            icon: Some(if is_folder { "folder" } else { "saves" }),
+            grab: px(0.),
         };
         let meta = node.meta.as_deref();
         let is_read_only = meta.is_some_and(|meta| meta.read_only);
@@ -225,7 +226,7 @@ impl Desktop {
             .children(guides)
             .map(|row| {
                 if self.is_drop_row(at) {
-                    row.bg(rgba((accent << 8) | 0x50))
+                    row.bg(landing(accent))
                 } else if to_delete {
                     row.bg(Theme::global(cx).danger.opacity(0.14))
                 } else if let Some(color) = self.saves.used_color(id, accent) {
@@ -297,9 +298,8 @@ impl Desktop {
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.save_clicked(id, event, window, cx);
             }))
-            .on_drag(dragged, |dragged: &Dragged, _, _, cx| {
-                let dragged = dragged.clone();
-                cx.new(|_| dragged)
+            .on_drag(dragged, |dragged: &Dragged, grab, _, cx| {
+                dragged.carried(grab, cx)
             })
             .context_menu(move |menu, _, _| {
                 let lock = lock.clone();

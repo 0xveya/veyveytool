@@ -73,7 +73,8 @@ impl Desktop {
         if let Some(drag) = &mut self.panes.drag {
             drag.position = position;
             if !drag.active
-                && (position.x - drag.origin.x).abs() + (position.y - drag.origin.y).abs() < px(6.)
+                && (position.x - drag.origin.x).abs() + (position.y - drag.origin.y).abs()
+                    < px(DRAG_STARTS)
             {
                 return changed;
             }

@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.44 — 2026-12-25
+
+### Changed
+
+- Dragging looks and works the same everywhere: panes, tiles, pages, saves and
+  splits. Escape puts things back, on a canvas too.
+
 ## 0.5.43 — 2026-12-25
 
 ### Changed

@@ -80,7 +80,7 @@ impl Desktop {
         } else {
             body
         };
-        // While dragging, only the outlined "Drop here" slot is accented.
+        // While dragging, only the place it goes to is accented.
         let focused = focused && self.panes.drag.as_ref().is_none_or(|d| !d.is_active());
         // The panes of a page make up one surface. On a canvas and in a
         // workspace they are cards, as they come from anywhere.

@@ -22,8 +22,10 @@ const OPENS: std::time::Duration = std::time::Duration::from_millis(600);
 #[derive(Clone)]
 pub(super) struct Dragged {
     pub(super) what: What,
+    pub(super) icon: Option<&'static str>,
     pub(super) label: SharedString,
-    pub(super) accent: u32,
+    /// Where it was grabbed, from the left of its row.
+    pub(super) grab: Pixels,
 }
 
 #[derive(Clone)]
@@ -37,17 +39,33 @@ pub(super) enum What {
 
 impl Render for Dragged {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
+        let width = dp(280.);
+        lifted()
+            .ml((self.grab - width + dp(24.)).max(px(0.)))
+            .w(width)
+            .h(dp(ROW))
             .px_3()
-            .py_1()
-            .rounded_md()
-            .bg(rgb(SURFACE))
-            .border_1()
-            .border_color(rgb(self.accent))
-            .shadow_lg()
-            .text_color(rgb(TEXT))
-            .text_size(dp(13.))
-            .child(self.label.clone())
+            .flex()
+            .items_center()
+            .gap_2()
+            .children(self.icon.map(|name| {
+                icon(name)
+                    .size(dp(16.))
+                    .flex_shrink_0()
+                    .text_color(rgb(MUTED))
+            }))
+            .child(label(self.label.clone()).truncate())
+    }
+}
+
+impl Dragged {
+    /// The row under the pointer, once it's dragged.
+    pub(super) fn carried(&self, grab: Point<Pixels>, cx: &mut App) -> Entity<Self> {
+        let carried = Self {
+            grab: grab.x,
+            ..self.clone()
+        };
+        cx.new(|_| carried)
     }
 }
 
@@ -133,6 +151,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        cx.set_active_drag_cursor_style(CursorStyle::ClosedHand, window);
         if !event.bounds.contains(&event.event.position) {
             // Let go here, nothing happens.
             if self.saves.drop.take().is_some() {

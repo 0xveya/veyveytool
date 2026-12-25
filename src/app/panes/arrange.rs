@@ -52,6 +52,12 @@ pub(in crate::app) struct GroupDrag {
     before: Arrangement,
 }
 
+impl GroupDrag {
+    pub(in crate::app) fn is_active(&self) -> bool {
+        self.active
+    }
+}
+
 /// How far a point is from a rectangle.
 fn distance(position: Point<Pixels>, bounds: Bounds<Pixels>) -> f32 {
     let outside = |at: Pixels, low: Pixels, high: Pixels| {
@@ -301,15 +307,12 @@ impl Desktop {
                 let (heading, tiles) = content();
                 // Without a card, it gets some room around it.
                 let room = dp(if card || arranging { 0. } else { CARD_PADDING });
-                let copy = div()
+                let copy = lifted()
                     .id("moving")
                     .p(room)
                     .w(drag.size.width + room * 2.)
-                    .rounded_lg()
-                    .bg(rgb(HOVER))
-                    .shadow_lg()
                     .child(inside(heading.map(|heading| heading.id("title")), tiles));
-                s.bg(rgba((self.ui.appearance.accent() << 8) | 0x1f)).child(
+                s.bg(landing(self.ui.appearance.accent())).child(
                     gpui::deferred(
                         gpui::anchored()
                             .position(drag.position - drag.grab - point(room, room))
@@ -354,7 +357,7 @@ impl Desktop {
         };
         drag.position = position;
         let far = position - drag.origin;
-        if !drag.active && f32::from(far.x).abs() + f32::from(far.y).abs() < 6. {
+        if !drag.active && f32::from(far.x).abs() + f32::from(far.y).abs() < DRAG_STARTS {
             return false;
         }
         drag.active = true;
