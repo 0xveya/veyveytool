@@ -248,7 +248,13 @@ impl Desktop {
         let (x, y, w, h) = view.geometry.rects[id];
         let decision = matches!(view.block(id).exit, Exit::Branch { .. });
         let node = column()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                    this.grab_graph(e);
+                    cx.stop_propagation();
+                }),
+            )
             .absolute()
             .left(px(x * scale))
             .top(px(y * scale))

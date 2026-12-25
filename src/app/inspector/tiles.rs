@@ -360,7 +360,13 @@ impl Desktop {
             .tooltip(move |window, cx| {
                 gpui::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
             })
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                    this.grab_graph(e);
+                    cx.stop_propagation();
+                }),
+            )
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.inspector_action(select.clone().of(title), window, cx);
             }))

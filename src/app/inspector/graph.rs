@@ -230,6 +230,16 @@ impl Desktop {
         self.inspector.graphs.views.get_mut(key)
     }
 
+    /// Takes the graph at `position` to pan it, from a node as well.
+    pub(super) fn grab_graph(&mut self, event: &MouseDownEvent) {
+        let at = event.position;
+        for view in self.inspector.graphs.views.values_mut() {
+            if view.bounds.contains(&at) {
+                view.drag = Some((at, view.offset, event.button == MouseButton::Middle));
+            }
+        }
+    }
+
     pub(super) fn graph_surface(
         &mut self,
         camera: Camera,
@@ -319,11 +329,26 @@ impl Desktop {
                     cx.stop_propagation();
                 }),
             )
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    // Space and the wheel button pan the canvas it is on.
+                    if this.workspaces.pan.is_none() {
+                        this.grab_graph(e);
+                        cx.stop_propagation();
+                    }
+                }),
+            )
             .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
+                let elsewhere = this.workspaces.pan.is_some() || this.workspaces.drag.is_some();
                 let Some(view) = this.graph_view(&move_key) else {
                     return;
                 };
-                if e.pressed_button != Some(MouseButton::Left) {
+                let held = matches!(
+                    e.pressed_button,
+                    Some(MouseButton::Left | MouseButton::Middle)
+                );
+                if elsewhere || !held {
                     view.drag = None;
                     return;
                 }
@@ -340,14 +365,13 @@ impl Desktop {
                     }
                 }
             }))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(move |this, _, _, _| {
-                    if let Some(view) = this.graph_view(&up_key) {
-                        view.drag = None;
-                    }
-                }),
-            )
+            // Before the nodes, so a drag that began on one doesn't click it.
+            .capture_any_mouse_up(cx.listener(move |this, _, _, cx| {
+                let drag = this.graph_view(&up_key).and_then(|view| view.drag.take());
+                if drag.is_some_and(|(_, _, moved)| moved) {
+                    cx.stop_propagation();
+                }
+            }))
             .key_context("BehaviorGraph")
             .on_action(cx.listener(move |this, _: &FitGraph, _, cx| {
                 if let Some(view) = this.graph_view(&key_key) {

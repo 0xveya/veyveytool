@@ -279,7 +279,13 @@ impl Desktop {
             .when_some(place, |d, place| {
                 d.cursor_pointer()
                     .hover(|s| s.bg(rgb(BORDER)))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                            this.grab_graph(e);
+                            cx.stop_propagation();
+                        }),
+                    )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let player = &mut this.inspector.encounters[title].player;
                         player.angle = place.angle.unwrap_or(player.angle);
@@ -290,7 +296,13 @@ impl Desktop {
             .when_some(cause, |d, cause| {
                 d.cursor_pointer()
                     .hover(|s| s.bg(rgb(BORDER)))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                            this.grab_graph(e);
+                            cx.stop_propagation();
+                        }),
+                    )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let player = &mut this.inspector.encounters[title].player;
                         let mut assumed = Situation {
