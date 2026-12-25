@@ -307,7 +307,14 @@ impl Desktop {
                 };
                 (Scope::Custom(id), title.into())
             }
-            _ => (Scope::Feature(context), pane.label().into()),
+            _ => {
+                let title = match (pane, context.section) {
+                    (Pane::Browser(BrowserPane::List), Section::Travel) => "Places",
+                    (Pane::Browser(BrowserPane::List), _) => "Items",
+                    _ => pane.label(),
+                };
+                (Scope::Feature(context), title.into())
+            }
         };
         let frame = PaneFrame {
             scope,

@@ -578,7 +578,7 @@ impl Desktop {
         let chart = self.tree_chart(&view, &geometry, camera, cx);
         let circle = (part != Part::Specials
             && self.inspector.encounters[title].tree.circle != position::Shown::Hidden)
-            .then(|| self.position_circle(&view, cx));
+            .then(|| self.position_circle(&view, width, cx));
         column()
             .size_full()
             .when(tree.incomplete, |c| {

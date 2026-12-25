@@ -23,8 +23,12 @@ pub(in crate::app::inspector) enum Shown {
 }
 
 impl Shown {
-    fn radius(self) -> f32 {
-        if self == Self::Big { 200. } else { 92. }
+    /// In a chart that is `width` wide.
+    fn radius(self, width: f32) -> f32 {
+        match self {
+            Self::Big => (width * 0.4).clamp(120., 200.),
+            _ => (width * 0.11).clamp(56., 92.),
+        }
     }
 }
 
@@ -155,7 +159,7 @@ impl Desktop {
         let from_middle = pointer - bounds.center();
         let (angle, out) = polar([f32::from(from_middle.x), f32::from(from_middle.y)]);
         let encounter = &mut self.inspector.encounters[title];
-        let edge = f32::from(dp(encounter.tree.circle.radius()));
+        let edge = f32::from(bounds.size.width / 2. - dp(MARGIN));
         encounter.player.distance = scale.distance(out / edge);
         // Right on the boss there is no direction: keep the last one.
         if out > 2. {
@@ -177,13 +181,18 @@ impl Desktop {
         phases.iter().find(|phase| phase.contains(hp)).cloned()
     }
 
-    pub(super) fn position_circle(&self, view: &TreeView<'_>, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn position_circle(
+        &self,
+        view: &TreeView<'_>,
+        width: f32,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let title = view.script.title;
         let encounter = &self.inspector.encounters[title];
         let player = &encounter.player;
         let phase = self.shown_phase(title);
         let big = encounter.tree.circle == Shown::Big;
-        let radius = encounter.tree.circle.radius();
+        let radius = encounter.tree.circle.radius(width);
         let size = 2. * (radius + MARGIN);
         let scale = Scale::new(phase.as_ref());
         let pictures = (phase.iter().filter(|_| big))

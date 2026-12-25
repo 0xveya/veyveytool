@@ -15,7 +15,8 @@ since your build.
 ### Changed
 - Switches and buttons are tiles in named groups, such as "Infinite" or the
   boss an event belongs to. Right-click one to copy its command.
-- Panes are as tall as what is in them, until you size them yourself.
+- Panes are as tall as what is in them, until you size them yourself. In a
+  small window the page scrolls, instead of squeezing every pane.
 - Bosses & AI: the wheel button pans the charts, and a drag may start on an
   attack.
 - Bosses & AI: the floor below the 3D model reaches as far as the attack does.

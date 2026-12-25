@@ -96,7 +96,8 @@ impl Desktop {
                     && layout.split(slot, drag.pane, horizontal, before)
                 {
                     if drag.narrow {
-                        layout = layout.fit_width(scale::units(drag.area.size.width), 200.);
+                        let width = scale::units(drag.area.size.width);
+                        layout = super::fit::in_columns(&layout, width);
                     }
                     drag.to.clear();
                     pane_rects(&layout, drag.area, &mut drag.to);
@@ -110,9 +111,7 @@ impl Desktop {
 
     pub(super) fn scope_layout(&mut self, scope: Scope) -> Option<Layout<Slot>> {
         match scope {
-            Scope::Feature(context) => self
-                .fitted_layout(context)
-                .map(|layout| map_layout(layout, |pane| Slot::pane(context, pane))),
+            Scope::Feature(context) => self.fitted_layout(context),
             Scope::Custom(id) => self.workspaces.store.get(id).and_then(|w| w.layout.clone()),
         }
     }
@@ -168,7 +167,7 @@ impl Desktop {
             hitboxes,
             changed: std::time::Instant::now(),
             area,
-            narrow: window.viewport_size().width < dp(1000.),
+            narrow: super::fit::narrow(window).is_some(),
         });
     }
 

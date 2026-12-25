@@ -12,22 +12,67 @@ fn around(pane: Pane, arranging: bool) -> f32 {
     }
 }
 
-/// What a pane below keeps, however much is above it.
-const LEAST: f32 = 150.;
+/// How tall a pane is.
+#[derive(Clone, Copy)]
+struct Need {
+    height: f32,
+    /// Its contents were measured, so more room is of no use to it.
+    known: bool,
+}
+
+/// What a pane needs to be of use while its contents aren't measured.
+fn least(pane: Option<Pane>) -> f32 {
+    use veyveytool_core::workspace::InspectorPane;
+    match pane {
+        Some(Pane::Inspector(InspectorPane::Ai) | Pane::Map(_)) => 440.,
+        Some(Pane::Inspector(InspectorPane::Model) | Pane::Browser(BrowserPane::List)) => 320.,
+        Some(Pane::Inspector(InspectorPane::Animations) | Pane::Browser(_)) => 260.,
+        None => 320.,
+        _ => 150.,
+    }
+}
+
+/// A window that is too narrow for the panes of a page beside each other.
+const NARROW: f32 = 1000.;
+/// Panes beside each other are this wide at least.
+const COLUMN: f32 = 260.;
+/// The sidebar and the air beside it.
+const SIDEBAR: f32 = 260.;
 
 /// How wide and tall the contents of a pane were when last drawn. The tallest
 /// counts, so nothing jumps about while a filter or the target changes, until
 /// panes are measured anew.
 pub(in crate::app) type Measured = Rc<Cell<(Size<Pixels>, u32)>>;
 
-/// Gives every pane that sits on another one the height it needs. `height`
-/// tells what a pane needs, if that's known.
-fn fit(
-    layout: Layout<Pane>,
+/// What all panes of a layout need to be shown whole.
+fn needed<T: Copy>(layout: &Layout<T>, gap: f32, need: &impl Fn(T) -> Need) -> Need {
+    match layout {
+        Layout::Pane { value } => need(*value),
+        Layout::Split {
+            horizontal, a, b, ..
+        } => {
+            let (a, b) = (needed(a, gap, need), needed(b, gap, need));
+            Need {
+                height: if *horizontal {
+                    a.height + gap + b.height
+                } else {
+                    a.height.max(b.height)
+                },
+                known: a.known && b.known,
+            }
+        }
+    }
+}
+
+/// Gives every pane that sits on another one the height it needs. With
+/// `share`, panes that aren't measured share the room by what they need too.
+fn fit<T: Copy>(
+    layout: Layout<T>,
     room: f32,
     gap: f32,
-    height: &impl Fn(Pane) -> Option<f32>,
-) -> Layout<Pane> {
+    share: bool,
+    need: &impl Fn(T) -> Need,
+) -> Layout<T> {
     let Layout::Split {
         horizontal,
         ratio,
@@ -37,63 +82,113 @@ fn fit(
     else {
         return layout;
     };
-    if !horizontal {
-        return Layout::Split {
-            horizontal,
-            ratio,
-            a: Box::new(fit(*a, room, gap, height)),
-            b: Box::new(fit(*b, room, gap, height)),
-        };
+    let (mut above, mut below) = (room, room);
+    let mut ratio = ratio;
+    if horizontal {
+        let (first, second) = (needed(&a, gap, need), needed(&b, gap, need));
+        let (free, all) = (room - gap, first.height + second.height);
+        if room > 1. && (first.known || share) {
+            let height = if first.known && all <= free {
+                first.height
+            } else {
+                first.height * free / all
+            };
+            ratio = (height / room).clamp(0.02, 0.98);
+        }
+        above = room * ratio;
+        below = room - above - gap;
     }
-    let needed = match &*a {
-        Layout::Pane { value } => height(*value),
-        Layout::Split { .. } => None,
-    };
-    let ratio = needed.filter(|_| room > 1.).map_or(ratio, |needed| {
-        let below: f32 = (b.values().into_iter())
-            .map(|pane| height(pane).unwrap_or(LEAST).min(LEAST))
-            .sum::<f32>()
-            .max(LEAST.min(room / 2.));
-        let free = room - gap;
-        // Too much for the room: the lower panes scroll, and if that's not
-        // enough everyone gives up a part.
-        let share = if needed + below > free {
-            needed * free / (needed + below)
-        } else {
-            needed
-        };
-        (share / room).clamp(0.02, 0.98)
-    });
-    let below = room * (1. - ratio) - gap;
     Layout::Split {
         horizontal,
         ratio,
-        a,
-        b: Box::new(fit(*b, below, gap, height)),
+        a: Box::new(fit(*a, above, gap, share, need)),
+        b: Box::new(fit(*b, below, gap, share, need)),
     }
 }
 
+/// A layout as it is shown, and how tall it is if that's more than the window
+/// has room for.
+pub(super) struct Fitted {
+    pub layout: Layout<Slot>,
+    pub scrolls: Option<f32>,
+}
+
+/// The width panes have in a narrow window.
+pub(super) fn narrow(window: &Window) -> Option<f32> {
+    let width = scale::units(window.viewport_size().width);
+    (width < NARROW).then_some((width - SIDEBAR).max(COLUMN))
+}
+
+/// Panes below each other that have no room beside each other.
+pub(super) fn in_columns(layout: &Layout<Slot>, width: f32) -> Layout<Slot> {
+    layout.fit_width(width, COLUMN)
+}
+
 impl Desktop {
-    /// The panes of a page as they are shown.
-    pub(super) fn fitted_layout(&mut self, context: FeatureContext) -> Option<Layout<Pane>> {
-        let layout = self.workspace.ensure(context).layout.clone()?;
-        if self.panes.pages.page(context).sized {
-            return Some(layout);
+    /// The panes of a page or a workspace as they are shown.
+    pub(super) fn fitted(&self, scope: Scope, layout: Layout<Slot>, narrow: Option<f32>) -> Fitted {
+        let as_is = |layout| Fitted {
+            layout,
+            scrolls: None,
+        };
+        // In a narrow window, no heights somebody chose for a wide one.
+        let page = match scope {
+            Scope::Feature(context) => !self.panes.pages.page(context).sized,
+            Scope::Custom(_) => false,
+        };
+        if !page && narrow.is_none() {
+            return as_is(layout);
         }
-        let area = (self.ui.bounds.get(&Scope::Feature(context).area_key()))
+        let layout = narrow.map_or(layout.clone(), |width| in_columns(&layout, width));
+        let room = (self.ui.bounds.get(&scope.area_key()))
             .map_or(0., |area| f32::from(area.get().size.height));
-        let contents = &self.ui.contents;
+        let factor = scale::factor();
         let arranging = self.panes.arranging;
-        Some(fit(layout, area, PANE_GAP * scale::factor(), &|pane| {
-            let height = f32::from(contents.get(&(context, pane))?.get().0.height);
-            (height > 0.).then_some(height + around(pane, arranging) * scale::factor())
-        }))
+        let need = |slot: Slot| {
+            let measured = slot.context().and_then(|(context, pane)| {
+                let height = f32::from(self.ui.contents.get(&(context, pane))?.get().0.height);
+                (height > 0.).then_some(height + around(pane, arranging) * factor)
+            });
+            Need {
+                height: measured
+                    .unwrap_or_else(|| least(slot.context().map(|(_, pane)| pane)) * factor),
+                known: measured.is_some(),
+            }
+        };
+        let gap = PANE_GAP * factor;
+        let controls = (layout.values().iter())
+            .all(|slot| matches!(slot.context(), Some((_, Pane::Control(_)))));
+        let whole = needed(&layout, gap, &need).height.ceil();
+        let scrolls =
+            (room > 1. && whole > room && (controls || narrow.is_some())).then_some(whole);
+        Fitted {
+            layout: fit(
+                layout,
+                scrolls.unwrap_or(room),
+                gap,
+                narrow.is_some(),
+                &need,
+            ),
+            scrolls,
+        }
+    }
+
+    /// The panes of a page as they are shown in a wide window.
+    pub(super) fn fitted_layout(&mut self, context: FeatureContext) -> Option<Layout<Slot>> {
+        let layout = self.workspace.ensure(context).layout.clone()?;
+        let layout = map_layout(layout, |pane| Slot::pane(context, pane));
+        Some(self.fitted(Scope::Feature(context), layout, None).layout)
     }
 
     /// Heights stay as they are shown from here on, as one of them changes.
     pub(super) fn keep_fitted(&mut self, context: FeatureContext) {
         if !self.panes.pages.page(context).sized {
-            let layout = self.fitted_layout(context);
+            let layout = (self.fitted_layout(context)).map(|layout| {
+                map_layout(layout, |slot| {
+                    slot.context()
+                        .map_or(Pane::Control(ControlPane::Empty), |(_, pane)| pane)
+                })
+            });
             self.workspace.ensure(context).layout = layout;
             (self.panes.pages).edit(context, |page| page.sized = true);
             self.mark_unsaved(super::super::saver::SaveTarget::Pages);
@@ -125,31 +220,47 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{ControlPane, LEAST, Layout, Pane, fit};
+    use super::{Layout, Need, fit, needed};
 
-    const STATS: Pane = Pane::Control(ControlPane::Stats);
-    const VALUES: Pane = Pane::Control(ControlPane::Values);
-    const EFFECTS: Pane = Pane::Control(ControlPane::Effects);
+    fn pane(value: u8) -> Layout<u8> {
+        Layout::Pane { value }
+    }
 
-    fn stack(panes: &[Pane]) -> Layout<Pane> {
-        match panes {
-            [value] => Layout::Pane { value: *value },
-            [value, below @ ..] => Layout::Split {
-                horizontal: true,
-                ratio: 0.5,
-                a: Box::new(Layout::Pane { value: *value }),
-                b: Box::new(stack(below)),
-            },
-            [] => panic!("no panes"),
+    fn split(horizontal: bool, a: Layout<u8>, b: Layout<u8>) -> Layout<u8> {
+        Layout::Split {
+            horizontal,
+            ratio: 0.5,
+            a: Box::new(a),
+            b: Box::new(b),
         }
     }
 
-    fn heights(layout: &Layout<Pane>, room: f32) -> Vec<f32> {
+    /// The first pane needs 300, the second 200, and others nobody knows.
+    fn need(pane: u8) -> Need {
+        let (height, known) = match pane {
+            1 => (300., true),
+            2 => (200., true),
+            _ => (150., false),
+        };
+        Need { height, known }
+    }
+
+    fn heights(layout: &Layout<u8>, room: f32) -> Vec<f32> {
         match layout {
-            Layout::Pane { .. } => vec![room],
-            Layout::Split { ratio, a, b, .. } => {
-                let mut all = heights(a, room * ratio);
-                all.extend(heights(b, room * (1. - ratio) - 8.));
+            Layout::Pane { .. } => vec![room.round()],
+            Layout::Split {
+                horizontal,
+                ratio,
+                a,
+                b,
+            } => {
+                let (above, below) = if *horizontal {
+                    (room * ratio, room * (1. - ratio) - 8.)
+                } else {
+                    (room, room)
+                };
+                let mut all = heights(a, above);
+                all.extend(heights(b, below));
                 all
             }
         }
@@ -157,29 +268,26 @@ mod tests {
 
     #[test]
     fn panes_are_as_tall_as_their_contents_and_the_last_has_the_rest() {
-        let known = |pane| match pane {
-            STATS => Some(300.),
-            VALUES => Some(200.),
-            _ => None,
-        };
-        let layout = fit(stack(&[STATS, VALUES, EFFECTS]), 1000., 8., &known);
-        let heights = heights(&layout, 1000.);
-        assert!((heights[0] - 300.).abs() < 0.1, "{heights:?}");
-        assert!((heights[1] - 200.).abs() < 0.1, "{heights:?}");
-        assert!((heights[2] - 484.).abs() < 0.1, "{heights:?}");
+        let layout = split(true, pane(1), split(true, pane(2), pane(3)));
+        let layout = fit(layout, 1000., 8., false, &need);
+        assert_eq!(heights(&layout, 1000.), [300., 200., 484.]);
     }
 
     #[test]
-    fn in_a_low_window_all_of_them_give_up_a_part() {
-        let known = |pane| (pane == STATS).then_some(600.);
-        let layout = fit(stack(&[STATS, EFFECTS]), 400., 8., &known);
-        let heights = heights(&layout, 400.);
-        assert!(heights[0] > 250. && heights[1] > LEAST / 2., "{heights:?}");
+    fn columns_below_each_other_are_as_tall_as_what_they_need() {
+        let columns = split(false, pane(1), pane(2));
+        let layout = split(true, columns, split(true, pane(2), pane(3)));
+        let whole = needed(&layout, 8., &need).height;
+        assert_eq!(whole, 300. + 8. + 200. + 8. + 150.);
+        let layout = fit(layout, whole, 8., true, &need);
+        assert_eq!(heights(&layout, whole), [300., 300., 200., 150.]);
     }
 
     #[test]
-    fn unknown_heights_and_panes_beside_each_other_stay() {
-        let layout = fit(stack(&[STATS, VALUES]), 1000., 8., &|_| None);
-        assert!(layout == stack(&[STATS, VALUES]));
+    fn panes_nobody_measured_keep_their_share_unless_told() {
+        let layout = split(true, pane(3), pane(1));
+        assert!(fit(layout.clone(), 1000., 8., false, &need) == layout);
+        let shared = fit(layout, 908., 8., true, &need);
+        assert_eq!(heights(&shared, 908.), [300., 600.]);
     }
 }

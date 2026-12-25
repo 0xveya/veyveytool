@@ -8,8 +8,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let layout = self
-            .fitted_layout(context)
+        let layout = (self.workspace.ensure(context).layout.clone())
             .map(|layout| map_layout(layout, |pane| Slot::pane(context, pane)));
         self.scope_view(Scope::Feature(context), layout, window, cx)
     }
@@ -34,14 +33,9 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let width = scale::units(window.viewport_size().width);
-        let layout = layout.map(|layout| {
-            if width < 1000. {
-                layout.fit_width((width - 260.).max(200.), 200.)
-            } else {
-                layout
-            }
-        });
+        let fitted = layout.map(|layout| self.fitted(scope, layout, super::fit::narrow(window)));
+        let scrolls = fitted.as_ref().and_then(|fitted| fitted.scrolls);
+        let layout = fitted.map(|fitted| fitted.layout);
         let preview = self
             .panes
             .drag
@@ -81,7 +75,11 @@ impl Desktop {
             }
             panes.into_any_element()
         } else if let Some(layout) = layout {
-            self.split_view(scope, layout, Vec::new(), window, cx)
+            let panes = self.split_view(scope, layout, Vec::new(), window, cx);
+            match scrolls {
+                None => panes,
+                Some(height) => self.scrolling_panes(scope, panes, height),
+            }
         } else {
             match scope {
                 Scope::Feature(_) => muted("Panes opened in separate windows.").into_any_element(),
@@ -94,6 +92,7 @@ impl Desktop {
             .flex_1()
             .min_h_0()
             .min_w_0()
+            .overflow_hidden()
             .child(content);
         let area = self
             .ui
@@ -103,8 +102,11 @@ impl Desktop {
             .clone();
         let capture = area.clone();
         let timer = self.panes.zoom_timer.clone();
-        root = root.on_prepaint(move |bounds, _, _| {
-            capture.set(bounds);
+        root = root.on_prepaint(move |bounds, window, _| {
+            // How tall the panes are depends on it.
+            if capture.replace(bounds).size != bounds.size {
+                window.on_next_frame(|window, _| window.refresh());
+            }
             if let Some(started) = timer.take() {
                 eprintln!(
                     "zoom laid out in {:.1} ms",
@@ -154,6 +156,25 @@ impl Desktop {
             );
         }
         root.into_any_element()
+    }
+
+    /// Panes that are taller than the window, all of them in one page.
+    fn scrolling_panes(&mut self, scope: Scope, panes: AnyElement, height: f32) -> AnyElement {
+        let key = format!("page-{scope:?}");
+        let scroll = (self.ui.scrolls.entry(key.clone()).or_default()).clone();
+        div()
+            .relative()
+            .size_full()
+            .child(
+                div()
+                    .id(SharedString::from(key))
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&scroll)
+                    .child(div().w_full().h(px(height)).child(panes)),
+            )
+            .vertical_scrollbar(&scroll)
+            .into_any_element()
     }
 
     /// One pane of a layout, rendered for its scope.
