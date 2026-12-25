@@ -20,6 +20,11 @@ since your build.
 - Dark Souls Remastered has a game speed outside the camera.
 - Bloodborne: no death, no damage and no hit for everyone.
 
+### Changed
+
+- "Live" in Dark Souls III goes to the part of the fight the boss's effects put
+  it in, like in Elden Ring.
+
 ### Fixed
 
 - The original Dark Souls II read where characters face from the wrong place.

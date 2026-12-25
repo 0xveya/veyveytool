@@ -194,8 +194,9 @@ impl Desktop {
                 encounter.player.boss_hp = (phase.hp_from + phase.hp_to) / 2.;
             }
         }
-        // Only Elden Ring says which effects an enemy has.
-        let state = (game == Game::EldenRing).then(|| state(&tree, &target.effects));
+        // These two say which effects an enemy has.
+        let state = matches!(game, Game::DarkSouls3 | Game::EldenRing)
+            .then(|| state(&tree, &target.effects));
         // Its number is the same with and without a dash.
         let dash = target.act.filter(|_| game == Game::DarkSouls2);
         let dash = dash.map(|act| act + 100).filter(|act| {
