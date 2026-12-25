@@ -17,6 +17,11 @@ since your build.
 - Bosses and enemies open up to seven times faster, most at least twice as fast.
 - 3D maps are ready sooner, in Dark Souls II in half the time.
 
+### Fixed
+
+- Windows: the app starts with a damaged session file. Now and then it waited
+  for the file in a way that kept it open.
+
 ## 0.5.41 — 2026-12-25
 
 ### Added

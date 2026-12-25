@@ -59,7 +59,7 @@ impl Session {
                     Ok(pool) => pool,
                     Err(error) if !is_damaged(&error) => return Err(error),
                     Err(error) => {
-                        let aside = set_aside(&path)?;
+                        let aside = set_aside(&path).await?;
                         warnings.push(format!(
                             "Window positions were reset: {} could not be used ({error:#}); kept as {}",
                             path.display(),
@@ -149,11 +149,11 @@ async fn check(pool: &SqlitePool, path: &Path) -> Result<()> {
 }
 
 /// Moves a damaged database and its logs out of the way, and says where to.
-fn set_aside(path: &Path) -> Result<PathBuf> {
+async fn set_aside(path: &Path) -> Result<PathBuf> {
     let beside = |path: &Path, suffix| PathBuf::from(format!("{}{suffix}", path.display()));
     let aside = path.with_extension(format!("sqlite.broken-{}", now()));
     for suffix in ["", "-wal", "-shm"] {
-        match rename_when_closed(&beside(path, suffix), &beside(&aside, suffix)) {
+        match rename_when_closed(&beside(path, suffix), &beside(&aside, suffix)).await {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
                 return Err(error).with_context(|| format!("Move {} aside", path.display()));
             }
@@ -165,8 +165,9 @@ fn set_aside(path: &Path) -> Result<PathBuf> {
 
 /// Renames a file. On Windows it waits a moment for whoever still has it open:
 /// SQLite's thread closes the file a little after the pool says so, and virus
-/// scanners look at files that just changed.
-fn rename_when_closed(from: &Path, to: &Path) -> std::io::Result<()> {
+/// scanners look at files that just changed. The runtime's only thread stays
+/// free, as it may be what the closing waits for.
+async fn rename_when_closed(from: &Path, to: &Path) -> std::io::Result<()> {
     const SHARING_VIOLATION: i32 = 32;
     let give_up = Instant::now() + Duration::from_secs(2);
     loop {
@@ -176,7 +177,7 @@ fn rename_when_closed(from: &Path, to: &Path) -> std::io::Result<()> {
                     && error.raw_os_error() == Some(SHARING_VIOLATION)
                     && Instant::now() < give_up =>
             {
-                std::thread::sleep(Duration::from_millis(20));
+                tokio::time::sleep(Duration::from_millis(20)).await;
             }
             result => return result,
         }
