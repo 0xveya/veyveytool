@@ -49,17 +49,6 @@ impl<T: Copy + PartialEq> Layout<T> {
 
     /// Fit columns to a narrow viewport without changing the persisted arrangement.
     pub fn fit_width(&self, width: f32, min_pane_width: f32) -> Self {
-        self.fit_width_or(width, min_pane_width, &mut |_, _| None)
-    }
-
-    /// Like [`fit_width`](Self::fit_width), but two panes that no longer fit side
-    /// by side can be replaced by the one that `instead` returns.
-    pub fn fit_width_or(
-        &self,
-        width: f32,
-        min_pane_width: f32,
-        instead: &mut impl FnMut(T, T) -> Option<T>,
-    ) -> Self {
         match self {
             Self::Pane { value } => Self::Pane { value: *value },
             Self::Split {
@@ -68,15 +57,9 @@ impl<T: Copy + PartialEq> Layout<T> {
                 a,
                 b,
             } => {
-                let narrow = !horizontal
-                    && (width * ratio < min_pane_width || width * (1. - ratio) < min_pane_width);
-                if narrow
-                    && let (Self::Pane { value: a }, Self::Pane { value: b }) = (&**a, &**b)
-                    && let Some(value) = instead(*a, *b)
-                {
-                    return Self::Pane { value };
-                }
-                let horizontal = *horizontal || narrow;
+                let horizontal = *horizontal
+                    || width * ratio < min_pane_width
+                    || width * (1. - ratio) < min_pane_width;
                 let (a_width, b_width) = if horizontal {
                     (width, width)
                 } else {
@@ -85,12 +68,39 @@ impl<T: Copy + PartialEq> Layout<T> {
                 Self::Split {
                     horizontal,
                     ratio: *ratio,
-                    a: Box::new(a.fit_width_or(a_width, min_pane_width, instead)),
-                    b: Box::new(b.fit_width_or(b_width, min_pane_width, instead)),
+                    a: Box::new(a.fit_width(a_width, min_pane_width)),
+                    b: Box::new(b.fit_width(b_width, min_pane_width)),
                 }
             }
         }
     }
+
+    /// Two panes beside each other become the one that `instead` returns for them.
+    pub fn one_instead(&self, instead: &mut impl FnMut(T, T) -> Option<T>) -> Self {
+        match self {
+            Self::Pane { value } => Self::Pane { value: *value },
+            Self::Split {
+                horizontal,
+                ratio,
+                a,
+                b,
+            } => {
+                if !horizontal
+                    && let (Self::Pane { value: a }, Self::Pane { value: b }) = (&**a, &**b)
+                    && let Some(value) = instead(*a, *b)
+                {
+                    return Self::Pane { value };
+                }
+                Self::Split {
+                    horizontal: *horizontal,
+                    ratio: *ratio,
+                    a: Box::new(a.one_instead(instead)),
+                    b: Box::new(b.one_instead(instead)),
+                }
+            }
+        }
+    }
+
     pub fn values(&self) -> Vec<T> {
         match self {
             Self::Pane { value } => vec![*value],
@@ -342,21 +352,22 @@ mod tests {
     }
 
     #[test]
-    fn one_of_two_panes_can_stand_in_for_both_where_they_do_not_fit() {
-        let split = |horizontal| Layout::Split {
+    fn one_pane_can_stand_in_for_two_beside_each_other() {
+        let split = |horizontal, a, b| Layout::Split {
             horizontal,
             ratio: 0.5,
-            a: Box::new(Layout::Pane { value: 1 }),
-            b: Box::new(Layout::Pane { value: 2 }),
+            a: Box::new(a),
+            b: Box::new(b),
         };
-        let fitted = |horizontal, width| {
-            let layout: Layout<u8> = split(horizontal);
-            layout
-                .fit_width_or(width, 200., &mut |_, b| Some(b))
-                .values()
-        };
-        assert_eq!(fitted(false, 500.), [1, 2]);
-        assert_eq!(fitted(false, 300.), [2]);
-        assert_eq!(fitted(true, 300.), [1, 2], "one above the other fits");
+        let pane = |value| Layout::<u8>::Pane { value };
+        let layout = split(
+            true,
+            split(false, pane(1), pane(2)),
+            split(false, pane(3), pane(4)),
+        );
+        let one = layout.one_instead(&mut |a, b| (a == 3).then_some(b));
+        assert_eq!(one, split(true, split(false, pane(1), pane(2)), pane(4)));
+        let above = split(true, pane(3), pane(4));
+        assert_eq!(above.one_instead(&mut |_, b| Some(b)), above);
     }
 }

@@ -48,7 +48,7 @@ impl Desktop {
     ) -> AnyElement {
         let narrow = super::fit::narrow(window);
         let fitted = layout.map(|layout| {
-            let layout = self.take_turns(layout, narrow);
+            let layout = self.take_turns(layout, narrow.is_some());
             self.fitted(scope, layout, narrow)
         });
         let scrolls = fitted.as_ref().and_then(|fitted| fitted.scrolls);
@@ -173,16 +173,16 @@ impl Desktop {
         root.into_any_element()
     }
 
-    /// The attacks and the details of recorded fights take turns where they don't
-    /// fit beside each other.
-    fn take_turns(&mut self, layout: Layout<Slot>, narrow: Option<f32>) -> Layout<Slot> {
-        let Some(width) = narrow else {
+    /// The attacks and the details of recorded fights take turns in a narrow
+    /// window. Beside each other, there would be no room for the names of attacks.
+    fn take_turns(&mut self, layout: Layout<Slot>, is_narrow: bool) -> Layout<Slot> {
+        if !is_narrow {
             self.fights.set_one_pane(false);
             return layout;
-        };
+        }
         let mut one_pane = false;
         let shows_details = self.fights.has_chosen_attack();
-        let layout = layout.fit_width_or(width, super::fit::COLUMN, &mut |a, b| {
+        let layout = layout.one_instead(&mut |a, b| {
             let pane = |slot: Slot| slot.context().map(|(_, pane)| pane);
             let is = |slot, kind| pane(slot) == Some(Pane::Fights(kind));
             let (attacks, details) = match () {

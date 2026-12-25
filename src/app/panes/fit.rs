@@ -39,7 +39,7 @@ fn least(pane: Option<Pane>) -> f32 {
 /// A window that is too narrow for the panes of a page beside each other.
 const NARROW: f32 = 1000.;
 /// Panes beside each other are this wide at least.
-pub(super) const COLUMN: f32 = 260.;
+const COLUMN: f32 = 260.;
 /// The sidebar and the air beside it.
 const SIDEBAR: f32 = 260.;
 
