@@ -552,6 +552,7 @@ mod tests {
             flavor: Flavor::Ds1,
             animations: vec![Animation {
                 id: 3020,
+                motion: 3020,
                 events: vec![event(0., f32::INFINITY), event(2., 3.), event(1., 1.5)],
             }],
         });

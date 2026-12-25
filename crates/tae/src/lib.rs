@@ -4,6 +4,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 use smallvec::SmallVec;
+use std::collections::{HashMap, HashSet};
 use veyveytool_formats::budget::Budget;
 use veyveytool_formats::reader::Reader;
 
@@ -42,6 +43,9 @@ impl Event {
 #[derive(Clone, Debug, Serialize)]
 pub struct Animation {
     pub id: u64,
+    /// The animation whose motion file it plays: often its own, but many
+    /// attacks borrow another's and only have their own events.
+    pub motion: u64,
     pub events: Vec<Event>,
 }
 
@@ -93,6 +97,57 @@ pub struct Tae {
     pub animations: Vec<Animation>,
 }
 
+impl Tae {
+    /// Take the animations only `base` has, as the game does for a variant of
+    /// a model.
+    pub fn fill_from(&mut self, base: Self) {
+        let own: HashSet<u64> = self.animations.iter().map(|a| a.id).collect();
+        let missing = base.animations.into_iter();
+        self.animations
+            .extend(missing.filter(|a| !own.contains(&a.id)));
+        self.animations.sort_by_key(|animation| animation.id);
+    }
+
+    /// Give the plain numbers no animation has to the first set of `size`
+    /// numbers that has one.
+    pub fn fill_from_sets(&mut self, size: u64) {
+        let mut known: HashSet<u64> = self.animations.iter().map(|a| a.id).collect();
+        let mut found = Vec::new();
+        for animation in &self.animations {
+            if known.insert(animation.id % size) {
+                found.push(Animation {
+                    id: animation.id % size,
+                    ..animation.clone()
+                });
+            }
+        }
+        self.animations.extend(found);
+        self.animations.sort_by_key(|animation| animation.id);
+    }
+
+    /// Use the animation set of an enemy that shares its files with others:
+    /// every animation is played with `offset` added to its number, or as it
+    /// is when there is no such animation.
+    pub fn shift(&mut self, offset: u64) {
+        let shifted: Vec<Animation> = (self.animations.iter())
+            .filter_map(|animation| {
+                let id = animation.id.checked_sub(offset).filter(|id| *id < offset)?;
+                Some(Animation {
+                    id,
+                    ..animation.clone()
+                })
+            })
+            .collect();
+        for animation in shifted {
+            match self.animations.iter_mut().find(|a| a.id == animation.id) {
+                Some(shared) => *shared = animation,
+                None => self.animations.push(animation),
+            }
+        }
+        self.animations.sort_by_key(|animation| animation.id);
+    }
+}
+
 /// More than any game has in one file, whose animations may share events.
 const MAX_EVENTS: usize = 1 << 20;
 
@@ -124,20 +179,78 @@ pub fn parse(data: &[u8]) -> Result<Tae> {
     r.seek(table_at)?;
     let mut animations = Vec::with_capacity(count);
     let budget = Budget::new(MAX_EVENTS);
+    // Animations that are another one altogether, events and all.
+    let mut copies = Vec::new();
     for _ in 0..count {
         let anim_id = r.varint(wide)?;
         let offset = r.varint(wide)? as usize;
+        let events = read_events(&r, &budget, offset, flavor, wide, size)
+            .with_context(|| format!("animation {anim_id}"))?;
+        let borrowed = read_borrowed(&r, offset, wide, size);
+        if events.is_empty()
+            && let Some(Borrowed::All(from)) = borrowed
+        {
+            copies.push((animations.len(), from));
+        }
         animations.push(Animation {
             id: anim_id,
-            events: read_events(&r, &budget, offset, flavor, wide, size)
-                .with_context(|| format!("animation {anim_id}"))?,
+            motion: match borrowed {
+                Some(Borrowed::All(from) | Borrowed::Motion(from)) => from,
+                None => anim_id,
+            },
+            events,
         });
+    }
+    let position: HashMap<u64, usize> = (animations.iter().enumerate())
+        .map(|(index, animation)| (animation.id, index))
+        .collect();
+    for (index, from) in copies {
+        if let Some(from) = position.get(&from) {
+            animations[index].events = animations[*from].events.clone();
+        }
+    }
+    let direct: Vec<u64> = animations.iter().map(|a| a.motion).collect();
+    for animation in &mut animations {
+        // What it borrows from may borrow as well. Two that borrow from each
+        // other have no motion.
+        for _ in 0..8 {
+            let Some(from) = position.get(&animation.motion) else {
+                break;
+            };
+            animation.motion = direct[*from];
+        }
     }
     Ok(Tae {
         id,
         flavor,
         animations,
     })
+}
+
+/// What an animation takes from another.
+enum Borrowed {
+    Motion(u64),
+    All(u64),
+}
+
+/// The part before the name of its source file. Broken ones borrow nothing:
+/// only the picture of that attack depends on it.
+fn read_borrowed(r: &Reader, offset: usize, wide: bool, size: usize) -> Option<Borrowed> {
+    let varint = |at: usize| {
+        let mut r = r.clone();
+        r.seek(at).ok()?;
+        r.varint(wide).ok()
+    };
+    // In both layouts it's 24 bytes in, after other counts and offsets.
+    let header = varint(offset + 24)? as usize;
+    let fields = varint(header + size)? as usize + size;
+    let borrowed = |at: usize| u64::try_from(r.i32_at(at).ok()?).ok().filter(|id| *id > 0);
+    match varint(header)? {
+        // Loops, borrows, loads late, padding, then what it borrows from.
+        0 if r.slice(fields + 1, 1).ok()? == [1] => borrowed(fields + 4).map(Borrowed::Motion),
+        1 => borrowed(fields).map(Borrowed::All),
+        _ => None,
+    }
 }
 
 fn read_events(
@@ -270,6 +383,20 @@ pub fn category(event: &Event, flavor: Flavor) -> Category {
     }
 }
 
+/// Whether a hitbox event grabs you instead of hitting.
+pub fn is_grab(event: &Event, flavor: Flavor) -> bool {
+    flavor != Flavor::Ds2 && event.kind == 304
+}
+
+/// Whether an event gives hyper armor, as opposed to ending or scaling it.
+pub fn is_hyper_armor(event: &Event, flavor: Flavor) -> bool {
+    match event.kind {
+        0 => flavor != Flavor::Ds2 && event.param_i32(0) == Some(24),
+        795 => !matches!(flavor, Flavor::Ds1 | Flavor::Ds2),
+        _ => false,
+    }
+}
+
 /// Name and category of a Dark Souls (DS1/DSR) event, using the type ids and
 /// ChrActionFlag values documented by DSAnimStudio's DS1 template.
 pub fn ds1_event(event: &Event) -> (String, Category) {
@@ -394,11 +521,13 @@ mod tests {
     fn names_ds1_animations() {
         let anim = Animation {
             id: 3000,
+            motion: 3000,
             events: vec![],
         };
         assert_eq!(anim.name(Flavor::Ds1), "a00_3000");
         let anim = Animation {
             id: 23000,
+            motion: 23000,
             events: vec![],
         };
         assert_eq!(anim.name(Flavor::Ds1), "a02_3000");
@@ -414,6 +543,22 @@ mod tests {
         };
         assert_eq!(ds1_event(&event).1, Category::Invincible);
         assert_eq!(category(&event, Flavor::Ds1), Category::Invincible);
+    }
+
+    #[test]
+    fn grabs_and_hyper_armor_are_told_from_their_likes() {
+        let event = |kind, param: i32| Event {
+            kind,
+            start: 0.,
+            end: 1.,
+            params: SmallVec::from_slice(&param.to_le_bytes()),
+        };
+        assert!(is_grab(&event(304, 0), Flavor::Ds3));
+        assert!(!is_grab(&event(1, 0), Flavor::Ds3));
+        assert!(!is_grab(&event(304, 0), Flavor::Ds2));
+        assert!(is_hyper_armor(&event(0, 24), Flavor::Ds1));
+        assert!(!is_hyper_armor(&event(0, 45), Flavor::Ds1));
+        assert!(!is_hyper_armor(&event(305, 0), Flavor::Sekiro));
     }
 
     #[test]
@@ -516,7 +661,7 @@ mod tests {
         assert_eq!(tae.flavor, Flavor::Ds1);
         assert_eq!(tae.animations.len(), 1);
         let anim = &tae.animations[0];
-        assert_eq!(anim.id, 3000);
+        assert_eq!((anim.id, anim.motion), (3000, 3000));
         assert_eq!(anim.events.len(), 2);
         // Sorted by start time: attack (0.2..0.5) before sound (0.8..1.2).
         assert_eq!(anim.events[0].kind, 1);
@@ -556,12 +701,77 @@ mod tests {
         buf64[0x160..0x164].copy_from_slice(&795i32.to_le_bytes()); // Poise / hyper armor
         buf64[0x168..0x170].copy_from_slice(&0u64.to_le_bytes());
 
+        // It borrows its motion: header at 0x180, fields at 0x190.
+        buf64[0xB8..0xC0].copy_from_slice(&0x180u64.to_le_bytes());
+        buf64[0x188..0x190].copy_from_slice(&0x190u64.to_le_bytes());
+        buf64[0x199] = 1;
+        buf64[0x19C..0x1A0].copy_from_slice(&2_003_014i32.to_le_bytes());
+
         let tae64 = parse(&buf64).unwrap();
+        assert_eq!(tae64.animations[0].motion, 2_003_014);
         assert_eq!(tae64.flavor, Flavor::Sekiro);
         assert_eq!(tae64.animations[0].name(tae64.flavor), "a003_000000");
         assert_eq!(
             category(&tae64.animations[0].events[0], tae64.flavor),
             Category::SuperArmor
+        );
+    }
+
+    #[test]
+    fn a_variant_only_takes_what_it_lacks() {
+        let tae = |animations: &[(u64, u64)]| Tae {
+            id: 0,
+            flavor: Flavor::Ds3,
+            animations: (animations.iter())
+                .map(|&(id, motion)| Animation {
+                    id,
+                    motion,
+                    events: Vec::new(),
+                })
+                .collect(),
+        };
+        let mut variant = tae(&[(20, 20), (3001, 3001)]);
+        variant.fill_from(tae(&[(3000, 3000), (3001, 3005)]));
+        let motions: Vec<_> = variant
+            .animations
+            .iter()
+            .map(|a| (a.id, a.motion))
+            .collect();
+        assert_eq!(motions, [(20, 20), (3000, 3000), (3001, 3001)]);
+    }
+
+    #[test]
+    fn a_shifted_set_replaces_only_what_it_has() {
+        let animation = |id, motion| Animation {
+            id,
+            motion,
+            events: Vec::new(),
+        };
+        let mut tae = Tae {
+            id: 0,
+            flavor: Flavor::Sekiro,
+            animations: vec![
+                animation(3000, 3000),
+                animation(3001, 3001),
+                animation(1_003_001, 3009),
+                animation(1_003_002, 1_003_002),
+                animation(2_003_000, 2_003_000),
+            ],
+        };
+        tae.shift(1_000_000);
+        let motions: Vec<_> = (tae.animations.iter())
+            .map(|animation| (animation.id, animation.motion))
+            .collect();
+        assert_eq!(
+            motions,
+            [
+                (3000, 3000),
+                (3001, 3009),
+                (3002, 1_003_002),
+                (1_003_001, 3009),
+                (1_003_002, 1_003_002),
+                (2_003_000, 2_003_000),
+            ]
         );
     }
 }

@@ -320,6 +320,10 @@ pub struct NpcBinding {
     pub variation: i32,
     pub think: Option<i32>,
     pub name: Option<String>,
+    /// Added to every animation number, for enemies that share a model's
+    /// files but not its moves. The second goes before the first, and zero
+    /// adds nothing.
+    pub animation_offsets: [u32; 2],
 }
 
 pub struct GameParams {
@@ -389,6 +393,9 @@ impl GameParams {
                 .flatten()
                 .filter(|id| *id >= 0),
             name: npc.names.get(&id).cloned(),
+            animation_offsets: [0x7C, 0xC0]
+                .map(|field| i32_at(row, start + field))
+                .map(|offset| offset.and_then(|n| u32::try_from(n).ok()).unwrap_or(0)),
         })
     }
 
@@ -424,18 +431,40 @@ impl GameParams {
     /// Model mask groups shown by default (NpcParam modelDispMask bits of
     /// the model's first row): 16 in DS1, 32 in DS3/ER.
     pub fn draw_mask(&self, chr: u32) -> Option<Vec<u8>> {
-        let npc = self.npc.as_ref()?;
-        let (div, start) = match self.layout {
-            Layout::Er => (10_000, 4),
-            _ => (100, 0),
+        let div = match self.layout {
+            Layout::Er => 10_000,
+            _ => 100,
         };
-        let first = npc
-            .ids()
-            .iter()
-            .copied()
-            .filter(|id| *id as u32 / div == chr)
-            .min()?;
-        let row = npc.row(first)?;
+        let ids = self.npc.as_ref()?.ids().iter().copied();
+        self.draw_mask_of(ids.filter(|id| *id as u32 / div == chr).min()?)
+    }
+
+    /// The special effects an enemy starts with.
+    pub fn starting_effects(&self, npc: i32) -> Vec<i64> {
+        // The first eight have their own place, later games added more.
+        let more = match self.layout {
+            Layout::Ds1 => 0..0,
+            Layout::Ds3 => 0x174..0x194,
+            Layout::Er => 0x1E4..0x244,
+        };
+        let start = if self.layout == Layout::Er { 4 } else { 0 };
+        let Some(row) = self.npc.as_ref().and_then(|npcs| npcs.row(npc)) else {
+            return Vec::new();
+        };
+        (0x48..0x68usize)
+            .chain(more)
+            .step_by(4)
+            .filter_map(|field| i32_at(row, start + field))
+            .filter(|effect| *effect > 0)
+            .map(i64::from)
+            .collect()
+    }
+
+    /// The same of one NpcParam row: enemies that share a model show
+    /// different parts of it.
+    pub fn draw_mask_of(&self, npc: i32) -> Option<Vec<u8>> {
+        let start = if self.layout == Layout::Er { 4 } else { 0 };
+        let row = self.npc.as_ref()?.row(npc)?;
         // Two mask bytes in Dark Souls, four later.
         let mut bytes = [0u8; 4];
         let mut len = 2;
@@ -487,15 +516,29 @@ impl GameParams {
         (atk, hits)
     }
 
-    /// The [`Element`] an AtkParam_Npc row deals (Elden Ring: `atkPhys`,
-    /// `atkMag`, `atkFire`, `atkThun` and `atkDark`); `None` when it deals no
-    /// damage or the layout is unknown.
+    /// Whether an AtkParam_Npc row starts a grab (`throwTypeId`).
+    pub fn throws(&self, atk: i32) -> bool {
+        let id = self.atk.row(atk).and_then(|row| i16_at(row, 0x68));
+        id.is_some_and(|id| id > 0)
+    }
+
+    /// How an AtkParam_Npc row hits (`atkAttribute`): 1 blunt, 2 thrust,
+    /// 3 slash.
+    pub fn blow(&self, atk: i32) -> Option<u8> {
+        self.atk.row(atk)?.get(0x75).copied()
+    }
+
+    /// The [`Element`] an AtkParam_Npc row deals (`atkPhys`, `atkMag`,
+    /// `atkFire`, `atkThun` and in Elden Ring `atkDark`); `None` when it
+    /// deals no damage or the layout is unknown.
     pub fn atk_element(&self, atk: i32) -> Option<Element> {
-        if self.layout != Layout::Er {
-            return None;
-        }
-        let row = self.atk.row(atk).filter(|r| r.len() == 456)?;
-        let at = |o| i16_at(row, o).unwrap_or(0).max(0);
+        let known = self.layout != Layout::Er;
+        let row = self.atk.row(atk).filter(|r| known || r.len() == 456)?;
+        let holy_known = self.layout == Layout::Er;
+        let at = |o| match o {
+            0x188 if !holy_known => 0,
+            _ => i16_at(row, o).unwrap_or(0).max(0),
+        };
         let (element, most) = [
             (Element::Magic, at(0x52)),
             (Element::Fire, at(0x54)),
