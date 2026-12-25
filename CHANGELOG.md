@@ -10,6 +10,8 @@ since your build.
 
 - Dragging looks and works the same everywhere: panes, tiles, pages, saves and
   splits. Escape puts things back, on a canvas too.
+- In Items and Travel the first result is selected already, so searching and
+  pressing Spawn or Warp is enough.
 
 ## 0.5.43 — 2026-12-25
 

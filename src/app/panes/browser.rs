@@ -182,10 +182,7 @@ impl Desktop {
     ) -> AnyElement {
         let feature = self.workspace.ensure(context);
         let Some(index) = feature.selected else {
-            return column()
-                .p_3()
-                .child(muted("Nothing selected"))
-                .into_any_element();
+            return div().into_any_element();
         };
         let Some(entry) = feature.entries.get(index) else {
             return muted("Choose a valid entry.").into_any_element();
@@ -365,8 +362,8 @@ impl Desktop {
                     ),
             );
         }
-        view.child(
-            self.button(
+        let spawn = self
+            .button(
                 "spawn",
                 "Spawn",
                 Action::RunLibrary(context, library::Operation::Spawn),
@@ -374,8 +371,8 @@ impl Desktop {
                 cx,
             )
             .primary()
-            .when_some(spawn_hint, |s, hint| s.tooltip(hint)),
-        )
+            .when_some(spawn_hint, |s, hint| s.tooltip(hint));
+        view.child(row().child(spawn))
     }
 
     fn browser_travel_actions(

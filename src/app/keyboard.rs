@@ -492,7 +492,7 @@ impl Desktop {
         match feature.focused {
             Some(Pane::Browser(BrowserPane::List)) => {
                 if let Some(next) = listed_from(&feature.matched, feature.selected, amount) {
-                    feature.selected = Some(feature.matched[next]);
+                    feature.select(Some(feature.matched[next]));
                     if let Some(scroll) = self.ui.lists.get(&format!("{context:?}")) {
                         scroll.scroll_to_item(next, ScrollStrategy::Center);
                     }

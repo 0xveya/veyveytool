@@ -454,12 +454,10 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         let feature = self.workspace.ensure(context);
-        feature.selected = Some(index);
+        feature.select(Some(index));
         feature.focused = Some(Pane::Browser(veyveytool_core::workspace::BrowserPane::List));
         window.focus(&self.ui.focus, cx);
         let destination = (feature.context.game, feature.library, index);
-        feature.modifier = None;
-        feature.affinity = None;
         if matches!(destination.1, Library::Bosses | Library::Checkpoints) {
             self.request(Request::SelectDestination {
                 game: destination.0,

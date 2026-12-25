@@ -246,7 +246,8 @@ impl Desktop {
         column()
             .size_full()
             .gap_2()
-            .p_2()
+            .px_3()
+            .py_1()
             .child(header)
             .children(draft)
             .child(self.preset_entries(context, current.is_some(), &labels, cx))
@@ -373,14 +374,13 @@ impl Desktop {
                 Kind::Loadout => "items",
                 Kind::Graces => "graces",
             };
-            list = list.child(muted(format!("No {entries} yet.")).px_1());
+            list = list.child(muted(format!("No {entries} yet.")));
         }
         for (i, text) in labels.iter().enumerate() {
             list = list.child(
                 row()
                     .min_h(dp(ROW_HEIGHT))
                     .gap_2()
-                    .px_1()
                     .child(label(text.clone()).truncate().flex_1().min_w_0())
                     .child(
                         self.icon_button(

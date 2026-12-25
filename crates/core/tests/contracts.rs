@@ -107,7 +107,14 @@ fn navigation_preserves_feature_drafts_and_library_selection() {
         context: travel,
     });
     workspace.feature_mut().set_library(Library::Bosses);
-    workspace.feature_mut().selected = Some(2);
+    // The first result is selected until another is.
+    assert_eq!(workspace.feature().selected, Some(0));
+    workspace.feature_mut().filter = "no such boss".into();
+    workspace.feature_mut().refilter();
+    assert_eq!(workspace.feature().selected, None);
+    workspace.feature_mut().filter.clear();
+    workspace.feature_mut().refilter();
+    workspace.feature_mut().select(Some(2));
     assert!(workspace.step(true));
     assert_eq!(workspace.feature().inputs[16], "777");
     assert_eq!(workspace.feature().focused_field, Some(16));

@@ -200,12 +200,18 @@ impl Feature {
             })
             .map(|(index, _)| index)
             .collect();
-        if self
-            .selected
-            .is_some_and(|index| !self.matched.contains(&index))
-        {
-            self.selected = None;
+        // There's always one to act on, as long as something matches.
+        if (self.selected).is_none_or(|index| !self.matched.contains(&index)) {
+            self.select(self.matched.first().copied());
         }
+    }
+    /// Selects an entry, with none of what was chosen for another.
+    pub fn select(&mut self, index: Option<usize>) {
+        if self.selected != index {
+            self.modifier = None;
+            self.affinity = None;
+        }
+        self.selected = index;
     }
     pub fn set_library(&mut self, library: Library) {
         self.library = library;
@@ -224,7 +230,7 @@ impl Feature {
         if let Some(entry) = self.entries.get(index) {
             self.filter = entry.name.clone();
             self.refilter();
-            self.selected = Some(index);
+            self.select(Some(index));
         }
     }
     fn refresh_categories(&mut self) {
