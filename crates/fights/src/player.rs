@@ -64,6 +64,36 @@ pub struct Did {
     pub name: Option<&'static str>,
 }
 
+/// How a row of attacks ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    /// With something that avoids attacks.
+    Dodge,
+    /// With anything else that the player chose to do.
+    Free,
+    /// The player was hit, or the fight was over.
+    Cut,
+}
+
+/// How long what the player shot or cast can still hit after they went on with
+/// something else.
+const IN_THE_AIR: Ticks = 50_000_000;
+
+/// Attacks of the player, each right after the one before.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Chain {
+    pub at: Ticks,
+    /// When the last attack of them began.
+    pub last: Ticks,
+    /// When something else began.
+    pub until: Ticks,
+    /// Until when a hit of the player can only come from these attacks.
+    pub lands: Ticks,
+    pub end: End,
+    /// What players call each of them.
+    pub moves: Vec<&'static str>,
+}
+
 /// Everything the player did in a fight, in order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct History(Vec<Did>);
@@ -115,6 +145,50 @@ impl History {
     pub fn at(&self, at: Ticks) -> Option<&Did> {
         let begun = self.0.partition_point(|did| did.at <= at);
         self.0[..begun].last()
+    }
+
+    /// Whether the player did something at any moment in between.
+    pub fn did(&self, doing: Doing, from: Ticks, until: Ticks) -> bool {
+        let begun = self.0.partition_point(|did| did.at <= from);
+        let mut during = self.0[begun.saturating_sub(1)..].iter();
+        during.any(|did| did.doing == doing && did.at < until)
+    }
+
+    /// Every row of attacks.
+    pub fn chains(&self) -> Vec<Chain> {
+        let mut chains = Vec::new();
+        let mut open: Option<Chain> = None;
+        for (place, did) in self.0.iter().enumerate() {
+            if did.doing == Doing::Attacking {
+                let chain = open.get_or_insert(Chain {
+                    at: did.at,
+                    last: did.at,
+                    until: Ticks::MAX,
+                    lands: Ticks::MAX,
+                    end: End::Cut,
+                    moves: Vec::new(),
+                });
+                chain.last = did.at;
+                chain.moves.push(did.name.unwrap_or("Attack"));
+            } else if let Some(chain) = open.take() {
+                // Items can be thrown.
+                let hits = |did: &&Did| matches!(did.doing, Doing::Attacking | Doing::UsingItem);
+                let next = self.0[place..].iter().find(hits).map(|next| next.at);
+                let lands = did.at + IN_THE_AIR;
+                chains.push(Chain {
+                    until: did.at,
+                    lands: next.map_or(lands, |next| next.min(lands)),
+                    end: match did.doing {
+                        Doing::Rolling | Doing::Backstepping | Doing::Jumping => End::Dodge,
+                        Doing::Reeling => End::Cut,
+                        _ => End::Free,
+                    },
+                    ..chain
+                });
+            }
+        }
+        chains.extend(open);
+        chains
     }
 
     /// What answered something that came at `at`: what was going on, or what the

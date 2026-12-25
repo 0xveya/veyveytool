@@ -116,6 +116,57 @@ const WAYS: &[(i32, u32, (f64, f64), f64)] = &[
     (320_000, 8, (0.2, 0.6), 0.4),
     (27_000, 6, (0.05, 0.4), 0.3),
 ];
+/// What the player does in an opening.
+struct Punish {
+    /// How often in a hundred.
+    odds: u32,
+    /// The animations, with when they begin, in seconds.
+    animations: &'static [(i32, f64)],
+    hits: &'static [f64],
+    /// When the player can dodge again.
+    over: f64,
+    damage: (f64, f64),
+    /// What each hit takes from the stance of the boss.
+    stance: i64,
+}
+
+const PUNISHES: &[Punish] = &[
+    // A charged heavy attack, one light attack, two, and a heavy one from a jump.
+    Punish {
+        odds: 38,
+        animations: &[(42_032_500, 0.)],
+        hits: &[1.05],
+        over: 1.4,
+        damage: (430., 560.),
+        stance: 20,
+    },
+    Punish {
+        odds: 16,
+        animations: &[(42_030_000, 0.)],
+        hits: &[0.45],
+        over: 0.8,
+        damage: (180., 230.),
+        stance: 5,
+    },
+    Punish {
+        odds: 22,
+        animations: &[(42_030_000, 0.), (42_030_010, 0.75)],
+        hits: &[0.45, 1.2],
+        over: 1.6,
+        damage: (180., 230.),
+        stance: 5,
+    },
+    Punish {
+        odds: 24,
+        animations: &[(202_020, 0.), (42_031_200, 0.2)],
+        hits: &[0.6],
+        over: 1.05,
+        damage: (330., 420.),
+        stance: 15,
+    },
+];
+/// The stance of the boss when nobody attacks it, in hundredths.
+const STANCE: i64 = 8000;
 /// The animation of someone who runs, which is what the player does otherwise.
 const RUNS: i32 = 20_100;
 
@@ -346,16 +397,43 @@ fn fight(dice: &mut Dice, skill: f64, practice: bool, wants: &End) -> Vec<Timed>
                 break 'fight at + hit + 2.5;
             }
         }
-        let mut free = at + hits().next_back().map_or(0.9, |hit| hit.0) + 0.4;
-        while free < at + length - 0.5 && dice.chance(0.62) {
-            let damage = dice.between(240., 620.) as i64;
-            script.animation(free - 0.7, PLAYER, 42_032_500, 2.33);
-            script.contact(free, PLAYER, BOSS, 42_032_500, damage, boss_hp);
-            boss_hp = (boss_hp - damage).max(0);
-            script.value(free, BOSS, Value::Hp, boss_hp);
-            free += 1.1;
+        let mut free = at + hits().next_back().map_or(0.9, |hit| hit.0) + 0.6;
+        script.value(at, BOSS, Value::Stance, STANCE);
+        let mut stance = STANCE;
+        while free < at + length && dice.chance(0.6) && boss_hp > 0 {
+            free += dice.between(0., 0.4);
+            let mut pick = dice.between(0., 100.) as u32;
+            let punish = PUNISHES.iter().find(|punish| {
+                let found = pick < punish.odds;
+                pick = pick.saturating_sub(punish.odds);
+                found
+            });
+            let punish = punish.unwrap_or(&PUNISHES[0]);
+            for &(id, begins) in punish.animations {
+                script.animation(free + begins, PLAYER, id, 2.);
+            }
+            let id = punish.animations[0].0 as u32;
+            for hit in punish.hits.iter().map(|hit| free + hit) {
+                if boss_hp == 0 || dice.chance(0.1) {
+                    continue;
+                }
+                let damage = dice.between(punish.damage.0, punish.damage.1) as i64;
+                script.contact(hit, PLAYER, BOSS, id, damage, boss_hp);
+                boss_hp = (boss_hp - damage).max(0);
+                script.value(hit, BOSS, Value::Hp, boss_hp);
+                stance -= punish.stance * 100;
+                script.value(hit + 0.05, BOSS, Value::Stance, stance);
+            }
+            free += punish.over;
+            if dice.chance(0.4) {
+                script.animation(free, PLAYER, 27_100, 1.);
+                free += 0.6;
+            } else {
+                free += dice.between(0.1, 0.4);
+            }
+            script.animation(free, PLAYER, RUNS, 0.73);
+            free += 0.02;
         }
-        script.animation(free, PLAYER, RUNS, 0.73);
         at += length + dice.between(0.1, 0.9);
         if boss_hp == 0 {
             script.mark(

@@ -7,6 +7,7 @@
 pub mod attacks;
 pub mod book;
 pub mod hotkey;
+pub mod punishes;
 pub(crate) mod report;
 pub mod sample;
 mod sampler;

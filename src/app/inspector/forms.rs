@@ -47,6 +47,10 @@ fn form(catalog: &Catalog, data: &EnemyData) -> Form {
             });
             Some((i32::try_from(id).ok()?, windows.collect()))
         }))
+        .with_ends(
+            data.next_acts()
+                .filter_map(|(id, from)| Some((i32::try_from(id).ok()?, from))),
+        )
     });
     let mut acts = BTreeMap::new();
     for act in data.scripts.iter().flat_map(|script| &script.acts) {

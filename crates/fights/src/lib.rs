@@ -2,13 +2,16 @@
 pub mod attacks;
 pub mod attempt;
 pub mod contact;
-pub mod distance;
 pub mod health;
+pub mod lengths;
 pub mod movement;
+pub mod openings;
 pub mod player;
+pub mod punishes;
 pub mod record;
 pub mod recorder;
 pub mod share;
+pub mod track;
 pub mod uses;
 
 /// Time in an attempt: the game's 10 MHz clock, from when the attempt began.

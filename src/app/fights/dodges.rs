@@ -681,12 +681,8 @@ impl Desktop {
                         .text_color(rgb(accent))
                         .hover(|s| s.underline())
                         .child(format!(
-                            "{} #{}, {}",
-                            match entry.mode {
-                                Mode::Practice => "Practice",
-                                Mode::Attempt => "Attempt",
-                            },
-                            entry.number,
+                            "{}, {}",
+                            fight_name(entry),
                             clock(entry.played(one.at))
                         ))
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -704,6 +700,15 @@ impl Desktop {
                 .children(landed),
         )
     }
+}
+
+/// "Practice #42".
+pub(super) fn fight_name(entry: &Entry) -> String {
+    let mode = match entry.mode {
+        Mode::Practice => "Practice",
+        Mode::Attempt => "Attempt",
+    };
+    format!("{mode} #{}", entry.number)
 }
 
 /// "9 of 50" over a bar.
@@ -767,7 +772,7 @@ fn spots(tries: &[Try], axis: Axis, room: f32) -> Vec<Option<(f32, f32)>> {
 #[cfg(test)]
 mod tests {
     use super::{Along, Axis, Cell, Table};
-    use veyveytool_core::fights::attacks::{Part, Try};
+    use veyveytool_core::fights::attacks::{Part, PartId, Try};
     use veyveytool_fights::player::{Did, Doing};
 
     fn attempt(doing: Doing, hit: bool, lead: f32) -> Try {
@@ -787,10 +792,14 @@ mod tests {
 
     fn part(tries: Vec<Try>) -> Part {
         Part {
+            id: PartId {
+                attack: 3000,
+                nth: 0,
+                part: 0,
+            },
             animation: 3000,
-            nth: 0,
-            part: 0,
             at: 0,
+            until: 0,
             hit: Default::default(),
             far: 0,
             tries,

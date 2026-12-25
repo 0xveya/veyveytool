@@ -1,0 +1,862 @@
+//! How long the openings after an attack are, and what the player did with them.
+use super::*;
+use attacks::seconds;
+use gpui::component::{ElementExt as _, menu::DropdownMenu as _};
+use serde::{Deserialize, Serialize};
+use veyveytool_core::fights::{
+    attacks::{Attack, Attacks, Part, PartId, Which},
+    punishes::{Key, Row},
+};
+use veyveytool_fights::{
+    lengths::{Lengths, Usual},
+    punishes::Place,
+    share::FEWEST,
+};
+
+const BOSS: u32 = 0xd97757;
+const YOU: u32 = 0x6cb4ee;
+/// The names of the lanes in the timeline, and how high a lane is.
+const LANES: f32 = 58.;
+const LANE: f32 = 21.;
+const BAR: f32 = 17.;
+/// Missed openings in the menu.
+const MISSED: usize = 20;
+
+/// What a table of punishes can be sorted by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(in crate::app) enum Column {
+    Name,
+    Where,
+    Landed,
+    #[default]
+    Damage,
+    Stance,
+    Rate,
+    Hit,
+}
+
+/// The columns with their names, widths and what a tooltip says about them.
+const COLUMNS: [(Column, &str, f32, &str); 7] = [
+    (Column::Name, "Punish", 0., ""),
+    (Column::Where, "Where", 76., ""),
+    (Column::Landed, "Landed", 54., ""),
+    (Column::Damage, "Damage", 62., "Average, misses count as 0"),
+    (Column::Stance, "Stance", 50., "Average stance damage"),
+    (
+        Column::Rate,
+        "Per second",
+        78.,
+        "Damage per second, from the start of the attack until you are free",
+    ),
+    (Column::Hit, "Hit you", 54., ""),
+];
+
+/// The order of a table of punishes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(in crate::app) struct Order {
+    pub column: Column,
+    pub down: bool,
+}
+
+impl Default for Order {
+    fn default() -> Self {
+        Self {
+            column: Column::Damage,
+            down: true,
+        }
+    }
+}
+
+impl Order {
+    /// After a click on the name of a column.
+    fn clicked(self, column: Column) -> Self {
+        Self {
+            column,
+            down: match self.column == column {
+                true => !self.down,
+                // Words begin with A, numbers with the largest.
+                false => !matches!(column, Column::Name | Column::Where),
+            },
+        }
+    }
+
+    fn sort(self, rows: &mut [Row], parts: &[Part]) {
+        rows.sort_by(|a, b| {
+            let order = match self.column {
+                Column::Name => a.key.moves.name().cmp(&b.key.moves.name()),
+                Column::Where => {
+                    let place = |row: &Row| (numbers(row.key.place, parts), row.key.parts);
+                    place(a).cmp(&place(b))
+                }
+                Column::Landed => a.landed.some.cmp(&b.landed.some),
+                Column::Damage => a.damage.total_cmp(&b.damage),
+                Column::Stance => a.stance.total_cmp(&b.stance),
+                Column::Rate => a.rate().partial_cmp(&b.rate()).expect("a real number"),
+                Column::Hit => {
+                    let share = |row: &Row| row.hit.some as f32 / row.hit.all.max(1) as f32;
+                    share(a).total_cmp(&share(b))
+                }
+            };
+            let order = if self.down { order.reverse() } else { order };
+            order.then_with(|| a.key.cmp(&b.key))
+        });
+    }
+}
+
+/// The same with the numbers of the parts, as they are shown.
+fn numbers(place: Place<PartId>, parts: &[Part]) -> Place {
+    let number = |id| parts.iter().position(|part| part.id == id).unwrap_or(0) + 1;
+    match place.map(number) {
+        // They can usually come in another order than they did this time.
+        Place::During(first, last) => Place::During(first.min(last), first.max(last)),
+        place => place,
+    }
+}
+
+/// When a punish is, next to the parts of the attack.
+fn place_name(key: &Key, parts: &[Part], all: bool) -> String {
+    match numbers(key.place, parts) {
+        Place::Before(part) => format!("before part {part}"),
+        Place::During(first, last) if first == last => format!("part {first}"),
+        Place::During(first, last) => format!("parts {first}–{last}"),
+        // There is nothing that it could be after.
+        Place::After if key.parts == 0 => "–".into(),
+        Place::After if all => format!("after {}", attacks::parts_name(key.parts, key.parts)),
+        Place::After => "after".into(),
+    }
+}
+
+/// How a punish fits into the attack: well, barely or not at all.
+fn fit(
+    row: &Row,
+    parts: &[Part],
+    lengths: &Lengths,
+    possible: Option<Ticks>,
+) -> Option<(u32, String)> {
+    let end = row.end()?;
+    let apart = |one: Ticks, other: Ticks| seconds(one.abs_diff(other));
+    Some(match numbers(row.key.place, parts) {
+        Place::During(first, _) => (LEFT, format!("overlaps part {first}")),
+        Place::Before(next) => {
+            let from = parts.get(next - 1)?.at;
+            let text = match end <= from {
+                true => format!("ends {} before part {next}", apart(from, end)),
+                false => format!("ends {} after part {next} comes", apart(from, end)),
+            };
+            (if end <= from { KILLED } else { FAILED }, text)
+        }
+        Place::After => {
+            let from = parts.iter().map(|part| part.until).max()?;
+            let takes = end.saturating_sub(from);
+            let inside = |length: Ticks| takes <= length;
+            match (lengths.shortest(), lengths.usual()) {
+                (Some(shortest), _) if inside(shortest) => (
+                    KILLED,
+                    format!(
+                        "ends {} inside the shortest opening",
+                        apart(shortest, takes)
+                    ),
+                ),
+                (Some(shortest), Some(usual)) if inside(usual.ticks()) => (
+                    LEFT,
+                    format!(
+                        "ends {} past the shortest opening, {} inside the usual",
+                        apart(shortest, takes),
+                        apart(usual.ticks(), takes)
+                    ),
+                ),
+                (None, Some(usual)) if inside(usual.ticks()) => (
+                    KILLED,
+                    format!(
+                        "ends {} inside the usual opening",
+                        apart(usual.ticks(), takes)
+                    ),
+                ),
+                (_, Some(Usual::Is(usual))) => (
+                    FAILED,
+                    format!("ends {} past the usual opening", apart(usual, takes)),
+                ),
+                // They would have been longer, but nobody knows how much.
+                (_, Some(Usual::AtLeast(usual))) => (
+                    MUTED,
+                    format!(
+                        "ends {} after the openings were cut short",
+                        apart(usual, takes)
+                    ),
+                ),
+                (_, None) => {
+                    let possible = possible?;
+                    let apart = apart(possible, takes);
+                    match inside(possible) {
+                        true => (
+                            KILLED,
+                            format!("ends {apart} inside the shortest possible opening"),
+                        ),
+                        false => (
+                            LEFT,
+                            format!("ends {apart} past the shortest possible opening"),
+                        ),
+                    }
+                }
+            }
+        }
+    })
+}
+
+/// The rows as they are listed: those that say something, and those that were only
+/// tried a few times.
+struct Tried {
+    often: Vec<Row>,
+    few: Vec<Row>,
+    /// Whether those are listed too.
+    open: bool,
+}
+
+impl Tried {
+    fn shown(&self) -> impl Iterator<Item = &Row> {
+        self.often
+            .iter()
+            .chain(self.few.iter().filter(|_| self.open))
+    }
+}
+
+impl FightsState {
+    fn tried_punishes(&self, list: &Attacks, attack: &Attack, parts: &[Part]) -> Tried {
+        let mut rows = attack.punishes(self.shown_uses(attack), &list.measured);
+        self.order.sort(&mut rows, parts);
+        let (often, few): (Vec<_>, Vec<_>) =
+            rows.into_iter().partition(|row| row.landed.all >= FEWEST);
+        let open = self.few || often.is_empty();
+        Tried { often, few, open }
+    }
+
+    /// Goes to the next punish in the list. Says whether the key does that.
+    pub(super) fn step_punish(&mut self, key: &str) -> bool {
+        let by = match key {
+            "up" => -1,
+            "down" => 1,
+            _ => return false,
+        };
+        let Some((list, attack)) = self.form().zip(self.attack()) else {
+            return false;
+        };
+        let (parts, _) = attack.shown_threats(self.shown_uses(attack), &list.form);
+        let tried = self.tried_punishes(list, attack, &parts);
+        let keys: Vec<&Key> = tried.shown().map(|row| &row.key).collect();
+        let now = keys
+            .iter()
+            .position(|key| Some(*key) == self.punish.as_ref());
+        let next = now.unwrap_or(0).saturating_add_signed(by);
+        if let Some(key) = keys.get(next.min(keys.len().saturating_sub(1))) {
+            self.punish = Some((*key).clone());
+        }
+        true
+    }
+}
+
+impl Desktop {
+    pub(super) fn punishes_view(
+        &mut self,
+        list: &Attacks,
+        attack: &Attack,
+        parts: &[Part],
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let which = self.fights.shown_uses(attack);
+        let all = attack.openings(which, None);
+        let attacked = attack.openings(which, Some(true));
+        let waited = attack.openings(which, Some(false));
+        // Whoever only ever did one of both wants to see that.
+        let is_waited = match self.fights.waited {
+            _ if waited.is_empty() => false,
+            _ if attacked.is_empty() => true,
+            is_waited => is_waited,
+        };
+        let lengths = if is_waited { &waited } else { &attacked };
+        let possible = attack.shortest_possible(which, &list.form);
+        let usual = lengths.usual();
+        let shortest = lengths.shortest();
+        let missed = attack.missed(which);
+        let fact = |name: String, value: AnyElement| {
+            column()
+                .flex_shrink_0()
+                .gap(dp(1.))
+                .child(muted(name).text_size(dp(11.)).line_height(dp(14.)))
+                .child(
+                    div()
+                        .text_size(dp(13.))
+                        .line_height(dp(18.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(value),
+                )
+        };
+        let text = |text: String| label(text).into_any_element();
+        let mut facts = Vec::new();
+        if let Some(usual) = usual {
+            let name = match usual {
+                Usual::Is(_) => "Usual",
+                Usual::AtLeast(_) => "Usual, at least",
+            };
+            facts.push(fact(name.into(), text(seconds(usual.ticks()))));
+        }
+        if let Some(shortest) = shortest {
+            let name = format!("Shortest of {}", lengths.whole());
+            facts.push(fact(name, text(seconds(shortest))));
+        }
+        if let Some(possible) = possible {
+            facts.push(fact("Shortest possible".into(), text(seconds(possible))));
+        }
+        if !all.is_empty() {
+            let value = format!("{} of {}", missed.len(), all.len());
+            let value = match missed.is_empty() {
+                true => text(value),
+                false => self
+                    .missed_menu(attack, &missed, value, cx)
+                    .into_any_element(),
+            };
+            facts.push(fact("Missed".into(), value));
+        }
+        let choice = (!attacked.is_empty() && !waited.is_empty()).then(|| {
+            self.segments(
+                "fights-attacked",
+                [
+                    ("You attacked", !is_waited, Edit::Waited(false)),
+                    ("You waited", is_waited, Edit::Waited(true)),
+                ],
+                cx,
+            )
+        });
+        let strip = (!facts.is_empty()).then(|| {
+            row()
+                .flex_shrink_0()
+                .flex_wrap()
+                .px(dp(10.))
+                .py(dp(6.))
+                .gap_x_4()
+                .gap_y_1()
+                .items_start()
+                .rounded_md()
+                .bg(rgb(SURFACE))
+                .children(facts)
+                .child(div().flex_1())
+                .children(choice)
+        });
+        let tried = self.fights.tried_punishes(list, attack, parts);
+        let chosen = tried
+            .shown()
+            .find(|row| Some(&row.key) == self.fights.punish.as_ref())
+            .or_else(|| tried.shown().next())
+            .cloned();
+        // Combos of different lengths don't share a clock.
+        let clocked = match which {
+            Which::Version(_) => true,
+            _ if attack.uses.is_empty() => attack.known.len() < 2,
+            _ => attack.versions.len() < 2 && attack.count(Which::Interrupted) == 0,
+        };
+        let timeline = (clocked && !parts.is_empty()).then(|| {
+            let fits = chosen.as_ref().and_then(|row| {
+                let (color, text) = fit(row, parts, lengths, possible)?;
+                Some(
+                    row_of_text(row.key.moves.name(), text, color)
+                        .flex_wrap()
+                        .gap_x(dp(6.)),
+                )
+            });
+            column()
+                .flex_shrink_0()
+                .px(dp(10.))
+                .py(dp(6.))
+                .gap(dp(4.))
+                .rounded_md()
+                .bg(rgb(SURFACE))
+                .children(fits)
+                .child(self.timeline(
+                    parts,
+                    shortest,
+                    usual.or(possible.map(Usual::Is)),
+                    chosen.as_ref(),
+                ))
+        });
+        let table = match tried.often.is_empty() && tried.few.is_empty() {
+            true => muted("Nothing tried yet").into_any_element(),
+            false => self
+                .punish_table(&tried, chosen.as_ref(), parts, which, cx)
+                .into_any_element(),
+        };
+        div()
+            .id("fights-punishes")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(
+                column()
+                    .px_3()
+                    .pb_3()
+                    .gap_2()
+                    .children(strip)
+                    .children(timeline)
+                    .child(table),
+            )
+            .into_any_element()
+    }
+
+    /// The openings in which the player could have attacked, newest first.
+    fn missed_menu(
+        &self,
+        attack: &Attack,
+        missed: &[usize],
+        value: String,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let book = self.fights.book.clone();
+        let fights: Vec<(String, Edit)> = missed
+            .iter()
+            .rev()
+            .take(MISSED)
+            .filter_map(|place| {
+                let used = attack.uses.get(*place)?;
+                let entry = book.as_ref()?.entries.get(used.entry)?;
+                let opening = used.opening?;
+                let name = format!(
+                    "{}, {} · {}",
+                    dodges::fight_name(entry),
+                    clock(entry.played(opening.from)),
+                    seconds(opening.length())
+                );
+                Some((name, Edit::OpenAt(entry.id, used.place)))
+            })
+            .collect();
+        let desktop = cx.entity();
+        Button::new("fights-missed")
+            .link()
+            .xsmall()
+            .h(dp(18.))
+            .label(value)
+            .accessibility_label("Missed openings")
+            .dropdown_menu(move |mut menu, _, _| {
+                for (name, edit) in &fights {
+                    let action = Action::Fights(edit.clone());
+                    menu = menu.item(Desktop::menu_action(&desktop, name.clone(), action));
+                }
+                menu.scrollable(true).max_h(dp(320.))
+            })
+    }
+
+    /// The parts of the attack, the opening after them, and the chosen punish, all
+    /// on the clock of the attack.
+    fn timeline(
+        &mut self,
+        parts: &[Part],
+        shortest: Option<Ticks>,
+        usual: Option<Usual>,
+        punish: Option<&Row>,
+    ) -> Div {
+        /// Beside the bar of the opening, for how long it usually is.
+        const ROOM: f32 = 94.;
+        const AXIS: f32 = 14.;
+        let bounds = self
+            .ui
+            .bounds
+            .entry("fights-timeline".into())
+            .or_default()
+            .clone();
+        let width = scale::units(bounds.get().size.width) - LANES;
+        let time = |ticks: Ticks| ticks as f32 / 1e7;
+        let end = parts.iter().map(|part| part.until).max().unwrap_or(0);
+        let mut last = time(end + usual.map(Usual::ticks).or(shortest).unwrap_or(0));
+        let mut scale = (width - ROOM) / last;
+        if let Some(until) = punish.and_then(|row| Some(row.start + row.measured.until_free()?)) {
+            last = last.max(time(until));
+            scale = scale.min((width - 8.) / last);
+        }
+        let scale = scale.clamp(1., 150.);
+        let x = |ticks: Ticks| LANES + time(ticks) * scale;
+        let bar = |lane: usize, from: Ticks, until: Ticks, color: u32| {
+            div()
+                .absolute()
+                .top(dp(lane as f32 * LANE + 2.))
+                .h(dp(BAR))
+                .left(dp(x(from)))
+                .w(dp((x(until) - x(from)).max(3.)))
+                .rounded(dp(3.))
+                .bg(rgba((color << 8) | 0x55))
+                .border_1()
+                .border_color(rgba((color << 8) | 0xb0))
+                .text_size(dp(11.))
+                .line_height(dp(BAR - 2.))
+                .whitespace_nowrap()
+        };
+        let line = |at: Ticks, from: f32| {
+            div()
+                .absolute()
+                .left(dp(x(at)))
+                .top(dp(from * LANE))
+                .h(dp((3. - from) * LANE))
+                .w(px(1.))
+        };
+        let lanes = [("Boss", BOSS), ("Opening", KILLED), ("You", YOU)];
+        let names = lanes.into_iter().enumerate().map(|(lane, (name, color))| {
+            label(name)
+                .absolute()
+                .left_0()
+                .top(dp(lane as f32 * LANE))
+                .text_size(dp(11.5))
+                .line_height(dp(LANE))
+                .text_color(rgb(color))
+        });
+        let ticks = (0..=((width / scale).max(0.) as usize)).map(|second| {
+            let left = LANES + second as f32 * scale;
+            div()
+                .absolute()
+                .left(dp(left))
+                .top_0()
+                .bottom_0()
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .h(dp(3. * LANE))
+                        .w(px(1.))
+                        .bg(rgb(DIVIDER)),
+                )
+                .children((left < LANES + width - 14.).then(|| {
+                    div()
+                        .absolute()
+                        .bottom_0()
+                        .left(dp(3.))
+                        .text_size(dp(11.))
+                        .line_height(dp(AXIS))
+                        .text_color(rgb(DIM))
+                        .whitespace_nowrap()
+                        .child(format!("{second} s"))
+                }))
+        });
+        let boss = parts.iter().enumerate().map(|(place, part)| {
+            let wide = |from: Ticks, until: Ticks| time(until.saturating_sub(from)) * scale;
+            let number = div().child((place + 1).to_string());
+            // Beside a bar too narrow for it, as long as no other part is there.
+            let before = place.checked_sub(1).map_or(0, |place| parts[place].until);
+            let number = if wide(part.at, part.until) >= 11. {
+                Some(number)
+            } else if wide(before, part.at) >= 20. {
+                Some(number.absolute().right_full().pr(dp(2.)))
+            } else if parts
+                .get(place + 1)
+                .is_none_or(|next| wide(part.until, next.at) >= 20.)
+            {
+                Some(number.absolute().left_full().pl(dp(2.)))
+            } else {
+                None
+            };
+            bar(0, part.at, part.until, BOSS)
+                .text_center()
+                .children(number)
+        });
+        let mut openings = Vec::new();
+        let longer = |usual: &Usual| shortest.is_none_or(|least| usual.ticks() > least);
+        if let Some(known) = usual.filter(longer) {
+            let usual = known.ticks();
+            openings.push(bar(1, end, end + usual, KILLED).bg(rgba((KILLED << 8) | 0x1c)));
+            openings.push(
+                div()
+                    .absolute()
+                    .top(dp(LANE + 2.))
+                    .left(dp(x(end + usual) + 6.))
+                    .text_size(dp(11.))
+                    .line_height(dp(BAR))
+                    .whitespace_nowrap()
+                    .text_color(rgb(KILLED))
+                    .child(match shortest {
+                        Some(_) => format!("{} usual", attacks::usual_name(known)),
+                        None => attacks::usual_name(known),
+                    }),
+            );
+        }
+        if let Some(shortest) = shortest {
+            let wide = time(shortest) * scale;
+            openings.push(
+                bar(1, end, end + shortest, KILLED)
+                    .pl(dp(5.))
+                    .overflow_hidden()
+                    .children((wide > 44.).then(|| match wide > 94. {
+                        true => format!("{} shortest", seconds(shortest)),
+                        false => seconds(shortest),
+                    })),
+            );
+            openings.push(line(end + shortest, 1.).bg(rgba((KILLED << 8) | 0x90)));
+        }
+        let you = punish.into_iter().flat_map(|row| {
+            let free = row.measured.until_free();
+            let dodge = row.end().unwrap_or(row.start);
+            let name = row.key.moves.name();
+            let rest = free
+                .map(|free| row.start + free)
+                .filter(|free| *free > dodge)
+                .map(|free| bar(2, row.start, free, YOU).bg(rgba((YOU << 8) | 0x1c)));
+            let main = bar(2, row.start, dodge, YOU)
+                .pl(dp(5.))
+                .overflow_hidden()
+                .child(name);
+            rest.into_iter().chain([main])
+        });
+        div()
+            .w_full()
+            .h(dp(3. * LANE + AXIS))
+            .relative()
+            .overflow_hidden()
+            .on_prepaint(move |now, window, _| {
+                if bounds.replace(now).size.width != now.size.width {
+                    window.request_animation_frame();
+                }
+            })
+            .children(names)
+            .when(width > 0., |s| {
+                s.children(ticks)
+                    .child(line(end, 0.).bg(rgb(CHOSEN)))
+                    .children(boss)
+                    .children(openings)
+                    .children(you)
+            })
+    }
+
+    fn punish_table(
+        &self,
+        tried: &Tried,
+        chosen: Option<&Row>,
+        parts: &[Part],
+        which: Which,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        /// The narrowest name.
+        const NAME: f32 = 78.;
+        let order = self.fights.order;
+        let accent = self.ui.appearance.accent();
+        let cell = |place: usize| {
+            let (_, _, width, _) = COLUMNS[place];
+            let cell = div().flex_shrink_0().whitespace_nowrap().overflow_hidden();
+            match place {
+                0 => cell.flex_1().min_w(dp(NAME)).truncate(),
+                1 => cell.w(dp(width)),
+                _ => cell.w(dp(width)).text_right(),
+            }
+        };
+        let line = || {
+            row()
+                .w_full()
+                .flex_shrink_0()
+                .px(dp(6.))
+                .h(dp(24.))
+                .text_size(dp(12.5))
+        };
+        let head = COLUMNS.iter().enumerate().map(|(place, column)| {
+            let (column, name, _, about) = *column;
+            let on = order.column == column;
+            let arrow = match (on, order.down) {
+                (false, _) => "",
+                (true, true) => " ↓",
+                (true, false) => " ↑",
+            };
+            let next = order.clicked(column);
+            cell(place)
+                .id(name)
+                .role(Role::ColumnHeader)
+                .cursor_pointer()
+                .text_size(dp(12.))
+                .text_color(rgb(if on { TEXT } else { MUTED }))
+                .hover(|s| s.text_color(rgb(TEXT)))
+                .child(format!("{name}{arrow}"))
+                .when(!about.is_empty(), |s| {
+                    s.tooltip(move |window, cx| {
+                        gpui::component::tooltip::Tooltip::new(about).build(window, cx)
+                    })
+                })
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.action(Action::Fights(Edit::Order(next)), window, cx);
+                }))
+        });
+        let head = line()
+            .border_b_1()
+            .border_color(rgb(BORDER))
+            .children(head.collect::<Vec<_>>());
+        // Weapons are only worth a word when they differ.
+        let mut held = tried
+            .often
+            .iter()
+            .chain(&tried.few)
+            .map(|row| row.key.moves.hands);
+        let first = held.next();
+        let several = held.any(|hands| Some(hands) != first);
+        let body = |row_: &Row| {
+            let on = chosen.is_some_and(|chosen| chosen.key == row_.key);
+            let key = row_.key.clone();
+            let name = key.moves.name();
+            let weapons = several.then(|| book::weapons_name(key.moves.hands));
+            let about = SharedString::from(match &weapons {
+                Some(weapons) => format!("{name} · {weapons}"),
+                None => name.clone(),
+            });
+            let whole = |value: f32| format!("{value:.0}");
+            let hits = row_.hit.some > 0 && row_.hit.all >= FEWEST;
+            let values = [
+                format!("{} of {}", row_.landed.some, row_.landed.all),
+                whole(row_.damage),
+                whole(row_.stance),
+                row_.rate().map_or("–".into(), whole),
+                format!("{} of {}", row_.hit.some, row_.hit.all),
+            ];
+            let values = values.into_iter().enumerate().map(|(place, value)| {
+                cell(place + 2)
+                    .when(place == 4 && hits, |s| s.text_color(rgb(FAILED)))
+                    .child(value)
+            });
+            line()
+                .id(SharedString::from(format!("punish-{key:?}")))
+                .role(Role::Row)
+                .aria_label(about.clone())
+                .aria_selected(on)
+                .border_b_1()
+                .border_color(rgb(DIVIDER))
+                .cursor_pointer()
+                .when(on, |s| s.bg(rgba((accent << 8) | 0x1c)))
+                .when(!on, |s| s.hover(|s| s.bg(rgb(HOVER))))
+                .child(
+                    cell(0)
+                        .id("name")
+                        .tooltip(move |window, cx| {
+                            gpui::component::tooltip::Tooltip::new(about.clone()).build(window, cx)
+                        })
+                        .child(name)
+                        .children(weapons.map(|weapons| {
+                            gpui::div()
+                                .text_color(rgb(MUTED))
+                                .text_size(dp(11.5))
+                                .child(weapons)
+                        })),
+                )
+                .child(cell(1).text_color(rgb(MUTED)).child(place_name(
+                    &key,
+                    parts,
+                    !matches!(which, Which::Version(_)),
+                )))
+                .children(values)
+                .when(several, |s| s.h(dp(38.)))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.action(Action::Fights(Edit::Punish(key.clone())), window, cx);
+                }))
+                .into_any_element()
+        };
+        let few = (!tried.few.is_empty()).then(|| {
+            row()
+                .id("fights-few")
+                .role(Role::Button)
+                .aria_expanded(tried.open)
+                .px(dp(6.))
+                .pt_2()
+                .pb_1()
+                .gap_1()
+                .cursor_pointer()
+                .text_size(dp(12.))
+                .text_color(rgb(MUTED))
+                .hover(|s| s.text_color(rgb(TEXT)))
+                .child(icon(if tried.open { "expand" } else { "chevron" }).size(dp(14.)))
+                .child(format!("Tried a few times · {}", tried.few.len()))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.action(Action::Fights(Edit::Few), window, cx);
+                }))
+        });
+        let often: Vec<AnyElement> = tried.often.iter().map(body).collect();
+        let rare: Vec<AnyElement> = match tried.open {
+            true => tried.few.iter().map(body).collect(),
+            false => Vec::new(),
+        };
+        let width = COLUMNS.iter().map(|column| column.2).sum::<f32>() + NAME + 12.;
+        div()
+            .id("fights-punish-table")
+            .role(Role::Table)
+            .aria_label("Punishes")
+            .w_full()
+            .overflow_x_scroll()
+            .child(
+                column()
+                    .min_w(dp(width))
+                    .child(head)
+                    .children(often)
+                    .children(few)
+                    .children(rare),
+            )
+    }
+}
+
+fn row_of_text(name: String, text: String, color: u32) -> Div {
+    row()
+        .text_size(dp(12.5))
+        .child(label(name).font_weight(FontWeight::SEMIBOLD))
+        .child(label(text).text_color(rgb(color)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FAILED, KILLED, LEFT, MUTED, fit};
+    use veyveytool_core::fights::{
+        attacks::{Part, PartId},
+        punishes::{Key, Measured, Move, Row},
+    };
+    use veyveytool_fights::{Ticks, lengths::Lengths, punishes::Place};
+
+    const TENTH: Ticks = 1_000_000;
+
+    /// How a punish that is over 1 s after the last part fits into openings that
+    /// lasted this long, in tenths of a second.
+    fn after(openings: &[(Ticks, bool)], possible: Option<Ticks>) -> u32 {
+        let part = |attack, from: Ticks| Part {
+            id: PartId {
+                attack,
+                nth: 0,
+                part: 0,
+            },
+            animation: attack,
+            at: from * TENTH,
+            until: (from + 2) * TENTH,
+            hit: Default::default(),
+            far: 0,
+            tries: Vec::new(),
+        };
+        let row = Row {
+            key: Key {
+                moves: Move {
+                    names: vec!["R1"],
+                    hands: [0; 2],
+                },
+                place: Place::After,
+                parts: 2,
+            },
+            landed: Default::default(),
+            hit: Default::default(),
+            damage: 0.,
+            stance: 0.,
+            start: 25 * TENTH,
+            measured: Measured {
+                dodge: Some(7 * TENTH),
+                ..Measured::default()
+            },
+        };
+        let mut lengths = Lengths::default();
+        for (length, cut) in openings {
+            lengths.add(length * TENTH, *cut);
+        }
+        let parts = [part(3000, 5), part(3001, 20)];
+        let possible = possible.map(|possible| possible * TENTH);
+        fit(&row, &parts, &lengths, possible).unwrap().0
+    }
+
+    #[test]
+    fn a_punish_only_fails_openings_that_are_known_to_be_shorter() {
+        assert_eq!(after(&[(12, false), (15, false)], None), KILLED);
+        assert_eq!(after(&[(8, false), (15, false), (16, false)], None), LEFT);
+        assert_eq!(after(&[(5, false), (6, false)], None), FAILED);
+        // They were longer than this, but nobody knows how much.
+        assert_eq!(after(&[(5, true), (6, true)], None), MUTED);
+        assert_eq!(after(&[(12, true)], None), KILLED);
+        assert_eq!(after(&[], Some(9)), LEFT);
+    }
+}

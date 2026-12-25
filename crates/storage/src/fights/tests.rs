@@ -1,5 +1,7 @@
 use super::*;
 
+use veyveytool_fights::record::Setup;
+
 const SECOND: Ticks = 10_000_000;
 
 fn a_fight(boss: &str, began_at: i64) -> Header {
@@ -46,6 +48,15 @@ fn hp(thing: u32, value: Value, now: i64) -> Event {
         thing,
         value,
         detail: 0,
+        now,
+    }
+}
+
+fn setup(what: Setup, now: i64) -> Event {
+    Event::Changed {
+        thing: PLAYER,
+        value: Value::Setup,
+        detail: what as i64,
         now,
     }
 }
@@ -98,6 +109,13 @@ fn an_attempt_comes_back_as_it_was_added() {
             now: -7,
         },
         hp(1, Value::Distance, 350),
+        hp(PLAYER, Value::Stamina, 90),
+        hp(1, Value::Stance, 8000),
+        hp(PLAYER, Value::Stance, 5000),
+        hp(PLAYER, Value::Equipment, 21_070_000),
+        setup(Setup::RightWeapon, 1),
+        setup(Setup::LeftWeapon, 2),
+        setup(Setup::Level, 1),
         Event::Missed { hits: 2, frames: 9 },
         Event::Mark(Mark::Cutscene { on: true }),
         Event::Mark(Mark::Cutscene { on: false }),
@@ -130,7 +148,17 @@ fn an_attempt_comes_back_as_it_was_added() {
                 Event::Contact(contact) => contact.record.clear(),
                 Event::Act { memory, .. } => memory.clear(),
                 Event::Mark(_) | Event::Animation { .. } => {}
-                Event::Changed { value, .. } if *value == Value::Distance => {}
+                Event::Changed {
+                    thing,
+                    value,
+                    detail,
+                    ..
+                } => match value {
+                    Value::Distance | Value::Stamina | Value::Equipment => {}
+                    Value::Stance if *thing != PLAYER => {}
+                    Value::Setup if [17, 18].contains(detail) => {}
+                    _ => return None,
+                },
                 Event::Thing(thing) if thing.kind != Kind::Projectile => {}
                 _ => return None,
             }

@@ -8,6 +8,7 @@ mod attempts;
 mod details;
 mod dodges;
 mod fight;
+mod punishes;
 mod record;
 
 use super::*;
@@ -68,6 +69,13 @@ pub(super) enum Edit {
     Cell(dodges::Cell),
     /// Shows more about one use of the attack.
     Try(usize),
+    Tab(details::Tab),
+    /// Shows how long openings are in which the player attacked, or waited.
+    Waited(bool),
+    Punish(veyveytool_core::fights::punishes::Key),
+    Order(punishes::Order),
+    /// Lists the punishes that were only tried a few times, or hides them.
+    Few,
     Sort(Sort),
     /// Lists the attacks that were never met, or hides them.
     Unseen,
@@ -143,6 +151,14 @@ pub(super) struct FightsState {
     cell: Option<dodges::Cell>,
     /// The place of a use of the attack that was chosen among the tries.
     tried: Option<usize>,
+    tab: details::Tab,
+    /// Whether to show how long the openings are in which the player waited, not
+    /// those in which they attacked.
+    waited: bool,
+    /// The chosen punish, or the first of the list.
+    punish: Option<veyveytool_core::fights::punishes::Key>,
+    order: punishes::Order,
+    few: bool,
     sort: Sort,
     /// Whether attacks that were never met are listed.
     unseen: bool,
@@ -227,6 +243,7 @@ impl FightsState {
         self.which = None;
         self.cell = None;
         self.tried = None;
+        self.punish = None;
     }
 
     fn shown(&self) -> Option<&Entry> {
@@ -319,6 +336,14 @@ impl Desktop {
                 self.fights.tried = None;
             }
             Edit::Try(used) => self.fights.tried = Some(used),
+            Edit::Tab(tab) => self.fights.tab = tab,
+            Edit::Waited(waited) => self.fights.waited = waited,
+            Edit::Punish(key) => self.fights.punish = Some(key),
+            Edit::Order(order) => {
+                self.fights.order = order;
+                self.keep_fights_view(cx);
+            }
+            Edit::Few => self.fights.few = !self.fights.few,
             Edit::Sort(sort) => {
                 self.fights.sort = sort;
                 self.keep_fights_view(cx);
@@ -368,6 +393,7 @@ impl Desktop {
             view: self.fights.view,
             folded: self.fights.folded,
             sort: self.fights.sort,
+            order: self.fights.order,
         };
         let invented = self.mock.is_some();
         cx.background_executor()
@@ -449,6 +475,7 @@ impl Desktop {
                             state.view = kept.view;
                             state.folded = kept.folded;
                             state.sort = kept.sort;
+                            state.order = kept.order;
                         }
                     }
                     Err(error) => state.problem = Some(format!("{error:#}")),
@@ -566,7 +593,10 @@ impl Desktop {
             return shown;
         }
         if pane == FightsPane::Details {
-            return state.step_cell(key);
+            return match state.tab {
+                details::Tab::Dodges => state.step_cell(key),
+                details::Tab::Punishes => state.step_punish(key),
+            };
         }
         if pane != FightsPane::Attempts {
             let by = match key {

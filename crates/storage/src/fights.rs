@@ -397,7 +397,8 @@ impl Fights {
 
     /// What everyone did to each other in an attempt, by time: who took part, its
     /// marks, animations, contacts and acts, without the game's own records and what
-    /// the AI remembered, and how far the player was from everyone. Far quicker than all [`events`](Self::events).
+    /// the AI remembered, and what is looked at to tell why things went as they did.
+    /// Far quicker than all [`events`](Self::events).
     pub fn outline(&self, attempt: i64) -> Result<Vec<Timed>> {
         self.read_events(attempt, OUTLINE)
     }
@@ -655,9 +656,11 @@ const OUTLINE: &[(&str, ReadEvent)] = &[
         "SELECT seq, at, thing, act, distance, angle, NULL AS memory FROM act WHERE attempt = ?",
         act,
     ),
-    // `Value::Distance`
+    // Equipment, stamina and distance, the stance of everyone else, and which weapon
+    // is in each hand. See [`Value`] and [`veyveytool_fights::record::Setup`].
     (
-        "SELECT * FROM changed WHERE attempt = ? AND value = 18",
+        "SELECT * FROM changed WHERE attempt = ? AND (value IN (9, 17, 18) \
+         OR value = 20 AND thing <> 0 OR value = 14 AND detail IN (17, 18))",
         changed,
     ),
 ];

@@ -2,9 +2,9 @@
 use crate::{
     Ticks,
     contact::PLAYER,
-    distance::Distances,
     player::{Did, History},
     record::{Event, Timed},
+    track::Track,
     uses::{Use, attack, during},
 };
 use std::collections::HashMap;
@@ -25,6 +25,8 @@ pub const REACH_RATE: f32 = 30.;
 /// hits were at most this much farther away, apart from a few whose attack isn't
 /// known.
 const BODY: f32 = 0.5;
+/// How long something that was shot is dangerous where it lands.
+const LANDING: Ticks = 1_000_000;
 /// A dodge that began at most this long after an attack got to the player can
 /// still be why it missed.
 const LATE: Ticks = 3_000_000;
@@ -74,7 +76,11 @@ impl Window {
 
 /// When every animation of a boss can hit, from the game's files.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Moves(HashMap<i32, Vec<Window>>);
+pub struct Moves {
+    parts: HashMap<i32, Vec<Window>>,
+    /// When the boss can begin something else, in seconds.
+    over: HashMap<i32, f32>,
+}
 
 impl Moves {
     /// `windows` is every animation with all stretches in which it can hit.
@@ -82,7 +88,28 @@ impl Moves {
         let joined = windows
             .into_iter()
             .map(|(animation, windows)| (animation, join(windows)));
-        Self(joined.collect())
+        Self {
+            parts: joined.collect(),
+            over: HashMap::new(),
+        }
+    }
+
+    /// `over` is from when on the boss can pick another act in each animation, in
+    /// seconds.
+    pub fn with_ends(mut self, over: impl IntoIterator<Item = (i32, f32)>) -> Self {
+        self.over.extend(over);
+        self
+    }
+
+    /// Seconds between the last part of an animation and when the boss can go on
+    /// with another act. `None` when it can't hit.
+    pub fn rest(&self, animation: i32) -> Option<f32> {
+        let last = self.parts(animation)?.last()?;
+        let over = self
+            .over
+            .get(&animation)
+            .or_else(|| self.over.get(&attack(animation)?))?;
+        Some((over - last.until).max(0.))
     }
 
     /// The parts of an animation: separate threats, each with something to avoid.
@@ -90,9 +117,9 @@ impl Moves {
     pub fn parts(&self, animation: i32) -> Option<&[Window]> {
         // Another phase often only has some animations of its own.
         let found = self
-            .0
+            .parts
             .get(&animation)
-            .or_else(|| self.0.get(&attack(animation)?))?;
+            .or_else(|| self.parts.get(&attack(animation)?))?;
         Some(found)
     }
 }
@@ -143,6 +170,14 @@ pub enum Came {
 impl Threat {
     pub fn could_hit(&self) -> bool {
         self.hit.is_some() || !matches!(self.came, Came::Short { .. })
+    }
+
+    /// When it can hit the player: while it comes out, or when what it shot lands.
+    pub fn span(&self) -> (Ticks, Ticks) {
+        match self.came {
+            Came::Close { at, .. } if at > self.until => (at, at + LANDING),
+            _ => (self.from, self.until),
+        }
     }
 
     /// For how long the player had been doing what they did when it came, in
@@ -215,6 +250,8 @@ pub struct Tried {
     pub threats: Vec<Threat>,
     /// Hits that none of the parts explains.
     pub other: Option<Hit>,
+    /// Whether something else began before the last attack was over with its parts.
+    pub cut: bool,
 }
 
 impl Tried {
@@ -234,7 +271,7 @@ pub struct Fight<'a> {
     pub events: &'a [Timed],
     pub uses: &'a [Use],
     pub player: &'a History,
-    pub distances: &'a Distances,
+    pub distances: &'a Track,
 }
 
 /// What came of each use of a fight. `moves` has the animations of each boss, by
@@ -248,9 +285,13 @@ pub fn tried<'a>(fight: Fight, moves: impl Fn(u32) -> Option<&'a Moves>) -> Vec<
     } = fight;
     let mut tried: Vec<Tried> = uses
         .iter()
-        .map(|one| Tried {
-            threats: threats(one, moves(one.thing), distances),
-            other: None,
+        .map(|one| {
+            let (threats, cut) = threats(one, moves(one.thing), distances);
+            Tried {
+                threats,
+                other: None,
+                cut,
+            }
         })
         .collect();
     let attacks = |one: usize, threat: &Threat| -> Option<&'a [u32]> {
@@ -320,7 +361,7 @@ pub fn tried<'a>(fight: Fight, moves: impl Fn(u32) -> Option<&'a Moves>) -> Vec<
 }
 
 /// When a part gets to the player. It can last until `ends`, unless it flies on.
-fn comes(window: &Window, thing: u32, from: Ticks, ends: Ticks, distances: &Distances) -> Came {
+fn comes(window: &Window, thing: u32, from: Ticks, ends: Ticks, distances: &Track) -> Came {
     let mut closest: Option<(f32, Ticks)> = None;
     for (step, reach) in window.reach.iter().enumerate() {
         let at = from + (step as f32 / REACH_RATE * SECOND) as Ticks;
@@ -348,9 +389,11 @@ fn comes(window: &Window, thing: u32, from: Ticks, ends: Ticks, distances: &Dist
     }
 }
 
-/// The parts of a use that came out before something else began.
-fn threats(one: &Use, moves: Option<&Moves>, distances: &Distances) -> Vec<Threat> {
+/// The parts of a use that came out before something else began, and whether its
+/// last attack had more.
+fn threats(one: &Use, moves: Option<&Moves>, distances: &Track) -> (Vec<Threat>, bool) {
     let mut threats = Vec::new();
+    let mut cut = false;
     let mut place = 0;
     for (i, played) in one.animations.iter().enumerate() {
         if attack(played.id).is_none() {
@@ -359,24 +402,27 @@ fn threats(one: &Use, moves: Option<&Moves>, distances: &Distances) -> Vec<Threa
         let ends = one.animations.get(i + 1).map_or(one.until, |next| next.at);
         let begins = |seconds: f32| played.at + ((seconds - played.from).max(0.) * SECOND) as Ticks;
         match moves.and_then(|moves| moves.parts(played.id)) {
-            Some(parts) => threats.extend(
-                parts
-                    .iter()
-                    .enumerate()
-                    .map(|(part, window)| {
-                        let from = begins(window.from);
-                        Threat {
-                            attack: place,
-                            part,
-                            from,
-                            until: begins(window.until).min(ends),
-                            hit: None,
-                            came: comes(window, one.thing, from, ends, distances),
-                            answer: None,
-                        }
-                    })
-                    .take_while(|threat| threat.from < ends),
-            ),
+            Some(parts) => {
+                cut = parts.iter().any(|window| begins(window.from) >= ends);
+                threats.extend(
+                    parts
+                        .iter()
+                        .enumerate()
+                        .map(|(part, window)| {
+                            let from = begins(window.from);
+                            Threat {
+                                attack: place,
+                                part,
+                                from,
+                                until: begins(window.until).min(ends),
+                                hit: None,
+                                came: comes(window, one.thing, from, ends, distances),
+                                answer: None,
+                            }
+                        })
+                        .take_while(|threat| threat.from < ends),
+                );
+            }
             None => threats.push(Threat {
                 attack: place,
                 part: 0,
@@ -389,7 +435,7 @@ fn threats(one: &Use, moves: Option<&Moves>, distances: &Distances) -> Vec<Threa
         }
         place += 1;
     }
-    threats
+    (threats, cut)
 }
 
 #[cfg(test)]
@@ -425,7 +471,7 @@ mod tests {
 
     /// A fight in which the player isn't looked at.
     fn fight<'a>(events: &'a [Timed], uses: &'a [Use]) -> Fight<'a> {
-        static NOTHING: LazyLock<(History, Distances)> = LazyLock::new(Default::default);
+        static NOTHING: LazyLock<(History, Track)> = LazyLock::new(Default::default);
         Fight {
             events,
             uses,
@@ -566,7 +612,7 @@ mod tests {
     }
 
     /// The player rolls at 2.0 s and otherwise walks. The boss is `metres` away.
-    fn player(metres: i64) -> (History, Distances) {
+    fn player(metres: i64) -> (History, Track) {
         let rolls = [(0, 1, Doing::Walking), (20, 2, Doing::Rolling)];
         let animations = rolls.map(|(at, id, _)| Timed {
             at: at * TENTH,
@@ -597,7 +643,7 @@ mod tests {
         };
         (
             History::new(&animations, motion),
-            Distances::new(std::slice::from_ref(&away)),
+            Track::new(std::slice::from_ref(&away), Value::Distance),
         )
     }
 

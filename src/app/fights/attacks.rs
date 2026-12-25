@@ -1,16 +1,75 @@
 //! What the boss can do, and how often each of it hit the player.
 use super::*;
-use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui::component::{
+    ElementExt as _,
+    menu::{DropdownMenu as _, PopupMenuItem},
+};
 use veyveytool_core::fights::attacks::{self, Attack, Attacks, Sort};
-use veyveytool_fights::{Ticks, share::Share};
+use veyveytool_fights::{Ticks, lengths::Usual, share::Share};
 
 /// Every order with its name.
-const SORTS: [(Sort, &str); 4] = [
+const SORTS: [(Sort, &str); 6] = [
     (Sort::TimesHit, "Times hit"),
     (Sort::ShareHit, "Share hit"),
+    (Sort::Opening, "Opening"),
+    (Sort::Landed, "Most damage landed"),
     (Sort::Uses, "Uses"),
     (Sort::Ended, "Failed attempts"),
 ];
+
+/// Something about an attack that is listed beside how often it hit.
+#[derive(Clone, Copy)]
+enum Value {
+    Opening,
+    Landed,
+    Uses,
+    Ended,
+}
+
+/// What is listed: how long the opening usually is, or what the list is sorted by.
+/// Everything where there is room for it.
+fn columns(sort: Sort, room: f32) -> Vec<Value> {
+    if room >= 620. {
+        return vec![Value::Opening, Value::Landed, Value::Uses, Value::Ended];
+    }
+    vec![match sort {
+        Sort::TimesHit | Sort::ShareHit | Sort::Opening => Value::Opening,
+        Sort::Landed => Value::Landed,
+        Sort::Uses => Value::Uses,
+        Sort::Ended => Value::Ended,
+    }]
+}
+
+impl Value {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Opening => "Opening",
+            Self::Landed => "Landed",
+            Self::Uses => "Uses",
+            Self::Ended => "Failed",
+        }
+    }
+
+    fn width(self) -> f32 {
+        match self {
+            Self::Opening => 60.,
+            _ => 44.,
+        }
+    }
+
+    fn value(self, attack: &Attack) -> String {
+        let count = |count: String| if count == "0" { "–".into() } else { count };
+        match self {
+            Self::Opening => {
+                let usual = attack.openings(Which::All, None).usual();
+                usual.map_or("–".into(), usual_name)
+            }
+            Self::Landed => count(attack.most.to_string()),
+            Self::Uses => count(attack.uses.len().to_string()),
+            Self::Ended => count(attack.ended.to_string()),
+        }
+    }
+}
 
 /// What the attacks were worked out for.
 #[derive(Clone, PartialEq)]
@@ -24,6 +83,15 @@ pub(super) struct ListedFor {
 /// Seconds with two digits after the point.
 pub(super) fn seconds(ticks: Ticks) -> String {
     format!("{:.2} s", ticks as f64 / 1e7)
+}
+
+/// How long something usually is, "≥ 1.20 s" when it is only known that it is
+/// longer than that.
+pub(super) fn usual_name(usual: Usual) -> String {
+    match usual {
+        Usual::Is(ticks) => seconds(ticks),
+        Usual::AtLeast(ticks) => format!("≥ {}", seconds(ticks)),
+    }
 }
 
 /// "68 of 360 19%" over a bar, or only the numbers when there are too few to
@@ -291,17 +359,22 @@ impl Desktop {
             true => self.fights.attack,
             false => self.fights.attack().map(|attack| attack.act),
         };
+        let bounds = self
+            .ui
+            .bounds
+            .get("fights-attacks")
+            .cloned()
+            .unwrap_or_default();
+        let columns = match met {
+            true => columns(self.fights.sort, scale::units(bounds.get().size.width)),
+            false => Vec::new(),
+        };
         let [sorted, few, hidden] = self.fights.listed();
         let line = |attack: &Attack| {
-            self.attack_line(
-                context,
-                param,
-                attack,
-                chosen == Some(attack.act),
-                &act_name,
-                cx,
-            )
-            .into_any_element()
+            let name = act_name(attack.act);
+            let chosen = chosen == Some(attack.act);
+            self.attack_line((context, param), attack, name, chosen, &columns, cx)
+                .into_any_element()
         };
         let mut lines: Vec<AnyElement> = sorted.into_iter().map(line).collect();
         if !few.is_empty() {
@@ -343,19 +416,35 @@ impl Desktop {
             .flex_shrink_0()
             .pl_2()
             .pr_3()
-            .justify_between()
+            .gap_3()
             .border_b_1()
             .border_color(rgb(BORDER))
             .child(self.sort_menu(cx))
-            .child(muted("Hit you").text_size(dp(12.)));
+            .child(div().flex_1())
+            .child(muted("Hit you").text_size(dp(12.)))
+            .children(columns.iter().map(|column| {
+                muted(column.name())
+                    .w(dp(column.width()))
+                    .flex_shrink_0()
+                    .text_right()
+                    .text_size(dp(12.))
+            }));
         let scroll = self
             .ui
             .scrolls
             .entry("fights-attacks".into())
             .or_default()
             .clone();
+        self.ui
+            .bounds
+            .insert("fights-attacks".into(), bounds.clone());
         column()
             .flex_1()
+            .on_prepaint(move |now, window, _| {
+                if bounds.replace(now).size.width != now.size.width {
+                    window.request_animation_frame();
+                }
+            })
             .children(met.then_some(header))
             .child(
                 div()
@@ -373,30 +462,33 @@ impl Desktop {
 
     fn attack_line(
         &self,
-        context: FeatureContext,
-        param: u32,
+        (context, param): (FeatureContext, u32),
         attack: &Attack,
+        name: String,
         chosen: bool,
-        act_name: &impl Fn(u8) -> String,
+        columns: &[Value],
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let act = attack.act;
-        let name = act_name(act);
         let mut about: Vec<String> = Vec::new();
         about.extend(
             attack
                 .parts()
                 .map(|(fewest, most)| parts_name(fewest, most)),
         );
-        if self.fights.sort == Sort::Ended && attack.ended > 0 {
-            about.push(format!("failed {}", attack.ended));
-        }
         // The last part of a combo tells it from others that begin the same.
         let last = match attack.versions.first() {
             Some(version) => version.attacks.last(),
             None => attack.known.last(),
         };
         let accent = self.ui.appearance.accent();
+        let values = columns.iter().map(|column| {
+            muted(column.value(attack))
+                .w(dp(column.width()))
+                .flex_shrink_0()
+                .text_right()
+                .text_size(dp(13.))
+        });
         let numbers = match (attack.uses.len(), attack.hit.all) {
             (0, _) => None,
             // It can't hit, or was always out of reach.
@@ -433,6 +525,7 @@ impl Desktop {
                     ),
             )
             .children(numbers)
+            .children(values)
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.action(Action::Fights(Edit::Attack(act)), window, cx);
             }))

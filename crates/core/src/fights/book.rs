@@ -1,5 +1,8 @@
 //! What the Boss stats page shows of the recorded fights.
-use super::summary::{self, Summary};
+use super::{
+    punishes::{Hands, Move, Samples},
+    summary::{self, Summary},
+};
 use crate::route::game_id;
 use anyhow::Result;
 use std::{
@@ -10,9 +13,9 @@ use veyveytool_fights::{
     Ticks,
     attempt::{self, Cause, Mark, Noted, Outcome},
     contact::{Contact, PLAYER},
-    distance::Distances,
     player::History,
     record::{self, Category, Event, Kind, Mode, Timed, Value},
+    track::Track,
     uses::{self, Next, Use},
 };
 use veyveytool_games::{Game, eldenring};
@@ -41,7 +44,14 @@ pub struct Story {
     /// What bosses did, in order.
     pub uses: Vec<Use>,
     pub player: History,
-    pub distances: Distances,
+    pub distances: Track,
+    /// Of the bosses, and of the player.
+    pub stance: Track,
+    pub stamina: Track,
+    /// What the player held from some moment on.
+    hands: Vec<(Ticks, Hands)>,
+    /// The moves of the player that hit a boss.
+    pub(super) samples: HashMap<Move, Samples>,
     pub marks: Vec<Noted>,
 }
 
@@ -51,16 +61,62 @@ const SAME_HIT: Ticks = SECOND;
 
 impl Story {
     fn new(mut events: Vec<Timed>) -> Self {
-        let distances = Distances::new(&events);
+        let [distances, stance, stamina] = [Value::Distance, Value::Stance, Value::Stamina]
+            .map(|value| Track::new(&events, value));
+        let hands = hands(&events);
         // They are most of the events, and take far less room there.
         events.retain(|timed| !matches!(timed.event, Event::Changed { .. }));
-        Self {
+        let mut story = Self {
             uses: uses::uses(&events),
             player: History::new(&events, eldenring::motion::motion),
             distances,
+            stance,
+            stamina,
+            hands,
+            samples: HashMap::new(),
             marks: record::for_judging(&events).0,
             events,
+        };
+        story.samples = story.measure();
+        story
+    }
+
+    /// What the player held at a moment.
+    pub fn held(&self, at: Ticks) -> Hands {
+        let changed = self.hands.partition_point(|(from, _)| *from <= at);
+        let held = self.hands[..changed].last().or(self.hands.first());
+        held.map_or([0; 2], |(_, hands)| *hands)
+    }
+
+    fn measure(&self) -> HashMap<Move, Samples> {
+        let bosses: HashSet<u32> = self.bosses().map(|(thing, _)| thing).collect();
+        let mut all: HashMap<Move, Samples> = HashMap::new();
+        let mut later = &self.events[..];
+        for chain in self.player.chains() {
+            later = &later[later.partition_point(|timed| timed.at < chain.at)..];
+            let during = later.iter().take_while(|timed| timed.at <= chain.lands);
+            let last = during
+                .filter_map(|timed| match &timed.event {
+                    Event::Contact(contact)
+                        if contact.attacker == Some(PLAYER)
+                            && bosses.contains(&contact.victim)
+                            && contact.damage > 0 =>
+                    {
+                        Some((timed.at, contact.victim))
+                    }
+                    _ => None,
+                })
+                .last();
+            if let Some((last, victim)) = last {
+                let key = Move {
+                    names: chain.moves.clone(),
+                    hands: self.held(chain.at),
+                };
+                let away = self.distances.at(victim, chain.at);
+                all.entry(key).or_default().add(&chain, last, away);
+            }
         }
+        all
     }
 
     /// The number of each boss that took part, with its NPC parameter.
@@ -71,16 +127,16 @@ impl Story {
         })
     }
 
-    /// The damage that the player did to the one who acts while it lasts.
-    pub fn landed_during(&self, one: &Use) -> i64 {
-        let from = self.events.partition_point(|timed| timed.at < one.at);
+    /// The damage that the player did to someone from one moment until another.
+    pub fn landed(&self, thing: u32, from: Ticks, until: Ticks) -> i64 {
+        let from = self.events.partition_point(|timed| timed.at < from);
         let during = self.events[from..]
             .iter()
-            .take_while(|timed| timed.at < one.until);
+            .take_while(|timed| timed.at < until);
         during
             .filter_map(|timed| match &timed.event {
                 Event::Contact(contact)
-                    if contact.attacker == Some(PLAYER) && contact.victim == one.thing =>
+                    if contact.attacker == Some(PLAYER) && contact.victim == thing =>
                 {
                     Some(i64::from(contact.damage.max(0)))
                 }
@@ -391,8 +447,6 @@ pub fn open(fights: &Fights, entry: &Entry) -> Result<Fight> {
 
 fn setup(events: &[Timed]) -> Setup {
     let mut setup = Setup::default();
-    let mut weapons = [None; 6];
-    let mut hands = [0, 0];
     // What changes later isn't what the fight began with.
     for Timed { event, .. } in events.iter().take_while(|timed| timed.at < SECOND) {
         let Event::Changed {
@@ -409,28 +463,67 @@ fn setup(events: &[Timed]) -> Setup {
             setup.level = now;
         } else if is(record::Setup::Cycle) {
             setup.cycle = now;
-        } else if is(record::Setup::RightWeapon) {
-            hands[0] = now;
-        } else if is(record::Setup::LeftWeapon) {
-            hands[1] = now;
-        } else if value == Value::Equipment
-            && let Some(slot) = usize::try_from(detail)
-                .ok()
-                .and_then(|slot| weapons.get_mut(slot))
-        {
-            *slot = Some(now);
         }
     }
-    // The game keeps the first left weapon, the first right one, and so on.
-    for (hand, first) in hands.into_iter().zip([1, 0]) {
-        let held = weapons
-            .get(hand.clamp(0, 2) as usize * 2 + first)
-            .copied()
-            .flatten()
-            .and_then(eldenring::fight::weapon_name);
-        setup.weapons.extend(held);
-    }
+    let first = hands(events);
+    let first = first.iter().rfind(|(at, _)| *at < SECOND);
+    let held = first.into_iter().flat_map(|(_, hands)| hands);
+    let names = held.filter_map(|weapon| eldenring::fight::weapon_name(*weapon));
+    setup.weapons.extend(names);
     setup
+}
+
+/// "Iron Ball, Flail +3", or "2 Iron Ball" for the same in both hands.
+pub fn weapons_name(hands: Hands) -> String {
+    let names = hands.map(eldenring::fight::weapon_name);
+    match names {
+        [Some(right), Some(left)] if right == left => format!("2 {right}"),
+        names => {
+            let names: Vec<String> = names.into_iter().flatten().collect();
+            names.join(", ")
+        }
+    }
+}
+
+/// What the player held each time that it changed.
+fn hands(events: &[Timed]) -> Vec<(Ticks, Hands)> {
+    let mut weapons = [0; 6];
+    let mut chosen = [0, 0];
+    let mut held: Vec<(Ticks, Hands)> = Vec::new();
+    for Timed { at, event } in events {
+        let Event::Changed {
+            thing: PLAYER,
+            value,
+            detail,
+            now,
+        } = *event
+        else {
+            continue;
+        };
+        let is = |what: record::Setup| value == Value::Setup && detail == what as i64;
+        let slot = usize::try_from(detail).ok();
+        if is(record::Setup::RightWeapon) {
+            chosen[0] = now;
+        } else if is(record::Setup::LeftWeapon) {
+            chosen[1] = now;
+        } else if value == Value::Equipment
+            && let Some(slot) = slot.and_then(|slot| weapons.get_mut(slot))
+        {
+            *slot = now;
+        } else {
+            continue;
+        }
+        // The game keeps the first left weapon, the first right one, and so on.
+        let hand =
+            |hand: usize, first: usize| weapons.get(chosen[hand].clamp(0, 2) as usize * 2 + first);
+        let now = [hand(0, 1), hand(1, 0)].map(|weapon| weapon.copied().unwrap_or(0));
+        match held.last_mut() {
+            Some((last, hands)) if *last == *at => *hands = now,
+            Some((_, hands)) if *hands == now => {}
+            _ => held.push((*at, now)),
+        }
+    }
+    held
 }
 
 /// `events` in the lines that a reader follows.

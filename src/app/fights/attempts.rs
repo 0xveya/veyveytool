@@ -39,6 +39,8 @@ pub(super) struct Kept {
     pub folded: bool,
     #[serde(default)]
     pub sort: Sort,
+    #[serde(default)]
+    pub order: punishes::Order,
 }
 
 /// How a fight went, in a word.

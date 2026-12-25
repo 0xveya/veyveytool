@@ -1,11 +1,22 @@
 //! One attack of the boss: how it goes, and when it hit the player.
 use super::*;
 use attacks::{parts_name, seconds, share_view};
-use gpui::component::menu::DropdownMenu as _;
+use gpui::component::{ElementExt as _, menu::DropdownMenu as _};
 use veyveytool_core::fights::attacks::{Attack, Part};
 
+/// What the details are about.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::app) enum Tab {
+    #[default]
+    Dodges,
+    Punishes,
+}
+
+const TABS: [(Tab, &str); 2] = [(Tab::Dodges, "Dodges"), (Tab::Punishes, "Punishes")];
+/// Where there is this much room, everything is shown at once.
+const WIDE: f32 = 940.;
 /// How many versions have a tab. The rest are in a menu.
-const TABS: usize = 3;
+const VERSIONS: usize = 3;
 
 /// What is shown until something is chosen: how the attack usually goes, once
 /// that can be told.
@@ -69,12 +80,7 @@ impl Desktop {
         let name = self.act_names(context, Some(param))(attack.act);
         let met = !attack.uses.is_empty();
         let which = self.fights.shown_uses(attack);
-        let moves = list.form.moves.as_ref();
-        let (parts, other) = match (met, moves) {
-            (true, _) => attack.threats(which),
-            (false, Some(moves)) => (attack.known_threats(moves), 0),
-            (false, None) => (Vec::new(), 0),
-        };
+        let (parts, other) = attack.shown_threats(which, &list.form);
         let back = self.fights.one_pane.then(|| {
             self.icon_button(
                 "fights-back",
@@ -114,15 +120,112 @@ impl Desktop {
                     .child(label(numbers).font_weight(FontWeight::SEMIBOLD))
             }));
         let versions = self.versions_view(context, param, attack, which, cx);
-        if let Some(dodges) = self.dodges_view(context, param, attack, (&parts, other), cx) {
-            return column()
+        let bounds = self
+            .ui
+            .bounds
+            .entry("fights-details".into())
+            .or_default()
+            .clone();
+        let wide = scale::units(bounds.get().size.width) >= WIDE;
+        let chosen = self.fights.tab;
+        let shown: Vec<(Tab, AnyElement)> = TABS
+            .into_iter()
+            .filter(|(tab, _)| wide || *tab == chosen)
+            .map(|(tab, _)| {
+                let view = match tab {
+                    Tab::Dodges => {
+                        let parts = (&parts[..], other);
+                        self.dodges_view(context, param, attack, parts, cx)
+                            .unwrap_or_else(|| self.parts_view(context, param, met, parts))
+                    }
+                    Tab::Punishes => self.punishes_view(list, attack, &parts, cx),
+                };
+                (tab, view)
+            })
+            .collect();
+        let accent = self.ui.appearance.accent();
+        let tabs = TABS.into_iter().map(|(tab, name)| {
+            let on = tab == chosen;
+            div()
+                .id(name)
+                .role(Role::Tab)
+                .aria_label(name)
+                .aria_selected(on)
+                .h_full()
+                .px_3()
+                .flex()
+                .items_center()
+                .text_size(dp(13.))
+                .border_b_2()
+                .border_color(if on {
+                    rgb(accent).into()
+                } else {
+                    transparent_black()
+                })
+                .when(!on, |s| {
+                    s.cursor_pointer()
+                        .text_color(rgb(MUTED))
+                        .hover(|s| s.text_color(rgb(TEXT)))
+                })
+                .child(name)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.action(Action::Fights(Edit::Tab(tab)), window, cx);
+                }))
+        });
+        let tabs = row()
+            .h(dp(28.))
+            .flex_shrink_0()
+            .px_1()
+            .border_b_1()
+            .border_color(rgb(BORDER))
+            .children(tabs.collect::<Vec<_>>());
+        let sections = shown.into_iter().enumerate().map(|(place, (tab, view))| {
+            let name = TABS.iter().find(|(other, _)| *other == tab);
+            let name = name.map_or("", |(_, name)| *name);
+            column()
                 .flex_1()
-                .gap_2()
-                .child(title)
-                .children(versions)
-                .child(dodges)
-                .into_any_element();
-        }
+                .min_w_0()
+                .h_full()
+                .gap_1()
+                .when(place > 0, |s| s.border_l_1().border_color(rgb(BORDER)))
+                .children(wide.then(|| {
+                    label(name)
+                        .flex_shrink_0()
+                        .px_3()
+                        .text_size(dp(13.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                }))
+                .child(view)
+        });
+        column()
+            .flex_1()
+            .gap_2()
+            .on_prepaint(move |now, window, _| {
+                if bounds.replace(now).size.width != now.size.width {
+                    window.request_animation_frame();
+                }
+            })
+            .child(title)
+            .children(versions)
+            .children((!wide).then_some(tabs))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .children(sections.collect::<Vec<_>>()),
+            )
+            .into_any_element()
+    }
+
+    /// The parts of an attack when it isn't known what the player did about them.
+    fn parts_view(
+        &self,
+        context: FeatureContext,
+        param: u32,
+        met: bool,
+        (parts, other): (&[Part], usize),
+    ) -> AnyElement {
         let lines = parts
             .iter()
             .enumerate()
@@ -148,19 +251,12 @@ impl Desktop {
                 .children(others)
                 .into_any_element(),
         };
-        column()
+        div()
+            .id("fights-details")
             .flex_1()
-            .gap_2()
-            .child(title)
-            .children(versions)
-            .child(
-                div()
-                    .id("fights-details")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(table),
-            )
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(table)
             .into_any_element()
     }
 
@@ -179,7 +275,7 @@ impl Desktop {
         }
         let mut choices = vec![(Which::All, "All".to_owned(), attack.uses.len(), None)];
         // Long combos branch into many versions that were each seen once or twice.
-        let shown = |place| place < TABS || which == Which::Version(place);
+        let shown = |place| place < VERSIONS || which == Which::Version(place);
         let mut others = Vec::new();
         for (place, version) in attack.versions.iter().enumerate() {
             let choice = Which::Version(place);
@@ -257,7 +353,7 @@ impl Desktop {
         part: &Part,
     ) -> Option<Stateful<Div>> {
         let moves = self.fights.form().and_then(|list| list.form.moves.as_ref());
-        let window = moves.and_then(|moves| moves.parts(part.animation)?.get(part.part));
+        let window = moves.and_then(|moves| moves.parts(part.animation)?.get(part.id.part));
         let seconds = window.map(|window| window.pose());
         self.attack_picture(context, param, Some(part.animation), seconds)
     }

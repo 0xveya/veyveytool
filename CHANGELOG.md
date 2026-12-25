@@ -30,6 +30,12 @@ since your build.
   you while you rolled, jumped, ducked, attacked or walked, with every try in a
   chart by how early you dodged or how far away you were. A try opens its fight
   at that attack. Attacks that never got near you don't count.
+- Boss stats measures the opening after each attack: how long it usually is,
+  how short it ever was, and which ones you let pass although something you did
+  before would have fit. Every punish you tried is listed with how often it
+  landed, its damage, stance damage and damage per second, how often you were
+  hit, and a timeline of how it fits. Attacks can be sorted by their opening and
+  by what you land after them.
 - Hotkeys that start and stop recording boss fights, and that switch between
   attempts and practice. A line over the game says what they did. Add them in
   Settings → Global hotkeys.
