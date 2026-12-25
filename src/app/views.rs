@@ -118,6 +118,9 @@ impl Desktop {
                 .child(div().flex_1())
                 .child(toggle)
         };
+        let scroll = (self.ui.scrolls.entry("sidebar".into()))
+            .or_default()
+            .clone();
         let sidebar = column()
             .w(dp(self.sidebar_width(window)))
             .h_full()
@@ -126,12 +129,20 @@ impl Desktop {
             .child(brand)
             .child(
                 div()
-                    .id("sidebar-scroll")
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .p_2()
-                    .overflow_y_scrollbar()
-                    .child(nav),
+                    .child(
+                        div()
+                            .id("sidebar-scroll")
+                            .size_full()
+                            .p_2()
+                            .overflow_y_scroll()
+                            .track_scroll(&scroll)
+                            .child(nav),
+                    )
+                    .child(widgets::scroll_fades(&scroll, SURFACE))
+                    .vertical_scrollbar(&scroll),
             )
             .child(
                 div()

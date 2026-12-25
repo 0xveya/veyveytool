@@ -153,6 +153,41 @@ impl Desktop {
     }
 }
 
+/// Lets what scrolls fade out at an edge it goes on past, in the color behind
+/// it. Goes over a container of the same size.
+pub(super) fn scroll_fades(scroll: &ScrollHandle, back: u32) -> impl IntoElement + use<> {
+    const FADE: f32 = 36.;
+    let scroll = scroll.clone();
+    canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            let height = px(FADE * scale::factor()).min(bounds.size.height / 2.);
+            let above = -scroll.offset().y;
+            let below = scroll.max_offset().y - above;
+            let size = gpui::size(bounds.size.width, height);
+            for (hidden, top, turn) in [
+                (above, bounds.top(), 180.),
+                (below, bounds.bottom() - height, 0.),
+            ] {
+                if hidden < px(1.) {
+                    continue;
+                }
+                let strength = (hidden / height).min(1.);
+                let fade = gpui::linear_gradient(
+                    turn,
+                    gpui::linear_color_stop(rgb(back).opacity(strength), 0.),
+                    gpui::linear_color_stop(rgb(back).opacity(0.), 1.),
+                );
+                let at = gpui::Bounds::new(gpui::point(bounds.left(), top), size);
+                window.paint_quad(gpui::fill(at, fade));
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+    .size_full()
+}
+
 fn key_row(keys: &'static str, desc: &'static str) -> Div {
     row()
         .gap_2()

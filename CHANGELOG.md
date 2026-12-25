@@ -4,7 +4,7 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
-## Unreleased
+## 0.5.52 — 2026-12-25
 
 ### Added
 
@@ -25,6 +25,7 @@ since your build.
 - Importing a loadout or a preset selects the one you imported.
 - A popped-out pane opens as large as what's in it and can be made as small as a
   single bar. Its status line no longer takes room of its own.
+- The sidebar fades out where it goes on, so a small window shows that it scrolls.
 - Buttons go on the next line in a narrow pane instead of being cut off.
 
 ## 0.5.51 — 2026-12-25
