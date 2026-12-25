@@ -10,6 +10,7 @@ use veyveytool_fights::{
     attacks::Moves,
     contact::PLAYER,
     lengths::{Lengths, Usual},
+    openings::Opening,
     player::{Chain, Doing, End},
     punishes::{Place, Punish},
     rules::Rule,
@@ -316,7 +317,8 @@ impl Attack {
         type Found<'a> = Vec<(Ticks, &'a Punish)>;
         let mut found: HashMap<Key, Found> = HashMap::new();
         for one in self.uses.iter().filter(|one| which.has(one)) {
-            for done in &one.punishes {
+            let counts = |done: &&Done| one.counts(done.punish.chain.at);
+            for done in one.punishes.iter().filter(counts) {
                 let key = Key {
                     moves: done.is(),
                     place: done.punish.place.map(|place| one.part(place)),
@@ -458,7 +460,8 @@ pub(super) fn find_missed(attack: &mut Attack, book: &Book, measured: &HashMap<M
         }
     }
     for one in &mut attack.uses {
-        let Some(opening) = one.opening.filter(|_| !one.attacked) else {
+        let counts = |opening: &Opening| !one.attacked && one.counts(opening.from);
+        let Some(opening) = one.opening.filter(counts) else {
             continue;
         };
         let story: &Arc<_> = &book.entries[one.entry].story;

@@ -699,6 +699,13 @@ const ANIMATIONS: (&str, ReadEvent) = ("SELECT * FROM animation WHERE attempt = 
     })
 });
 
+const MISSED: (&str, ReadEvent) = ("SELECT * FROM missed WHERE attempt = ?", |row| {
+    Ok(Event::Missed {
+        hits: number(row, "hits")?,
+        frames: number(row, "frames")?,
+    })
+});
+
 fn act(row: &SqliteRow) -> Result<Event> {
     Ok(Event::Act {
         thing: number(row, "thing")?,
@@ -751,14 +758,15 @@ const OUTLINE: &[(&str, ReadEvent)] = &[
         "SELECT seq, at, thing, act, distance, angle, NULL AS memory FROM act WHERE attempt = ?",
         act,
     ),
+    MISSED,
     // Equipment, stamina and distance, the stance of everyone else, which weapon is
-    // in each hand, whether a Great Rune is active, the act that a boss is made to
-    // pick, and the status effects that build up on bosses. See [`Value`],
+    // in each hand, whether a Great Rune is active, No Death, the act that a boss is
+    // made to pick, and the status effects that build up on bosses. See [`Value`],
     // [`veyveytool_fights::record::Setup`] and [`veyveytool_fights::record::Tool`].
     (
         "SELECT * FROM changed WHERE attempt = ? AND (value IN (9, 17, 18) \
          OR value IN (4, 20) AND thing <> 0 OR value = 14 AND detail IN (13, 17, 18) \
-         OR value = 12 AND detail = 12)",
+         OR value = 12 AND detail IN (1, 12))",
         changed,
     ),
     // Effects on the player that could be buffs. What comes and goes all the time
@@ -781,12 +789,7 @@ const TABLES: &[(&str, ReadEvent)] = &[
     }),
     ("SELECT * FROM act WHERE attempt = ?", act),
     ("SELECT * FROM changed WHERE attempt = ?", changed),
-    ("SELECT * FROM missed WHERE attempt = ?", |row| {
-        Ok(Event::Missed {
-            hits: number(row, "hits")?,
-            frames: number(row, "frames")?,
-        })
-    }),
+    MISSED,
 ];
 
 /// SQLite has no "not a number" and would refuse the whole batch over one.

@@ -137,13 +137,10 @@ impl Desktop {
         let choices = self.fights.bosses.clone();
         let target = (context, widgets::Selection::FoughtBoss);
         let picker = self.select(target, choices, shown, "Boss", window, cx);
-        Some(
-            div()
-                .w(dp(260.))
-                .flex_shrink_1()
-                .min_w(dp(140.))
-                .child(picker),
-        )
+        let mut room = div().w(dp(260.)).min_w(dp(140.)).child(picker);
+        // Long before the category does.
+        room.style().flex_shrink = Some(100.);
+        Some(room)
     }
 
     /// Shows the boss at a place in the list of all of them.

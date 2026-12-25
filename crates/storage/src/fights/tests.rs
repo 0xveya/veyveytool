@@ -169,7 +169,7 @@ fn an_attempt_comes_back_as_it_was_added() {
             match &mut timed.event {
                 Event::Contact(contact) => contact.record.clear(),
                 Event::Act { memory, .. } => memory.clear(),
-                Event::Mark(_) | Event::Animation { .. } => {}
+                Event::Mark(_) | Event::Animation { .. } | Event::Missed { .. } => {}
                 Event::Changed {
                     thing,
                     value,
@@ -180,7 +180,7 @@ fn an_attempt_comes_back_as_it_was_added() {
                     Value::Stance | Value::Buildup if *thing != PLAYER => {}
                     Value::Effect if *detail == 7 => {}
                     Value::Setup if [13, 17, 18].contains(detail) => {}
-                    Value::Tool if *detail == 12 => {}
+                    Value::Tool if [1, 12].contains(detail) => {}
                     _ => return None,
                 },
                 Event::Thing(thing) if thing.kind != Kind::Projectile => {}

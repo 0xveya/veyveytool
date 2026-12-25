@@ -8,7 +8,7 @@ use veyveytool_fights::{
     Ticks,
     attempt::{FailsOn, Mark},
     contact::{Contact, PLAYER},
-    record::{Event, Header, Kind, Mode, Setup, Thing, Timed, Value},
+    record::{Event, Header, Kind, Mode, Setup, Thing, Timed, Tool, Value},
     rules::Rule,
 };
 use veyveytool_storage::Fights;
@@ -271,7 +271,7 @@ enum End {
 }
 
 /// Notes the player and the boss, with what the player is like.
-fn who_takes_part(script: &mut Script) {
+fn who_takes_part(script: &mut Script, player: &Player) {
     for (number, kind, model, param) in [
         (PLAYER, Kind::Player, 0, 0),
         (BOSS, Kind::Boss, 2130, 21_300_534),
@@ -298,7 +298,24 @@ fn who_takes_part(script: &mut Script) {
             },
         );
     }
-    for slot in 0..2 {
+    let mut switch = |value, detail, now| {
+        script.note(
+            0.,
+            Event::Changed {
+                thing: PLAYER,
+                value,
+                detail,
+                now,
+            },
+        );
+    };
+    // Their health never reaches 0 while they practise.
+    if player.practice {
+        switch(Value::Tool, Tool::NoDeath as i64, 1);
+    }
+    // The first left weapon, and the first right one.
+    let from = usize::from(player.one_weapon) as i64;
+    for slot in from..2 {
         script.note(
             0.,
             Event::Changed {
@@ -318,6 +335,10 @@ struct Player {
     skill: f64,
     practice: bool,
     rolls: bool,
+    /// Holds nothing in the left hand.
+    one_weapon: bool,
+    /// Some of the hits weren't read.
+    loses_hits: bool,
 }
 
 fn fight(dice: &mut Dice, player: &Player, wants: &End) -> Vec<Timed> {
@@ -325,10 +346,15 @@ fn fight(dice: &mut Dice, player: &Player, wants: &End) -> Vec<Timed> {
         skill,
         practice,
         rolls,
+        loses_hits,
+        ..
     } = player;
     let mut script = Script { events: Vec::new() };
     script.mark(0., Mark::Began);
-    who_takes_part(&mut script);
+    who_takes_part(&mut script, player);
+    if loses_hits {
+        script.note(4., Event::Missed { hits: 1, frames: 0 });
+    }
     script.animation(0., PLAYER, RUNS, 0.73);
     let bar = |name| Mark::Bar { thing: BOSS, name };
     script.mark(0.2, Mark::CanBeMarked);
@@ -545,6 +571,8 @@ pub fn invent(fights: &Fights, now: i64) -> Result<()> {
                 skill,
                 practice,
                 rolls,
+                one_weapon: turn % 5 == 4,
+                loses_hits: day == 2 && turn == 3,
             };
             let events = fight(&mut dice, &player, &wants);
             let (id, _) = fights.begin(&header)?;

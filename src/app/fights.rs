@@ -10,6 +10,7 @@ mod categories;
 mod details;
 mod dodges;
 mod fight;
+mod filters;
 mod punishes;
 mod record;
 
@@ -27,6 +28,7 @@ use veyveytool_core::{
         attacks::{Attacks, Sort, Which},
         book::{self, Book, Entry, Fatal, Fight},
         choose_category,
+        scope::{Filters, Scope},
     },
     route::game_id,
     workspace::FightsPane,
@@ -53,6 +55,8 @@ pub(super) enum Edit {
     Retry,
     Boss(String),
     Period(Period),
+    FilterMenu(bool),
+    Filters(Filters),
     Measure(Measure),
     View(View),
     Fold,
@@ -136,6 +140,9 @@ pub(super) struct FightsState {
     /// A category that was just made, to be shown once it was read.
     made: Option<i64>,
     period: Period,
+    /// What is left out besides, always nothing at first.
+    filters: Filters,
+    filter_menu: bool,
     measure: Measure,
     view: View,
     folded: bool,
@@ -307,9 +314,16 @@ impl Desktop {
                 state.attack = None;
                 state.forget_choices();
                 state.unseen = false;
+                // Another one was maybe never fought with them.
+                state.filters.hands = None;
                 self.ui.scrolls.remove("fights-attacks");
             }
             Edit::Period(period) => self.fights.period = period,
+            Edit::FilterMenu(open) => self.fights.filter_menu = open,
+            Edit::Filters(filters) => {
+                self.fights.filters = filters;
+                self.fights.tried = None;
+            }
             Edit::Measure(measure) => {
                 self.fights.measure = measure;
                 self.keep_fights_view(cx);

@@ -180,6 +180,15 @@ impl Threat {
         }
     }
 
+    /// When it hit or was closest to that, or when it came out if that isn't known.
+    pub fn when(&self) -> Ticks {
+        match (self.hit, self.came) {
+            (Some(hit), _) => hit.at,
+            (None, Came::Close { at, .. } | Came::Short { at, .. }) => at,
+            (None, Came::Unknown) => self.from,
+        }
+    }
+
     /// For how long the player had been doing what they did when it came, in
     /// seconds. Negative when they only began afterwards.
     pub fn lead(&self) -> Option<f32> {

@@ -55,11 +55,17 @@ pub struct Story {
     pub stamina: Track,
     /// What the player held from some moment on.
     hands: Vec<(Ticks, Hands)>,
+    /// What they held when bosses attacked, without anything twice.
+    pub weapons: Vec<Hands>,
     /// Which act a practice tool made someone pick from some moment on, 0 for none.
     forced: Vec<(Ticks, u32, i64)>,
     /// The moves of the player that hit a boss.
     pub(super) samples: HashMap<Move, Samples>,
     pub(super) broken: Broken,
+    /// Whether the player had No Death on at any time.
+    pub no_death: bool,
+    /// Whether hits happened that weren't read.
+    pub missing: bool,
     pub marks: Vec<Noted>,
 }
 
@@ -88,6 +94,17 @@ impl Story {
             _ => None,
         });
         let forced = forced.collect();
+        let no_death = events.iter().any(|timed| {
+            matches!(timed.event, Event::Changed {
+                thing: PLAYER,
+                value: Value::Tool,
+                detail,
+                now,
+                ..
+            } if detail == Tool::NoDeath as i64 && now != 0)
+        });
+        let missed = |timed: &Timed| matches!(timed.event, Event::Missed { hits: 1.., .. });
+        let missing = events.iter().any(missed);
         let player = History::new(&events, eldenring::motion::motion);
         let broken = rules::broken(&events, &player);
         // They are most of the events, and take far less room there.
@@ -99,13 +116,22 @@ impl Story {
             stance,
             stamina,
             hands,
+            weapons: Vec::new(),
             forced,
             samples: HashMap::new(),
             broken,
+            no_death,
+            missing,
             marks: record::for_judging(&events).0,
             events,
         };
         story.samples = story.measure();
+        for one in &story.uses {
+            let held = story.held(one.at);
+            if !story.weapons.contains(&held) {
+                story.weapons.push(held);
+            }
+        }
         story
     }
 
@@ -764,7 +790,10 @@ fn moments(events: &[Timed], entry: &Entry) -> Vec<Moment> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fights::attacks::{self, Form};
+    use crate::fights::{
+        attacks::{self, Form},
+        scope::Scope,
+    };
     use veyveytool_fights::attacks::{Moves, Window};
 
     /// An invented week of fights has to read like a real one.
@@ -851,7 +880,7 @@ mod tests {
             ..Form::default()
         };
         let forms = HashMap::from([(21_300_014, Arc::new(form))]);
-        let list = attacks::list(&book, &[], &forms, &[]).remove(0);
+        let list = attacks::list(&book, &Scope::default(), &forms, &[]).remove(0);
         let rows = list.unseen[0].should_fit(attacks::Which::All, &list.measured);
         let charged = rows.iter().find(|row| row.key.moves.name() == "Charged R2");
         assert!(charged.unwrap().measured.elsewhere);

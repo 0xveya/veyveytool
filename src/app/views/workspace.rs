@@ -233,12 +233,20 @@ impl Desktop {
             }
             Section::Fights => {
                 // These shrink before anything goes to a second line.
+                let bounds = self.ui.bounds.entry("fights-bar".into()).or_default();
+                let bounds = bounds.clone();
                 let pickers = row()
                     .flex_1()
                     .min_w(dp(300.))
                     .gap_2()
+                    .on_prepaint(move |now, window, _| {
+                        if bounds.replace(now).size.width != now.size.width {
+                            window.request_animation_frame();
+                        }
+                    })
                     .children(self.fights_boss_picker(context, window, cx))
-                    .children(self.fights_category_picker(cx));
+                    .children(self.fights_category_picker(cx))
+                    .children(self.fights_filters(window, cx));
                 toolbar = toolbar.child(pickers).child(self.fights_recording(cx));
             }
             Section::Diagnostics | Section::Help => {}

@@ -77,6 +77,7 @@ pub(super) struct ListedFor {
     version: Version,
     period: Period,
     categories: Vec<i64>,
+    filters: Filters,
     /// The NPC parameters that the game's files were found for.
     forms: Vec<u32>,
 }
@@ -275,18 +276,19 @@ impl Desktop {
             version,
             period: self.fights.period,
             categories: self.fights.shown_categories(),
+            filters: self.fights.filters,
             forms: found,
         };
         if self.fights.listed_for.as_ref() == Some(&wanted) {
             return;
         }
-        let counts = self.fights.counted(&book);
+        let scope = self.fights.scope(&book);
         let rules = book.rules(&wanted.categories);
         self.fights.listed_for = Some(wanted.clone());
         cx.spawn(async move |this, cx| {
             let lists = cx
                 .background_executor()
-                .spawn(async move { attacks::list(&book, &counts, &forms, &rules) })
+                .spawn(async move { attacks::list(&book, &scope, &forms, &rules) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if this.fights.listed_for == Some(wanted) {

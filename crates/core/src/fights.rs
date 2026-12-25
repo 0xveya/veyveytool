@@ -12,6 +12,7 @@ pub mod punishes;
 pub(crate) mod report;
 pub mod sample;
 mod sampler;
+pub mod scope;
 pub mod summary;
 mod writer;
 

@@ -3,6 +3,7 @@ use super::{
     behavior::{Next, Spot},
     book::{Book, Entry, Fatal},
     punishes::{self, Done, Measured, Move},
+    scope::Scope,
 };
 use std::{
     cmp::Reverse,
@@ -38,6 +39,8 @@ pub struct Used {
     pub at: Ticks,
     /// The animations of its attacks.
     pub attacks: Vec<i32>,
+    /// Until when it counts what the player did, `None` when that doesn't.
+    pub until: Option<Ticks>,
     pub tried: Tried,
     /// The damage that the player did to the boss meanwhile.
     pub landed: i64,
@@ -115,6 +118,24 @@ pub struct PartId {
 }
 
 impl Used {
+    /// Whether it counts what the player did at some moment.
+    pub fn counts(&self, at: Ticks) -> bool {
+        self.until.is_some_and(|until| at <= until)
+    }
+
+    /// Whether any of it that counts hit the player.
+    pub fn hit(&self) -> bool {
+        let threats = self.tried.threats.iter().filter_map(|threat| threat.hit);
+        let mut hits = threats.chain(self.tried.other);
+        hits.any(|hit| self.counts(hit.at))
+    }
+
+    /// The same, or could have.
+    pub fn could_hit(&self) -> bool {
+        let mut threats = self.tried.threats.iter();
+        self.hit() || threats.any(|threat| threat.could_hit() && self.counts(threat.when()))
+    }
+
     /// Which part one of its threats is.
     pub fn part(&self, threat: usize) -> PartId {
         let threat = &self.tried.threats[threat];
@@ -229,7 +250,7 @@ impl Attack {
         let mut other = 0;
         let uses = self.uses.iter().enumerate();
         for (used, one) in uses.filter(|(_, one)| which.has(one)) {
-            other += usize::from(one.tried.other.is_some());
+            other += usize::from(one.tried.other.is_some_and(|hit| one.counts(hit.at)));
             for (place, threat) in one.tried.threats.iter().enumerate() {
                 let id = one.part(place);
                 let (times, part) = parts.entry(id).or_insert_with(|| {
@@ -250,6 +271,9 @@ impl Attack {
                 };
                 let until = threat.span().1.max(at);
                 times[kind].push((at.saturating_sub(one.at), until - at));
+                if !one.counts(threat.when()) {
+                    continue;
+                }
                 if !threat.could_hit() {
                     part.far += 1;
                     continue;
@@ -338,7 +362,7 @@ pub struct Attacks {
     pub measured: Arc<HashMap<Move, Measured>>,
 }
 
-/// What every form of the boss did in the fights that count. `forms` has what is
+/// What every form of the boss did in what `scope` has. `forms` has what is
 /// known about each from the game's files, by NPC parameter. The one that hit
 /// most often comes first. Without any fight these are all known forms.
 ///
@@ -347,7 +371,7 @@ pub struct Attacks {
 /// the player may not do.
 pub fn list(
     book: &Book,
-    counts: &[bool],
+    scope: &Scope,
     forms: &HashMap<u32, Arc<Form>>,
     rules: &[Rule],
 ) -> Vec<Attacks> {
@@ -358,13 +382,9 @@ pub fn list(
         .map(|(place, entry)| Fought::new(place, entry, forms))
         .collect();
     learn(&mut fights);
-    let mut met: HashMap<u32, BTreeMap<u8, Attack>> = HashMap::new();
-    let mut others: HashMap<u32, BTreeMap<u8, Attack>> = HashMap::new();
+    let (mut met, mut others) = (Met::new(), Met::new());
     for fight in fights {
-        match counts.get(fight.place) {
-            Some(true) => fight.add(&mut met),
-            _ => fight.add(&mut others),
-        }
+        fight.add(scope, &mut met, &mut others);
     }
     let known = others
         .keys()
@@ -415,6 +435,9 @@ pub fn list(
     lists
 }
 
+/// The acts of every form, by its NPC parameter.
+type Met = HashMap<u32, BTreeMap<u8, Attack>>;
+
 /// A fight with what its attacks did.
 struct Fought<'a> {
     /// Its place in the book.
@@ -445,8 +468,9 @@ impl<'a> Fought<'a> {
         }
     }
 
-    /// Adds its uses to those of the same act.
-    fn add(self, met: &mut HashMap<u32, BTreeMap<u8, Attack>>) {
+    /// Adds its uses to those of the same act: to `others` when they don't count.
+    fn add(self, scope: &Scope, met: &mut Met, others: &mut Met) {
+        let until = scope.filters.until(self.entry);
         let (entry, story) = (self.entry, &self.entry.story);
         let openings = openings(&story.uses, &self.tried);
         let fight = veyveytool_fights::punishes::Fight {
@@ -463,13 +487,18 @@ impl<'a> Fought<'a> {
             let Some(&param) = self.bosses.get(&one.thing) else {
                 continue;
             };
-            let attack = met.entry(param).or_default().entry(one.act).or_default();
+            let found = match scope.has(self.place, entry, one.at) {
+                true => &mut *met,
+                false => &mut *others,
+            };
+            let attack = found.entry(param).or_default().entry(one.act).or_default();
             attack.act = one.act;
             attack.uses.push(Used {
                 entry: self.place,
                 place,
                 at: one.at,
                 attacks: one.attacks().map(|played| played.id).collect(),
+                until,
                 tried,
                 landed: story.landed(one.thing, one.at, one.until),
                 opening,
@@ -504,6 +533,7 @@ impl<'a> Fought<'a> {
                     && (one.at..=one.until).contains(&at)
                     && self.bosses.contains_key(&one.thing)
             });
+            let by = by.filter(|one| scope.has(self.place, entry, one.at));
             let ended = by
                 .and_then(|one| met.get_mut(&self.bosses[&one.thing]))
                 .and_then(|attacks| attacks.get_mut(&act));
@@ -571,12 +601,13 @@ fn learn(fights: &mut [Fought]) {
 
 /// Counts what an attack did and finds its versions, once all uses are there.
 fn finish(attack: &mut Attack) {
-    for one in attack.uses.iter().filter(|one| one.tried.could_hit()) {
-        attack.hit.add(one.tried.hit());
+    for one in attack.uses.iter().filter(|one| one.could_hit()) {
+        attack.hit.add(one.hit());
     }
     attack.most = attack
         .uses
         .iter()
+        .filter(|one| one.opening.is_some_and(|opening| one.counts(opening.from)))
         .map(|one| one.landed_after)
         .max()
         .unwrap_or(0);
@@ -596,8 +627,8 @@ fn finish(attack: &mut Attack) {
             });
         version.parts = version.parts.max(one.tried.threats.len());
         version.uses += 1;
-        if one.tried.could_hit() {
-            version.hit.add(one.tried.hit());
+        if one.could_hit() {
+            version.hit.add(one.hit());
         }
     }
     let mut versions: Vec<_> = versions.into_iter().collect();
@@ -699,7 +730,7 @@ pub fn sorted(attacks: &[Attack], sort: Sort) -> (Vec<usize>, Vec<usize>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fights::{behavior::Why, book};
+    use crate::fights::{behavior::Why, book, scope::Filters};
     use veyveytool_fights::{
         attacks::Window,
         attempt::Mark,
@@ -733,9 +764,21 @@ mod tests {
         /// The act that a practice tool makes someone pick.
         Forces(u32, i64),
         Stamina(i64),
+        /// Hits that weren't read.
+        Loses(u32),
+        /// Someone switches No Death on.
+        Cheats,
         Dies,
     }
     use Does::{Away, Dies, Forces, Hits, Holds, Lands, Pick, Plays, Stamina};
+
+    /// These fights with all that is in them.
+    fn all_of(fights: &[bool]) -> Scope {
+        Scope {
+            fights: fights.to_vec(),
+            ..Scope::default()
+        }
+    }
 
     fn book_of(fights: &[&[(Ticks, Does)]]) -> Book {
         let folder = tempfile::tempdir().unwrap();
@@ -818,6 +861,8 @@ mod tests {
                     Stamina(now) => changed(PLAYER, Value::Stamina, 0, now),
                     Hits(thing, hp_before) => hit(thing, PLAYER, 100, hp_before),
                     Lands(thing, damage) => hit(PLAYER, thing, damage, 9000),
+                    Does::Loses(hits) => Event::Missed { hits, frames: 1 },
+                    Does::Cheats => changed(PLAYER, Value::Tool, Tool::NoDeath as i64, 1),
                     Dies => Event::Mark(Mark::PlayerDied),
                 };
                 events.push((at, event));
@@ -846,12 +891,17 @@ mod tests {
             ..Form::default()
         };
         let forms = HashMap::from([(ONE, Arc::new(form))]);
-        let lists = list(book, &vec![true; book.entries.len()], &forms, &[]);
+        let lists = list(book, &all_of(&vec![true; book.entries.len()]), &forms, &[]);
         lists.into_iter().find(|list| list.param == ONE).unwrap()
     }
 
     fn lists(book: &Book) -> Vec<Attacks> {
-        list(book, &vec![true; book.entries.len()], &HashMap::new(), &[])
+        list(
+            book,
+            &all_of(&vec![true; book.entries.len()]),
+            &HashMap::new(),
+            &[],
+        )
     }
 
     #[test]
@@ -939,7 +989,7 @@ mod tests {
             (50, Plays(2, 3000)),
         ]);
         let book = book_of(&[&other, &fight]);
-        let lists = list(&book, &[false, true], &HashMap::new(), &[]);
+        let lists = list(&book, &all_of(&[false, true]), &HashMap::new(), &[]);
         let one = lists.iter().find(|list| list.param == ONE).unwrap();
         let met = &one.met[0];
         assert_eq!((one.met.len(), met.hit.all), (1, 1));
@@ -960,6 +1010,88 @@ mod tests {
         assert_eq!((one.unseen.len(), one.unseen[0].act), (1, 8));
         let second = lists.iter().find(|list| list.param == OTHER).unwrap();
         assert_eq!((second.met.len(), second.unseen.len()), (0, 1));
+    }
+
+    #[test]
+    fn filters_leave_out_what_the_player_did_but_not_what_the_boss_can_do() {
+        let fight = [
+            (0, Holds(100)),
+            (10, Pick(1, 7)),
+            (10, Plays(1, 3000)),
+            (12, Hits(1, 500)),
+            (15, Plays(1, 3001)),
+            (25, Plays(1, 0)),
+            (50, Pick(1, 7)),
+            (50, Plays(1, 3000)),
+            // This would have been deadly, and the attack goes on.
+            (52, Hits(1, 100)),
+            (55, Plays(1, 3001)),
+            (57, Hits(1, 500)),
+            (65, Plays(1, 0)),
+            (70, Holds(200)),
+            (90, Pick(1, 7)),
+            (90, Plays(1, 3000)),
+            (99, Plays(1, 0)),
+        ];
+        let mut unsure = fight.to_vec();
+        unsure.extend([(0, Does::Cheats), (0, Does::Loses(1))]);
+        let mut book = book_of(&[&fight, &unsure, &fight]);
+        book.entries[2].mode = Mode::Practice;
+        let scope = |fights: [bool; 3], filters| Scope {
+            fights: fights.to_vec(),
+            filters,
+        };
+        // How often it was used, and how often it and its two parts hit.
+        let numbers = |scope: &Scope| {
+            let list = list(&book, scope, &HashMap::new(), &[]).remove(0);
+            let attack = &list.met[0];
+            let (parts, _) = attack.threats(Which::All);
+            let hits = parts.iter().map(|part| part.hit);
+            let hits: Vec<_> = [attack.hit].into_iter().chain(hits).collect();
+            (
+                attack.uses.len(),
+                hits.iter()
+                    .map(|hit| (hit.some, hit.all))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let first = [true, false, false];
+        let everything = scope(first, Filters::default());
+        assert_eq!(numbers(&everything), (3, vec![(2, 3), (2, 3), (1, 2)]));
+        assert_eq!(everything.uses(&book), 3);
+        let before = Filters {
+            before_failing: true,
+            ..Filters::default()
+        };
+        // The hit that failed it still counts, but nothing after that.
+        let numbers_before = (3, vec![(2, 2), (2, 2), (0, 1)]);
+        assert_eq!(numbers(&scope(first, before)), numbers_before);
+        assert_eq!(scope(first, before).uses(&book), 2);
+        // Practice only tells what the boss does.
+        let (uses, hits) = numbers(&scope([true, false, true], before));
+        assert_eq!((uses, hits), (6, numbers_before.1));
+        assert_eq!(scope([false, false, true], before).uses(&book), 0);
+        // With the other weapon there is only the last attack.
+        let other = Filters {
+            hands: Some([200, 0]),
+            ..Filters::default()
+        };
+        assert_eq!(numbers(&scope(first, other)), (1, vec![(0, 1), (0, 1)]));
+        let third = Filters {
+            hands: Some([300, 0]),
+            ..Filters::default()
+        };
+        assert!(book.entries.iter().all(|entry| !third.has(entry)));
+        // Whatever is unsure can be left out for each reason alone.
+        for (no_death, missing) in [(true, false), (false, true)] {
+            let sure = Filters {
+                no_death,
+                missing,
+                ..Filters::default()
+            };
+            let has: Vec<bool> = book.entries.iter().map(|entry| sure.has(entry)).collect();
+            assert_eq!(has, [true, false, true]);
+        }
     }
 
     #[test]
@@ -1159,7 +1291,7 @@ mod tests {
                 ..Form::default()
             };
             let forms = HashMap::from([(ONE, Arc::new(form))]);
-            let list = list(&book, &[true], &forms, rules).remove(0);
+            let list = list(&book, &all_of(&[true]), &forms, rules).remove(0);
             [0, 1].map(|place| list.met[place].should_fit(Which::All, &list.measured))
         };
         let fitting = |fight: &[(Ticks, Does)]| fitting_with(fight, &[]);
@@ -1217,7 +1349,7 @@ mod tests {
                 ..Form::default()
             };
             let forms = HashMap::from([(ONE, Arc::new(form))]);
-            let list = list(&book, &[true; 3], &forms, &[]).remove(0);
+            let list = list(&book, &all_of(&[true; 3]), &forms, &[]).remove(0);
             let rows = list.met[1].should_fit(Which::All, &list.measured);
             let between = rows.iter().filter(|row| match row.key.place {
                 Place::Before(part) => part.part == 1,

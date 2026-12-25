@@ -46,6 +46,10 @@ since your build.
   which rules they broke, and "Should fit" leaves out what the rules forbid.
   Several categories can be shown combined, and a fight can be moved to another
   one.
+- Boss stats has filters: only fights with some weapons, only what you did before
+  an attempt failed, and without fights that had No Death on or where hits may be
+  missing. Each filter that is on shows beside the menu and goes away with a
+  click.
 - Hotkeys that start and stop recording boss fights, and that switch between
   attempts and practice. A line over the game says what they did. Add them in
   Settings → Global hotkeys.

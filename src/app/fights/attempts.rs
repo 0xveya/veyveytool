@@ -95,10 +95,22 @@ fn counted(
 }
 
 impl FightsState {
-    /// Whether each fight of the book counts.
-    pub(super) fn counted(&self, book: &Book) -> Vec<bool> {
+    /// What the numbers are about.
+    pub(super) fn scope(&self, book: &Book) -> Scope {
         let shown = self.in_categories(book);
-        counted(&book.entries, &shown, &self.days, self.period)
+        Scope {
+            fights: counted(&book.entries, &shown, &self.days, self.period),
+            filters: self.filters,
+        }
+    }
+
+    /// Whether it counts what the player did in each fight of the book.
+    pub(super) fn counted(&self, book: &Book) -> Vec<bool> {
+        let scope = self.scope(book);
+        let fights = scope.fights.iter().zip(&book.entries);
+        fights
+            .map(|(chosen, entry)| *chosen && scope.filters.until(entry).is_some())
+            .collect()
     }
 }
 
