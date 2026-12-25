@@ -1,5 +1,6 @@
 //! The keyboard and mouse cheat-sheet over the 3D viewport.
 use super::*;
+use widgets::key_column;
 
 const CAMERA_KEYS: [(&str, &str); 11] = [
     ("Left drag", "Orbit"),
@@ -28,41 +29,6 @@ const MAP_KEYS: [(&str, &str); 11] = [
     ("M / Ctrl+P", "Fuzzy map picker"),
     ("? / F1 / H", "Controls"),
 ];
-
-fn key_row(keys: &'static str, desc: &'static str) -> Div {
-    row()
-        .gap_2()
-        .items_center()
-        .justify_between()
-        .py(dp(2.))
-        .child(
-            div()
-                .px(dp(5.))
-                .py(dp(1.))
-                .rounded(dp(3.))
-                .bg(rgba(0xffffff12))
-                .border_1()
-                .border_color(rgb(BORDER))
-                .text_size(dp(11.))
-                .text_color(rgb(0xe8e4ec))
-                .whitespace_nowrap()
-                .child(keys),
-        )
-        .child(muted(desc).text_size(dp(11.5)).whitespace_nowrap())
-}
-
-fn key_column(title: &'static str, keys: &[(&'static str, &'static str)]) -> Div {
-    column()
-        .flex_1()
-        .gap(dp(3.))
-        .child(
-            label(title)
-                .text_size(dp(11.5))
-                .font_weight(FontWeight::SEMIBOLD)
-                .pb_1(),
-        )
-        .children(keys.iter().map(|&(keys, desc)| key_row(keys, desc)))
-}
 
 /// What each trigger colour means.
 fn trigger_legend() -> Div {

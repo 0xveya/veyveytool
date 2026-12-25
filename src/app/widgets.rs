@@ -140,6 +140,42 @@ impl Desktop {
     }
 }
 
+fn key_row(keys: &'static str, desc: &'static str) -> Div {
+    row()
+        .gap_2()
+        .items_center()
+        .justify_between()
+        .py(dp(2.))
+        .child(
+            div()
+                .px(dp(5.))
+                .py(dp(1.))
+                .rounded(dp(3.))
+                .bg(rgba(0xffffff12))
+                .border_1()
+                .border_color(rgb(BORDER))
+                .text_size(dp(11.))
+                .text_color(rgb(0xe8e4ec))
+                .whitespace_nowrap()
+                .child(keys),
+        )
+        .child(muted(desc).text_size(dp(11.5)).whitespace_nowrap())
+}
+
+/// Keys and what they do, below a heading.
+pub(super) fn key_column(title: &'static str, keys: &[(&'static str, &'static str)]) -> Div {
+    column()
+        .flex_1()
+        .gap(dp(3.))
+        .child(
+            label(title)
+                .text_size(dp(11.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .pb_1(),
+        )
+        .children(keys.iter().map(|&(keys, desc)| key_row(keys, desc)))
+}
+
 /// Top strip shared by every page so titles, height and insets never shift
 /// when switching between Home, Practice, Saves and Settings.
 pub(super) fn page_header() -> Div {

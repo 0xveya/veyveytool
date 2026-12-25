@@ -14,6 +14,7 @@ since your build.
 - Shift+click a selector, such as the map's areas or a save's game, to search
   it instead of opening its list.
 - `Ctrl+D` and `Ctrl+U` go half a page down and up in lists and searches.
+- The 2D map lists its controls behind "?", like the 3D one.
 
 ### Changed
 

@@ -1,6 +1,7 @@
 use super::paint::{MapPaintData, paint_map_scene};
 use super::*;
 use crate::app::viewports::Viewport;
+use gpui::component::popover::Popover;
 
 /// Advance a cubic ease-out camera glide; returns `(center, finished)`.
 fn advance_glide(from: [f32; 2], to: [f32; 2], elapsed_secs: f32) -> ([f32; 2], bool) {
@@ -74,6 +75,15 @@ fn pick_nearest_place(
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(i, _)| i)
 }
+
+const CONTROLS: [(&str, &str); 6] = [
+    ("Drag / Wheel button", "Move"),
+    ("Wheel", "Up and down"),
+    ("Shift + Wheel", "Left and right"),
+    ("Ctrl + Wheel / Pinch", "Zoom"),
+    ("Click", "Select a place"),
+    ("/", "Search"),
+];
 
 impl Desktop {
     /// The map canvas pane body.
@@ -431,6 +441,18 @@ impl Desktop {
             .right(px(10.))
             .bottom(px(10.))
             .gap_1()
+            .child(
+                Popover::new("map-controls")
+                    .anchor(Anchor::BottomRight)
+                    .trigger(
+                        Button::new("map-help")
+                            .label("?")
+                            .ghost()
+                            .bg(rgb(SURFACE))
+                            .tooltip("Controls"),
+                    )
+                    .child(widgets::key_column("Map", &CONTROLS).w(dp(250.))),
+            )
             .children(has_player.then(|| {
                 self.icon_button(
                     format!("map-find-me-{game:?}"),
