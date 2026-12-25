@@ -1,6 +1,7 @@
 //! Plays a made-up run on the overlay: `demo FOLDER [PORT] [feed name page style.json]...`
 //! adds the given designs, then reads commands: a design's id chooses it,
-//! `hit`, `next`, `reset` and `time` play, everything else is an error.
+//! `play`, `hit`, `next`, `time`, `end`, `none` and `reset` play, everything
+//! else is an error.
 use anyhow::{Context, Result};
 use std::{io::BufRead, path::Path};
 use veyveytool_stream::{Feed, Library, PORT, Row, Scene, Stream};
@@ -74,7 +75,7 @@ fn main() -> Result<()> {
     println!("{}", stream.address());
     for line in std::io::stdin().lock().lines() {
         let line = line?;
-        let here = scene.at.min(scene.splits.len() - 1);
+        let here = scene.at.min(scene.splits.len().saturating_sub(1));
         match line.trim() {
             "hit" => {
                 scene.splits[here].hits += 1;
@@ -88,6 +89,29 @@ fn main() -> Result<()> {
                 scene = fresh.clone();
                 scene.attempts += 1;
             }
+            // Everything at once, to look at designs in the middle of a run.
+            "play" => {
+                for hits in [0, 1, 0, 2, 0, 1] {
+                    let here = scene.at;
+                    scene.splits[here].hits = hits;
+                    scene.splits[here].ms = 61_000 + 23_000 * here as u64;
+                    scene.hits += hits;
+                    scene.time_ms += scene.splits[here].ms;
+                    if here < 5 {
+                        scene.splits[here].is_done = true;
+                        scene.at += 1;
+                    }
+                }
+                let best = scene.splits[..6].iter().filter_map(|row| row.best);
+                scene.ahead_by = Some(i64::from(scene.hits) - i64::from(best.sum::<u32>()));
+            }
+            "end" => {
+                for row in &mut scene.splits {
+                    row.is_done = true;
+                }
+                scene.at = scene.splits.len();
+            }
+            "none" => scene.splits.clear(),
             "time" => {
                 scene.splits[here].ms += 61_000;
                 scene.time_ms += 61_000;

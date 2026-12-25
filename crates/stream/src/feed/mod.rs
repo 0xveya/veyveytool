@@ -14,7 +14,6 @@ pub enum Feed {
     Own,
     AutoHitCounter,
     HitCounterManager,
-    PeepoRun,
 }
 
 impl Feed {
@@ -35,7 +34,7 @@ impl Feed {
     /// The script that is put in front of the page's own.
     pub(crate) fn script(self) -> &'static str {
         match self {
-            Self::Own | Self::PeepoRun => "",
+            Self::Own => include_str!("../../web/colors.js"),
             Self::AutoHitCounter => include_str!("../../web/ahc.js"),
             Self::HitCounterManager => include_str!("../../web/hcm.js"),
         }
@@ -43,7 +42,7 @@ impl Feed {
 
     pub(crate) fn data(self, scene: &Scene, style: &Value, now_ms: u64) -> Value {
         match self {
-            Self::Own | Self::PeepoRun => json!({ "scene": scene, "style": style }),
+            Self::Own => json!({ "scene": scene, "style": style }),
             Self::AutoHitCounter => ahc::data(scene, style),
             Self::HitCounterManager => hcm::data(scene, style, now_ms),
         }
