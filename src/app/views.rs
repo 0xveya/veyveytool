@@ -54,36 +54,28 @@ impl Desktop {
         };
         let mut nav = column().gap_1().child(palette);
         nav = nav.child(div().h_2());
-        let pinned_active = location.tab == Tab::Practice
-            && self.workspaces.open.is_none()
-            && self.ui.pins.contains(location.context.section);
+        let open = self.workspaces.open.is_some();
         for tab in [Tab::Home, Tab::Practice, Tab::Saves] {
-            let selected = location.tab == tab
-                && self.workspaces.open.is_none()
-                && !(tab == Tab::Practice && pinned_active);
-            nav = nav.child(self.nav(
-                format!("nav-{tab:?}"),
-                tab.label(),
-                match tab {
-                    Tab::Home => "home",
-                    Tab::Practice => "tools",
-                    _ => "saves",
-                },
-                Action::Go(Destination::Tab(tab)),
-                selected,
-                cx,
-            ));
+            nav = nav.child(match tab {
+                Tab::Practice => self.practice_pages(location.tab == tab && !open, cx),
+                _ => self
+                    .nav(
+                        format!("nav-{tab:?}"),
+                        tab.label(),
+                        if tab == Tab::Home { "home" } else { "saves" },
+                        Action::Go(Destination::Tab(tab)),
+                        location.tab == tab && !open,
+                        cx,
+                    )
+                    .into_any_element(),
+            });
         }
-        let mut groups = self.ui.pins.groups().to_vec();
-        if let Some(reorder) = &self.ui.reorder {
-            reorder.sort(&mut groups, |group| SidebarItem::Group(*group));
-            if reorder.is_sliding() {
-                window.request_animation_frame();
-            }
+        if let Some(reorder) = &self.ui.reorder
+            && reorder.is_sliding()
+        {
+            window.request_animation_frame();
         }
-        for group in groups {
-            nav = nav.child(self.sidebar_group(group, cx));
-        }
+        nav = nav.child(self.workspaces_group(cx));
         let toggle = self
             .icon_button(
                 "sidebar-toggle",
@@ -107,8 +99,6 @@ impl Desktop {
                 .h(dp(HEADER_HEIGHT))
                 .flex_shrink_0()
                 .justify_center()
-                .border_b_1()
-                .border_color(rgb(BORDER))
                 .child(toggle)
         } else {
             row()
@@ -117,8 +107,6 @@ impl Desktop {
                 .pl_4()
                 .pr_2()
                 .gap_2()
-                .border_b_1()
-                .border_color(rgb(BORDER))
                 .child(
                     img(self.ui.app_icon.clone())
                         .size(dp(22.))
@@ -134,8 +122,6 @@ impl Desktop {
             .h_full()
             .flex_shrink_0()
             .bg(rgb(SURFACE))
-            .border_r_1()
-            .border_color(rgb(BORDER))
             .child(brand)
             .child(
                 div()
@@ -149,8 +135,6 @@ impl Desktop {
             .child(
                 div()
                     .p_2()
-                    .border_t_1()
-                    .border_color(rgb(BORDER))
                     .children(self.update_button(self.ui.pins.is_rail(), cx))
                     .child(self.nav(
                         "settings",
@@ -339,9 +323,8 @@ fn workspace_menu(
 /// Something in the sidebar that can be dragged to another place in its list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum SidebarItem {
-    Pin(Section),
+    Page(Section),
     Workspace(u64),
-    Group(SidebarGroup),
 }
 
 /// Marks a drag from the sidebar. `Reorder` knows of what.

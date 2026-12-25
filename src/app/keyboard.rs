@@ -47,7 +47,8 @@ impl<'a> Pressed<'a> {
 struct Screen<'a> {
     location: Location,
     bindings: &'a Bindings,
-    pins: &'a [Section],
+    /// The pages of the game that the sidebar shows.
+    pages: &'a [Section],
     palette: Option<OpenPalette>,
 }
 
@@ -169,23 +170,15 @@ fn page_command(Pressed { key, modifiers }: Pressed, screen: &Screen) -> Option<
         return Some(KeyCommand::FindWorkspace);
     }
     if ctrl && key.len() == 1 {
-        return (screen.pins.iter().enumerate())
-            .find(|(i, s)| {
-                s.available(game)
-                    && screen
-                        .bindings
-                        .pin(*i)
-                        .is_some_and(|binding| binding.matches(key, modifiers))
+        return (screen.pages.iter().enumerate())
+            .find(|(i, _)| {
+                (screen.bindings.pin(*i)).is_some_and(|binding| binding.matches(key, modifiers))
             })
             .map(|(_, s)| KeyCommand::Feature(*s));
     }
     match key {
         "pageup" | "pagedown" if practice && ctrl => {
-            let sections: Vec<_> = Section::ALL
-                .into_iter()
-                .filter(|s| s.available(game))
-                .collect();
-            neighbour(&sections, Some(section), key == "pageup").map(KeyCommand::Feature)
+            neighbour(screen.pages, Some(section), key == "pageup").map(KeyCommand::Feature)
         }
         "tab" if practice && (ctrl || ctrl_shift) => match section {
             Section::Events => Some(KeyCommand::ToggleLog),
@@ -271,10 +264,11 @@ impl Desktop {
             cx.stop_propagation();
             return;
         }
+        let pages: Vec<_> = self.ui.pins.pages(self.context().game).collect();
         let screen = Screen {
             location: self.workspace.location,
             bindings: &self.ui.bindings,
-            pins: self.ui.pins.pins(),
+            pages: &pages,
             palette: self.ui.palette.as_ref().map(|palette| OpenPalette {
                 rows: palette.rows(),
                 selected: palette.selected,
@@ -512,7 +506,7 @@ mod tests {
     };
     use gpui_kit::Keystroke;
 
-    const PINS: [Section; 3] = [Section::Player, Section::Items, Section::Travel];
+    const PAGES: [Section; 3] = [Section::Player, Section::Items, Section::Travel];
 
     fn at(tab: Tab, section: Section) -> Location {
         Location {
@@ -534,7 +528,7 @@ mod tests {
         let screen = Screen {
             location,
             bindings: &bindings,
-            pins: &PINS,
+            pages: &PAGES,
             palette,
         };
         command(Pressed::new(&keystroke), &screen)
@@ -617,11 +611,7 @@ mod tests {
 
     #[test]
     fn pages_go_around_only_in_practice() {
-        let shown: Vec<_> = Section::ALL
-            .into_iter()
-            .filter(|s| s.available(Game::EldenRing))
-            .collect();
-        let (first, last) = (shown[0], shown[shown.len() - 1]);
+        let (first, last) = (PAGES[0], PAGES[PAGES.len() - 1]);
         let go = |keys, tab, section| press(keys, at(tab, section), None);
         assert_eq!(
             go("ctrl-pageup", Tab::Practice, first),

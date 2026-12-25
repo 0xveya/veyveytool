@@ -3,32 +3,9 @@ use veyveytool_core::connection::Process;
 
 impl Desktop {
     pub(super) fn home_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let header = page_header()
-            .child(page_title("Home"))
-            .child(div().flex_1())
-            .child(
-                self.button(
-                    "edit-pins",
-                    if self.ui.editing_pins {
-                        "Done"
-                    } else {
-                        "Customize pins"
-                    },
-                    Action::EditPins,
-                    true,
-                    cx,
-                )
-                .ghost()
-                .tooltip("Pinned features appear in the sidebar and get Ctrl+1–9 shortcuts")
-                .when(!self.ui.editing_pins, |s| s.icon(icon("pin"))),
-            );
-        let content = if self.ui.editing_pins {
-            self.pins_editor(cx)
-        } else {
-            let room =
-                scale::units(window.viewport_size().width) - self.sidebar_width(window) - 32.;
-            self.home_cards(room >= 820., cx)
-        };
+        let header = page_header().child(page_title("Home"));
+        let room = scale::units(window.viewport_size().width) - self.sidebar_width(window) - 32.;
+        let content = self.home_cards(room >= 820., cx);
         let scroll = self.ui.scrolls.entry("home".into()).or_default().clone();
         column()
             .flex_1()
@@ -44,58 +21,6 @@ impl Desktop {
                     .child(column().gap_5().p_4().child(content)),
             )
             .into_any_element()
-    }
-
-    /// Every feature of the game with its pin switch and place in the sidebar.
-    fn pins_editor(&self, cx: &Context<Self>) -> Div {
-        let game = self.context().game;
-        let rows = Section::ALL
-            .into_iter()
-            .filter(|section| section.available(game))
-            .map(|section| self.pin_row(section, cx));
-        card().gap_1().p_2().max_w(dp(640.)).children(rows)
-    }
-
-    fn pin_row(&self, section: Section, cx: &Context<Self>) -> Div {
-        let pinned = self.ui.pins.contains(section);
-        row()
-            .h(dp(44.))
-            .gap_3()
-            .px_2()
-            .rounded_md()
-            .hover(|s| s.bg(rgb(HOVER)))
-            .child(icon(section_icon(section)))
-            .child(label(section.label()).flex_1())
-            .child(
-                self.icon_button(
-                    format!("up-{section:?}"),
-                    "arrow-up",
-                    "Move up",
-                    Action::Pin(PinEdit::Move(section, -1)),
-                    pinned,
-                    cx,
-                )
-                .small(),
-            )
-            .child(
-                self.icon_button(
-                    format!("down-{section:?}"),
-                    "arrow-down",
-                    "Move down",
-                    Action::Pin(PinEdit::Move(section, 1)),
-                    pinned,
-                    cx,
-                )
-                .small(),
-            )
-            .child(
-                scale::switch(SharedString::from(format!("edit-{section:?}")))
-                    .accessibility_label(format!("Pin {}", section.label()))
-                    .checked(pinned)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.action(Action::Pin(PinEdit::Toggle(section)), window, cx)
-                    })),
-            )
     }
 
     /// The selected game, with status and general tools beside it when `wide`.

@@ -4,6 +4,14 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.5.38 — 2026-12-25
+
+### Changed
+- The pages of Practice are in the sidebar, below Practice, instead of tabs at
+  the top. Drag them into your order, and right-click one to hide it.
+- `Ctrl+1` to `Ctrl+9` open the pages in the order of the sidebar.
+- Search and the layouts are beside the page's name.
+
 ## 0.5.37 — 2026-12-25
 
 ### Added

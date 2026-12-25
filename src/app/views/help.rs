@@ -19,7 +19,7 @@ impl Desktop {
                 "Practice",
                 vec![
                     ("Find in feature", "Ctrl+F or /"),
-                    ("Pinned features", "Ctrl+1–9"),
+                    ("Practice pages", "Ctrl+1–9"),
                     ("Practice tabs", "Alt+Shift+1–9"),
                     ("Previous / next section", "Ctrl+PgUp / PgDn"),
                     ("Feature tabs", "Ctrl+Tab"),

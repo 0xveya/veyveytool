@@ -1,4 +1,4 @@
-//! Dragging pins, workspaces and groups in the sidebar. As with panes, the rest
+//! Dragging pages and workspaces in the sidebar. As with panes, the rest
 //! makes room while you drag, and letting go keeps the order you see.
 use super::*;
 use std::{cell::Cell, rc::Rc, time::Instant};
@@ -146,13 +146,9 @@ impl Desktop {
     /// The list `item` can be moved in, as it is stored.
     fn sidebar_siblings(&self, item: SidebarItem) -> Vec<SidebarItem> {
         match item {
-            SidebarItem::Pin(_) => {
-                let game = self.context().game;
-                (self.ui.pins.pins().iter())
-                    .filter(|section| section.available(game))
-                    .map(|section| SidebarItem::Pin(*section))
-                    .collect()
-            }
+            SidebarItem::Page(_) => (self.ui.pins.pages(self.context().game))
+                .map(SidebarItem::Page)
+                .collect(),
             SidebarItem::Workspace(id) => {
                 let run = self.workspaces.store.get(id).map(|w| w.run.clone());
                 (self.sidebar_workspaces())
@@ -160,9 +156,6 @@ impl Desktop {
                     .map(|workspace| SidebarItem::Workspace(workspace.id))
                     .collect()
             }
-            SidebarItem::Group(_) => (self.ui.pins.groups().iter().copied())
-                .map(SidebarItem::Group)
-                .collect(),
         }
     }
 
@@ -233,19 +226,14 @@ impl Desktop {
         let Some(target) = reorder.target() else {
             return;
         };
-        let pins = &self.ui.pins;
         let action = match (reorder.item, target) {
-            (SidebarItem::Pin(from), SidebarItem::Pin(to)) => {
-                steps_between(pins.pins().iter().copied(), from, to)
+            (SidebarItem::Page(from), SidebarItem::Page(to)) => {
+                steps_between(self.ui.pins.pages(self.context().game), from, to)
                     .map(|by| Action::Pin(PinEdit::Move(from, by)))
             }
             (SidebarItem::Workspace(from), SidebarItem::Workspace(to)) => {
                 let ids = self.workspaces.store.entries.iter().map(|w| w.id);
                 steps_between(ids, from, to).map(|by| Action::MoveWorkspace(from, by))
-            }
-            (SidebarItem::Group(from), SidebarItem::Group(to)) => {
-                steps_between(pins.groups().iter().copied(), from, to)
-                    .map(|by| Action::Pin(PinEdit::MoveGroup(from, by)))
             }
             _ => None,
         };

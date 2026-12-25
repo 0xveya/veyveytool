@@ -10,25 +10,27 @@ impl Desktop {
         let size = window.viewport_size();
         let compact = size.width < dp(900.) || size.height < dp(600.);
         let attached = self.snapshot.connection.is_some();
-        let connection = self.practice_connection(context, compact, cx);
-        // Narrow windows give the tab strip the whole header and move the
-        // connection controls down into the toolbar.
-        let (header_connection, toolbar_connection) = if compact {
-            (None, Some(connection))
+        let toolbar = self.practice_toolbar(context, window, cx);
+        // The map and the boss have more to choose from than fits by the title.
+        let below =
+            size.width < dp(1100.) || matches!(context.section, Section::Map | Section::Inspector);
+        let (beside, below) = if below {
+            (None, Some(toolbar))
         } else {
-            (Some(connection), None)
+            (Some(toolbar), None)
         };
-        let header = self.practice_header(context, size.width < dp(1440.), header_connection, cx);
+        let header = self.practice_header(context, beside, compact, cx);
         let mut page = column()
             .flex_1()
             .min_h_0()
             .gap_3()
-            .p_4()
-            .when(compact, |s| s.gap_2().p_3());
+            .px_1()
+            .pb_2()
+            .when(compact, |s| s.gap_2());
         if self.snapshot.scanned && !attached {
             page = page.child(self.attach_feedback(cx));
         }
-        page = page.child(self.practice_toolbar(context, toolbar_connection, window, cx));
+        page = page.children(below.map(|toolbar| toolbar.px_3()));
         if let Some(target) = self
             .practice
             .scope_edit
@@ -52,38 +54,6 @@ impl Desktop {
             .child(header)
             .child(page.child(body))
             .into_any_element()
-    }
-
-    fn practice_tabs(&self, context: FeatureContext, cx: &Context<Self>) -> Div {
-        let mut tabs = row().gap_1().flex_shrink_0();
-        for section in Section::ALL
-            .into_iter()
-            .filter(|s| s.available(context.game))
-        {
-            if section == Section::AttachOptions {
-                tabs = tabs.child(div().w(dp(1.)).h(dp(18.)).mx_1().bg(rgb(BORDER)));
-            }
-            tabs = tabs.child(
-                self.button(
-                    format!("tab-{section:?}"),
-                    if self.ui.modifiers.alt && self.ui.modifiers.shift {
-                        format!(
-                            "{}  {}",
-                            section.label(),
-                            veyveytool_core::keybind::feature(section)
-                        )
-                    } else {
-                        section.label().into()
-                    },
-                    Action::Go(Destination::Feature(section)),
-                    true,
-                    cx,
-                )
-                .ghost()
-                .selected(section == context.section),
-            );
-        }
-        tabs
     }
 
     fn practice_connection(
@@ -142,74 +112,37 @@ impl Desktop {
             )
     }
 
+    /// The page's name, what narrows it down, and the game it is for.
     fn practice_header(
-        &self,
+        &mut self,
         context: FeatureContext,
-        // Not all tabs may fit.
-        crowded: bool,
-        header_connection: Option<Div>,
-        cx: &Context<Self>,
+        toolbar: Option<Div>,
+        compact: bool,
+        cx: &mut Context<Self>,
     ) -> Div {
-        let tabs = self.practice_tabs(context, cx);
+        let has_layout = !matches!(context.section, Section::Diagnostics | Section::Help)
+            && !(context.section == Section::Events && self.workspace.feature().show_event_log);
         page_header()
-            .gap_2()
             .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
+                row()
+                    .flex_shrink_0()
+                    .gap_2()
+                    .mr_2()
                     .child(
-                        div()
-                            .id("practice-tabs")
-                            .size_full()
-                            .flex()
-                            .items_center()
-                            .overflow_x_scroll()
-                            .child(tabs.pr_6()),
+                        icon(section_icon(context.section))
+                            .size(dp(20.))
+                            .text_color(rgb(self.ui.appearance.accent())),
                     )
-                    // Fade the trailing edge so clipped tabs read as scrollable.
-                    .child(div().absolute().top_0().right_0().h_full().w(dp(28.)).bg(
-                        linear_gradient(
-                            90.,
-                            linear_color_stop(rgba(BG << 8), 0.),
-                            linear_color_stop(rgb(BG), 1.),
-                        ),
-                    )),
+                    .child(page_title(context.section.label())),
             )
-            .when(crowded, |header| {
-                use gpui::component::menu::DropdownMenu as _;
-                let desktop = cx.entity();
-                header.child(
-                    Button::new("practice-more")
-                        .ghost()
-                        .label("More")
-                        .dropdown_caret(true)
-                        .dropdown_menu(move |mut menu, _, _| {
-                            for section in Section::ALL
-                                .into_iter()
-                                .filter(|s| s.available(context.game))
-                            {
-                                menu = menu.item(
-                                    Self::menu_action(
-                                        &desktop,
-                                        section.label(),
-                                        Action::Go(Destination::Feature(section)),
-                                    )
-                                    .checked(section == context.section),
-                                );
-                            }
-                            menu
-                        }),
-                )
-            })
-            .children(header_connection)
+            .child(div().flex_1().min_w_0().children(toolbar))
+            .child(self.practice_connection(context, compact, cx))
+            .when(has_layout, |s| s.child(self.layouts_menu(context, cx)))
     }
 
     fn practice_toolbar(
         &mut self,
         context: FeatureContext,
-        toolbar_connection: Option<Div>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -232,13 +165,13 @@ impl Desktop {
                 )
                 .prefix(icon("search").text_color(rgb(MUTED))),
             );
-        let mut toolbar = row().flex_shrink_0().flex_wrap().gap_2();
+        let mut toolbar = row().flex_wrap().gap_2();
         let segment = |this: &Self, id: &'static str, text: &str, action: Action, on: bool| {
             this.button(id, text.to_owned(), action, true, cx)
                 .ghost()
                 .selected(on)
         };
-        let has_layout = match context.section {
+        match context.section {
             Section::Travel | Section::Items => {
                 let library = self.workspace.feature().library;
                 let (a, b, a_label, b_label) = if context.section == Section::Travel {
@@ -269,7 +202,6 @@ impl Desktop {
                             library == b,
                         )),
                 );
-                true
             }
             Section::Events => {
                 let log = self.workspace.feature().show_event_log;
@@ -291,13 +223,11 @@ impl Desktop {
                             log,
                         )),
                 );
-                !log
             }
             Section::Map => {
                 let game = context.game;
                 let map_toolbar = self.map_toolbar(game, cx);
                 toolbar = toolbar.child(search).child(map_toolbar);
-                true
             }
             // The boss, its phases and the views of it; the list has a search
             // of its own.
@@ -306,39 +236,11 @@ impl Desktop {
                 if let Some(title) = self.inspector_title(context) {
                     toolbar = toolbar.child(self.encounter_bar(title, window, cx));
                 }
-                true
             }
-            Section::Diagnostics | Section::Help => false,
-            _ => {
-                toolbar = toolbar.child(search);
-                true
-            }
-        };
-        let pinned = self.ui.pins.contains(context.section);
-        toolbar = toolbar
-            .when(context.section != Section::Inspector, |toolbar| {
-                toolbar.child(div().flex_1())
-            })
-            .children(toolbar_connection)
-            .child(
-                self.icon_button(
-                    "pin-current",
-                    "pin",
-                    if pinned {
-                        "Unpin from sidebar"
-                    } else {
-                        "Pin to sidebar"
-                    },
-                    Action::Pin(PinEdit::Toggle(context.section)),
-                    true,
-                    cx,
-                )
-                .when(pinned, |s| {
-                    s.icon(icon("pin").text_color(rgb(self.ui.appearance.accent())))
-                }),
-            )
-            .when(has_layout, |s| s.child(self.layouts_menu(context, cx)));
-        if has_layout && self.presets.name.is_some() {
+            Section::Diagnostics | Section::Help => {}
+            _ => toolbar = toolbar.child(search),
+        }
+        if self.presets.name.is_some() {
             toolbar = toolbar.child(self.practice_preset_save_bar(context, window, cx));
         }
         toolbar

@@ -16,15 +16,120 @@ impl Desktop {
         }
     }
 
-    /// A collapsible, reorderable sidebar group (T3 Code style).
-    pub(super) fn sidebar_group(&self, group: SidebarGroup, cx: &Context<Self>) -> AnyElement {
+    /// Practice with its pages below it. The page in use shows even if it's
+    /// hidden, so the sidebar always tells where you are.
+    pub(super) fn practice_pages(&self, active: bool, cx: &Context<Self>) -> AnyElement {
+        let context = self.context();
+        let pins = &self.ui.pins;
+        let rail = pins.is_rail();
+        let folded = !rail && pins.is_collapsed(SidebarGroup::Practice);
+        let mut pages: Vec<_> = pins
+            .all_pages(context.game)
+            .filter(|page| !pins.is_hidden(*page) || active && *page == context.section)
+            .collect();
+        if let Some(reorder) = &self.ui.reorder {
+            reorder.sort(&mut pages, |page| SidebarItem::Page(*page));
+        }
+        let entity = cx.entity();
+        let heading = div()
+            .id("practice-heading")
+            .relative()
+            .child(self.nav(
+                "nav-Practice",
+                Tab::Practice.label(),
+                "gamepad",
+                Action::Go(Destination::Tab(Tab::Practice)),
+                active && folded,
+                cx,
+            ))
+            .when(!rail, |heading| {
+                heading.child(
+                    row().absolute().top_0().right_1().h_full().child(
+                        self.icon_button(
+                            "practice-fold",
+                            if folded { "chevron" } else { "expand" },
+                            if folded { "Show pages" } else { "Hide pages" },
+                            Action::Pin(PinEdit::Collapse(SidebarGroup::Practice)),
+                            true,
+                            cx,
+                        )
+                        .xsmall(),
+                    ),
+                )
+            })
+            .context_menu(self.pages_menu(None, entity.clone()));
+        let rows = pages.into_iter().map(|page| {
+            let item = div()
+                .id(SharedString::from(format!("page-menu-{page:?}")))
+                .child(self.nav(
+                    format!("page-{page:?}"),
+                    page.label(),
+                    section_icon(page),
+                    Action::Go(Destination::Feature(page)),
+                    active && context.section == page,
+                    cx,
+                ))
+                .context_menu(self.pages_menu(Some(page), entity.clone()));
+            self.reorderable(SidebarItem::Page(page), item, cx)
+        });
+        column()
+            .gap_0p5()
+            .child(heading)
+            .when(!folded, |group| {
+                group.child(
+                    column()
+                        .gap_0p5()
+                        .when(!rail, |pages| {
+                            pages
+                                .ml(dp(17.))
+                                .pl_2()
+                                .border_l_1()
+                                .border_color(rgb(BORDER))
+                        })
+                        .children(rows),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// Hides `page`, and switches any page on or off.
+    fn pages_menu(
+        &self,
+        page: Option<Section>,
+        desktop: Entity<Self>,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + use<> {
+        let pages: Vec<_> = (self.ui.pins.all_pages(self.context().game))
+            .map(|page| (page, !self.ui.pins.is_hidden(page)))
+            .collect();
+        move |mut menu, _, _| {
+            if let Some(page) = page {
+                menu = menu
+                    .item(Desktop::menu_action(
+                        &desktop,
+                        format!("Hide {}", page.label()),
+                        Action::Pin(PinEdit::Toggle(page)),
+                    ))
+                    .separator();
+            }
+            for (page, shown) in &pages {
+                menu = menu.item(
+                    Desktop::menu_action(
+                        &desktop,
+                        page.label(),
+                        Action::Pin(PinEdit::Toggle(*page)),
+                    )
+                    .checked(*shown),
+                );
+            }
+            menu
+        }
+    }
+
+    pub(super) fn workspaces_group(&self, cx: &Context<Self>) -> AnyElement {
         let rail = self.ui.pins.is_rail();
-        let mut body = column().gap_1();
-        if rail || !self.ui.pins.is_collapsed(group) {
-            body = body.children(match group {
-                SidebarGroup::Pinned => self.pinned_items(cx),
-                SidebarGroup::Workspaces => self.workspace_rows(cx),
-            });
+        let mut body = column().gap_0p5();
+        if rail || !self.ui.pins.is_collapsed(SidebarGroup::Workspaces) {
+            body = body.children(self.workspace_rows(cx));
         }
         if rail {
             return column()
@@ -33,8 +138,9 @@ impl Desktop {
                 .child(body)
                 .into_any_element();
         }
-        let content = column().child(self.group_header(group, cx)).child(body);
-        self.reorderable(SidebarItem::Group(group), content, cx)
+        column()
+            .child(self.workspaces_header(cx))
+            .child(body)
             .into_any_element()
     }
 
@@ -48,23 +154,13 @@ impl Desktop {
             .filter(move |w| w.for_game(game))
     }
 
-    fn group_header(&self, group: SidebarGroup, cx: &Context<Self>) -> Stateful<Div> {
-        let game = self.context().game;
+    fn workspaces_header(&self, cx: &Context<Self>) -> Stateful<Div> {
+        let group = SidebarGroup::Workspaces;
         let collapsed = self.ui.pins.is_collapsed(group);
-        let count = match group {
-            SidebarGroup::Pinned => self
-                .ui
-                .pins
-                .pins()
-                .iter()
-                .filter(|s| s.available(game))
-                .count(),
-            SidebarGroup::Workspaces => self.sidebar_workspaces().count(),
-        };
+        let count = self.sidebar_workspaces().count();
         row()
-            .id(SharedString::from(format!("group-{group:?}")))
+            .id("workspaces-heading")
             .group("sidebar-group")
-            .relative()
             .h(dp(28.))
             .mt_3()
             .pl_2()
@@ -83,127 +179,47 @@ impl Desktop {
                         .text_color(rgb(MUTED)),
                 )
             })
-            .child(muted(group.label()).text_size(dp(12.)))
+            .child(muted("Workspaces").text_size(dp(12.)))
             .when(collapsed && count > 0, |s| {
                 s.child(muted(count.to_string()).text_size(dp(11.)))
             })
             .child(div().flex_1())
-            .when(group == SidebarGroup::Workspaces, |s| {
-                s.child(
-                    div()
-                        .child(
-                            self.icon_button(
-                                "new-custom",
-                                "add",
-                                "New workspace",
-                                Action::NewCustom,
-                                true,
-                                cx,
-                            )
-                            .xsmall(),
-                        )
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
-                )
-            })
-            .child(self.group_hover_actions(group, cx))
+            .child(self.workspace_buttons(cx))
     }
 
-    /// Secondary actions overlay the header on hover instead of taking space
-    /// from the title.
-    fn group_hover_actions(&self, group: SidebarGroup, cx: &Context<Self>) -> Div {
-        let groups = self.ui.pins.groups();
-        let position = groups.iter().position(|g| *g == group).unwrap_or(0);
-        let last = groups.len().saturating_sub(1);
-        let is_workspaces = group == SidebarGroup::Workspaces;
+    /// Finding and pasting a workspace show while the pointer is over them.
+    fn workspace_buttons(&self, cx: &Context<Self>) -> Div {
+        let button = |id: &'static str, glyph: &'static str, tip: &'static str, action: Action| {
+            self.icon_button(id, glyph, tip, action, true, cx).xsmall()
+        };
         row()
-            .absolute()
-            .top_0()
-            // Clear of the button that adds a workspace.
-            .right(dp(if is_workspaces { 26. } else { 4. }))
-            .h_full()
             .gap_0p5()
-            .pl_2()
-            .bg(rgb(HOVER))
-            .opacity(0.)
-            .group_hover("sidebar-group", |s| s.opacity(1.))
             // A click on one of them would also fold the group.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .when(is_workspaces, |s| {
-                s.child(
-                    self.icon_button(
+            .child(
+                row()
+                    .gap_0p5()
+                    .opacity(0.)
+                    .group_hover("sidebar-group", |s| s.opacity(1.))
+                    .child(button(
                         "workspace-picker",
                         "search",
                         "Find a workspace · Ctrl+P",
                         Action::WorkspacePicker,
-                        true,
-                        cx,
-                    )
-                    .xsmall(),
-                )
-                .child(
-                    self.icon_button(
+                    ))
+                    .child(button(
                         "import-custom",
                         "paste",
                         "Paste a workspace share code",
                         Action::ImportCustom,
-                        true,
-                        cx,
-                    )
-                    .xsmall(),
-                )
-            })
-            .when(position > 0, |s| {
-                s.child(
-                    self.icon_button(
-                        format!("group-up-{group:?}"),
-                        "arrow-up",
-                        "Move group up",
-                        Action::Pin(PinEdit::MoveGroup(group, -1)),
-                        true,
-                        cx,
-                    )
-                    .xsmall(),
-                )
-            })
-            .when(position < last, |s| {
-                s.child(
-                    self.icon_button(
-                        format!("group-down-{group:?}"),
-                        "arrow-down",
-                        "Move group down",
-                        Action::Pin(PinEdit::MoveGroup(group, 1)),
-                        true,
-                        cx,
-                    )
-                    .xsmall(),
-                )
-            })
-    }
-
-    fn pinned_items(&self, cx: &Context<Self>) -> Vec<AnyElement> {
-        let location = self.workspace.location;
-        let mut pins: Vec<_> = (self.ui.pins.pins().iter().copied())
-            .filter(|section| section.available(location.context.game))
-            .collect();
-        if let Some(reorder) = &self.ui.reorder {
-            reorder.sort(&mut pins, |section| SidebarItem::Pin(*section));
-        }
-        pins.into_iter()
-            .map(|section| {
-                let item = self.nav(
-                    format!("pin-{section:?}"),
-                    section.label(),
-                    section_icon(section),
-                    Action::Go(Destination::Feature(section)),
-                    location.tab == Tab::Practice
-                        && location.context.section == section
-                        && self.workspaces.open.is_none(),
-                    cx,
-                );
-                self.reorderable(SidebarItem::Pin(section), item, cx)
-                    .into_any_element()
-            })
-            .collect()
+                    )),
+            )
+            .child(button(
+                "new-custom",
+                "add",
+                "New workspace",
+                Action::NewCustom,
+            ))
     }
 
     /// The game's workspaces, with a heading above each run.

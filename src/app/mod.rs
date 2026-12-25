@@ -101,7 +101,6 @@ enum Action {
     GameFolder(inspector::FolderAction),
     Go(Destination),
     Pin(PinEdit),
-    EditPins,
     /// Show one pane alone in its workspace, or the whole layout again.
     ZoomPane(Option<(panes::Scope, veyveytool_core::custom::Slot)>),
     GamePicker,
@@ -312,11 +311,14 @@ fn section_icon(section: Section) -> &'static str {
         Section::Target => "target",
         Section::Travel => "travel",
         Section::Map => "map",
-        Section::Camera => "image",
+        Section::Camera => "videocam",
         Section::Inspector => "flow",
         Section::Items => "items",
         Section::Events => "events",
-        _ => "tools",
+        Section::Utility => "tools",
+        Section::AttachOptions => "play",
+        Section::Diagnostics => "terminal",
+        Section::Help => "keyboard",
     }
 }
 
@@ -579,12 +581,9 @@ impl Desktop {
         let hint = if self.ui.modifiers.control || self.ui.modifiers.alt {
             match &action {
                 Action::Go(Destination::Tab(tab)) => self.ui.bindings.for_tab(*tab),
-                Action::Go(Destination::Feature(section)) => self
-                    .ui
-                    .pins
-                    .pins()
-                    .iter()
-                    .position(|s| s == section)
+                Action::Go(Destination::Feature(section)) => (self.ui.pins)
+                    .pages(self.context().game)
+                    .position(|page| page == *section)
                     .and_then(|i| self.ui.bindings.pin(i)),
                 _ => None,
             }

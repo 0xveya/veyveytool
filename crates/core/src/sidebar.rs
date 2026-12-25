@@ -1,43 +1,38 @@
 use crate::{config, domain::Section};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
+use veyveytool_games::Game;
 
 const FILE: &str = "sidebar.toml";
 
 #[derive(Debug, Clone, Copy)]
 pub enum Edit {
+    /// Show or hide a page of Practice.
     Toggle(Section),
+    /// Move a page up or down among the shown ones of the game.
     Move(Section, isize),
-    /// Collapse or expand a sidebar group.
+    /// Fold or unfold a group.
     Collapse(Group),
-    /// Move a sidebar group up or down.
-    MoveGroup(Group, isize),
-    /// Collapse the whole sidebar to an icon rail, or expand it again.
+    /// Collapse the whole sidebar to icons, or expand it again.
     ToggleRail,
 }
 
-/// Reorderable, collapsible groups in the sidebar.
+/// The parts of the sidebar that fold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Group {
-    Pinned,
+    /// The pages of Practice.
+    #[serde(alias = "pinned")]
+    Practice,
     Workspaces,
-}
-impl Group {
-    pub const ALL: [Self; 2] = [Self::Pinned, Self::Workspaces];
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Pinned => "Pinned",
-            Self::Workspaces => "Workspaces",
-        }
-    }
 }
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Sidebar {
-    pins: Vec<Section>,
-    groups: Vec<Group>,
+    /// Every page in the user's order.
+    pages: Vec<Section>,
+    hidden: Vec<Section>,
     collapsed: Vec<Group>,
     /// The sidebar is collapsed to icons only.
     rail: bool,
@@ -46,16 +41,8 @@ pub struct Sidebar {
 impl Default for Sidebar {
     fn default() -> Self {
         Self {
-            pins: [
-                Section::Player,
-                Section::Target,
-                Section::Travel,
-                Section::Items,
-                Section::Events,
-                Section::Utility,
-            ]
-            .into(),
-            groups: Group::ALL.into(),
+            pages: Section::ALL.into(),
+            hidden: Vec::new(),
             collapsed: Vec::new(),
             rail: false,
         }
@@ -64,85 +51,132 @@ impl Default for Sidebar {
 
 impl Sidebar {
     pub fn load() -> Result<Self> {
-        let mut sidebar: Self = config::load(FILE)?;
-        let mut pins = Vec::new();
-        for pin in sidebar.pins {
-            if !pins.contains(&pin) {
-                pins.push(pin);
-            }
-        }
-        sidebar.pins = pins;
-        let mut groups = Vec::new();
-        for group in sidebar.groups.iter().chain(Group::ALL.iter()) {
-            if !groups.contains(group) {
-                groups.push(*group);
-            }
-        }
-        sidebar.groups = groups;
-        Ok(sidebar)
+        Ok(config::load::<Self>(FILE)?.with_all_pages())
     }
 
-    pub fn groups(&self) -> &[Group] {
-        &self.groups
+    /// Adds the pages this version has and the file doesn't, and drops those
+    /// it names twice.
+    fn with_all_pages(mut self) -> Self {
+        let mut pages: Vec<Section> = Vec::new();
+        for page in self.pages.into_iter().chain(Section::ALL) {
+            if !pages.contains(&page) {
+                pages.push(page);
+            }
+        }
+        self.pages = pages;
+        self
     }
 
     pub fn is_collapsed(&self, group: Group) -> bool {
         self.collapsed.contains(&group)
     }
 
-    /// Whether the sidebar is collapsed to an icon rail.
+    /// Whether the sidebar is collapsed to icons.
     pub fn is_rail(&self) -> bool {
         self.rail
     }
 
-    pub fn pins(&self) -> &[Section] {
-        &self.pins
+    /// Every page of the game, also hidden ones.
+    pub fn all_pages(&self, game: Game) -> impl Iterator<Item = Section> + Clone {
+        (self.pages.iter().copied()).filter(move |page| page.available(game))
     }
 
-    pub fn contains(&self, section: Section) -> bool {
-        self.pins.contains(&section)
+    /// The pages the sidebar shows for the game.
+    pub fn pages(&self, game: Game) -> impl Iterator<Item = Section> + Clone {
+        (self.all_pages(game)).filter(|page| !self.is_hidden(*page))
     }
 
-    pub fn edit(&mut self, edit: Edit) {
-        let sidebar = self;
+    pub fn is_hidden(&self, page: Section) -> bool {
+        self.hidden.contains(&page)
+    }
+
+    pub fn edit(&mut self, edit: Edit, game: Game) {
         match edit {
-            Edit::Toggle(section) => {
-                if sidebar.contains(section) {
-                    sidebar.pins.retain(|item| *item != section);
+            Edit::Toggle(page) => {
+                if self.is_hidden(page) {
+                    self.hidden.retain(|other| *other != page);
                 } else {
-                    sidebar.pins.push(section);
+                    self.hidden.push(page);
                 }
             }
-            Edit::Move(section, by) => {
-                if let Some(index) = sidebar.pins.iter().position(|item| *item == section)
-                    && let Some(target) = index.checked_add_signed(by)
-                    && target < sidebar.pins.len()
+            Edit::Move(page, by) => {
+                let shown: Vec<_> = self.pages(game).collect();
+                let place = |page| self.pages.iter().position(|other| *other == page);
+                if let Some(from) = shown.iter().position(|other| *other == page)
+                    && let Some(target) = from.checked_add_signed(by)
+                    && let Some(target) = shown.get(target)
+                    && let (Some(from), Some(to)) = (place(page), place(*target))
                 {
-                    let item = sidebar.pins.remove(index);
-                    sidebar.pins.insert(target, item);
+                    self.pages.remove(from);
+                    self.pages.insert(to, page);
                 }
             }
             Edit::Collapse(group) => {
-                if sidebar.collapsed.contains(&group) {
-                    sidebar.collapsed.retain(|g| *g != group);
+                if self.collapsed.contains(&group) {
+                    self.collapsed.retain(|other| *other != group);
                 } else {
-                    sidebar.collapsed.push(group);
+                    self.collapsed.push(group);
                 }
             }
-            Edit::ToggleRail => sidebar.rail = !sidebar.rail,
-            Edit::MoveGroup(group, by) => {
-                if let Some(index) = sidebar.groups.iter().position(|g| *g == group)
-                    && let Some(target) = index.checked_add_signed(by)
-                    && target < sidebar.groups.len()
-                {
-                    let item = sidebar.groups.remove(index);
-                    sidebar.groups.insert(target, item);
-                }
-            }
+            Edit::ToggleRail => self.rail = !self.rail,
         }
     }
 
     pub fn save(&self) -> Result<()> {
         config::save(FILE, self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Edit, Game, Group, Section, Sidebar};
+
+    fn sidebar(text: &str) -> Sidebar {
+        toml::from_str::<Sidebar>(text).unwrap().with_all_pages()
+    }
+
+    #[test]
+    fn an_older_file_gets_every_page_and_keeps_what_was_folded() {
+        let old = sidebar(
+            r#"
+            pins = ["Player", "Items"]
+            groups = ["workspaces", "pinned"]
+            collapsed = ["pinned"]
+            rail = true
+            "#,
+        );
+        assert!(old.is_rail());
+        assert!(old.is_collapsed(Group::Practice));
+        assert!(
+            old.pages(Game::EldenRing).eq(Section::ALL
+                .into_iter()
+                .filter(|page| page.available(Game::EldenRing)))
+        );
+    }
+
+    #[test]
+    fn pages_move_past_the_shown_ones_only() {
+        let mut sidebar = Sidebar::default();
+        let game = Game::Bloodborne;
+        sidebar.edit(Edit::Toggle(Section::Travel), game);
+        let first = |sidebar: &Sidebar| sidebar.pages(game).take(3).collect::<Vec<_>>();
+        assert_eq!(
+            first(&sidebar),
+            [Section::Player, Section::Target, Section::Map]
+        );
+        sidebar.edit(Edit::Move(Section::Player, 2), game);
+        assert_eq!(
+            first(&sidebar),
+            [Section::Target, Section::Map, Section::Player]
+        );
+        sidebar.edit(Edit::Move(Section::Player, -1), game);
+        assert_eq!(
+            first(&sidebar),
+            [Section::Target, Section::Player, Section::Map]
+        );
+        // There is nothing above the first one.
+        sidebar.edit(Edit::Move(Section::Target, -1), game);
+        assert_eq!(first(&sidebar)[0], Section::Target);
+        assert!(sidebar.all_pages(game).any(|page| page == Section::Travel));
     }
 }

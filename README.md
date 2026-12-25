@@ -76,7 +76,7 @@ commands. In a list with several games, `@ds3` or `@elden` shows only that one.
 | `Ctrl+K` | Search commands, games and settings |
 | `Ctrl+P` | Switch workspace |
 | `Ctrl+F` or `/` | Search the page |
-| `Ctrl+1` to `Ctrl+9` | Open a pinned page |
+| `Ctrl+1` to `Ctrl+9` | Open a page of Practice |
 | `Ctrl+B` | Hide the sidebar |
 | `Ctrl+Space` | Maximize a pane |
 | `Ctrl+Shift+O` | Move a pane to its own window, or back |

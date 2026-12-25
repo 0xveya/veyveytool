@@ -117,13 +117,7 @@ impl Desktop {
 /// Top strip shared by every page so titles, height and insets never shift
 /// when switching between Home, Practice, Saves and Settings.
 pub(super) fn page_header() -> Div {
-    row()
-        .h(dp(HEADER_HEIGHT))
-        .flex_shrink_0()
-        .px_4()
-        .gap_3()
-        .border_b_1()
-        .border_color(rgb(BORDER))
+    row().h(dp(HEADER_HEIGHT)).flex_shrink_0().px_4().gap_3()
 }
 pub(super) fn page_title(text: impl Into<SharedString>) -> Div {
     label(text)

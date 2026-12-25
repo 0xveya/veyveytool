@@ -52,10 +52,10 @@ impl Desktop {
             Action::Camera(edit) => self.camera_edit(edit, cx),
             Action::Go(destination) => self.navigate_destination(destination, window, cx),
             Action::Pin(edit) => {
-                self.ui.pins.edit(edit);
+                let game = self.context().game;
+                self.ui.pins.edit(edit, game);
                 self.save_now(saver::SaveTarget::Sidebar, cx);
             }
-            Action::EditPins => self.ui.editing_pins = !self.ui.editing_pins,
             Action::ZoomPane(target) => self.zoom_pane_action(target),
             Action::ClearSearch(context, field) => {
                 if matches!(field, Field::Filter) {
