@@ -20,6 +20,11 @@ impl Thing {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// Its id, if it's a thing of this kind.
+    pub fn id(&self, kind: &str) -> Option<&str> {
+        self.0.strip_prefix(kind)?.strip_prefix(':')
+    }
 }
 
 /// What's shown for a thing.
@@ -91,6 +96,15 @@ impl Icons {
 
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+
+    pub fn has(&self, thing: &Thing) -> bool {
+        self.places.contains_key(thing)
+    }
+
+    /// What has an icon.
+    pub fn things(&self) -> impl Iterator<Item = &Thing> {
+        self.entries.iter().map(|entry| &entry.key)
     }
 
     pub fn get(&self, thing: &Thing) -> Option<&Icon> {
@@ -223,6 +237,7 @@ mod tests {
         assert_eq!(icons.get(&thing(1)), None);
         assert_eq!(icons.get(&thing(2)), Some(&emote(CAT, "catJAM")));
         let run = Thing::new("run", "a");
+        assert_eq!((run.id("run"), run.id("ru")), (Some("a"), None));
         assert_eq!(icons.get(&run), Some(&Icon::BuiltIn("target".into())));
         let before: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(serde_json::to_value(&icons).unwrap(), before);

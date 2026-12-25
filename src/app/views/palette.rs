@@ -18,9 +18,16 @@ fn marked(text: String, marks: Vec<std::ops::Range<usize>>, accent: u32) -> Styl
 
 impl Desktop {
     /// One row of the palette's results.
-    fn palette_row(&mut self, index: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn palette_row(
+        &mut self,
+        index: usize,
+        shown: Option<AnyElement>,
+        has_icons: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let accent = self.ui.appearance.accent();
         let palette = self.ui.palette.as_mut()?;
+        let picks_icon = palette.icons;
         let (title, detail) = if let Some(item) = palette.picked.get(index) {
             let item = &palette.items[*item];
             (item.title.clone(), item.detail.clone())
@@ -35,40 +42,49 @@ impl Desktop {
             }
         };
         let (in_title, in_detail) = match &mut palette.finder {
-            Some(finder) if !palette.query.trim().is_empty() => finder.marks(&title, &detail),
+            Some(finder) if !picks_icon && !palette.query.trim().is_empty() => {
+                finder.marks(&title, &detail)
+            }
             _ => Default::default(),
         };
         let selected = index == palette.selected;
+        let texts = column()
+            .w_full()
+            .px_1()
+            .items_start()
+            .child(div().w_full().truncate().line_height(dp(20.)).child(marked(
+                title.clone(),
+                in_title,
+                accent,
+            )))
+            .when(!detail.is_empty(), |texts| {
+                texts.child(
+                    div()
+                        .w_full()
+                        .truncate()
+                        .text_color(rgb(MUTED))
+                        .text_size(dp(13.))
+                        .line_height(dp(17.))
+                        .child(marked(detail, in_detail, accent)),
+                )
+            });
         let button = Button::new(("result", index))
             .ghost()
             .selected(selected)
             .when(selected, |b| b.bg(rgba((accent << 8) | 0x26)))
             .w_full()
             .h(dp(RESULT - 2.))
-            .accessibility_label(title.clone())
+            .accessibility_label(title)
             .child(
-                column()
+                row()
                     .w_full()
-                    .px_1()
-                    .items_start()
-                    .child(
-                        div()
-                            .w_full()
-                            .truncate()
-                            .line_height(dp(20.))
-                            .child(marked(title, in_title, accent)),
-                    )
-                    .when(!detail.is_empty(), |texts| {
-                        texts.child(
-                            div()
-                                .w_full()
-                                .truncate()
-                                .text_color(rgb(MUTED))
-                                .text_size(dp(13.))
-                                .line_height(dp(17.))
-                                .child(marked(detail, in_detail, accent)),
-                        )
-                    }),
+                    .gap_2()
+                    .when(has_icons, |line| {
+                        // Names line up, whatever is before them.
+                        let place = row().size(dp(32.)).flex_shrink_0().justify_center();
+                        line.pl_1().child(place.children(shown))
+                    })
+                    .child(texts),
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.action(Action::PaletteRun(index), window, cx)
@@ -83,9 +99,26 @@ impl Desktop {
         )
     }
 
+    /// The icon of what a row of the palette is for, if it has one of its own.
+    fn icon_of_row(&mut self, index: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let palette = self.ui.palette.as_ref()?;
+        let action = (palette.items.get(*palette.picked.get(index)?)?)
+            .action
+            .clone();
+        if palette.icons {
+            return self.choice_icon(&action, index == palette.selected, cx);
+        }
+        let Action::OpenCustom(id) = action else {
+            return None;
+        };
+        self.chosen_icon(&icons::workspace(id), 24.)
+    }
+
     /// The keys that work in the palette, with what they do.
     fn palette_keys(&self, window: Option<SavesWindow>) -> Vec<(String, &'static str)> {
-        let mut keys = vec![("↑ ↓".to_owned(), "Navigate"), ("Enter".into(), "Open")];
+        let picks_icon = (self.ui.palette.as_ref()).is_some_and(|palette| palette.icons);
+        let enter = if picks_icon { "Use" } else { "Open" };
+        let mut keys = vec![("↑ ↓".to_owned(), "Navigate"), ("Enter".into(), enter)];
         if let Some(window) = window {
             let config = self.saves.config();
             for (command, name) in [
@@ -101,7 +134,9 @@ impl Desktop {
             if let Some(chord) = config.keys(Command::EnterSearch).next() {
                 keys.push((chord.to_string(), "Search"));
             }
-        } else if let Some(palette) = &self.ui.palette {
+        } else if let Some(palette) = &self.ui.palette
+            && !picks_icon
+        {
             let prefixes = palette.prefixes().iter();
             keys.extend(prefixes.map(|(sign, name)| ((*sign).to_owned(), *name)));
         }
@@ -123,7 +158,8 @@ impl Desktop {
         let total_items = palette.items.len();
         let shown_items = palette.picked.len();
         let query_empty = query.trim().is_empty();
-        let count_badge = only_items.then(|| {
+        let picks_icon = palette.icons;
+        let count_badge = (only_items && !picks_icon).then(|| {
             if query_empty {
                 format!("{total_items}")
             } else {
@@ -137,7 +173,10 @@ impl Desktop {
         let viewport_h = scale::units(window.viewport_size().height);
         let max_rows = ((viewport_h * 0.72 - 104.).max(RESULT * 3.) / RESULT).floor() as usize;
         let visible_rows = count.clamp(1, max_rows.max(3));
-        let results_h = if count == 0 {
+        let results_h = if picks_icon {
+            // The same while a search runs.
+            dp(max_rows.clamp(3, 8) as f32 * RESULT + 16.)
+        } else if count == 0 {
             dp(56.)
         } else {
             dp(visible_rows as f32 * RESULT + 16.)
@@ -160,7 +199,10 @@ impl Desktop {
             });
         }
         let scroll = self.ui.lists.entry("palette".into()).or_default().clone();
-        let results = if count == 0 && query_empty {
+        let notice = picks_icon.then(|| self.icon_notice()).flatten();
+        let results = if count == 0 && picks_icon {
+            div().into_any_element()
+        } else if count == 0 && query_empty {
             div()
                 .px_5()
                 .py_2()
@@ -176,8 +218,12 @@ impl Desktop {
                 "palette-results",
                 count,
                 cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
-                    range
-                        .filter_map(|index| this.palette_row(index, cx))
+                    let icons: Vec<_> = (range.clone())
+                        .map(|index| this.icon_of_row(index, cx))
+                        .collect();
+                    let has_icons = icons.iter().any(Option::is_some);
+                    (range.zip(icons))
+                        .filter_map(|(index, icon)| this.palette_row(index, icon, has_icons, cx))
                         .collect()
                 }),
             )
@@ -253,7 +299,14 @@ impl Desktop {
                                         .gap_2()
                                         .whitespace_nowrap()
                                         .children(keys)
-                                        .child(div().flex_1())
+                                        .child(div().flex_1().min_w_0().children(notice.map(
+                                            |(text, is_error)| {
+                                                let line = muted(text).text_size(dp(12.));
+                                                line.truncate().when(is_error, |line| {
+                                                    line.text_color(Theme::global(cx).danger)
+                                                })
+                                            },
+                                        )))
                                         .child(kbd("Esc"))
                                         .child(muted("Close").text_size(dp(12.))),
                                 ),

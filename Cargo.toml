@@ -11,7 +11,7 @@ workspace = true
 [features]
 default = ["distributable"]
 # Everything a published binary may contain.
-distributable = ["inspector", "viewer3d", "unpacker", "oodle", "bundled-keys", "overlay"]
+distributable = ["inspector", "viewer3d", "unpacker", "oodle", "bundled-keys", "overlay", "emotes"]
 # "Bosses & AI": enemy list, AI flowcharts, attack timelines and strategy
 # notes, plus `veyveytool inspect` and `veyveytool notes`.
 inspector = [
@@ -38,6 +38,10 @@ oodle = [
 # it (`veyveytool agent overlay`). Without a Windows Rust target the build
 # still succeeds, with a warning and without the DLL.
 overlay = ["veyveytool-core/overlay-bundle"]
+# 7TV emotes and AVIF files as icons: the search, the AVIF decoder and what
+# plays them. Without it there are the built-in icons, and emotes chosen in
+# another build are kept but not drawn.
+emotes = ["dep:veyveytool-emotes", "dep:veyveytool-avif", "dep:image"]
 # Compile BinderKeys' archive keys and filename dictionaries into the binary.
 bundled-keys = ["veyveytool-unpacker?/bundled-keys", "veyveytool-inspector?/bundled-keys"]
 
@@ -54,11 +58,14 @@ anyhow = "1"
 clap = { version = "4.6", features = ["derive"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net"] }
 veyveytool-arena = { path = "crates/arena", optional = true }
+veyveytool-avif = { path = "crates/avif", optional = true }
 veyveytool-camera = { path = "crates/camera" }
 veyveytool-core = { path = "crates/core", default-features = false }
 veyveytool-update = { path = "crates/update" }
 veyveytool-fights = { path = "crates/fights" }
+veyveytool-emotes = { path = "crates/emotes", optional = true }
 veyveytool-fuzzy = { path = "crates/fuzzy" }
+veyveytool-icons = { path = "crates/icons" }
 veyveytool-hits = { path = "crates/hits" }
 veyveytool-hit-post = { path = "crates/hit-post" }
 veyveytool-hotkeys = { path = "crates/hotkeys" }

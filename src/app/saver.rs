@@ -26,6 +26,8 @@ pub(super) enum SaveTarget {
     Tallies,
     /// How the splits look in the Hits tab.
     HitLook,
+    /// What has an icon.
+    Icons,
     /// Detached windows and canvas views in session.sqlite.
     Session,
     ActNames,
@@ -52,6 +54,7 @@ struct Data {
     instances: anyhow::Result<veyveytool_core::maps::instances::Instances>,
     runs: anyhow::Result<veyveytool_runs::Runs>,
     tallies: anyhow::Result<std::collections::BTreeMap<String, veyveytool_hits::Tally>>,
+    icons: anyhow::Result<veyveytool_icons::Icons>,
 }
 
 /// What `session.sqlite` holds: how things were left, not data.
@@ -131,6 +134,7 @@ impl Data {
             instances: veyveytool_core::maps::instances::Instances::load(),
             runs: veyveytool_core::saves::load_runs(),
             tallies: veyveytool_core::hits::load_tallies(),
+            icons: veyveytool_core::icons::load(),
         })
     }
 }
@@ -188,6 +192,7 @@ impl SaveTarget {
             Self::MapInstances => "map notes",
             Self::Runs => "runs",
             Self::Tallies => "hits",
+            Self::Icons => "icons",
             Self::Session => "window positions",
             Self::ActNames => "act names",
             Self::Hotkeys => "hotkeys",
@@ -355,6 +360,10 @@ impl Desktop {
                 let look = self.hits.look.clone();
                 Box::new(move || veyveytool_core::hits::save_look(&look).map(|()| Vec::new()))
             }
+            SaveTarget::Icons => {
+                let icons = self.icons.all.clone();
+                Box::new(move || veyveytool_core::icons::save(&icons).map(|()| Vec::new()))
+            }
             SaveTarget::Workspaces => {
                 let workspaces = self.workspaces.store.clone();
                 Box::new(move || veyveytool_core::custom::save(&workspaces).map(|()| Vec::new()))
@@ -491,6 +500,10 @@ impl Desktop {
                     Ok(tallies) => self.hits.board = veyveytool_hits::Board::new(tallies),
                     Err(error) => failed(SaveTarget::Tallies, error),
                 }
+                match stored.icons {
+                    Ok(icons) => self.icons.all = icons,
+                    Err(error) => failed(SaveTarget::Icons, error),
+                }
             }
             Err(error) => {
                 self.acts.failed = true;
@@ -501,6 +514,7 @@ impl Desktop {
                     SaveTarget::MapInstances,
                     SaveTarget::Runs,
                     SaveTarget::Tallies,
+                    SaveTarget::Icons,
                 ]);
                 problems.push(format!("Open user data: {error:#}"));
             }

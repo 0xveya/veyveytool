@@ -4,6 +4,15 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.6.3 — unreleased
+
+### Added
+
+- Your own icons for workspaces, moving ones too: 7TV emotes, AVIF files or one
+  of the app's icons. Right-click one and choose "Change icon…". Search 7TV by a
+  part of a name, typos allowed, or paste a link, an emote's ID or a file's path.
+  Icons work offline afterwards.
+
 ## 0.6.2 — 2026-12-25
 
 Boss stats, recording boss fights and the fixes in this version are by

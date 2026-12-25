@@ -418,20 +418,10 @@ impl Desktop {
             .ghost()
             .accessibility_label("Workspace icon")
             .tooltip("Change icon")
-            .child(workspace_icon(workspace))
+            .child(self.workspace_icon(workspace))
             .dropdown_menu(move |mut menu, _, _| {
-                for glyph in WORKSPACE_GLYPHS {
-                    menu = menu.item(
-                        Desktop::menu_action(
-                            &desktop,
-                            glyph_label(glyph),
-                            Action::SetGlyph(id, glyph),
-                        )
-                        .icon(icon(glyph)),
-                    );
-                }
                 menu = menu
-                    .separator()
+                    .item(icons::change_icon(&desktop, icons::workspace(id)).icon(icon("search")))
                     .item(
                         Desktop::menu_action(&desktop, "Paste image", Action::PasteImage(id))
                             .icon(icon("paste")),
