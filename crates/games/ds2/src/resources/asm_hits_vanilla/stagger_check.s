@@ -4,7 +4,7 @@ mov edx, DWORD PTR [esi+0x10]
 cmp cl, 0x2
 jne early_exit
 push eax
-mov eax, ds:[game_manager_imp]
+mov eax, [game_manager_imp]
 test eax, eax
 je exit
 mov eax, DWORD PTR [eax+0x74]
@@ -14,7 +14,7 @@ cmp eax, DWORD PTR [esi+0x10]
 jne exit
 cmp DWORD PTR [ebp-0x180], 0x0
 je exit
-inc DWORD PTR ds:[hits]
+inc DWORD PTR [hits]
 exit:
 pop eax
 early_exit:

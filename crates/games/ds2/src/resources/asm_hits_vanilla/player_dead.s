@@ -1,5 +1,5 @@
 # From AutoHitCounter, see LICENSE.AutoHitCounter.
-mov eax, ds:[game_manager_imp]
+mov eax, [game_manager_imp]
 test eax, eax
 je dead
 mov eax, DWORD PTR [eax+0x74]
