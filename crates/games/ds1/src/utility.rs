@@ -3,7 +3,10 @@ use {
     veyveytool_game::{toggle_command, unit_command, value_command},
     veyveytool_memory::{
         address::{ChainReadExt, Pointer},
-        sys::{self, sys_error::SysResult},
+        sys::{
+            self,
+            sys_error::{SysError, SysResult},
+        },
     },
 };
 
@@ -75,6 +78,16 @@ value_command!(Brightness, f32 {
         anyhow::ensure!(val.is_finite() && val >= 0.0, "brightness must be finite and nonnegative");
         Ok(render().add_offset(0x350).write([val; 3])?)
     }
+});
+
+value_command!(GameSpeed, f32 {
+    get: {
+        crate::camera::game_speed().map_err(|error| {
+            let unsupported = SysError::UnsupportedFeature { feature: "Game speed" };
+            error.downcast().unwrap_or(unsupported)
+        })
+    }
+    set(val): { crate::camera::set_game_speed(val) }
 });
 
 toggle_command!(StopFourKings {

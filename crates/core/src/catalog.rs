@@ -135,6 +135,7 @@ mod darksouls1_controls {
         Command::Toggle(&darksouls1::debug_draw::DrawEvents),
         Command::Toggle(&darksouls1::debug_draw::DrawSoundView),
         Command::Value(ValCmd::F32(&darksouls1::noclip::NoClipSpeed)),
+        Command::Value(ValCmd::F32(&darksouls1::utility::GameSpeed)),
         Command::Value(ValCmd::F32(&darksouls1::utility::Brightness)),
         Command::Value(ValCmd::U32(&darksouls1::player::NewGame)),
         Command::Value(ValCmd::U32(&darksouls1::travel::LastBonfire)),

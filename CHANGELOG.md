@@ -17,6 +17,7 @@ since your build.
 - The target view in Dark Souls II shows poison, toxic and bleed, damage taken
   per element, and "Live" lights up the attack it does. Its chart can make the
   enemy you target repeat an attack.
+- Dark Souls Remastered has a game speed outside the camera.
 
 ### Fixed
 
