@@ -1,6 +1,13 @@
 //! The commands of a feature: switches, values and buttons.
 use super::*;
 
+/// A command with its value in the game.
+pub(super) struct Shown {
+    pub(super) index: usize,
+    pub(super) command: &'static Command,
+    pub(super) value: String,
+}
+
 /// A command with what's shown and typed for it.
 struct ControlRow<'a> {
     context: FeatureContext,
@@ -11,97 +18,107 @@ struct ControlRow<'a> {
     ready: bool,
 }
 
+/// Which panes of a feature are shown together. What has no pane of its own is
+/// in another one, so nothing is out of reach in older layouts and workspaces.
+#[derive(Clone, Copy)]
+struct Beside {
+    values: bool,
+    actions: bool,
+}
+
 impl Desktop {
+    fn panes_beside(&mut self, context: FeatureContext, scope: Scope) -> Beside {
+        let panes: Vec<_> = match scope {
+            Scope::Custom(id) => (self.workspaces.store.get(id))
+                .and_then(|workspace| workspace.layout.as_ref())
+                .map(|layout| layout.values())
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(Slot::context)
+                .filter(|(other, _)| *other == context)
+                .map(|(_, pane)| pane)
+                .collect(),
+            Scope::Feature(_) => (self.absent_panes(context).into_iter())
+                .chain(
+                    (self.workspace.ensure(context).layout.as_ref())
+                        .map(|layout| layout.values())
+                        .unwrap_or_default(),
+                )
+                .collect(),
+        };
+        Beside {
+            values: panes.contains(&Pane::Control(ControlPane::Values)),
+            actions: panes.contains(&Pane::Control(ControlPane::Actions)),
+        }
+    }
+
     pub(super) fn controls_view(
         &mut self,
         context: FeatureContext,
         kind: ControlPane,
+        scope: Scope,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let beside = self.panes_beside(context, scope);
         let feature = self.workspace.ensure(context);
-        let filter = feature.filter.to_lowercase();
+        let filter = feature.filter.trim().to_lowercase();
         let inputs = feature.inputs.clone();
         let ready = self.controls_ready(context);
-        let values = self
-            .snapshot
-            .values
-            .iter()
-            .find(|(s, _)| *s == context.section)
-            .map(|(_, v)| v.clone())
+        let values = (self.snapshot.values.iter())
+            .find(|(section, _)| *section == context.section)
+            .map(|(_, values)| values.clone())
             .unwrap_or_default();
-        let mut content = column().px_3().py_1();
-        let mut rows = Vec::new();
-        // One-shot actions (Die, Rest, Kill…) read best as named buttons.
-        let mut units = Vec::new();
-        for (index, command) in catalog::controls(context.game, context.section)
-            .iter()
+        let shown: Vec<Shown> = (catalog::controls(context.game, context.section).iter())
             .enumerate()
-        {
-            let name = command.to_string();
-            if !control_visible(kind, command) || !name.to_lowercase().contains(&filter) {
-                continue;
-            }
-            let value = values
-                .get(index)
-                .and_then(|v| v.clone())
-                .unwrap_or_default();
-            if matches!(command, Command::Unit(_)) {
-                units.push(
-                    self.button(
-                        format!("unit-{index}"),
-                        name,
-                        Action::Control(context, index, false),
-                        ready,
-                        cx,
-                    )
-                    .when_some(self.landing_color(context, Some(index)), |s, color| {
-                        s.border_2().border_color(color)
-                    }),
-                );
-                continue;
-            }
-            let draft = inputs.get(index).cloned().unwrap_or_default();
-            let control = ControlRow {
-                context,
+            .filter(|(_, command)| control_visible(kind, command, context.section, beside))
+            .map(|(index, command)| Shown {
                 index,
                 command,
-                value: &value,
-                draft,
+                value: values.get(index).cloned().flatten().unwrap_or_default(),
+            })
+            .collect();
+        let shown = matching(context.section, shown, &filter);
+        let (tiles, rows): (Vec<_>, Vec<_>) = (shown.into_iter())
+            .partition(|shown| matches!(shown.command, Command::Toggle(_) | Command::Unit(_)));
+        let is_empty = tiles.is_empty() && rows.is_empty();
+        let width = self.pane_width(scope, Slot::pane(context, Pane::Control(kind)));
+        let mut content = column().px_3().pt_1().pb_3();
+        if !tiles.is_empty() {
+            let at = (context, kind, scope);
+            content = content.child(if kind == ControlPane::Actions {
+                self.action_buttons(at, &tiles, ready, cx)
+            } else {
+                self.tiles(at, &tiles, width - 24., ready, cx)
+            });
+        }
+        for (place, shown) in rows.iter().enumerate() {
+            let control = ControlRow {
+                context,
+                index: shown.index,
+                command: shown.command,
+                value: &shown.value,
+                draft: inputs.get(shown.index).cloned().unwrap_or_default(),
                 ready,
             };
-            rows.push(self.control_row(control, window, cx));
-        }
-        let is_empty = units.is_empty() && rows.is_empty();
-        if !units.is_empty() {
-            content = content.child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .py_3()
-                    .border_b_1()
-                    .border_color(rgb(DIVIDER))
-                    .children(units),
-            );
+            let line = self.control_row(control, window, cx);
+            content = content.child(line.when(place == 0 && !tiles.is_empty(), |s| s.mt_3()));
         }
         let shows_covenant = kind == ControlPane::Stats
             && context.section == Section::Player
             && context.game == Game::DarkSouls2
             && filter.is_empty();
-        content = content.children(rows);
         if shows_covenant {
             content = content.child(self.covenant_row(context, ready, window, cx));
-        } else if is_empty {
-            content = content.child(if filter.is_empty() {
-                muted("No controls in this pane.").into_any_element()
-            } else {
-                self.no_matches(context, Field::Filter, cx)
-            });
+        } else if is_empty && !filter.is_empty() {
+            content = content.child(self.no_matches(context, Field::Filter, cx));
         }
         if context.game == Game::DarkSouls1 {
-            content = self.append_ds1_controls(content, context, kind, window, cx);
+            content = self.append_ds1_controls(content, context, (kind, beside), window, cx);
+        } else if is_empty && filter.is_empty() && !shows_covenant {
+            content = content.child(muted("No controls in this pane."));
         }
+        let content = self.measured(context, kind, content);
         let scroll = self
             .ui
             .scrolls
@@ -129,6 +146,25 @@ impl Desktop {
                 || self.snapshot.connection.is_some() && self.snapshot.game == Some(context.game))
     }
 
+    /// The command line for a control, if it has one.
+    pub(super) fn copied_command(
+        &self,
+        context: FeatureContext,
+        command: &Command,
+    ) -> Option<String> {
+        if context.section == Section::AttachOptions {
+            return None;
+        }
+        let key = command.key().filter(|key| {
+            (veyveytool_core::game::commands(context.game).get_command(key)).is_some()
+        })?;
+        Some(search::cli(
+            context.game,
+            key,
+            veyveytool_core::action::template_value(command),
+        ))
+    }
+
     fn control_copy_button(
         &self,
         context: FeatureContext,
@@ -137,23 +173,12 @@ impl Desktop {
         name: &str,
         cx: &Context<Self>,
     ) -> Option<Div> {
-        if context.section == Section::AttachOptions {
-            return None;
-        }
-        let key = command.key().filter(|key| {
-            veyveytool_core::game::commands(context.game)
-                .get_command(key)
-                .is_some()
-        })?;
+        let text = self.copied_command(context, command)?;
         let button = self
             .button(
                 format!("copy-{index}"),
                 "",
-                Action::Go(Destination::Copy(search::cli(
-                    context.game,
-                    key,
-                    veyveytool_core::action::template_value(command),
-                ))),
+                Action::Go(Destination::Copy(text)),
                 true,
                 cx,
             )
@@ -191,23 +216,24 @@ impl Desktop {
             context,
             index,
             command,
-            value,
-            ready,
             ..
         } = control;
         let name = command.to_string();
+        // On the target's page they are all the target's.
+        let name = match name.strip_prefix("Target ") {
+            Some(name) if context.section == Section::Target => name.to_owned(),
+            _ => name,
+        };
         let copy = self.control_copy_button(context, index, command, &name, cx);
         let mut line = div()
             .group("control-row")
             .relative()
             .flex_shrink_0()
-            .min_h(dp(ROW_HEIGHT))
-            .py(dp(6.))
+            .min_h(dp(36.))
+            .py(dp(4.))
             .flex()
             .flex_col()
-            .justify_center()
-            .border_b_1()
-            .border_color(rgb(DIVIDER));
+            .justify_center();
         if let Some(color) = self.landing_color(context, Some(index)) {
             line = line.child(
                 div()
@@ -225,20 +251,6 @@ impl Desktop {
             .gap_2()
             .child(label(name.clone()).truncate())
             .children(copy);
-        if matches!(command, Command::Toggle(_)) {
-            let action = Action::Control(context, index, false);
-            return line.child(
-                row().gap_2().child(title).child(
-                    scale::switch(SharedString::from(format!("toggle-{index}")))
-                        .accessibility_label(name)
-                        .checked(value == "On")
-                        .disabled(!ready)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.action(action.clone(), window, cx)
-                        })),
-                ),
-            );
-        }
         let field = self.control_field(control, &name, window, cx);
         line.child(
             row()
@@ -328,13 +340,13 @@ impl Desktop {
             .ml_auto()
             .gap_1()
             .when(stat, |s| s.flex_shrink_0())
-            .when(!stat, |s| s.flex_1().min_w(dp(120.)).max_w(dp(340.)))
+            .when(!stat, |s| s.w(dp(168.)).flex_shrink_0())
             .when(stat, |s| {
                 s.child(step(self, format!("dec-{index}"), "remove", -1, "Decrease"))
             })
             .child(
                 div()
-                    .when(stat, |s| s.w(dp(72.)))
+                    .when(stat, |s| s.w(dp(64.)))
                     .when(!stat, |s| s.flex_1().min_w(dp(80.)))
                     .child(input),
             )
@@ -389,11 +401,13 @@ impl Desktop {
         &mut self,
         mut content: Div,
         context: FeatureContext,
-        kind: ControlPane,
+        (kind, beside): (ControlPane, Beside),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        if context.section == Section::Events && kind == ControlPane::Actions {
+        let with_values =
+            kind == ControlPane::Values || kind == ControlPane::Actions && !beside.values;
+        if context.section == Section::Events && with_values {
             let ready = self.controls_ready(context);
             let event_id = self.workspace.ensure(context).event_id.clone();
             content = content
@@ -445,9 +459,7 @@ impl Desktop {
             {
                 content = content.child(muted(format!("Soul level: {level}")));
             }
-            if kind == ControlPane::Actions
-                && let Some(position) = self.snapshot.ds1_position
-            {
+            if with_values && let Some(position) = self.snapshot.ds1_position {
                 content = content.child(muted(format_ds1_position(
                     position.coords,
                     position.angle,
@@ -459,13 +471,36 @@ impl Desktop {
     }
 }
 
-fn control_visible(kind: ControlPane, command: &Command) -> bool {
-    match kind {
-        ControlPane::Modifiers => matches!(command, Command::Toggle(_)),
-        ControlPane::Stats => matches!(command, Command::Stat(_)),
-        ControlPane::Actions => !matches!(command, Command::Toggle(_) | Command::Stat(_)),
-        _ => false,
+fn control_visible(kind: ControlPane, command: &Command, section: Section, beside: Beside) -> bool {
+    match command {
+        Command::Toggle(_) => kind == ControlPane::Modifiers,
+        Command::Stat(_) => kind == ControlPane::Stats,
+        // The buttons of a boss stand with its switches.
+        Command::Unit(_) if section == Section::Events && !beside.actions => {
+            kind == ControlPane::Modifiers
+        }
+        Command::Unit(_) => kind == ControlPane::Actions,
+        _ if beside.values => kind == ControlPane::Values,
+        _ => kind == ControlPane::Actions,
     }
+}
+
+/// The controls whose own name or group has the text of `filter`.
+fn matching(section: Section, mut shown: Vec<Shown>, filter: &str) -> Vec<Shown> {
+    if filter.is_empty() {
+        return shown;
+    }
+    let all = shown.iter().map(|shown| (shown.index, shown.command));
+    let in_group: Vec<usize> = (veyveytool_core::groups::grouped(section, all).into_iter())
+        .filter(|(title, _)| title.to_lowercase().contains(filter))
+        .flat_map(|(_, placed)| placed.into_iter().map(|control| control.index))
+        .collect();
+    shown.retain(|shown| {
+        let tile = matches!(shown.command, Command::Toggle(_) | Command::Unit(_));
+        shown.command.to_string().to_lowercase().contains(filter)
+            || tile && in_group.contains(&shown.index)
+    });
+    shown
 }
 
 fn format_ds1_position(coords: [f32; 3], angle: f32, block: u32) -> String {
@@ -483,8 +518,13 @@ fn format_ds1_position(coords: [f32; 3], angle: f32, block: u32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{ControlPane, catalog, control_visible, format_ds1_position};
-    use veyveytool_core::{domain::Section, game::GAMES};
+    use super::{
+        Beside, ControlPane, Shown, catalog, control_visible, format_ds1_position, matching,
+    };
+    use veyveytool_core::{
+        domain::Section,
+        game::{Command, GAMES, Game},
+    };
 
     #[test]
     fn format_ds1_position_falls_back_to_map_code_for_unknown_block() {
@@ -496,17 +536,51 @@ mod tests {
     }
 
     #[test]
-    fn every_control_is_in_one_pane() {
-        let panes = [
-            ControlPane::Modifiers,
-            ControlPane::Stats,
-            ControlPane::Actions,
-        ];
+    fn every_control_is_in_one_pane_whatever_is_open_beside_it() {
+        use ControlPane::{Actions, Modifiers, Stats, Values};
+        let sections = Section::ALL.into_iter();
         for game in GAMES {
-            for command in (Section::ALL.into_iter()).flat_map(|s| catalog::controls(game, s)) {
-                let shown = panes.iter().filter(|pane| control_visible(**pane, command));
-                assert_eq!(shown.count(), 1, "{game}: {command}");
+            for (section, command) in sections.clone().flat_map(|section| {
+                (catalog::controls(game, section).iter()).map(move |command| (section, command))
+            }) {
+                for (values, actions) in [(true, true), (true, false), (false, true)] {
+                    let beside = Beside { values, actions };
+                    let mut panes = vec![Modifiers, Stats];
+                    panes.extend(values.then_some(Values));
+                    panes.extend(actions.then_some(Actions));
+                    let shown = (panes.iter())
+                        .filter(|pane| control_visible(**pane, command, section, beside));
+                    let needs_actions = !actions
+                        && section != Section::Events
+                        && matches!(command, Command::Unit(_));
+                    assert_eq!(
+                        shown.count(),
+                        usize::from(!needs_actions),
+                        "{game}: {command}"
+                    );
+                }
             }
         }
+    }
+
+    #[test]
+    fn a_filter_finds_controls_by_name_and_by_group() {
+        let shown = |filter: &str| -> Vec<String> {
+            let controls = catalog::controls(Game::EldenRing, Section::Events).iter();
+            let shown = (controls.enumerate())
+                .map(|(index, command)| Shown {
+                    index,
+                    command,
+                    value: String::new(),
+                })
+                .collect();
+            (matching(Section::Events, shown, filter).iter())
+                .map(|shown| shown.command.to_string())
+                .collect()
+        };
+        assert_eq!(shown("rykard"), ["Rykard: No Mega Attack"]);
+        assert_eq!(shown("erdtree"), ["DLC Clear"]);
+        assert_eq!(shown("dancing lion").len(), 8);
+        assert!(shown("nothing like it").is_empty());
     }
 }

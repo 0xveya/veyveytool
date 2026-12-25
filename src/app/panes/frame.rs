@@ -1,6 +1,6 @@
-//! The chrome around a pane: a compact header that doubles as the drag handle,
+//! The chrome around a pane: a compact header that moves it by its title,
 //! with hover-revealed buttons to zoom it and to pop out, dock or remove it.
-use super::*;
+use super::{arrange::Arrange, *};
 
 pub(super) struct PaneFrame {
     pub(super) scope: Scope,
@@ -37,6 +37,13 @@ fn window_action(
     }
 }
 
+/// Tiles have headings of their own.
+fn has_headings(frame: &PaneFrame) -> bool {
+    use ControlPane::{Actions, Modifiers};
+    frame.host == Host::Feature
+        && matches!(frame.focus, Some((_, Pane::Control(Modifiers | Actions))))
+}
+
 impl Desktop {
     pub(super) fn pane_frame(
         &mut self,
@@ -55,9 +62,25 @@ impl Desktop {
             .or_insert_with(|| Rc::new(Cell::new(Bounds::default())))
             .clone();
         let focused = self.is_pane_focused(&frame);
-        let header = self.pane_header(&frame, &key, focused, cx);
+        let arranging =
+            focus.is_some_and(|(context, pane)| self.is_arranging(scope, context, pane));
+        let headings = has_headings(&frame);
+        let zoomed = self.panes.zoomed == Some((scope, slot));
+        let header =
+            (!headings || arranging || zoomed).then(|| self.pane_header(&frame, &key, focused, cx));
+        // While its layout is edited a pane is a card that moves as a whole;
+        // tiles are in cards of their own.
+        let body = if arranging && !headings {
+            self.movable_body(&frame, body, cx)
+        } else {
+            body
+        };
         // While dragging, only the outlined "Drop here" slot is accented.
         let focused = focused && self.panes.drag.as_ref().is_none_or(|d| !d.is_active());
+        // The panes of a page make up one surface. On a canvas and in a
+        // workspace they are cards, as they come from anywhere.
+        let is_controls = matches!(focus, Some((_, Pane::Control(_))));
+        let is_card = matches!(frame.host, Host::Custom(_));
         let hovered = self.panes.hovered_pane.clone();
         column()
             .id(SharedString::from(format!("pane-{key}")))
@@ -69,6 +92,10 @@ impl Desktop {
             // Clicking anywhere in a pane focuses it (capture phase, so the
             // click still reaches the control under the pointer).
             .capture_any_mouse_down(cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                if this.panes.in_use != Some((scope, slot)) {
+                    this.panes.in_use = Some((scope, slot));
+                    cx.notify();
+                }
                 if this.saves.has_keys != (slot == Slot::Saves) {
                     this.saves.has_keys = slot == Slot::Saves;
                     cx.notify();
@@ -82,31 +109,42 @@ impl Desktop {
             }))
             .relative()
             .size_full()
-            .bg(rgb(BG))
-            .border_1()
-            .border_color(rgb(if focused {
-                self.ui.appearance.accent()
-            } else {
-                BORDER
-            }))
+            .group("pane")
+            .bg(rgb(if arranging && !headings { SURFACE } else { BG }))
+            .when(is_card || focused, |s| {
+                s.border_1().border_color(rgb(if focused {
+                    self.ui.appearance.accent()
+                } else {
+                    BORDER
+                }))
+            })
             .rounded_md()
             .overflow_hidden()
-            .child(header)
+            .children(header)
             .child(body)
-            .on_prepaint(move |area, _, _| bounds.set(area))
+            .on_prepaint(move |area, window, _| {
+                // Tiles are laid out for the width the pane had.
+                if is_controls && bounds.get().size.width != area.size.width {
+                    window.on_next_frame(|window, _| window.refresh());
+                }
+                bounds.set(area);
+            })
             .into_any_element()
     }
 
+    /// Whether to mark a pane as the one in use. On a page that only matters
+    /// to the shortcuts that go from pane to pane.
     fn is_pane_focused(&mut self, frame: &PaneFrame) -> bool {
-        // While the Saves pane has the keys, no other pane is in use.
-        let saves_in_use = self.saves.has_keys
-            && matches!(frame.host, Host::Custom(id) if self.has_saves_pane(id));
-        if saves_in_use {
-            return frame.slot == Slot::Saves;
+        match frame.host {
+            Host::Custom(_) => self.panes.in_use == Some((frame.scope, frame.slot)),
+            Host::Detached => false,
+            Host::Feature => {
+                self.ui.modifiers.control
+                    && frame.focus.is_some_and(|(context, pane)| {
+                        self.workspace.ensure(context).focused == Some(pane)
+                    })
+            }
         }
-        frame
-            .focus
-            .is_some_and(|(context, pane)| self.workspace.ensure(context).focused == Some(pane))
     }
 
     /// The workspace of a scope, if its panes are shown on a canvas.
@@ -124,46 +162,35 @@ impl Desktop {
         focused: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
-        let PaneFrame { scope, slot, .. } = *frame;
+        let PaneFrame { scope, host, .. } = *frame;
+        let is_card = matches!(host, Host::Custom(_));
+        let arranging =
+            (frame.focus).is_some_and(|(context, pane)| self.is_arranging(scope, context, pane));
         row()
             .id(SharedString::from(format!("header-{key}")))
             .group("pane-header")
             .h(dp(32.))
             .flex_shrink_0()
-            .pl_2()
+            .pl(dp(12.))
             .pr_1()
             .gap_1()
-            .bg(rgb(SURFACE))
-            .border_b_1()
-            .border_color(rgb(BORDER))
+            .when(is_card, |s| {
+                s.bg(rgb(SURFACE)).border_b_1().border_color(rgb(BORDER))
+            })
             .child(
                 row()
                     .id(SharedString::from(format!("title-{key}")))
                     .flex_1()
                     .h_full()
                     .gap_1()
-                    // On a canvas the whole header picks the pane up.
-                    .when_some(self.canvas_of(scope), |s, id| {
-                        s.cursor_grab().on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                                this.canvas_begin_move(
-                                    id,
-                                    slot,
-                                    event.position,
-                                    event.modifiers.shift,
-                                );
-                                cx.stop_propagation();
-                                cx.notify();
-                            }),
-                        )
-                    })
-                    // Drag from the grip; the rest of the header only focuses.
-                    .child(self.pane_grip(frame, key, focused, cx))
+                    // The title moves the pane.
+                    .when(host != Host::Detached, |s| self.grab_pane(s, frame, cx))
                     .child(
                         label(frame.title.clone())
                             .text_size(dp(13.))
-                            .font_weight(FontWeight::MEDIUM)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .when(!is_card, |s| s.text_color(rgb(MUTED)))
+                            .when(focused, |s| s.text_color(rgb(self.ui.appearance.accent())))
                             .truncate(),
                     )
                     .children(
@@ -174,8 +201,9 @@ impl Desktop {
             .child(self.zoom_button(frame, key, cx))
             .children(window_action(frame).map(|(action, glyph, tip)| {
                 div()
-                    .opacity(0.)
-                    .group_hover("pane-header", |s| s.opacity(1.))
+                    .when(!arranging, |s| {
+                        s.opacity(0.).group_hover("pane-header", |s| s.opacity(1.))
+                    })
                     .child(
                         self.button(format!("window-{key}"), "", action, true, cx)
                             .accessibility_label(tip)
@@ -186,54 +214,62 @@ impl Desktop {
                             .tooltip(tip),
                     )
             }))
+            .children(arranging.then(|| self.hide_button(frame, cx)).flatten())
     }
 
-    fn pane_grip(
+    /// Makes an element pick its pane up.
+    fn grab_pane(
         &self,
+        element: Stateful<Div>,
         frame: &PaneFrame,
-        key: &str,
-        focused: bool,
         cx: &Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let PaneFrame {
-            scope, slot, host, ..
-        } = *frame;
-        let draggable = host != Host::Detached;
+    ) -> Stateful<Div> {
+        let PaneFrame { scope, slot, .. } = *frame;
         let title = frame.title.clone();
-        div()
-            .id(SharedString::from(format!("handle-{key}")))
-            .flex_shrink_0()
-            .h_full()
-            .flex()
-            .items_center()
-            .when(draggable, |s| s.cursor_grab())
-            .child(icon("grip").size(dp(16.)).text_color(rgb(if focused {
-                self.ui.appearance.accent()
-            } else {
-                MUTED
-            })))
-            .when(host == Host::Feature, |s| {
-                s.tooltip(|window, cx| {
-                    gpui::component::tooltip::Tooltip::new(
-                        "Drag to rearrange · drop outside the window to pop out",
-                    )
-                    .build(window, cx)
-                })
-            })
-            .when(draggable, |s| {
-                s.on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                        if let Some(id) = this.canvas_of(scope) {
-                            this.canvas_begin_move(id, slot, event.position, event.modifiers.shift);
-                            cx.stop_propagation();
-                        } else {
-                            this.begin_drag(scope, slot, title.clone(), event.position, window);
-                        }
-                        cx.notify();
-                    }),
-                )
-            })
+        element.cursor_grab().on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                if let Some(id) = this.canvas_of(scope) {
+                    this.canvas_begin_move(id, slot, event.position, event.modifiers.shift);
+                    cx.stop_propagation();
+                } else {
+                    this.begin_drag(scope, slot, title.clone(), event.position, window);
+                }
+                cx.notify();
+            }),
+        )
+    }
+
+    /// What is in a pane while the layout is edited: it moves the pane and
+    /// does nothing else.
+    fn movable_body(&self, frame: &PaneFrame, body: AnyElement, cx: &Context<Self>) -> AnyElement {
+        column()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .child(column().flex_1().min_h_0().opacity(0.6).child(body))
+            .child(self.grab_pane(self.cover(), frame, cx))
+            .into_any_element()
+    }
+
+    fn hide_button(&self, frame: &PaneFrame, cx: &Context<Self>) -> Option<Button> {
+        let (context, pane) = frame.focus?;
+        let hide = Arrange::Pane {
+            context,
+            pane,
+            shown: false,
+        };
+        Some(
+            self.icon_button(
+                "hide",
+                "close",
+                format!("Hide {}", frame.title),
+                Action::Arrange(hide),
+                true,
+                cx,
+            )
+            .xsmall(),
+        )
     }
 
     fn zoom_button(&self, frame: &PaneFrame, key: &str, cx: &Context<Self>) -> Div {

@@ -141,12 +141,12 @@ enum Action {
     /// Move a 3D view to this pane.
     #[cfg(feature = "viewer3d")]
     ShowHere(viewports::Place),
-    ShowLog(bool),
     EventRead(FeatureContext),
     EventWrite(FeatureContext, bool),
     Tool(veyveytool_core::utility::Tool, usize),
     ErFlask(veyveytool_core::game::eldenring::flask::Action),
     Covenant(u8),
+    Arrange(panes::arrange::Arrange),
     ResetLayout(FeatureContext),
     ApplyPreset(FeatureContext, String),
     SavePreset,
@@ -341,6 +341,7 @@ impl Desktop {
     ) -> Self {
         let launch::Preferences {
             pins,
+            pages,
             bindings,
             appearance,
             scale,
@@ -354,7 +355,10 @@ impl Desktop {
             mock: None,
             ui: state::UiState::new(pins, bindings, appearance, scale, focus, main_window),
             feedback: state::FeedbackState::default(),
-            panes: state::PaneState::default(),
+            panes: state::PaneState {
+                pages,
+                ..Default::default()
+            },
             workspaces: state::CustomWorkspaceState::default(),
             persistence: state::PersistenceState::default(),
             hotkeys: state::HotkeyState::default(),
@@ -546,6 +550,9 @@ impl Desktop {
         if !location.context.section.available(location.context.game) {
             location.context.section = Section::Player;
         }
+        if self.workspace.location != location {
+            self.panes.arranging = false;
+        }
         let existed = self
             .workspace
             .features
@@ -554,9 +561,10 @@ impl Desktop {
         self.workspace.open(location);
         self.save_settings_shown();
         if !existed {
+            let absent = self.absent_panes(self.context());
             self.workspace
                 .feature_mut()
-                .load_layout(&self.panes.layouts);
+                .load_layout(&self.panes.layouts, &absent);
         }
     }
 
@@ -769,7 +777,9 @@ impl Desktop {
                     this.ui.reorder = None;
                     cx.notify();
                 }
-                if (this.panes.drag.is_some() || this.panes.resize.is_some())
+                if (this.panes.drag.is_some()
+                    || this.panes.resize.is_some()
+                    || this.panes.group.is_some())
                     && this.pointer(event.position)
                 {
                     cx.notify();
@@ -983,8 +993,6 @@ impl Desktop {
     fn has_local_search(&self) -> bool {
         self.workspace.location.tab == Tab::Practice
             && !matches!(self.context().section, Section::Diagnostics | Section::Help)
-            && !(self.context().section == Section::Events
-                && self.workspace.feature().show_event_log)
     }
 
     fn open_history(&mut self, index: usize) {

@@ -138,10 +138,10 @@ impl Desktop {
             | Action::ImportActs => self.act_action(action, window, cx),
             Action::CancelHotkey => self.hotkeys.ds1_edit = None,
             Action::ConfirmHotkey(replace) => self.confirm_ds1_hotkey(replace),
-            Action::ShowLog(show) => self.workspace.feature_mut().show_event_log = show,
             Action::Tool(tool, index) => self.request(Request::Utility(tool, index)),
             Action::ErFlask(action) => self.request(Request::ErFlask(action)),
             Action::Covenant(index) => self.request(Request::Covenant(index)),
+            Action::Arrange(action) => self.arrange_action(action, cx),
             Action::SavePreset
             | Action::CancelPreset
             | Action::ConfirmPreset(_)
@@ -269,7 +269,10 @@ impl Desktop {
                 self.save_settings_shown();
                 self.settings.target = Some(section);
             }
-            Destination::EventLog => self.workspace.feature_mut().show_event_log = true,
+            Destination::EventLog => {
+                self.workspace.feature_mut().focused =
+                    Some(Pane::Control(veyveytool_core::workspace::ControlPane::Log));
+            }
         }
         // From the window of a detached pane, a page opens in the main one.
         if location.is_some()
@@ -585,10 +588,9 @@ impl Desktop {
             Action::CancelPreset => self.presets.name = None,
             Action::ConfirmPreset(context) => {
                 let name = self.presets.name.clone().unwrap_or_default();
-                let layout = self.workspace.ensure(context).layout.clone();
-                let (message, error) = match layout
+                let (message, error) = match (self.arranged_page(context))
                     .ok_or_else(|| anyhow::anyhow!("Dock popped-out panes before saving"))
-                    .and_then(|layout| self.presets.store.store(context, &name, layout))
+                    .and_then(|page| self.presets.store.store(context, &name, page))
                 {
                     Ok(()) => {
                         self.presets.name = None;
@@ -603,14 +605,15 @@ impl Desktop {
                 }
             }
             Action::ApplyPreset(context, name) => {
-                let feature = self.workspace.ensure(context);
-                let result = match &feature.layout {
-                    Some(current) => self.presets.store.resolve(context, &name, current),
+                let result = match self.arranged_page(context) {
+                    Some(current) => self.presets.store.resolve(context, &name, &current),
                     None => Err(anyhow::anyhow!("Dock popped-out panes first")),
                 };
                 let (message, error) = match result {
-                    Ok(layout) => {
+                    Ok((layout, page)) => {
                         self.workspace.ensure(context).layout = Some(layout);
+                        self.panes.pages.set(context, page);
+                        self.ui.measure += 1;
                         (format!("Applied layout “{name}”"), false)
                     }
                     Err(error) => (format!("{error:#}"), true),
@@ -618,6 +621,7 @@ impl Desktop {
                 self.set_status(message, error);
                 if !error {
                     self.store_layout(context, cx);
+                    self.save_now(saver::SaveTarget::Pages, cx);
                 }
             }
             Action::DeletePreset(context, name) => {
@@ -626,12 +630,11 @@ impl Desktop {
                 self.save_now(saver::SaveTarget::Presets, cx);
             }
             Action::ExportLayout(context) => {
-                let layout = self.workspace.ensure(context).layout.clone();
-                let (message, error) = match layout.map(|layout| {
+                let (message, error) = match self.arranged_page(context).map(|page| {
                     veyveytool_core::presets::Presets::export(
                         context,
                         &format!("{} layout", context.section.label()),
-                        &layout,
+                        &page,
                     )
                 }) {
                     Some(Ok(code)) => {
@@ -649,8 +652,7 @@ impl Desktop {
                     .read_from_clipboard()
                     .and_then(|item| item.text())
                     .unwrap_or_default();
-                let current = self.workspace.ensure(context).layout.clone();
-                let (message, error) = match current
+                let (message, error) = match (self.arranged_page(context))
                     .ok_or_else(|| anyhow::anyhow!("Dock popped-out panes first"))
                     .and_then(|current| self.presets.store.import(context, &text, &current))
                 {
@@ -666,9 +668,13 @@ impl Desktop {
                 }
             }
             Action::ResetLayout(context) => {
+                self.panes.pages.set(context, Default::default());
+                let absent = self.absent_panes(context);
                 let feature = self.workspace.ensure(context);
-                feature.layout = Some(feature.default_layout());
+                feature.layout = feature.default_without(&absent);
+                self.ui.measure += 1;
                 self.store_layout(context, cx);
+                self.save_now(saver::SaveTarget::Pages, cx);
             }
             _ => {}
         }

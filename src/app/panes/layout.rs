@@ -9,10 +9,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let layout = self
-            .workspace
-            .ensure(context)
-            .layout
-            .clone()
+            .fitted_layout(context)
             .map(|layout| map_layout(layout, |pane| Slot::pane(context, pane)));
         self.scope_view(Scope::Feature(context), layout, window, cx)
     }
@@ -66,14 +63,8 @@ impl Desktop {
                 let body = if slot == source {
                     div()
                         .size_full()
-                        .rounded_md()
-                        .border_2()
-                        .border_color(rgb(self.ui.appearance.accent()))
-                        .bg(rgba((self.ui.appearance.accent() << 8) | 0x12))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(muted("Drop here"))
+                        .rounded_lg()
+                        .bg(rgba((self.ui.appearance.accent() << 8) | 0x1f))
                         .into_any_element()
                 } else {
                     self.leaf_view(scope, slot, window, cx)
@@ -156,12 +147,9 @@ impl Desktop {
                     .h(dp(36.))
                     .px_3()
                     .gap_2()
-                    .bg(rgb(SURFACE))
-                    .border_1()
-                    .border_color(rgb(self.ui.appearance.accent()))
-                    .rounded_md()
+                    .bg(rgb(HOVER))
+                    .rounded_lg()
                     .shadow_lg()
-                    .child(icon("grip").text_color(rgb(self.ui.appearance.accent())))
                     .child(label(title).font_weight(FontWeight::MEDIUM).truncate()),
             );
         }
@@ -252,8 +240,9 @@ impl Desktop {
                     .flex_shrink_0()
                     .child(
                         div()
-                            .bg(rgb(BORDER))
-                            .group_hover("pane-resize", |s| s.bg(rgb(self.ui.appearance.accent())))
+                            .bg(rgb(self.ui.appearance.accent()))
+                            .opacity(0.)
+                            .group_hover("pane-resize", |s| s.opacity(1.))
                             .rounded_full()
                             .when(horizontal, |s| s.w(dp(32.)).h(dp(2.)))
                             .when(!horizontal, |s| s.h(dp(32.)).w(dp(2.))),

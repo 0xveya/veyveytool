@@ -1,0 +1,209 @@
+//! How a page was rearranged: the order of its groups, and what is hidden.
+//! Where its panes are is their layout.
+use crate::{
+    config,
+    presets::key,
+    workspace::{Context, Pane},
+};
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+const FILE: &str = "pages.toml";
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Arrangement {
+    /// Groups in the user's order. Those it doesn't name stay behind the one
+    /// they come after by default.
+    order: Vec<String>,
+    hidden: Vec<String>,
+    /// Hidden panes.
+    panes: Vec<Pane>,
+    /// Its panes have heights set by hand, instead of those of their contents.
+    pub sized: bool,
+}
+
+impl Arrangement {
+    pub fn is_hidden(&self, group: &str) -> bool {
+        self.hidden.iter().any(|other| other == group)
+    }
+
+    pub fn hidden_groups(&self) -> impl Iterator<Item = &str> {
+        self.hidden.iter().map(String::as_str)
+    }
+
+    pub fn hidden_panes(&self) -> &[Pane] {
+        &self.panes
+    }
+
+    pub fn show_group(&mut self, group: &str, shown: bool) {
+        self.hidden.retain(|other| other != group);
+        if !shown {
+            self.hidden.push(group.into());
+        }
+    }
+
+    pub fn show_pane(&mut self, pane: Pane, shown: bool) {
+        self.panes.retain(|other| *other != pane);
+        if !shown {
+            self.panes.push(pane);
+        }
+    }
+
+    /// Puts `groups`, which come in their default order, in the user's.
+    pub fn sort<T>(&self, groups: Vec<(&'static str, T)>) -> Vec<(&'static str, T)> {
+        let names: Vec<_> = groups.iter().map(|(name, _)| *name).collect();
+        let order = self.ordered(&names);
+        let mut groups = groups;
+        groups.sort_by_key(|(name, _)| order.iter().position(|other| other == name));
+        groups
+    }
+
+    fn ordered<'a>(&self, names: &[&'a str]) -> Vec<&'a str> {
+        let mut order: Vec<&str> = (self.order.iter())
+            .filter_map(|known| names.iter().copied().find(|name| name == known))
+            .collect();
+        for (index, name) in names.iter().enumerate() {
+            if order.contains(name) {
+                continue;
+            }
+            let after = (index.checked_sub(1).and_then(|before| names.get(before)))
+                .and_then(|before| order.iter().position(|other| other == before));
+            order.insert(after.map_or(0, |after| after + 1), name);
+        }
+        order
+    }
+
+    /// Moves a group next to another one of `names`, the groups beside each
+    /// other in their default order. Returns whether that changed anything.
+    pub fn move_group(&mut self, names: &[&str], group: &str, target: &str, before: bool) -> bool {
+        let old = self.ordered(names);
+        let mut new = old.clone();
+        let Some(from) = new.iter().position(|name| *name == group) else {
+            return false;
+        };
+        let moved = new.remove(from);
+        let Some(to) = new.iter().position(|name| *name == target) else {
+            return false;
+        };
+        new.insert(if before { to } else { to + 1 }, moved);
+        if new == old {
+            return false;
+        }
+        // Groups of the page's other panes stay known.
+        self.order.retain(|other| !names.contains(&other.as_str()));
+        self.order.extend(new.into_iter().map(String::from));
+        true
+    }
+}
+
+/// The arrangement of every page that isn't as it comes.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Arrangements {
+    pages: BTreeMap<String, Arrangement>,
+}
+
+impl Arrangements {
+    pub fn load() -> Result<Self> {
+        config::load(FILE)
+    }
+
+    pub fn save(&self) -> Result<()> {
+        config::save(FILE, self)
+    }
+
+    pub fn page(&self, context: Context) -> Arrangement {
+        self.pages.get(&key(context)).cloned().unwrap_or_default()
+    }
+
+    pub fn set(&mut self, context: Context, page: Arrangement) {
+        if page == Arrangement::default() {
+            self.pages.remove(&key(context));
+        } else {
+            self.pages.insert(key(context), page);
+        }
+    }
+
+    pub fn edit<T>(&mut self, context: Context, edit: impl FnOnce(&mut Arrangement) -> T) -> T {
+        let mut page = self.page(context);
+        let result = edit(&mut page);
+        self.set(context, page);
+        result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Arrangement, Arrangements, Context, Pane};
+    use crate::{domain::Section, workspace::ControlPane};
+    use veyveytool_games::Game;
+
+    const NAMES: [&str; 4] = ["Survive", "Infinite", "Stealth", "Damage"];
+
+    fn sorted(page: &Arrangement, names: &[&'static str]) -> Vec<&'static str> {
+        (page
+            .sort(names.iter().map(|name| (*name, ())).collect())
+            .iter())
+        .map(|(name, ())| *name)
+        .collect()
+    }
+
+    #[test]
+    fn a_group_goes_next_to_the_one_it_is_dropped_at() {
+        let mut page = Arrangement::default();
+        assert_eq!(sorted(&page, &NAMES), NAMES);
+        assert!(page.move_group(&NAMES, "Damage", "Infinite", true));
+        assert_eq!(
+            sorted(&page, &NAMES),
+            ["Survive", "Damage", "Infinite", "Stealth"]
+        );
+        assert!(!page.move_group(&NAMES, "Damage", "Survive", false));
+        assert!(!page.move_group(&NAMES, "Damage", "Damage", false));
+        assert!(!page.move_group(&NAMES, "Damage", "Torrent", false));
+        assert!(page.move_group(&NAMES, "Survive", "Stealth", false));
+        assert_eq!(
+            sorted(&page, &NAMES),
+            ["Damage", "Infinite", "Stealth", "Survive"]
+        );
+    }
+
+    #[test]
+    fn groups_of_a_later_version_come_after_their_neighbor() {
+        let mut page = Arrangement::default();
+        page.move_group(&NAMES, "Damage", "Survive", true);
+        let now = ["New", "Survive", "Infinite", "Newer", "Stealth", "Damage"];
+        assert_eq!(
+            sorted(&page, &now),
+            ["New", "Damage", "Survive", "Infinite", "Newer", "Stealth"]
+        );
+        // Moving those of one pane keeps the order in the others.
+        page.move_group(&["Heal", "Position"], "Position", "Heal", true);
+        assert_eq!(sorted(&page, &["Heal", "Position"]), ["Position", "Heal"]);
+        assert_eq!(sorted(&page, &NAMES)[0], "Damage");
+    }
+
+    #[test]
+    fn pages_are_kept_only_while_they_differ() {
+        let context = Context {
+            game: Game::EldenRing,
+            section: Section::Player,
+        };
+        let stats = Pane::Control(ControlPane::Stats);
+        let mut pages = Arrangements::default();
+        pages.edit(context, |page| {
+            page.show_group("Torrent", false);
+            page.show_pane(stats, false);
+        });
+        let text = toml::to_string(&pages).unwrap();
+        let read: Arrangements = toml::from_str(&text).unwrap();
+        assert!(read.page(context).is_hidden("Torrent"));
+        assert_eq!(read.page(context).hidden_panes(), [stats]);
+        pages.edit(context, |page| {
+            page.show_group("Torrent", true);
+            page.show_pane(stats, true);
+        });
+        assert!(pages.pages.is_empty());
+    }
+}

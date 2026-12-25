@@ -1,6 +1,7 @@
 //! Named, shareable pane layouts per game feature.
 
 use crate::{
+    arrangement::Arrangement,
     layout::Layout,
     route::game_id,
     share,
@@ -16,6 +17,9 @@ pub struct Preset {
     pub key: String,
     pub name: String,
     pub layout: Layout<Pane>,
+    /// The order of its groups, and what is hidden.
+    #[serde(default)]
+    pub page: Arrangement,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -28,8 +32,18 @@ pub fn key(context: Context) -> String {
     format!("{}/{}", game_id(context.game), context.section.label())
 }
 
-fn same_panes(a: &Layout<Pane>, b: &Layout<Pane>) -> bool {
-    a.same_panes(b)
+/// A layout with what else was rearranged.
+pub type Page = (Layout<Pane>, Arrangement);
+
+/// Whether both have the same panes, shown or hidden.
+fn same_panes((a, page): &Page, (b, other): &Page) -> bool {
+    let all = |layout: &Layout<Pane>, page: &Arrangement| {
+        let mut panes = layout.values();
+        panes.extend(page.hidden_panes());
+        panes.sort_by_key(|pane| format!("{pane:?}"));
+        panes
+    };
+    all(a, page) == all(b, other)
 }
 
 impl Presets {
@@ -48,8 +62,8 @@ impl Presets {
         self.entries.iter().filter(move |p| p.key == key)
     }
 
-    /// Save `layout` under `name`, replacing a preset with the same name.
-    pub fn store(&mut self, context: Context, name: &str, layout: Layout<Pane>) -> Result<()> {
+    /// Save `page` under `name`, replacing a preset with the same name.
+    pub fn store(&mut self, context: Context, name: &str, page: Page) -> Result<()> {
         let name = name.trim();
         ensure!(
             !name.is_empty() && name.chars().count() <= 40,
@@ -60,7 +74,8 @@ impl Presets {
         self.entries.push(Preset {
             key,
             name: name.into(),
-            layout,
+            layout: page.0,
+            page: page.1,
         });
         Ok(())
     }
@@ -71,43 +86,34 @@ impl Presets {
     }
 
     /// A layout preset usable for `current`, or an explanation why not.
-    pub fn resolve(
-        &self,
-        context: Context,
-        name: &str,
-        current: &Layout<Pane>,
-    ) -> Result<Layout<Pane>> {
+    pub fn resolve(&self, context: Context, name: &str, current: &Page) -> Result<Page> {
         let preset = self
             .for_context(context)
             .find(|p| p.name == name)
             .ok_or_else(|| anyhow::anyhow!("Layout “{name}” no longer exists"))?;
+        let mut page = (preset.layout.clone(), preset.page.clone());
         ensure!(
-            same_panes(&preset.layout, current),
+            same_panes(&page, current),
             "“{name}” uses different panes; dock popped-out panes first"
         );
-        let mut layout = preset.layout.clone();
-        layout.normalize();
-        Ok(layout)
+        page.0.normalize();
+        Ok(page)
     }
 
-    pub fn export(context: Context, name: &str, layout: &Layout<Pane>) -> Result<String> {
+    pub fn export(context: Context, name: &str, page: &Page) -> Result<String> {
         share::encode(
             KIND,
             &Preset {
                 key: key(context),
                 name: name.into(),
-                layout: layout.clone(),
+                layout: page.0.clone(),
+                page: page.1.clone(),
             },
         )
     }
 
     /// Import a shared layout for `context`; returns its name.
-    pub fn import(
-        &mut self,
-        context: Context,
-        code: &str,
-        current: &Layout<Pane>,
-    ) -> Result<String> {
+    pub fn import(&mut self, context: Context, code: &str, current: &Page) -> Result<String> {
         let preset: Preset = share::decode(KIND, code)?;
         preset.layout.validate()?;
         ensure!(
@@ -116,13 +122,13 @@ impl Presets {
             preset.key,
             key(context)
         );
+        let page = (preset.layout, preset.page);
         ensure!(
-            same_panes(&preset.layout, current),
+            same_panes(&page, current),
             "That layout uses different panes than this feature"
         );
-        let name = preset.name.clone();
-        self.store(context, &name, preset.layout)?;
-        Ok(name)
+        self.store(context, &preset.name, page)?;
+        Ok(preset.name)
     }
 }
 
@@ -138,7 +144,10 @@ mod tests {
             game: Game::EldenRing,
             section: Section::Player,
         };
-        let layout = Feature::new(context).default_layout();
+        let layout = (
+            Feature::new(context).default_layout(),
+            Arrangement::default(),
+        );
         let mut presets = Presets::default();
         presets.store(context, "Speedrun", layout.clone()).unwrap();
         assert!(presets.resolve(context, "Speedrun", &layout).is_ok());
@@ -151,9 +160,23 @@ mod tests {
         };
         assert!(
             friend
-                .import(other, &code, &Feature::new(other).default_layout())
+                .import(
+                    other,
+                    &code,
+                    &(Feature::new(other).default_layout(), Arrangement::default())
+                )
                 .is_err()
         );
+        // One with a hidden pane goes with a page that shows it, and back.
+        let stats = Pane::Control(crate::workspace::ControlPane::Stats);
+        let mut page = Arrangement::default();
+        page.show_pane(stats, false);
+        let less = (layout.0.clone().without(stats).unwrap(), page);
+        presets.store(context, "Less", less.clone()).unwrap();
+        let resolved = presets.resolve(context, "Less", &layout).unwrap();
+        assert_eq!(resolved.1.hidden_panes(), [stats]);
+        assert!(presets.resolve(context, "Speedrun", &less).is_ok());
+        presets.remove(context, "Less");
         presets.remove(context, "Speedrun");
         assert_eq!(presets.for_context(context).count(), 0);
     }

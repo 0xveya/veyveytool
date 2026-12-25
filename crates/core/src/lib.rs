@@ -15,6 +15,7 @@ pub mod domain;
 pub mod ds1_hotkeys;
 pub mod ds1_practice;
 pub mod ds1_skin;
+pub mod groups;
 pub mod hotkey;
 pub mod input;
 pub mod ipc;
@@ -30,6 +31,7 @@ pub use veyveytool_games as game;
 /// Toolkit-independent layouts and share codes, re-exported for compatibility.
 pub use veyveytool_workspaces::{layout, scope, share};
 pub mod appearance;
+pub mod arrangement;
 pub mod events;
 pub mod facts;
 pub mod keybind;

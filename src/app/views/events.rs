@@ -3,15 +3,22 @@ use error_log::LoggedError;
 use std::{rc::Rc, sync::Arc};
 use veyveytool_core::events::{Action as Log, EventRow, clock};
 
+/// How tall a line of the log is.
+const LOG_ROW: f32 = 30.;
+
 impl Desktop {
-    pub(super) fn events_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::app) fn events_view(
+        &mut self,
+        context: FeatureContext,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         // The service keeps its logging flag across process loss; without a
         // connection nothing is being recorded.
         let recording = self.snapshot.logging && self.snapshot.connection.is_some();
         let errors = self.feedback.errors.clone();
         let events = self.snapshot.events.clone();
         let total = events.len() + errors.len();
-        let filter = self.workspace.feature().filter.trim().to_lowercase();
+        let filter = self.workspace.ensure(context).filter.trim().to_lowercase();
         let filtered = !filter.is_empty();
         // A flag-only log needs no index until a filter is applied.
         let matches =
@@ -20,7 +27,8 @@ impl Desktop {
         let mut view = column()
             .flex_1()
             .min_h_0()
-            .gap_1()
+            .px_3()
+            .pb_2()
             .child(self.log_toolbar(recording, total, cx));
         if count == 0 {
             view = view.child(muted(if filtered && total > 0 {
@@ -69,70 +77,79 @@ impl Desktop {
     fn log_toolbar(&self, recording: bool, total: usize, cx: &Context<Self>) -> Div {
         let connected = self.connected();
         let has_events = !self.snapshot.events.is_empty();
+        let count = format!("{total} {}", if total == 1 { "event" } else { "events" });
         row()
-            .gap_2()
+            .flex_wrap()
+            .gap_1()
             .pb_2()
-            .child(self.button(
-                "log-toggle",
-                if self.snapshot.logging {
-                    "Stop logging"
+            .child(
+                self.button(
+                    "log-toggle",
+                    if self.snapshot.logging {
+                        "Stop"
+                    } else {
+                        "Record"
+                    },
+                    Action::Log(Log::Toggle),
+                    connected,
+                    cx,
+                )
+                .small()
+                .icon(if self.snapshot.logging {
+                    icon("stop").size(dp(14.))
                 } else {
-                    "Start logging"
-                },
-                Action::Log(Log::Toggle),
-                connected,
-                cx,
-            ))
-            .child(self.button(
-                "log-clear",
-                "Clear history",
-                Action::Log(Log::Clear),
-                connected && has_events,
-                cx,
-            ))
-            .child(self.button(
-                "log-duplicates",
-                if self.snapshot.duplicates {
-                    "Hide duplicates"
-                } else {
-                    "Show duplicates"
-                },
-                Action::Log(Log::Duplicates),
-                connected,
-                cx,
-            ))
-            .child(self.button(
-                "log-export",
-                "Export flags",
-                Action::Log(Log::Export),
-                connected && has_events,
-                cx,
-            ))
+                    icon("dot").size(dp(14.)).text_color(rgb(0xf85149))
+                }),
+            )
+            .child(
+                self.button(
+                    "log-duplicates",
+                    "Duplicates",
+                    Action::Log(Log::Duplicates),
+                    connected,
+                    cx,
+                )
+                .small()
+                .ghost()
+                .selected(self.snapshot.duplicates),
+            )
+            .child(
+                self.button(
+                    "log-export",
+                    "Export",
+                    Action::Log(Log::Export),
+                    connected && has_events,
+                    cx,
+                )
+                .small()
+                .ghost(),
+            )
+            .child(
+                self.button(
+                    "log-clear",
+                    "Clear",
+                    Action::Log(Log::Clear),
+                    connected && has_events,
+                    cx,
+                )
+                .small()
+                .ghost(),
+            )
             .when(!self.feedback.errors.is_empty(), |row| {
                 row.child(
                     Button::new("log-clear-errors")
                         .label("Clear errors")
+                        .small()
+                        .ghost()
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.clear_errors();
                             cx.notify();
                         })),
                 )
             })
-            .child(div().flex_1())
-            .child(
-                row()
-                    .gap_2()
-                    .items_center()
-                    .when(recording, |row| {
-                        row.child(div().size(dp(8.)).rounded_full().bg(rgb(0xf85149)))
-                    })
-                    .child(muted(format!(
-                        "{} · {} {}",
-                        if recording { "Recording" } else { "Stopped" },
-                        total,
-                        if total == 1 { "event" } else { "events" }
-                    ))),
-            )
+            .when(recording || total > 0, |row| {
+                row.child(muted(count).text_size(dp(12.)).ml_auto())
+            })
     }
 
     /// The rows that pass `filter`, worked out again only once the log or the
@@ -207,11 +224,15 @@ fn log_line(id: impl Into<ElementId>, at_ms: i64) -> Stateful<Div> {
     row()
         .id(id)
         .w_full()
-        .h(dp(ROW_HEIGHT))
-        .gap_4()
-        .border_b_1()
-        .border_color(rgb(DIVIDER))
-        .child(muted(clock(at_ms)).w(dp(100.)))
+        .h(dp(LOG_ROW))
+        .gap_3()
+        .group("log-line")
+        .child(
+            muted(clock(at_ms))
+                .text_size(dp(12.))
+                .w(dp(84.))
+                .flex_shrink_0(),
+        )
 }
 
 fn event_row(
@@ -221,12 +242,15 @@ fn event_row(
     desktop: Entity<Desktop>,
 ) -> AnyElement {
     log_line(("event", index), event.at_ms)
-        .child(label(event.flag.to_string()).flex_1())
-        .child(if event.state { "Set" } else { "Clear" })
+        .child(label(event.flag.to_string()))
         .child(
             Button::new(("exclude", index))
-                .label("Exclude flag")
+                .label("Exclude")
                 .ghost()
+                .xsmall()
+                .opacity(0.)
+                .group_hover("log-line", |s| s.opacity(1.))
+                .tab_stop(false)
                 .disabled(!connected)
                 .on_click(move |_, window, cx| {
                     desktop.update(cx, |this, cx| {
@@ -234,6 +258,12 @@ fn event_row(
                     })
                 }),
         )
+        .child(div().flex_1())
+        .child(if event.state {
+            label("Set")
+        } else {
+            muted("Clear")
+        })
         .into_any_element()
 }
 
@@ -250,7 +280,10 @@ fn error_row(
         .child(
             Button::new(("copy-error", index))
                 .ghost()
-                .label("Copy diagnostics")
+                .xsmall()
+                .icon(icon("copy").size(dp(14.)))
+                .tooltip("Copy diagnostics")
+                .accessibility_label("Copy diagnostics")
                 .on_click(move |_, _, cx| {
                     desktop.update(cx, |this, cx| this.copy_diagnostics(&error, cx))
                 }),

@@ -15,24 +15,20 @@ impl Desktop {
             .or_default()
             .clone();
         let content = |view: Div| {
-            if matches!(context.game, Game::DarkSouls1 | Game::EldenRing) {
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("target-{panel:?}")))
-                            .h_full()
-                            .overflow_y_scroll()
-                            .track_scroll(&target_scroll)
-                            .child(view),
-                    )
-                    .vertical_scrollbar(&target_scroll)
-                    .into_any_element()
-            } else {
-                view.into_any_element()
-            }
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .child(
+                    div()
+                        .id(SharedString::from(format!("target-{panel:?}")))
+                        .h_full()
+                        .overflow_y_scroll()
+                        .track_scroll(&target_scroll)
+                        .child(view),
+                )
+                .vertical_scrollbar(&target_scroll)
+                .into_any_element()
         };
         let mut view = column().gap_3().p_3();
         if context.game == Game::DarkSouls1 && panel == TargetPanel::Overview {
@@ -69,6 +65,7 @@ impl Desktop {
             if panel == TargetPanel::Activity {
                 view = view.child(self.act_share(context, cx));
             }
+            let view = self.measured(context, ControlPane::Target(panel), view);
             return content(view);
         };
         view = match panel {
@@ -88,6 +85,7 @@ impl Desktop {
         if panel == TargetPanel::Activity {
             view = view.child(self.act_share(context, cx));
         }
+        let view = self.measured(context, ControlPane::Target(panel), view);
         content(view)
     }
 
@@ -176,27 +174,25 @@ impl Desktop {
                     .build(window, cx)
                 },
             ));
-            for (name, value) in &target.defenses {
-                view = view.child(
-                    row()
-                        .min_h(dp(ROW_HEIGHT))
-                        .gap_2()
-                        .border_b_1()
-                        .border_color(rgb(DIVIDER))
-                        .child(muted(*name).w(dp(84.)))
-                        .child(label(format!("{:.0}%", value * 100.))),
-                );
-            }
+            view = view.child(
+                row()
+                    .flex_wrap()
+                    .gap_y_1()
+                    .children(target.defenses.iter().map(|(name, value)| {
+                        row()
+                            .w_1_2()
+                            .gap_2()
+                            .child(muted(*name).w(dp(84.)))
+                            .child(label(format!("{:.0}%", value * 100.)))
+                    })),
+            );
         }
         if !target.effects.is_empty() {
             view = view.child(label(format!("Effects  {}", target.effects.len())));
             for effect in &target.effects {
                 view = view.child(
                     row()
-                        .min_h(dp(ROW_HEIGHT))
                         .gap_2()
-                        .border_b_1()
-                        .border_color(rgb(DIVIDER))
                         .child(label(effect.id.to_string()).w(dp(84.)))
                         .child(muted(format_effect_time(effect.time_left))),
                 );
@@ -380,10 +376,7 @@ impl Desktop {
                     .unwrap_or_default();
                 view = view.child(
                     row()
-                        .min_h(dp(ROW_HEIGHT))
                         .gap_2()
-                        .border_b_1()
-                        .border_color(rgb(DIVIDER))
                         .child(muted("Last act").w(dp(84.)))
                         .child(
                             label(format!(
@@ -410,10 +403,7 @@ impl Desktop {
         }
         view.child(
             row()
-                .min_h(dp(ROW_HEIGHT))
                 .gap_2()
-                .border_b_1()
-                .border_color(rgb(DIVIDER))
                 .child(muted("Animation").w(dp(84.)))
                 .child(label(target.animation.clone().unwrap_or("—".into())).truncate()),
         )
@@ -545,20 +535,16 @@ impl Desktop {
         let mut view = column().px_3().py_1();
         if !attached || effects.is_empty() {
             view = view.child(muted(if attached {
-                "No active effects."
+                "No active effects"
             } else {
-                "Attach to see your active effects."
+                "Not attached"
             }));
-        } else {
-            view = view.child(muted(format!("{} active", effects.len())).py_1());
         }
         for (i, effect) in effects.iter().enumerate().filter(|_| attached) {
             view = view.child(
                 row()
-                    .min_h(dp(ROW_HEIGHT))
+                    .min_h(dp(36.))
                     .gap_2()
-                    .border_b_1()
-                    .border_color(rgb(DIVIDER))
                     .child(label(effect.id.to_string()).w(dp(96.)))
                     .child(muted(format_effect_time(effect.time_left)).flex_1())
                     .child(

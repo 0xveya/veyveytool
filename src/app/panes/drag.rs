@@ -44,13 +44,16 @@ impl Desktop {
     /// Track the pointer during a drag or resize; returns whether the frame
     /// needs redrawing.
     pub(in crate::app) fn pointer(&mut self, position: Point<Pixels>) -> bool {
-        let mut changed = false;
+        let mut changed = self.move_group(position);
         if let Some(resize) = &self.panes.resize {
             changed = true;
             let (ratio, total) = resize_ratio(position, resize.bounds, resize.horizontal);
             let (path, horizontal) = (resize.path.clone(), resize.horizontal);
             match resize.scope {
                 Scope::Feature(context) => {
+                    if horizontal {
+                        self.keep_fitted(context);
+                    }
                     if let Some(layout) = &mut self.workspace.ensure(context).layout {
                         set_ratio(layout, &path, horizontal, ratio, total);
                     }
@@ -108,10 +111,7 @@ impl Desktop {
     pub(super) fn scope_layout(&mut self, scope: Scope) -> Option<Layout<Slot>> {
         match scope {
             Scope::Feature(context) => self
-                .workspace
-                .ensure(context)
-                .layout
-                .clone()
+                .fitted_layout(context)
                 .map(|layout| map_layout(layout, |pane| Slot::pane(context, pane))),
             Scope::Custom(id) => self.workspaces.store.get(id).and_then(|w| w.layout.clone()),
         }
@@ -178,6 +178,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.drop_group(cx);
         if self.panes.drag.is_none() && self.panes.resize.is_none() {
             return;
         }

@@ -6,7 +6,15 @@ since your build.
 
 ## 0.5.38 — 2026-12-25
 
+### Added
+- Rearrange every page: drag a group or a pane by its title. "Edit layout" in
+  the layouts menu also hides what you don't need, and brings it back.
+
 ### Changed
+- Switches and buttons are tiles in named groups, such as "Infinite" or the
+  boss an event belongs to. Right-click one to copy its command.
+- Panes are as tall as what is in them, until you size them yourself.
+- The event log is on the Events page, beside the flags.
 - The pages of Practice are in the sidebar, below Practice, instead of tabs at
   the top. Drag them into your order, and right-click one to hide it.
 - `Ctrl+1` to `Ctrl+9` open the pages in the order of the sidebar.

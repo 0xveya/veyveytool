@@ -17,6 +17,13 @@ pub(super) struct UiState {
     pub(super) inputs: HashMap<String, InputEntry>,
     pub(super) selects: HashMap<String, widgets::SelectEntry>,
     pub(super) bounds: HashMap<String, Rc<Cell<Bounds<Pixels>>>>,
+    /// Where the groups of switches are.
+    pub(super) group_bounds: panes::arrange::GroupBounds,
+    /// How tall what's in a pane is.
+    pub(super) contents:
+        HashMap<(FeatureContext, veyveytool_core::workspace::Pane), panes::fit::Measured>,
+    /// Counts up when panes need measuring anew.
+    pub(super) measure: u32,
     pub(super) focus: FocusHandle,
     pub(super) main_window: AnyWindowHandle,
     pub(super) focus_request: Option<Field>,
@@ -54,6 +61,9 @@ impl UiState {
             inputs: HashMap::new(),
             selects: HashMap::new(),
             bounds: HashMap::new(),
+            group_bounds: Default::default(),
+            contents: HashMap::new(),
+            measure: 0,
             focus,
             main_window,
             focus_request: None,
@@ -91,10 +101,17 @@ pub(super) struct PaneState {
     pub(super) views: viewports::Viewports,
     pub(super) drag: Option<panes::Drag>,
     pub(super) resize: Option<panes::Resize>,
+    pub(super) group: Option<panes::arrange::GroupDrag>,
+    /// The layout of the open page is being edited.
+    pub(super) arranging: bool,
+    /// How each page was rearranged, besides its layout.
+    pub(super) pages: veyveytool_core::arrangement::Arrangements,
     /// The pane shown alone in its workspace (Ctrl+Space).
     pub(super) zoomed: Option<(panes::Scope, veyveytool_core::custom::Slot)>,
     /// When the last zoom toggle happened (timing log, `VEYVEYTOOL_3D_TIMING`).
     pub(super) zoom_timer: Rc<Cell<Option<Instant>>>,
+    /// The pane last clicked, across pages and workspaces.
+    pub(super) in_use: Option<(panes::Scope, veyveytool_core::custom::Slot)>,
     /// The pane under the pointer, updated without re-rendering.
     pub(super) hovered_pane: Rc<Cell<Option<(panes::Scope, veyveytool_core::custom::Slot)>>>,
     /// The last pane layout of every feature, as stored.
@@ -108,8 +125,12 @@ impl Default for PaneState {
             views: Default::default(),
             drag: None,
             resize: None,
+            group: None,
+            arranging: false,
+            pages: Default::default(),
             zoomed: None,
             zoom_timer: Rc::new(Cell::new(None)),
+            in_use: None,
             hovered_pane: Rc::new(Cell::new(None)),
             layouts: Default::default(),
         }

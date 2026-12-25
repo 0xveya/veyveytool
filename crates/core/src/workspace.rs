@@ -9,7 +9,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use veyveytool_games::{Command, Game};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Context {
     pub game: Game,
     pub section: Section,
@@ -33,14 +33,14 @@ impl Location {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub enum TargetPanel {
     Overview,
     Poise,
     Activity,
     Resistances,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub enum ControlPane {
     Empty,
     Modifiers,
@@ -50,8 +50,12 @@ pub enum ControlPane {
     Target(TargetPanel),
     /// The player's active special effects.
     Effects,
+    /// What is typed in: health, souls, speed...
+    Values,
+    /// The event log.
+    Log,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub enum BrowserPane {
     Empty,
     List,
@@ -60,13 +64,13 @@ pub enum BrowserPane {
     Presets,
 }
 /// The two halves of the Map feature; both also work in custom workspaces.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub enum MapPane {
     Canvas,
     Detail,
 }
 /// Panes of the boss/enemy inspector.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub enum InspectorPane {
     Enemies,
     Ai,
@@ -75,7 +79,7 @@ pub enum InspectorPane {
     /// The enemy's model posed by the selected animation.
     Model,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub enum CameraPane {
     Controls,
     Paths,
@@ -83,7 +87,7 @@ pub enum CameraPane {
     /// Transport, value tracks and the curve editor.
     Timeline,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub enum Pane {
     Camera(CameraPane),
     Control(ControlPane),
@@ -95,7 +99,9 @@ impl Pane {
     pub fn label(self) -> &'static str {
         match self {
             Self::Control(ControlPane::Modifiers) => "Modifiers",
-            Self::Control(ControlPane::Actions) => "Actions and values",
+            Self::Control(ControlPane::Actions) => "Actions",
+            Self::Control(ControlPane::Values) => "Values",
+            Self::Control(ControlPane::Log) => "Event log",
             Self::Control(ControlPane::Stats) => "Stats",
             Self::Control(ControlPane::Tools) => "Menus and shops",
             Self::Control(ControlPane::Effects) => "Active effects",
@@ -136,7 +142,6 @@ pub struct Feature {
     pub upgrade: String,
     pub modifier: Option<usize>,
     pub affinity: Option<usize>,
-    pub show_event_log: bool,
     pub event_id: String,
     pub layout: Option<Layout<Pane>>,
     pub focused: Option<Pane>,
@@ -168,7 +173,6 @@ impl Feature {
             upgrade: String::new(),
             modifier: None,
             affinity: None,
-            show_event_log: false,
             event_id: String::new(),
             layout: None,
             focused: None,
@@ -298,82 +302,62 @@ impl Feature {
                 }),
             };
         }
-        let controls = catalog::controls(self.context.game, self.context.section);
-        let mut panes = Vec::new();
-        if controls.iter().any(|c| matches!(c, Command::Toggle(_))) {
-            panes.push(Pane::Control(Modifiers));
-        }
-        if controls.iter().any(|c| matches!(c, Command::Stat(_))) {
-            panes.push(Pane::Control(Stats));
-        }
-        if controls
-            .iter()
-            .any(|c| !matches!(c, Command::Toggle(_) | Command::Stat(_)))
-        {
-            panes.push(Pane::Control(Actions));
-        }
-        if self.context.section == Section::Utility && self.context.game != Game::Bloodborne {
-            panes.push(Pane::Control(Tools));
-        }
-        if self.context.section == Section::Player && self.context.game == Game::EldenRing {
-            panes.push(Pane::Control(Effects));
-        }
-        if panes.is_empty() {
-            panes.push(Pane::Control(Actions));
-        }
-        fn arrange(panes: &[Pane], horizontal: bool) -> Layout<Pane> {
-            if panes.len() == 1 {
-                Layout::Pane { value: panes[0] }
-            } else {
-                Layout::Split {
-                    horizontal,
-                    ratio: 1.0 / panes.len() as f32,
-                    a: Box::new(Layout::Pane { value: panes[0] }),
-                    b: Box::new(arrange(&panes[1..], horizontal)),
-                }
-            }
-        }
-        let controls = arrange(&panes, false);
-        if self.context.section == Section::Target {
-            Layout::Split {
-                horizontal: false,
-                ratio: 0.34,
-                a: Box::new(arrange(
-                    &if matches!(self.context.game, Game::DarkSouls1 | Game::EldenRing) {
-                        vec![
-                            TargetPanel::Overview,
-                            TargetPanel::Poise,
-                            TargetPanel::Resistances,
-                            TargetPanel::Activity,
-                        ]
-                    } else {
-                        vec![
-                            TargetPanel::Overview,
-                            TargetPanel::Poise,
-                            TargetPanel::Activity,
-                        ]
-                    }
-                    .into_iter()
-                    .map(|p| Pane::Control(Target(p)))
-                    .collect::<Vec<_>>(),
-                    true,
-                )),
-                b: Box::new(controls),
-            }
+        self.control_layout()
+            .unwrap_or(pane(Pane::Control(Actions)))
+    }
+
+    /// Buttons above switches, with what has a value beside them. The target's
+    /// own panes come before all of them.
+    fn control_layout(&self) -> Option<Layout<Pane>> {
+        use ControlPane::*;
+        let Context { game, section } = self.context;
+        let controls = catalog::controls(game, section);
+        let has = |kind: fn(&Command) -> bool| controls.iter().any(kind);
+        let has_values =
+            has(|c| !matches!(c, Command::Toggle(_) | Command::Stat(_) | Command::Unit(_)));
+        let events = section == Section::Events;
+        // The switches and buttons of one boss stay together.
+        let main = stack([
+            (!events && has(|c| matches!(c, Command::Unit(_)))).then_some((Actions, 1.)),
+            (has(|c| matches!(c, Command::Toggle(_)))
+                || events && has(|c| matches!(c, Command::Unit(_))))
+            .then_some((Modifiers, 6.)),
+        ]);
+        let beside = stack([
+            has(|c| matches!(c, Command::Stat(_))).then_some((Stats, 3.)),
+            (has_values || events && game == Game::DarkSouls1).then_some((Values, 2.)),
+            (section == Section::Utility && game != Game::Bloodborne).then_some((Tools, 2.)),
+            (section == Section::Player && game == Game::EldenRing).then_some((Effects, 1.)),
+            events.then_some((Log, 3.)),
+        ]);
+        let share = if section == Section::Target {
+            0.62
         } else {
-            controls
+            0.7
+        };
+        let controls = beside_each_other(main, beside, share);
+        if section != Section::Target {
+            return controls;
         }
+        let resistances = matches!(game, Game::DarkSouls1 | Game::EldenRing);
+        let target = stack([
+            Some((Target(TargetPanel::Overview), 1.)),
+            Some((Target(TargetPanel::Poise), 1.)),
+            resistances.then_some((Target(TargetPanel::Resistances), 1.)),
+            Some((Target(TargetPanel::Activity), 1.)),
+        ]);
+        beside_each_other(target, controls, 0.3)
     }
-    /// Restore this feature's last layout from `saved`, else the default.
-    pub fn load_layout(&mut self, saved: &SavedLayouts) {
-        self.load_layout_with_detached(saved, &[]);
+
+    /// The default layout without some of its panes, if any are left.
+    pub fn default_without(&self, panes: &[Pane]) -> Option<Layout<Pane>> {
+        (panes.iter()).try_fold(self.default_layout(), |layout, pane| layout.without(*pane))
     }
-    pub fn load_layout_with_detached(&mut self, saved: &SavedLayouts, detached: &[Pane]) {
-        let mut default = Some(self.default_layout());
-        for pane in detached {
-            default = default.and_then(|layout| layout.without(*pane));
-        }
-        let Some(default) = default else {
+
+    /// Restore this feature's last layout from `saved`, else the default,
+    /// `without` the panes that are hidden or in windows of their own.
+    pub fn load_layout(&mut self, saved: &SavedLayouts, without: &[Pane]) {
+        let Some(default) = self.default_without(without) else {
             self.layout = None;
             return;
         };
@@ -463,6 +447,45 @@ impl Feature {
         true
     }
 }
+/// Panes below each other, with heights in proportion to the numbers.
+fn stack<const N: usize>(panes: [Option<(ControlPane, f32)>; N]) -> Option<Layout<Pane>> {
+    let mut stacked: Option<(Layout<Pane>, f32)> = None;
+    for (pane, height) in panes.into_iter().rev().flatten() {
+        let value = Layout::Pane {
+            value: Pane::Control(pane),
+        };
+        stacked = Some(match stacked {
+            None => (value, height),
+            Some((below, rest)) => (
+                Layout::Split {
+                    horizontal: true,
+                    ratio: height / (height + rest),
+                    a: Box::new(value),
+                    b: Box::new(below),
+                },
+                height + rest,
+            ),
+        });
+    }
+    stacked.map(|(layout, _)| layout)
+}
+
+fn beside_each_other(
+    left: Option<Layout<Pane>>,
+    right: Option<Layout<Pane>>,
+    ratio: f32,
+) -> Option<Layout<Pane>> {
+    match (left, right) {
+        (Some(a), Some(b)) => Some(Layout::Split {
+            horizontal: false,
+            ratio,
+            a: Box::new(a),
+            b: Box::new(b),
+        }),
+        (left, right) => left.or(right),
+    }
+}
+
 pub fn map_layout<A, B>(layout: Layout<A>, map: impl Fn(A) -> B + Copy) -> Layout<B> {
     match layout {
         Layout::Pane { value } => Layout::Pane { value: map(value) },

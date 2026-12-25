@@ -1,6 +1,7 @@
 mod reorder;
 
 use super::*;
+use panes::arrange::Arrange;
 pub(in crate::app) use reorder::Reorder;
 use veyveytool_core::custom::CustomWorkspace;
 
@@ -308,8 +309,13 @@ impl Desktop {
             .tooltip("Layouts")
             .accessibility_label("Layouts")
             .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, window, cx| {
-                if names.is_empty() {
-                    menu = menu.label("No saved layouts yet");
+                menu = menu.item(Desktop::menu_action(
+                    &desktop,
+                    "Edit layout",
+                    Action::Arrange(Arrange::Edit(true)),
+                ));
+                if !names.is_empty() {
+                    menu = menu.separator();
                 }
                 for name in &names {
                     menu = menu.item(Desktop::menu_action(

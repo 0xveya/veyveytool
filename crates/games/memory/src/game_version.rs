@@ -28,7 +28,7 @@ pub trait Version: Copy + Sized {
     fn from_game_version(game_version: &GameVersion) -> Option<Self>;
 }
 
-#[derive(PartialEq, Clone, Copy, Serialize, Deserialize, Debug)]
+#[derive(PartialEq, Eq, Hash, Clone, Copy, Serialize, Deserialize, Debug)]
 pub enum Game {
     DarkSouls2,
     DarkSouls3,

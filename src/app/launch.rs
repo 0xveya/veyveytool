@@ -9,6 +9,7 @@ use veyveytool_core::ds1_practice::WindowGeometry;
 /// Preferences the first frame needs.
 pub(super) struct Preferences {
     pub(super) pins: Sidebar,
+    pub(super) pages: veyveytool_core::arrangement::Arrangements,
     pub(super) bindings: Bindings,
     pub(super) appearance: Appearance,
     pub(super) scale: Scale,
@@ -23,6 +24,10 @@ impl Preferences {
             errors.push(format!("Load pins: {error:#}"));
             Sidebar::default()
         });
+        let pages = veyveytool_core::arrangement::Arrangements::load().unwrap_or_else(|error| {
+            errors.push(format!("Load pages: {error:#}"));
+            Default::default()
+        });
         let bindings = Bindings::load().unwrap_or_else(|error| {
             errors.push(format!("Load shortcuts: {error:#}"));
             Bindings::default()
@@ -33,6 +38,7 @@ impl Preferences {
         });
         Self {
             pins,
+            pages,
             bindings,
             appearance,
             scale,

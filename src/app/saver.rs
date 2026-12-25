@@ -16,6 +16,8 @@ pub(super) enum SaveTarget {
     /// The size of the interface.
     Scale,
     Layouts,
+    /// The order of groups, and what is hidden.
+    Pages,
     Presets,
     MapInstances,
     /// The runs saves are for.
@@ -171,6 +173,7 @@ impl SaveTarget {
             Self::Sidebar => "the sidebar",
             Self::Scale => "the size",
             Self::Layouts => "pane layouts",
+            Self::Pages => "how pages are arranged",
             Self::Presets => "saved layouts",
             Self::MapInstances => "map notes",
             Self::Runs => "runs",
@@ -303,6 +306,10 @@ impl Desktop {
             SaveTarget::Layouts => {
                 let layouts = self.panes.layouts.clone();
                 Box::new(move || layouts.save().map(|()| Vec::new()))
+            }
+            SaveTarget::Pages => {
+                let pages = self.panes.pages.clone();
+                Box::new(move || pages.save().map(|()| Vec::new()))
             }
             SaveTarget::Presets => {
                 let presets = self.presets.store.clone();
@@ -478,7 +485,8 @@ impl Desktop {
         self.saves.sources.handled.extend(session.imported);
         self.persistence.stores_loaded = true;
         for feature in &mut self.workspace.features {
-            feature.load_layout(&self.panes.layouts);
+            let page = self.panes.pages.page(feature.context);
+            feature.load_layout(&self.panes.layouts, page.hidden_panes());
         }
         // Defer secondary detached windows so opening them never re-enters the
         // main window's `open_window` callback and never delays frame #0.

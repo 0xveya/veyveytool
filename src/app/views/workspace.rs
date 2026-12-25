@@ -45,7 +45,6 @@ impl Desktop {
         let body = match context.section {
             Section::Help => self.help_view(window),
             Section::Diagnostics => self.diagnostics_view(),
-            Section::Events if self.workspace.feature().show_event_log => self.events_view(cx),
             _ => self.layout_view(context, window, cx),
         };
         column()
@@ -120,8 +119,7 @@ impl Desktop {
         compact: bool,
         cx: &mut Context<Self>,
     ) -> Div {
-        let has_layout = !matches!(context.section, Section::Diagnostics | Section::Help)
-            && !(context.section == Section::Events && self.workspace.feature().show_event_log);
+        let has_layout = !matches!(context.section, Section::Diagnostics | Section::Help);
         page_header()
             .child(
                 row()
@@ -135,9 +133,14 @@ impl Desktop {
                     )
                     .child(page_title(context.section.label())),
             )
-            .child(div().flex_1().min_w_0().children(toolbar))
-            .child(self.practice_connection(context, compact, cx))
-            .when(has_layout, |s| s.child(self.layouts_menu(context, cx)))
+            .map(|s| {
+                if has_layout && self.panes.arranging {
+                    return s.child(div().flex_1()).child(self.arrange_bar(context, cx));
+                }
+                s.child(div().flex_1().min_w_0().children(toolbar))
+                    .child(self.practice_connection(context, compact, cx))
+                    .when(has_layout, |s| s.child(self.layouts_menu(context, cx)))
+            })
     }
 
     fn practice_toolbar(
@@ -200,27 +203,6 @@ impl Desktop {
                             b_label,
                             Action::Library(context, b),
                             library == b,
-                        )),
-                );
-            }
-            Section::Events => {
-                let log = self.workspace.feature().show_event_log;
-                toolbar = toolbar.child(search).child(
-                    row()
-                        .gap_1()
-                        .child(segment(
-                            self,
-                            "event-flags",
-                            "Flags",
-                            Action::ShowLog(false),
-                            !log,
-                        ))
-                        .child(segment(
-                            self,
-                            "event-log",
-                            "Event log",
-                            Action::ShowLog(true),
-                            log,
                         )),
                 );
             }

@@ -381,8 +381,6 @@ impl Desktop {
                     .min_h(dp(ROW_HEIGHT))
                     .gap_2()
                     .px_1()
-                    .border_b_1()
-                    .border_color(rgb(DIVIDER))
                     .child(label(text.clone()).truncate().flex_1().min_w_0())
                     .child(
                         self.icon_button(

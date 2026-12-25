@@ -34,7 +34,13 @@ fn legacy_toml_stores_import_and_round_trip() {
 
     let mut presets = Presets::default();
     let layout = Feature::new(elden).default_layout();
-    presets.store(elden, "Wide / tall", layout).unwrap();
+    presets
+        .store(
+            elden,
+            "Wide / tall",
+            (layout, crate::arrangement::Arrangement::default()),
+        )
+        .unwrap();
 
     let mut layouts = SavedLayouts::default();
     for context in [elden, travel] {

@@ -83,7 +83,6 @@ enum KeyCommand {
     /// Escape, with no palette open.
     Cancel,
     FindWorkspace,
-    ToggleLog,
     SwitchLibrary,
     FocusPane {
         back: bool,
@@ -181,7 +180,6 @@ fn page_command(Pressed { key, modifiers }: Pressed, screen: &Screen) -> Option<
             neighbour(screen.pages, Some(section), key == "pageup").map(KeyCommand::Feature)
         }
         "tab" if practice && (ctrl || ctrl_shift) => match section {
-            Section::Events => Some(KeyCommand::ToggleLog),
             Section::Travel | Section::Items => Some(KeyCommand::SwitchLibrary),
             _ => None,
         },
@@ -300,7 +298,6 @@ impl Desktop {
             KeyCommand::Tab(tab) => Action::Go(Destination::Tab(tab)),
             KeyCommand::Feature(section) => Action::Go(Destination::Feature(section)),
             KeyCommand::FindWorkspace => Action::WorkspacePicker,
-            KeyCommand::ToggleLog => Action::ShowLog(!self.workspace.feature().show_event_log),
             KeyCommand::SwitchLibrary => {
                 Action::Library(context, other_library(self.workspace.feature().library))
             }
@@ -384,6 +381,11 @@ impl Desktop {
     /// Stop a drag, an edit of a shortcut or the settings, whichever is on top.
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.panes.drag.take().is_some() || self.panes.resize.take().is_some() {
+            cx.notify();
+            return true;
+        }
+        if self.cancel_group() || std::mem::take(&mut self.panes.arranging) {
+            self.ui.measure += 1;
             cx.notify();
             return true;
         }
@@ -627,7 +629,7 @@ mod tests {
     #[test]
     fn keys_for_lists_and_panes_depend_on_the_page() {
         let go = |keys, section| press(keys, at(Tab::Practice, section), None);
-        assert_eq!(go("ctrl-tab", Section::Events), Some(KeyCommand::ToggleLog));
+        assert_eq!(go("ctrl-tab", Section::Events), None);
         assert_eq!(
             go("ctrl-shift-tab", Section::Items),
             Some(KeyCommand::SwitchLibrary)

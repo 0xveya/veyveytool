@@ -66,12 +66,7 @@ impl Desktop {
         column()
             .group("control-row")
             .justify_center()
-            .when(divided, |row| {
-                row.min_h(dp(ROW_HEIGHT))
-                    .py(dp(6.))
-                    .border_b_1()
-                    .border_color(rgb(DIVIDER))
-            })
+            .when(divided, |row| row.min_h(dp(ROW_HEIGHT)).py(dp(6.)))
             .child(
                 row()
                     .gap_2()
@@ -115,8 +110,6 @@ impl Desktop {
                     .flex_wrap()
                     .gap_x_3()
                     .gap_y_1()
-                    .border_b_1()
-                    .border_color(rgb(DIVIDER))
                     .child(label(options.tool.label()).flex_1().min_w(dp(64.)))
                     .child(
                         row()
@@ -157,6 +150,7 @@ impl Desktop {
             view = view.child(self.skin_rows(context, window, cx));
             view = self.append_ds1_practice(view, cx);
         }
+        let view = self.measured(context, ControlPane::Tools, view);
         div()
             .id("tools-scroll")
             .flex_1()
@@ -267,8 +261,6 @@ impl Desktop {
         row()
             .min_h(dp(ROW_HEIGHT))
             .gap_2()
-            .border_b_1()
-            .border_color(rgb(DIVIDER))
             .child(label(preference.label()).flex_1())
             .child(
                 scale::switch(SharedString::from(format!("practice-{preference:?}")))

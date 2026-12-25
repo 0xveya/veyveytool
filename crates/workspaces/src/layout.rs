@@ -1,7 +1,7 @@
 //! Serializable pane layouts, independent of the rendering toolkit.
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Layout<T> {
     Pane {

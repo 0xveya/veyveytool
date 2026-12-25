@@ -1,12 +1,15 @@
+pub(super) mod arrange;
 mod browser;
 mod combat;
 mod controls;
 mod drag;
+pub(super) mod fit;
 mod frame;
 mod layout;
 mod notes;
 pub(super) mod presets;
 pub(super) mod skin;
+mod tiles;
 mod tools;
 mod windows;
 
@@ -58,7 +61,7 @@ fn min_extent<T>(layout: &Layout<T>, vertical: bool) -> f32 {
 
 /// Which pane layout an interaction applies to: a feature's own layout or a
 /// user-built workspace.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Scope {
     Feature(FeatureContext),
     Custom(u64),
@@ -266,7 +269,14 @@ impl Desktop {
             }
             Pane::Control(ControlPane::Tools) => self.tools_view(context, window, cx),
             Pane::Control(ControlPane::Effects) => self.effects_view(context, cx),
-            Pane::Control(kind) => self.controls_view(context, kind, window, cx),
+            Pane::Control(ControlPane::Log) => self.events_view(context, cx),
+            Pane::Control(kind) => {
+                let scope = match host {
+                    Host::Custom(id) => Scope::Custom(id),
+                    Host::Feature | Host::Detached => Scope::Feature(context),
+                };
+                self.controls_view(context, kind, scope, window, cx)
+            }
             Pane::Map(veyveytool_core::workspace::MapPane::Canvas) => div()
                 .flex_1()
                 .min_h_0()
