@@ -6,6 +6,7 @@ use {
 pub mod attach;
 pub mod camera;
 pub mod chr_ins;
+pub mod debug_draw;
 pub mod esd;
 pub mod event;
 mod game_state;

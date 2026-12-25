@@ -12,6 +12,12 @@ since your build.
   0.25" as the value of Game Speed, for example, or "1 or 2" to switch between
   the two. It works for every number in every game, and for
   `veyveytool command run` too.
+- More of Elden Ring's switches in Dark Souls III. Player: rest, ember, Red
+  Tearstone HP, infinite durability, and the active effects with a button to
+  remove each, or add one by its number. Target: no AI for everyone else.
+  Utility: freeze the world, no roll, guaranteed drops, disable events, hide the
+  map, objects, characters or effects, and draw hitboxes, collision, ragdolls,
+  event areas, paths and what enemies see.
 
 ## 0.5.49 — 2026-12-25
 

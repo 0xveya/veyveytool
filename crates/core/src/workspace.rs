@@ -339,7 +339,7 @@ impl Feature {
             has(|c| matches!(c, Command::Stat(_))).then_some((Stats, 3.)),
             (has_values || events && game == Game::DarkSouls1).then_some((Values, 2.)),
             (section == Section::Utility && game != Game::Bloodborne).then_some((Tools, 2.)),
-            (section == Section::Player && game == Game::EldenRing).then_some((Effects, 1.)),
+            has(|c| c.key() == Some("remove-effect")).then_some((Effects, 1.)),
             events.then_some((Log, 3.)),
             (section == Section::Target).then_some((Target(TargetPanel::Activity), 2.)),
         ]);

@@ -20,6 +20,8 @@ pub enum CaveAddr {
     WarpCoordsHook = 0x1050, // 0x21
     WarpAngleHook = 0x1100,  // 0x21
     SaveTargetHook = 0x1130,
+    OnlyTargetAiHook = 0x1180,   // asm
+    GuaranteedDropHook = 0x11c0, // asm
 
     // Remote calls; was 0x450, where code past 0x4b0 bytes ran into WarpCoords.
     CustomFunction = 0x3250, // 0x500
@@ -61,6 +63,8 @@ mod tests {
         (WarpCoordsHook, "warp_hook"),
         (WarpAngleHook, "warp_hook"),
         (SaveTargetHook, "save_target_hook"),
+        (OnlyTargetAiHook, "only_target_ai"),
+        (GuaranteedDropHook, "guaranteed_drop"),
     ];
 
     #[test]

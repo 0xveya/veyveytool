@@ -167,7 +167,12 @@ const GROUPS: &[Group] = &[
     ),
     group(
         "Hide",
-        &[("Hide Characters", "Characters"), ("Hide Map", "Map")],
+        &[
+            ("Hide Characters", "Characters"),
+            ("Hide Map", "Map"),
+            ("Hide Objects", "Objects"),
+            ("Hide Effects", "Effects"),
+        ],
     ),
     // What a boss or a place has comes together, whatever kind it is.
     group(
@@ -276,6 +281,7 @@ const GROUPS: &[Group] = &[
         &[
             ("Heal", "Heal"),
             ("Rest", "Rest"),
+            ("Ember", "Ember"),
             ("RFBS", "RFBS"),
             ("Rtsr", "RTSR"),
             ("Restore Casts", "Restore Casts"),

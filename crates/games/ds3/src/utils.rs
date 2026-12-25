@@ -2,9 +2,13 @@ use {
     crate::pointer_cache::ResolvedPtr,
     thiserror::Error,
     veyveytool_memory::{
-        attached::version,
+        address::{Address, Pointer},
+        attached::{module_base, version},
         game_version::DarkSouls3Version::{self, *},
-        sys::read,
+        sys::{
+            read,
+            sys_error::{SysError, SysResult},
+        },
     },
 };
 
@@ -16,6 +20,15 @@ pub(crate) enum DlcError {
     Dlc1,
     #[error("Requires The Ringed City")]
     Dlc2,
+}
+
+/// The address, or an error where it isn't known for this version.
+pub(crate) fn found(at: impl Address, feature: &'static str) -> SysResult<Pointer> {
+    let at = at.ptr();
+    if at.address == module_base() {
+        return Err(SysError::UnsupportedFeature { feature });
+    }
+    Ok(at)
 }
 
 /// Item, event and talk calls follow objects that exist only in the world.

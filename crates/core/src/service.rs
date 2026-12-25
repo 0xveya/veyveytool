@@ -26,7 +26,7 @@ pub struct Snapshot {
     pub notification: Option<Notification>,
     pub values: Vec<(Section, Vec<Option<String>>)>,
     pub target: Option<target::Target>,
-    /// The player's active special effects (Elden Ring).
+    /// The player's active special effects, where the game can list them.
     pub player_effects: Vec<target::Effect>,
     pub ds1_settings: crate::ds1_practice::Settings,
     /// Every game's startup spawn, as saved on disk.

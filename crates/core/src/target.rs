@@ -75,12 +75,17 @@ fn defenses(values: [f32; 8], last: &'static str) -> Vec<(&'static str, f32)> {
     .collect()
 }
 
-/// The player's active effects, for the Elden Ring effect browser.
+/// The player's active effects, in the games that can list them.
 pub fn player_effects(game: Game) -> Vec<Effect> {
     match game {
         Game::EldenRing => veyveytool_games::eldenring::player::player()
             .map_err(anyhow::Error::from)
             .and_then(|mut player| elden_ring_effects(&mut player))
+            .unwrap_or_default(),
+        Game::DarkSouls3 => veyveytool_games::darksouls3::player::player()
+            .map_err(anyhow::Error::from)
+            .and_then(|mut player| player.active_effects())
+            .map(effects)
             .unwrap_or_default(),
         _ => Vec::new(),
     }

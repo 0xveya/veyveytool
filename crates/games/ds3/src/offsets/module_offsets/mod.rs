@@ -16,6 +16,8 @@ pub enum BasePointer {
     WorldAiManager,
     CsDlc,
     SprjFlipperImp,
+    DamageMan,
+    SprjDbgEvent,
 }
 
 #[base_address]
@@ -26,6 +28,10 @@ pub enum Function {
     ItemSpawn,
     EzStateExternalEventCtor,
     ExecuteTalkCommand,
+    Rest,
+    RefreshFromStorage,
+    ApplySpEffect,
+    FindAndRemoveSpEffect,
 }
 
 #[base_address]
@@ -33,6 +39,8 @@ pub enum Hook {
     WarpCoords,
     WarpAngle,
     LockedTargetPointer,
+    ItemLotBase,
+    UpdateAi,
 }
 
 #[base_address]
@@ -41,11 +49,19 @@ pub enum Patch {
     GameSpeed,
     CameraRotation,
     FullShop,
+    InfiniteDurability,
+    NoRoll,
+    DbgDrawFlag,
+    IsWorldPaused,
 }
 
 #[base_address]
 pub enum Data {
     DebugFlags,
+    HitFlags,
+    GroupMask,
+    AiTargetingFlags,
+    DrawNavigationPath,
 }
 
 #[base_address]

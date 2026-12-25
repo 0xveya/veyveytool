@@ -34,6 +34,23 @@ pub struct ModuleOffsets {
     pub execute_talk_command: u64,
     pub full_shop: u64,
     pub locked_target_pointer: u64,
+    // 0 where nobody has looked for them, see `utils::found`.
+    pub damage_man: u64,
+    pub sprj_dbg_event: u64,
+    pub hit_flags: u64,
+    pub group_mask: u64,
+    pub ai_targeting_flags: u64,
+    pub draw_navigation_path: u64,
+    pub rest: u64,
+    pub refresh_from_storage: u64,
+    pub apply_sp_effect: u64,
+    pub find_and_remove_sp_effect: u64,
+    pub item_lot_base: u64,
+    pub update_ai: u64,
+    pub infinite_durability: u64,
+    pub no_roll: u64,
+    pub dbg_draw_flag: u64,
+    pub is_world_paused: u64,
 }
 
 #[inline(always)]

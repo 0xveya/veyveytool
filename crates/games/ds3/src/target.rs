@@ -4,13 +4,20 @@ use {
         chr_ins::{self, Flag},
         offsets::{code_cave::CaveAddr, module_offsets::Hook},
         resources::ASM,
+        utility::is_hooked,
+        utils::found,
     },
-    veyveytool_game::{toggle_command, unit_command, value_command, value_command_set},
+    veyveytool_game::{
+        code_switch::ensure_known, toggle_command, unit_command, value_command, value_command_set,
+    },
     veyveytool_memory::asm::DWORD,
     veyveytool_memory::{
         address::{Address, ChainReadExt, POINTER},
         slice_ops::write_to_slice,
-        sys::{install_hook, read, sys_error::SysResult, write_bytes},
+        sys::{
+            install_hook, install_hook_and_patch_return_offset, read, sys_error::SysResult,
+            write_bytes,
+        },
     },
 };
 
@@ -91,4 +98,23 @@ toggle_command!(NoAttack (cli_name = "target-no-attack") {
 toggle_command!(NoMove (cli_name = "target-no-move") {
     is: { target()?.flag(Flag::NoMove) }
     set(state): { Ok(target()?.set_flag(Flag::NoMove, state)?) }
+});
+
+const UPDATE_AI_ORIGINAL: [u8; 5] = [0x48, 0x89, 0x5c, 0x24, 0x08];
+toggle_command!(DisableAiExceptTarget {
+    is: { is_hooked(found(Hook::UpdateAi, "Only the target's AI")?) }
+
+    set(state): {
+        let site = found(Hook::UpdateAi, "Only the target's AI")?;
+        if is_hooked(site)? == state {
+            return Ok(());
+        }
+        if !state {
+            return Ok(write_bytes(site, &UPDATE_AI_ORIGINAL)?);
+        }
+        ensure_known(site, &[&UPDATE_AI_ORIGINAL])?;
+        let mut fun = ASM.get_function("only_target_ai");
+        fun.patch::<POINTER>("saved_target", CaveAddr::SavedTargetPointer);
+        Ok(install_hook_and_patch_return_offset(fun, CaveAddr::OnlyTargetAiHook, site, 5)?)
+    }
 });

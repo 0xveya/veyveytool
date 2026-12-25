@@ -11,20 +11,16 @@ use {
             bonfires::{BONFIRES, Bonfire},
             bosses::Boss,
         },
-        utils::{dlc_check, player_loaded_check},
+        utils::{dlc_check, found, player_loaded_check},
     },
     anyhow::Context,
     veyveytool_game::{
         command::ToggleCommand, impl_event_logger, map_flags, toggle_command, unit_command,
     },
     veyveytool_memory::{
-        address::{Address, ChainReadExt, POINTER},
-        attached::module_base,
+        address::{Address, ChainReadExt, POINTER, Pointer},
         sys::{
-            call::Arg,
-            install_hook, read, read_pointer,
-            sys_error::{SysError, SysResult},
-            write, write_bytes,
+            call::Arg, install_hook, read, read_pointer, sys_error::SysResult, write, write_bytes,
         },
     },
 };
@@ -75,12 +71,8 @@ fn set_event_flag(flag_id: u32, state: bool) -> anyhow::Result<()> {
 
 /// The number of a map among the flags, `None` for a map the game doesn't know.
 fn flag_group(area: u32, block: u32) -> SysResult<Option<u32>> {
-    if BasePointer::FieldArea.u64_address() == module_base() {
-        return Err(SysError::UnsupportedFeature {
-            feature: "Event flags of a map in this version",
-        });
-    }
-    let worlds = read_pointer(BasePointer::FieldArea).read_ptr(0x10)?;
+    let area_man = found(BasePointer::FieldArea, "Event flags of a map")?;
+    let worlds = read_pointer(area_man).read_ptr(0x10)?;
     let list = read_pointer(worlds + 0x10u64)?;
     // Both counts are small; more is a list changing while it's read.
     for world in 0..u64::from(read::<u32>(worlds + 0x8u64)?.min(64)) {
@@ -142,4 +134,13 @@ impl Boss {
 
 unit_command!(UnlockMidir {
     set_event_flag(0xE66928, true)
+});
+
+fn events_off() -> SysResult<Pointer> {
+    Ok(read_pointer(found(BasePointer::SprjDbgEvent, "Disabling events")?)? + 0xd4u64)
+}
+
+toggle_command!(DisableEvents {
+    is: { read::<u8>(events_off()?).map(|off| off != 0) }
+    set(state): { Ok(write::<u8>(events_off()?, u8::from(state))?) }
 });

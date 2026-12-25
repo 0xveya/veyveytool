@@ -3,20 +3,22 @@ use {
         camera,
         chr_ins::{ChrIns, Flag},
         game_state::{self, StateFlag},
+        mem::run_game_function,
         obj_refs::PLAYER,
-        offsets::module_offsets::Data,
+        offsets::module_offsets::{Data, Function, Patch},
         pointer_cache::ResolvedPtr,
-        utils::player_loaded_check,
+        utils::{found, player_loaded_check},
     },
     anyhow::{Context, ensure},
     std::sync::{Mutex, PoisonError},
     strum::Display,
     veyveytool_game::{
-        command::StatCommand, obj_ref::ObjGuard, toggle_command, unit_command, value_command,
+        code_switch::NumberSwitch, command::StatCommand, obj_ref::ObjGuard, toggle_command,
+        unit_command, value_command, value_command_set,
     },
     veyveytool_memory::{
         address::{Address, ChainReadExt},
-        sys::{read, sys_error::SysResult, write},
+        sys::{call::Arg, read, sys_error::SysResult, write},
     },
 };
 
@@ -152,6 +154,59 @@ unit_command!(Heal {
     let mut chr = player()?;
     let max = chr.get_max_hp()?;
     Ok(chr.set_hp(max)?)
+});
+
+unit_command!(Rtsr {
+    // Red Tearstone Ring: just below 20 percent.
+    let mut chr = player()?;
+    let max = chr.get_max_hp()?;
+    Ok(chr.set_hp((max / 5 - 1).max(1))?)
+});
+
+unit_command!(Rest {
+    player_loaded_check()?;
+    let rest = found(Function::Rest, "Rest")?;
+    let args = [Arg::Ptr(ResolvedPtr::PlayerIns.get()?), Arg::U32(10)];
+    run_game_function(rest, &args)?;
+    // Fills up from the storage box.
+    run_game_function(Function::RefreshFromStorage, &[])
+});
+
+const EMBER: u32 = 3290;
+unit_command!(Ember {
+    change_effect(Function::ApplySpEffect, EMBER)
+});
+
+/// Calls a function that takes a character and an effect.
+fn change_effect(function: Function, id: u32) -> anyhow::Result<()> {
+    player_loaded_check()?;
+    let args = [
+        Arg::Ptr(ResolvedPtr::PlayerIns.get()?),
+        Arg::U32(id),
+        Arg::U32(0),
+    ];
+    run_game_function(found(function, "Changing effects")?, &args)
+}
+
+value_command_set!(ApplyEffect, u32 {
+    set(id): { change_effect(Function::ApplySpEffect, id) }
+});
+
+value_command_set!(RemoveEffect, u32 {
+    set(id): { change_effect(Function::FindAndRemoveSpEffect, id) }
+});
+
+const DURABILITY: NumberSwitch = NumberSwitch {
+    opcode: &[0x0f],
+    at: &[1],
+    original: 0x85,
+    changed: 0x84,
+};
+toggle_command!(InfiniteDurability {
+    is: { DURABILITY.is(found(Patch::InfiniteDurability, "Infinite durability")?) }
+    set(state): {
+        DURABILITY.set(found(Patch::InfiniteDurability, "Infinite durability")?, state)
+    }
 });
 
 unit_command!(Die {

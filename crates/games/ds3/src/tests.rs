@@ -2,7 +2,8 @@
 use crate::{
     chr_ins::{ChrIns, modules_offset},
     chr_ins::{Flag, Resistance},
-    event::{StartEventLogger, get_event_flag},
+    debug_draw::{self, DrawHitboxes},
+    event::{DisableEvents, StartEventLogger, get_event_flag},
     is_player_loaded,
     obj_refs::PLAYER,
     offsets::{
@@ -11,7 +12,7 @@ use crate::{
     },
     player::{self, Souls, Stat},
     target::{self, Kill, SaveTargetHook, target},
-    utility::{AccessFullShops, ClearCount, DisableCameraFollow, FpsCap, GameSpeed, Quitout},
+    utility::{self, AccessFullShops, ClearCount, DisableCameraFollow, FpsCap, GameSpeed, Quitout},
     utils::dlc_check,
 };
 use std::sync::{Mutex, PoisonError};
@@ -68,6 +69,18 @@ fn play<R>(version: DarkSouls3Version, f: impl FnOnce() -> R) -> R {
             Patch::GameSpeed.ptr(),
             Patch::CameraRotation.ptr(),
             Patch::FullShop.ptr(),
+            Hook::ItemLotBase.ptr(),
+            Hook::UpdateAi.ptr(),
+            Patch::InfiniteDurability.ptr(),
+            Patch::NoRoll.ptr(),
+            Patch::DbgDrawFlag.ptr(),
+            Patch::IsWorldPaused.ptr(),
+            BasePointer::DamageMan.ptr(),
+            BasePointer::SprjDbgEvent.ptr(),
+            Data::HitFlags.ptr(),
+            Data::GroupMask.ptr(),
+            Data::AiTargetingFlags.ptr(),
+            Data::DrawNavigationPath.ptr(),
         ]
         .map(|pointer| pointer.address)
     });
@@ -194,6 +207,113 @@ fn every_code_change_can_be_undone() {
     }
 }
 
+/// The game's code where the switches are, as 1.15.2 has it.
+fn put_code() {
+    let code: [(Pointer, &[u8]); 6] = [
+        (Hook::ItemLotBase.ptr(), &[0x45, 0x0f, 0xb7, 0x41, 0x40]),
+        (Hook::UpdateAi.ptr(), &[0x48, 0x89, 0x5c, 0x24, 0x08]),
+        (Patch::InfiniteDurability.ptr(), &[0x0f, 0x85, 0x9c]),
+        (
+            Patch::NoRoll.ptr(),
+            &[
+                0xc6, 0x83, 0x10, 4, 0, 0, 1, 0xf3, 0x0f, 0x11, 0x83, 0x0c, 4, 0, 0, 0xc6, 0x83,
+                0x11, 4, 0, 0, 1,
+            ],
+        ),
+        (Patch::DbgDrawFlag.ptr(), &[0x80, 0x78, 0x65, 0]),
+        (Patch::IsWorldPaused.ptr(), &[0x80, 0xbb, 0x98, 0, 0, 0, 0]),
+    ];
+    for (place, bytes) in code {
+        veyveytool_memory::sys::write_bytes(place, bytes).unwrap();
+    }
+}
+
+const SWITCHES: [&dyn ToggleCommand; 6] = [
+    &player::InfiniteDurability,
+    &utility::DisableRoll,
+    &utility::GuaranteedDrop,
+    &utility::FreezeWorld,
+    &target::DisableAiExceptTarget,
+    &debug_draw::DrawLowHit,
+];
+
+#[test]
+fn switches_only_change_code_they_know() {
+    let code = || {
+        [
+            Hook::ItemLotBase.ptr(),
+            Hook::UpdateAi.ptr(),
+            Patch::InfiniteDurability.ptr(),
+            Patch::NoRoll.ptr(),
+            Patch::DbgDrawFlag.ptr(),
+            Patch::IsWorldPaused.ptr(),
+        ]
+        .map(|place| read::<[u8; 0x20]>(place).unwrap())
+    };
+    for version in VERSIONS.into_iter().filter(|v| *v > Version1_3_1) {
+        play(version, || {
+            for toggle in SWITCHES {
+                assert!(toggle.set(true).is_err(), "{version}: {toggle}");
+            }
+            put_code();
+            write(Data::HitFlags, [0u8; 4]).unwrap();
+            let original = code();
+            for toggle in SWITCHES {
+                assert!(!toggle.is().unwrap(), "{version}: {toggle}");
+                toggle.set(true).unwrap();
+                assert!(toggle.is().unwrap(), "{version}: {toggle}");
+                assert_ne!(code(), original, "{version}: {toggle}");
+                toggle.set(false).unwrap();
+                assert!(!toggle.is().unwrap(), "{version}: {toggle}");
+                assert_eq!(code(), original, "{version}: {toggle}");
+            }
+        });
+    }
+    play(Version1_1_1, || {
+        for toggle in SWITCHES {
+            let error = toggle.set(true).unwrap_err().to_string();
+            assert!(error.ends_with("unavailable for this game version"));
+        }
+    });
+}
+
+#[test]
+fn drawing_stays_on_as_long_as_something_needs_it() {
+    play(Version1_15_2, || {
+        put_code();
+        let drawing = || read::<u8>(Patch::DbgDrawFlag.ptr() + 3u64).unwrap() == 1;
+        // Nothing to draw with before the game made it.
+        assert!(DrawHitboxes.set(true).is_err());
+        point(BasePointer::DamageMan, FLIPPER);
+        point(BasePointer::SprjDbgEvent, DLC);
+        DrawHitboxes.set(true).unwrap();
+        debug_draw::AllTargetingView.set(true).unwrap();
+        assert_eq!(read::<u8>(at(FLIPPER + 0x30)).unwrap(), 1);
+        let targeting = Data::AiTargetingFlags.ptr() + 4u64;
+        assert_eq!(read::<[u8; 2]>(targeting).unwrap(), [1, 1]);
+        assert!(drawing());
+        DrawHitboxes.set(false).unwrap();
+        assert!(drawing());
+        debug_draw::AllTargetingView.set(false).unwrap();
+        assert!(!drawing());
+        DisableEvents.set(true).unwrap();
+        assert_eq!(read::<u8>(at(DLC + 0xd4)).unwrap(), 1);
+    });
+}
+
+#[test]
+fn what_is_hidden_is_not_shown() {
+    play(Version1_15_2, || {
+        write(Data::GroupMask, [1u8; 4]).unwrap();
+        utility::HideCharacters.set(true).unwrap();
+        utility::HideMap.set(true).unwrap();
+        assert_eq!(read::<[u8; 4]>(Data::GroupMask).unwrap(), [0, 1, 0, 1]);
+        assert!(utility::HideMap.is().unwrap() && !utility::HideEffects.is().unwrap());
+        utility::HideMap.set(false).unwrap();
+        assert_eq!(read::<[u8; 4]>(Data::GroupMask).unwrap(), [1, 1, 0, 1]);
+    });
+}
+
 #[test]
 fn the_target_hook_gives_back_the_instruction_it_runs() {
     for version in VERSIONS {
@@ -266,6 +386,8 @@ fn nothing_is_called_without_a_character() {
         };
         refused(request.spawn());
         refused(crate::event::UnlockMidir.execute());
+        refused(player::Rest.execute());
+        refused(player::Ember.execute());
         refused(crate::resources::talk_commands::MENUS[0].execute());
         refused(crate::resources::bonfires::BONFIRES[0].warp());
         request.clamp_values();

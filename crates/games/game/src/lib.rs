@@ -1,5 +1,6 @@
 pub mod act_array;
 pub mod cave;
+pub mod code_switch;
 pub mod command;
 pub mod command_registry;
 pub mod config;

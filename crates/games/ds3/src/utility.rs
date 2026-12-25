@@ -1,9 +1,20 @@
 use {
-    crate::{offsets::module_offsets::Patch, pointer_cache::ResolvedPtr, resources::ASM},
-    veyveytool_game::{toggle_command, unit_command, value_command},
+    crate::{
+        offsets::{
+            code_cave::CaveAddr,
+            module_offsets::{Data, Hook, Patch},
+        },
+        pointer_cache::ResolvedPtr,
+        resources::ASM,
+        utils::found,
+    },
+    veyveytool_game::{
+        code_switch::{NumberSwitch, ensure_known},
+        toggle_command, unit_command, value_command,
+    },
     veyveytool_memory::{
-        address::ChainReadExt,
-        sys::{read, sys_error::SysResult, write, write_bytes},
+        address::{ChainReadExt, Pointer},
+        sys::{install_hook, read, sys_error::SysResult, write, write_bytes},
     },
 };
 
@@ -108,3 +119,75 @@ toggle_command!(AccessFullShops {
         Ok(write::<[u8; 2]>(Patch::FullShop, bytes)?)
     }
 });
+
+/// Whether a hook of ours is at a place, which starts with `original` else.
+pub(crate) fn is_hooked(site: Pointer) -> SysResult<bool> {
+    Ok(read::<u8>(site)? == 0xe9)
+}
+
+const LOT_CHANCE_ORIGINAL: [u8; 5] = [0x45, 0x0f, 0xb7, 0x41, 0x40];
+toggle_command!(GuaranteedDrop {
+    is: { is_hooked(found(Hook::ItemLotBase, "Guaranteed drops")?) }
+
+    set(state): {
+        let site = found(Hook::ItemLotBase, "Guaranteed drops")?;
+        if is_hooked(site)? == state {
+            return Ok(());
+        }
+        if !state {
+            return Ok(write_bytes(site, &LOT_CHANCE_ORIGINAL)?);
+        }
+        ensure_known(site, &[&LOT_CHANCE_ORIGINAL])?;
+        let code = ASM.get_function("guaranteed_drop");
+        Ok(install_hook(&code.bytes, CaveAddr::GuaranteedDropHook, site, 5)?)
+    }
+});
+
+const NO_ROLL: NumberSwitch = NumberSwitch {
+    opcode: &[0xc6, 0x83],
+    at: &[0x6, 0x15],
+    original: 1,
+    changed: 0,
+};
+toggle_command!(DisableRoll {
+    is: { NO_ROLL.is(found(Patch::NoRoll, "No roll")?) }
+    set(state): { NO_ROLL.set(found(Patch::NoRoll, "No roll")?, state) }
+});
+
+const WORLD_PAUSED: NumberSwitch = NumberSwitch {
+    opcode: &[0x80, 0xbb],
+    at: &[6],
+    original: 0,
+    changed: 1,
+};
+toggle_command!(FreezeWorld {
+    is: { WORLD_PAUSED.is(found(Patch::IsWorldPaused, "Freezing the world")?) }
+    set(state): { WORLD_PAUSED.set(found(Patch::IsWorldPaused, "Freezing the world")?, state) }
+});
+
+/// What the game shows, in the order it keeps it.
+#[derive(Clone, Copy)]
+enum Shown {
+    Map,
+    Objects,
+    Characters,
+    Effects,
+}
+
+fn shown(what: Shown) -> SysResult<Pointer> {
+    Ok(found(Data::GroupMask, "Hiding things")? + what as u64)
+}
+
+macro_rules! impl_hide_command {
+    ($struct_name:ident, $what:path) => {
+        toggle_command!($struct_name {
+            is: { read::<u8>(shown($what)?).map(|shown| shown == 0) }
+            set(state): { Ok(write::<u8>(shown($what)?, u8::from(!state))?) }
+        });
+    };
+}
+
+impl_hide_command!(HideMap, Shown::Map);
+impl_hide_command!(HideObjects, Shown::Objects);
+impl_hide_command!(HideCharacters, Shown::Characters);
+impl_hide_command!(HideEffects, Shown::Effects);
