@@ -5,8 +5,18 @@ runs:
   steps:
     - shell: bash
       run: |
-        sudo apt-get update
-        sudo apt-get install -y --no-install-recommends \
+        # A package mirror can stop answering for good: try again instead.
+        apt() {
+          for limit in 60 120 300; do
+            sudo timeout --kill-after=10 "$limit" apt-get \
+              -o Acquire::Retries=3 -o Acquire::http::Timeout=15 \
+              -o DPkg::Lock::Timeout=30 "$@" && return
+            sudo dpkg --configure -a || true
+          done
+          return 1
+        }
+        apt update
+        apt install -y --no-install-recommends \
           cmake \
           g++ \
           libasound2-dev \
