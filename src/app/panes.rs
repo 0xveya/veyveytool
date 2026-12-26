@@ -18,7 +18,7 @@ pub(super) use frame::HEADER_HEIGHT;
 use frame::PaneFrame;
 use gpui::component::ElementExt as _;
 use std::{cell::Cell, rc::Rc};
-pub(super) use tiles::{TILE, Tile};
+pub(super) use tiles::Tile;
 use veyveytool_core::game::Command;
 use veyveytool_core::{
     custom::Slot,
@@ -234,8 +234,8 @@ impl Render for PaneWindow {
             let content = desktop.pane_view(self.context, self.pane, Host::Detached, window, cx);
             div()
                 .size_full()
-                .bg(rgb(BG))
-                .text_color(rgb(TEXT))
+                .bg(BG.rgb())
+                .text_color(TEXT.rgb())
                 .text_size(px(14.))
                 .track_focus(&desktop.ui.focus)
                 .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, _, cx| {
@@ -250,7 +250,7 @@ impl Render for PaneWindow {
                         .bottom_0()
                         .left_0()
                         .right_0()
-                        .bg(rgb(BG))
+                        .bg(BG.rgb())
                         .child(line)
                 }))
                 .children(desktop.palette_view(window, cx))
@@ -364,7 +364,7 @@ fn meter(name: &str, gauge: &veyveytool_core::target::Gauge, color: u32) -> AnyE
                 ))),
         )
         .child(
-            div().h(px(5.)).bg(rgb(BORDER)).rounded_full().child(
+            div().h(px(5.)).bg(BORDER.rgb()).rounded_full().child(
                 div()
                     .h_full()
                     .w(relative((gauge.current / gauge.max).clamp(0., 1.)))

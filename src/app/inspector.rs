@@ -47,11 +47,6 @@ use veyveytool_inspector::luadec::{Exit, FunctionView};
 use veyveytool_inspector::{Catalog, Category, EnemyData, Flavor, Title};
 use veyveytool_notes::{Media, NoteBook, ReferenceKind, Target as NoteTarget};
 
-const ATTACK: u32 = 0xf0a04b;
-const YES: u32 = 0x56d364;
-const NO: u32 = 0xf85149;
-const DECISION: u32 = 0xe0c35c;
-
 pub(super) fn title_of(game: Game) -> Option<Title> {
     match game {
         Game::DarkSouls1 => Some(Title::DarkSoulsRemastered),
@@ -239,8 +234,8 @@ impl Desktop {
 }
 
 fn category_color(category: Category) -> u32 {
-    match category {
-        Category::Hitbox => 0xf85149,
+    ink(match category {
+        Category::Hitbox => BAD.get(),
         Category::Projectile => 0xf0883e,
         Category::Invincible => 0x56d364,
         Category::SuperArmor => 0xb083f0,
@@ -250,7 +245,7 @@ fn category_color(category: Category) -> u32 {
         Category::Effect => 0x56d4bc,
         Category::Sound => 0x6e7681,
         Category::Other => 0x9a96a3,
-    }
+    })
 }
 
 /// A Markdown line as plain text for one-line previews (`## Butt slam` ->

@@ -29,7 +29,7 @@ impl Desktop {
         has_icons: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let palette = self.ui.palette.as_mut()?;
         let picks_icon = palette.icons;
         let (title, detail) = if let Some(item) = palette.picked.get(index) {
@@ -68,7 +68,7 @@ impl Desktop {
                     div()
                         .w_full()
                         .truncate()
-                        .text_color(rgb(MUTED))
+                        .text_color(MUTED.rgb())
                         .text_size(dp(13.))
                         .line_height(dp(17.))
                         .child(marked(detail, in_detail, accent)),
@@ -273,9 +273,9 @@ impl Desktop {
                         .w(dp(if finds_notes { 1000. } else { 620. }))
                         .max_w(relative(0.92))
                         .max_h(relative(0.84))
-                        .bg(rgb(SURFACE))
+                        .bg(SURFACE.rgb())
                         .border_1()
-                        .border_color(rgb(BORDER))
+                        .border_color(BORDER.rgb())
                         .rounded_lg()
                         .shadow_lg()
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -287,7 +287,7 @@ impl Desktop {
                                 .items_center()
                                 .p_3()
                                 .border_b_1()
-                                .border_color(rgb(BORDER))
+                                .border_color(BORDER.rgb())
                                 .child(icon("search"))
                                 .child(div().flex_1().child(input))
                                 .children(pending_count.map(kbd))
@@ -318,7 +318,7 @@ impl Desktop {
                                             .h_full()
                                             .py_3()
                                             .border_l_1()
-                                            .border_color(rgb(BORDER))
+                                            .border_color(BORDER.rgb())
                                             .overflow_hidden()
                                             .children(preview),
                                     )
@@ -330,7 +330,7 @@ impl Desktop {
                                 .px_4()
                                 .py_2()
                                 .border_t_1()
-                                .border_color(rgb(BORDER))
+                                .border_color(BORDER.rgb())
                                 .child(
                                     row()
                                         .gap_2()

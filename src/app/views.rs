@@ -44,7 +44,7 @@ impl Desktop {
                         .w_full()
                         .gap_2()
                         .child(icon("search"))
-                        .child(label("Search").text_color(rgb(MUTED)))
+                        .child(label("Search").text_color(MUTED.rgb()))
                         .child(div().flex_1())
                         .child(kbd("Ctrl+K")),
                 )
@@ -127,7 +127,7 @@ impl Desktop {
             .w(dp(self.sidebar_width(window)))
             .h_full()
             .flex_shrink_0()
-            .bg(rgb(SURFACE))
+            .bg(SURFACE.rgb())
             .child(brand)
             .child(
                 div()
@@ -143,7 +143,7 @@ impl Desktop {
                             .track_scroll(&scroll)
                             .child(nav),
                     )
-                    .child(widgets::scroll_fades(&scroll, SURFACE))
+                    .child(widgets::scroll_fades(&scroll, SURFACE.get()))
                     .vertical_scrollbar(&scroll),
             )
             .child(
@@ -258,19 +258,19 @@ impl Desktop {
                 // Confirmations come with every press and go by themselves. They
                 // lie over the page, so it doesn't move each time.
                 .when(!error, |row| {
-                    row.absolute().bottom_0().left_0().right_0().bg(rgb(BG))
+                    row.absolute().bottom_0().left_0().right_0().bg(BG.rgb())
                 })
                 .h(dp(26.))
                 .flex_shrink_0()
                 .px_4()
                 .gap_2()
                 .border_t_1()
-                .border_color(rgb(BORDER))
+                .border_color(BORDER.rgb())
                 .text_size(dp(12.))
                 .text_color(if error {
                     Theme::global(cx).danger
                 } else {
-                    rgb(MUTED).into()
+                    MUTED.rgb().into()
                 })
                 .child(label(line).flex_1().truncate())
                 .tooltip(move |window, cx| crate::app::widgets::tip(tooltip.clone(), window, cx))

@@ -12,9 +12,6 @@ const TILE_WIDTH: f32 = 164.;
 /// Events have longer names.
 const CARD_TILE_WIDTH: f32 = 180.;
 const TILE_HEIGHT: f32 = 40.;
-pub(in crate::app) const TILE: u32 = 0x17171b;
-const BUTTON: u32 = 0x2a2930;
-const GROUP_TITLE: u32 = 0xd8d4de;
 const GAP: f32 = 8.;
 const GROUP_GAP: f32 = 24.;
 const CARD_PADDING: f32 = 12.;
@@ -173,15 +170,15 @@ impl Desktop {
         cx: &Context<Self>,
     ) -> Button {
         let name = name.into();
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let is_switch = matches!(look, Tile::Switch(_));
         let on = look == Tile::Switch(true);
         let color = if !ready {
-            MUTED
+            MUTED.get()
         } else if is_harmful(&name) {
-            0xfca5a5
+            ink(0xfca5a5)
         } else {
-            TEXT
+            TEXT.get()
         };
         let content = row()
             .w_full()
@@ -212,7 +209,7 @@ impl Desktop {
             .bg(if on {
                 rgba((accent << 8) | 0x2b)
             } else {
-                rgb(if is_switch { TILE } else { BUTTON })
+                rgb(if is_switch { TILE.get() } else { POPUP.get() })
             })
             .disabled(!ready)
             .child(content)
@@ -229,7 +226,7 @@ impl Desktop {
                 label(title)
                     .text_size(dp(13.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(GROUP_TITLE))
+                    .text_color(TEXT.rgb())
                     .truncate(),
             )
             .when(on > 0, |s| {
@@ -237,7 +234,7 @@ impl Desktop {
                     label(format!("{on} on"))
                         .text_size(dp(12.))
                         .flex_shrink_0()
-                        .text_color(rgb(self.ui.appearance.accent())),
+                        .text_color(ACCENT.rgb()),
                 )
             })
     }

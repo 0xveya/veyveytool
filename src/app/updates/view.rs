@@ -87,7 +87,7 @@ impl Desktop {
         if self.updates.installing
             && let Some(step) = &self.updates.progress
         {
-            view = view.child(progress_view(step, mode, self.ui.appearance.accent()));
+            view = view.child(progress_view(step, mode, ACCENT.get()));
         }
         if let Some(error) = &self.updates.install_error {
             view = view.child(
@@ -458,11 +458,7 @@ impl Desktop {
                     .child(
                         icon(if check.ok { "check" } else { "close" })
                             .size(dp(14.))
-                            .text_color(rgb(if check.ok {
-                                self.ui.appearance.accent()
-                            } else {
-                                0xf85149
-                            })),
+                            .text_color(rgb(if check.ok { ACCENT.get() } else { BAD.get() })),
                     )
                     .child(label(check.name.clone()).text_size(dp(12.)).flex_shrink_0())
                     .child(
@@ -506,7 +502,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let state = &self.updates;
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let (text, action) = state.primary_action();
         let (tip, color) = if state.installing {
             let progress = match &state.progress {
@@ -520,7 +516,7 @@ impl Desktop {
                 Some(Step::Building { .. }) => "Building".into(),
                 Some(Step::Installing) => "Installing".into(),
             };
-            (progress, MUTED)
+            (progress, MUTED.get())
         } else if let Some(done) = &state.installed {
             (format!("Save and restart to use {done}"), accent)
         } else if let Some(Ok(Status::Available {
@@ -534,7 +530,7 @@ impl Desktop {
                 .as_deref()
                 .unwrap_or_else(|| commit.get(..7).unwrap_or(commit));
             if let Some(error) = &state.install_error {
-                (format!("Retry update to {target} · {error}"), 0xf85149)
+                (format!("Retry update to {target} · {error}"), BAD.get())
             } else {
                 (format!("Install {target}"), accent)
             }

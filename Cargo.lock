@@ -8363,6 +8363,7 @@ dependencies = [
  "veyveytool-saves",
  "veyveytool-storage",
  "veyveytool-stream",
+ "veyveytool-theme",
  "veyveytool-thumbnails",
  "veyveytool-unpacker",
  "veyveytool-update",
@@ -8478,6 +8479,7 @@ dependencies = [
  "veyveytool-runs",
  "veyveytool-saves",
  "veyveytool-storage",
+ "veyveytool-theme",
  "veyveytool-workspaces",
  "windows-sys 0.61.2",
 ]
@@ -8730,6 +8732,7 @@ dependencies = [
  "tempfile",
  "toml 1.2.2+spec-1.1.0",
  "veyveytool-runs",
+ "veyveytool-theme",
 ]
 
 [[package]]
@@ -9082,6 +9085,14 @@ dependencies = [
  "rayon",
  "texture2ddecoder",
  "veyveytool-formats",
+]
+
+[[package]]
+name = "veyveytool-theme"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "toml 1.2.2+spec-1.1.0",
 ]
 
 [[package]]

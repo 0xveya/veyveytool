@@ -277,7 +277,7 @@ impl Desktop {
         let row = *palette.picked.get(palette.selected)?;
         let line = search.lines.get(row).filter(|_| search.in_text);
         let note = search.notes.get(line.map_or(row, |line| line.text))?;
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let first = line.map_or(0, |line| line.number.saturating_sub(1 + BEFORE));
         let digits = (note.text.lines().count().max(1).ilog10() + 1) as f32;
         let lines = note.text.lines().enumerate().skip(first).take(60);
@@ -397,7 +397,7 @@ fn row_of_text(
                 .flex_shrink_0()
                 .w(dp(digits * 8.))
                 .text_right()
-                .text_color(rgb(if is_it { accent } else { MUTED }))
+                .text_color(rgb(if is_it { accent } else { MUTED.get() }))
                 .child(number.to_string()),
         )
         .child(

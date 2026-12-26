@@ -1,0 +1,254 @@
+#![doc = include_str!("../README.md")]
+mod color;
+mod given;
+
+pub use color::Color;
+pub use given::given;
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// What a color of a theme is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Role {
+    Background,
+    /// Panels, the sidebar and cards.
+    Surface,
+    /// Menus, open lists and tooltips.
+    Popup,
+    Border,
+    Text,
+    /// Text that matters less.
+    Muted,
+    /// What's chosen, on or in focus.
+    Accent,
+    Good,
+    Warning,
+    Bad,
+    Info,
+}
+
+impl Role {
+    pub const ALL: [(Self, &str); 11] = [
+        (Self::Accent, "Accent"),
+        (Self::Background, "Background"),
+        (Self::Surface, "Panels"),
+        (Self::Popup, "Menus"),
+        (Self::Border, "Lines"),
+        (Self::Text, "Text"),
+        (Self::Muted, "Muted text"),
+        (Self::Good, "Good"),
+        (Self::Warning, "Warning"),
+        (Self::Bad, "Bad"),
+        (Self::Info, "Info"),
+    ];
+
+    /// How much it has to stand out from the background to be read.
+    fn least_contrast(self) -> Option<f32> {
+        match self {
+            Self::Text | Self::Muted => Some(4.5),
+            Self::Accent | Self::Good | Self::Warning | Self::Bad | Self::Info => Some(3.),
+            _ => None,
+        }
+    }
+}
+
+/// A theme as it's kept. Colors that aren't there come from the others.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Theme {
+    pub name: String,
+    #[serde(default)]
+    pub colors: BTreeMap<Role, Color>,
+}
+
+/// Every color of the interface.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Palette {
+    pub background: Color,
+    pub surface: Color,
+    /// Cards and switches on a panel.
+    pub tile: Color,
+    /// Rows and cards under the pointer.
+    pub hover: Color,
+    pub popup: Color,
+    pub popup_hover: Color,
+    /// A hairline between rows.
+    pub divider: Color,
+    pub border: Color,
+    pub border_strong: Color,
+    pub text: Color,
+    pub muted: Color,
+    /// What's hardly there: labels of a scale, what isn't known.
+    pub faint: Color,
+    pub accent: Color,
+    /// Text on the accent color.
+    pub on_accent: Color,
+    pub good: Color,
+    pub warning: Color,
+    pub bad: Color,
+    pub info: Color,
+}
+
+const BACKGROUND: Color = Color(0x09_090b);
+const ACCENT: Color = Color(0xf6_9ac0);
+
+impl Theme {
+    /// Reads a theme file, or one that was copied.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let theme: Self = toml::from_str(text).map_err(|error| error.message().to_owned())?;
+        if theme.name.trim().is_empty() {
+            return Err("The theme needs a name".into());
+        }
+        Ok(theme)
+    }
+
+    pub fn is_light(&self) -> bool {
+        self.palette().background.is_light()
+    }
+
+    pub fn palette(&self) -> Palette {
+        let own = |role| self.colors.get(&role).copied();
+        let background = own(Role::Background).unwrap_or(BACKGROUND);
+        let is_light = background.is_light();
+        let text = own(Role::Text).unwrap_or(if is_light {
+            Color(0x1b_1a1f)
+        } else {
+            Color(0xf4_f1f5)
+        });
+        // Lines and panels are the background with some of the text's color.
+        let toward = |share| background.mix(text, share);
+        let surface = own(Role::Surface).unwrap_or(toward(0.035));
+        let popup = own(Role::Popup).unwrap_or(toward(0.115));
+        let border = own(Role::Border).unwrap_or(toward(0.15));
+        let signal = |role, color: Color| {
+            own(role).unwrap_or_else(|| color.readable_on(surface, if is_light { 4.5 } else { 3. }))
+        };
+        let accent = signal(Role::Accent, ACCENT);
+        let on_accent = [background, text].into_iter().max_by(|a, b| {
+            let contrast = |color: &Color| color.contrast(accent);
+            contrast(a).total_cmp(&contrast(b))
+        });
+        Palette {
+            background,
+            surface,
+            tile: surface.mix(text, 0.027),
+            hover: surface.mix(text, 0.04),
+            popup,
+            popup_hover: popup.mix(text, 0.08),
+            divider: background.mix(border, 0.57),
+            border,
+            border_strong: border.mix(text, 0.125),
+            text,
+            muted: own(Role::Muted).unwrap_or_else(|| {
+                let muted = toward(0.74).readable_on(surface, 4.5);
+                muted.readable_on(popup, 4.5)
+            }),
+            faint: toward(0.55).readable_on(surface, 3.),
+            accent,
+            on_accent: on_accent.unwrap_or(background),
+            good: signal(Role::Good, Color(0x5c_c98a)),
+            warning: signal(Role::Warning, Color(0xf0_c27a)),
+            bad: signal(Role::Bad, Color(0xf8_5149)),
+            info: signal(Role::Info, Color(0x6c_b6ff)),
+        }
+    }
+
+    /// Chosen colors that can't be told from the panels they're on.
+    pub fn hard_to_read(&self) -> Vec<Role> {
+        let palette = self.palette();
+        let weak = |role: &Role| {
+            role.least_contrast().is_some_and(|least| {
+                [palette.background, palette.surface]
+                    .iter()
+                    .any(|back| palette.color(*role).contrast(*back) < least)
+            })
+        };
+        Role::ALL
+            .map(|(role, _)| role)
+            .into_iter()
+            .filter(weak)
+            .collect()
+    }
+}
+
+impl Palette {
+    pub fn color(&self, role: Role) -> Color {
+        match role {
+            Role::Background => self.background,
+            Role::Surface => self.surface,
+            Role::Popup => self.popup,
+            Role::Border => self.border,
+            Role::Text => self.text,
+            Role::Muted => self.muted,
+            Role::Accent => self.accent,
+            Role::Good => self.good,
+            Role::Warning => self.warning,
+            Role::Bad => self.bad,
+            Role::Info => self.info,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_theme_needs_only_a_name() {
+        let theme = Theme::parse("name = \"Mine\"").unwrap();
+        let (own, rose) = (theme.palette(), given()[0].palette());
+        assert_eq!((own.background, own.accent), (rose.background, rose.accent));
+        assert_eq!(theme.hard_to_read(), []);
+        assert!(Theme::parse("name = \" \"").is_err());
+        assert!(Theme::parse("name = \"a\"\n[colors]\nbackgroud = \"#000000\"").is_err());
+    }
+
+    #[test]
+    fn colors_come_back_from_the_file() {
+        let text = "name = \"Mine\"\n[colors]\nbackground = \"#ffffff\"\naccent = \"#ff0000\"\n";
+        let theme = Theme::parse(text).unwrap();
+        assert!(theme.is_light());
+        assert_eq!(theme.palette().accent, Color(0xff_0000));
+        let again = toml::to_string(&theme).unwrap();
+        assert_eq!(Theme::parse(&again).unwrap(), theme);
+    }
+
+    #[test]
+    fn everything_can_be_read_in_the_given_themes() {
+        for theme in given() {
+            assert_eq!(theme.hard_to_read(), [], "{}", theme.name);
+            let palette = theme.palette();
+            for (text, back) in [
+                (palette.text, palette.popup_hover),
+                (palette.text, palette.hover),
+                (palette.muted, palette.popup),
+                (palette.on_accent, palette.accent),
+            ] {
+                let contrast = text.contrast(back);
+                assert!(
+                    contrast >= 4.5,
+                    "{}: {text} on {back}: {contrast}",
+                    theme.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_color_like_its_background_is_told() {
+        let mut theme = given().swap_remove(0);
+        theme.colors.insert(Role::Text, Color(0x20_2020));
+        assert_eq!(theme.hard_to_read()[..1], [Role::Text]);
+    }
+
+    #[test]
+    fn names_are_there_once() {
+        let mut names: Vec<_> = given().into_iter().map(|theme| theme.name).collect();
+        names.sort();
+        let count = names.len();
+        names.dedup();
+        assert_eq!(names.len(), count);
+    }
+}

@@ -415,7 +415,7 @@ impl Desktop {
                     + (LANE_STEP - LANE) / 2.))
                 .h(dp(LANE))
                 .rounded(dp(4.))
-                .bg(rgb(0x18181b));
+                .bg(SURFACE.rgb());
             for (at, bar) in bars.iter().enumerate() {
                 let active = bar.start <= clip.playhead && clip.playhead <= bar.end;
                 let tooltip = format!(
@@ -450,7 +450,7 @@ impl Desktop {
                     .top(dp(RULER - 6.))
                     .bottom_0()
                     .w(dp(2.))
-                    .bg(rgb(TEXT)),
+                    .bg(TEXT.rgb()),
             )
             .child(
                 div()
@@ -460,7 +460,7 @@ impl Desktop {
                     .ml(dp(-4.))
                     .size(dp(10.))
                     .rounded_full()
-                    .bg(rgb(TEXT)),
+                    .bg(TEXT.rgb()),
             );
         let scrubbing = self.inspector.encounters[title].playback.scrubbing;
         row()

@@ -171,7 +171,7 @@ impl Desktop {
         let reorder = self.ui.reorder.as_ref();
         let dragged = reorder.is_some_and(|reorder| reorder.item == item);
         let offset = reorder.map_or(0., |reorder| reorder.offset(item));
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let desktop = cx.weak_entity();
         div()
             .id(SharedString::from(format!("reorder-{item:?}")))

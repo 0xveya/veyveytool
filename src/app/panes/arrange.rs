@@ -281,7 +281,7 @@ impl Desktop {
             .flex_shrink_0()
             .max_w_full()
             .rounded_lg()
-            .when(card || arranging, |s| s.bg(rgb(SURFACE)))
+            .when(card || arranging, |s| s.bg(SURFACE.rgb()))
             .child(inside(heading, tiles).when(drag.is_some(), |s| s.opacity(0.)))
             .when(arranging, |s| {
                 let hide = Arrange::Group {
@@ -313,7 +313,7 @@ impl Desktop {
                     .p(room)
                     .w(drag.size.width + room * 2.)
                     .child(inside(heading.map(|heading| heading.id("title")), tiles));
-                s.bg(landing(self.ui.appearance.accent())).child(
+                s.bg(landing(ACCENT.get())).child(
                     gpui::deferred(
                         gpui::anchored()
                             .position(drag.position - drag.grab - point(room, room))

@@ -441,7 +441,7 @@ impl Desktop {
                     div()
                         .id(id(&text))
                         .cursor_pointer()
-                        .hover(|cross| cross.text_color(rgb(TEXT)))
+                        .hover(|cross| cross.text_color(TEXT.rgb()))
                         .child(icon("close").size(dp(12.)))
                         .tooltip(move |window, cx| {
                             let text = format!("Remove {text}");

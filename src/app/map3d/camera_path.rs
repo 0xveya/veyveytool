@@ -5,8 +5,6 @@ use super::*;
 use veyveytool_camera::{Pose, Transform};
 use veyveytool_core::camera::Command as CameraCommand;
 
-const KEY: u32 = 0xf4f1f5;
-const LIVE: u32 = 0x5cc98a;
 /// Frustum length in metres.
 const REACH: f32 = 3.;
 
@@ -119,7 +117,7 @@ fn camera_lines(
                     frusta.push((*pose, *map, rgb(accent).into()));
                 }
                 if let Some(live) = scene.live {
-                    frusta.push((live, scene.space.to_map(live.position), rgb(LIVE).into()));
+                    frusta.push((live, scene.space.to_map(live.position), GOOD.rgb().into()));
                 }
                 for (pose, map, color) in frusta {
                     let shift = map - scene.space.to_map(pose.position);
@@ -201,7 +199,7 @@ impl Desktop {
         h: f32,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let drag = self.maps.map3d.pointer.camera_key;
         let mut keys = scene.keys.clone();
         if let Some(d) = drag
@@ -232,9 +230,9 @@ impl Desktop {
                     .top(px(y - 7.))
                     .size(px(14.))
                     .rounded(px(3.))
-                    .bg(rgb(if selected { accent } else { KEY }))
+                    .bg(rgb(if selected { accent } else { TEXT.get() }))
                     .border_2()
-                    .border_color(rgb(BG))
+                    .border_color(BG.rgb())
                     .cursor_move()
                     .on_mouse_down(
                         MouseButton::Left,
@@ -263,7 +261,7 @@ impl Desktop {
                     .top(px(y - 8.))
                     .text_size(px(11.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(if selected { accent } else { KEY }))
+                    .text_color(rgb(if selected { accent } else { TEXT.get() }))
                     .child(format!("{}", i + 1))
                     .into_any_element(),
             );
@@ -278,9 +276,9 @@ impl Desktop {
                     .top(px(y - 6.))
                     .size(px(12.))
                     .rounded_full()
-                    .bg(rgb(LIVE))
+                    .bg(GOOD.rgb())
                     .border_2()
-                    .border_color(rgb(BG))
+                    .border_color(BG.rgb())
                     .into_any_element(),
             );
         }
@@ -304,7 +302,7 @@ impl Desktop {
             .px_1()
             .py_1()
             .rounded(px(4.))
-            .bg(rgba(0x111114dd))
+            .bg(SURFACE.alpha(0xdd))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         if let Some(i) = scene.active.filter(|i| *i < scene.keys.len()) {
             bar = bar.child(

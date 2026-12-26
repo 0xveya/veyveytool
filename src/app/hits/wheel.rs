@@ -205,7 +205,7 @@ impl Desktop {
         match swatch {
             Swatch::Look(paint) => {
                 let look = &self.hits.look;
-                let shown = look::paint(look, paint, self.ui.appearance.accent());
+                let shown = look::paint(look, paint, ACCENT.get());
                 (look::to_color(shown.into()), look.color(paint).is_some())
             }
             Swatch::Overlay(ink) => self.overlay_color(ink),
@@ -342,7 +342,7 @@ impl Desktop {
                     .h(dp(16.))
                     .rounded(dp(4.))
                     .border_1()
-                    .border_color(rgb(BORDER_STRONG))
+                    .border_color(BORDER_STRONG.rgb())
                     .bg(rgb(color.0)),
             );
         column()

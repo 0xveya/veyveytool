@@ -287,9 +287,9 @@ fn paint_map_pins(
             window.paint_quad(quad(
                 check,
                 px(r / 2.),
-                rgb(0x5cc98a),
+                GOOD.rgb(),
                 px(0.),
-                rgb(0x5cc98a),
+                GOOD.rgb(),
                 BorderStyle::Solid,
             ));
         }
@@ -381,7 +381,7 @@ pub(super) fn paint_map_scene(
     cx: &mut App,
 ) {
     let transform = MapTransform::new(bounds, center, scale);
-    window.paint_quad(fill(bounds, rgb(0x0c0c0f)));
+    window.paint_quad(fill(bounds, BG.rgb()));
     window.with_content_mask(Some(ContentMask { bounds }), |window| {
         paint_map_areas(
             window,

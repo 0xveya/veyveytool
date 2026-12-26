@@ -112,9 +112,9 @@ impl Desktop {
                     .h(dp(560.))
                     .rounded_lg()
                     .overflow_hidden()
-                    .bg(rgb(0x18181b))
+                    .bg(SURFACE.rgb())
                     .border_1()
-                    .border_color(rgb(BORDER_STRONG))
+                    .border_color(BORDER_STRONG.rgb())
                     .shadow_xl()
                     // The button closes it by itself.
                     .on_mouse_down_out(cx.listener(|this, e: &MouseDownEvent, _, cx| {
@@ -223,7 +223,7 @@ impl Desktop {
             .child(
                 Input::new(&input)
                     .small()
-                    .prefix(icon("search").text_color(rgb(MUTED))),
+                    .prefix(icon("search").text_color(MUTED.rgb())),
             )
             .into_any_element()
     }

@@ -407,7 +407,7 @@ impl Desktop {
                                 .overflow_y_scroll()
                                 .children(categories.collect::<Vec<_>>()),
                         )
-                        .child(div().h(px(1.)).mx_1().my_1().bg(rgb(BORDER)))
+                        .child(div().h(px(1.)).mx_1().my_1().bg(BORDER.rgb()))
                         .children(others)
                 }),
         )
@@ -502,7 +502,7 @@ impl Desktop {
                 .p_3()
                 .gap_3()
                 .rounded_md()
-                .bg(rgb(SURFACE))
+                .bg(SURFACE.rgb())
                 .child(
                     row()
                         .gap_3()
@@ -519,7 +519,7 @@ impl Desktop {
                             label(problem.unwrap_or_default())
                                 .flex_1()
                                 .text_size(dp(12.))
-                                .text_color(rgb(LEFT)),
+                                .text_color(WARNING.rgb()),
                         )
                         .child(
                             self.button("category-cancel", "Cancel", act(Change::Cancel), true, cx)
@@ -586,7 +586,7 @@ pub(super) fn pop_line(id: SharedString, name: String) -> Stateful<Div> {
         .rounded(dp(4.))
         .cursor_pointer()
         .text_size(dp(13.))
-        .hover(|s| s.bg(rgb(HOVER)))
+        .hover(|s| s.bg(HOVER.rgb()))
 }
 
 /// Shows that something in a menu is chosen, in a box when several can be.
@@ -598,7 +598,7 @@ pub(super) fn tick(on: bool, boxed: bool) -> Div {
         .items_center()
         .justify_center()
         .when(boxed, |s| {
-            s.rounded(dp(3.)).border_1().border_color(rgb(MUTED))
+            s.rounded(dp(3.)).border_1().border_color(MUTED.rgb())
         })
         .children(on.then(|| icon("check").size(dp(if boxed { 12. } else { 16. }))))
 }

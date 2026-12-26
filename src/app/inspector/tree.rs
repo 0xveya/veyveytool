@@ -14,8 +14,6 @@ use std::{cell::Cell, rc::Rc};
 use veyveytool_inspector::Situation;
 use veyveytool_inspector::fight::{Outcome, Phase, Step, Tree};
 
-/// Color of the lines between a chart's parts.
-const LINE: u32 = 0x4b4b55;
 /// What it does where it picks no act.
 const NO_ACT: &str = "No act";
 
@@ -268,7 +266,7 @@ impl Desktop {
         let question = node.level == Level::Question;
         let grab = |d: Stateful<Div>| {
             d.cursor_pointer()
-                .hover(|s| s.bg(rgb(BORDER)))
+                .hover(|s| s.bg(BORDER.rgb()))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, e: &MouseDownEvent, _, cx| {
@@ -294,15 +292,11 @@ impl Desktop {
                 d.text_center()
                     .whitespace_nowrap()
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(0xe9d5f5))
+                    .text_color(TEXT.rgb())
             })
-            .when(boxed, |d| d.px(px(10. * scale)).bg(rgb(SURFACE)))
+            .when(boxed, |d| d.px(px(10. * scale)).bg(SURFACE.rgb()))
             .when(!boxed && !question, |d| {
-                d.text_color(rgb(if lit {
-                    self.ui.appearance.accent()
-                } else {
-                    TEXT
-                }))
+                d.text_color(rgb(if lit { ACCENT.get() } else { TEXT.get() }))
             })
             .child(div().w_full().min_w_0().child(text))
             .when(!question && !node.text.is_empty(), |d| {
@@ -390,9 +384,9 @@ impl Desktop {
             .px(px(8. * scale))
             .gap(px(6. * scale))
             .rounded(px(8. * scale))
-            .bg(rgb(SURFACE))
+            .bg(SURFACE.rgb())
             .text_size(px(12. * scale))
-            .text_color(rgb(MUTED))
+            .text_color(MUTED.rgb())
             .child(div().flex_1().child(NO_ACT))
             .child(percent(chance))
     }
@@ -441,7 +435,7 @@ impl Desktop {
             .filter(|row| row.contains(angle, distance))
             .collect();
         let lit: Vec<usize> = here.iter().flat_map(|row| row.path.clone()).collect();
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let scale = camera.scale;
         let mut chart = div()
             .relative()

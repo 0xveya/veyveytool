@@ -38,7 +38,7 @@ fn trigger_legend() -> Div {
         .gap_y_1()
         .pt_2()
         .border_t_1()
-        .border_color(rgb(BORDER));
+        .border_color(BORDER.rgb());
     for kind in [
         RegionKind::Boss,
         RegionKind::Hazard,
@@ -74,9 +74,9 @@ impl Desktop {
                 .max_w(dp(620.))
                 .p_3()
                 .rounded_lg()
-                .bg(rgb(SURFACE))
+                .bg(SURFACE.rgb())
                 .border_1()
-                .border_color(rgb(BORDER))
+                .border_color(BORDER.rgb())
                 .shadow_lg()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
@@ -88,7 +88,7 @@ impl Desktop {
                         .pb_2()
                         .mb_2()
                         .border_b_1()
-                        .border_color(rgb(BORDER))
+                        .border_color(BORDER.rgb())
                         .child(label("3D Map Controls").font_weight(FontWeight::SEMIBOLD))
                         .child(
                             Button::new("map3d-help-close")

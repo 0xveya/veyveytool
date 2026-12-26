@@ -170,7 +170,7 @@ impl Desktop {
                 (tab, view)
             })
             .collect();
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let choices = TABS
             .into_iter()
             .filter(|(tab, _)| !wide || *tab != Tab::Dodges);
@@ -194,8 +194,8 @@ impl Desktop {
                 })
                 .when(!on, |s| {
                     s.cursor_pointer()
-                        .text_color(rgb(MUTED))
-                        .hover(|s| s.text_color(rgb(TEXT)))
+                        .text_color(MUTED.rgb())
+                        .hover(|s| s.text_color(TEXT.rgb()))
                 })
                 .child(name)
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -207,7 +207,7 @@ impl Desktop {
             .flex_shrink_0()
             .px_1()
             .border_b_1()
-            .border_color(rgb(BORDER))
+            .border_color(BORDER.rgb())
             .children(tabs.collect::<Vec<_>>());
         let mut tabs = Some(tabs);
         let over = (!wide).then(|| tabs.take()).flatten();
@@ -235,7 +235,7 @@ impl Desktop {
                 })
                 .h_full()
                 .gap_1()
-                .when(place > 0, |s| s.border_l_1().border_color(rgb(BORDER)))
+                .when(place > 0, |s| s.border_l_1().border_color(BORDER.rgb()))
                 .children(title)
                 .child(view)
         });
@@ -304,7 +304,7 @@ impl Desktop {
         )
         .h(dp(26.))
         .border_b_1()
-        .border_color(rgb(BORDER));
+        .border_color(BORDER.rgb());
         let others = (other > 0).then(|| {
             let did = [label(other.to_string()), div()];
             part_line(label("Other"), div(), Some(did)).h(dp(32.))
@@ -363,7 +363,7 @@ impl Desktop {
         if interrupted > 0 {
             choices.push((Which::Interrupted, "Interrupted".into(), interrupted, None));
         }
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let choices = choices.into_iter().map(|(choice, name, uses, animation)| {
             let on = choice == which;
             let picture = animation
@@ -383,12 +383,12 @@ impl Desktop {
                 .gap(dp(6.))
                 .rounded_md()
                 .text_size(dp(12.))
-                .bg(rgb(TRACK))
+                .bg(HOVER.rgb())
                 .when(on, |s| s.bg(rgba((accent << 8) | 0x30)))
                 .when(!on, |s| {
                     s.cursor_pointer()
-                        .text_color(rgb(MUTED))
-                        .hover(|s| s.text_color(rgb(TEXT)))
+                        .text_color(MUTED.rgb())
+                        .hover(|s| s.text_color(TEXT.rgb()))
                 })
                 .children(picture)
                 .child(name)
@@ -457,6 +457,6 @@ impl Desktop {
         )
         .h(dp(48.))
         .border_b_1()
-        .border_color(rgb(DIVIDER))
+        .border_color(DIVIDER.rgb())
     }
 }

@@ -123,13 +123,13 @@ pub(super) fn share_view(share: Share, width: f32) -> Div {
                 .h(dp(3.))
                 .w_full()
                 .rounded_full()
-                .bg(rgb(CHOSEN))
+                .bg(POPUP_HOVER.rgb())
                 .child(
                     div()
                         .h_full()
                         .w(relative(part))
                         .rounded_full()
-                        .bg(rgb(FAILED)),
+                        .bg(BAD.rgb()),
                 )
         }))
 }
@@ -441,8 +441,8 @@ impl Desktop {
                     .gap_1()
                     .cursor_pointer()
                     .text_size(dp(12.))
-                    .text_color(rgb(MUTED))
-                    .hover(|s| s.text_color(rgb(TEXT)))
+                    .text_color(MUTED.rgb())
+                    .hover(|s| s.text_color(TEXT.rgb()))
                     .child(icon(if open { "expand" } else { "chevron" }).size(dp(14.)))
                     .child(format!("Not seen here · {unseen}"))
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -459,7 +459,7 @@ impl Desktop {
             .pr_3()
             .gap_3()
             .border_b_1()
-            .border_color(rgb(BORDER))
+            .border_color(BORDER.rgb())
             .child(self.sort_menu(cx))
             .child(div().flex_1())
             .child(muted("Hit you").text_size(dp(12.)))
@@ -524,7 +524,7 @@ impl Desktop {
             Some(version) => version.attacks.last(),
             None => attack.known.last(),
         };
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let values = columns.iter().map(|column| {
             muted(column.value(attack))
                 .w(dp(column.width()))
@@ -565,9 +565,9 @@ impl Desktop {
             .px_3()
             .gap_3()
             .border_b_1()
-            .border_color(rgb(DIVIDER))
+            .border_color(DIVIDER.rgb())
             .cursor_pointer()
-            .hover(|s| s.bg(rgb(HOVER)))
+            .hover(|s| s.bg(HOVER.rgb()))
             .when(chosen, |s| s.bg(rgba((accent << 8) | 0x1c)))
             .children(self.attack_picture(context, param, last.copied(), None))
             .child(

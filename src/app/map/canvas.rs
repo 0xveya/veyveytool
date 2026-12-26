@@ -107,7 +107,7 @@ impl Desktop {
         let visible = self.visible_places(game, &geometry);
         let hit_visible = visible.clone();
         let shown = visible.len();
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let place = self.view_place(Viewport::Map(game), window);
         let key = format!("map-canvas-{game:?}-{:?}-{}", place.window, place.nth);
         let bounds_cell = self
@@ -449,7 +449,7 @@ impl Desktop {
                         Button::new("map-help")
                             .label("?")
                             .ghost()
-                            .bg(rgb(SURFACE))
+                            .bg(SURFACE.rgb())
                             .tooltip("Controls"),
                     )
                     .child(widgets::key_column("Map", &CONTROLS).w(dp(250.))),
@@ -463,7 +463,7 @@ impl Desktop {
                     true,
                     cx,
                 )
-                .bg(rgb(SURFACE))
+                .bg(SURFACE.rgb())
             }))
             .child(
                 self.icon_button(
@@ -474,7 +474,7 @@ impl Desktop {
                     true,
                     cx,
                 )
-                .bg(rgb(SURFACE)),
+                .bg(SURFACE.rgb()),
             )
             .child(
                 self.icon_button(
@@ -485,7 +485,7 @@ impl Desktop {
                     true,
                     cx,
                 )
-                .bg(rgb(SURFACE)),
+                .bg(SURFACE.rgb()),
             )
             .child(
                 self.icon_button(
@@ -496,7 +496,7 @@ impl Desktop {
                     true,
                     cx,
                 )
-                .bg(rgb(SURFACE)),
+                .bg(SURFACE.rgb()),
             )
     }
 
@@ -526,9 +526,9 @@ impl Desktop {
             .py_1()
             .gap_2()
             .rounded_md()
-            .bg(rgba((SURFACE << 8) | 0xd0))
+            .bg(SURFACE.alpha(0xd0))
             .text_size(px(12.))
-            .text_color(rgb(MUTED))
+            .text_color(MUTED.rgb())
             .child(count_el)
             .children(player.map(|(_, near)| {
                 row()
@@ -539,7 +539,7 @@ impl Desktop {
             .children(live_progress.then(|| {
                 row()
                     .gap_1()
-                    .child(div().size(px(6.)).rounded_full().bg(rgb(0x5cc98a)))
+                    .child(div().size(px(6.)).rounded_full().bg(GOOD.rgb()))
                     .child("Live progress")
             }))
     }

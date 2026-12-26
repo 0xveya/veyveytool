@@ -86,7 +86,7 @@ impl Desktop {
             .track_focus(&focus_handle)
             .relative()
             .size_full()
-            .bg(rgb(SURFACE))
+            .bg(SURFACE.rgb())
             .overflow_hidden()
             .when(edge_hovered, |el| el.cursor_pointer());
         Self::attach_map3d_input(viewport, game, &scene, cx)
@@ -110,7 +110,7 @@ impl Desktop {
                     .px_2()
                     .py_1()
                     .rounded(dp(4.))
-                    .bg(rgba(0x111114cc))
+                    .bg(SURFACE.alpha(0xcc))
                     .tooltip(move |window, cx| {
                         crate::app::widgets::tip(timings.clone(), window, cx)
                     })

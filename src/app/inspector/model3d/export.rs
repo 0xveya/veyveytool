@@ -125,8 +125,8 @@ impl Desktop {
         let mut overlay = v.overlay.clone();
         let player = &self.inspector.encounters[title].player;
         overlay.player = Some((player.distance, player.angle));
-        overlay.background = hex3(SURFACE);
-        overlay.accent = hex3(self.ui.appearance.accent());
+        overlay.background = hex3(SURFACE.get());
+        overlay.accent = hex3(ACCENT.get());
         overlay.hitboxes.clear();
         overlay.blasts.clear();
         overlay.sprites.clear();

@@ -54,7 +54,7 @@ impl CodeRows {
             .text_size(self.font_size)
             .line_height(dp(CODE_LINE_HEIGHT))
             .when(selected, |d| d.bg(rgba((accent << 8) | 0x2a)))
-            .hover(|d| d.bg(rgb(HOVER)))
+            .hover(|d| d.bg(HOVER.rgb()))
             .on_mouse_down(MouseButton::Left, move |e, window, cx| {
                 window.focus(&left.focus, cx);
                 left.select(index, e.modifiers.shift);
@@ -72,7 +72,7 @@ impl CodeRows {
                     .flex_shrink_0()
                     .pr_3()
                     .text_right()
-                    .text_color(rgb(MUTED))
+                    .text_color(MUTED.rgb())
                     .child(format!("{}", index + 1)),
             )
             .child(
@@ -81,7 +81,7 @@ impl CodeRows {
                     .min_w_0()
                     .whitespace_nowrap()
                     .overflow_x_hidden()
-                    .text_color(rgb(TEXT))
+                    .text_color(TEXT.rgb())
                     .child(self.code(index, cached)),
             )
             .into_any_element()
@@ -193,7 +193,7 @@ impl Desktop {
             font: cx.theme().mono_font_family.clone(),
             font_size: cx.theme().mono_font_size,
             gutter: dp(gutter_width(line_count)),
-            accent: self.ui.appearance.accent(),
+            accent: ACCENT.get(),
             document: document.clone(),
         };
         let list = uniform_list(

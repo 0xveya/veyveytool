@@ -21,14 +21,27 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 use veyveytool_installer::{Choices, Setup, import::Chosen};
 
-// The app's colors.
-const BG: u32 = 0x09090b;
-const SURFACE: u32 = 0x1d1c22;
-const HOVER: u32 = 0x1a191e;
-const BORDER_STRONG: u32 = 0x45434d;
-const TEXT: u32 = 0xf4f1f5;
-const MUTED: u32 = 0xb7b3c0;
-const ACCENT: u32 = 0xf69ac0;
+/// A color of the app, whose own setup page has them from the theme.
+#[derive(Clone, Copy)]
+struct Shade(u32);
+
+impl Shade {
+    fn get(self) -> u32 {
+        self.0
+    }
+
+    fn rgb(self) -> Rgba {
+        rgb(self.0)
+    }
+}
+
+const BG: Shade = Shade(0x09090b);
+const SURFACE: Shade = Shade(0x1d1c22);
+const HOVER: Shade = Shade(0x1a191e);
+const BORDER_STRONG: Shade = Shade(0x45434d);
+const TEXT: Shade = Shade(0xf4f1f5);
+const MUTED: Shade = Shade(0xb7b3c0);
+const ACCENT: Shade = Shade(0xf69ac0);
 
 const SIZE: (f32, f32) = (440., 540.);
 /// Seconds the parts of a page take to go, and those of the next to come.
@@ -437,8 +450,8 @@ impl Render for SetupWindow {
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgb(BG))
-            .text_color(rgb(TEXT))
+            .bg(BG.rgb())
+            .text_color(TEXT.rgb())
             .text_size(px(14.))
             .overflow_hidden()
             .on_key_down(cx.listener(|_, event: &KeyDownEvent, window, cx| {

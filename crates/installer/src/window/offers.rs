@@ -84,7 +84,7 @@ pub fn row(
     });
     let lists = row.is_open.then(|| {
         let lists = row.lists().map(|(heading, lines)| {
-            let heading = heading.map(|heading| div().text_color(rgb(TEXT)).child(heading));
+            let heading = heading.map(|heading| div().text_color(TEXT.rgb()).child(heading));
             div()
                 .flex()
                 .flex_col()
@@ -100,7 +100,7 @@ pub fn row(
             .pr(px(10.))
             .pb(px(8.))
             .text_size(px(12.))
-            .text_color(rgb(MUTED))
+            .text_color(MUTED.rgb())
             .children(lists);
         if cx.reduce_motion() {
             return lists.into_any_element();

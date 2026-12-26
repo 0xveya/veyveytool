@@ -155,9 +155,9 @@ impl Desktop {
             .flex_wrap()
             .p_2()
             .rounded_md()
-            .bg(rgb(SURFACE))
+            .bg(SURFACE.rgb())
             .border_1()
-            .border_color(rgb(BORDER));
+            .border_color(BORDER.rgb());
         if matches!(target, ScopeTarget::MapInstance(_)) {
             editor = editor.child(field(
                 self,

@@ -274,7 +274,7 @@ impl Desktop {
             .relative()
             .size_full()
             .overflow_hidden()
-            .bg(rgb(0x0c0c0f))
+            .bg(BG.rgb())
             .cursor_grab()
             .track_focus(&focus)
             .on_prepaint(move |bounds, window, cx| {
@@ -409,7 +409,7 @@ impl Desktop {
                         cx,
                     )
                     .small()
-                    .bg(rgb(SURFACE)),
+                    .bg(SURFACE.rgb()),
                 ),
             )
             .into_any_element()

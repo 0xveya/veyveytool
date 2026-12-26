@@ -147,7 +147,7 @@ impl Desktop {
                         self.clip_status((title, chr), &clip)
                             .map(|s| muted(s).text_size(dp(10.))),
                     )
-                    .children(hit_label.map(|s| muted(s).text_size(dp(10.)).text_color(rgb(NO)))),
+                    .children(hit_label.map(|s| muted(s).text_size(dp(10.)).text_color(BAD.rgb()))),
             )
             .into_any_element()
     }
@@ -246,9 +246,9 @@ impl Desktop {
         }
         overlay.zones = zones;
         overlay.player = Some((player.distance, player.angle));
-        overlay.background = hex3(SURFACE);
-        overlay.line = hex3(0x3a3f4a);
-        overlay.accent = hex3(self.ui.appearance.accent());
+        overlay.background = hex3(SURFACE.get());
+        overlay.line = hex3(BORDER_STRONG.get());
+        overlay.accent = hex3(ACCENT.get());
         self.inspector.view3d.active.as_ref()?.label.clone()
     }
 

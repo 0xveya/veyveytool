@@ -44,16 +44,6 @@ use veyveytool_core::{
 use veyveytool_fights::{Ticks, player::Doing, record::Mode};
 use veyveytool_storage::Fights;
 
-const KILLED: u32 = 0x5cc98a;
-const FAILED: u32 = 0xe8636f;
-const LEFT: u32 = 0xe0b25c;
-const PRACTICE: u32 = 0x5a5f72;
-/// The track that a group of buttons sits in, and the button that is on.
-const TRACK: u32 = 0x1a191e;
-const CHOSEN: u32 = 0x33313b;
-/// Captions of charts and tables.
-const DIM: u32 = 0x8b8796;
-
 #[derive(Clone, Debug)]
 pub(super) enum Edit {
     /// Switches recording on or off.
@@ -925,7 +915,7 @@ impl Desktop {
             .p(dp(2.))
             .gap(dp(2.))
             .rounded_md()
-            .bg(rgb(TRACK))
+            .bg(HOVER.rgb())
             .children(choices.into_iter().map(|(text, count, on, edit)| {
                 let desktop = cx.entity();
                 let text: SharedString = text.into();
@@ -937,15 +927,15 @@ impl Desktop {
                     .px_2()
                     .rounded(dp(4.))
                     .text_size(dp(12.))
-                    .text_color(rgb(if on { TEXT } else { MUTED }))
-                    .when(on, |s| s.bg(rgb(CHOSEN)))
+                    .text_color(rgb(if on { TEXT.get() } else { MUTED.get() }))
+                    .when(on, |s| s.bg(POPUP_HOVER.rgb()))
                     .when(!on, |s| {
-                        s.cursor_pointer().hover(|s| s.text_color(rgb(TEXT)))
+                        s.cursor_pointer().hover(|s| s.text_color(TEXT.rgb()))
                     })
                     .flex()
                     .gap_1()
                     .child(text)
-                    .children(count.map(|count| label(count.to_string()).text_color(rgb(MUTED))))
+                    .children(count.map(|count| label(count.to_string()).text_color(MUTED.rgb())))
                     .on_click(move |_, window, cx| {
                         desktop.update(cx, |this, cx| {
                             this.action(Action::Fights(edit.clone()), window, cx);

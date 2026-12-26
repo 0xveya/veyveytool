@@ -5,8 +5,6 @@ use std::collections::BTreeSet;
 use veyveytool_hits::{Area, Areas, Column, Hit, Paint, Total};
 
 pub(super) const DETAILS: f32 = 300.;
-const GOOD: u32 = 0x5cc98a;
-const BAD: u32 = 0xf0766d;
 /// The text size the columns' widths are for.
 const TEXT_SIZE: f32 = 14.;
 
@@ -264,7 +262,7 @@ impl Desktop {
             .gap_x_4()
             .gap_y_1()
             .border_b_1()
-            .border_color(rgb(BORDER))
+            .border_color(BORDER.rgb())
             .children(self.run_menu(cx))
             .children(run.map(|run| self.figures(run)))
             .child(tools)
@@ -300,15 +298,15 @@ impl Desktop {
         let feed = &self.snapshot.hits;
         let is_wanted = rules.hits || rules.splits || rules.new_game;
         let (text, color, about) = match &feed.counting {
-            _ if !is_attached => ("Not attached", MUTED, None),
-            _ if !is_wanted => ("Counting off", MUTED, None),
-            _ if rules.paused => ("Paused", 0xe0c35c, None),
-            Counting::Off => ("Not counting", MUTED, None),
+            _ if !is_attached => ("Not attached", MUTED.get(), None),
+            _ if !is_wanted => ("Counting off", MUTED.get(), None),
+            _ if rules.paused => ("Paused", WARNING.get(), None),
+            Counting::Off => ("Not counting", MUTED.get(), None),
             Counting::On => match &feed.flags_failed {
-                Some(error) if rules.splits => ("Hits only", 0xe0c35c, Some(error.clone())),
-                _ => ("Counting", GOOD, None),
+                Some(error) if rules.splits => ("Hits only", WARNING.get(), Some(error.clone())),
+                _ => ("Counting", GOOD.get(), None),
             },
-            Counting::Failed(error) => ("Can't count", BAD, Some(error.clone())),
+            Counting::Failed(error) => ("Can't count", BAD.get(), Some(error.clone())),
         };
         let desktop = cx.entity();
         Button::new("hits-counting")
@@ -452,7 +450,7 @@ impl Desktop {
             .items_center()
             .justify_center()
             .gap_4()
-            .child(icon("hits").size(dp(28.)).text_color(rgb(MUTED)))
+            .child(icon("hits").size(dp(28.)).text_color(MUTED.rgb()))
             .child(label(if has_runs {
                 "No run chosen"
             } else {
@@ -505,15 +503,15 @@ impl Desktop {
     /// The attempt in numbers.
     fn figures(&self, run: &Run) -> AnyElement {
         let tally = self.hits.board.get(&run.key);
-        let (look, accent) = (&self.hits.look, self.ui.appearance.accent());
+        let (look, accent) = (&self.hits.look, ACCENT.get());
         let figure = |total: Total, value: String, what: &'static str, about: &'static str| {
             let is_first = total == Total::Hits;
             let color = match total {
                 Total::Difference => (tally.ahead_by(run))
                     .and_then(|by| compared(by).1)
-                    .map_or(rgb(MUTED), |what| paint(look, what, accent)),
-                Total::Attempt | Total::Splits => rgb(MUTED),
-                _ => rgb(TEXT),
+                    .map_or(MUTED.rgb(), |what| paint(look, what, accent)),
+                Total::Attempt | Total::Splits => MUTED.rgb(),
+                _ => TEXT.rgb(),
             };
             row()
                 .id(about)
@@ -689,7 +687,7 @@ impl Desktop {
             .px_4()
             .gap_3()
             .border_b_1()
-            .border_color(rgb(DIVIDER))
+            .border_color(DIVIDER.rgb())
             .text_size(dp(small.max(11.)))
             .when(columns.number, |line| line.child(columns.number()))
             .child(columns.name().child(muted("Split")))
@@ -787,14 +785,14 @@ impl Desktop {
             .gap_3()
             .cursor_pointer()
             .text_size(dp(f32::from(self.hits.look.text) - 1.))
-            .hover(|style| style.bg(rgb(HOVER)))
+            .hover(|style| style.bg(HOVER.rgb()))
             .child(
                 columns
                     .name()
                     .child(
                         icon(if is_folded { "chevron" } else { "expand" })
                             .size(dp(14.))
-                            .text_color(rgb(MUTED)),
+                            .text_color(MUTED.rgb()),
                     )
                     .child(
                         muted(split.group.clone())
@@ -820,7 +818,7 @@ impl Desktop {
         columns: &Columns,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let look = &self.hits.look;
         let color = |what| paint(look, what, accent);
         let split = &run.splits[at];
@@ -836,10 +834,10 @@ impl Desktop {
         let has_way = columns.shown.contains(&Column::Way);
         let count = |hits: u32| {
             if !is_known && hits == 0 {
-                return (String::new(), rgb(MUTED));
+                return (String::new(), MUTED.rgb());
             }
             let color = match hits {
-                0 if is_now => rgb(TEXT),
+                0 if is_now => TEXT.rgb(),
                 0 => color(Paint::Clean),
                 _ => color(Paint::Hit),
             };
@@ -847,25 +845,25 @@ impl Desktop {
         };
         let time = |ms: u64| {
             let text = if ms > 0 { clock(ms) } else { String::new() };
-            (text, rgb(MUTED))
+            (text, MUTED.rgb())
         };
         let cell = |column: &Column| {
             let (text, color) = match column {
                 Column::Hits if has_way => count(mark.hits),
                 Column::Hits => count(mark.total()),
                 Column::Way if mark.way > 0 => count(mark.way),
-                Column::Way => (String::new(), rgb(MUTED)),
+                Column::Way => (String::new(), MUTED.rgb()),
                 Column::Difference => match best.filter(|_| is_known) {
                     Some(best) if mark.total() != best.total() => {
                         let by = i64::from(mark.total()) - i64::from(best.total());
                         let (text, what) = compared(by);
-                        (text, what.map_or(rgb(MUTED), color))
+                        (text, what.map_or(MUTED.rgb(), color))
                     }
-                    _ => (String::new(), rgb(MUTED)),
+                    _ => (String::new(), MUTED.rgb()),
                 },
                 Column::Best => {
                     let best = best.map(|best| best.total().to_string());
-                    (best.unwrap_or_default(), rgb(MUTED))
+                    (best.unwrap_or_default(), MUTED.rgb())
                 }
                 Column::Time => time(mark.ms),
                 Column::BestTime => time(best.map_or(0, |best| best.ms)),
@@ -880,7 +878,7 @@ impl Desktop {
         let under = if is_now {
             color(Paint::Current)
         } else if is_selected {
-            rgb(HOVER)
+            HOVER.rgb()
         } else if look.stripes && is_stripe {
             color(Paint::Stripe)
         } else {
@@ -898,7 +896,7 @@ impl Desktop {
             .text_size(dp(f32::from(look.text)))
             .cursor_pointer()
             .bg(under)
-            .when(!is_now, |line| line.hover(|style| style.bg(rgb(HOVER))))
+            .when(!is_now, |line| line.hover(|style| style.bg(HOVER.rgb())))
             .when(is_now, |line| {
                 line.child(
                     div()
@@ -920,7 +918,7 @@ impl Desktop {
                         label(split.name.clone())
                             .truncate()
                             .when(is_now, |name| name.font_weight(FontWeight::SEMIBOLD))
-                            .when(!is_now && !is_known, |name| name.text_color(rgb(MUTED))),
+                            .when(!is_now && !is_known, |name| name.text_color(MUTED.rgb())),
                     )
                     .when(is_early, |name| {
                         name.child(icon("check").size(dp(14.)).text_color(color(Paint::Clean)))

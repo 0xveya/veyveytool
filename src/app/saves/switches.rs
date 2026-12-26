@@ -198,7 +198,7 @@ impl Desktop {
                 row()
                     .gap_1()
                     .max_w(dp(120.))
-                    .child(icon("folder").size(dp(14.)).text_color(rgb(MUTED)))
+                    .child(icon("folder").size(dp(14.)).text_color(MUTED.rgb()))
                     .child(muted(folder).text_size(dp(12.)).truncate())
             }))
             .child(match switch {

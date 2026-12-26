@@ -69,10 +69,10 @@ pub(super) fn result(entry: &Entry) -> &'static str {
 
 pub(super) fn result_color(entry: &Entry) -> u32 {
     match (entry.mode, entry.summary.outcome) {
-        (Mode::Practice, _) => MUTED,
-        (_, Outcome::Killed) => KILLED,
-        (_, Outcome::KilledAfterFailing | Outcome::Failed) => FAILED,
-        (_, Outcome::Abandoned) => LEFT,
+        (Mode::Practice, _) => MUTED.get(),
+        (_, Outcome::Killed) => GOOD.get(),
+        (_, Outcome::KilledAfterFailing | Outcome::Failed) => BAD.get(),
+        (_, Outcome::Abandoned) => WARNING.get(),
     }
 }
 
@@ -271,7 +271,7 @@ impl Chart {
                 .justify_center()
                 .whitespace_nowrap()
                 .text_size(dp(11.))
-                .text_color(rgb(DIM))
+                .text_color(FAINT.rgb())
                 .child(self.names[place].clone())
         });
         days.collect()
@@ -401,7 +401,7 @@ impl Desktop {
         self.button("fights-range", "", all, true, cx)
             .ghost()
             .xsmall()
-            .bg(rgb(CHOSEN))
+            .bg(POPUP_HOVER.rgb())
             .accessibility_label(format!("{name}, count all again"))
             .tooltip("Count all again")
             .child(row().gap_1().child(name).child(icon("close").size(dp(12.))))
@@ -435,12 +435,12 @@ impl Desktop {
             .gap_4()
             .when(attempts > 0, |line| {
                 line.child(count(
-                    swatch().bg(rgb(KILLED)).into_any_element(),
+                    swatch().bg(GOOD.rgb()).into_any_element(),
                     format!("{} of {attempts}", tally.killed),
                     "killed",
                 ))
                 .child(count(
-                    swatch().bg(rgb(FAILED)).into_any_element(),
+                    swatch().bg(BAD.rgb()).into_any_element(),
                     tally.failed.to_string(),
                     "failed",
                 ))
@@ -449,7 +449,7 @@ impl Desktop {
                 line.child(count(
                     swatch()
                         .border_1()
-                        .border_color(rgb(LEFT))
+                        .border_color(WARNING.rgb())
                         .into_any_element(),
                     tally.left.to_string(),
                     "left",
@@ -460,7 +460,7 @@ impl Desktop {
                     div()
                         .w(dp(3.))
                         .h(dp(10.))
-                        .bg(rgb(PRACTICE))
+                        .bg(FAINT.rgb())
                         .into_any_element(),
                     tally.practice.to_string(),
                     "practice",
@@ -470,7 +470,7 @@ impl Desktop {
                 count(
                     icon("star")
                         .size(dp(13.))
-                        .text_color(rgb(KILLED))
+                        .text_color(GOOD.rgb())
                         .into_any_element(),
                     clock(best),
                     "",
@@ -626,7 +626,7 @@ impl Desktop {
                         .left(dp(AXIS))
                         .right_0()
                         .h(px(1.))
-                        .bg(rgb(DIVIDER)),
+                        .bg(DIVIDER.rgb()),
                 )
                 .child(
                     div()
@@ -637,7 +637,7 @@ impl Desktop {
                         .text_right()
                         .text_size(dp(11.))
                         .line_height(dp(14.))
-                        .text_color(rgb(DIM))
+                        .text_color(FAINT.rgb())
                         .child(text),
                 )
         };
@@ -672,7 +672,7 @@ impl Desktop {
                             .top(relative(1. - best as f32 / top as f32))
                             .border_t_1()
                             .border_dashed()
-                            .border_color(rgb(KILLED))
+                            .border_color(GOOD.rgb())
                     })),
             )
             .child(
@@ -734,7 +734,7 @@ impl Desktop {
         let header = list_row(names.into_iter().map(|name| muted(name).text_size(dp(12.))))
             .h(dp(24.))
             .border_b_1()
-            .border_color(rgb(BORDER));
+            .border_color(BORDER.rgb());
         let counts = self.fights.counted(book);
         // Newest first.
         let places: Vec<usize> = (0..book.entries.len())
@@ -743,7 +743,7 @@ impl Desktop {
             .collect();
         let act_name = self.all_act_names(context);
         let shown_at = self.fights.shown_at();
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let scroll = self
             .ui
             .lists
@@ -783,7 +783,7 @@ impl Desktop {
                                 0 => String::new(),
                                 all => format!("{all}×"),
                             })
-                            .text_color(rgb(FAILED))
+                            .text_color(BAD.rgb())
                         }));
                         cells.push(time(summary.failed_after));
                         cells.extend((0..phases).map(|phase| {
@@ -804,7 +804,7 @@ impl Desktop {
                             .aria_selected(shown)
                             .h(dp(28.))
                             .cursor_pointer()
-                            .hover(|s| s.bg(rgb(HOVER)))
+                            .hover(|s| s.bg(HOVER.rgb()))
                             .when(shown, |s| s.bg(rgba((accent << 8) | 0x1c)))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.action(Action::Fights(Edit::Open(id)), window, cx);
@@ -936,9 +936,9 @@ fn attempt_bar(
     let practice = entry.mode == Mode::Practice;
     let left = !practice && entry.summary.outcome == Outcome::Abandoned;
     let color = match (practice, entry.summary.outcome) {
-        (true, _) => PRACTICE,
-        (_, Outcome::Killed) => KILLED,
-        _ => FAILED,
+        (true, _) => FAINT.get(),
+        (_, Outcome::Killed) => GOOD.get(),
+        _ => BAD.get(),
     };
     let gap = drawn.gap;
     let total: f32 = solid.iter().sum::<f32>() + after;
@@ -956,18 +956,18 @@ fn attempt_bar(
     for (place, height) in solid.iter().enumerate() {
         let part = piece(from, *height);
         pieces.push(if left {
-            part.min_h(px(4.)).border_1().border_color(rgb(LEFT))
+            part.min_h(px(4.)).border_1().border_color(WARNING.rgb())
         } else {
             part.bg(rgb(color)).when(place > 0, |s| {
                 // Where a phase begins.
-                s.border_b_1().border_color(rgb(BG))
+                s.border_b_1().border_color(BG.rgb())
             })
         });
         from += height;
     }
     if after > 0. {
-        pieces.push(piece(from, after).bg(pattern_slash(rgb(0xa8505c), 1.5, 3.)));
-        pieces.push(piece(from, 0.).h(px(2.)).bg(rgb(TEXT)));
+        pieces.push(piece(from, after).bg(pattern_slash(BAD.alpha(0xa0), 1.5, 3.)));
+        pieces.push(piece(from, 0.).h(px(2.)).bg(TEXT.rgb()));
     }
     let id = entry.id;
     div()
@@ -978,8 +978,8 @@ fn attempt_bar(
         .absolute()
         .cursor_pointer()
         .when(drawn.faded, |s| s.opacity(0.3))
-        .when(drawn.shown, |s| s.bg(rgb(CHOSEN)))
-        .hover(|s| s.bg(rgb(CHOSEN)))
+        .when(drawn.shown, |s| s.bg(POPUP_HOVER.rgb()))
+        .hover(|s| s.bg(POPUP_HOVER.rgb()))
         .children(pieces)
         .when(drawn.best, |s| {
             s.child(
@@ -990,7 +990,7 @@ fn attempt_bar(
                     .bottom(relative(total))
                     .flex()
                     .justify_center()
-                    .child(icon("star").size(dp(11.)).text_color(rgb(KILLED))),
+                    .child(icon("star").size(dp(11.)).text_color(GOOD.rgb())),
             )
         })
         .tooltip(move |window, cx| {

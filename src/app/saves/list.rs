@@ -145,8 +145,8 @@ impl Desktop {
                     .px_4()
                     .gap_2()
                     .border_t_1()
-                    .border_color(rgb(BORDER))
-                    .bg(rgb(SURFACE))
+                    .border_color(BORDER.rgb())
+                    .bg(SURFACE.rgb())
                     .child(
                         muted(format!("{marked_count} marked"))
                             .text_size(dp(12.))
@@ -169,7 +169,7 @@ impl Desktop {
         asks: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let node = &view.nodes[index];
         let id = node.id;
         let tree = &self.saves.tree;
@@ -219,7 +219,7 @@ impl Desktop {
                 .bottom_0()
                 .left(dp(indent(level) + 7.))
                 .w(dp(1.))
-                .bg(rgb(DIVIDER))
+                .bg(DIVIDER.rgb())
         });
         let shown = row()
             .id(SharedString::from(format!("save-{id:?}")))
@@ -242,9 +242,9 @@ impl Desktop {
                     row.bg(self.selection())
                 } else if marked {
                     row.bg(rgba((accent << 8) | 0x12))
-                        .hover(|style| style.bg(rgb(HOVER)))
+                        .hover(|style| style.bg(HOVER.rgb()))
                 } else {
-                    row.hover(|style| style.bg(rgb(HOVER)))
+                    row.hover(|style| style.bg(HOVER.rgb()))
                 }
             })
             .child(self.fold_button(id, is_folder.then_some(open), cx))
@@ -276,10 +276,10 @@ impl Desktop {
             })
             .child(div().flex_1())
             .when(is_read_only, |this| {
-                this.child(icon("lock").size(dp(13.)).text_color(rgb(MUTED)))
+                this.child(icon("lock").size(dp(13.)).text_color(MUTED.rgb()))
             })
             .when(has_note, |this| {
-                this.child(icon("events").size(dp(13.)).text_color(rgb(MUTED)))
+                this.child(icon("events").size(dp(13.)).text_color(MUTED.rgb()))
             })
             .children(summary.map(|summary| {
                 muted(summary)
@@ -313,11 +313,7 @@ impl Desktop {
     /// The icon of an entry in a list. One that was chosen is larger, but takes
     /// no more room, so names line up.
     pub(super) fn entry_icon(&self, id: EntryId, is_folder: bool, active: bool) -> Div {
-        let color = if active {
-            self.ui.appearance.accent()
-        } else {
-            MUTED
-        };
+        let color = if active { ACCENT.get() } else { MUTED.get() };
         let place = row()
             .size(dp(16.))
             .flex_shrink_0()
@@ -375,7 +371,7 @@ impl Desktop {
                 this.child(
                     icon(if open { "expand" } else { "chevron" })
                         .size(dp(16.))
-                        .text_color(rgb(MUTED)),
+                        .text_color(MUTED.rgb()),
                 )
                 .on_click(cx.listener(move |this, _, window, cx| {
                     let view = this.saves.view.clone();

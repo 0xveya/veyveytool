@@ -231,7 +231,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let slot = frame.slot;
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let is_selected = self.selected(view.id).contains(&slot);
         let body = if view.overview() {
             self.canvas_card(view, index, slot, cx)
@@ -275,7 +275,7 @@ impl Desktop {
         cx: &Context<Self>,
     ) -> AnyElement {
         let CanvasView { id, zoom, .. } = *view;
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let glyph = match slot.context() {
             Some((context, _)) => section_icon(context.section),
             None => "events",
@@ -290,9 +290,9 @@ impl Desktop {
             .gap_2()
             .p_2()
             .rounded_lg()
-            .bg(rgb(SURFACE))
+            .bg(SURFACE.rgb())
             .border_1()
-            .border_color(rgb(BORDER))
+            .border_color(BORDER.rgb())
             .hover(|s| s.border_color(rgb(accent)))
             .cursor_pointer()
             .child(
@@ -384,7 +384,7 @@ impl Desktop {
         let Some(CanvasDrag::Select { id, from, to, .. }) = &self.workspaces.drag else {
             return None;
         };
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         (*id == view.id).then(|| {
             placed(view.band_rect(*from, *to))
                 .border_1()

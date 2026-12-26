@@ -135,7 +135,7 @@ impl SetupWindow {
                 .max_h_full()
                 .overflow_y_scroll()
                 .text_size(px(13.))
-                .text_color(rgb(MUTED))
+                .text_color(MUTED.rgb())
                 .text_center()
                 .child(text)
                 .into_any_element()

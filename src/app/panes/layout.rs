@@ -75,7 +75,7 @@ impl Desktop {
                     div()
                         .size_full()
                         .rounded_lg()
-                        .bg(landing(self.ui.appearance.accent()))
+                        .bg(landing(ACCENT.get()))
                         .into_any_element()
                 } else {
                     self.leaf_view(scope, slot, window, cx)
@@ -320,7 +320,7 @@ impl Desktop {
                     .flex_shrink_0()
                     .child(
                         div()
-                            .bg(rgb(self.ui.appearance.accent()))
+                            .bg(ACCENT.rgb())
                             .opacity(0.)
                             .group_hover("pane-resize", |s| s.opacity(1.))
                             .rounded_full()

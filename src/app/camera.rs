@@ -7,7 +7,7 @@ use super::*;
 use bindings::BindingEdit;
 pub(super) use bindings::Choice;
 use gpui::component::slider::{Slider, SliderEvent, SliderState, SliderValue};
-use panes::{TILE, Tile};
+use panes::Tile;
 use veyveytool_camera::{Action as A, Bindings as CameraBindings, CameraPath, Channel, Feel, Slot};
 use veyveytool_core::{
     camera::{Capabilities, Command as C, Snapshot as View},
@@ -90,7 +90,7 @@ fn section_title(title: &'static str) -> Div {
 }
 /// Choices beside each other, of which one is picked.
 fn choices() -> Div {
-    row().gap_1().p_1().rounded(dp(8.)).bg(rgb(TILE))
+    row().gap_1().p_1().rounded(dp(8.)).bg(TILE.rgb())
 }
 /// Tiles beside each other, all of one width.
 fn tiles() -> Div {

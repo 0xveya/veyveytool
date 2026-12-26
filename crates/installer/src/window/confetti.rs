@@ -6,7 +6,8 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::f32::consts::TAU;
 
-const COLORS: [u32; 5] = [0x62d5dc, 0xd35bd0, 0xf4e27a, 0xf27a4d, ACCENT];
+/// Besides the accent color.
+const COLORS: [u32; 4] = [0x62d5dc, 0xd35bd0, 0xf4e27a, 0xf27a4d];
 const DRIFTING: u32 = 16;
 const BURST: u32 = 110;
 /// Seconds until the last piece of a burst is gone.
@@ -33,7 +34,8 @@ fn random(piece: u32, trait_: u32) -> f32 {
 }
 
 fn color(piece: u32) -> u32 {
-    COLORS[piece as usize % COLORS.len()]
+    let place = piece as usize % (COLORS.len() + 1);
+    COLORS.get(place).copied().unwrap_or(ACCENT.get())
 }
 
 /// Sinks slowly and comes back at the top.

@@ -158,7 +158,7 @@ impl Desktop {
                     .px_1()
                     .rounded_sm()
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(HOVER)))
+                    .hover(|s| s.bg(HOVER.rgb()))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.inspector_action(
                             EncounterAction::Animation(u64::from(anim)).of(title),
@@ -166,13 +166,18 @@ impl Desktop {
                             cx,
                         )
                     }))
-                    .child(div().text_size(dp(12.)).text_color(rgb(ATTACK)).child(text))
+                    .child(
+                        div()
+                            .text_size(dp(12.))
+                            .text_color(ATTACK.rgb())
+                            .child(text),
+                    )
                     .child(muted(format!("a{anim}")).text_size(dp(11.)))
                     .into_any_element(),
                 None => div()
                     .px_1()
                     .text_size(dp(12.))
-                    .text_color(rgb(TEXT))
+                    .text_color(TEXT.rgb())
                     .child(text)
                     .into_any_element(),
             });
@@ -212,7 +217,7 @@ impl Desktop {
                                 .flex_shrink_0()
                                 .text_size(dp(12.))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(ATTACK)),
+                                .text_color(ATTACK.rgb()),
                         )
                     })
                     .child(

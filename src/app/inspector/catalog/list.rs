@@ -408,7 +408,7 @@ impl Desktop {
         let Some(enemy) = catalog.encounter(id) else {
             return div().into_any_element();
         };
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let selected = self.inspector.enemies.selected.get(&title) == Some(&id);
         let notes = self.notes_about(title, enemy.chr, key);
         div()
@@ -418,9 +418,9 @@ impl Desktop {
             .flex()
             .items_center()
             .overflow_hidden()
-            .when(marked == Some(id), |s| s.bg(rgb(HOVER)))
+            .when(marked == Some(id), |s| s.bg(HOVER.rgb()))
             .when(selected, |s| s.text_color(rgb(accent)))
-            .hover(|s| s.bg(rgb(HOVER)))
+            .hover(|s| s.bg(HOVER.rgb()))
             .cursor_pointer()
             .when(!catalog.has_ai(enemy), |d| d.opacity(0.55))
             .tooltip(enemy_tooltip(enemy, catalog.has_ai(enemy)))
@@ -474,7 +474,7 @@ pub(super) fn pin_button(
         .py_0p5()
         .rounded(dp(4.))
         .cursor_pointer()
-        .hover(|s| s.bg(rgb(BORDER)))
+        .hover(|s| s.bg(BORDER.rgb()))
         .tooltip(move |window, cx| {
             crate::app::widgets::tip(if pinned { "Unpin" } else { "Pin to top" }, window, cx)
         })
@@ -489,7 +489,7 @@ pub(super) fn pin_button(
         .child(
             icon("pin")
                 .size(dp(12.))
-                .text_color(rgb(if pinned { accent } else { 0x6e6a78 })),
+                .text_color(rgb(if pinned { accent } else { MUTED.get() })),
         )
 }
 

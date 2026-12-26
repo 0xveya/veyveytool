@@ -30,7 +30,7 @@ impl Desktop {
     }
 
     fn unfinished(&self) -> Div {
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         row()
             .gap_3()
             .px_4()
@@ -125,7 +125,7 @@ impl Desktop {
             .p_2()
             .rounded_md()
             .cursor_pointer()
-            .hover(|s| s.bg(rgb(HOVER)))
+            .hover(|s| s.bg(HOVER.rgb()))
             .on_click(open_settings(SettingsPage::Updates))
             .child(
                 column()
@@ -138,9 +138,9 @@ impl Desktop {
                             .text_color(if update.is_error {
                                 Theme::global(cx).danger
                             } else if update.highlight {
-                                rgb(self.ui.appearance.accent()).into()
+                                ACCENT.rgb().into()
                             } else {
-                                rgb(MUTED).into()
+                                MUTED.rgb().into()
                             })
                             .truncate(),
                     ),
@@ -152,7 +152,7 @@ impl Desktop {
             .p_2()
             .rounded_md()
             .cursor_pointer()
-            .hover(|s| s.bg(rgb(HOVER)))
+            .hover(|s| s.bg(HOVER.rgb()))
             .on_click(open_settings(SettingsPage::Hotkeys))
             .child(label("Hotkeys").text_size(dp(13.)).flex_1())
             .child(muted(hotkeys).text_size(dp(12.)));
@@ -162,7 +162,7 @@ impl Desktop {
             .p_2()
             .rounded_md()
             .cursor_pointer()
-            .hover(|s| s.bg(rgb(HOVER)))
+            .hover(|s| s.bg(HOVER.rgb()))
             .on_click(cx.listener(|this, _, window, cx| {
                 this.action(
                     Action::Go(Destination::Feature(Section::Events)),
@@ -177,7 +177,7 @@ impl Desktop {
                     .text_color(if errors > 0 {
                         Theme::global(cx).danger
                     } else {
-                        rgb(MUTED).into()
+                        MUTED.rgb().into()
                     }),
             );
         card()
@@ -272,7 +272,7 @@ impl Desktop {
                     .p_2()
                     .rounded_md()
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(HOVER)))
+                    .hover(|s| s.bg(HOVER.rgb()))
                     .role(Role::Button)
                     .aria_label(section.label())
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -289,9 +289,9 @@ impl Desktop {
             .flex_wrap()
             .gap_3()
             .p_3()
-            .bg(rgb(SURFACE))
+            .bg(SURFACE.rgb())
             .border_1()
-            .border_color(rgb(BORDER))
+            .border_color(BORDER.rgb())
             .rounded_md();
         if processes.is_empty() {
             view = view.child(muted("No matching process found"));

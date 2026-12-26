@@ -14,8 +14,6 @@ use veyveytool_fights::{
     share::{FEWEST, Share},
 };
 
-const BOSS: u32 = 0xd97757;
-const YOU: u32 = 0x6cb4ee;
 /// The names of the lanes in the timeline, and how high a lane is.
 const LANES: f32 = 58.;
 const LANE: f32 = 21.;
@@ -140,14 +138,14 @@ fn fit(
     let end = row.end()?;
     let apart = |one: Ticks, other: Ticks| seconds(one.abs_diff(other));
     Some(match numbers(row.key.place, parts) {
-        Place::During(first, _) => (LEFT, format!("overlaps part {first}")),
+        Place::During(first, _) => (WARNING.get(), format!("overlaps part {first}")),
         Place::Before(next) => {
             let from = parts.get(next - 1)?.at;
             let text = match end <= from {
                 true => format!("ends {} before part {next}", apart(from, end)),
                 false => format!("ends {} after part {next} comes", apart(from, end)),
             };
-            (if end <= from { KILLED } else { FAILED }, text)
+            (if end <= from { GOOD.get() } else { BAD.get() }, text)
         }
         Place::After => {
             let from = parts.iter().map(|part| part.until).max()?;
@@ -155,14 +153,14 @@ fn fit(
             let inside = |length: Ticks| takes <= length;
             match (lengths.shortest(), lengths.usual()) {
                 (Some(shortest), _) if inside(shortest) => (
-                    KILLED,
+                    GOOD.get(),
                     format!(
                         "ends {} inside the shortest opening",
                         apart(shortest, takes)
                     ),
                 ),
                 (Some(shortest), Some(usual)) if inside(usual.ticks()) => (
-                    LEFT,
+                    WARNING.get(),
                     format!(
                         "ends {} past the shortest opening, {} inside the usual",
                         apart(shortest, takes),
@@ -170,19 +168,19 @@ fn fit(
                     ),
                 ),
                 (None, Some(usual)) if inside(usual.ticks()) => (
-                    KILLED,
+                    GOOD.get(),
                     format!(
                         "ends {} inside the usual opening",
                         apart(usual.ticks(), takes)
                     ),
                 ),
                 (_, Some(Usual::Is(usual))) => (
-                    FAILED,
+                    BAD.get(),
                     format!("ends {} past the usual opening", apart(usual, takes)),
                 ),
                 // They would have been longer, but nobody knows how much.
                 (_, Some(Usual::AtLeast(usual))) => (
-                    MUTED,
+                    MUTED.get(),
                     format!(
                         "ends {} after the openings were cut short",
                         apart(usual, takes)
@@ -193,11 +191,11 @@ fn fit(
                     let apart = apart(possible, takes);
                     match inside(possible) {
                         true => (
-                            KILLED,
+                            GOOD.get(),
                             format!("ends {apart} inside the shortest possible opening"),
                         ),
                         false => (
-                            LEFT,
+                            WARNING.get(),
                             format!("ends {apart} past the shortest possible opening"),
                         ),
                     }
@@ -399,7 +397,7 @@ impl Desktop {
                 .gap_y_1()
                 .items_start()
                 .rounded_md()
-                .bg(rgb(SURFACE))
+                .bg(SURFACE.rgb())
                 .children(facts)
                 .child(div().flex_1())
                 .children(choice)
@@ -454,7 +452,7 @@ impl Desktop {
                 .py(dp(6.))
                 .gap(dp(4.))
                 .rounded_md()
-                .bg(rgb(SURFACE))
+                .bg(SURFACE.rgb())
                 .children(head)
                 .child(self.timeline(
                     "fights-timeline",
@@ -605,7 +603,11 @@ impl Desktop {
                 .h(dp((3. - from) * LANE))
                 .w(px(1.))
         };
-        let lanes = [("Boss", BOSS), ("Opening", KILLED), ("You", YOU)];
+        let lanes = [
+            ("Boss", BOSS.get()),
+            ("Opening", GOOD.get()),
+            ("You", YOU.get()),
+        ];
         let names = lanes.into_iter().enumerate().map(|(lane, (name, color))| {
             label(name)
                 .absolute()
@@ -629,7 +631,7 @@ impl Desktop {
                         .top_0()
                         .h(dp(3. * LANE))
                         .w(px(1.))
-                        .bg(rgb(DIVIDER)),
+                        .bg(DIVIDER.rgb()),
                 )
                 .children(
                     (second % every == 0 && left < LANES + width - 14.).then(|| {
@@ -639,7 +641,7 @@ impl Desktop {
                             .left(dp(3.))
                             .text_size(dp(11.))
                             .line_height(dp(AXIS))
-                            .text_color(rgb(DIM))
+                            .text_color(FAINT.rgb())
                             .whitespace_nowrap()
                             .child(format!("{second} s"))
                     }),
@@ -662,13 +664,13 @@ impl Desktop {
             } else {
                 None
             };
-            bar(0, at, until, BOSS).text_center().children(number)
+            bar(0, at, until, BOSS.get()).text_center().children(number)
         });
         let mut openings = Vec::new();
         let longer = |usual: &Usual| shortest.is_none_or(|least| usual.ticks() > least);
         if let Some(known) = usual.filter(longer) {
             let usual = known.ticks();
-            openings.push(bar(1, end, end + usual, KILLED).bg(rgba((KILLED << 8) | 0x1c)));
+            openings.push(bar(1, end, end + usual, GOOD.get()).bg(GOOD.alpha(0x1c)));
             openings.push(
                 div()
                     .absolute()
@@ -677,7 +679,7 @@ impl Desktop {
                     .text_size(dp(11.))
                     .line_height(dp(BAR))
                     .whitespace_nowrap()
-                    .text_color(rgb(KILLED))
+                    .text_color(GOOD.rgb())
                     .child(match shortest {
                         Some(_) => format!("{} usual", attacks::usual_name(known)),
                         None => attacks::usual_name(known),
@@ -687,7 +689,7 @@ impl Desktop {
         if let Some(shortest) = shortest {
             let wide = time(shortest) * scale;
             openings.push(
-                bar(1, end, end + shortest, KILLED)
+                bar(1, end, end + shortest, GOOD.get())
                     .pl(dp(5.))
                     .overflow_hidden()
                     .children((wide > 44.).then(|| match wide > 94. && !is_one {
@@ -695,12 +697,16 @@ impl Desktop {
                         false => seconds(shortest),
                     })),
             );
-            openings.push(line(end + shortest, 1.).bg(rgba((KILLED << 8) | 0x90)));
+            openings.push(line(end + shortest, 1.).bg(GOOD.alpha(0x90)));
         }
         let you = you.iter().enumerate().flat_map(|(place, did)| {
             let busy = did.busy.filter(|busy| *busy > did.until);
-            let rest = busy.map(|busy| bar(2, did.from, busy, YOU).bg(rgba((YOU << 8) | 0x1c)));
-            let color = if did.is_attack { YOU } else { MUTED };
+            let rest = busy.map(|busy| bar(2, did.from, busy, YOU.get()).bg(YOU.alpha(0x1c)));
+            let color = if did.is_attack {
+                YOU.get()
+            } else {
+                MUTED.get()
+            };
             let name = SharedString::from(did.name.clone());
             let about = name.clone();
             // Its beginning alone could be any of them.
@@ -730,7 +736,7 @@ impl Desktop {
             .children(names)
             .when(width > 0., |s| {
                 s.children(ticks)
-                    .child(line(end, 0.).bg(rgb(CHOSEN)))
+                    .child(line(end, 0.).bg(POPUP_HOVER.rgb()))
                     .children(boss)
                     .children(openings)
                     .children(you)
@@ -748,7 +754,7 @@ impl Desktop {
         /// The narrowest name.
         const NAME: f32 = 78.;
         let order = self.fights.order();
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let cell = |place: usize| {
             let (_, _, width, _) = COLUMNS[place];
             let cell = div().flex_shrink_0().whitespace_nowrap().overflow_hidden();
@@ -789,8 +795,8 @@ impl Desktop {
                 .role(Role::ColumnHeader)
                 .cursor_pointer()
                 .text_size(dp(12.))
-                .text_color(rgb(if on { TEXT } else { MUTED }))
-                .hover(|s| s.text_color(rgb(TEXT)))
+                .text_color(rgb(if on { TEXT.get() } else { MUTED.get() }))
+                .hover(|s| s.text_color(TEXT.rgb()))
                 .child(format!("{name}{arrow}"))
                 .when(!about.is_empty(), |s| {
                     s.tooltip(move |window, cx| {
@@ -803,7 +809,7 @@ impl Desktop {
         });
         let head = line()
             .border_b_1()
-            .border_color(rgb(BORDER))
+            .border_color(BORDER.rgb())
             .children(head.collect::<Vec<_>>());
         // Weapons are only worth a word when they differ.
         let mut held = listed
@@ -843,7 +849,7 @@ impl Desktop {
             let values = values.map(|(place, value)| {
                 cell(place + 2)
                     .id(("value", place))
-                    .when(place == 4 && hits, |s| s.text_color(rgb(FAILED)))
+                    .when(place == 4 && hits, |s| s.text_color(BAD.rgb()))
                     .when(place == 4 && taken.all > 0, |s| {
                         s.tooltip(move |window, cx| {
                             gpui::component::tooltip::Tooltip::new(attacks::likely_name(taken))
@@ -851,7 +857,7 @@ impl Desktop {
                         })
                     })
                     .when(elsewhere(place), |s| {
-                        s.text_color(rgb(MUTED)).tooltip(|window, cx| {
+                        s.text_color(MUTED.rgb()).tooltip(|window, cx| {
                             gpui::component::tooltip::Tooltip::new("Against other bosses")
                                 .build(window, cx)
                         })
@@ -864,10 +870,10 @@ impl Desktop {
                 .aria_label(about.clone())
                 .aria_selected(on)
                 .border_b_1()
-                .border_color(rgb(DIVIDER))
+                .border_color(DIVIDER.rgb())
                 .cursor_pointer()
                 .when(on, |s| s.bg(rgba((accent << 8) | 0x1c)))
-                .when(!on, |s| s.hover(|s| s.bg(rgb(HOVER))))
+                .when(!on, |s| s.hover(|s| s.bg(HOVER.rgb())))
                 .child(
                     cell(0)
                         .id("name")
@@ -877,12 +883,12 @@ impl Desktop {
                         .child(name)
                         .children(weapons.map(|weapons| {
                             gpui::div()
-                                .text_color(rgb(MUTED))
+                                .text_color(MUTED.rgb())
                                 .text_size(dp(11.5))
                                 .child(weapons)
                         })),
                 )
-                .child(cell(1).text_color(rgb(MUTED)).child(place_name(
+                .child(cell(1).text_color(MUTED.rgb()).child(place_name(
                     &key,
                     parts,
                     !matches!(which, Which::Version(_)),
@@ -905,8 +911,8 @@ impl Desktop {
                 .gap_1()
                 .cursor_pointer()
                 .text_size(dp(12.))
-                .text_color(rgb(MUTED))
-                .hover(|s| s.text_color(rgb(TEXT)))
+                .text_color(MUTED.rgb())
+                .hover(|s| s.text_color(TEXT.rgb()))
                 .child(icon(if listed.open { "expand" } else { "chevron" }).size(dp(14.)))
                 .child(format!("Tried a few times · {}", listed.few.len()))
                 .on_click(cx.listener(|this, _, window, cx| {
@@ -945,7 +951,7 @@ fn row_of_text(name: String, text: String, color: u32) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{FAILED, KILLED, LEFT, MUTED, fit};
+    use super::{BAD, GOOD, MUTED, WARNING, fit};
     use veyveytool_core::fights::{
         attacks::{Part, PartId},
         punishes::{Key, Measured, Move, Row},
@@ -1001,12 +1007,15 @@ mod tests {
 
     #[test]
     fn a_punish_only_fails_openings_that_are_known_to_be_shorter() {
-        assert_eq!(after(&[(12, false), (15, false)], None), KILLED);
-        assert_eq!(after(&[(8, false), (15, false), (16, false)], None), LEFT);
-        assert_eq!(after(&[(5, false), (6, false)], None), FAILED);
+        assert_eq!(after(&[(12, false), (15, false)], None), GOOD.get());
+        assert_eq!(
+            after(&[(8, false), (15, false), (16, false)], None),
+            WARNING.get()
+        );
+        assert_eq!(after(&[(5, false), (6, false)], None), BAD.get());
         // They were longer than this, but nobody knows how much.
-        assert_eq!(after(&[(5, true), (6, true)], None), MUTED);
-        assert_eq!(after(&[(12, true)], None), KILLED);
-        assert_eq!(after(&[], Some(9)), LEFT);
+        assert_eq!(after(&[(5, true), (6, true)], None), MUTED.get());
+        assert_eq!(after(&[(12, true)], None), GOOD.get());
+        assert_eq!(after(&[], Some(9)), WARNING.get());
     }
 }

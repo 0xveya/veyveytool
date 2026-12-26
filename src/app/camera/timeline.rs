@@ -15,8 +15,6 @@ const PAD: f32 = 12.;
 const RULER: f32 = 22.;
 const TRACK: f32 = 22.;
 const HIT: f32 = 8.;
-const PLAYHEAD: u32 = 0x5cc98a;
-const GRID: u32 = 0x1d1c22;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Drag {
@@ -177,7 +175,7 @@ impl Desktop {
         let playing = v.playback.state == State::Playing;
         let playable = on && path.duration() > 0.;
         let channel = self.camera.timeline.channel;
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let active = path.active();
         let transport = row()
             .gap_1()
@@ -185,7 +183,7 @@ impl Desktop {
             .h(px(ROW_HEIGHT))
             .flex_shrink_0()
             .border_b_1()
-            .border_color(rgb(DIVIDER))
+            .border_color(DIVIDER.rgb())
             .child(
                 self.button(
                     "tl-play",
@@ -295,7 +293,7 @@ impl Desktop {
             .h(px(36.))
             .flex_shrink_0()
             .border_t_1()
-            .border_color(rgb(DIVIDER))
+            .border_color(DIVIDER.rgb())
             .child(
                 label(match active {
                     Some(i) => format!("{} · key {}", channel.label(), i + 1),
@@ -339,7 +337,7 @@ impl Desktop {
                 let top = f32::from(bounds.origin.y);
                 let left = f32::from(bounds.origin.x);
                 let right = left + f32::from(bounds.size.width);
-                window.paint_quad(fill(bounds, rgb(BG)));
+                window.paint_quad(fill(bounds, BG.rgb()));
                 // Ruler.
                 let step = tick_step(axis);
                 for t in ticks(axis, step) {
@@ -351,7 +349,7 @@ impl Desktop {
                             point(px(x), px(top + height)),
                         ],
                         1.,
-                        rgb(GRID),
+                        DIVIDER.rgb(),
                     );
                     let text = if step < 1. {
                         format!("{t:.2}s")
@@ -359,7 +357,13 @@ impl Desktop {
                         format!("{t:.0}s")
                     };
                     if x + 36. < right {
-                        paint_text(window, cx, &text, point(px(x + 3.), px(top + 3.)), MUTED);
+                        paint_text(
+                            window,
+                            cx,
+                            &text,
+                            point(px(x + 3.), px(top + 3.)),
+                            MUTED.get(),
+                        );
                     }
                 }
                 // Tracks.
@@ -373,7 +377,7 @@ impl Desktop {
                                 point(px(left), px(y0)),
                                 size(bounds.size.width, px(TRACK)),
                             ),
-                            rgb(HOVER),
+                            HOVER.rgb(),
                         ));
                         window.paint_quad(fill(
                             Bounds::new(point(px(left), px(y0)), size(px(2.), px(TRACK))),
@@ -387,14 +391,18 @@ impl Desktop {
                             point(px(right), px(y0 + TRACK)),
                         ],
                         1.,
-                        rgb(GRID),
+                        DIVIDER.rgb(),
                     );
                     paint_text(
                         window,
                         cx,
                         ch.label(),
                         point(px(left + 10.), px(mid - 7.)),
-                        if ch == channel { TEXT } else { MUTED },
+                        if ch == channel {
+                            TEXT.get()
+                        } else {
+                            MUTED.get()
+                        },
                     );
                     let keyed: Vec<usize> = (0..path.nodes().len())
                         .filter(|&i| track_has(path, ch, i))
@@ -408,7 +416,7 @@ impl Desktop {
                                     point(px(axis.x(times[pair[1]])), px(mid)),
                                 ],
                                 2.,
-                                rgb(BORDER_STRONG),
+                                BORDER_STRONG.rgb(),
                             );
                         }
                     }
@@ -417,7 +425,7 @@ impl Desktop {
                         let color = if path.active() == Some(i) {
                             rgb(accent)
                         } else {
-                            rgb(TEXT)
+                            TEXT.rgb()
                         };
                         key_glyph(
                             window,
@@ -433,7 +441,7 @@ impl Desktop {
                         window,
                         &[point(px(x), px(top)), point(px(x), px(top + height))],
                         1.5,
-                        rgb(PLAYHEAD),
+                        GOOD.rgb(),
                     );
                     let mut head = PathBuilder::fill();
                     head.move_to(point(px(x - 5.), px(top)));
@@ -441,7 +449,7 @@ impl Desktop {
                     head.line_to(point(px(x), px(top + 7.)));
                     head.close();
                     if let Ok(head) = head.build() {
-                        window.paint_path(head, rgb(PLAYHEAD));
+                        window.paint_path(head, GOOD.rgb());
                     }
                 }
             },
@@ -497,7 +505,7 @@ impl Desktop {
                 let right = left + f32::from(bounds.size.width);
                 let y = |v: f32| top + (graph.hi - v) / graph.range() * h;
                 let at = |t: f32, v: f32| point(px(axis.x(t)), px(y(v)));
-                window.paint_quad(fill(bounds, rgb(BG)));
+                window.paint_quad(fill(bounds, BG.rgb()));
                 window.with_content_mask(Some(ContentMask { bounds }), |window| {
                     // Value grid and labels.
                     // Motion is measured in keys; only whole keys get a line.
@@ -512,14 +520,14 @@ impl Desktop {
                             window,
                             &[point(px(left + GUTTER), px(gy)), point(px(right), px(gy))],
                             1.,
-                            rgb(GRID),
+                            DIVIDER.rgb(),
                         );
                         paint_text(
                             window,
                             cx,
                             &format_value(channel, g),
                             point(px(left + 10.), px(gy - 7.)),
-                            MUTED,
+                            MUTED.get(),
                         );
                         g += step;
                     }
@@ -530,7 +538,7 @@ impl Desktop {
                             window,
                             &[point(px(x), px(top - 10.)), point(px(x), px(top + h + 10.))],
                             1.,
-                            rgb(GRID),
+                            DIVIDER.rgb(),
                         );
                     }
                     if graph.samples.is_empty() && graph.values.iter().all(Option::is_none) {
@@ -539,7 +547,7 @@ impl Desktop {
                             cx,
                             "Not keyed on this path",
                             point(px(axis.left), px(top + h * 0.5 - 7.)),
-                            MUTED,
+                            MUTED.get(),
                         );
                     }
                     for run in &graph.samples {
@@ -553,9 +561,9 @@ impl Desktop {
                         let key = at(graph.times[i], v);
                         for handle in [graph.incoming, graph.outgoing].into_iter().flatten() {
                             let p = at(handle.0, handle.1);
-                            stroke(window, &[key, p], 1., rgb(MUTED));
-                            dot(window, p, 4.5, rgb(TEXT));
-                            dot(window, p, 2.5, rgb(BG));
+                            stroke(window, &[key, p], 1., MUTED.rgb());
+                            dot(window, p, 4.5, TEXT.rgb());
+                            dot(window, p, 2.5, BG.rgb());
                         }
                     }
                     for (i, value) in graph.values.iter().enumerate() {
@@ -567,7 +575,7 @@ impl Desktop {
                         let color = if graph.active == Some(i) {
                             rgb(accent)
                         } else {
-                            rgb(TEXT)
+                            TEXT.rgb()
                         };
                         key_glyph(window, p, kind, color.into());
                     }
@@ -577,7 +585,7 @@ impl Desktop {
                             window,
                             &[point(px(x), px(top - 10.)), point(px(x), px(top + h + 10.))],
                             1.5,
-                            rgb(PLAYHEAD),
+                            GOOD.rgb(),
                         );
                     }
                 });

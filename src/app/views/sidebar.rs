@@ -130,7 +130,7 @@ impl Desktop {
         } = entry;
         let chosen = (thing.as_ref()).and_then(|thing| self.chosen_icon(thing, 20.));
         let desktop = cx.entity();
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let line = row()
             .id(SharedString::from(format!("sidebar-{tab:?}-{id}")))
             .h(dp(30.))
@@ -138,8 +138,8 @@ impl Desktop {
             .pr_2()
             .rounded_md()
             .cursor_pointer()
-            .hover(|row| row.bg(rgb(HOVER)))
-            .when(here, |row| row.bg(rgb(HOVER)).text_color(rgb(accent)))
+            .hover(|row| row.bg(HOVER.rgb()))
+            .when(here, |row| row.bg(HOVER.rgb()).text_color(rgb(accent)))
             .gap_2()
             .children(chosen)
             .child(label(name.to_owned()).truncate())
@@ -201,7 +201,7 @@ impl Desktop {
         if rail {
             return column()
                 .gap_1()
-                .child(div().mt_2().mb_1().mx_2().h(dp(1.)).bg(rgb(BORDER)))
+                .child(div().mt_2().mb_1().mx_2().h(dp(1.)).bg(BORDER.rgb()))
                 .child(body)
                 .into_any_element();
         }
@@ -235,7 +235,7 @@ impl Desktop {
             .gap_1()
             .rounded_md()
             .cursor_pointer()
-            .hover(|s| s.bg(rgb(HOVER)))
+            .hover(|s| s.bg(HOVER.rgb()))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.action(Action::Pin(PinEdit::Collapse(group)), window, cx)
             }))
@@ -243,7 +243,7 @@ impl Desktop {
                 s.child(
                     icon(if collapsed { "chevron" } else { "expand" })
                         .size(dp(14.))
-                        .text_color(rgb(MUTED)),
+                        .text_color(MUTED.rgb()),
                 )
             })
             .child(muted("Workspaces").text_size(dp(12.)))
@@ -324,11 +324,7 @@ impl Desktop {
         let selected = self.workspaces.open == Some(id);
         let content = row()
             .w_full()
-            .text_color(rgb(if selected {
-                self.ui.appearance.accent()
-            } else {
-                TEXT
-            }))
+            .text_color(rgb(if selected { ACCENT.get() } else { TEXT.get() }))
             .child(self.workspace_icon(workspace));
         let button = Button::new(SharedString::from(format!("custom-{id}")))
             .ghost()
@@ -442,7 +438,7 @@ pub(in crate::app) fn below(rail: bool) -> Div {
     column().gap_0p5().when(!rail, |rows| {
         (rows.ml(dp(17.)).pl_2())
             .border_l_1()
-            .border_color(rgb(BORDER))
+            .border_color(BORDER.rgb())
     })
 }
 

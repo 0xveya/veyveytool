@@ -226,7 +226,7 @@ impl Desktop {
             .child(toggle)
             .children(editor)
             .when(mode == super::super::saver::NoteMode::Live, |s| {
-                s.child(div().h(dp(1.)).my_1().bg(rgb(DIVIDER)))
+                s.child(div().h(dp(1.)).my_1().bg(DIVIDER.rgb()))
             })
             .children(preview)
             .into_any_element()
@@ -458,7 +458,7 @@ impl Desktop {
             .gap_1()
             .p_2()
             .border_b_1()
-            .border_color(rgb(DIVIDER))
+            .border_color(DIVIDER.rgb())
             .child(
                 card_title(
                     data.enemy
@@ -612,9 +612,13 @@ fn note_card(
         .p_2()
         .rounded_md()
         .border_1()
-        .border_color(rgb(if about_selected { ATTACK } else { DIVIDER }))
+        .border_color(rgb(if about_selected {
+            ATTACK.get()
+        } else {
+            DIVIDER.get()
+        }))
         .cursor_pointer()
-        .hover(|s| s.bg(rgb(HOVER)))
+        .hover(|s| s.bg(HOVER.rgb()))
         .on_click(cx.listener(move |this, _, window, cx| {
             this.inspector_action(InspectorAction::OpenNote(id), window, cx)
         }))

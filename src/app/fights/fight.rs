@@ -17,14 +17,17 @@ fn moment_view(
     star: Option<Div>,
 ) -> Div {
     let (text, color) = match moment.what {
-        What::Act(act) => (act_name(act), TEXT),
-        What::Stagger => ("Staggered".into(), MUTED),
-        What::Pause => ("No attack".into(), MUTED),
-        What::Phase(phase) => (format!("Phase {phase}"), MUTED),
-        What::Failed(fatal) => (format!("Failed · {}", fatal_name(fatal, act_name)), FAILED),
-        What::Died => ("You died".into(), FAILED),
-        What::Killed => ("Killed".into(), KILLED),
-        What::Left => ("Left".into(), LEFT),
+        What::Act(act) => (act_name(act), TEXT.get()),
+        What::Stagger => ("Staggered".into(), MUTED.get()),
+        What::Pause => ("No attack".into(), MUTED.get()),
+        What::Phase(phase) => (format!("Phase {phase}"), MUTED.get()),
+        What::Failed(fatal) => (
+            format!("Failed · {}", fatal_name(fatal, act_name)),
+            BAD.get(),
+        ),
+        What::Died => ("You died".into(), BAD.get()),
+        What::Killed => ("Killed".into(), GOOD.get()),
+        What::Left => ("Left".into(), WARNING.get()),
     };
     let is_event = !matches!(moment.what, What::Act(_) | What::Stagger | What::Pause);
     let taken = match &moment.taken[..] {
@@ -43,7 +46,7 @@ fn moment_view(
         let text = text.font_weight(FontWeight::SEMIBOLD);
         return fight_row(muted(clock(moment.at)), text, None);
     }
-    let numbers = [label(taken).text_color(rgb(FAILED)), label(landed)];
+    let numbers = [label(taken).text_color(BAD.rgb()), label(landed)];
     let boss = boss.map(|boss| muted(boss.to_owned()).min_w_0().truncate());
     let what = row().min_w_0().gap_2();
     let what = match boss {
@@ -146,7 +149,7 @@ impl Desktop {
         let header = fight_row(div(), div(), Some([taken, landed]))
             .h(dp(24.))
             .border_b_1()
-            .border_color(rgb(BORDER));
+            .border_color(BORDER.rgb());
         let back = self.icon_button(
             "fights-close",
             "back",
@@ -159,7 +162,7 @@ impl Desktop {
         let broken = book.map(|book| categories::broken_names(book, &entry));
         let summary = fight_summary(&entry, &fight, broken.unwrap_or_default(), back);
         let chosen = self.fights.attack;
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let saved = self.saved();
         let list = uniform_list(
             "fight-moments",
@@ -198,13 +201,13 @@ impl Desktop {
                             .group("fight-moment")
                             .id(place)
                             .h(dp(28.))
-                            .when(place % 2 == 1, |s| s.bg(rgb(SURFACE)))
+                            .when(place % 2 == 1, |s| s.bg(SURFACE.rgb()))
                             .when(is_chosen, |s| s.bg(rgba((accent << 8) | 0x1c)))
                             .when(asked.is_some() && moment.used == asked, |s| {
                                 s.bg(rgba((accent << 8) | 0x40))
                             })
                             .when_some(act, |s, act| {
-                                s.cursor_pointer().hover(|s| s.bg(rgb(HOVER))).on_click(
+                                s.cursor_pointer().hover(|s| s.bg(HOVER.rgb())).on_click(
                                     cx.listener(move |this, _, window, cx| {
                                         this.action(
                                             Action::Fights(Edit::AttackOf(act)),
@@ -312,8 +315,8 @@ fn fight_summary(entry: &Entry, fight: &Fight, broken: Vec<String>, back: impl I
                 .flex_shrink_0()
                 .gap(dp(6.))
                 .text_size(dp(13.))
-                .text_color(rgb(FAILED))
-                .child(icon("close").size(dp(13.)).text_color(rgb(FAILED)))
+                .text_color(BAD.rgb())
+                .child(icon("close").size(dp(13.)).text_color(BAD.rgb()))
                 .child(broken)
         }))
 }

@@ -292,7 +292,7 @@ impl Mascot {
                 BoxShadow::new(
                     px(0.),
                     px(0.),
-                    rgb(ACCENT).opacity(0.5 * near * pose.opacity).into(),
+                    ACCENT.rgb().opacity(0.5 * near * pose.opacity).into(),
                 )
                 .blur_radius(at(9.))
                 .spread_radius(px(1.)),
@@ -305,7 +305,7 @@ impl Mascot {
             .h(at(height))
             .rounded(at(30.))
             .shadow(vec![
-                BoxShadow::new(px(0.), at(6.), rgb(ACCENT).opacity(glow).into())
+                BoxShadow::new(px(0.), at(6.), ACCENT.rgb().opacity(glow).into())
                     .blur_radius(at(70.)),
             ])
             .child(picture().opacity(pose.opacity))

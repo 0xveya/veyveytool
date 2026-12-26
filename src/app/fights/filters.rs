@@ -144,7 +144,7 @@ impl Desktop {
         let widths: Vec<f32> = changed.iter().map(|(name, _)| wide(name)).collect();
         let fits = fitting(&widths, room);
         let hidden = changed.len() - fits;
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let chip = |id: SharedString, about: String| {
             row()
                 .id(id)
@@ -232,7 +232,7 @@ impl Desktop {
                             });
                         })
                 };
-                let separator = || div().h(px(1.)).mx_1().my_1().bg(rgb(BORDER));
+                let separator = || div().h(px(1.)).mx_1().my_1().bg(BORDER.rgb());
                 let fights = choices.fights;
                 let weapon = |name: String, hands: Option<Hands>, count: usize| {
                     let on = filters.hands == hands;

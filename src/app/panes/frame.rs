@@ -122,13 +122,14 @@ impl Desktop {
             .relative()
             .size_full()
             .group("pane")
-            .bg(rgb(if arranging && !headings { SURFACE } else { BG }))
+            .bg(rgb(if arranging && !headings {
+                SURFACE.get()
+            } else {
+                BG.get()
+            }))
             .when(is_card || focused, |s| {
-                s.border_1().border_color(rgb(if focused {
-                    self.ui.appearance.accent()
-                } else {
-                    BORDER
-                }))
+                s.border_1()
+                    .border_color(rgb(if focused { ACCENT.get() } else { BORDER.get() }))
             })
             .rounded_md()
             .overflow_hidden()
@@ -205,7 +206,7 @@ impl Desktop {
             .pr_1()
             .gap_1()
             .when(is_card, |s| {
-                s.bg(rgb(SURFACE)).border_b_1().border_color(rgb(BORDER))
+                s.bg(SURFACE.rgb()).border_b_1().border_color(BORDER.rgb())
             })
             .child(
                 row()
@@ -219,8 +220,8 @@ impl Desktop {
                         label(frame.title.clone())
                             .text_size(dp(13.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .when(!is_card, |s| s.text_color(rgb(MUTED)))
-                            .when(focused, |s| s.text_color(rgb(self.ui.appearance.accent())))
+                            .when(!is_card, |s| s.text_color(MUTED.rgb()))
+                            .when(focused, |s| s.text_color(ACCENT.rgb()))
                             .truncate(),
                     )
                     .children(self.pane_hint(frame).map(kbd)),

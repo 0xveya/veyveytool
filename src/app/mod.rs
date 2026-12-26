@@ -13,6 +13,7 @@ mod camera;
 mod canvas;
 mod capture;
 mod choices;
+mod colors;
 mod error_log;
 mod hits;
 mod icons;
@@ -65,25 +66,13 @@ use veyveytool_core::{
 
 use app_icon::{APP_ICON, default_app_icon, install_desktop_icon, load_app_icon, stored_app_icon};
 use choices::Choice;
+use colors::*;
 use notes::{About, EditorSize, NoteKey};
 use palette::{Chosen, Palette, PickItem};
 use scale::dp;
 
-const BG: u32 = 0x09090b;
-const SURFACE: u32 = 0x111114;
-const BORDER: u32 = 0x2c2c33;
-const TEXT: u32 = 0xf4f1f5;
-const MUTED: u32 = 0xb7b3c0;
 /// Height of every control row so adjacent panes line up.
 const ROW_HEIGHT: f32 = 44.;
-/// Hairline between rows inside a pane.
-const DIVIDER: u32 = 0x1d1c22;
-/// Hover fill for list rows and clickable cards.
-const HOVER: u32 = 0x1a191e;
-/// Menus, open lists and tooltips.
-const POPUP: u32 = 0x24222a;
-const POPUP_HOVER: u32 = 0x35323d;
-const BORDER_STRONG: u32 = 0x45434d;
 /// Height of the top strip on every page and of the sidebar brand row.
 const HEADER_HEIGHT: f32 = 52.;
 /// Fixed width for feature search fields so they never jump between tabs.
@@ -316,37 +305,6 @@ fn is_news(at: Instant, shown: Option<Instant>, previous: Option<Instant>) -> bo
     shown.is_none_or(|shown| at > shown) && Some(at) != previous
 }
 
-fn set_theme(appearance: Appearance, cx: &mut App) {
-    Theme::update(cx, |theme| {
-        let accent: Hsla = rgb(appearance.accent()).into();
-        let mut tokens = theme.semantic_tokens();
-        tokens.colors.background = rgb(BG).into();
-        tokens.colors.foreground = rgb(TEXT).into();
-        tokens.colors.primary = accent;
-        tokens.colors.primary_foreground = rgb(BG).into();
-        tokens.colors.border = rgb(BORDER).into();
-        tokens.colors.muted_foreground = rgb(MUTED).into();
-        tokens.colors.ring = accent;
-        // Menus and open lists stand out from the page below them.
-        tokens.colors.surface = rgb(POPUP).into();
-        tokens.colors.accent = rgb(POPUP_HOVER).into();
-        theme.apply_semantic_tokens(&tokens);
-        theme.colors.button_primary = accent;
-        theme.colors.button_primary_foreground = rgb(BG).into();
-        theme.colors.button_primary_hover = accent.opacity(0.9);
-        theme.colors.button_primary_active = accent.opacity(0.8);
-        theme.colors.selection = accent.opacity(0.35);
-        theme.colors.list = rgb(POPUP).into();
-        theme.colors.list_hover = rgb(POPUP_HOVER).into();
-        theme.colors.list_active = rgb(POPUP_HOVER).into();
-        // Scrollbars show while the pointer is over a scroll area, not only
-        // mid-scroll, and the thumb stands out from the dark panels.
-        theme.scrollbar_mode = gpui::component::scroll::ScrollbarMode::Hover;
-        theme.colors.scrollbar_thumb = rgb(0x4b505c).into();
-        theme.colors.scrollbar_thumb_hover = rgb(0x6c7280).into();
-    });
-}
-
 fn icon(name: &str) -> gpui::component::Icon {
     gpui::component::Icon::default()
         .path(format!("material/{name}"))
@@ -362,8 +320,8 @@ const DRAG_STARTS: f32 = 4.;
 fn lifted() -> Div {
     div()
         .rounded_lg()
-        .bg(rgb(HOVER))
-        .text_color(rgb(TEXT))
+        .bg(HOVER.rgb())
+        .text_color(TEXT.rgb())
         .shadow_lg()
 }
 
@@ -379,7 +337,7 @@ fn label(text: impl Into<SharedString>) -> Div {
     div().min_w_0().child(text.into())
 }
 fn muted(text: impl Into<SharedString>) -> Div {
-    label(text).text_color(rgb(MUTED)).text_size(dp(13.))
+    label(text).text_color(MUTED.rgb()).text_size(dp(13.))
 }
 fn section_icon(section: Section) -> &'static str {
     match section {
@@ -696,18 +654,9 @@ impl Desktop {
         // A dot on Settings when an update is waiting there.
         let update_dot = (matches!(&action, Action::Go(Destination::Tab(Tab::Settings)))
             && self.updates.available())
-        .then(|| {
-            div()
-                .size(dp(7.))
-                .rounded_full()
-                .bg(rgb(self.ui.appearance.accent()))
-        });
+        .then(|| div().size(dp(7.)).rounded_full().bg(ACCENT.rgb()));
         if self.ui.pins.is_rail() {
-            let color = if selected {
-                self.ui.appearance.accent()
-            } else {
-                TEXT
-            };
+            let color = if selected { ACCENT.get() } else { TEXT.get() };
             let tip = match &hint {
                 Some(h) => format!("{text} · {h}"),
                 None => text.to_string(),
@@ -739,11 +688,7 @@ impl Desktop {
                 row()
                     .w_full()
                     .gap_3()
-                    .text_color(rgb(if selected {
-                        self.ui.appearance.accent()
-                    } else {
-                        TEXT
-                    }))
+                    .text_color(rgb(if selected { ACCENT.get() } else { TEXT.get() }))
                     .child(icon(glyph))
                     .child(label(text).flex_1())
                     .children(update_dot)
@@ -760,7 +705,7 @@ impl Render for Desktop {
         if !self.persistence.stores_loaded {
             return div()
                 .size_full()
-                .bg(rgb(BG))
+                .bg(BG.rgb())
                 .track_focus(&self.ui.focus)
                 .into_any_element();
         }
@@ -822,8 +767,8 @@ impl Desktop {
         div()
             .id("workspace")
             .size_full()
-            .bg(rgb(BG))
-            .text_color(rgb(TEXT))
+            .bg(BG.rgb())
+            .text_color(TEXT.rgb())
             .text_size(dp(14.))
             .font_family("Inter")
             .track_focus(&self.ui.focus)
@@ -1181,7 +1126,8 @@ impl Desktop {
         let (target, target_field, started) = self.feedback.landing?;
         let t = started.elapsed().as_secs_f32() / LANDING.as_secs_f32();
         (target == context && target_field == field && t < 1.).then(|| {
-            rgb(self.ui.appearance.accent())
+            ACCENT
+                .rgb()
                 .opacity((1. - t) * (0.4 + 0.6 * (t * std::f32::consts::TAU).cos().powi(2)))
         })
     }

@@ -67,7 +67,7 @@ impl Desktop {
 
     /// Holds a note, which takes files that are dropped on it.
     pub(in crate::app) fn note_drop(&self, id: u64, cx: &Context<Self>) -> Stateful<Div> {
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         column()
             .id(SharedString::from(format!("note-drop-{id}")))
             .p_2()
@@ -326,7 +326,7 @@ fn note_image(path: &str) -> AnyElement {
             .into_any_element(),
         None => label(format!("Missing image: {}", missing.unwrap_or(path)))
             .text_size(dp(12.))
-            .text_color(rgb(0xf85149))
+            .text_color(BAD.rgb())
             .into_any_element(),
     }
 }

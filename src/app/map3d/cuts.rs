@@ -91,9 +91,9 @@ impl Desktop {
                 .px_2()
                 .py_1()
                 .rounded(dp(4.))
-                .bg(rgba(0x111114dd))
+                .bg(SURFACE.alpha(0xdd))
                 .border_1()
-                .border_color(rgb(BORDER))
+                .border_color(BORDER.rgb())
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .children(cuts.top.map(|y| {
                     let steps = [

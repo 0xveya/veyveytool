@@ -98,7 +98,7 @@ impl Desktop {
                 .icon(if self.snapshot.logging {
                     icon("stop").size(dp(14.))
                 } else {
-                    icon("dot").size(dp(14.)).text_color(rgb(0xf85149))
+                    icon("dot").size(dp(14.)).text_color(BAD.rgb())
                 }),
             )
             .child(

@@ -122,7 +122,7 @@ fn color(design: &Design, ink: Ink) -> (Color, bool) {
         Ink::Hit => first.hit,
         Ink::Clean => first.clean,
     });
-    let first = first.and_then(Color::parse).unwrap_or(Color(MUTED));
+    let first = first.and_then(Color::parse).unwrap_or(Color(MUTED.get()));
     // The page does it the same way.
     let first = match (tint(design), ink) {
         (Some(tint), Ink::Back) => mix(tint, 0, 0.88),
@@ -259,7 +259,7 @@ impl Desktop {
 
     pub(super) fn overlay_color(&self, ink: Ink) -> (Color, bool) {
         let chosen = self.hits.overlay.chosen();
-        chosen.map_or((Color(MUTED), false), |design| color(design, ink))
+        chosen.map_or((Color(MUTED.get()), false), |design| color(design, ink))
     }
 
     pub(super) fn set_ink(&mut self, ink: Ink, color: Option<Color>, cx: &mut Context<Self>) {
@@ -479,7 +479,7 @@ impl Desktop {
             return Some(
                 column()
                     .gap_2()
-                    .child(label(problem.clone()).text_color(rgb(0xf0_766d)))
+                    .child(label(problem.clone()).text_color(BAD.rgb()))
                     .child(row().child(self.button(
                         "overlay-port",
                         "Use another port",
@@ -492,7 +492,7 @@ impl Desktop {
         let stream = overlay.stream.as_ref()?;
         let open = stream.connected();
         let (color, state) = match open {
-            0 => (MUTED, "Not open anywhere".to_owned()),
+            0 => (MUTED.get(), "Not open anywhere".to_owned()),
             1 => (0x5c_c98a, "Open in 1 place".to_owned()),
             open => (0x5c_c98a, format!("Open in {open} places")),
         };
@@ -502,7 +502,7 @@ impl Desktop {
             .pr_1()
             .gap_1()
             .rounded(dp(8.))
-            .bg(rgb(SURFACE))
+            .bg(SURFACE.rgb())
             .child(label(stream.address()).flex_1().truncate())
             .child(
                 self.icon_button(
@@ -534,7 +534,7 @@ impl Desktop {
     }
 
     fn design_tile(&self, design: &Design, is_chosen: bool, cx: &Context<Self>) -> AnyElement {
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let id = design.id.clone();
         let tile = Button::new(SharedString::from(format!("design-{id}")))
             .ghost()
@@ -548,7 +548,7 @@ impl Desktop {
             .bg(if is_chosen {
                 rgba((accent << 8) | 0x2b)
             } else {
-                rgb(SURFACE)
+                SURFACE.rgb()
             })
             .child(
                 column()
@@ -731,7 +731,7 @@ impl Desktop {
         let overlay = &self.hits.overlay;
         let chosen = overlay.chosen().cloned();
         let id = chosen.as_ref().map(|design| design.id.as_str());
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let head = row()
             .gap_2()
             .child(card_title("Overlay").flex_1())
@@ -800,7 +800,7 @@ impl Desktop {
             .overflow_y_scroll()
             .p_4()
             .gap_5()
-            .border_color(rgb(BORDER))
+            .border_color(BORDER.rgb())
             .map(|panel| {
                 if below {
                     panel.w_full().max_h(dp(320.)).border_t_1()
@@ -831,14 +831,14 @@ fn small_design(design: &Design) -> Div {
         return frame
             .items_center()
             .justify_center()
-            .bg(rgb(0x1b_1b20))
-            .text_color(rgb(MUTED))
+            .bg(HOVER.rgb())
+            .text_color(MUTED.rgb())
             .child(icon("image").size(dp(22.)));
     };
     let ink = |ink| rgb(color(design, ink).0.0);
     let text = match tint(design) {
         Some(tint) => mix(tint, WHITE, 0.72),
-        None => Color::parse(first.text).unwrap_or(Color(TEXT)),
+        None => Color::parse(first.text).unwrap_or(Color(TEXT.get())),
     };
     let text = rgb(text.0);
     let bar = |color: Rgba, wide: f32| div().h(dp(4.)).w(dp(wide)).rounded(dp(2.)).bg(color);
@@ -879,7 +879,7 @@ fn small_design(design: &Design) -> Div {
     let now = match tint(design) {
         // White has to be read on it.
         Some(tint) => mix(tint, 0, 0.35),
-        None => Color::parse(first.now).unwrap_or(Color(HOVER)),
+        None => Color::parse(first.now).unwrap_or(Color(HOVER.get())),
     };
     let now = rgb(now.0);
     frame

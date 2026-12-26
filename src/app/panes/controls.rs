@@ -353,11 +353,7 @@ impl Desktop {
                         )
                         .ghost()
                         .xsmall()
-                        .icon(
-                            icon("check")
-                                .size(dp(14.))
-                                .text_color(rgb(self.ui.appearance.accent())),
-                        )
+                        .icon(icon("check").size(dp(14.)).text_color(ACCENT.rgb()))
                         .accessibility_label(format!("Apply {name}"))
                         .tooltip("Apply · Enter"),
                     )

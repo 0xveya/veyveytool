@@ -175,7 +175,7 @@ impl Desktop {
             .left_2()
             .gap_1()
             .rounded_md()
-            .bg(rgba(0x09090bd9))
+            .bg(BG.alpha(0xd9))
             .child(view)
             .child(player)
             .when(v.export.is_some(), |row| {
@@ -296,7 +296,7 @@ impl Desktop {
         div()
             .id(id)
             .rounded_md()
-            .bg(rgba(0x09090bb3))
+            .bg(BG.alpha(0xb3))
             .cursor_grab()
             .child(
                 Button::new(format!("{id}-button"))

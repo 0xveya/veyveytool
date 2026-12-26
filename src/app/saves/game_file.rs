@@ -116,14 +116,14 @@ impl Desktop {
         let question = offer_row(
             "saves-wrong-file",
             format!("{} saves to another file", game.name),
-            label(detail).text_color(rgb(MUTED)),
+            label(detail).text_color(MUTED.rgb()),
             controls,
         );
         Some(
             question
                 .px_4()
                 .border_b_1()
-                .border_color(rgb(DIVIDER))
+                .border_color(DIVIDER.rgb())
                 .into_any_element(),
         )
     }
@@ -147,10 +147,10 @@ impl Desktop {
                 .px_4()
                 .gap_2()
                 .text_size(dp(12.))
-                .text_color(rgb(MUTED))
+                .text_color(MUTED.rgb())
                 .when(!is_there, |line| line.text_color(Theme::global(cx).danger))
                 .cursor_pointer()
-                .hover(|line| line.text_color(rgb(TEXT)))
+                .hover(|line| line.text_color(TEXT.rgb()))
                 .child(icon("saves").size(dp(14.)))
                 .child(label(name).min_w_0().truncate())
                 .tooltip(move |window, cx| crate::app::widgets::tip(full.clone(), window, cx))

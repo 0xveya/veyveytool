@@ -37,7 +37,7 @@ impl Render for Line {
             .gap_2()
             .rounded_lg()
             .border_1()
-            .border_color(rgb(BORDER))
+            .border_color(BORDER.rgb())
             .shadow_lg()
             .overflow_hidden()
             .child(
@@ -48,7 +48,7 @@ impl Render for Line {
             )
             .child(label(self.text.clone()).truncate())
             .with_animation(("osd", self.count), Animation::new(LIT), move |line, at| {
-                let base = rgb(BG);
+                let base = BG.rgb();
                 let mix = |base: f32, lit: f32| base + (lit - base) * 0.55 * (1. - at);
                 line.bg(gpui::Rgba {
                     r: mix(base.r, color.r),
@@ -64,7 +64,7 @@ impl Render for Line {
             .justify_center()
             .text_size(px(15.))
             .font_family("Inter")
-            .text_color(rgb(TEXT))
+            .text_color(TEXT.rgb())
             .child(line)
     }
 }
@@ -95,7 +95,7 @@ impl Desktop {
         is_error: bool,
         cx: &mut Context<Self>,
     ) {
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         #[cfg(feature = "overlay")]
         if let Some(game) = self.panel_game()
             && veyveytool_core::game_message::show(game, &text, is_error, accent)

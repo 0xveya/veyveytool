@@ -618,7 +618,7 @@ impl Desktop {
                 .id(SharedString::from(format!("save-state-{target:?}")))
                 .flex_shrink_0()
                 .text_size(dp(11.))
-                .text_color(rgb(0xf85149))
+                .text_color(BAD.rgb())
                 .child("Not saved")
                 .tooltip(move |window, cx| crate::app::widgets::tip(error.clone(), window, cx))
                 .into_any_element(),

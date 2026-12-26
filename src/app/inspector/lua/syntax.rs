@@ -28,11 +28,11 @@ impl Kind {
         HighlightStyle {
             color: Some(
                 rgb(match self {
-                    Self::Keyword => DECISION,
-                    Self::String => YES,
-                    Self::Number => ATTACK,
-                    Self::Comment => MUTED,
-                    Self::Call => 0x86b9ed,
+                    Self::Keyword => DECISION.get(),
+                    Self::String => GOOD.get(),
+                    Self::Number => ATTACK.get(),
+                    Self::Comment => MUTED.get(),
+                    Self::Call => ink(0x86b9ed),
                 })
                 .into(),
             ),

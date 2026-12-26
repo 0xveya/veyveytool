@@ -123,7 +123,7 @@ impl Desktop {
         let Some(enemy) = catalog.encounter(id) else {
             return div().into_any_element();
         };
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let has_ai = catalog.has_ai(enemy);
         let notes = self.notes_about(title, enemy.chr, key);
         let below = [
@@ -148,7 +148,7 @@ impl Desktop {
             .h(dp(picture + TEXT))
             .rounded_md()
             .overflow_hidden()
-            .bg(rgb(SURFACE))
+            .bg(SURFACE.rgb())
             .cursor_pointer()
             .tooltip(enemy_tooltip(enemy, has_ai))
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -165,8 +165,8 @@ impl Desktop {
                     .h(dp(TEXT))
                     .px(dp(10.))
                     .justify_center()
-                    .when(marked == Some(id), |s| s.bg(rgb(HOVER)))
-                    .group_hover("card", |s| s.bg(rgb(HOVER)))
+                    .when(marked == Some(id), |s| s.bg(HOVER.rgb()))
+                    .group_hover("card", |s| s.bg(HOVER.rgb()))
                     .child(
                         div()
                             .truncate()

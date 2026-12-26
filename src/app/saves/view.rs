@@ -119,9 +119,9 @@ impl Desktop {
                     .bottom(dp(if marked_strip { 36. } else { 8. }))
                     .px_1()
                     .rounded_md()
-                    .bg(rgb(SURFACE))
+                    .bg(SURFACE.rgb())
                     .border_1()
-                    .border_color(rgb(BORDER))
+                    .border_color(BORDER.rgb())
                     .child(kbd(count.to_string()))
             }));
         page.child(
@@ -151,9 +151,9 @@ impl Desktop {
     /// The selected row, plainer while the keys are for another pane.
     pub(super) fn selection(&self) -> gpui::Rgba {
         if self.workspaces.open.is_none() || self.saves.has_keys {
-            rgba((self.ui.appearance.accent() << 8) | 0x26)
+            ACCENT.alpha(0x26)
         } else {
-            rgb(HOVER)
+            HOVER.rgb()
         }
     }
 
@@ -174,7 +174,7 @@ impl Desktop {
                 .py_1()
                 .gap_2()
                 .border_b_1()
-                .border_color(rgb(BORDER))
+                .border_color(BORDER.rgb())
                 .when(narrow, |header| header.flex_wrap())
         } else {
             page_header().when(narrow, |header| {
@@ -631,7 +631,7 @@ impl Desktop {
             .items_center()
             .justify_center()
             .gap_4()
-            .child(icon("saves").size(dp(28.)).text_color(rgb(MUTED)))
+            .child(icon("saves").size(dp(28.)).text_color(MUTED.rgb()))
             .child(label("These saves are in bawa 0.1's format"))
             .child(
                 self.button(

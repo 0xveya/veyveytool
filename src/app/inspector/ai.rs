@@ -51,7 +51,7 @@ impl Desktop {
                 .flex_none()
                 .p_2()
                 .border_b_1()
-                .border_color(rgb(DIVIDER))
+                .border_color(DIVIDER.rgb())
         });
         let body = self.ai_body(context, title, window, cx);
         column()
@@ -133,7 +133,7 @@ impl Desktop {
                             .h_full()
                             .flex_shrink_0()
                             .border_l_1()
-                            .border_color(rgb(DIVIDER))
+                            .border_color(DIVIDER.rgb())
                             .child(acts)
                     })),
             )
@@ -339,7 +339,7 @@ impl Desktop {
             .py_1()
             .flex_wrap()
             .border_b_1()
-            .border_color(rgb(DIVIDER));
+            .border_color(DIVIDER.rgb());
         for (i, function) in script.functions.iter().enumerate() {
             if function.depth == 0 || script.acts.iter().any(|act| act.function == i) {
                 continue;
@@ -399,7 +399,7 @@ impl Desktop {
             .px_2()
             .py_1()
             .border_b_1()
-            .border_color(rgb(DIVIDER))
+            .border_color(DIVIDER.rgb())
             .child(choice_menu(
                 Button::new("state-group-picker").label(choices[selected].clone()),
                 (choices.into_iter().enumerate())
@@ -440,7 +440,7 @@ fn segments() -> Div {
         .gap_0p5()
         .p(dp(3.))
         .rounded_lg()
-        .bg(rgb(0x141417))
+        .bg(SURFACE.rgb())
 }
 
 fn script_menu(source: ScriptRef<'_>, cx: &Context<Desktop>) -> AnyElement {

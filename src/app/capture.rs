@@ -108,7 +108,7 @@ impl Desktop {
             .filter(|(field, _)| *field == target)
             .map(|(_, text)| text.clone());
         let recording = self.hotkeys.capture == Some(target);
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let pad = matches!(target, Capture::Pad(_) | Capture::Own(.., true));
         let text = if recording && pad {
             "Press buttons…".to_string()
@@ -131,14 +131,14 @@ impl Desktop {
             .justify_center()
             .rounded_md()
             .border_1()
-            .border_color(rgb(if recording { accent } else { BORDER }))
-            .bg(rgb(if recording { HOVER } else { BG }))
+            .border_color(rgb(if recording { accent } else { BORDER.get() }))
+            .bg(rgb(if recording { HOVER.get() } else { BG.get() }))
             .cursor_pointer()
             .text_size(dp(13.))
             .text_color(rgb(if current.is_empty() || recording {
-                MUTED
+                MUTED.get()
             } else {
-                TEXT
+                TEXT.get()
             }))
             .font_family(if current.is_empty() || recording {
                 "Inter"

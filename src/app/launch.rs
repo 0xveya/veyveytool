@@ -96,8 +96,7 @@ pub fn run(
         .with_assets(assets::Assets)
         .run(move |cx| {
             gpui::init(cx);
-            Theme::change(ThemeMode::Dark, None, cx);
-            set_theme(appearance, cx);
+            colors::apply(&appearance.theme(), cx);
             scale::apply(size, cx);
             let result = gpui::open_window(window_options(&geometry, cx), cx, move |window, cx| {
                 cx.new(|cx| launch.desktop(window, cx))

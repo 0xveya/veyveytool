@@ -92,8 +92,8 @@ impl Desktop {
         // As far in as the title above it.
         let top = row().px_3().gap_3().children(categories).children(found);
         let entity = cx.entity();
-        let selected_bg = rgba((self.ui.appearance.accent() << 8) | 0x24);
-        let accent = rgb(self.ui.appearance.accent());
+        let selected_bg = ACCENT.alpha(0x24);
+        let accent = ACCENT.rgb();
         let list_scroll = self
             .ui
             .lists
@@ -140,7 +140,7 @@ impl Desktop {
                                 .gap_3()
                                 .rounded_md()
                                 .when(selected == Some(index), |s| s.bg(selected_bg))
-                                .hover(|s| s.bg(rgb(HOVER)))
+                                .hover(|s| s.bg(HOVER.rgb()))
                                 .cursor_pointer()
                                 .on_click(move |_, window, cx| {
                                     entity.update(cx, |this, cx| {
@@ -159,7 +159,7 @@ impl Desktop {
                                     // The places left to do stand out.
                                     let done = map::is_done(Some(state));
                                     (muted(map::state_label(state)).flex_shrink_0().w(dp(56.)))
-                                        .when(!done, |s| s.text_color(rgb(TEXT)))
+                                        .when(!done, |s| s.text_color(TEXT.rgb()))
                                 }))
                                 .into_any_element()
                         })

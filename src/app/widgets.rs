@@ -201,11 +201,11 @@ fn key_row(keys: &'static str, desc: &'static str) -> Div {
                 .px(dp(5.))
                 .py(dp(1.))
                 .rounded(dp(3.))
-                .bg(rgba(0xffffff12))
+                .bg(TEXT.alpha(0x12))
                 .border_1()
-                .border_color(rgb(BORDER))
+                .border_color(BORDER.rgb())
                 .text_size(dp(11.))
-                .text_color(rgb(0xe8e4ec))
+                .text_color(TEXT.rgb())
                 .whitespace_nowrap()
                 .child(keys),
         )
@@ -245,18 +245,18 @@ pub(super) fn kbd(text: impl Into<SharedString>) -> Div {
         .py(dp(1.))
         .rounded(dp(4.))
         .border_1()
-        .border_color(rgb(BORDER))
+        .border_color(BORDER.rgb())
         .text_size(dp(11.))
-        .text_color(rgb(MUTED))
+        .text_color(MUTED.rgb())
         .child(text.into())
 }
 pub(super) fn card() -> Div {
     column()
         .gap_3()
         .p_4()
-        .bg(rgb(SURFACE))
+        .bg(SURFACE.rgb())
         .border_1()
-        .border_color(rgb(BORDER))
+        .border_color(BORDER.rgb())
         .rounded_lg()
 }
 pub(super) fn card_title(text: impl Into<SharedString>) -> Div {
@@ -333,14 +333,14 @@ impl SettingsSection {
                     .px_4()
                     .py_2()
                     .when(index > 0, |line| {
-                        line.border_t_1().border_color(rgb(DIVIDER))
+                        line.border_t_1().border_color(DIVIDER.rgb())
                     })
                     .child(line)
             });
         column().gap_2().child(self.heading()).child(
             column()
                 .rounded_lg()
-                .bg(rgb(SURFACE))
+                .bg(SURFACE.rgb())
                 .children(rows.collect::<Vec<_>>()),
         )
     }
@@ -357,7 +357,7 @@ impl SettingsSection {
                 .children(self.about.map(|about| {
                     div()
                         .id(self.title)
-                        .text_color(rgb(MUTED))
+                        .text_color(MUTED.rgb())
                         .child(icon("repeat").size(dp(14.)))
                         .tooltip(move |window, cx| {
                             crate::app::widgets::tip(about.clone(), window, cx)
@@ -564,7 +564,7 @@ pub(super) fn axis_tip(
         .size(px(20. * scale))
         .rounded_full()
         .bg(rgb(color))
-        .text_color(rgb(BG))
+        .text_color(BG.rgb())
         .text_size(px(11. * scale))
         .font_weight(FontWeight::BOLD)
         .flex()

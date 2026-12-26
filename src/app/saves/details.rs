@@ -318,7 +318,7 @@ impl Desktop {
         };
         pane.relative()
             .flex_shrink_0()
-            .border_color(rgb(BORDER))
+            .border_color(BORDER.rgb())
             .child(
                 div()
                     .id("save-details")
@@ -591,7 +591,7 @@ impl Desktop {
                             row()
                                 .w_full()
                                 .gap_2()
-                                .child(icon(link_glyph(link)).size(dp(15.)).text_color(rgb(MUTED)))
+                                .child(icon(link_glyph(link)).size(dp(15.)).text_color(MUTED.rgb()))
                                 .child(label(link.name.clone()).truncate()),
                         ),
                     )

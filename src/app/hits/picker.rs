@@ -274,7 +274,7 @@ impl Desktop {
             window,
             cx,
         );
-        let input = input.prefix(icon("search").size(dp(16.)).text_color(rgb(MUTED)));
+        let input = input.prefix(icon("search").size(dp(16.)).text_color(MUTED.rgb()));
         let rows = if is_ready {
             self.ready_rows(&query, selected, cx)
         } else {
@@ -285,7 +285,7 @@ impl Desktop {
             .p_2()
             .gap_2()
             .border_b_1()
-            .border_color(rgb(BORDER))
+            .border_color(BORDER.rgb())
             .when(is_ready, |head| {
                 head.child(self.icon_button(
                     "hit-runs-back",
@@ -302,7 +302,7 @@ impl Desktop {
             .p_2()
             .gap_2()
             .border_t_1()
-            .border_color(rgb(BORDER))
+            .border_color(BORDER.rgb())
             .map(|foot| match chosen {
                 Some(ready) => foot.child(div().flex_1()).child(
                     self.button(
@@ -353,8 +353,8 @@ impl Desktop {
             .max_h(dp(height))
             .rounded_lg()
             .border_1()
-            .border_color(rgb(BORDER))
-            .bg(rgb(SURFACE))
+            .border_color(BORDER.rgb())
+            .bg(SURFACE.rgb())
             .shadow_lg()
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let action = match event.keystroke.key.as_str() {
@@ -395,7 +395,7 @@ impl Desktop {
     }
 
     fn run_rows_of_all(&self, query: &str, selected: usize, cx: &Context<Self>) -> Vec<AnyElement> {
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let known = self.known_runs(query);
         if known.is_empty() {
             let text = if query.trim().is_empty() {
@@ -448,7 +448,7 @@ impl Desktop {
                             if is_selected {
                                 line.bg(rgba((accent << 8) | 0x26))
                             } else {
-                                line.hover(|style| style.bg(rgb(HOVER)))
+                                line.hover(|style| style.bg(HOVER.rgb()))
                             }
                         })
                         .child(star)
@@ -515,7 +515,7 @@ impl Desktop {
     }
 
     fn ready_rows(&self, query: &str, selected: usize, cx: &Context<Self>) -> Vec<AnyElement> {
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let Some(ready) = (self.hits.picker.as_ref()).and_then(|picker| picker.ready.as_ref())
         else {
             return Vec::new();
@@ -542,12 +542,12 @@ impl Desktop {
                 .map(|mark| match number {
                     Some(number) if ready.chosen.len() > 1 => mark
                         .bg(rgb(accent))
-                        .text_color(rgb(BG))
+                        .text_color(BG.rgb())
                         .child((number + 1).to_string()),
                     Some(_) => mark
                         .bg(rgb(accent))
-                        .child(icon("check").size(dp(14.)).text_color(rgb(BG))),
-                    None => mark.border_1().border_color(rgb(BORDER_STRONG)),
+                        .child(icon("check").size(dp(14.)).text_color(BG.rgb())),
+                    None => mark.border_1().border_color(BORDER_STRONG.rgb()),
                 });
             rows.push(
                 row()
@@ -562,7 +562,7 @@ impl Desktop {
                         if is_selected {
                             line.bg(rgba((accent << 8) | 0x26))
                         } else {
-                            line.hover(|style| style.bg(rgb(HOVER)))
+                            line.hover(|style| style.bg(HOVER.rgb()))
                         }
                     })
                     .child(mark)

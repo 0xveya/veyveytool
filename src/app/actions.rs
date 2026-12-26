@@ -292,7 +292,7 @@ impl Desktop {
             Destination::Theme(appearance) => match appearance.save() {
                 Ok(()) => {
                     self.ui.appearance = appearance;
-                    set_theme(appearance, cx);
+                    colors::apply(&appearance.theme(), cx);
                 }
                 Err(error) => self.set_status(error.to_string(), true),
             },

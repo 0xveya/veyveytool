@@ -16,9 +16,9 @@ impl Render for Tip {
             .px(px(9.))
             .py(px(6.))
             .rounded(px(7.))
-            .bg(rgb(SURFACE))
+            .bg(SURFACE.rgb())
             .text_size(px(12.))
-            .text_color(rgb(TEXT))
+            .text_color(TEXT.rgb())
             .shadow_md()
             .child(self.0.clone())
     }
@@ -27,7 +27,7 @@ impl Render for Tip {
 fn button(label: &'static str, tip: Option<SharedString>) -> Button {
     Button::new(label)
         .cursor_pointer()
-        .focus_visible(|button| button.border_color(rgb(TEXT)))
+        .focus_visible(|button| button.border_color(TEXT.rgb()))
         .when_some(tip, |button, tip| {
             button.tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into())
         })
@@ -45,9 +45,9 @@ pub fn main_button(
         .size_full()
         .rounded(px(12.))
         .border_2()
-        .border_color(rgb(ACCENT))
-        .bg(rgb(ACCENT))
-        .text_color(rgb(BG))
+        .border_color(ACCENT.rgb())
+        .bg(ACCENT.rgb())
+        .text_color(BG.rgb())
         .text_size(px(15.))
         .font_weight(FontWeight::SEMIBOLD)
         .hover(|button| button.bg(rgb(0xffb3d2)).border_color(rgb(0xffb3d2)))
@@ -61,8 +61,8 @@ pub fn quiet_button(label: &'static str, tip: Option<SharedString>) -> Button {
         .rounded(px(10.))
         .border_1()
         .border_color(transparent_black())
-        .text_color(rgb(MUTED))
-        .hover(|button| button.bg(rgb(HOVER)).text_color(rgb(TEXT)))
+        .text_color(MUTED.rgb())
+        .hover(|button| button.bg(HOVER.rgb()).text_color(TEXT.rgb()))
 }
 
 /// A box to tick with its label, and what there is to know about it below.
@@ -80,10 +80,10 @@ pub fn checkbox(
         .flex()
         .items_center()
         .justify_center()
-        .bg(rgb(if checked { ACCENT } else { SURFACE }))
+        .bg(rgb(if checked { ACCENT.get() } else { SURFACE.get() }))
         .when(checked, |mark| mark.child(tick()));
     let detail = detail.map(|detail| {
-        let small = div().text_size(px(12.)).text_color(rgb(MUTED));
+        let small = div().text_size(px(12.)).text_color(MUTED.rgb());
         small.child(detail)
     });
     Checkbox::new(id)
@@ -100,10 +100,14 @@ pub fn checkbox(
         .rounded(px(8.))
         .border_1()
         .border_color(transparent_black())
-        .focus_visible(|row| row.border_color(rgb(BORDER_STRONG)))
+        .focus_visible(|row| row.border_color(BORDER_STRONG.rgb()))
         .cursor_pointer()
-        .text_color(rgb(if detail.is_some() { TEXT } else { MUTED }))
-        .hover(|row| row.bg(rgb(HOVER)).text_color(rgb(TEXT)))
+        .text_color(rgb(if detail.is_some() {
+            TEXT.get()
+        } else {
+            MUTED.get()
+        }))
+        .hover(|row| row.bg(HOVER.rgb()).text_color(TEXT.rgb()))
         .child(mark)
         .child(
             div()
@@ -128,7 +132,7 @@ pub fn fold(id: impl Into<ElementId>, label: SharedString, is_open: bool) -> But
             path.line_to(at(6., middle));
             path.line_to(at(10., edge));
             if let Ok(path) = path.build() {
-                window.paint_path(path, rgb(MUTED));
+                window.paint_path(path, MUTED.rgb());
             }
         },
     );
@@ -140,8 +144,8 @@ pub fn fold(id: impl Into<ElementId>, label: SharedString, is_open: bool) -> But
         .rounded(px(8.))
         .border_1()
         .border_color(transparent_black())
-        .focus_visible(|button| button.border_color(rgb(BORDER_STRONG)))
-        .hover(|button| button.bg(rgb(HOVER)))
+        .focus_visible(|button| button.border_color(BORDER_STRONG.rgb()))
+        .hover(|button| button.bg(HOVER.rgb()))
         .child(shape.size(px(12.)))
 }
 
@@ -161,8 +165,8 @@ pub fn scrolling(
         let edge = div().absolute().left_0().right(px(8.)).h(px(FADE));
         edge.bg(linear_gradient(
             angle,
-            linear_color_stop(rgb(BG).opacity(strength), 0.),
-            linear_color_stop(rgb(BG).opacity(0.), 1.),
+            linear_color_stop(BG.rgb().opacity(strength), 0.),
+            linear_color_stop(BG.rgb().opacity(0.), 1.),
         ))
     };
     let list = div()
@@ -189,7 +193,7 @@ pub fn scrolling(
                     .w(px(4.))
                     .h(px(bar))
                     .rounded_full()
-                    .bg(rgb(BORDER_STRONG))
+                    .bg(BORDER_STRONG.rgb())
                     .opacity(shown),
             )
     })
@@ -205,7 +209,7 @@ fn tick() -> impl IntoElement {
             path.line_to(at(5., 9.5));
             path.line_to(at(10., 3.));
             if let Ok(path) = path.build() {
-                window.paint_path(path, rgb(BG));
+                window.paint_path(path, BG.rgb());
             }
         },
     )
@@ -241,7 +245,7 @@ fn glint(id: &'static str, strength: f32) -> impl IntoElement {
 pub fn progress_bar(filled: f32) -> impl IntoElement {
     let bar = div().relative().h_full().rounded(px(12.)).overflow_hidden();
     bar.w_full()
-        .bg(rgb(SURFACE))
+        .bg(SURFACE.rgb())
         .child(glint("waiting", 0.1))
         .child(
             div()
@@ -253,7 +257,7 @@ pub fn progress_bar(filled: f32) -> impl IntoElement {
                 .bg(linear_gradient(
                     90.,
                     linear_color_stop(rgb(0xb07cf0), 0.),
-                    linear_color_stop(rgb(ACCENT), 1.),
+                    linear_color_stop(ACCENT.rgb(), 1.),
                 ))
                 .child(glint("moving", 0.4)),
         )

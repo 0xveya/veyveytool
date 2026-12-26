@@ -705,8 +705,8 @@ impl Desktop {
             .py_2()
             .gap_3()
             .border_b_1()
-            .border_color(rgb(BORDER))
-            .bg(rgb(SURFACE))
+            .border_color(BORDER.rgb())
+            .bg(SURFACE.rgb())
             .child(if is_text {
                 muted(question).flex_shrink_0()
             } else {

@@ -368,7 +368,7 @@ impl Desktop {
                     .child(
                         row().w_full().gap_2().child(marker(place.icon, 14.)).child(
                             label(place.name.clone())
-                                .when(finished, |s| s.line_through().text_color(rgb(MUTED))),
+                                .when(finished, |s| s.line_through().text_color(MUTED.rgb())),
                         ),
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {

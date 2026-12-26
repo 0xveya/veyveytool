@@ -259,7 +259,7 @@ impl Desktop {
     ) -> Option<AnyElement> {
         let id = SharedString::from(format!("strat-star-{spot:?}"));
         if let Some(saved) = saved.note(moment) {
-            let accent = self.ui.appearance.accent();
+            let accent = ACCENT.get();
             let action = Action::Fights(Edit::Strat(Change::Open(saved)));
             let open = self
                 .icon_button(id, "star", "Open the strat", action, true, cx)
@@ -395,7 +395,7 @@ impl Desktop {
             .px_3()
             .justify_end()
             .border_b_1()
-            .border_color(rgb(BORDER))
+            .border_color(BORDER.rgb())
             .child(muted("You landed").text_size(dp(12.)));
         let groups = strats.chunk_by(|(_, a), (_, b)| of(a) == of(b));
         let groups = groups.map(|group| {
@@ -436,9 +436,9 @@ impl Desktop {
             .px_3()
             .gap_3()
             .border_b_1()
-            .border_color(rgb(DIVIDER))
+            .border_color(DIVIDER.rgb())
             .cursor_pointer()
-            .hover(|s| s.bg(rgb(HOVER)))
+            .hover(|s| s.bg(HOVER.rgb()))
             .children(self.attack_picture(
                 context,
                 strat.param,
@@ -492,7 +492,7 @@ impl Desktop {
             let name = format!("{name}, {}", clock(entry.played(strat.at)));
             Some((name, Edit::OpenAt(moment.fight, moment.place)))
         });
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let fight = entry.map(|(name, edit)| {
             div()
                 .id("strat-fight")
@@ -552,7 +552,7 @@ impl Desktop {
         });
         let parts = strat.parts.iter().enumerate().map(|(place, part)| {
             let did = Some(&part.did).filter(|did| !did.is_empty());
-            let hit = part.hit.then(|| label("Hit you").text_color(rgb(FAILED)));
+            let hit = part.hit.then(|| label("Hit you").text_color(BAD.rgb()));
             row()
                 .flex_shrink_0()
                 .gap(dp(5.))
@@ -567,7 +567,7 @@ impl Desktop {
             .py(dp(6.))
             .gap(dp(6.))
             .rounded_md()
-            .bg(rgb(SURFACE))
+            .bg(SURFACE.rgb())
             .text_size(dp(13.))
             .child(
                 row()

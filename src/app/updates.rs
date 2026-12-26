@@ -512,7 +512,7 @@ fn progress_view(step: &Step, mode: UpdateMode, accent: u32) -> AnyElement {
         let (glyph, color) = match index.cmp(&current) {
             std::cmp::Ordering::Less => ("check", accent),
             std::cmp::Ordering::Equal => ("refresh", accent),
-            std::cmp::Ordering::Greater => ("refresh", MUTED),
+            std::cmp::Ordering::Greater => ("refresh", MUTED.get()),
         };
         let detail = match (index, step) {
             (
@@ -541,7 +541,7 @@ fn progress_view(step: &Step, mode: UpdateMode, accent: u32) -> AnyElement {
                     label(name)
                         .text_size(dp(12.))
                         .flex_1()
-                        .when(index > current, |l| l.text_color(rgb(MUTED))),
+                        .when(index > current, |l| l.text_color(MUTED.rgb())),
                 )
                 .child(muted(detail).text_size(dp(11.))),
         );
@@ -563,7 +563,7 @@ fn progress_view(step: &Step, mode: UpdateMode, accent: u32) -> AnyElement {
                     .h(dp(4.))
                     .w_full()
                     .rounded_full()
-                    .bg(rgb(BORDER))
+                    .bg(BORDER.rgb())
                     .child(
                         div()
                             .h_full()

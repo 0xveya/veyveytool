@@ -499,7 +499,7 @@ impl Desktop {
         index: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let own = rows[index].clone();
         let selected = self.saves.run_list.row.as_ref() == Some(&own);
         let line = row()
@@ -521,7 +521,7 @@ impl Desktop {
                 } else if selected {
                     row.bg(self.selection())
                 } else {
-                    row.hover(|style| style.bg(rgb(HOVER)))
+                    row.hover(|style| style.bg(HOVER.rgb()))
                 }
             });
         let dragged;
@@ -546,7 +546,7 @@ impl Desktop {
                 .child(
                     label(name.unwrap_or_else(|| "No split".into()))
                         .truncate()
-                        .when(!has_save, |this| this.text_color(rgb(MUTED))),
+                        .when(!has_save, |this| this.text_color(MUTED.rgb())),
                 )
             }
             RunRow::Save {

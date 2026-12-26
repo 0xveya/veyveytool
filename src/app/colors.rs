@@ -1,0 +1,159 @@
+//! The colors of the interface, from the theme in use.
+use super::*;
+use std::sync::atomic::{AtomicU32, Ordering};
+use veyveytool_theme::{Color, Palette as Colors, Theme as Chosen};
+
+/// A color that changes with the theme.
+pub(super) struct Shade(AtomicU32);
+
+impl Shade {
+    const fn new(color: u32) -> Self {
+        Self(AtomicU32::new(color))
+    }
+
+    pub(super) fn get(&self) -> u32 {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    pub(super) fn rgb(&self) -> Rgba {
+        rgb(self.get())
+    }
+
+    /// With this much of it to see, from 0 to 255.
+    pub(super) fn alpha(&self, alpha: u8) -> Rgba {
+        rgba((self.get() << 8) | u32::from(alpha))
+    }
+
+    fn set(&self, Color(color): Color) {
+        self.0.store(color, Ordering::Relaxed);
+    }
+}
+
+pub(super) static BG: Shade = Shade::new(0x09090b);
+pub(super) static SURFACE: Shade = Shade::new(0x111114);
+/// Cards and switches on a panel.
+pub(super) static TILE: Shade = Shade::new(0x17171a);
+/// Hover fill for list rows and clickable cards.
+pub(super) static HOVER: Shade = Shade::new(0x1a1a1d);
+/// Menus, open lists and tooltips.
+pub(super) static POPUP: Shade = Shade::new(0x24222a);
+pub(super) static POPUP_HOVER: Shade = Shade::new(0x35333a);
+/// Hairline between rows inside a pane.
+pub(super) static DIVIDER: Shade = Shade::new(0x1d1d22);
+pub(super) static BORDER: Shade = Shade::new(0x2c2c33);
+pub(super) static BORDER_STRONG: Shade = Shade::new(0x45454b);
+pub(super) static TEXT: Shade = Shade::new(0xf4f1f5);
+pub(super) static MUTED: Shade = Shade::new(0xb7b3c0);
+/// What's hardly there: labels of a scale, what isn't known.
+pub(super) static FAINT: Shade = Shade::new(0x8a888b);
+pub(super) static ACCENT: Shade = Shade::new(0xf69ac0);
+/// Text on the accent color.
+pub(super) static ON_ACCENT: Shade = Shade::new(0x09090b);
+pub(super) static GOOD: Shade = Shade::new(0x5cc98a);
+pub(super) static WARNING: Shade = Shade::new(0xf0c27a);
+pub(super) static BAD: Shade = Shade::new(0xf85149);
+pub(super) static INFO: Shade = Shade::new(0x6cb6ff);
+
+// What isn't the theme's to choose, but has to be readable in it.
+pub(super) static ATTACK: Shade = Shade::new(0xf0a04b);
+pub(super) static DECISION: Shade = Shade::new(0xe0c35c);
+pub(super) static BOSS: Shade = Shade::new(0xd97757);
+pub(super) static YOU: Shade = Shade::new(0x6cb4ee);
+/// Behind a decision, a grab and a move that doesn't hit.
+pub(super) static CHECK: Shade = Shade::new(0x432f4f);
+pub(super) static GRAB_BACK: Shade = Shade::new(0x331a26);
+pub(super) static MOVE_BACK: Shade = Shade::new(0x13242b);
+
+/// Some of a color on a panel.
+fn tint(color: u32, share: f32) -> u32 {
+    Color(SURFACE.get()).mix(Color(color), share).0
+}
+
+/// A color that means something, like the one of an attack, so that it can be
+/// read on a panel of this theme.
+pub(super) fn ink(color: u32) -> u32 {
+    Color(color).readable_on(Color(SURFACE.get()), 3.).0
+}
+
+pub(super) fn apply(theme: &Chosen, cx: &mut App) {
+    let colors = theme.palette();
+    take(&colors);
+    let mode = if theme.is_light() {
+        ThemeMode::Light
+    } else {
+        ThemeMode::Dark
+    };
+    Theme::change(mode, None, cx);
+    Theme::update(cx, |theme| {
+        let accent: Hsla = ACCENT.rgb().into();
+        let mut tokens = theme.semantic_tokens();
+        tokens.colors.background = BG.rgb().into();
+        tokens.colors.foreground = TEXT.rgb().into();
+        tokens.colors.primary = accent;
+        tokens.colors.primary_foreground = ON_ACCENT.rgb().into();
+        tokens.colors.border = BORDER.rgb().into();
+        tokens.colors.muted_foreground = MUTED.rgb().into();
+        tokens.colors.ring = accent;
+        // Menus and open lists stand out from the page below them.
+        tokens.colors.surface = POPUP.rgb().into();
+        tokens.colors.accent = POPUP_HOVER.rgb().into();
+        theme.apply_semantic_tokens(&tokens);
+        theme.colors.button_primary = accent;
+        theme.colors.button_primary_foreground = ON_ACCENT.rgb().into();
+        theme.colors.button_primary_hover = accent.opacity(0.9);
+        theme.colors.button_primary_active = accent.opacity(0.8);
+        theme.colors.selection = accent.opacity(0.35);
+        theme.colors.list = POPUP.rgb().into();
+        theme.colors.list_hover = POPUP_HOVER.rgb().into();
+        theme.colors.list_active = POPUP_HOVER.rgb().into();
+        // Scrollbars show while the pointer is over a scroll area, not only
+        // mid-scroll, and the thumb stands out from the panels.
+        theme.scrollbar_mode = gpui::component::scroll::ScrollbarMode::Hover;
+        let thumb = |share| rgb(colors.surface.mix(colors.text, share).0).into();
+        theme.colors.scrollbar_thumb = thumb(0.27);
+        theme.colors.scrollbar_thumb_hover = thumb(0.43);
+        theme.font_size = dp(16.);
+        theme.mono_font_size = dp(13.);
+    });
+    cx.refresh_windows();
+}
+
+fn take(colors: &Colors) {
+    for (shade, color) in [
+        (&BG, colors.background),
+        (&SURFACE, colors.surface),
+        (&TILE, colors.tile),
+        (&HOVER, colors.hover),
+        (&POPUP, colors.popup),
+        (&POPUP_HOVER, colors.popup_hover),
+        (&DIVIDER, colors.divider),
+        (&BORDER, colors.border),
+        (&BORDER_STRONG, colors.border_strong),
+        (&TEXT, colors.text),
+        (&MUTED, colors.muted),
+        (&FAINT, colors.faint),
+        (&ACCENT, colors.accent),
+        (&ON_ACCENT, colors.on_accent),
+        (&GOOD, colors.good),
+        (&WARNING, colors.warning),
+        (&BAD, colors.bad),
+        (&INFO, colors.info),
+    ] {
+        shade.set(color);
+    }
+    for (shade, color) in [
+        (&ATTACK, 0xf0a04b),
+        (&DECISION, 0xe0c35c),
+        (&BOSS, 0xd97757),
+        (&YOU, 0x6cb4ee),
+    ] {
+        shade.set(Color(ink(color)));
+    }
+    for (shade, color, share) in [
+        (&CHECK, 0xa86cc8, 0.33),
+        (&GRAB_BACK, 0xf472b6, 0.15),
+        (&MOVE_BACK, 0x22d3ee, 0.1),
+    ] {
+        shade.set(Color(tint(color, share)));
+    }
+}

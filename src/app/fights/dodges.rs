@@ -212,12 +212,12 @@ fn mark(hit: bool) -> Div {
         .child(match hit {
             true => icon("close")
                 .size(dp(size))
-                .text_color(rgb(FAILED))
+                .text_color(BAD.rgb())
                 .into_any_element(),
             false => div()
                 .size(dp(size))
                 .rounded_full()
-                .bg(rgb(KILLED))
+                .bg(GOOD.rgb())
                 .into_any_element(),
         })
 }
@@ -318,8 +318,8 @@ impl Desktop {
         let head = line(caption("Part".into()), heads.collect())
             .py(dp(4.))
             .border_b_1()
-            .border_color(rgb(BORDER));
-        let accent = self.ui.appearance.accent();
+            .border_color(BORDER.rgb());
+        let accent = ACCENT.get();
         let rows = table.rows.iter().map(|(doing, ways)| {
             let cells = ways.iter().enumerate().map(|(part, way)| {
                 let here = Cell {
@@ -336,7 +336,10 @@ impl Desktop {
                     .items_center()
                     .pl(dp(7.));
                 let Some(way) = way else {
-                    return frame.text_color(rgb(CHOSEN)).child("–").into_any_element();
+                    return frame
+                        .text_color(POPUP_HOVER.rgb())
+                        .child("–")
+                        .into_any_element();
                 };
                 let on = here == cell;
                 frame
@@ -357,7 +360,7 @@ impl Desktop {
                     .when(on, |s| {
                         s.bg(rgba((accent << 8) | 0x24)).border_color(rgb(accent))
                     })
-                    .when(!on, |s| s.hover(|s| s.bg(rgb(HOVER))))
+                    .when(!on, |s| s.hover(|s| s.bg(HOVER.rgb())))
                     .child(way_view(way))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.action(Action::Fights(choose.clone()), window, cx);
@@ -435,7 +438,7 @@ impl Desktop {
                 )
                 .child(match wide {
                     true => tries.flex_1().min_w_0(),
-                    false => tries.border_t_1().border_color(rgb(BORDER)),
+                    false => tries.border_t_1().border_color(BORDER.rgb()),
                 })
                 .into_any_element(),
         )
@@ -538,7 +541,7 @@ impl Desktop {
                         .top_0()
                         .bottom(dp(AXIS))
                         .w(px(1.))
-                        .bg(rgb(DIVIDER)),
+                        .bg(DIVIDER.rgb()),
                 )
                 .child(
                     div()
@@ -550,7 +553,7 @@ impl Desktop {
                         })
                         .text_size(dp(11.))
                         .line_height(dp(AXIS))
-                        .text_color(rgb(DIM))
+                        .text_color(FAINT.rgb())
                         .whitespace_nowrap()
                         .children(has_room.then_some(text)),
                 )
@@ -584,7 +587,7 @@ impl Desktop {
             .h(dp(HITS + MISSES + AXIS))
             .relative()
             .rounded_md()
-            .bg(rgb(SURFACE))
+            .bg(SURFACE.rgb())
             .on_prepaint(move |now, _, _| bounds.set(now))
             .children(marks.collect::<Vec<_>>())
             .child(
@@ -594,7 +597,7 @@ impl Desktop {
                     .right_0()
                     .top(dp(HITS))
                     .h(px(1.))
-                    .bg(rgb(BORDER)),
+                    .bg(BORDER.rgb()),
             )
             .children(points)
             .children(top)
@@ -632,7 +635,9 @@ impl Desktop {
             .absolute()
             .cursor_pointer()
             .rounded_full()
-            .when(on, |s| s.bg(rgb(CHOSEN)).border_1().border_color(rgb(TEXT)))
+            .when(on, |s| {
+                s.bg(POPUP_HOVER.rgb()).border_1().border_color(TEXT.rgb())
+            })
             .when(!on, |s| s.border_1().border_color(transparent_black()))
             .child(mark(one.hit))
             .tooltip(move |window, cx| {
@@ -666,8 +671,8 @@ impl Desktop {
         let star = format!("{did}, {{act}}{part}");
         let star = self.star(&self.saved(), (Spot::Try, moment), star, cx);
         let along = Axis::new(doing, &[]).along;
-        let accent = self.ui.appearance.accent();
-        let color = if one.hit { FAILED } else { KILLED };
+        let accent = ACCENT.get();
+        let color = if one.hit { BAD.get() } else { GOOD.get() };
         let landed = (used.landed > 0).then(|| {
             row()
                 .gap(dp(5.))
@@ -729,8 +734,8 @@ fn way_view(way: &Way) -> Div {
             row()
                 .gap(dp(4.))
                 .line_height(dp(16.))
-                .when(few, |s| s.text_color(rgb(MUTED)))
-                .when(never && !few, |s| s.text_color(rgb(KILLED)))
+                .when(few, |s| s.text_color(MUTED.rgb()))
+                .when(never && !few, |s| s.text_color(GOOD.rgb()))
                 .child(label(way.hit.some.to_string()).font_weight(FontWeight::SEMIBOLD))
                 .child(format!("of {}", way.hit.all)),
         )
@@ -739,13 +744,13 @@ fn way_view(way: &Way) -> Div {
                 .h(dp(2.))
                 .w(dp(44.))
                 .rounded_full()
-                .bg(rgb(CHOSEN))
+                .bg(POPUP_HOVER.rgb())
                 .child(
                     div()
                         .h_full()
                         .w(relative(share))
                         .rounded_full()
-                        .bg(rgb(FAILED)),
+                        .bg(BAD.rgb()),
                 )
         }))
 }

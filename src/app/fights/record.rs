@@ -163,21 +163,21 @@ impl Desktop {
         let mode = mode_names(status.mode);
         let (mark, text, color, tip) = match &status.state {
             State::Off => (
-                dot(FAILED, false),
+                dot(BAD.get(), false),
                 format!("Record {mode}"),
                 None,
                 "Record every boss fight from now on",
             ),
             State::NoGame | State::Waiting => (
-                dot(LEFT, true),
+                dot(WARNING.get(), true),
                 format!("Waiting · {mode}"),
-                Some(LEFT),
+                Some(WARNING.get()),
                 "Stop recording",
             ),
             State::Recording { since, .. } => (
-                dot(FAILED, false),
+                dot(BAD.get(), false),
                 format!("Recording · {}", passed(*since)),
-                Some(FAILED),
+                Some(BAD.get()),
                 "Stop recording",
             ),
         };
@@ -191,8 +191,8 @@ impl Desktop {
                 .flex_shrink_0()
                 .rounded_md()
                 .border_1()
-                .border_color(color.map_or(rgb(BORDER), |color| rgba((color << 8) | 0x90)))
-                .bg(color.map_or(rgb(SURFACE), |color| rgba((color << 8) | 0x1c)))
+                .border_color(color.map_or(BORDER.rgb(), |color| rgba((color << 8) | 0x90)))
+                .bg(color.map_or(SURFACE.rgb(), |color| rgba((color << 8) | 0x1c)))
                 .child(
                     Button::new("fights-record")
                         .ghost()
@@ -211,7 +211,7 @@ impl Desktop {
                             this.action(Action::Fights(Edit::Record), window, cx);
                         })),
                 )
-                .child(div().w(px(1.)).h(dp(18.)).bg(rgb(BORDER)))
+                .child(div().w(px(1.)).h(dp(18.)).bg(BORDER.rgb()))
                 .child(self.icon_button(
                     "fights-mode",
                     "repeat",
@@ -311,7 +311,7 @@ impl Desktop {
         let mut notices = Vec::new();
         if let Some(problem) = self.snapshot.fights.problem() {
             notices.push(
-                notice(LEFT, problem.clone()).child(
+                notice(WARNING.get(), problem.clone()).child(
                     self.button(
                         "fights-retry",
                         "Retry",
@@ -331,7 +331,7 @@ impl Desktop {
     pub(super) fn fights_question(&self, cx: &Context<Self>) -> Option<Div> {
         let deletion = self.fights.asked.as_ref()?;
         Some(
-            notice(FAILED, deletion.question())
+            notice(BAD.get(), deletion.question())
                 .child(
                     self.button(
                         "fights-delete",
@@ -363,7 +363,7 @@ impl Desktop {
         let status = &self.snapshot.fights;
         let mode = mode_name(status.mode);
         let (mark, text) = if let Some(problem) = status.problem() {
-            (dot(LEFT, false), problem.clone())
+            (dot(WARNING.get(), false), problem.clone())
         } else {
             let saved = status
                 .saved
@@ -373,16 +373,16 @@ impl Desktop {
                 (State::Recording { boss, since }, _) => {
                     let boss = boss.as_deref().unwrap_or("Boss fight");
                     (
-                        dot(FAILED, false),
+                        dot(BAD.get(), false),
                         format!("Recording · {boss} · {mode} · {}", passed(*since)),
                     )
                 }
                 (State::Off, None) => {
                     let boss = status.missed.as_ref()?;
-                    (dot(MUTED, true), format!("Not recording · {boss}"))
+                    (dot(MUTED.get(), true), format!("Not recording · {boss}"))
                 }
                 (_, Some(saved)) => (
-                    dot(KILLED, false),
+                    dot(GOOD.get(), false),
                     format!(
                         "Saved #{} · {} · {}",
                         saved.number,
@@ -391,11 +391,11 @@ impl Desktop {
                     ),
                 ),
                 (State::Waiting, None) => (
-                    dot(LEFT, true),
+                    dot(WARNING.get(), true),
                     format!("Waiting for a boss · {}", mode_names(status.mode)),
                 ),
                 (State::NoGame, None) => (
-                    dot(LEFT, true),
+                    dot(WARNING.get(), true),
                     format!("Waiting for Elden Ring · {}", mode_names(status.mode)),
                 ),
             }
@@ -410,9 +410,9 @@ impl Desktop {
                 .px_4()
                 .gap_2()
                 .border_t_1()
-                .border_color(rgb(BORDER))
+                .border_color(BORDER.rgb())
                 .text_size(dp(12.))
-                .text_color(rgb(MUTED))
+                .text_color(MUTED.rgb())
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.action(Action::Fights(Edit::ShowPage), window, cx);

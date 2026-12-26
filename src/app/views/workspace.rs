@@ -136,7 +136,7 @@ impl Desktop {
                     .child(
                         icon(section_icon(context.section))
                             .size(dp(20.))
-                            .text_color(rgb(self.ui.appearance.accent())),
+                            .text_color(ACCENT.rgb()),
                     )
                     .child(page_title(context.section.label())),
             )
@@ -173,7 +173,7 @@ impl Desktop {
                     window,
                     cx,
                 )
-                .prefix(icon("search").text_color(rgb(MUTED)))
+                .prefix(icon("search").text_color(MUTED.rgb()))
                 .cleanable(true),
             );
         let mut toolbar = row().flex_wrap().gap_2();
@@ -567,42 +567,42 @@ fn practice_connection_status(
     ds1_ready: bool,
 ) -> (&'static str, u32) {
     if !attached {
-        return ("Not attached", 0x6b6873);
+        return ("Not attached", MUTED.get());
     }
     if game == Game::DarkSouls1 && !player_loaded {
-        ("No character", 0xe0b25c)
+        ("No character", WARNING.get())
     } else if game == Game::DarkSouls1 && !ds1_ready {
-        ("Loading", 0xe0b25c)
+        ("Loading", WARNING.get())
     } else {
-        ("Attached", 0x5cc98a)
+        ("Attached", GOOD.get())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Game, practice_connection_status};
+    use super::{GOOD, Game, MUTED, WARNING, practice_connection_status};
 
     #[test]
     fn practice_connection_status_reflects_ds1_load_stages() {
         assert_eq!(
             practice_connection_status(false, Game::DarkSouls1, false, false),
-            ("Not attached", 0x6b6873)
+            ("Not attached", MUTED.get())
         );
         assert_eq!(
             practice_connection_status(true, Game::DarkSouls1, false, false),
-            ("No character", 0xe0b25c)
+            ("No character", WARNING.get())
         );
         assert_eq!(
             practice_connection_status(true, Game::DarkSouls1, true, false),
-            ("Loading", 0xe0b25c)
+            ("Loading", WARNING.get())
         );
         assert_eq!(
             practice_connection_status(true, Game::DarkSouls1, true, true),
-            ("Attached", 0x5cc98a)
+            ("Attached", GOOD.get())
         );
         assert_eq!(
             practice_connection_status(true, Game::EldenRing, false, false),
-            ("Attached", 0x5cc98a)
+            ("Attached", GOOD.get())
         );
     }
 }

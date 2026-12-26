@@ -40,11 +40,11 @@ pub(super) fn paint(look: &Look, paint: Paint, accent: u32) -> Rgba {
         return rgb(color);
     }
     match paint {
-        Paint::Row => rgb(BG),
-        Paint::Stripe => rgb(SURFACE),
-        Paint::Current => blend(rgb(BG), rgb(accent), 0.14),
-        Paint::Clean | Paint::Fewer => rgb(0x4f_c98a),
-        Paint::Hit | Paint::More => rgb(0xff_7a70),
+        Paint::Row => BG.rgb(),
+        Paint::Stripe => SURFACE.rgb(),
+        Paint::Current => blend(BG.rgb(), rgb(accent), 0.14),
+        Paint::Clean | Paint::Fewer => GOOD.rgb(),
+        Paint::Hit | Paint::More => BAD.rgb(),
     }
 }
 
@@ -202,7 +202,7 @@ impl Desktop {
             );
 
         // In the order they have in the table.
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let hidden = Column::ALL.map(|(column, _)| column);
         let hidden = (hidden.into_iter()).filter(|column| !look.columns.contains(column));
         let columns = tiles().children(look.columns.iter().copied().chain(hidden).map(|shown| {
@@ -276,7 +276,7 @@ impl Desktop {
             .overflow_y_scroll()
             .p_4()
             .gap_5()
-            .border_color(rgb(BORDER))
+            .border_color(BORDER.rgb())
             .map(|panel| {
                 if below {
                     panel.w_full().max_h(dp(320.)).border_t_1()

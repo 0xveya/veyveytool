@@ -52,7 +52,7 @@ impl Render for Dragged {
                 icon(name)
                     .size(dp(16.))
                     .flex_shrink_0()
-                    .text_color(rgb(MUTED))
+                    .text_color(MUTED.rgb())
             }))
             .child(label(self.label.clone()).truncate())
     }
@@ -313,7 +313,7 @@ impl Desktop {
                 .right_4()
                 .h(dp(2.))
                 .rounded_full()
-                .bg(rgb(self.ui.appearance.accent())),
+                .bg(ACCENT.rgb()),
         )
     }
 

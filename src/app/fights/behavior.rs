@@ -138,13 +138,13 @@ impl Desktop {
                     .px_2()
                     .h(dp(24.))
                     .rounded(dp(4.))
-                    .bg(rgb(SURFACE))
+                    .bg(SURFACE.rgb())
                     .text_size(dp(12.))
                     .child(muted(why_name(why)).flex_1().truncate())
                     .child(
                         label(format!("{} of {}", share.some, share.all))
                             .flex_shrink_0()
-                            .text_color(rgb(LEFT)),
+                            .text_color(WARNING.rgb()),
                     )
             });
             column()
@@ -153,9 +153,9 @@ impl Desktop {
                 .aria_label(format!("{name}, {some} of {all}"))
                 .w_full()
                 .border_b_1()
-                .border_color(rgb(DIVIDER))
+                .border_color(DIVIDER.rgb())
                 .cursor_pointer()
-                .hover(|s| s.bg(rgb(HOVER)))
+                .hover(|s| s.bg(HOVER.rgb()))
                 .child(
                     row()
                         .h(dp(36.))
@@ -168,13 +168,13 @@ impl Desktop {
                                 .w(dp(46.))
                                 .h(dp(4.))
                                 .rounded_full()
-                                .bg(rgb(TRACK))
+                                .bg(HOVER.rgb())
                                 .child(
                                     div()
                                         .h_full()
                                         .w(gpui::relative(some as f32 / most))
                                         .rounded_full()
-                                        .bg(rgb(MUTED)),
+                                        .bg(MUTED.rgb()),
                                 ),
                         )
                         .child(
@@ -214,7 +214,7 @@ impl Desktop {
         let positions = list.positions(attack.act);
         let known = positions.iter().flatten().filter_map(|share| share.share());
         let most = known.fold(0.05, f32::max);
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let areas: Vec<(Side, usize, Share)> = SIDES
             .into_iter()
             .zip(positions)
@@ -269,7 +269,7 @@ impl Desktop {
                 path.line_to(at(9., -2.4));
                 path.close();
                 if let Ok(path) = path.build() {
-                    window.paint_path(path, rgb(TEXT));
+                    window.paint_path(path, TEXT.rgb());
                 }
             },
         )
@@ -300,7 +300,11 @@ impl Desktop {
             ));
             words(place(away, turned(side)), 28., 24.)
                 .id(about.clone())
-                .text_color(rgb(if known.is_some() { TEXT } else { DIM }))
+                .text_color(rgb(if known.is_some() {
+                    TEXT.get()
+                } else {
+                    FAINT.get()
+                }))
                 .child(known.map_or("–".into(), attempts::percent))
                 .tooltip(move |window, cx| {
                     gpui::component::tooltip::Tooltip::new(about.clone()).build(window, cx)
@@ -309,14 +313,14 @@ impl Desktop {
         let distances = RINGS.into_iter().zip(&ENDS[1..]).map(|(metres, end)| {
             words(place(*end, FRAC_PI_4), 28., 15.)
                 .rounded(dp(4.))
-                .bg(rgb(BG))
-                .text_color(rgb(MUTED))
+                .bg(BG.rgb())
+                .text_color(MUTED.rgb())
                 .text_size(dp(11.))
                 .child(format!("{metres} m"))
         });
         let ends = [("Front", 6.), ("Behind", height - 6.)].map(|(name, y)| {
             words((width / 2., y), 60., 12.)
-                .text_color(rgb(MUTED))
+                .text_color(MUTED.rgb())
                 .text_size(dp(11.))
                 .child(name)
         });

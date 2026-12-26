@@ -141,7 +141,7 @@ impl Desktop {
                     cx,
                 )
                 .small()
-                .bg(rgba(0x09090bb3))
+                .bg(BG.alpha(0xb3))
             }))
             .child(Self::map3d_drag_tool(
                 "map3d-pan-tool",
@@ -172,7 +172,7 @@ impl Desktop {
                 )
                 .small()
                 .selected(camera.ortho)
-                .bg(rgba(0x09090bb3)),
+                .bg(BG.alpha(0xb3)),
             )
             .children(has_selection.then(|| {
                 self.icon_button(
@@ -184,7 +184,7 @@ impl Desktop {
                     cx,
                 )
                 .small()
-                .bg(rgba(0x09090bb3))
+                .bg(BG.alpha(0xb3))
             }))
             .child(
                 self.icon_button(
@@ -196,7 +196,7 @@ impl Desktop {
                     cx,
                 )
                 .small()
-                .bg(rgba(0x09090bb3)),
+                .bg(BG.alpha(0xb3)),
             )
     }
 
@@ -211,7 +211,7 @@ impl Desktop {
         div()
             .id(id)
             .rounded_md()
-            .bg(rgba(0x09090bb3))
+            .bg(BG.alpha(0xb3))
             .cursor_grab()
             .child(
                 Button::new(format!("{id}-btn"))

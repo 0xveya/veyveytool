@@ -266,7 +266,7 @@ impl Desktop {
             .relative()
             .rounded(px(4.))
             .overflow_hidden()
-            .bg(rgb(SURFACE))
+            .bg(SURFACE.rgb())
             .w(px(48.))
             .h(px(36.))
             .on_hover(|_, window, _| window.refresh())
@@ -340,7 +340,7 @@ impl Desktop {
                         .px_2()
                         .text_center()
                         .text_size(px(12.))
-                        .text_color(rgb(MUTED))
+                        .text_color(MUTED.rgb())
                         .child(fallback.to_owned()),
                 )
             })

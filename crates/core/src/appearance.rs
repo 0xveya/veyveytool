@@ -1,5 +1,6 @@
 use crate::config;
 use serde::{Deserialize, Serialize};
+use veyveytool_theme::Theme;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -98,12 +99,14 @@ impl Appearance {
         config::save(FILE, &settings)
     }
 
+    pub fn theme(self) -> Theme {
+        let mut themes = veyveytool_theme::given().into_iter();
+        let theme = themes.find(|theme| theme.name == self.label());
+        theme.unwrap_or_default()
+    }
+
     pub fn accent(self) -> u32 {
-        match self {
-            Self::Rose => 0xf69ac0,
-            Self::Amber => 0xf6c785,
-            Self::Ice => 0x9ccef8,
-        }
+        self.theme().palette().accent.0
     }
 }
 

@@ -124,7 +124,7 @@ impl Desktop {
                     .meters
                     .contains(&veyveytool_core::ds1_practice::Meter::Health))
         {
-            view = view.child(meter("Health", health, 0xf69ac0));
+            view = view.child(meter("Health", health, ACCENT.get()));
         }
         if let Some(distance) = target.distance {
             view = view.child(muted(format!("Distance  {distance:.1}")));
@@ -146,10 +146,10 @@ impl Desktop {
                     .meters
                     .contains(&veyveytool_core::ds1_practice::Meter::Poise))
         {
-            view = view.child(meter("Poise", poise, 0xf6c785));
+            view = view.child(meter("Poise", poise, WARNING.get()));
         }
         if let Some(posture) = &target.posture {
-            view = view.child(meter("Posture", posture, 0x9ccef8));
+            view = view.child(meter("Posture", posture, INFO.get()));
         }
         if let Some(timer) = target.timer {
             view = view.child(muted(format!("Recovery  {timer:.2} s")));
@@ -168,7 +168,7 @@ impl Desktop {
             if resistance.immune {
                 view = view.child(muted(format!("{}  Immune", resistance.label)));
             } else if let Some(gauge) = &resistance.gauge {
-                view = view.child(meter(resistance.label, gauge, 0x9ccef8));
+                view = view.child(meter(resistance.label, gauge, INFO.get()));
             }
         }
         if !target.defenses.is_empty() {
@@ -244,7 +244,7 @@ impl Desktop {
             .contains(&veyveytool_core::ds1_practice::Meter::Health)
             && let Some(health) = &target.health
         {
-            view = view.child(meter("Health", health, 0xf69ac0));
+            view = view.child(meter("Health", health, ACCENT.get()));
         }
         if self
             .snapshot
@@ -253,7 +253,7 @@ impl Desktop {
             .contains(&veyveytool_core::ds1_practice::Meter::Poise)
         {
             if let Some(poise) = &target.poise {
-                view = view.child(meter("Poise", poise, 0xf6c785));
+                view = view.child(meter("Poise", poise, WARNING.get()));
             }
             if let Some(timer) = target.timer {
                 view = view.child(muted(format!("Recovery  {timer:.2} s")));
@@ -269,7 +269,7 @@ impl Desktop {
             if resistance.immune {
                 view = view.child(muted(format!("{}  Immune", resistance.label)));
             } else if let Some(gauge) = &resistance.gauge {
-                view = view.child(meter(resistance.label, gauge, 0x9ccef8));
+                view = view.child(meter(resistance.label, gauge, INFO.get()));
             }
         }
         view
@@ -442,7 +442,7 @@ impl Desktop {
                 .gap_2()
                 .p_3()
                 .border_1()
-                .border_color(rgb(self.ui.appearance.accent()))
+                .border_color(ACCENT.rgb())
                 .rounded_md()
                 .child(label(format!("Name act {act}")).font_weight(FontWeight::MEDIUM))
                 .child(

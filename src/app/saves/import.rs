@@ -191,7 +191,7 @@ impl Desktop {
         if offered.is_empty() {
             return None;
         }
-        let mut bar = column().px_4().border_b_1().border_color(rgb(DIVIDER));
+        let mut bar = column().px_4().border_b_1().border_color(DIVIDER.rgb());
         if let [first, _, ..] = ready[..] {
             let same = ready
                 .iter()
@@ -212,7 +212,7 @@ impl Desktop {
                     games.collect::<Vec<_>>().join(", "),
                     space.sum::<Space>()
                 ))
-                .text_color(rgb(MUTED)),
+                .text_color(MUTED.rgb()),
                 row()
                     .gap_2()
                     .child(self.import_all(&ready, cx))
@@ -300,7 +300,7 @@ impl Desktop {
                 counted(source.profiles.len(), "profile", "profiles"),
                 (source.space).map_or_else(String::new, |space| format!(" · {space}"))
             ))
-            .text_color(rgb(MUTED)),
+            .text_color(MUTED.rgb()),
         };
         let mut controls = row().gap_2();
         if is_missing(source) {

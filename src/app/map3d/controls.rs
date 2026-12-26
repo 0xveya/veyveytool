@@ -356,12 +356,12 @@ impl Desktop {
                 row()
                     .gap_1()
                     .rounded_md()
-                    .bg(rgba(0x09090bd9))
+                    .bg(BG.alpha(0xd9))
                     .child(self.map3d_view_menu(game, cx))
                     .child(pin_note),
             )
             .child(self.map3d_shading_buttons(cx))
-            .child(div().rounded_md().bg(rgba(0x09090bd9)).child(help_btn))
+            .child(div().rounded_md().bg(BG.alpha(0xd9)).child(help_btn))
             .into_any_element()
     }
 
@@ -379,14 +379,14 @@ impl Desktop {
 
     fn map3d_shading_buttons(&self, cx: &Context<Self>) -> Div {
         let shading = self.maps.map3d.display.shading;
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         row()
             .gap_1()
             .px_1p5()
             .py_0p5()
             .items_center()
             .rounded_md()
-            .bg(rgba(0x09090bd9))
+            .bg(BG.alpha(0xd9))
             .children(SHADINGS.map(|(mode, tip)| {
                 let active = shading == mode;
                 div()
@@ -394,7 +394,7 @@ impl Desktop {
                     .p(dp(3.))
                     .rounded(dp(4.))
                     .when(active, |d| d.bg(rgba((accent << 8) | 0x38)))
-                    .hover(|d| d.bg(rgb(HOVER)))
+                    .hover(|d| d.bg(HOVER.rgb()))
                     .cursor_pointer()
                     .tooltip(move |window, cx| crate::app::widgets::tip(tip, window, cx))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

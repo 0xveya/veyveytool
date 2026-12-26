@@ -15,6 +15,8 @@ mod view;
 mod widgets;
 
 use super::*;
+// What the shared files take from the window they are in.
+use super::{POPUP as SURFACE, SURFACE as BG};
 use crate::import::{Found, Imported, find_settings, hits, tools};
 use mascot::{Mascot, Mood};
 use motion::Spring;
@@ -22,12 +24,6 @@ use offers::Row;
 use saves::{ImportAction, SavesAction};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
-// What the shared files take from the window they are in.
-const ACCENT: u32 = 0xf69ac0;
-const BG: u32 = super::SURFACE;
-const SURFACE: u32 = 0x26252c;
-const HOVER: u32 = 0x1d1c22;
-const BORDER_STRONG: u32 = 0x45434d;
 const SIZE: (f32, f32) = (440., 540.);
 
 fn mix(from: f32, to: f32, at: f32) -> f32 {

@@ -279,7 +279,7 @@ impl Desktop {
                 let icon = icon_of(token.token().id().as_ref());
                 gpui::component::input::InputToken::new(token)
                     .icon(gpui::component::Icon::default().path(icon))
-                    .text_color(rgb(0xf0c27a))
+                    .text_color(WARNING.rgb())
             })
             .on_token_click(move |event, window, cx| {
                 let id = event.token().id().to_string();

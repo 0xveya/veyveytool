@@ -367,7 +367,7 @@ impl Desktop {
                         row()
                             .w_full()
                             .gap_2()
-                            .child(icon(glyph).size(dp(15.)).text_color(rgb(MUTED)))
+                            .child(icon(glyph).size(dp(15.)).text_color(MUTED.rgb()))
                             .child(label(name.to_owned()).truncate()),
                     ),
             )
@@ -710,7 +710,7 @@ impl Desktop {
             .id("hit-details")
             .flex_shrink_0()
             .overflow_y_scroll()
-            .border_color(rgb(BORDER))
+            .border_color(BORDER.rgb())
             .map(|panel| {
                 if below {
                     panel.w_full().max_h(dp(320.)).border_t_1()

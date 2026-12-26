@@ -118,8 +118,8 @@ impl Desktop {
                         .px_1()
                         .rounded_sm()
                         .cursor_pointer()
-                        .text_color(rgb(MUTED))
-                        .hover(|s| s.bg(rgb(HOVER)).text_color(rgb(TEXT)))
+                        .text_color(MUTED.rgb())
+                        .hover(|s| s.bg(HOVER.rgb()).text_color(TEXT.rgb()))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.inspector_action(back.clone().of(title), window, cx);
                         }))
@@ -155,7 +155,7 @@ impl Desktop {
                     .px_1()
                     .rounded_sm()
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(HOVER)))
+                    .hover(|s| s.bg(HOVER.rgb()))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let action = EncounterAction::StandAngle(angle).of(title);
                         this.inspector_action(action, window, cx);
@@ -163,7 +163,7 @@ impl Desktop {
                     .text_size(dp(12.))
                     .child(
                         label(side.label())
-                            .text_color(rgb(if here { TEXT } else { MUTED }))
+                            .text_color(rgb(if here { TEXT.get() } else { MUTED.get() }))
                             .when(here, |name| name.font_weight(FontWeight::SEMIBOLD)),
                     )
                     .child(muted(side.degrees()).text_size(dp(11.)))
@@ -190,11 +190,7 @@ impl Desktop {
     ) -> Div {
         let title = view.script.title;
         let here = range.contains(self.inspector.encounters[title].player.distance);
-        let color = if here {
-            self.ui.appearance.accent()
-        } else {
-            MUTED
-        };
+        let color = if here { ACCENT.get() } else { MUTED.get() };
         let there = match range.to {
             Some(to) => (range.from + to) / 2.,
             None => range.from + 1.,
@@ -204,7 +200,7 @@ impl Desktop {
             .gap_1()
             .pl_2()
             .border_l_2()
-            .border_color(rgb(if here { color } else { BORDER }))
+            .border_color(rgb(if here { color } else { BORDER.get() }))
             .child(
                 div()
                     .id(SharedString::from(id.clone()))

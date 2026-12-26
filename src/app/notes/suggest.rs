@@ -255,7 +255,7 @@ impl Desktop {
         state: &Entity<TextareaState>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let open = self.notes.suggest.as_mut()?;
         if open.editor != state.entity_id() || open.found.is_empty() {
             return None;
@@ -283,7 +283,7 @@ impl Desktop {
                     Picture::Icon(path) => gpui::component::Icon::default()
                         .path(path.clone())
                         .size(dp(16.))
-                        .text_color(rgb(MUTED))
+                        .text_color(MUTED.rgb())
                         .into_any_element(),
                     #[cfg(feature = "inspector")]
                     Picture::Attack(title, animation) => {
@@ -299,7 +299,7 @@ impl Desktop {
                     .cursor_pointer()
                     .when(is_chosen, |line| line.bg(rgba(accent << 8 | 0x30)))
                     .when(!is_chosen, |line| {
-                        line.hover(|line| line.bg(rgb(POPUP_HOVER)))
+                        line.hover(|line| line.bg(POPUP_HOVER.rgb()))
                     })
                     .child(
                         super::super::row()
@@ -316,7 +316,7 @@ impl Desktop {
                             .max_w(dp(150.))
                             .truncate()
                             .text_size(dp(11.))
-                            .text_color(rgb(MUTED))
+                            .text_color(MUTED.rgb())
                             .child(detail),
                     )
                     // The note keeps the focus.
@@ -334,11 +334,11 @@ impl Desktop {
             .p_1()
             .rounded_md()
             .border_1()
-            .border_color(rgb(BORDER_STRONG))
-            .bg(rgb(POPUP))
+            .border_color(BORDER_STRONG.rgb())
+            .bg(POPUP.rgb())
             .shadow_lg()
             .text_size(dp(13.))
-            .text_color(rgb(TEXT))
+            .text_color(TEXT.rgb())
             .occlude()
             .on_scroll(cx.listener(|this, event: &gpui::ScrollEvent, _, cx| {
                 let up = event.delta.pixel_delta(px(1.)).y > px(0.);

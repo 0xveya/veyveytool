@@ -136,18 +136,12 @@ impl Desktop {
                     row()
                         .w_full()
                         .gap_3()
-                        .when(other == page, |line| {
-                            line.text_color(rgb(self.ui.appearance.accent()))
-                        })
+                        .when(other == page, |line| line.text_color(ACCENT.rgb()))
                         .child(icon(other.icon()))
                         .child(label(other.label()))
                         .when(updates, |line| {
-                            line.child(div().flex_1()).child(
-                                div()
-                                    .size(dp(7.))
-                                    .rounded_full()
-                                    .bg(rgb(self.ui.appearance.accent())),
-                            )
+                            line.child(div().flex_1())
+                                .child(div().size(dp(7.)).rounded_full().bg(ACCENT.rgb()))
                         }),
                 )
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -161,7 +155,7 @@ impl Desktop {
                 .gap_1()
                 .p_3()
                 .border_r_1()
-                .border_color(rgb(BORDER))
+                .border_color(BORDER.rgb())
                 .children(nav)
         } else {
             row()
@@ -171,7 +165,7 @@ impl Desktop {
                 .px_3()
                 .py_2()
                 .border_b_1()
-                .border_color(rgb(BORDER))
+                .border_color(BORDER.rgb())
                 .children(nav)
         };
         column()
@@ -338,7 +332,7 @@ impl Desktop {
                     div()
                         .min_w_0()
                         .text_size(dp(12.))
-                        .text_color(rgb(0xf85149))
+                        .text_color(BAD.rgb())
                         .child(problem)
                 }))
                 .child(

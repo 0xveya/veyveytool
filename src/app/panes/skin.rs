@@ -40,7 +40,7 @@ fn setting(name: &'static str, controls: impl IntoElement) -> Div {
         .gap_y_1()
         .py_1()
         .border_b_1()
-        .border_color(rgb(DIVIDER))
+        .border_color(DIVIDER.rgb())
         .child(label(name).flex_none())
         .child(div().ml_auto().max_w_full().child(controls))
 }
@@ -244,7 +244,7 @@ impl Desktop {
                         .size(dp(16.))
                         .rounded(dp(4.))
                         .border_1()
-                        .border_color(rgb(BORDER_STRONG))
+                        .border_color(BORDER_STRONG.rgb())
                         .bg(color(entry)),
                 )
                 .accessibility_label(format!("Remove {name}"))

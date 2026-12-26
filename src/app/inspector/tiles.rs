@@ -14,11 +14,6 @@ const SMALL_WIDTH: f32 = 145.;
 const SMALL_HEIGHT: f32 = 48.;
 /// How tall a line of the chart is, and how wide its picture.
 pub(super) const CHIP: f32 = 34.;
-/// Behind what grabs you, and behind what only moves.
-const GRAB_BACK: u32 = 0x331a26;
-const MOVE_BACK: u32 = 0x13242b;
-/// From which HP on an attack comes.
-const SINCE: u32 = 0xe0b030;
 
 /// How an attack is drawn.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -71,13 +66,13 @@ impl Mark {
     }
 
     pub(super) fn color(self) -> u32 {
-        match self {
+        ink(match self {
             Self::Grab => 0xf472b6,
             Self::Parry => 0xfacc15,
             Self::Projectile => 0xfb923c,
             Self::HyperArmor => 0x60a5fa,
             Self::Invincible => 0x4ade80,
-        }
+        })
     }
 
     fn of(event: &tae::Event, flavor: Flavor) -> Option<Self> {
@@ -127,7 +122,7 @@ pub(super) fn legend(words: bool) -> Div {
         .px_3()
         .py_1p5()
         .rounded_lg()
-        .bg(rgb(SURFACE))
+        .bg(SURFACE.rgb())
         .children(Mark::ALL.map(|mark| {
             row()
                 .id(mark.label())
@@ -150,7 +145,7 @@ fn caption(name: String, seen: Option<usize>, chance: Option<f64>, scale: f32) -
     let odds = chance.unwrap_or_default().clamp(0., 1.) as f32;
     column()
         .flex_shrink_0()
-        .child(div().h(px(ODDS * scale)).w(relative(odds)).bg(rgb(ATTACK)))
+        .child(div().h(px(ODDS * scale)).w(relative(odds)).bg(ATTACK.rgb()))
         .child(
             row()
                 .h(px(CAPTION * scale))
@@ -158,20 +153,20 @@ fn caption(name: String, seen: Option<usize>, chance: Option<f64>, scale: f32) -
                 .gap(px(4. * scale))
                 .items_center()
                 .justify_between()
-                .bg(rgb(0x141417))
+                .bg(SURFACE.rgb())
                 .text_size(px(12. * scale))
                 .child(div().flex_1().min_w_0().truncate().child(name))
                 .children(seen.map(|count| {
                     div()
                         .flex_shrink_0()
-                        .text_color(rgb(MUTED))
+                        .text_color(MUTED.rgb())
                         .child(format!("{count}×"))
                 }))
                 .children(chance.map(|chance| {
                     div()
                         .flex_shrink_0()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(ATTACK))
+                        .text_color(ATTACK.rgb())
                         .child(percent(chance))
                 })),
         )
@@ -204,7 +199,7 @@ fn small_words(tile: &Tile, scale: f32) -> Div {
         .child(
             line()
                 .text_size(px(11. * scale))
-                .text_color(rgb(MUTED))
+                .text_color(MUTED.rgb())
                 .child(div().min_w_0().truncate().child(tile.number.clone()))
                 .child(div().flex_1())
                 .children(tile.chance.map(|chance| {
@@ -212,7 +207,7 @@ fn small_words(tile: &Tile, scale: f32) -> Div {
                         .flex_shrink_0()
                         .text_size(px(12. * scale))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(ATTACK))
+                        .text_color(ATTACK.rgb())
                         .child(percent(chance))
                 })),
         )
@@ -232,7 +227,7 @@ fn chip_words(tile: &Tile, scale: f32) -> Div {
         .text_size(px(12. * scale))
         .line_height(px(16. * scale))
         .when(!number.is_empty(), |line| {
-            line.child(label(number).text_color(rgb(MUTED)).flex_shrink_0())
+            line.child(label(number).text_color(MUTED.rgb()).flex_shrink_0())
         })
         .child(
             div()
@@ -245,14 +240,14 @@ fn chip_words(tile: &Tile, scale: f32) -> Div {
             div()
                 .flex_shrink_0()
                 .text_size(px(11. * scale))
-                .text_color(rgb(SINCE))
+                .text_color(WARNING.rgb())
                 .child(since)
         }))
         .children(tile.chance.map(|chance| {
             div()
                 .flex_shrink_0()
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(ATTACK))
+                .text_color(ATTACK.rgb())
                 .child(percent(chance))
         }))
 }
@@ -438,7 +433,7 @@ impl Desktop {
                     .bg(rgba(0x0000_00b0))
                     .text_size(px(9.5 * scale))
                     .line_height(px(13. * scale))
-                    .text_color(rgb(SINCE))
+                    .text_color(rgb(0xe0b030))
                     .child(since)
             }));
         let words = if chip {
@@ -449,10 +444,10 @@ impl Desktop {
             caption(tile.label.clone(), seen, tile.chance, scale)
         };
         let back = match (grabs, moves && small) {
-            (true, _) => GRAB_BACK,
-            (_, true) => MOVE_BACK,
-            _ if small && harmless => MOVE_BACK,
-            _ => SURFACE,
+            (true, _) => GRAB_BACK.get(),
+            (_, true) => MOVE_BACK.get(),
+            _ if small && harmless => MOVE_BACK.get(),
+            _ => SURFACE.get(),
         };
         div()
             .id(SharedString::from(tile.id.clone()))
@@ -468,7 +463,7 @@ impl Desktop {
             .rounded(px(8. * scale))
             .overflow_hidden()
             .bg(rgb(back))
-            .hover(|s| s.bg(rgb(HOVER)))
+            .hover(|s| s.bg(HOVER.rgb()))
             .cursor_pointer()
             .when(small, |d| d.flex().items_center())
             .tooltip(move |window, cx| crate::app::widgets::tip(tooltip.clone(), window, cx))
@@ -487,9 +482,9 @@ impl Desktop {
             // Over the picture, so that selecting it moves nothing.
             .when(tile.selected || tile.follows, |d| {
                 let color = if tile.selected {
-                    self.ui.appearance.accent()
+                    ACCENT.get()
                 } else {
-                    YES
+                    GOOD.get()
                 };
                 d.child(
                     div()

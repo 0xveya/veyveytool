@@ -6,7 +6,6 @@ use std::{cell::Cell, rc::Rc};
 use veyveytool_inspector::fight::Phase;
 
 const MARGIN: f32 = 18.;
-const RING: u32 = 0x3f3f46;
 /// An attack's picture in the big circle.
 const SPOT: f32 = 36.;
 /// Smaller ones show nothing.
@@ -127,7 +126,7 @@ impl Picture {
             }
         };
         let circle = slice((0., 360.), (0., radius));
-        fill(outline(PathBuilder::fill(), &circle, middle), rgb(0x141417));
+        fill(outline(PathBuilder::fill(), &circle, middle), SURFACE.rgb());
         for side in self.phase.iter().flat_map(|phase| &phase.sides) {
             for range in &side.ranges {
                 let radii = (at(range.from), range.to.map_or(radius, at));
@@ -142,13 +141,13 @@ impl Picture {
                     }
                     fill(
                         outline(PathBuilder::stroke(px(1.)), &points, middle),
-                        rgb(RING),
+                        BORDER_STRONG.rgb(),
                     );
                 }
             }
         }
         let boss = [[0., -9.], [7., 7.], [0., 3.], [-7., 7.]];
-        fill(outline(PathBuilder::fill(), &boss, middle), rgb(NO));
+        fill(outline(PathBuilder::fill(), &boss, middle), BAD.rgb());
     }
 }
 
@@ -222,7 +221,7 @@ impl Desktop {
             phase,
             angle: player.angle,
             distance: player.distance,
-            accent: self.ui.appearance.accent(),
+            accent: ACCENT.get(),
         };
         let bounds = Rc::new(Cell::new(Bounds::default()));
         let (painted, pressed, moved) = (bounds.clone(), bounds.clone(), bounds);
@@ -253,7 +252,7 @@ impl Desktop {
             .bottom_3()
             .rounded_lg()
             .shadow_lg()
-            .bg(rgb(SURFACE))
+            .bg(SURFACE.rgb())
             .occlude()
             .child(
                 div()
@@ -330,8 +329,8 @@ impl Desktop {
             .size(dp(SIZE))
             .rounded_full()
             .border_2()
-            .border_color(rgb(TEXT))
-            .bg(rgb(ATTACK))
+            .border_color(TEXT.rgb())
+            .bg(ATTACK.rgb())
     }
 
     /// The likeliest attacks of a zone, beside each other around its middle.

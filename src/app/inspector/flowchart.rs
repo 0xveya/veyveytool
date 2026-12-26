@@ -92,9 +92,9 @@ fn paint_edge(
 ) {
     let at = |[x, y]: [f32; 2]| point(origin.x + px(x * scale), origin.y + px(y * scale));
     let color = match *label {
-        "yes" => YES,
-        "no" => NO,
-        _ => 0x6e7681,
+        "yes" => GOOD.get(),
+        "no" => BAD.get(),
+        _ => FAINT.get(),
     };
     let route = edge_route(geometry.rects[*from], geometry.rects[*to], label, *back);
     let mut line = PathBuilder::stroke(px(1.6 * scale));
@@ -146,7 +146,11 @@ fn branch_label((from, _, label, back): &Edge, rects: &[Rect], scale: f32) -> Op
             .left(px((x + w / 2. + dx) * scale))
             .top(px((y + h + 2.) * scale))
             .text_size(px(10. * scale))
-            .text_color(rgb(if *label == "yes" { YES } else { NO }))
+            .text_color(rgb(if *label == "yes" {
+                GOOD.get()
+            } else {
+                BAD.get()
+            }))
             .child(*label),
     )
 }
@@ -262,9 +266,13 @@ impl Desktop {
             .h(px(h * scale))
             .px(px(8. * scale))
             .py(px(4. * scale))
-            .bg(rgb(SURFACE))
+            .bg(SURFACE.rgb())
             .border(px(scale))
-            .border_color(rgb(if decision { DECISION } else { DIVIDER }))
+            .border_color(rgb(if decision {
+                DECISION.get()
+            } else {
+                DIVIDER.get()
+            }))
             .rounded(px(6. * scale))
             .overflow_hidden()
             .child(self.flow_heading(view, id, cx));
@@ -314,7 +322,7 @@ impl Desktop {
             .tooltip(move |window, cx| crate::app::widgets::tip(full_title.clone(), window, cx))
             .text_size(px(if plain { 12. * scale } else { 10. * scale }))
             .line_height(px(17. * scale))
-            .text_color(rgb(if plain { TEXT } else { MUTED }))
+            .text_color(rgb(if plain { TEXT.get() } else { MUTED.get() }))
             .h(px(if plain { 34. * scale } else { 16. * scale }))
             .overflow_hidden()
             .child(shorten_title(title));
@@ -324,7 +332,7 @@ impl Desktop {
         let game = script.title;
         heading
             .id(SharedString::from(format!("flow-title-{id}")))
-            .text_color(rgb(ATTACK))
+            .text_color(ATTACK.rgb())
             .cursor_pointer()
             .child(muted(format!(" · a{animation}")).text_size(px(10. * scale)))
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -381,22 +389,22 @@ impl Desktop {
             let key = view.key.clone();
             return line
                 .id(SharedString::from(format!("flow-expand-{id}")))
-                .text_color(rgb(MUTED))
+                .text_color(MUTED.rgb())
                 .cursor_pointer()
-                .hover(|s| s.text_color(rgb(TEXT)))
+                .hover(|s| s.text_color(TEXT.rgb()))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.inspector_action(InspectorAction::ExpandNode(key.clone(), id), window, cx);
                 }))
                 .into_any_element();
         }
         let Some(animation) = *attack else {
-            return line.text_color(rgb(TEXT)).into_any_element();
+            return line.text_color(TEXT.rgb()).into_any_element();
         };
         let game = script.title;
         line.id(SharedString::from(format!("flow-attack-{id}-{index}")))
-            .text_color(rgb(ATTACK))
+            .text_color(ATTACK.rgb())
             .cursor_pointer()
-            .hover(|s| s.bg(rgb(HOVER)))
+            .hover(|s| s.bg(HOVER.rgb()))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.inspector_action(
                     EncounterAction::Animation(u64::from(animation)).of(game),
@@ -419,7 +427,7 @@ fn flow_exit(view: &FlowView<'_>, id: usize) -> Option<Div> {
                 .mt(px(4. * scale))
                 .text_size(px(11.5 * scale))
                 .font_family("monospace")
-                .text_color(rgb(DECISION))
+                .text_color(DECISION.rgb())
                 .truncate()
                 .child(view.geometry.conditions[id].element()),
         ),

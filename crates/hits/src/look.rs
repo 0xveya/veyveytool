@@ -1,39 +1,6 @@
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-
-/// `0xrrggbb`, kept as `#rrggbb`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Color(pub u32);
-
-impl Color {
-    pub fn parse(text: &str) -> Option<Self> {
-        let hex = text.trim().trim_start_matches('#');
-        (hex.len() == 6 && hex.is_ascii())
-            .then(|| u32::from_str_radix(hex, 16).ok())
-            .flatten()
-            .map(Self)
-    }
-}
-
-impl std::fmt::Display for Color {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "#{:06x}", self.0 & 0xff_ffff)
-    }
-}
-
-impl Serialize for Color {
-    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
-        to.collect_str(self)
-    }
-}
-
-impl<'de> Deserialize<'de> for Color {
-    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
-        let text = String::deserialize(from)?;
-        Self::parse(&text)
-            .ok_or_else(|| serde::de::Error::custom(format!("{text:?} isn't #rrggbb")))
-    }
-}
+pub use veyveytool_theme::Color;
 
 /// What a color is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

@@ -100,9 +100,9 @@ impl Desktop {
             .left_2()
             .w(dp(360.))
             .rounded_lg()
-            .bg(rgb(SURFACE))
+            .bg(SURFACE.rgb())
             .border_1()
-            .border_color(rgb(BORDER))
+            .border_color(BORDER.rgb())
             .shadow_lg()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
@@ -125,7 +125,7 @@ impl Desktop {
                     .items_center()
                     .p_2()
                     .border_b_1()
-                    .border_color(rgb(BORDER))
+                    .border_color(BORDER.rgb())
                     .child(Input::new(&input).small().flex_1())
                     .child(muted(count_text).text_size(dp(11.))),
             )
@@ -154,7 +154,7 @@ impl Desktop {
         is_current: bool,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         let map_id = info.id.clone();
         let display_name = info.name.clone().unwrap_or_else(|| info.id.clone());
         div()
@@ -167,11 +167,11 @@ impl Desktop {
             .rounded(dp(4.))
             .cursor_pointer()
             .bg(if row == self.maps.map3d.picker.cursor {
-                rgba(0xffffff18)
+                TEXT.alpha(0x18)
             } else {
                 rgba(0x00000000)
             })
-            .hover(|s| s.bg(rgba(0xffffff14)))
+            .hover(|s| s.bg(TEXT.alpha(0x14)))
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 this.map3d_action(Map3dAction::SelectMap(title, map_id.clone()), cx);

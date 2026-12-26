@@ -23,7 +23,7 @@ impl Desktop {
             body = body.child(self.photo_key(context, v, p, i, window, cx));
         }
         if !v.markers.is_empty() {
-            body = body.child(preview(v.markers.clone(), self.ui.appearance.accent()));
+            body = body.child(preview(v.markers.clone(), ACCENT.get()));
         }
         body.child(self.path_keys(p, cx))
     }
@@ -334,7 +334,7 @@ impl Desktop {
             .gap_1()
             .pt_2()
             .border_t_1()
-            .border_color(rgb(DIVIDER))
+            .border_color(DIVIDER.rgb())
             .child(
                 row()
                     .gap_2()
@@ -420,7 +420,7 @@ fn preview(markers: Vec<Marker>, accent: u32) -> impl IntoElement {
                     bounds.center().y + px((v.z - center.z) * scale),
                 )
             };
-            window.paint_quad(fill(bounds, rgb(BG)));
+            window.paint_quad(fill(bounds, BG.rgb()));
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
                 for marker in &markers {
                     match *marker {
@@ -435,7 +435,7 @@ fn preview(markers: Vec<Marker>, accent: u32) -> impl IntoElement {
                                     rgb(if matches!(style, Style::Path | Style::Active) {
                                         accent
                                     } else {
-                                        MUTED
+                                        MUTED.get()
                                     }),
                                 );
                             }
@@ -444,8 +444,8 @@ fn preview(markers: Vec<Marker>, accent: u32) -> impl IntoElement {
                             let at = project(position);
                             let color = match style {
                                 Style::Active => accent,
-                                Style::Playhead => 0x5cc98a,
-                                _ => TEXT,
+                                Style::Playhead => GOOD.get(),
+                                _ => TEXT.get(),
                             };
                             window.paint_quad(fill(
                                 Bounds::new(

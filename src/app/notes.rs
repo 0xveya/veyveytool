@@ -440,7 +440,7 @@ impl Desktop {
         };
         let editor =
             (self.notes.editors.get(&state.entity_id())).filter(|_| self.notes.settings.vim);
-        let accent = self.ui.appearance.accent();
+        let accent = ACCENT.get();
         column()
             .w_full()
             .map(|column| match size {
@@ -530,7 +530,7 @@ fn vim_marks(state: &Entity<TextareaState>, editor: &Editor, accent: u32, cx: &A
             };
             for found in &found {
                 let lines = lines_of(&value, found);
-                quads.extend(lines.iter().filter_map(|l| place(l, rgba(0xf0c27a40))));
+                quads.extend(lines.iter().filter_map(|l| place(l, WARNING.alpha(0x40))));
             }
             for range in &selected {
                 let lines = lines_of(&value, range);
@@ -568,7 +568,7 @@ fn vim_line(editor: &Editor, accent: u32) -> Div {
         .gap_2()
         .flex_shrink_0()
         .border_t_1()
-        .border_color(rgb(DIVIDER))
+        .border_color(DIVIDER.rgb())
         .text_size(dp(11.))
         .font_family("monospace")
         .child(
@@ -576,7 +576,7 @@ fn vim_line(editor: &Editor, accent: u32) -> Div {
                 .text_color(rgb(accent))
                 .child(mode_name(editor.vim.mode())),
         )
-        .children(recording.map(|name| div().text_color(rgb(0xf85149)).child(name)))
+        .children(recording.map(|name| div().text_color(BAD.rgb()).child(name)))
         .when(is_line, |line| line.child(label(pending.clone())))
         .children((editor.message.clone()).map(|message| muted(message).truncate()))
         .child(div().flex_1())

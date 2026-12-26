@@ -2,7 +2,7 @@
 //! answers hang on a line beside or below it, and behind the last answer is
 //! what the boss picks there. One part of the fight is shown at a time.
 use super::super::*;
-use super::LINE;
+
 use tiles::CHIP;
 use veyveytool_inspector::fight::{
     Cause, First, Follow, Phase, Place as Where, Plan, Range, Side, State, Step, Tree,
@@ -716,9 +716,6 @@ impl Geometry {
     }
 }
 
-/// Behind a question.
-const CHECK: u32 = 0x432f4f;
-
 /// The lines, with those on the way to where you stand on top, and the
 /// shapes of the questions.
 pub(super) fn connectors(
@@ -732,7 +729,7 @@ pub(super) fn connectors(
         move |bounds, _, window, _| {
             let at = |[x, y]: [f32; 2]| bounds.origin + point(px(x * scale), px(y * scale));
             for on in [false, true] {
-                let color = rgb(if on { accent } else { LINE });
+                let color = rgb(if on { accent } else { BORDER_STRONG.get() });
                 let mut line = PathBuilder::stroke(px((1.5 * scale).max(0.5)));
                 let mut heads = PathBuilder::fill();
                 for Line { points, .. } in
@@ -773,7 +770,7 @@ pub(super) fn connectors(
                 shapes.close();
             }
             if let Ok(path) = shapes.build() {
-                window.paint_path(path, rgb(CHECK));
+                window.paint_path(path, CHECK.rgb());
             }
         },
     )
