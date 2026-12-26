@@ -40,7 +40,8 @@ since your build.
 
 - Shortcuts stopped working until the next click after a note was closed with
   Escape, as in the splits.
-- Shortcuts work right away in a pane that was popped out.
+- Shortcuts work right away in a pane that was popped out, and the search only
+  opens in the window you're in.
 
 ## 0.6.6 — 2026-12-25
 

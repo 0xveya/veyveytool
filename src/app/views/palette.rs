@@ -160,6 +160,9 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        if !self.has_palette(window, cx) {
+            return None;
+        }
         let palette = self.ui.palette.as_ref()?;
         let query = palette.query.clone();
         let placeholder = palette.placeholder;

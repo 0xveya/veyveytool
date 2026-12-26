@@ -44,6 +44,8 @@ pub(super) struct Palette {
     pub(super) window: Option<veyveytool_saves::keys::Window>,
     /// It looks for notes, which are shown beside the list.
     pub(super) notes: Option<notes::NoteSearch>,
+    /// The window of the app that it's in.
+    pub(super) place: Option<gpui::WindowId>,
 }
 
 impl Palette {
@@ -224,12 +226,23 @@ impl Desktop {
             icons: false,
             window: None,
             notes: None,
+            place: Some(window.window_handle().window_id()),
         };
         palette.pick();
         self.saves.clear_count();
         self.ui.palette = Some(palette);
         self.show_picked(ScrollStrategy::Top);
         self.focus_field(Field::Palette, window, cx);
+    }
+
+    /// Whether the palette belongs in this window. It goes to the main one when
+    /// its own was closed.
+    pub(super) fn has_palette(&self, window: &Window, cx: &App) -> bool {
+        let place = (self.ui.palette.as_ref())
+            .and_then(|palette| palette.place)
+            .filter(|place| cx.windows().iter().any(|open| open.window_id() == *place))
+            .unwrap_or(self.ui.main_window.window_id());
+        place == window.window_handle().window_id()
     }
 
     /// Open the palette as a focused fuzzy picker over `items`.
@@ -255,6 +268,7 @@ impl Desktop {
             icons: false,
             window: None,
             notes: None,
+            place: Some(window.window_handle().window_id()),
         };
         palette.pick();
         self.saves.clear_count();
@@ -395,6 +409,7 @@ mod tests {
             icons: false,
             window: None,
             notes: None,
+            place: None,
         }
     }
 
