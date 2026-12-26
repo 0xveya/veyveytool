@@ -18,6 +18,11 @@ since your build.
   Ctrl+Shift+F: of bosses, places on the map, workspaces, splits and saves. The
   note is shown beside the list, and Enter goes to the line. `@er` first looks in
   one game only, and patterns like `roll|dodge` work.
+- Your own keys for notes: Settings → General → Notes → Edit notes.lua opens a
+  file for mappings, options and functions in Lua, written as for Neovim, like
+  `vim.keymap.set("i", "jk", "<Esc>")`. It has examples to switch on and is read
+  again as soon as you come back. Space f f finds a note, Space f g searches in
+  all of them.
 
 ### Changed
 

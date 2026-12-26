@@ -181,6 +181,9 @@ enum Action {
     /// Switch a note editor between editing and its Markdown preview.
     NoteMode(saver::NoteMode),
     NoteVim(bool),
+    /// Opens `notes.lua`.
+    #[cfg(feature = "lua")]
+    EditNoteKeys,
     CheckUpdates,
     InstallUpdate(String),
     RestartApp,

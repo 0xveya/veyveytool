@@ -184,6 +184,8 @@ impl Launch {
         cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.save_settings_shown();
+                #[cfg(feature = "lua")]
+                this.read_note_keys(cx);
                 cx.notify();
             } else {
                 this.forget_modifiers(cx);

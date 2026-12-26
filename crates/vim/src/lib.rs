@@ -362,6 +362,11 @@ impl Vim {
         }
     }
 
+    /// Shows a message, or an error, with the next outcome.
+    pub fn say(&mut self, message: impl Into<String>) {
+        self.message = Some(message.into());
+    }
+
     /// Runs a line as if it was typed after `:`.
     pub fn run_line(&mut self, line: &str, clipboard: &mut dyn Clipboard) {
         let command = Command {

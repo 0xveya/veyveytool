@@ -108,6 +108,11 @@ impl Keymap {
         &self.mappings
     }
 
+    /// Whether a mapping starts with this key or has it somewhere.
+    pub fn uses(&self, key: Key) -> bool {
+        (self.mappings.iter()).any(|mapping| mapping.from.contains(&key))
+    }
+
     /// Whether `typed` may still become a longer mapping.
     pub(crate) fn may_go_on(&self, mode: MapMode, typed: &[Key]) -> bool {
         let longer = |mapping: &Mapping| {

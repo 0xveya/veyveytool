@@ -1,5 +1,6 @@
 //! The text box of every note, with Vim's keys if they're on.
 mod finder;
+mod keys;
 mod links;
 mod suggest;
 
@@ -12,7 +13,7 @@ use std::ops::Range;
 #[cfg(feature = "inspector")]
 pub(super) use suggest::{Picture, Suggestion};
 use veyveytool_core::note_settings::NoteSettings;
-use veyveytool_vim::{Ask, Clipboard, Key, Mode, Scroll, View, Vim};
+use veyveytool_vim::{Ask, Clipboard, Key, Mode, Outcome, Scroll, View, Vim};
 
 /// How a note's text box looks where it is.
 #[derive(Clone, Copy)]
@@ -39,6 +40,8 @@ struct Editor {
     left: Range<usize>,
     selected: Vec<Range<usize>>,
     message: Option<String>,
+    /// Until it's clear that no longer mapping comes.
+    wait: Option<Task<()>>,
     tokens: Vec<Token>,
     /// The line that shows its links as they're written.
     raw: Option<Range<usize>>,
@@ -51,8 +54,7 @@ struct Editor {
 }
 
 impl Editor {
-    fn new(state: &Entity<TextareaState>, about: About, cx: &App) -> Self {
-        let mut vim = Vim::default();
+    fn new(state: &Entity<TextareaState>, about: About, mut vim: Vim, cx: &App) -> Self {
         vim.open(&state.read(cx).value());
         Self {
             state: state.downgrade(),
@@ -62,6 +64,7 @@ impl Editor {
             left: 0..0,
             selected: Vec::new(),
             message: None,
+            wait: None,
             tokens: Vec::new(),
             raw: None,
             linkable: [0; 6],
@@ -101,6 +104,7 @@ impl Editor {
 
 pub(super) struct NoteEditors {
     pub(super) settings: NoteSettings,
+    pub(super) keys: keys::NoteKeys,
     editors: HashMap<EntityId, Editor>,
     suggest: Option<suggest::Suggest>,
     jump: Option<finder::Jump>,
@@ -110,6 +114,7 @@ impl NoteEditors {
     pub(super) fn new(settings: NoteSettings) -> Self {
         Self {
             settings,
+            keys: keys::NoteKeys::new(),
             editors: HashMap::new(),
             suggest: None,
             jump: None,
@@ -133,8 +138,9 @@ impl Clipboard for SystemClipboard<'_> {
     }
 }
 
-/// The key as Vim knows it. `None` for those that are the app's.
-fn vim_key(keystroke: &gpui::Keystroke, mode: Mode) -> Option<Key> {
+/// The key as Vim knows it. `None` for those that are the app's: with Ctrl
+/// only the ones Vim needs, and `mapped` ones.
+fn vim_key(keystroke: &gpui::Keystroke, mode: Mode, mapped: impl Fn(Key) -> bool) -> Option<Key> {
     let held = keystroke.modifiers;
     if held.platform {
         return None;
@@ -145,7 +151,8 @@ fn vim_key(keystroke: &gpui::Keystroke, mode: Mode) -> Option<Key> {
         let known = if is_typing { "[wu" } else { "[rvduefbyax" };
         let mut chars = name.chars();
         let c = chars.next().filter(|_| chars.next().is_none())?;
-        return (!held.shift && known.contains(c)).then_some(Key::Ctrl(c));
+        let is_taken = known.contains(c) || mapped(Key::Ctrl(c));
+        return (!held.shift && is_taken).then_some(Key::Ctrl(c));
     }
     // AltGr writes characters; Alt alone is for the app.
     if held.alt && !held.control {
@@ -221,9 +228,10 @@ impl Desktop {
     pub(super) fn set_vim(&mut self, is_on: bool, cx: &mut Context<Self>) {
         self.notes.settings.vim = is_on;
         self.save_now(saver::SaveTarget::NoteSettings, cx);
-        for editor in self.notes.editors.values_mut() {
+        let NoteEditors { keys, editors, .. } = &mut self.notes;
+        for editor in editors.values_mut() {
             if let Some(state) = editor.state.upgrade() {
-                editor.vim = Vim::default();
+                editor.vim = keys.vim();
                 editor.vim.open(&state.read(cx).value());
             }
             editor.selected.clear();
@@ -253,7 +261,7 @@ impl Desktop {
             return false;
         };
         let was = editor.vim.mode();
-        let Some(key) = vim_key(keystroke, was) else {
+        let Some(key) = vim_key(keystroke, was, |key| editor.vim.keymap.uses(key)) else {
             return false;
         };
         let (text, cursor, selection, shown) = {
@@ -284,6 +292,25 @@ impl Desktop {
             editor.vim.cursor()
         };
         let outcome = editor.vim.key(key, &view(cursor), &mut SystemClipboard(cx));
+        editor.wait = None;
+        let state = state.clone();
+        self.show_outcome(&state, outcome, window, cx)
+    }
+
+    /// Puts what a key did in the text box. False if it's for the text box.
+    fn show_outcome(
+        &mut self,
+        state: &Entity<TextareaState>,
+        outcome: Outcome,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if outcome.waits {
+            self.wait_for_keys(state, window, cx);
+        }
+        let Some(editor) = self.notes.editors.get_mut(&state.entity_id()) else {
+            return false;
+        };
         editor.message = outcome.message;
         if !outcome.is_handled {
             editor.selected.clear();
@@ -309,17 +336,24 @@ impl Desktop {
             }
             state.selected_range()
         });
-        let state = state.clone();
         for ask in outcome.asks {
             match ask {
                 // Notes save themselves.
                 Ask::Save => {}
                 Ask::Close => window.focus(&self.ui.focus, cx),
-                Ask::Scroll(to) => scroll(&state, to, cx),
-                Ask::Command(_) | Ask::Call(_) => {}
+                Ask::Scroll(to) => scroll(state, to, cx),
+                Ask::Command(line) => self.note_command(&line, window, cx),
+                #[cfg(feature = "lua")]
+                Ask::Call(function) => {
+                    if let Some(outcome) = self.call_note_key(state, function, cx) {
+                        self.show_outcome(state, outcome, window, cx);
+                    }
+                }
+                #[cfg(not(feature = "lua"))]
+                Ask::Call(_) => {}
             }
         }
-        self.show_raw_line(&state, true, cx);
+        self.show_raw_line(state, true, cx);
         cx.notify();
         true
     }
@@ -355,10 +389,10 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         let linkable = self.linkable();
-        let editors = &mut self.notes.editors;
+        let NoteEditors { keys, editors, .. } = &mut self.notes;
         editors.retain(|_, editor| editor.state.upgrade().is_some());
         let editor = (editors.entry(state.entity_id()))
-            .or_insert_with(|| Editor::new(state, about.clone(), cx));
+            .or_insert_with(|| Editor::new(state, about.clone(), keys.vim(), cx));
         editor.about = about;
         editor.linkable = linkable;
         editor.tokens = tokens;
@@ -562,7 +596,11 @@ mod tests {
 
     #[test]
     fn vim_takes_its_keys_and_leaves_those_of_the_app() {
-        let normal = |keys, typed| vim_key(&pressed(keys, typed), Mode::Normal);
+        let normal = |keys, typed| {
+            vim_key(&pressed(keys, typed), Mode::Normal, |key| {
+                key == Key::Ctrl('n')
+            })
+        };
         assert_eq!(normal("shift-4", Some("$")), Some(Key::Char('$')));
         assert_eq!(normal("space", Some(" ")), Some(Key::Char(' ')));
         assert_eq!(normal("escape", None), Some(Key::Esc));
@@ -576,7 +614,7 @@ mod tests {
 
     #[test]
     fn while_typing_pasting_stays_as_it_is() {
-        let typing = |keys| vim_key(&pressed(keys, None), Mode::Insert);
+        let typing = |keys| vim_key(&pressed(keys, None), Mode::Insert, |_| false);
         assert_eq!(typing("ctrl-v"), None);
         assert_eq!(typing("ctrl-a"), None);
         assert_eq!(typing("ctrl-w"), Some(Key::Ctrl('w')));

@@ -325,13 +325,35 @@ impl Desktop {
 
     fn notes_settings(&self, cx: &Context<Self>) -> AnyElement {
         let (name, vim) = ("Vim's keys", self.notes.settings.vim);
-        SettingsSection::new("Notes")
-            .setting(
-                name,
-                self.setting_switch("notes-vim", name, vim, Action::NoteVim(!vim), cx),
-            )
-            .view()
-            .into_any_element()
+        let section = SettingsSection::new("Notes").setting(
+            name,
+            self.setting_switch("notes-vim", name, vim, Action::NoteVim(!vim), cx),
+        );
+        #[cfg(feature = "lua")]
+        let section = section.setting(
+            "Your own keys",
+            row()
+                .gap_3()
+                .children(self.notes.keys.problem.clone().map(|problem| {
+                    div()
+                        .min_w_0()
+                        .text_size(dp(12.))
+                        .text_color(rgb(0xf85149))
+                        .child(problem)
+                }))
+                .child(
+                    self.button(
+                        "notes-keys",
+                        "Edit notes.lua",
+                        Action::EditNoteKeys,
+                        vim,
+                        cx,
+                    )
+                    .small()
+                    .tooltip("Mappings, options and functions in Lua, as in Neovim"),
+                ),
+        );
+        section.view().into_any_element()
     }
 
     fn setup_settings(&self, cx: &Context<Self>) -> AnyElement {

@@ -174,6 +174,8 @@ impl Desktop {
             Action::RestartApp => self.restart(window, cx),
             Action::NoteMode(mode) => self.persistence.note_mode = mode,
             Action::NoteVim(is_on) => self.set_vim(is_on, cx),
+            #[cfg(feature = "lua")]
+            Action::EditNoteKeys => self.edit_note_keys(cx),
             Action::OpenNote(note, place) => self.open_note_at(note, place, window, cx),
             Action::FindNote { in_text } => self.find_note(in_text, window, cx),
             Action::OpenRun(run) => {

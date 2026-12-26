@@ -11,7 +11,7 @@ workspace = true
 [features]
 default = ["distributable"]
 # Everything a published binary may contain.
-distributable = ["inspector", "viewer3d", "unpacker", "oodle", "bundled-keys", "overlay", "emotes"]
+distributable = ["inspector", "viewer3d", "unpacker", "oodle", "bundled-keys", "overlay", "emotes", "lua"]
 # "Bosses & AI": enemy list, AI flowcharts, attack timelines and strategy
 # notes, plus `veyveytool inspect` and `veyveytool notes`.
 inspector = [
@@ -45,6 +45,9 @@ emotes = ["dep:veyveytool-emotes", "dep:veyveytool-avif", "dep:image"]
 # The same with the AV1 decoder's assembly, which takes a quarter of the time
 # but needs `nasm` to build on x86-64. Published binaries have it.
 emotes-asm = ["emotes", "veyveytool-avif/asm"]
+# Own keys for notes in `notes.lua`, in Neovim's words. Builds Lua 5.4, so it
+# needs a C compiler. Without it there are only Vim's keys.
+lua = ["dep:veyveytool-vim-lua"]
 # Compile BinderKeys' archive keys and filename dictionaries into the binary.
 bundled-keys = ["veyveytool-unpacker?/bundled-keys", "veyveytool-inspector?/bundled-keys"]
 
@@ -89,6 +92,7 @@ veyveytool-notices = { path = "crates/notices" }
 veyveytool-thumbnails = { path = "crates/thumbnails", optional = true }
 veyveytool-unpacker = { path = "crates/unpacker", optional = true, default-features = false, features = ["cli"] }
 veyveytool-vim = { path = "crates/vim" }
+veyveytool-vim-lua = { path = "crates/vim-lua", optional = true }
 gpui-kit = "0.11.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -170,6 +174,8 @@ members = [
     "crates/overlay-host",
     "crates/panel",
     "crates/vim",
+    "crates/vim-lua",
+    "crates/grep",
 ]
 resolver = "3"
 
