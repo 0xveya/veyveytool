@@ -11,7 +11,7 @@ use std::time::Instant;
 pub(super) struct UiState {
     pub(super) pins: Sidebar,
     pub(super) bindings: Bindings,
-    pub(super) appearance: Appearance,
+    pub(super) look: themes::Look,
     pub(super) scale: Scale,
     pub(super) palette: Option<Palette>,
     pub(super) inputs: HashMap<String, InputEntry>,
@@ -48,7 +48,7 @@ impl UiState {
     pub(super) fn new(
         pins: Sidebar,
         bindings: Bindings,
-        appearance: Appearance,
+        look: themes::Look,
         scale: Scale,
         focus: FocusHandle,
         main_window: AnyWindowHandle,
@@ -56,7 +56,7 @@ impl UiState {
         Self {
             pins,
             bindings,
-            appearance,
+            look,
             scale,
             palette: None,
             inputs: HashMap::new(),

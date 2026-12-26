@@ -1,5 +1,6 @@
 //! The themes that are there from the start.
 use crate::{Color, Role, Theme};
+use std::collections::BTreeMap;
 
 /// Its name, and its colors in the order of [`COLUMNS`]; 0 for one that comes
 /// from the others.
@@ -34,18 +35,29 @@ const GIVEN: [Given; 13] = [
     ("Tokyo Night", [0x1a1b26, 0x16161e, 0x292e42, 0x3b4261, 0xc0caf5, 0xa9b1d6, 0xbb9af7, 0x9ece6a, 0xe0af68, 0xf7768e, 0x7aa2f7]),
     ("Rosé Pine", [0x191724, 0x1f1d2e, 0x26233a, 0x403d52, 0xe0def4, 0, 0xebbcba, 0x9ccfd8, 0xf6c177, 0xeb6f92, 0xc4a7e7]),
     ("Dracula", [0x282a36, 0x21222c, 0x343746, 0x44475a, 0xf8f8f2, 0, 0xff79c6, 0x50fa7b, 0xf1fa8c, 0xff5555, 0x8be9fd]),
-    ("High contrast", [0x000000, 0x0a0a0a, 0x1a1a1a, 0x8a8a8a, 0xffffff, 0xe0e0e0, 0xffd400, 0x4be38a, 0xffb000, 0xff7070, 0x70c0ff]),
+    ("High contrast", [0x000000, 0x141414, 0x242424, 0x8a8a8a, 0xffffff, 0xe0e0e0, 0xffd400, 0x4be38a, 0xffb000, 0xff7070, 0x70c0ff]),
 ];
+
+/// The colors of the given theme with this name, if there is one.
+pub(crate) fn colors(name: &str) -> BTreeMap<Role, Color> {
+    let given = GIVEN
+        .iter()
+        .find(|(given, _)| given.eq_ignore_ascii_case(name));
+    given.map_or_else(BTreeMap::new, |(_, colors)| {
+        (COLUMNS.into_iter().zip(colors))
+            .filter(|(role, color)| **color != 0 || *role == Role::Background)
+            .map(|(role, color)| (role, Color(*color)))
+            .collect()
+    })
+}
 
 /// The themes that are there from the start, the first one for whoever hasn't
 /// chosen.
 pub fn given() -> Vec<Theme> {
-    let themes = GIVEN.iter().map(|(name, colors)| Theme {
+    let themes = GIVEN.iter().map(|(name, _)| Theme {
         name: (*name).to_owned(),
-        colors: (COLUMNS.into_iter().zip(colors))
-            .filter(|(role, color)| **color != 0 || *role == Role::Background)
-            .map(|(role, color)| (role, Color(*color)))
-            .collect(),
+        base: None,
+        colors: colors(name),
     });
     themes.collect()
 }

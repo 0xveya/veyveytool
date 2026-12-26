@@ -671,7 +671,8 @@ impl Desktop {
             .children(steps)
             .child(font);
 
-        let colors = Ink::ALL.map(|(ink, name)| self.color_line(Swatch::Overlay(ink), name, cx));
+        let colors =
+            Ink::ALL.map(|(ink, name)| self.color_line(Swatch::Overlay(ink), name, None, cx));
         let colors = column()
             .child(self.group_title("Colors", 0))
             .children(colors);

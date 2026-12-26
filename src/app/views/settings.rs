@@ -10,6 +10,7 @@ mod saves;
 pub(in crate::app) enum SettingsPage {
     #[default]
     General,
+    Appearance,
     Saves,
     SaveKeys,
     Hits,
@@ -21,8 +22,9 @@ pub(in crate::app) enum SettingsPage {
 }
 
 impl SettingsPage {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::General,
+        Self::Appearance,
         Self::Saves,
         Self::SaveKeys,
         Self::Hits,
@@ -36,6 +38,7 @@ impl SettingsPage {
     /// The page with the section that's called `name`.
     pub(in crate::app) fn with(name: &str) -> Self {
         match name {
+            "Appearance" => Self::Appearance,
             "Saves" => Self::Saves,
             "Saves keys" => Self::SaveKeys,
             "Hits" => Self::Hits,
@@ -55,6 +58,7 @@ impl SettingsPage {
     fn label(self) -> &'static str {
         match self {
             Self::General => "General",
+            Self::Appearance => "Appearance",
             Self::Saves => "Saves",
             Self::SaveKeys => "Saves keys",
             Self::Hits => "Hits",
@@ -69,6 +73,7 @@ impl SettingsPage {
     fn icon(self) -> &'static str {
         match self {
             Self::General => "settings",
+            Self::Appearance => "palette",
             Self::Saves => "saves",
             Self::SaveKeys => "terminal",
             Self::Hits => "hits",
@@ -98,10 +103,11 @@ impl Desktop {
             .or_default()
             .clone();
         let sections: Vec<AnyElement> = match page {
-            SettingsPage::General => vec![
-                self.appearance_view(scroll.clone(), window, cx),
-                self.notes_settings(cx),
-                self.setup_settings(cx),
+            SettingsPage::General => vec![self.notes_settings(cx), self.setup_settings(cx)],
+            SettingsPage::Appearance => vec![
+                self.themes_view(cx),
+                self.theme_colors_view(window, cx),
+                self.size_settings(window, cx),
             ],
             SettingsPage::Saves => self.saves_settings(&scroll, cx),
             SettingsPage::SaveKeys => self.save_keys_settings(&scroll, cx),
@@ -201,38 +207,9 @@ impl Desktop {
             .into_any_element()
     }
 
-    fn appearance_view(
-        &mut self,
-        scroll: ScrollHandle,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let mut themes = row().gap_1();
-        for appearance in Appearance::ALL {
-            let action = Action::Go(Destination::Theme(appearance));
-            themes = themes.child(
-                Button::new(SharedString::from(format!("theme-{appearance:?}")))
-                    .ghost()
-                    .selected(self.ui.appearance == appearance)
-                    .accessibility_label(appearance.label())
-                    .child(
-                        row()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .size(dp(12.))
-                                    .rounded_full()
-                                    .bg(rgb(appearance.accent())),
-                            )
-                            .child(appearance.label()),
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.action(action.clone(), window, cx)
-                    })),
-            );
-        }
-        let mut appearance = SettingsSection::new("Appearance")
-            .setting("Accent color", themes)
+    /// How large the app is, and its icon.
+    fn size_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let mut section = SettingsSection::new("App")
             .setting("Size", self.scale_setting(cx))
             .setting(
                 "App icon",
@@ -282,7 +259,7 @@ impl Desktop {
             .clone()
             .filter(|(id, _)| *id == APP_ICON)
         {
-            appearance = appearance.child(
+            section = section.child(
                 row()
                     .gap_2()
                     .child(
@@ -311,10 +288,7 @@ impl Desktop {
                     ),
             );
         }
-        (appearance.view())
-            .id("settings-appearance")
-            .on_prepaint(self.settings_anchor("Appearance", scroll, cx))
-            .into_any_element()
+        section.view().into_any_element()
     }
 
     fn notes_settings(&self, cx: &Context<Self>) -> AnyElement {

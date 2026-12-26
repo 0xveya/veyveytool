@@ -533,7 +533,7 @@ impl Desktop {
             .children(player.map(|(_, near)| {
                 row()
                     .gap_1()
-                    .child(div().size(px(6.)).rounded_full().bg(rgb(0x6cb6ff)))
+                    .child(div().size(px(6.)).rounded_full().bg(INFO.rgb()))
                     .child(format!("Near {}", geometry.pack.places[near].name))
             }))
             .children(live_progress.then(|| {

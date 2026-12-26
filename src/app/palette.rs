@@ -206,6 +206,7 @@ impl Desktop {
         } else {
             let mut items = self.workspace_items();
             items.extend(self.save_items(true));
+            items.push(Self::theme_item());
             items
         };
         let mut palette = Palette {

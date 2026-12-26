@@ -4,6 +4,7 @@ Color themes. A theme is a small TOML file:
 
 ```toml
 name = "My theme"
+base = "Nord"
 
 [colors]
 background = "#fdf6e3"
@@ -20,7 +21,8 @@ let palette = theme.palette();
 assert!(palette.muted.contrast(palette.background) > 4.5);
 ```
 
-- Colors that aren't in the file come from the others: panels, lines and menus
+- `base` is one of the given themes, for the colors that aren't in the file.
+- Without one, or on another background, they come from the others: panels, lines and menus
   are the background with some of the text's color, and signal colors get
   darker on a light background.
 - A color that was chosen stays as it is. `hard_to_read` says which ones don't

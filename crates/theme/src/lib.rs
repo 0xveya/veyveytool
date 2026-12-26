@@ -54,12 +54,16 @@ impl Role {
     }
 }
 
-/// A theme as it's kept. Colors that aren't there come from the others.
+/// A theme as it's kept. Colors that aren't there are the ones of `base`, or
+/// come from the others.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Theme {
     pub name: String,
-    #[serde(default)]
+    /// The given theme it's made from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub colors: BTreeMap<Role, Color>,
 }
 
@@ -104,26 +108,42 @@ impl Theme {
         Ok(theme)
     }
 
+    /// The text of its file, for passing it on too.
+    pub fn text(&self) -> Result<String, String> {
+        toml::to_string_pretty(self).map_err(|error| error.to_string())
+    }
+
     pub fn is_light(&self) -> bool {
         self.palette().background.is_light()
     }
 
     pub fn palette(&self) -> Palette {
         let own = |role| self.colors.get(&role).copied();
-        let background = own(Role::Background).unwrap_or(BACKGROUND);
+        let base = (self.base.as_deref()).map_or_else(BTreeMap::new, given::colors);
+        let base = |role| base.get(&role).copied();
+        // On another background than its base has, everything else goes along.
+        let is_moved = own(Role::Background).is_some();
+        let kept = |role| own(role).or_else(|| base(role).filter(|_| !is_moved));
+        let background = kept(Role::Background).unwrap_or(BACKGROUND);
         let is_light = background.is_light();
-        let text = own(Role::Text).unwrap_or(if is_light {
-            Color(0x1b_1a1f)
-        } else {
-            Color(0xf4_f1f5)
-        });
+        let stands_out = |text: &Color| text.contrast(background) >= 7.;
+        let text = kept(Role::Text)
+            .or_else(|| base(Role::Text).filter(stands_out))
+            .unwrap_or(if is_light {
+                Color(0x1b_1a1f)
+            } else {
+                Color(0xf4_f1f5)
+            });
         // Lines and panels are the background with some of the text's color.
         let toward = |share| background.mix(text, share);
-        let surface = own(Role::Surface).unwrap_or(toward(0.035));
-        let popup = own(Role::Popup).unwrap_or(toward(0.115));
-        let border = own(Role::Border).unwrap_or(toward(0.15));
+        let surface = kept(Role::Surface).unwrap_or(toward(0.035));
+        let popup = kept(Role::Popup).unwrap_or(toward(0.115));
+        let border = kept(Role::Border).unwrap_or(toward(0.15));
         let signal = |role, color: Color| {
-            own(role).unwrap_or_else(|| color.readable_on(surface, if is_light { 4.5 } else { 3. }))
+            kept(role).unwrap_or_else(|| {
+                let color = base(role).unwrap_or(color);
+                color.readable_on(surface, if is_light { 4.5 } else { 3. })
+            })
         };
         let accent = signal(Role::Accent, ACCENT);
         let on_accent = [background, text].into_iter().max_by(|a, b| {
@@ -141,8 +161,9 @@ impl Theme {
             border,
             border_strong: border.mix(text, 0.125),
             text,
-            muted: own(Role::Muted).unwrap_or_else(|| {
-                let muted = toward(0.74).readable_on(surface, 4.5);
+            muted: kept(Role::Muted).unwrap_or_else(|| {
+                let muted = base(Role::Muted).unwrap_or(toward(0.74));
+                let muted = muted.readable_on(surface, 4.5);
                 muted.readable_on(popup, 4.5)
             }),
             faint: toward(0.55).readable_on(surface, 3.),
@@ -155,7 +176,7 @@ impl Theme {
         }
     }
 
-    /// Chosen colors that can't be told from the panels they're on.
+    /// The colors that can't be told well from the panels they're on.
     pub fn hard_to_read(&self) -> Vec<Role> {
         let palette = self.palette();
         let weak = |role: &Role| {
@@ -211,8 +232,29 @@ mod tests {
         let theme = Theme::parse(text).unwrap();
         assert!(theme.is_light());
         assert_eq!(theme.palette().accent, Color(0xff_0000));
-        let again = toml::to_string(&theme).unwrap();
-        assert_eq!(Theme::parse(&again).unwrap(), theme);
+        assert_eq!(Theme::parse(&theme.text().unwrap()).unwrap(), theme);
+    }
+
+    #[test]
+    fn what_isnt_changed_is_from_the_base() {
+        for given in given() {
+            let mut mine = Theme {
+                name: "Mine".into(),
+                base: Some(given.name.clone()),
+                ..Theme::default()
+            };
+            assert_eq!(mine.palette(), given.palette(), "{}", given.name);
+            // On the other side of light and dark it can still be read.
+            for background in [
+                Color::WHITE,
+                Color(0xf0_e8d8),
+                Color(0x20_2030),
+                Color::BLACK,
+            ] {
+                mine.colors.insert(Role::Background, background);
+                assert_eq!(mine.hard_to_read(), [], "{} on {background}", given.name);
+            }
+        }
     }
 
     #[test]

@@ -31,6 +31,7 @@ mod saves;
 mod scale;
 mod scope;
 mod state;
+mod themes;
 mod updates;
 mod viewports;
 mod views;
@@ -52,7 +53,7 @@ use veyveytool_core::config;
 use veyveytool_core::custom::WorkspaceGame as _;
 pub use veyveytool_core::domain::Tab;
 use veyveytool_core::{
-    appearance::{Appearance, Scale},
+    appearance::Scale,
     catalog,
     domain::Section,
     game::{GAMES, Game},
@@ -170,6 +171,7 @@ enum Action {
     /// Switch a note editor between editing and its Markdown preview.
     NoteMode(saver::NoteMode),
     NoteVim(bool),
+    Theme(themes::ThemeEdit),
     /// Opens `notes.lua`.
     #[cfg(feature = "lua")]
     EditNoteKeys,
@@ -232,6 +234,7 @@ enum Action {
 }
 #[derive(Clone, Copy, Debug)]
 enum Field {
+    ThemeName,
     Camera(camera::Draft),
     Palette,
     Filter,
@@ -369,18 +372,19 @@ impl Desktop {
             pins,
             pages,
             bindings,
-            appearance,
+            themes,
             scale,
             notes,
             problems: status,
         } = preferences;
+        let look = themes::Look::new(themes);
         let mut desktop = Self {
             workspace,
             client,
             snapshot: Snapshot::default(),
             camera: camera::Editor::default(),
             mock: None,
-            ui: state::UiState::new(pins, bindings, appearance, scale, focus, main_window),
+            ui: state::UiState::new(pins, bindings, look, scale, focus, main_window),
             feedback: state::FeedbackState::default(),
             panes: state::PaneState {
                 pages,
@@ -730,6 +734,7 @@ impl Render for Desktop {
 
 impl Desktop {
     fn render_loaded(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.preview_theme(cx);
         if self
             .feedback
             .landing

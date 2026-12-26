@@ -144,7 +144,7 @@ fn paint_map_areas(
         let focused = area == Some(shape.id.as_str());
         let dim = area.is_some() && !focused;
         if let Ok(path) = path.build() {
-            window.paint_path(path, rgba(if dim { 0x1c1b2230 } else { 0x1f1e27c0 }));
+            window.paint_path(path, BORDER.alpha(if dim { 0x28 } else { 0x90 }));
         }
         let mut line = PathBuilder::stroke(px(1.));
         for (i, p) in shape.outline.iter().enumerate() {
@@ -161,7 +161,7 @@ fn paint_map_areas(
                 rgba(if focused {
                     (accent << 8) | 0xc0
                 } else {
-                    0x45434d90
+                    (BORDER_STRONG.get() << 8) | 0x90
                 }),
             );
         }
@@ -190,7 +190,7 @@ fn paint_map_routes(
                 rgba(if connected {
                     (accent << 8) | 0xff
                 } else {
-                    0x6e768155
+                    (FAINT.get() << 8) | 0x55
                 }),
             );
         }
@@ -215,7 +215,7 @@ fn paint_area_labels(
                 text: &shape.name,
                 at,
                 offsets: &[-16., -28., -4., -40.],
-                color: 0x8b8794,
+                color: FAINT.get(),
                 size: 11.,
                 always: false,
             },
@@ -259,11 +259,11 @@ fn paint_map_pins(
             rgba((color << 8) | if done { 0x40 } else { 0xff }),
             px(if active || goal { 2. } else { 1. }),
             rgb(if Some(index) == data.selected {
-                0xffffff
+                TEXT.get()
             } else if goal {
                 data.accent
             } else {
-                0x09090b
+                BG.get()
             }),
             BorderStyle::Solid,
         ));
@@ -301,7 +301,7 @@ fn paint_map_pins(
                     text: &place.name,
                     at,
                     offsets: &[r + 2., -(r + 2.) - 16., r + 16.],
-                    color: if active { 0xf4f1f5 } else { 0xb7b3c0 },
+                    color: if active { TEXT.get() } else { MUTED.get() },
                     size: 12.,
                     always: active,
                 },
@@ -328,7 +328,7 @@ fn paint_trail_and_player(
             }
         }
         if let Ok(line) = line.build() {
-            window.paint_path(line, rgba(0x6cb6ffc0));
+            window.paint_path(line, INFO.alpha(0xc0));
         }
     }
     if let Some((at, _)) = player {
@@ -340,9 +340,9 @@ fn paint_trail_and_player(
                 size(px(halo * 2.), px(halo * 2.)),
             ),
             px(halo),
-            rgba(0x6cb6ff33),
+            INFO.alpha(0x33),
             px(0.),
-            rgb(0x6cb6ff),
+            INFO.rgb(),
             BorderStyle::Solid,
         ));
         let r = 7.;
@@ -354,7 +354,7 @@ fn paint_trail_and_player(
             px(r),
             rgb(0xffffff),
             px(3.),
-            rgb(0x6cb6ff),
+            INFO.rgb(),
             BorderStyle::Solid,
         ));
         labels.paint(
@@ -364,7 +364,7 @@ fn paint_trail_and_player(
                 text: "You",
                 at,
                 offsets: &[-30.],
-                color: 0xffffff,
+                color: TEXT.get(),
                 size: 12.,
                 always: true,
             },

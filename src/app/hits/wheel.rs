@@ -4,6 +4,7 @@ use super::{overlay::Ink, *};
 use gpui::{Bounds, MouseMoveEvent, MouseUpEvent, canvas, linear_color_stop, linear_gradient};
 use std::{cell::Cell, f32::consts::TAU};
 use veyveytool_hits::{Color, Paint};
+use veyveytool_theme::Role;
 
 /// How much of the wheel's radius its ring takes.
 const RING: f32 = 0.2;
@@ -16,6 +17,8 @@ const PIECES: usize = 120;
 pub(in crate::app) enum Swatch {
     Look(Paint),
     Overlay(Ink),
+    /// A color of the app.
+    Theme(Role),
 }
 
 #[derive(Clone, Debug)]
@@ -200,6 +203,12 @@ pub(super) struct Wheel {
     _typed: Subscription,
 }
 
+impl Hits {
+    pub(in crate::app) fn close_wheel(&mut self) -> bool {
+        self.wheel.take().is_some()
+    }
+}
+
 impl Desktop {
     fn swatch(&self, swatch: Swatch) -> (Color, bool) {
         match swatch {
@@ -209,6 +218,7 @@ impl Desktop {
                 (look::to_color(shown.into()), look.color(paint).is_some())
             }
             Swatch::Overlay(ink) => self.overlay_color(ink),
+            Swatch::Theme(role) => self.theme_color(role),
         }
     }
 
@@ -216,6 +226,7 @@ impl Desktop {
         match swatch {
             Swatch::Look(paint) => self.set_paint(paint, color, cx),
             Swatch::Overlay(ink) => self.set_ink(ink, color, cx),
+            Swatch::Theme(role) => self.set_theme_color(role, color, cx),
         }
     }
 
@@ -289,7 +300,11 @@ impl Desktop {
     }
 
     /// Take back what's being dragged.
-    pub(super) fn let_go_of_wheel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(in crate::app) fn let_go_of_wheel(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(wheel) = &mut self.hits.wheel else {
             return false;
         };
@@ -304,10 +319,11 @@ impl Desktop {
     }
 
     /// A color with its name, and the wheel if it's open.
-    pub(super) fn color_line(
+    pub(in crate::app) fn color_line(
         &self,
         of: Swatch,
         name: &'static str,
+        hint: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let act = |edit| Action::Hits(HitsAction::Wheel(edit));
@@ -351,6 +367,7 @@ impl Desktop {
                     .min_h(dp(32.))
                     .gap_2()
                     .child(label(name).flex_1().truncate())
+                    .children(hint)
                     .children(plain)
                     .child(swatch),
             )

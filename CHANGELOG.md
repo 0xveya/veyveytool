@@ -23,6 +23,12 @@ since your build.
   `vim.keymap.set("i", "jk", "<Esc>")`. It has examples to switch on and is read
   again as soon as you come back. Space f f finds a note, Space f g searches in
   all of them.
+- Themes for the whole app: Catppuccin Mocha and Latte, Gruvbox, Nord, Tokyo
+  Night, Rosé Pine, Dracula, Erdtree, a light Paper and High contrast, next to
+  Rose, Amber and Ice. F12 lists them and shows each one as you go through.
+- Make your own theme in Settings → Appearance: every color has a color wheel.
+  Change only the background and everything else goes along. Copy a theme as text
+  to pass it on, paste one, or edit the files by hand.
 
 ### Changed
 

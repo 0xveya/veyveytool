@@ -1,15 +1,5 @@
 use crate::config;
 use serde::{Deserialize, Serialize};
-use veyveytool_theme::Theme;
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Appearance {
-    #[default]
-    Rose,
-    Amber,
-    Ice,
-}
 
 /// How large the interface is, in percent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -70,44 +60,23 @@ pub(crate) const FILE: &str = "appearance.toml";
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
 pub(crate) struct Settings {
-    appearance: Appearance,
+    /// The name of the theme.
+    appearance: String,
     scale: Scale,
 }
 
-/// The stored accent color and size.
-pub fn load() -> anyhow::Result<(Appearance, Scale)> {
+/// The name of the chosen theme, and the size.
+pub fn load() -> anyhow::Result<(String, Scale)> {
     let settings: Settings = config::load(FILE)?;
     Ok((settings.appearance, settings.scale))
 }
 
-impl Appearance {
-    pub const ALL: [Self; 3] = [Self::Rose, Self::Amber, Self::Ice];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Rose => "Rose",
-            Self::Amber => "Amber",
-            Self::Ice => "Ice",
-        }
-    }
-
-    pub fn save(self) -> anyhow::Result<()> {
-        let settings = Settings {
-            appearance: self,
-            ..config::load(FILE)?
-        };
-        config::save(FILE, &settings)
-    }
-
-    pub fn theme(self) -> Theme {
-        let mut themes = veyveytool_theme::given().into_iter();
-        let theme = themes.find(|theme| theme.name == self.label());
-        theme.unwrap_or_default()
-    }
-
-    pub fn accent(self) -> u32 {
-        self.theme().palette().accent.0
-    }
+pub(crate) fn save_theme(name: &str) -> anyhow::Result<()> {
+    let settings = Settings {
+        appearance: name.to_owned(),
+        ..config::load(FILE)?
+    };
+    config::save(FILE, &settings)
 }
 
 #[cfg(test)]
@@ -128,6 +97,7 @@ mod tests {
     fn settings_keep_working_without_a_size_or_with_an_absurd_one() {
         let read = |text| toml::from_str::<Settings>(text).unwrap();
         assert_eq!(read("appearance = \"ice\"").scale, Scale::default());
+        assert_eq!(read("appearance = \"ice\"").appearance, "ice");
         assert_eq!(read("scale = 9000").scale, Scale(250));
         assert_eq!(read("scale = 0").scale, Scale(60));
     }

@@ -243,7 +243,7 @@ impl Desktop {
 
         let mut colors = column().child(title("Colors"));
         for (paint, name) in Paint::ALL {
-            colors = colors.child(self.color_line(Swatch::Look(paint), name, cx));
+            colors = colors.child(self.color_line(Swatch::Look(paint), name, None, cx));
         }
         let head = row()
             .gap_1()

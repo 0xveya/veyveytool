@@ -16,6 +16,8 @@ pub(super) enum SaveTarget {
     /// The size of the interface.
     Scale,
     NoteSettings,
+    /// The one in use, and its file.
+    Theme,
     Layouts,
     /// The order of groups, and what is hidden.
     Pages,
@@ -187,6 +189,7 @@ impl SaveTarget {
             Self::Sidebar => "the sidebar",
             Self::Scale => "the size",
             Self::NoteSettings => "how notes are written",
+            Self::Theme => "the theme",
             Self::HitLook => "how hits look",
             Self::Layouts => "pane layouts",
             Self::Pages => "how pages are arranged",
@@ -324,6 +327,10 @@ impl Desktop {
             SaveTarget::NoteSettings => {
                 let settings = self.notes.settings;
                 Box::new(move || settings.save().map(|()| Vec::new()))
+            }
+            SaveTarget::Theme => {
+                let themes = self.ui.look.themes.clone();
+                Box::new(move || themes.save().map(|()| Vec::new()))
             }
             SaveTarget::Layouts => {
                 let layouts = self.panes.layouts.clone();

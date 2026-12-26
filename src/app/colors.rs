@@ -1,5 +1,6 @@
 //! The colors of the interface, from the theme in use.
 use super::*;
+use gpui::component::ThemeConfigColors;
 use std::sync::atomic::{AtomicU32, Ordering};
 use veyveytool_theme::{Color, Palette as Colors, Theme as Chosen};
 
@@ -84,38 +85,67 @@ pub(super) fn apply(theme: &Chosen, cx: &mut App) {
         ThemeMode::Dark
     };
     Theme::change(mode, None, cx);
+    let parts = parts(&colors);
     Theme::update(cx, |theme| {
-        let accent: Hsla = ACCENT.rgb().into();
-        let mut tokens = theme.semantic_tokens();
-        tokens.colors.background = BG.rgb().into();
-        tokens.colors.foreground = TEXT.rgb().into();
-        tokens.colors.primary = accent;
-        tokens.colors.primary_foreground = ON_ACCENT.rgb().into();
-        tokens.colors.border = BORDER.rgb().into();
-        tokens.colors.muted_foreground = MUTED.rgb().into();
-        tokens.colors.ring = accent;
-        // Menus and open lists stand out from the page below them.
-        tokens.colors.surface = POPUP.rgb().into();
-        tokens.colors.accent = POPUP_HOVER.rgb().into();
-        theme.apply_semantic_tokens(&tokens);
-        theme.colors.button_primary = accent;
-        theme.colors.button_primary_foreground = ON_ACCENT.rgb().into();
-        theme.colors.button_primary_hover = accent.opacity(0.9);
-        theme.colors.button_primary_active = accent.opacity(0.8);
-        theme.colors.selection = accent.opacity(0.35);
-        theme.colors.list = POPUP.rgb().into();
-        theme.colors.list_hover = POPUP_HOVER.rgb().into();
-        theme.colors.list_active = POPUP_HOVER.rgb().into();
+        let given = match mode {
+            ThemeMode::Light => &theme.light_theme,
+            ThemeMode::Dark => &theme.dark_theme,
+        };
+        let mut config = (**given).clone();
+        config.colors = parts;
+        theme.apply_config(&std::rc::Rc::new(config));
         // Scrollbars show while the pointer is over a scroll area, not only
-        // mid-scroll, and the thumb stands out from the panels.
+        // mid-scroll.
         theme.scrollbar_mode = gpui::component::scroll::ScrollbarMode::Hover;
-        let thumb = |share| rgb(colors.surface.mix(colors.text, share).0).into();
-        theme.colors.scrollbar_thumb = thumb(0.27);
-        theme.colors.scrollbar_thumb_hover = thumb(0.43);
         theme.font_size = dp(16.);
         theme.mono_font_size = dp(13.);
     });
     cx.refresh_windows();
+}
+
+/// The colors of the toolkit's own parts. What isn't here comes from these.
+fn parts(colors: &Colors) -> ThemeConfigColors {
+    let some = |color: Color| Some(SharedString::from(color.to_string()));
+    let clear = |color: Color, alpha: u8| Some(format!("{color}{alpha:02x}").into());
+    let raised = |share| some(colors.surface.mix(colors.text, share));
+    let mut parts = ThemeConfigColors::default();
+    parts.background = some(colors.background);
+    parts.foreground = some(colors.text);
+    parts.border = some(colors.border);
+    parts.input = some(colors.border);
+    parts.muted = raised(0.06);
+    parts.muted_foreground = some(colors.muted);
+    parts.primary = some(colors.accent);
+    parts.primary_foreground = some(colors.on_accent);
+    parts.ring = some(colors.accent);
+    parts.selection = clear(colors.accent, 0x59);
+    parts.secondary = raised(0.06);
+    parts.secondary_hover = raised(0.08);
+    // What's chosen.
+    parts.secondary_active = raised(0.1);
+    parts.button = some(colors.popup);
+    parts.button_hover = some(colors.popup_hover);
+    parts.button_active = some(colors.popup.mix(colors.text, 0.12));
+    // Menus and open lists stand out from the page below them.
+    parts.popover = some(colors.popup);
+    parts.accent = some(colors.popup_hover);
+    parts.list = some(colors.popup);
+    parts.list_hover = some(colors.popup_hover);
+    parts.list_active = some(colors.popup_hover);
+    parts.switch = raised(0.25);
+    parts.switch_thumb = some(if colors.background.is_light() {
+        Color::WHITE
+    } else {
+        colors.text
+    });
+    parts.scrollbar_thumb = raised(0.27);
+    parts.scrollbar_thumb_hover = raised(0.43);
+    parts.danger = some(colors.bad);
+    parts.success = some(colors.good);
+    parts.warning = some(colors.warning);
+    parts.info = some(colors.info);
+    parts.list_highlight_foreground = some(colors.info);
+    parts
 }
 
 fn take(colors: &Colors) {

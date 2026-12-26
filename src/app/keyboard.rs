@@ -67,6 +67,7 @@ enum KeyCommand {
     Scale(Option<bool>),
     ToggleRail,
     OpenPalette(&'static str),
+    PickTheme,
     ClosePalette,
     /// From the search of one of bawa's windows back to its list.
     LeaveSearch,
@@ -210,7 +211,7 @@ fn page_command(Pressed { key, modifiers }: Pressed, screen: &Screen) -> Option<
         }
         "o" if ctrl_shift => Some(KeyCommand::MovePane),
         "f1" => Some(KeyCommand::Feature(Section::Help)),
-        "f12" => Some(KeyCommand::OpenPalette("theme")),
+        "f12" => Some(KeyCommand::PickTheme),
         _ => None,
     }
 }
@@ -320,6 +321,7 @@ impl Desktop {
             KeyCommand::ZoomPane => Action::ZoomPane(self.pane_to_zoom()),
             KeyCommand::ToggleRail => Action::Pin(PinEdit::ToggleRail),
             KeyCommand::OpenPalette(query) => Action::Palette(query.into()),
+            KeyCommand::PickTheme => Action::Theme(themes::ThemeEdit::Pick),
             KeyCommand::ClosePalette => Action::ClosePalette,
             KeyCommand::PaletteMove(amount) => Action::PaletteMove(amount),
             KeyCommand::PaletteRun(row) => Action::PaletteRun(row),
@@ -444,6 +446,8 @@ impl Desktop {
                 .any(|focus| focus.is_focused(window));
         if editing_shortcut {
             self.hotkeys.capture_error = None;
+            window.focus(&self.ui.focus, cx);
+        } else if self.let_go_of_wheel(window, cx) || self.hits.close_wheel() {
             window.focus(&self.ui.focus, cx);
         } else {
             let location = self.workspace.settings_return.take().unwrap_or(Location {
@@ -641,6 +645,7 @@ mod tests {
         assert_eq!(closed("enter"), None);
         assert_eq!(open("f1"), None);
         assert_eq!(closed("f1"), Some(KeyCommand::Feature(Section::Help)));
+        assert_eq!(closed("f12"), Some(KeyCommand::PickTheme));
         assert_eq!(open("ctrl-k"), Some(KeyCommand::ClosePalette));
         assert_eq!(closed("ctrl-k"), Some(KeyCommand::OpenPalette("")));
         // Shortcuts between tabs work over it.

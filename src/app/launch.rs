@@ -11,7 +11,7 @@ pub(super) struct Preferences {
     pub(super) pins: Sidebar,
     pub(super) pages: veyveytool_core::arrangement::Arrangements,
     pub(super) bindings: Bindings,
-    pub(super) appearance: Appearance,
+    pub(super) themes: veyveytool_core::themes::Themes,
     pub(super) scale: Scale,
     pub(super) notes: NoteSettings,
     /// Why some of them are the defaults, or nothing.
@@ -33,10 +33,12 @@ impl Preferences {
             errors.push(format!("Load shortcuts: {error:#}"));
             Bindings::default()
         });
-        let (appearance, scale) = veyveytool_core::appearance::load().unwrap_or_else(|error| {
+        let (theme, scale) = veyveytool_core::appearance::load().unwrap_or_else(|error| {
             errors.push(format!("Load appearance: {error:#}"));
             Default::default()
         });
+        let (themes, problems) = veyveytool_core::themes::Themes::load(&theme);
+        errors.extend(problems);
         let notes = NoteSettings::load().unwrap_or_else(|error| {
             errors.push(format!("Load how notes are written: {error:#}"));
             Default::default()
@@ -45,7 +47,7 @@ impl Preferences {
             pins,
             pages,
             bindings,
-            appearance,
+            themes,
             scale,
             notes,
             problems: errors.join("; "),
@@ -76,7 +78,7 @@ pub fn run(
     let game = game.unwrap_or(Game::EldenRing);
     let preferences = Preferences::load();
     let (client, snapshots) = service::start(game)?;
-    let (appearance, size) = (preferences.appearance, preferences.scale);
+    let (theme, size) = (preferences.themes.current().clone(), preferences.scale);
     let geometry = match game {
         Game::DarkSouls1 => WindowGeometry::load().unwrap_or_default(),
         _ => WindowGeometry::default(),
@@ -96,7 +98,7 @@ pub fn run(
         .with_assets(assets::Assets)
         .run(move |cx| {
             gpui::init(cx);
-            colors::apply(&appearance.theme(), cx);
+            colors::apply(&theme, cx);
             scale::apply(size, cx);
             let result = gpui::open_window(window_options(&geometry, cx), cx, move |window, cx| {
                 cx.new(|cx| launch.desktop(window, cx))
@@ -185,6 +187,7 @@ impl Launch {
                 this.save_settings_shown();
                 #[cfg(feature = "lua")]
                 this.read_note_keys(cx);
+                this.read_themes(cx);
                 cx.notify();
             } else {
                 this.forget_modifiers(cx);

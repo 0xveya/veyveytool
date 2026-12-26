@@ -176,7 +176,7 @@ impl Desktop {
         let color = if !ready {
             MUTED.get()
         } else if is_harmful(&name) {
-            ink(0xfca5a5)
+            BAD.get()
         } else {
             TEXT.get()
         };

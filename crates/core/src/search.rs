@@ -1,8 +1,6 @@
 //! Command-palette catalog and fuzzy matching for any frontend.
 use crate::{
-    action,
-    appearance::Appearance,
-    catalog,
+    action, catalog,
     domain::{Section, Tab},
     game::{GAMES, Game},
     library::{self, Library},
@@ -18,7 +16,6 @@ pub enum Destination {
     Resource(Library, usize),
     Scan,
     Detach,
-    Theme(Appearance),
     Copy(String),
     Settings(&'static str),
     EventLog,
@@ -127,14 +124,6 @@ impl Index {
             Destination::Import,
             '>',
         );
-        for appearance in Appearance::ALL {
-            add(
-                format!("Theme {}", appearance.label()),
-                "Appearance".into(),
-                Destination::Theme(appearance),
-                '>',
-            );
-        }
         for section in [
             "Appearance",
             "Game folders",

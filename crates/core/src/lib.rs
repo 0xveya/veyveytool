@@ -54,6 +54,7 @@ pub mod service;
 pub mod sidebar;
 pub mod startup_spawn;
 pub mod step;
+pub mod themes;
 pub mod utility;
 pub mod workspace;
 

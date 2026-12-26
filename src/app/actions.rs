@@ -42,7 +42,6 @@ fn location_of(destination: &Destination, from: Location) -> Option<Location> {
         Destination::EventLog => practice(Section::Events),
         Destination::Scan
         | Destination::Detach
-        | Destination::Theme(_)
         | Destination::Copy(_)
         | Destination::Import
         | Destination::Notes { .. } => return None,
@@ -174,17 +173,12 @@ impl Desktop {
             Action::RestartApp => self.restart(window, cx),
             Action::NoteMode(mode) => self.persistence.note_mode = mode,
             Action::NoteVim(is_on) => self.set_vim(is_on, cx),
+            Action::Theme(edit) => self.edit_theme(edit, window, cx),
             #[cfg(feature = "lua")]
             Action::EditNoteKeys => self.edit_note_keys(cx),
             Action::OpenNote(note, place) => self.open_note_at(note, place, window, cx),
             Action::FindNote { in_text } => self.find_note(in_text, window, cx),
-            Action::OpenRun(run) => {
-                self.go(Location {
-                    tab: Tab::Hits,
-                    context: self.context(),
-                });
-                self.count_run(&run, cx);
-            }
+            Action::OpenRun(run) => self.open_hits_of(&run, cx),
             Action::OpenCustom(_)
             | Action::RenameCustom(_)
             | Action::NewCustom
@@ -253,6 +247,14 @@ impl Desktop {
         cx.refresh_windows();
     }
 
+    fn open_hits_of(&mut self, run: &str, cx: &mut Context<Self>) {
+        self.go(Location {
+            tab: Tab::Hits,
+            context: self.context(),
+        });
+        self.count_run(run, cx);
+    }
+
     fn zoom_pane_action(&mut self, target: Option<(panes::Scope, veyveytool_core::custom::Slot)>) {
         if std::env::var_os("VEYVEYTOOL_3D_TIMING").is_some() {
             eprintln!("zoom {target:?}");
@@ -289,13 +291,6 @@ impl Desktop {
             Destination::Detach => self.request(Request::Detach),
             Destination::Import => self.open_wizard(cx),
             Destination::Notes { in_text } => return self.find_note(in_text, window, cx),
-            Destination::Theme(appearance) => match appearance.save() {
-                Ok(()) => {
-                    self.ui.appearance = appearance;
-                    colors::apply(&appearance.theme(), cx);
-                }
-                Err(error) => self.set_status(error.to_string(), true),
-            },
             Destination::Copy(text) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
                 self.set_status("Copied CLI command".into(), false);
@@ -719,9 +714,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Appearance, Destination, FeatureContext, Game, Library, Location, Section, Tab, location_of,
-    };
+    use super::{Destination, FeatureContext, Game, Library, Location, Section, Tab, location_of};
 
     #[test]
     fn destinations_open_the_page_they_are_on() {
@@ -782,7 +775,6 @@ mod tests {
             Destination::Detach,
             Destination::Import,
             Destination::Copy("cmd".into()),
-            Destination::Theme(Appearance::default()),
         ] {
             assert!(location_of(&destination, from).is_none(), "{destination:?}");
         }

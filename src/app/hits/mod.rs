@@ -24,8 +24,11 @@ use veyveytool_hits::{Board, Look, Quick, Seen, Step, To, Watcher};
 use veyveytool_runs::Run;
 
 pub(super) use {
-    details::SplitEdit, look::LookEdit, overlay::OverlayEdit, picker::PickerAction,
-    wheel::WheelEdit,
+    details::SplitEdit,
+    look::LookEdit,
+    overlay::OverlayEdit,
+    picker::PickerAction,
+    wheel::{Swatch, WheelEdit},
 };
 
 /// The time that was played is stored this often while nothing else happens.
