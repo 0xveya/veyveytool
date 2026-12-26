@@ -36,6 +36,12 @@ since your build.
 - Unpacking Elden Ring's files for a map or a model takes about a fifth less
   time.
 
+### Fixed
+
+- Shortcuts stopped working until the next click after a note was closed with
+  Escape, as in the splits.
+- Shortcuts work right away in a pane that was popped out.
+
 ## 0.6.6 — 2026-12-25
 
 ### Added

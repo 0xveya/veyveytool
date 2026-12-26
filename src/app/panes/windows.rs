@@ -136,11 +136,18 @@ impl Desktop {
                                     }
                                 },
                             );
+                            // It takes keys from the start, and when what had the
+                            // focus is gone.
+                            let focus = desktop.read(cx).ui.focus.clone();
+                            window.focus(&focus, cx);
+                            let lost = cx.on_focus_lost(window, move |_, window, cx| {
+                                window.focus(&focus, cx);
+                            });
                             PaneWindow {
                                 desktop,
                                 context,
                                 pane,
-                                _subscriptions: [bounds, active],
+                                _subscriptions: [bounds, active, lost],
                             }
                         })
                     },

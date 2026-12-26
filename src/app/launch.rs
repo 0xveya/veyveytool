@@ -182,6 +182,12 @@ impl Launch {
         #[cfg(not(feature = "inspector"))]
         let _ = self.enemy;
 
+        // Keys still work once what had the focus is gone, like a note that was
+        // closed.
+        cx.on_focus_lost(window, |this, window, cx| {
+            window.focus(&this.ui.focus, cx);
+        })
+        .detach();
         cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.save_settings_shown();

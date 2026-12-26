@@ -225,7 +225,7 @@ struct PaneWindow {
     desktop: Entity<Desktop>,
     context: FeatureContext,
     pane: Pane,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 impl Render for PaneWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
