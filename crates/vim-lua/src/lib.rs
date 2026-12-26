@@ -27,6 +27,8 @@ pub struct Config {
     pub timeout: Duration,
     /// What the file said that means nothing here.
     pub problems: Vec<String>,
+    /// Where it stopped. What came before that counts.
+    pub error: Option<String>,
     shared: Rc<Shared>,
     // Its functions are in it.
     _lua: Lua,
@@ -34,16 +36,18 @@ pub struct Config {
 
 impl Config {
     /// Runs a file. Without it there are the options and mappings of `vim`.
+    /// It fails only if nothing of the file could be run.
     pub fn read(name: &str, source: &str, vim: Vim) -> Result<Self, String> {
         let shared = Rc::new(Shared::new(vim));
         let run = || {
             let lua = sandbox(&shared)?;
             api::add(&lua, &shared)?;
             shared.end.set(Instant::now() + LONGEST);
-            lua.load(source).set_name(format!("={name}")).exec()?;
-            Ok(lua)
+            let file = lua.load(source).set_name(format!("={name}"));
+            let result = file.into_function()?.call::<()>(());
+            Ok((lua, result.err()))
         };
-        let lua = run().map_err(|error| describe(&error, name))?;
+        let (lua, error) = run().map_err(|error| describe(&error, name))?;
         let (options, keymap) = {
             let vim = shared.vim.borrow();
             (vim.options, vim.keymap.clone())
@@ -53,6 +57,7 @@ impl Config {
             keymap,
             timeout: shared.timeout.get(),
             problems: shared.problems.take(),
+            error: error.map(|error| describe(&error, name)),
             shared,
             _lua: lua,
         })

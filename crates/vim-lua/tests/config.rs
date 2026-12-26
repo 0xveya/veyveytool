@@ -12,12 +12,14 @@ struct Editor {
 }
 
 fn read(source: &str) -> Config {
-    Config::read("notes.lua", source, Vim::default()).unwrap()
+    let config = Config::read("notes.lua", source, Vim::default()).unwrap();
+    assert_eq!(config.error, None);
+    config
 }
 
 fn error(source: &str) -> String {
     let result = Config::read("notes.lua", source, Vim::default());
-    result.err().expect("an error")
+    result.map_or_else(|error| error, |config| config.error.expect("an error"))
 }
 
 impl Editor {
@@ -183,6 +185,17 @@ fn text_is_put_where_the_cursor_is() {
         put("{'ab'}, 'l', true, true", "jQ"),
         ("é two\nsix\nab".into(), 11)
     );
+}
+
+#[test]
+fn what_comes_before_a_mistake_counts() {
+    let source = "vim.keymap.set('i', 'jk', '<Esc>')\nnone()\nvim.keymap.set('n', 'Q', 'x')";
+    let config = Config::read("notes.lua", source, Vim::default()).unwrap();
+    assert!(config.error.unwrap().starts_with("notes.lua:2: "));
+    assert_eq!(config.keymap.mappings().len(), 1);
+    // Here nothing was run.
+    let source = "vim.keymap.set('i', 'jk', '<Esc>')\nlocal = 3";
+    assert!(Config::read("notes.lua", source, Vim::default()).is_err());
 }
 
 #[test]

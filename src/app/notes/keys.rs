@@ -13,7 +13,7 @@ pub(in crate::app) struct NoteKeys {
     options: Options,
     keymap: Keymap,
     timeout: Duration,
-    /// Why the file isn't in use, or what in it does nothing.
+    /// What's wrong in the file, if anything.
     #[cfg(feature = "lua")]
     pub(in crate::app) problem: Option<String>,
     #[cfg(feature = "lua")]
@@ -81,7 +81,8 @@ mod lua {
     }
 
     impl NoteKeys {
-        /// Reads the file. Mistakes leave everything as it was.
+        /// Reads the file. What comes before a mistake counts, as in Neovim, and
+        /// one that can't be run at all leaves everything as it was.
         pub(super) fn read(&mut self) {
             self.file.read = config::modified(NAME);
             let source =
@@ -99,7 +100,10 @@ mod lua {
                     self.options = config.options;
                     self.keymap = config.keymap.clone();
                     self.timeout = config.timeout;
-                    let problems = &config.problems;
+                    let problems: Vec<_> = (config.error.iter())
+                        .chain(&config.problems)
+                        .map(String::as_str)
+                        .collect();
                     self.problem = (!problems.is_empty()).then(|| problems.join(", "));
                     self.file.config = Some(config);
                 }
