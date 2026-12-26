@@ -271,7 +271,7 @@ impl Desktop {
                 Vec::new()
             },
             line: line(at, self.hits.preferences),
-            accent: ACCENT.get(),
+            colors: (&self.ui.look.themes.current().palette()).into(),
         }
     }
 

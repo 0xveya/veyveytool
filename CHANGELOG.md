@@ -29,6 +29,7 @@ since your build.
 - Make your own theme in Settings → Appearance: every color has a color wheel.
   Change only the background and everything else goes along. Copy a theme as text
   to pass it on, paste one, or edit the files by hand.
+- The panel in the game has the colors of the theme too.
 
 ### Changed
 

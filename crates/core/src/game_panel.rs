@@ -8,7 +8,7 @@ use std::{
 };
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use veyveytool_games::Game;
-use veyveytool_overlay_host::overlay::{Color, Frame};
+use veyveytool_overlay_host::overlay::Frame;
 pub use veyveytool_panel::{Button, Page, Row};
 use veyveytool_panel::{Keys, Outcome, Panel, draw};
 
@@ -33,8 +33,7 @@ pub struct Line {
 pub struct Shown<A> {
     pub pages: Vec<Page<A>>,
     pub line: Option<Line>,
-    /// 0xRRGGBB
-    pub accent: u32,
+    pub colors: draw::Colors,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -171,14 +170,10 @@ impl<A: Clone> Worker<A> {
             }
             self.follow(&mut state);
             let line = state.shown.line.clone();
-            let accent = Color::rgb(
-                (state.shown.accent >> 16) as u8,
-                (state.shown.accent >> 8) as u8,
-                state.shown.accent as u8,
-            );
+            let colors = state.shown.colors;
             // The window never waits for the game.
             drop(state);
-            let event = self.tick(line.as_ref(), accent);
+            let event = self.tick(line.as_ref(), &colors);
             if let Some(event) = event {
                 if matches!(event, Event::Closed | Event::Failed(_)) {
                     self.close();
@@ -229,7 +224,7 @@ impl<A: Clone> Worker<A> {
         }
     }
 
-    fn tick(&mut self, line: Option<&Line>, accent: Color) -> Option<Event<A>> {
+    fn tick(&mut self, line: Option<&Line>, colors: &draw::Colors) -> Option<Event<A>> {
         let mut overlay = lock(&self.overlay);
         let Some(display) = overlay.display() else {
             let problem = overlay.problem().map(ToOwned::to_owned);
@@ -266,7 +261,7 @@ impl<A: Clone> Worker<A> {
                     Outcome::Close => Some(Event::Closed),
                 });
             }
-            panel.draw(&mut frame, display, accent);
+            panel.draw(&mut frame, display, colors);
         } else if let Some(line) = line {
             draw::line(
                 &mut frame,
@@ -274,7 +269,7 @@ impl<A: Clone> Worker<A> {
                 &line.split,
                 line.here,
                 line.all,
-                accent,
+                colors,
             );
         }
         let bytes = frame.encode();

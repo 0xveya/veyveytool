@@ -121,7 +121,11 @@ fn new_content_keeps_the_page_and_the_place() {
     panel.update(vec![]);
     assert_eq!(panel.press(Down), Outcome::Stay);
     assert_eq!(panel.press(Back), Outcome::Close);
-    panel.draw(&mut Frame::new(), HD, Color::WHITE);
+    panel.draw(&mut Frame::new(), HD, &colors());
+}
+
+fn colors() -> draw::Colors {
+    (&veyveytool_theme::Theme::default().palette()).into()
 }
 
 /// Everything that's drawn: areas and texts with where they start.
@@ -146,7 +150,7 @@ impl Painter for Drawn {
 
 fn drawn(panel: &Panel<u32>, display: [f32; 2]) -> Drawn {
     let mut frame = Frame::new();
-    panel.draw(&mut frame, display, Color::WHITE);
+    panel.draw(&mut frame, display, &colors());
     let mut drawn = Drawn::default();
     render::render(&frame.encode(), None, display, &mut drawn).unwrap();
     drawn
@@ -157,7 +161,7 @@ fn a_message_stays_inside_whatever_its_length() {
     for display in [HD, [640., 360.]] {
         for text in ["Loaded Asylum", &"No save of this name ".repeat(20)] {
             let mut frame = Frame::new();
-            draw::message(&mut frame, display, text, false, Color::WHITE, 1.);
+            draw::message(&mut frame, display, text, false, &colors(), 1.);
             let mut drawn = Drawn::default();
             render::render(&frame.encode(), None, display, &mut drawn).unwrap();
             let [[min, max]] = drawn.areas[..] else {

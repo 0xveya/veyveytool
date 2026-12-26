@@ -11,3 +11,4 @@ workspace = true
 
 [dependencies]
 veyveytool-overlay = { path = "../overlay" }
+veyveytool-theme = { path = "../theme" }

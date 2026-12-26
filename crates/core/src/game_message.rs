@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 use veyveytool_games::Game;
-use veyveytool_overlay_host::overlay::{Color, Frame};
+use veyveytool_overlay_host::overlay::Frame;
 use veyveytool_panel::draw;
 
 const SHOWN: Duration = Duration::from_millis(2200);
@@ -19,7 +19,7 @@ struct Message {
     game: Game,
     text: String,
     is_error: bool,
-    accent: Color,
+    colors: draw::Colors,
     since: Instant,
 }
 
@@ -31,7 +31,7 @@ fn current() -> MutexGuard<'static, Option<Message>> {
 
 /// Shows it in the game, instead of what was there. `false` if the player
 /// looks at something else or nothing of ours draws in the game yet.
-pub fn show(game: Game, text: &str, is_error: bool, accent: u32) -> bool {
+pub fn show(game: Game, text: &str, is_error: bool, colors: draw::Colors) -> bool {
     if !lock(&shared(game)).is_in_front() {
         return false;
     }
@@ -39,7 +39,7 @@ pub fn show(game: Game, text: &str, is_error: bool, accent: u32) -> bool {
         game,
         text: text.to_owned(),
         is_error,
-        accent: Color::rgb((accent >> 16) as u8, (accent >> 8) as u8, accent as u8),
+        colors,
         since: Instant::now(),
     };
     let is_running = current().replace(message).is_some();
@@ -93,7 +93,7 @@ fn draw(message: &Message) {
         display,
         &message.text,
         message.is_error,
-        message.accent,
+        &message.colors,
         1. - at.min(1.),
     );
     overlay.show(Layer::Message, Some(frame));

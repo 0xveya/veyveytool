@@ -98,7 +98,12 @@ impl Desktop {
         let accent = ACCENT.get();
         #[cfg(feature = "overlay")]
         if let Some(game) = self.panel_game()
-            && veyveytool_core::game_message::show(game, &text, is_error, accent)
+            && veyveytool_core::game_message::show(
+                game,
+                &text,
+                is_error,
+                (&self.ui.look.themes.current().palette()).into(),
+            )
         {
             return;
         }

@@ -1,6 +1,7 @@
 //! Where everything of the panel is, and how it's drawn.
 use crate::{Focus, Page, Panel, Row};
 use veyveytool_overlay::{Color, Frame, protocol as p};
+use veyveytool_theme::{Color as Rgb, Palette};
 
 /// Sizes in a game that is 1080 pixels high.
 const LEFT: f32 = 48.;
@@ -17,13 +18,40 @@ const TEXT: f32 = 20.;
 const SMALL: f32 = 17.;
 const ROUND: f32 = 8.;
 
-const INK: Color = Color::rgb(0xec, 0xec, 0xf1);
-const MUTED: Color = Color::rgb(0xa0, 0xa0, 0xad);
-const BACK: Color = Color::rgba(0x0c, 0x0c, 0x10, 0xf0);
-const RAISED: Color = Color::rgb(0x22, 0x22, 0x2b);
-const OFF: Color = Color::rgb(0x3a, 0x3a, 0x46);
-const ERROR: Color = Color::rgb(0xf8, 0x71, 0x71);
-const ON_ACCENT: Color = Color::rgb(0x16, 0x0d, 0x12);
+/// What everything is drawn in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Colors {
+    back: Color,
+    /// Behind the row that has the focus, and other buttons than the first.
+    raised: Color,
+    /// A switch that's off.
+    off: Color,
+    ink: Color,
+    muted: Color,
+    accent: Color,
+    on_accent: Color,
+    error: Color,
+}
+
+impl From<&Palette> for Colors {
+    fn from(palette: &Palette) -> Self {
+        let color = |Rgb(color): Rgb| {
+            let [_, r, g, b] = color.to_be_bytes();
+            Color::rgb(r, g, b)
+        };
+        Self {
+            // The game can be seen through it a little.
+            back: color(palette.background).with_alpha(0xf0),
+            raised: color(palette.popup),
+            off: color(palette.surface.mix(palette.text, 0.2)),
+            ink: color(palette.text),
+            muted: color(palette.muted),
+            accent: color(palette.accent),
+            on_accent: color(palette.on_accent),
+            error: color(palette.bad),
+        }
+    }
+}
 
 /// A place the mouse can click.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,20 +245,24 @@ pub(crate) fn layout<A>(panel: &Panel<A>, display: [f32; 2]) -> Layout {
 
 impl<A> Panel<A> {
     /// Draws the panel over a game of this size.
-    pub fn draw(&self, frame: &mut Frame, display: [f32; 2], accent: Color) {
+    pub fn draw(&self, frame: &mut Frame, display: [f32; 2], colors: &Colors) {
         let layout = layout(self, display);
         let s = |value: f32| value * layout.scale;
-        let tint = accent.with_alpha(0x2e);
+        let tint = colors.accent.with_alpha(0x2e);
         let fill = |frame: &mut Frame, area: Area, color: Color, round: f32| {
             frame.fill_rect(area.min, area.max, color, s(round));
         };
-        fill(frame, layout.whole, BACK, 12.);
+        fill(frame, layout.whole, colors.back, 12.);
         for (at, (page, area)) in self.pages.iter().zip(&layout.tabs).enumerate() {
             let is_shown = at == self.page;
             if is_shown {
                 fill(frame, *area, tint, ROUND);
             }
-            let color = if is_shown { accent } else { MUTED };
+            let color = if is_shown {
+                colors.accent
+            } else {
+                colors.muted
+            };
             frame.text_with(
                 area.middle(),
                 page.name,
@@ -250,15 +282,15 @@ impl<A> Panel<A> {
                 *area,
                 is_focused,
                 layout.scale,
-                accent,
+                colors,
             );
         }
         for ((at, button), area) in page.buttons.iter().enumerate().zip(&layout.buttons) {
             let is_focused = self.focus == Some(Focus::Button(at));
             let (back, ink) = match (is_focused, at) {
-                (true, _) => (accent, ON_ACCENT),
-                (false, 0) => (tint, accent),
-                (false, _) => (RAISED, INK),
+                (true, _) => (colors.accent, colors.on_accent),
+                (false, 0) => (tint, colors.accent),
+                (false, _) => (colors.raised, colors.ink),
             };
             fill(frame, *area, back, ROUND);
             let label = cut(&button.label, s(TEXT), area.max[0] - area.min[0] - s(12.));
@@ -278,7 +310,7 @@ impl<A> Panel<A> {
                 };
                 let x = area.middle()[0];
                 let line = Area::new(x - s(24.), y, s(48.), s(3.));
-                fill(frame, line, OFF, 2.);
+                fill(frame, line, colors.off, 2.);
             }
         }
         if let Some(at) = self.pointer {
@@ -294,36 +326,51 @@ impl<A> Panel<A> {
         area: Area,
         is_focused: bool,
         scale: f32,
-        accent: Color,
+        colors: &Colors,
     ) {
         let s = |value: f32| value * scale;
         let (left, right) = (area.min[0] + s(14.), area.max[0] - s(14.));
         if is_focused {
-            frame.fill_rect(area.min, area.max, RAISED, s(ROUND));
+            frame.fill_rect(area.min, area.max, colors.raised, s(ROUND));
             let edge = [area.min[0] + s(4.), area.max[1] - s(10.)];
-            frame.fill_rect([area.min[0], area.min[1] + s(10.)], edge, accent, s(2.));
+            frame.fill_rect(
+                [area.min[0], area.min[1] + s(10.)],
+                edge,
+                colors.accent,
+                s(2.),
+            );
         }
         let plain = p::PLAIN;
         match row {
             Row::Title(title) => {
                 let y = area.max[1] - s(SMALL + 7.);
                 let title = cut(title, s(SMALL), right - left);
-                frame.text_with([left, y], &title, MUTED, s(SMALL), plain);
+                frame.text_with([left, y], &title, colors.muted, s(SMALL), plain);
             }
             Row::Switch { label, is_on, .. } => {
                 let label = cut(label, s(TEXT), right - left - s(60.));
-                frame.text_with([left, area.line(s(TEXT))], &label, INK, s(TEXT), plain);
+                frame.text_with(
+                    [left, area.line(s(TEXT))],
+                    &label,
+                    colors.ink,
+                    s(TEXT),
+                    plain,
+                );
                 let (width, height) = (s(40.), s(22.));
                 let y = area.middle()[1] - height / 2.;
                 let knob = Area::new(right - width, y, width, height);
-                let color = if *is_on { accent } else { OFF };
+                let color = if *is_on { colors.accent } else { colors.off };
                 frame.fill_rect(knob.min, knob.max, color, height / 2.);
                 let x = if *is_on {
                     knob.max[0] - height / 2.
                 } else {
                     knob.min[0] + height / 2.
                 };
-                let dot = if *is_on { ON_ACCENT } else { MUTED };
+                let dot = if *is_on {
+                    colors.on_accent
+                } else {
+                    colors.muted
+                };
                 frame.fill_circle([x, knob.middle()[1]], s(8.), dot);
             }
             Row::Item {
@@ -337,11 +384,19 @@ impl<A> Panel<A> {
                 let for_value = (room - width_of(label, s(TEXT))).max(room / 2.);
                 let value = cut(value, s(TEXT), for_value);
                 let label = cut(label, s(TEXT), room - width_of(&value, s(TEXT)));
-                let color = if *is_current { accent } else { INK };
+                let color = if *is_current {
+                    colors.accent
+                } else {
+                    colors.ink
+                };
                 let y = area.line(s(TEXT));
                 frame.text_with([left, y], &label, color, s(TEXT), plain);
                 if !value.is_empty() {
-                    let color = if *is_current { accent } else { MUTED };
+                    let color = if *is_current {
+                        colors.accent
+                    } else {
+                        colors.muted
+                    };
                     frame.text_with([right, y], &value, color, s(TEXT), p::RIGHT | plain);
                 }
             }
@@ -356,7 +411,7 @@ pub fn message(
     display: [f32; 2],
     text: &str,
     is_error: bool,
-    accent: Color,
+    colors: &Colors,
     lit: f32,
 ) {
     let scale = (display[1] / 1080.).max(0.66);
@@ -365,9 +420,18 @@ pub fn message(
     let text = cut(text, size, (display[0] - s(120.)).min(s(900.)));
     let width = width_of(&text, size) + s(36.);
     let area = Area::new((display[0] - width) / 2., s(48.), width, s(44.));
-    let light = if is_error { ERROR } else { accent };
-    frame.fill_rect(area.min, area.max, mix(BACK, light, 0.55 * lit), s(ROUND));
-    let ink = if is_error { ERROR } else { INK };
+    let light = if is_error {
+        colors.error
+    } else {
+        colors.accent
+    };
+    frame.fill_rect(
+        area.min,
+        area.max,
+        mix(colors.back, light, 0.55 * lit),
+        s(ROUND),
+    );
+    let ink = if is_error { colors.error } else { colors.ink };
     frame.text_with(area.middle(), &text, ink, size, p::CENTERED | p::PLAIN);
 }
 
@@ -382,7 +446,14 @@ fn mix(from: Color, to: Color, part: f32) -> Color {
 
 /// The small line in the corner that stays while the panel is closed: where
 /// the run is, its hits there and in all.
-pub fn line(frame: &mut Frame, display: [f32; 2], split: &str, here: u32, all: u32, accent: Color) {
+pub fn line(
+    frame: &mut Frame,
+    display: [f32; 2],
+    split: &str,
+    here: u32,
+    all: u32,
+    colors: &Colors,
+) {
     let scale = (display[1] / 1080.).max(0.66);
     let s = |value: f32| value * scale;
     let size = s(TEXT);
@@ -393,14 +464,14 @@ pub fn line(frame: &mut Frame, display: [f32; 2], split: &str, here: u32, all: u
     let width = widths.iter().sum::<f32>() + 2. * gap + s(36.);
     let right = display[0] - s(LEFT);
     let area = Area::new(right - width, s(40.), width, s(44.));
-    frame.fill_rect(area.min, area.max, BACK, s(ROUND));
+    frame.fill_rect(area.min, area.max, colors.back, s(ROUND));
     let y = area.line(size);
     let mut x = area.max[0] - s(18.);
-    let ink = |has_hits: bool| if has_hits { accent } else { INK };
+    let ink = |has_hits: bool| if has_hits { colors.accent } else { colors.ink };
     for (text, width, color) in [
-        (&all, widths[2], MUTED),
+        (&all, widths[2], colors.muted),
         (&here, widths[1], ink(here != "0")),
-        (&split, widths[0], INK),
+        (&split, widths[0], colors.ink),
     ] {
         frame.text_with([x, y], text, color, size, p::RIGHT | p::PLAIN);
         x -= width + gap;
