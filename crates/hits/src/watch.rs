@@ -203,7 +203,8 @@ impl Watcher {
             (None, Some(_)) => 0,
             (None, None) => clock,
         };
-        self.play_time = seen.play_time.or(self.play_time);
+        // The next character to be loaded may be another one.
+        self.play_time = (seen.play_time.or(self.play_time)).filter(|_| seen.is_playing);
         if played > LONGEST_LOOK_MS { 0 } else { played }
     }
 }
@@ -223,6 +224,7 @@ mod tests {
         flags: Vec<(u64, u32)>,
         now_ms: u64,
         rules: Rules,
+        is_playing: bool,
     }
 
     impl Game {
@@ -245,6 +247,7 @@ mod tests {
                 flags: vec![(1, 7)],
                 now_ms: 0,
                 rules: Rules::default(),
+                is_playing: true,
             };
             assert_eq!(game.look(0), []);
             game
@@ -258,7 +261,7 @@ mod tests {
                 hits: self.hits,
                 runs: self.runs,
                 play_time: self.play_time,
-                is_playing: true,
+                is_playing: self.is_playing,
                 flags: &self.flags,
                 now_ms: self.now_ms,
             };
@@ -439,6 +442,15 @@ mod tests {
         game.play_time = Some(10_400);
         game.look(100);
         assert_eq!(game.tally.now.time_ms, 1000);
+        // The menu, and a character that has played a little longer.
+        (game.play_time, game.is_playing) = (None, false);
+        game.look(100);
+        (game.play_time, game.is_playing) = (Some(45_000), true);
+        game.look(100);
+        assert_eq!(game.tally.now.time_ms, 1000);
+        game.play_time = Some(45_100);
+        game.look(100);
+        assert_eq!(game.tally.now.time_ms, 1100);
     }
 
     #[test]

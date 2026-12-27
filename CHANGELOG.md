@@ -53,6 +53,7 @@ since your build.
 - A new game starts the time over, even if you had no hits or splits yet.
 - In a run through several games, a game you're done with no longer adds hits
   and time to the next one.
+- Changing the character no longer adds to the time of a split.
 
 ## 0.6.7 — 2026-12-26
 
