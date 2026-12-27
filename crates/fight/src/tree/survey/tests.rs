@@ -322,7 +322,7 @@ fn a_phase_may_begin_with_an_attack_that_is_no_act() {
     };
     assert_eq!(
         begins(0, 1),
-        ["First, until it has special effect 16581: Combo attack 3014"]
+        ["First, until it has special effect 16581: ComboTunable 3014"]
     );
     // An effect that leads to another form is no end of what it does now.
     let states: Vec<(String, Vec<String>)> = (1..tree.states.len())

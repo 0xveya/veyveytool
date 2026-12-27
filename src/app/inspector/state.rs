@@ -12,7 +12,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 use veyveytool_core::fights::{attacks::Form, book::Met};
-use veyveytool_inspector::blows::Travel;
 use veyveytool_inspector::{Catalog, EnemyData, Title};
 
 #[derive(Default)]
@@ -51,8 +50,6 @@ pub(super) struct Counted {
 pub(in crate::app) struct EnemyState {
     pub(super) catalogs: HashMap<Title, Load<Arc<Catalog>>>,
     pub(super) data: HashMap<(Title, u32), Load<Arc<EnemyData>>>,
-    /// How far each attack of an enemy takes it, once its model is loaded.
-    pub(super) travels: HashMap<(Title, u32), Arc<BTreeMap<u64, Travel>>>,
     /// What recorded fights are compared with, kept when the enemy itself is
     /// forgotten.
     pub(super) forms: HashMap<(Title, u32), Load<Arc<Form>>>,
@@ -77,7 +74,6 @@ impl Default for EnemyState {
         Self {
             catalogs: HashMap::new(),
             data: HashMap::new(),
-            travels: HashMap::new(),
             forms: HashMap::new(),
             met: HashMap::new(),
             selected: HashMap::new(),
@@ -232,7 +228,6 @@ impl EnemyState {
             recent.contains(enemy) || selected.get(&enemy.0) == Some(&enemy.1)
         };
         self.data.retain(|enemy, _| kept(enemy));
-        self.travels.retain(|enemy, _| kept(enemy));
     }
 }
 

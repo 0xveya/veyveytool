@@ -246,9 +246,8 @@ impl Desktop {
                 ReferenceKind::Attack { chr, animation } => {
                     let chr = chr.or_else(|| self.inspector.notes.book.get(id)?.boss());
                     let animation = u64::from(animation);
-                    let words = self.attack_words(title, &data, &[animation]);
-                    (chr == Some(data.enemy.chr) && words != format!("a{animation}"))
-                        .then_some(words)
+                    self.attack_name(title, &data, animation)
+                        .filter(|_| chr == Some(data.enemy.chr))
                 }
                 ReferenceKind::Act { battle_id, act } => {
                     let game = game_of(title)?;
@@ -293,7 +292,7 @@ impl Desktop {
             return found;
         };
         found.extend(data.attacks().into_keys().map(|attack| Suggestion {
-            name: self.attack_label(title, &data, u64::from(attack)),
+            name: self.attack_words(title, &data, &[u64::from(attack)]),
             detail: format!("attack {attack}"),
             link: format!("attack:{attack}"),
             picture: Picture::Attack(title, u64::from(attack)),

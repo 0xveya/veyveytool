@@ -46,7 +46,7 @@ struct Editor {
     /// The line that shows its links as they're written.
     raw: Option<Range<usize>>,
     /// What there was to link to when they were read.
-    linkable: [usize; 6],
+    linkable: [usize; 5],
     /// Where the cursor was after the last change.
     written: Option<usize>,
     /// Where the list of suggestions was closed, so that it stays closed.
@@ -67,7 +67,7 @@ impl Editor {
             wait: None,
             tokens: Vec::new(),
             raw: None,
-            linkable: [0; 6],
+            linkable: [0; 5],
             written: None,
             closed: None,
         }

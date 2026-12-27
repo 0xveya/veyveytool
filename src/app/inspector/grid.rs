@@ -82,7 +82,7 @@ impl Desktop {
         let heights = shown.chunks(columns).map(|ids| {
             let line = ids.iter().any(|id| {
                 acts.get(id).is_some_and(|acts| !acts.is_empty())
-                    || self.attack_words(title, data, &[*id]) != format!("a{id}")
+                    || self.attack_name(title, data, *id).is_some()
             });
             let under = if line { UNDER } else { 0. };
             size(px(0.), px(tiles::HEIGHT + under + GAP))
@@ -159,8 +159,7 @@ impl Desktop {
         cx: &Context<Self>,
     ) -> Div {
         let label = self.attack_words(title, data, &[id]);
-        // Where nothing is known about an attack, its number is its name.
-        let number = Some(format!("a{id}")).filter(|number| *number != label);
+        let number = Some(id.to_string()).filter(|number| *number != label);
         let acts = Some(acts).filter(|acts| !acts.is_empty());
         let under: Vec<String> = number.into_iter().chain(acts).collect();
         let selected = self.inspector.encounters[title].playback.animation == Some(id);
@@ -168,7 +167,7 @@ impl Desktop {
             id: format!("attack-{id}"),
             look: tiles::Look::Picture,
             label,
-            number: format!("a{id}"),
+            number: id.to_string(),
             since: None,
             chance: None,
             preview: vec![id],

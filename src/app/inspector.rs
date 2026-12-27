@@ -42,7 +42,6 @@ pub(super) use state::InspectorState;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use veyveytool_core::workspace::InspectorPane;
-use veyveytool_inspector::blows;
 use veyveytool_inspector::luadec::{Exit, FunctionView};
 use veyveytool_inspector::{Catalog, Category, EnemyData, Flavor, Title};
 use veyveytool_notes::{Media, NoteBook, ReferenceKind, Target as NoteTarget};

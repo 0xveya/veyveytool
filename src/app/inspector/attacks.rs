@@ -165,9 +165,8 @@ impl Desktop {
         data: &Arc<EnemyData>,
         animation: u64,
     ) -> String {
-        let words = self.attack_words(title, data, &[animation]);
-        if words != format!("a{animation}") {
-            return words;
+        if let Some(name) = self.attack_name(title, data, animation) {
+            return name;
         }
         let attack = data
             .scripts
@@ -176,49 +175,31 @@ impl Desktop {
             .flat_map(|function| &function.attacks)
             .find(|attack| u64::from(attack.animation) == animation);
         match attack {
-            Some(attack) if attack.goal.contains("Combo") => "Combo attack".into(),
-            Some(_) => "Attack".into(),
+            Some(attack) => attack.goal.trim_start_matches("GOAL_COMMON_").to_owned(),
             None if animation == 0 => "Idle".into(),
             None => "Animation".into(),
         }
     }
 
-    /// The attacks of a chain in a few words: the name one was given, else
-    /// how they hit, else the number.
+    /// The attacks of a chain: the name one was given, else their numbers.
     pub(super) fn attack_words(
         &self,
         title: Title,
         data: &Arc<EnemyData>,
         chain: &[u64],
     ) -> String {
-        let Some(first) = chain.first() else {
-            return String::new();
-        };
-        let hits = || chain.iter().filter_map(|id| data.blows.get(id)).flatten();
-        let travels = self.inspector.enemies.travels.get(&(title, data.enemy.id));
-        let travel = |id: Option<&u64>| {
-            let travel = travels.zip(id).and_then(|(travels, id)| travels.get(id));
-            travel.copied().unwrap_or_default()
-        };
-        self.attack_name(title, data, *first)
-            .or_else(|| blows::describe(hits(), (travel(Some(first)), travel(chain.last()))))
-            .unwrap_or_else(|| format!("a{first}"))
-    }
-
-    /// Where a step goes, once the model is loaded.
-    pub(super) fn step_words(
-        &self,
-        title: Title,
-        data: &EnemyData,
-        animation: u32,
-    ) -> Option<String> {
-        let travels = self
-            .inspector
-            .enemies
-            .travels
-            .get(&(title, data.enemy.id))?;
-        let travel = *travels.get(&u64::from(animation))?;
-        blows::describe(&[], (travel, travel))
+        /// More than these are only counted.
+        const SHOWN: usize = 3;
+        let first = chain.first().copied();
+        let name = first.and_then(|first| self.attack_name(title, data, first));
+        name.unwrap_or_else(|| {
+            let numbers = chain.iter().take(SHOWN).map(u64::to_string);
+            let mut text = numbers.collect::<Vec<_>>().join(" → ");
+            if let Some(more) = chain.len().checked_sub(SHOWN).filter(|more| *more > 0) {
+                text.push_str(&format!(" +{more}"));
+            }
+            text
+        })
     }
 
     pub(super) fn behavior_line(
@@ -395,6 +376,9 @@ mod tests {
             animation: 3021,
             goal: "GOAL_COMMON_AttackTunableSpin".into(),
         };
-        assert_eq!(act_fallback(&script(queued), &act(vec![attack])), "Attack");
+        assert_eq!(
+            act_fallback(&script(queued), &act(vec![attack])),
+            "AttackTunableSpin"
+        );
     }
 }

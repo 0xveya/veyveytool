@@ -4,6 +4,19 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## Unreleased
+
+### Changed
+
+- Attacks and acts are no longer given names like "Fire shot" or "Steps aside"
+  that nobody uses. An act shows the numbers of its animations, a move without
+  an attack the script's own word for it, and either shows the name you gave it.
+
+### Added
+
+- Steps, strafes, walking and backing off have an animation in the flowchart
+  and the 3D viewer, in every game that has one for them.
+
 ## 0.6.7 — 2026-12-26
 
 ### Added

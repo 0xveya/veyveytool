@@ -317,11 +317,8 @@ impl Desktop {
             Some(act) => act.plan.clone(),
             None => (self.fight_for(script)).plan(act, &self.situation(title)),
         };
-        let chain: Vec<u64> = (plan.first().into_iter())
-            .flat_map(|outcome| &outcome.steps)
-            .filter_map(veyveytool_inspector::fight::Step::animation)
-            .map(u64::from)
-            .collect();
+        let chain = plan.first().map(|outcome| data.plays(outcome));
+        let chain = chain.unwrap_or_default();
         let playback = &mut self.inspector.encounters[title].playback;
         if chain.is_empty() {
             playback.clear();

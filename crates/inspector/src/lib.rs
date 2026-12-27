@@ -18,6 +18,7 @@ mod encounters;
 pub mod map3d;
 #[cfg(feature = "viewer3d")]
 pub mod model;
+pub mod movement;
 mod msb;
 mod params;
 mod signals;

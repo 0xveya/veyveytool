@@ -54,11 +54,7 @@ impl Desktop {
                 v.view_of = None;
             }
         }
-        if let Some(model) = v.models.get(&(title, chr)) {
-            if let Load::Ready(model) = model {
-                let model = model.clone();
-                self.read_travels(title, &model);
-            }
+        if v.models.contains_key(&(title, chr)) {
             return;
         }
         let catalog = catalog.clone();
@@ -117,16 +113,6 @@ impl Desktop {
         cx.background_executor()
             .spawn(async move { drop(old) })
             .detach();
-    }
-
-    /// How far the selected enemy's attacks go, for their names.
-    fn read_travels(&mut self, title: Title, model: &Model) {
-        let Some(data) = self.current(title) else {
-            return;
-        };
-        let key = (title, data.enemy.id);
-        let travels = self.inspector.enemies.travels.entry(key);
-        travels.or_insert_with(|| Arc::new(model.travels(&data)));
     }
 
     /// The enemy's effects, loaded once in the background (Elden Ring only:

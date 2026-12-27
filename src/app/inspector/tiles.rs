@@ -526,7 +526,6 @@ mod tests {
         let throw = Blow {
             at: 0.,
             kind: Kind::Grab,
-            element: None,
         };
         let data = EnemyData {
             enemy: veyveytool_inspector::Enemy {

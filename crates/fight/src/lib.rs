@@ -100,23 +100,19 @@ impl Step {
     }
 }
 
-/// Where `StepSafety` prefers to go: its first four numbers weigh front, back,
-/// left and right, wherever there is room.
-fn safe_step(front: Option<f64>, rest: &[Val]) -> Option<&'static str> {
+/// The step `StepSafety` prefers: its first four numbers weigh front, back,
+/// left and right, wherever there is room. `None` when some weigh the same.
+fn safe_step(front: Option<f64>, rest: &[Val]) -> Option<u32> {
     let weight = |index: usize| match rest.get(index) {
         Some(Val::Num(weight)) => *weight,
         _ => 0.,
     };
-    let ways = [
-        (front.unwrap_or(0.), "StepForward"),
-        (weight(0), "StepBack"),
-        (weight(1).max(weight(2)), "StepAside"),
-    ];
-    let most = ways.iter().map(|(weight, _)| *weight).fold(0., f64::max);
-    let mut best = ways
-        .iter()
-        .filter(|(weight, _)| *weight > 0. && *weight >= most);
-    let way = best.next().map(|(_, way)| *way);
+    let ways = [front.unwrap_or(0.), weight(0), weight(1), weight(2)];
+    let most = ways.into_iter().fold(0., f64::max);
+    let mut best = (6000..)
+        .zip(ways)
+        .filter(|(_, weight)| *weight > 0. && *weight >= most);
+    let way = best.next().map(|(animation, _)| animation);
     way.filter(|_| best.next().is_none())
 }
 
@@ -136,8 +132,8 @@ impl Step {
         }
         if short == "StepSafety" {
             return Step::Move {
-                goal: safe_step(anim, rest).unwrap_or(short).to_owned(),
-                anim: None,
+                goal: short.to_owned(),
+                anim: safe_step(anim, rest),
             };
         }
         Step::Move {
@@ -155,19 +151,11 @@ impl Step {
         }
     }
 
-    /// Short action name for a preview whose animation is unavailable.
+    /// The goal alone, for a preview whose animation is unavailable.
     pub fn preview_label(&self) -> String {
         match self {
-            Step::Move { goal, .. } => Step::Move {
-                goal: goal.clone(),
-                anim: None,
-            }
-            .describe(),
-            Step::Attack { .. } => self
-                .describe()
-                .rsplit_once(' ')
-                .map(|(label, _)| label.to_owned())
-                .unwrap_or_default(),
+            Step::Move { goal, .. } | Step::Attack { goal, .. } => goal.clone(),
+            Step::Approach { .. } => "ApproachTarget".to_owned(),
             _ => self.describe(),
         }
     }
@@ -180,12 +168,12 @@ impl Step {
                 guard,
             } => {
                 let mut s = match stop {
-                    Some(d) => format!("Closes to {} m", expr::num(*d)),
-                    None => "Closes in".to_owned(),
+                    Some(d) => format!("ApproachTarget to {} m", expr::num(*d)),
+                    None => "ApproachTarget".to_owned(),
                 };
                 match run_from {
                     Some(r) if *r < 100.0 && stop.is_none_or(|s| *r > s) => {
-                        s.push_str(&format!(", running beyond {} m", expr::num(*r)))
+                        s.push_str(&format!(", run from {} m", expr::num(*r)))
                     }
                     _ => {}
                 }
@@ -194,63 +182,17 @@ impl Step {
                 }
                 s
             }
-            Step::Attack { anim, goal } => {
-                let kind = if goal.contains("ComboFinal") {
-                    "Combo finisher"
-                } else if goal.contains("ComboRepeat") {
-                    "Combo repeat"
-                } else if goal.contains("Combo") {
-                    "Combo attack"
-                } else {
-                    "Attack"
-                };
-                format!("{kind} {anim}")
-            }
-            Step::Move { goal, anim } => {
-                let what = match goal.as_str() {
-                    "StepForward" => "Steps forward",
-                    "StepBack" => "Steps back",
-                    "StepAside" => "Steps aside",
-                    g if g.ends_with("StepLR") => "Steps aside",
-                    g if g.ends_with("StepBack") => "Steps back",
-                    g if g.ends_with("StepFront") => "Steps forward",
-                    g if g.contains("SpinStep")
-                        || g.contains("StepSafety")
-                        || g.contains("StepBLR") =>
-                    {
-                        "Steps/rolls"
-                    }
-                    g if g.contains("SidewayMove") || g.contains("SideWayMove") => "Strafes",
-                    g if g.contains("LeaveTarget") => "Backs off",
-                    g if g.contains("KeepDist") => "Keeps away",
-                    g if g.contains("Approach") => "Walks up",
-                    g if g.contains("Warp") => "Teleports",
-                    g if g.contains("MoveToSomewhere") => "Walks",
-                    g if g.contains("Wait") => "Waits",
-                    g if g.contains("Guard") => "Guards",
-                    g if g.contains("Turn") => "Turns to you",
-                    g if g.contains("AfterAttackAct") || g.contains("GetWellSpace") => {
-                        "Repositions"
-                    }
-                    g if g.contains("EndureAttack") => "Endure attack",
-                    g => {
-                        return format!("{g}{}", anim.map(|a| format!(" {a}")).unwrap_or_default());
-                    }
-                };
-                match anim {
-                    Some(a) => format!("{what} ({a})"),
-                    None => what.to_owned(),
-                }
-            }
+            Step::Attack { anim, goal } => format!("{goal} {anim}"),
+            Step::Move { goal, anim } => match anim {
+                Some(anim) => format!("{goal} {anim}"),
+                None => goal.clone(),
+            },
             Step::SetFlag { index, value } => {
                 format!("Remembers #{index} = {}", expr::num(*value))
             }
             Step::Observe(effect) => format!("Watches for effect {effect} (combo follow-up)"),
             Step::Replan => "Picks a new act".to_owned(),
-            Step::Call(name) if name.contains("ActAfter") || name.contains("GetWellSpace") => {
-                "Repositions".to_owned()
-            }
-            Step::Call(name) => format!("Runs {name}"),
+            Step::Call(name) => name.clone(),
         }
     }
 }
@@ -918,41 +860,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn preview_labels_describe_moves_without_requiring_an_animation() {
-        assert_eq!(
-            Step::from_goal("GOAL_COMMON_SidewayMove", None, &[]).preview_label(),
-            "Strafes"
-        );
-        assert_eq!(
-            Step::from_goal("GOAL_COMMON_SpinStep", Some(701.), &[]).preview_label(),
-            "Steps/rolls"
-        );
-        let numbers = |numbers: &[f64]| numbers.iter().copied().map(Val::Num).collect::<Vec<_>>();
+    fn a_step_is_called_what_the_script_calls_it() {
+        let strafe = Step::from_goal("GOAL_COMMON_SidewayMove", None, &[]);
+        assert_eq!(strafe.preview_label(), "SidewayMove");
+        let spin = Step::from_goal("GOAL_COMMON_SpinStep", Some(701.), &[]);
+        assert_eq!(spin.describe(), "SpinStep 701");
+        let attack = Step::from_goal("GOAL_COMMON_AttackTunableSpin", Some(3021.), &[]);
+        assert_eq!(attack.preview_label(), "AttackTunableSpin");
+        assert_eq!(attack.describe(), "AttackTunableSpin 3021");
+    }
+
+    #[test]
+    fn a_safe_step_plays_the_way_it_prefers() {
         let step = |front, rest: &[f64]| {
-            Step::from_goal("GOAL_COMMON_StepSafety", Some(front), &numbers(rest)).describe()
+            let rest: Vec<Val> = rest.iter().copied().map(Val::Num).collect();
+            Step::from_goal("GOAL_COMMON_StepSafety", Some(front), &rest).animation()
         };
-        assert_eq!(step(-1., &[100., 0., 0.]), "Steps back");
-        assert_eq!(step(-1., &[0., 50., 50.]), "Steps aside");
-        assert_eq!(step(-1., &[50., 50., 50.]), "Steps/rolls");
-        assert_eq!(
-            Step::from_goal("GOAL_COMMON_Wait", None, &[]).preview_label(),
-            "Waits"
-        );
-        for (goal, label) in [
-            ("GOAL_EnemyStepLR", "Steps aside"),
-            ("GOAL_EnemyStepBack", "Steps back"),
-            ("GOAL_EnemyStepBLR", "Steps/rolls"),
-            ("GOAL_COMMON_FlexibleSideWayMove", "Strafes"),
-            ("GOAL_EnemyFlexibleApproach", "Walks up"),
-            ("GOAL_EnemyKeepDist", "Keeps away"),
-            ("GOAL_COMMON_ToTargetWarp", "Teleports"),
-        ] {
-            assert_eq!(Step::from_goal(goal, None, &[]).preview_label(), label);
-        }
-        assert_eq!(
-            Step::from_goal("GOAL_COMMON_AttackTunableSpin", Some(3021.), &[]).preview_label(),
-            "Attack"
-        );
+        assert_eq!(step(100., &[0., 0., 0.]), Some(6000));
+        assert_eq!(step(-1., &[100., 0., 0.]), Some(6001));
+        assert_eq!(step(-1., &[-1., 1., -1.]), Some(6002));
+        assert_eq!(step(-1., &[-1., -1., 1.]), Some(6003));
+        assert_eq!(step(-1., &[0., 50., 50.]), None, "either side");
     }
 
     #[test]

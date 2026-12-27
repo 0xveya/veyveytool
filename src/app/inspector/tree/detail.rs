@@ -2,7 +2,7 @@
 //! go, its cooldown and what comes after it.
 use super::super::fight::percent;
 use super::super::*;
-use super::{TreeView, anims};
+use super::TreeView;
 use veyveytool_inspector::fight::{Outcome, Step};
 
 /// Steps a player sees (memory writes are bookkeeping).
@@ -97,7 +97,11 @@ impl Desktop {
         detail = detail.children(self.tree_act_outcomes(view, act, &node.plan, cx));
         let cooldown = active_cooldowns(&node.cooldown);
         if !cooldown.is_empty() {
-            let attacks = node.plan.iter().flat_map(anims).collect::<Vec<_>>();
+            let attacks = node
+                .plan
+                .iter()
+                .flat_map(|plan| view.script.data.plays(plan))
+                .collect::<Vec<_>>();
             let cooldown = cooldown
                 .into_iter()
                 .map(|text| cooldown_text(text, &attacks));
@@ -205,7 +209,7 @@ impl Desktop {
         let several = plans.len() > 1;
         let mut out = section(if several { "Can go" } else { "Goes" });
         for (i, outcome) in plans.iter().take(SHOWN).enumerate() {
-            let chain = anims(outcome);
+            let chain = view.script.data.plays(outcome);
             out = out.child(
                 row()
                     .gap_2()

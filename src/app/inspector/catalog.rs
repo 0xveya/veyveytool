@@ -197,12 +197,11 @@ impl Desktop {
         .detach();
     }
 
-    /// Changes when the names of a boss' attacks may have.
-    pub(in crate::app) fn known_attacks(&self) -> [usize; 2] {
+    /// Changes when the attacks there are to link to do.
+    pub(in crate::app) fn known_attacks(&self) -> usize {
         let titles = Title::ALL.into_iter();
         let loaded = titles.filter(|title| self.current(*title).is_some());
-        // Some names come with the model.
-        [loaded.count(), self.inspector.enemies.travels.len()]
+        loaded.count()
     }
 
     pub(super) fn current(&self, title: Title) -> Option<Arc<EnemyData>> {

@@ -67,28 +67,26 @@ impl State {
     }
 }
 
-fn anims(outcome: &Outcome) -> Vec<u64> {
-    outcome
-        .steps
-        .iter()
-        .filter_map(Step::animation)
-        .map(u64::from)
-        .collect()
-}
-
-/// Deduplicated animation IDs for an act's thumbnail preview, preserving
-/// first-seen order across its evaluated plans and static script attacks.
-fn collect_preview_animations(plans: &[Outcome], script_attacks: &[u32]) -> Vec<u64> {
-    let mut preview: Vec<u64> = plans
-        .iter()
-        .flat_map(|outcome| &outcome.steps)
-        .filter_map(Step::animation)
-        .map(u64::from)
-        .collect();
+/// The animations for an act's picture, each once: those of its plans, then
+/// what else its function plays.
+fn collect_preview_animations(
+    plans: impl IntoIterator<Item = Vec<u64>>,
+    script_attacks: &[u32],
+) -> Vec<u64> {
+    let mut preview: Vec<u64> = plans.into_iter().flatten().collect();
     preview.extend(script_attacks.iter().copied().map(u64::from));
     let mut seen = std::collections::BTreeSet::new();
     preview.retain(|animation| seen.insert(*animation));
     preview
+}
+
+/// The attacks of an outcome, without its steps.
+fn attacks_of(outcome: &Outcome) -> Vec<u64> {
+    let attacks = outcome.steps.iter().filter_map(|step| match step {
+        Step::Attack { anim, .. } => Some(u64::from(*anim)),
+        _ => None,
+    });
+    attacks.collect()
 }
 
 /// `text` with the special effect it asks about told by the attack that gives
@@ -168,7 +166,8 @@ impl Desktop {
         None
     }
 
-    /// What an act is called: the name it was given, or what its attacks do.
+    /// What an act is called: the name it was given, else its attacks, else
+    /// the goal that moves it.
     pub(super) fn act_words(
         &self,
         script: ScriptRef<'_>,
@@ -182,21 +181,17 @@ impl Desktop {
         }
         let node = tree.acts.get(&act);
         let plans = node.map(|node| node.plan.as_slice()).unwrap_or_default();
-        let mut attacks = plans.first().map(anims).unwrap_or_default();
+        let mut attacks = plans.first().map(attacks_of).unwrap_or_default();
         if attacks.is_empty() {
             let act = script.get().acts.iter().find(|source| source.number == act);
             let used = act.into_iter().flat_map(|act| &act.attacks);
             attacks.extend(used.map(|attack| u64::from(attack.animation)));
         }
-        if !attacks.is_empty() {
-            return self.attack_words(title, data, &attacks);
+        if attacks.is_empty() {
+            tiles::fallback(plans)
+        } else {
+            self.attack_words(title, data, &attacks)
         }
-        // A step says where to in its animation.
-        let step = (plans.iter().flat_map(|plan| &plan.steps)).find_map(|step| match step {
-            Step::Move { anim, .. } => anim.map(|anim| self.step_words(title, data, anim)),
-            _ => None,
-        });
-        step.flatten().unwrap_or_else(|| tiles::fallback(plans))
     }
 
     fn tree_act_tile(
@@ -210,7 +205,8 @@ impl Desktop {
         let ScriptRef { title, data, .. } = view.script;
         let node = view.tree.acts.get(&act);
         let plans = node.map(|node| node.plan.as_slice()).unwrap_or_default();
-        let chain = plans.first().map(anims).unwrap_or_default();
+        let chain = plans.first().map(|plan| data.plays(plan));
+        let chain = chain.unwrap_or_default();
         self.act_tile(
             title,
             data,
@@ -343,12 +339,9 @@ impl Desktop {
             chance: 1.,
             steps: steps.to_vec(),
         }];
-        let chain = anims(&outcome[0]);
+        let chain = data.plays(&outcome[0]);
         let first = chain.first().copied();
-        let label = match first {
-            Some(_) => self.attack_words(title, data, &chain),
-            None => tiles::fallback(&outcome),
-        };
+        let label = self.steps_words(title, data, &outcome[0]);
         let playing = self.inspector.encounters[title].playback.animation;
         self.act_tile(
             title,
@@ -357,7 +350,7 @@ impl Desktop {
                 id,
                 look,
                 label,
-                number: first.map_or(String::new(), |id| format!("a{id}")),
+                number: String::new(),
                 since: None,
                 chance,
                 preview: chain.clone(),
@@ -375,6 +368,14 @@ impl Desktop {
             },
             cx,
         )
+    }
+
+    /// What an outcome is called: its attacks, else the goal that moves it.
+    fn steps_words(&self, title: Title, data: &Arc<EnemyData>, outcome: &Outcome) -> String {
+        match attacks_of(outcome) {
+            attacks if attacks.is_empty() => tiles::fallback(std::slice::from_ref(outcome)),
+            attacks => self.attack_words(title, data, &attacks),
+        }
     }
 
     /// Where it picks no act.
@@ -410,14 +411,8 @@ impl Desktop {
                     chance: 1.,
                     steps: steps.to_vec(),
                 };
-                let chain = anims(&outcome);
-                let name = match chain.first() {
-                    None => tiles::fallback(&[outcome]),
-                    Some(first) => {
-                        format!("a{first} {}", self.attack_words(title, data, &chain))
-                    }
-                };
-                (name, !chain.is_empty())
+                let name = self.steps_words(title, data, &outcome);
+                (name, !data.plays(&outcome).is_empty())
             }
         }
     }
@@ -571,11 +566,7 @@ impl Desktop {
         let view_key = format!("tree/{source}/{hp}/{part:?}/{window_id:?}");
         let width = (self.graph_width(&view_key) - 24.).round();
         let view = TreeView::new(script, &tree, key, self.focused_act(title, &tree));
-        // The names of attacks need the enemy's data and its model, which are
-        // read later.
-        let travels = &self.inspector.enemies.travels;
-        let moves = travels.contains_key(&(title, script.data.enemy.id));
-        let known = (self.acts.changes, Arc::as_ptr(script.data), moves);
+        let known = (self.acts.changes, Arc::as_ptr(script.data));
         let geometry_key = format!("{source}/{hp}/{width}/{part:?}/{known:?}");
         let known = (self.inspector.encounters[title].tree.geometry)
             .get(&geometry_key)
@@ -744,7 +735,8 @@ impl<'a> TreeView<'a> {
         let attacks: Vec<u32> = (source.into_iter().flat_map(|source| &source.attacks))
             .map(|attack| attack.animation)
             .collect();
-        collect_preview_animations(plans.unwrap_or_default(), &attacks)
+        let plans = plans.unwrap_or_default().iter();
+        collect_preview_animations(plans.map(|plan| self.script.data.plays(plan)), &attacks)
     }
 }
 
@@ -785,7 +777,7 @@ pub(super) fn hp_phases(tree: &Tree) -> Vec<Phase> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Outcome, Phase, Step, Tree, collect_preview_animations, hp_phases};
+    use super::{Phase, Tree, collect_preview_animations, hp_phases};
     use veyveytool_inspector::fight::State;
 
     #[test]
@@ -849,25 +841,8 @@ mod tests {
 
     #[test]
     fn collect_preview_animations_deduplicates_preserving_order() {
-        let plans = vec![Outcome {
-            chance: 1.0,
-            steps: vec![
-                Step::Attack {
-                    anim: 3001,
-                    goal: "Attack".into(),
-                },
-                Step::Attack {
-                    anim: 3002,
-                    goal: "Combo".into(),
-                },
-                Step::Attack {
-                    anim: 3001,
-                    goal: "Attack".into(),
-                },
-            ],
-        }];
         assert_eq!(
-            collect_preview_animations(&plans, &[3002, 3005, 3001]),
+            collect_preview_animations([vec![3001, 3002, 3001]], &[3002, 3005, 3001]),
             vec![3001, 3002, 3005]
         );
     }

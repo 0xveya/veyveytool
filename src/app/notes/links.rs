@@ -121,15 +121,14 @@ impl Desktop {
     }
 
     /// Changes with what there is to link to, which loads after the notes.
-    pub(super) fn linkable(&self) -> [usize; 6] {
+    pub(super) fn linkable(&self) -> [usize; 5] {
         #[cfg(feature = "inspector")]
-        let (strategy, [bosses, moves]) = (self.strategy_notes().count(), self.known_attacks());
+        let (strategy, bosses) = (self.strategy_notes().count(), self.known_attacks());
         #[cfg(not(feature = "inspector"))]
-        let (strategy, [bosses, moves]) = (0, [0; 2]);
+        let (strategy, bosses) = (0, 0);
         [
             strategy,
             bosses,
-            moves,
             self.workspaces.store.entries.len(),
             self.saves.runs.entries.len(),
             self.saves.every_save().count(),

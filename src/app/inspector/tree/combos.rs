@@ -2,7 +2,7 @@
 use super::super::fight::percent;
 use super::super::*;
 use super::detail::{section, visible};
-use super::{TreeView, after_attack, anims};
+use super::{TreeView, after_attack};
 use veyveytool_inspector::fight::{ComboRange, ComboSide, Outcome};
 
 /// Nothing ever follows from this side.
@@ -232,7 +232,7 @@ impl Desktop {
         cx: &Context<Self>,
     ) -> AnyElement {
         let title = view.script.title;
-        let chain = anims(outcome);
+        let chain = view.script.data.plays(outcome);
         if chain.is_empty() {
             let steps = visible(outcome).into_iter();
             let steps: Vec<String> = steps
@@ -258,8 +258,8 @@ impl Desktop {
             tiles::Tile {
                 id,
                 look: tiles::Look::Small,
-                label: self.follow_name(view, &chain),
-                number: chain.first().map_or(String::new(), |id| format!("a{id}")),
+                label: self.steps_words(title, view.script.data, outcome),
+                number: String::new(),
                 since: None,
                 chance: Some(outcome.chance),
                 preview: chain.clone(),

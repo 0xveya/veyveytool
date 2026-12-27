@@ -1,0 +1,129 @@
+//! The animations of goals that move an enemy without naming one: walking,
+//! strafing, backing off and stepping.
+use crate::EnemyData;
+use veyveytool_fight::{Outcome, Step};
+
+/// Front, back, left and right since Bloodborne, then in the older games.
+const WALK: [[u64; 4]; 2] = [[2000, 2001, 2002, 2003], [200, 201, 202, 203]];
+const RUN: [u64; 2] = [2100, 500];
+const STEP: [[u64; 4]; 2] = [[6000, 6001, 6002, 6003], [700, 701, 702, 703]];
+
+/// What `step` can play, of the animations the enemy `has`: either side for a
+/// strafe, as the script leaves open which.
+pub fn animations(step: &Step, has: impl Fn(u64) -> bool) -> Vec<u64> {
+    let ways = |sets: [[u64; 4]; 2], ways: &[usize]| {
+        let set = sets.into_iter().find(|set| set.iter().any(|id| has(*id)));
+        let ids = set
+            .into_iter()
+            .flat_map(|set| ways.iter().map(move |way| set[*way]));
+        ids.filter(|id| has(*id)).collect::<Vec<_>>()
+    };
+    let goal = match step {
+        Step::Attack { anim, .. } => return vec![u64::from(*anim)],
+        Step::Move {
+            anim: Some(anim), ..
+        } => {
+            // A step by its new number in an older game.
+            let (new, way) = (u64::from(*anim), (*anim as usize).wrapping_sub(6000));
+            return if way < 4 && !has(new) {
+                ways(STEP, &[way])
+            } else {
+                vec![new]
+            };
+        }
+        Step::Approach { run_from, .. } => {
+            let mut ids = ways(WALK, &[0]);
+            if run_from.is_some_and(|from| from < 100.) {
+                ids.extend(RUN.into_iter().find(|id| has(*id)));
+            }
+            return ids;
+        }
+        Step::Move { goal, anim: None } => goal.as_str(),
+        _ => return Vec::new(),
+    };
+    let is = |parts: &[&str]| parts.iter().any(|part| goal.contains(part));
+    if is(&["StepFront"]) {
+        ways(STEP, &[0])
+    } else if goal.ends_with("StepBack") {
+        ways(STEP, &[1])
+    } else if goal.ends_with("StepLR") {
+        ways(STEP, &[2, 3])
+    } else if is(&["StepSafety", "SpinStep", "StepBLR"]) {
+        ways(STEP, &[1, 2, 3, 0])
+    } else if is(&["SidewayMove", "SideWayMove", "WalkAround", "ApproachAround"]) {
+        ways(WALK, &[2, 3])
+    } else if is(&["LeaveTarget", "KeepDist"]) {
+        ways(WALK, &[1])
+    } else if is(&["Approach", "MoveToSomewhere"]) {
+        ways(WALK, &[0])
+    } else {
+        Vec::new()
+    }
+}
+
+impl EnemyData {
+    fn has_animation(&self, id: u64) -> bool {
+        let mut animations = self.tae.iter().flat_map(|tae| &tae.animations);
+        animations.any(|animation| animation.id == id)
+    }
+
+    /// The attacks and steps of `outcome` in order, or how it moves when that
+    /// is all it does.
+    pub fn plays(&self, outcome: &Outcome) -> Vec<u64> {
+        let of = |step: &Step| animations(step, |id| self.has_animation(id));
+        let named = |step: &&Step| step.animation().is_some();
+        let chain: Vec<u64> = outcome.steps.iter().filter(named).flat_map(of).collect();
+        if !chain.is_empty() {
+            return chain;
+        }
+        let mut moves: Vec<u64> = Vec::new();
+        for id in outcome.steps.iter().flat_map(of) {
+            if !moves.contains(&id) {
+                moves.push(id);
+            }
+        }
+        moves
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Step, animations};
+
+    fn goal(name: &str) -> Step {
+        Step::from_goal(name, None, &[])
+    }
+
+    #[test]
+    fn a_strafe_goes_either_way() {
+        let step = goal("GOAL_COMMON_SidewayMove");
+        let of = |has: &[u64]| animations(&step, |id| has.contains(&id));
+        assert_eq!(of(&[2000, 2001, 2002, 2003]), [2002, 2003]);
+        assert_eq!(of(&[200, 201, 202, 203]), [202, 203], "Dark Souls 1");
+        assert!(of(&[3000]).is_empty(), "it can't walk");
+    }
+
+    #[test]
+    fn a_step_plays_the_number_its_game_has() {
+        let back = Step::Move {
+            goal: "StepSafety".into(),
+            anim: Some(6001),
+        };
+        let of = |has: &[u64]| animations(&back, |id| has.contains(&id));
+        assert_eq!(of(&[6001, 6002]), [6001]);
+        assert_eq!(of(&[701, 702]), [701]);
+    }
+
+    #[test]
+    fn an_approach_runs_only_when_the_script_lets_it() {
+        let approach = |run_from| Step::Approach {
+            stop: Some(3.),
+            run_from,
+            guard: None,
+        };
+        let of = |step| animations(&step, |id| [2000, 2100].contains(&id));
+        assert_eq!(of(approach(Some(8.))), [2000, 2100]);
+        assert_eq!(of(approach(None)), [2000]);
+        assert_eq!(of(approach(Some(999.))), [2000]);
+    }
+}
