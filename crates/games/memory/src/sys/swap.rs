@@ -89,6 +89,40 @@ fn put_back(process: &attached::GameProcess, swap: &Swap) -> SysResult {
     Err(SysError::CodeChanged { address: swap.at })
 }
 
+/// Hooks code the game may be running: writes `code`, then swaps `original`
+/// for the jump to it while the game stands still.
+pub fn swap_in_hook(
+    code: &[u8],
+    code_location: impl Address,
+    hook_location: impl Address,
+    original: &[u8],
+) -> SysResult {
+    hook_location.validate_game()?;
+    let jump = super::get_hook_bytes(code_location, hook_location, original.len() as u64)?;
+    super::write_changed(code_location, code)?;
+    swap_one(hook_location, original, &jump)
+}
+
+/// Puts back the code that a hook has replaced, while the game stands still.
+pub fn swap_out_hook(hook_location: impl Address, original: &[u8]) -> SysResult {
+    let mut now = vec![0; original.len()];
+    super::read_bytes(hook_location, &mut now)?;
+    swap_one(hook_location, &now, original)
+}
+
+fn swap_one(at: impl Address, from: &[u8], to: &[u8]) -> SysResult {
+    let mut now = vec![0; to.len()];
+    super::read_bytes(at, &mut now)?;
+    if now == to {
+        return Ok(());
+    }
+    swap_code(&[Swap {
+        at: at.u64_address(),
+        from,
+        to,
+    }])
+}
+
 fn write(process: &attached::GameProcess, address: u64, bytes: &[u8]) -> SysResult {
     #[cfg(any(test, feature = "testing"))]
     if let Some(result) = crate::testing::write(address, bytes) {
@@ -112,6 +146,7 @@ pub fn jumps_to(site: impl Address, code: impl Address) -> SysResult<bool> {
 mod tests {
     use super::*;
     use crate::{
+        address::Pointer,
         game_version::{DarkSouls3Version, GameVersion},
         testing::{FakeGame, fail_writes},
     };
@@ -143,5 +178,27 @@ mod tests {
         });
         let now = SITES.map(|at| game.bytes(at, 2).unwrap().to_vec());
         assert_eq!(now, [[3, 4], [1, 2], [1, 2]]);
+    }
+
+    #[test]
+    fn a_hook_goes_in_and_out_and_never_over_something_else() {
+        const SITE: u64 = 0x1_4000_1000;
+        const CODE: u64 = 0x1_4000_3000;
+        const ORIGINAL: [u8; 7] = [0x40, 0x55, 0x57, 0x41, 0x54, 0x41, 0x55];
+        let (site, code) = (Pointer::new(SITE, None), Pointer::new(CODE, None));
+        let put_in = || swap_in_hook(&[0xc3; 3], code, site, &ORIGINAL);
+        let mut game = FakeGame::new(GameVersion::DarkSouls3(DarkSouls3Version::Version1_15_2));
+        game.write(SITE, &ORIGINAL).write(CODE, &[0; 3]);
+        let (_, game) = game.run(|| {
+            put_in().unwrap();
+            put_in().unwrap();
+            assert!(jumps_to(site, code).unwrap());
+            swap_out_hook(site, &ORIGINAL).unwrap();
+            swap_out_hook(site, &ORIGINAL).unwrap();
+            crate::sys::write(site, 0xccu8).unwrap();
+            assert!(put_in().is_err());
+        });
+        assert_eq!(game.bytes(SITE, 2).unwrap(), [0xcc, 0x55]);
+        assert_eq!(game.bytes(CODE, 3).unwrap(), [0xc3; 3]);
     }
 }

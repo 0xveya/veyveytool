@@ -11,7 +11,7 @@ pub use {
     allocate::allocate,
     late::{ensure_no_late_call, may_have_run},
     pid::*,
-    swap::{Swap, jumps_to, swap_code},
+    swap::{Swap, jumps_to, swap_code, swap_in_hook, swap_out_hook},
 };
 
 #[cfg(unix)]

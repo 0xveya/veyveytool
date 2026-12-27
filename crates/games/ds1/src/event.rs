@@ -133,7 +133,16 @@ toggle_command!(StartEventLogger {
             bytes[13..21].copy_from_slice(&(cave + LOG_INDEX).address.to_le_bytes());
             bytes[44..52].copy_from_slice(&(cave + LOG_BUFFER).address.to_le_bytes());
             mem::relocate(&mut bytes, code, &[(80, 84, hook + 5u64)])?;
-            mem::set_hook(code, hook, &SET_EVENT_ORIGINAL, &bytes, state)
+            if mem::is_hooked(code, hook, &SET_EVENT_ORIGINAL)? == state {
+                return Ok(());
+            }
+            // The hit counter puts it in while the game runs.
+            if state {
+                sys::swap_in_hook(&bytes, code, hook, &SET_EVENT_ORIGINAL)?;
+            } else {
+                sys::swap_out_hook(hook, &SET_EVENT_ORIGINAL)?;
+            }
+            Ok(())
         })
     }
 });

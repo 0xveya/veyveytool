@@ -11,10 +11,8 @@ use {
     veyveytool_game::{command::ToggleCommand, event_flags, impl_event_logger, toggle_command},
     veyveytool_memory::asm::DWORD,
     veyveytool_memory::{
-        address::POINTER,
-        sys::{
-            install_hook_and_patch_return_offset, read, sys_error::SysResult, write, write_bytes,
-        },
+        address::{Address, POINTER},
+        sys::{read, swap_in_hook, swap_out_hook, sys_error::SysResult, write, write_bytes},
     },
 };
 
@@ -53,9 +51,11 @@ toggle_command!(StartEventLogger {
                 let mut fun = ASM.get_function("event_log");
                 fun.patch::<POINTER>("write_index", EventCaveAddr::EventLogWriteIdx);
                 fun.patch::<POINTER>("buffer", EventCaveAddr::EventLogBuffer);
-                install_hook_and_patch_return_offset(fun, HookCaveAddr::EventLog, Function::SetEvent, 6)?;
+                let back = Function::SetEvent.add(EVENT_LOG_HOOK_ORIGINAL.len() as i32);
+                fun.patch_rel32("return_offset", HookCaveAddr::EventLog, back, 4)?;
+                swap_in_hook(&fun.bytes, HookCaveAddr::EventLog, Function::SetEvent, &EVENT_LOG_HOOK_ORIGINAL)?;
             }
-            false => write_bytes(Function::SetEvent, &EVENT_LOG_HOOK_ORIGINAL)?,
+            false => swap_out_hook(Function::SetEvent, &EVENT_LOG_HOOK_ORIGINAL)?,
         }
         Ok(())
     }

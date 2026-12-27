@@ -227,13 +227,9 @@ pub(crate) fn relocate(
     Ok(())
 }
 
-pub(crate) fn set_hook(
-    code: Pointer,
-    hook: Pointer,
-    original: &[u8],
-    bytes: &[u8],
-    state: bool,
-) -> anyhow::Result<()> {
+/// Whether our jump to `code` is at `hook`. Neither that nor `original` there
+/// is an error.
+pub(crate) fn is_hooked(code: Pointer, hook: Pointer, original: &[u8]) -> anyhow::Result<bool> {
     let current = read_bytes(hook, original.len())?;
     let active = current != original && current.first() == Some(&0xe9);
     if active {
@@ -249,7 +245,17 @@ pub(crate) fn set_hook(
             );
         }
     }
-    if active == state {
+    Ok(active)
+}
+
+pub(crate) fn set_hook(
+    code: Pointer,
+    hook: Pointer,
+    original: &[u8],
+    bytes: &[u8],
+    state: bool,
+) -> anyhow::Result<()> {
+    if is_hooked(code, hook, original)? == state {
         return Ok(());
     }
     if state {

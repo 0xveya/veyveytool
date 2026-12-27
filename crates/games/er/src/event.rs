@@ -20,7 +20,8 @@ use {
     veyveytool_memory::{
         address::{Address, POINTER},
         sys::{
-            call::Arg, install_hook, read, sys_error::SysResult, write, write_args, write_bytes,
+            call::Arg, read, swap_in_hook, swap_out_hook, sys_error::SysResult, write, write_args,
+            write_bytes,
         },
     },
 };
@@ -109,9 +110,9 @@ toggle_command!(StartEventLogger {
                 fun.patch::<POINTER>("buffer", CaveAddr::EventLogBuffer);
                 fun.patch_rel32("hook_loc", CaveAddr::EventLogHook, Function::SetEvent.add(5), 4)?;
 
-                install_hook(&fun.bytes, CaveAddr::EventLogHook, Function::SetEvent, 5)?;
+                swap_in_hook(&fun.bytes, CaveAddr::EventLogHook, Function::SetEvent, &EVENT_LOG_HOOK_ORIGINAL)?;
             }
-            false => write_bytes(Function::SetEvent, &EVENT_LOG_HOOK_ORIGINAL)?,
+            false => swap_out_hook(Function::SetEvent, &EVENT_LOG_HOOK_ORIGINAL)?,
         }
         Ok(())
     }

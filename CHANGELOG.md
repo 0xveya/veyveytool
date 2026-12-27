@@ -35,6 +35,8 @@ since your build.
 - If the hit counter can't start, nothing of it stays in the game.
 - Starting the hit counter over and over no longer takes more and more of the
   game's memory.
+- Splits that end with a boss or an event no longer risk a crash at the moment
+  counting starts or stops.
 
 ## 0.6.7 — 2026-12-26
 
