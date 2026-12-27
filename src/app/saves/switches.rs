@@ -1,34 +1,24 @@
 //! What a save turns on or off in the game, like No Death.
 use super::*;
+use std::collections::HashSet;
 use veyveytool_core::save_settings::{self, Setting};
 use veyveytool_saves::{Loaded, Node, meta};
 use widgets::card_title;
 
-/// Settings by the game's id.
+/// Games, by their id, that have what a save wanted.
 #[derive(Default)]
-pub(super) struct Wanted {
-    of: HashMap<&'static str, Of>,
-}
-
-#[derive(Default)]
-struct Of {
-    /// Those of the save in the game.
-    now: Vec<Setting>,
-    /// Those of the save that one replaced, for when it's put back.
-    before: Vec<Setting>,
-}
+pub(super) struct Wanted(HashSet<&'static str>);
 
 impl Wanted {
     /// What the game should have now, unless no save ever wanted anything.
     fn take(&mut self, loaded: Loaded) -> Option<(&'static str, Vec<Setting>)> {
         let id = loaded.game?;
-        let of = self.of.entry(id).or_default();
-        match loaded.settings {
-            Some(settings) => of.before = std::mem::replace(&mut of.now, settings),
-            None => std::mem::swap(&mut of.now, &mut of.before),
+        let had_some = self.0.remove(id);
+        let has_some = !loaded.settings.is_empty();
+        if has_some {
+            self.0.insert(id);
         }
-        let is_new = !of.now.is_empty() || !of.before.is_empty();
-        is_new.then(|| (id, of.now.clone()))
+        (had_some || has_some).then_some((id, loaded.settings))
     }
 }
 
@@ -219,22 +209,20 @@ mod tests {
     use veyveytool_saves::meta::Edit;
 
     #[test]
-    fn putting_a_save_back_brings_back_its_settings() {
+    fn the_game_is_only_told_when_a_save_wants_or_wanted_something() {
         let mut wanted = Wanted::default();
-        let mut load = |settings: Option<&[Setting]>| {
+        let mut load = |settings: &[Setting]| {
             wanted.take(Loaded {
                 game: Some("elden-ring"),
-                settings: settings.map(<[Setting]>::to_vec),
+                settings: settings.to_vec(),
             })
         };
         let with = [Setting::new("no-death", true)];
         let some = |settings: &[Setting]| Some(("elden-ring", settings.to_vec()));
-        assert_eq!(load(Some(&[])), None);
-        assert_eq!(load(Some(&with)), some(&with));
-        assert_eq!(load(None), some(&[]));
-        assert_eq!(load(None), some(&with));
-        assert_eq!(load(Some(&[])), some(&[]));
-        assert_eq!(load(Some(&[])), None);
+        assert_eq!(load(&[]), None);
+        assert_eq!(load(&with), some(&with));
+        assert_eq!(load(&[]), some(&[]));
+        assert_eq!(load(&[]), None);
     }
 
     #[test]

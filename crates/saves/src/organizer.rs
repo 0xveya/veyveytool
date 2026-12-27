@@ -10,6 +10,7 @@ use bawa_core::{
     Change, EntryId, Error, GameId, ImportOptions, LoadOrigin, Parent, Position, Problem,
     ProblemKind, ProfileId, SaveLibrary,
 };
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{
     collections::HashSet,
@@ -52,9 +53,48 @@ pub struct Organizer {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Loaded {
     pub game: Option<&'static str>,
-    /// The settings that come with the save, or `None` if it's the one the
-    /// last load replaced.
-    pub settings: Option<Vec<Setting>>,
+    /// The settings that come with the save, as they were when it was loaded.
+    pub settings: Vec<Setting>,
+}
+
+/// The settings that came with the save in the game and with the one it
+/// replaced, kept beside the latter.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Brought {
+    now: Vec<Setting>,
+    before: Vec<Setting>,
+}
+
+impl Brought {
+    fn file(kept: &Path) -> PathBuf {
+        kept.with_added_extension("settings.json")
+    }
+
+    fn read(kept: &Path) -> Self {
+        (fs::read(Self::file(kept)).ok())
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    /// Loading works without, so nothing is said if this doesn't. Then there
+    /// are none, which is better than those of another save.
+    fn write(&self, kept: &Path) {
+        let file = Self::file(kept);
+        if self.now.is_empty() && self.before.is_empty() {
+            let _ = fs::remove_file(file);
+            return;
+        }
+        let staged = file.with_added_extension("new");
+        let written = (serde_json::to_vec(self).map_err(std::io::Error::other)).and_then(|bytes| {
+            fs::create_dir_all(kept.parent().expect("it's in a folder"))?;
+            fs::write(&staged, bytes)?;
+            fs::rename(&staged, &file)
+        });
+        if written.is_err() {
+            let _ = fs::remove_file(file);
+        }
+    }
 }
 
 /// What became of the saves of a [`Source`].
@@ -274,9 +314,15 @@ impl Organizer {
         let written = write_save(source, &file, Some(&current), unlock)?;
         promote(&current, &kept)?;
         written?;
+        let brought = Brought::read(&kept);
+        let brought = Brought {
+            now: brought.before,
+            before: brought.now,
+        };
+        brought.write(&kept);
         self.loads.push(Loaded {
             game: self.known_id(game),
-            settings: None,
+            settings: brought.now,
         });
         Ok(())
     }
@@ -300,12 +346,29 @@ impl Organizer {
             .collect()
     }
 
-    fn was_loaded(&mut self, save: EntryId) {
+    fn was_loaded(&mut self, save: EntryId, settings: Vec<Setting>) {
         let game = self.game_of(save.profile()).ok();
         self.loads.push(Loaded {
             game: game.and_then(|game| self.known_id(game)),
-            settings: Some(self.settings(save)),
+            settings,
         });
+    }
+
+    /// Another app or window loaded it. What that replaced is only kept by
+    /// windows of this app, which have written this already.
+    fn was_loaded_elsewhere(&mut self, save: EntryId) {
+        let settings = self.settings(save);
+        let file = (self.game_of(save.profile()).ok())
+            .and_then(|game| self.library.game(game).ok()?.save_file_path());
+        if let Some(file) = file {
+            let kept = self.before_load(file);
+            let mut brought = Brought::read(&kept);
+            if brought.now != settings {
+                brought.now.clone_from(&settings);
+                brought.write(&kept);
+            }
+        }
+        self.was_loaded(save, settings);
     }
 
     /// What was loaded since the last call, oldest first.
@@ -352,7 +415,7 @@ impl Organizer {
         }
         self.library.track_changes(false);
         if let Some(save) = observed {
-            self.was_loaded(save);
+            self.was_loaded_elsewhere(save);
         }
         let result = match result {
             Err(Error::Busy) => return Ok(None),
@@ -431,6 +494,7 @@ impl Organizer {
         } else {
             self.was_read_only(game).then_some(false)
         };
+        let settings = self.settings(save);
         let lock = self.lock()?;
         let source = self.path(save).context("the save no longer exists")?;
         let source = fs::File::open(source).with_context(|| format!("couldn't read {name}"))?;
@@ -451,6 +515,16 @@ impl Organizer {
                 let _ = fs::remove_file(&kept);
             }
         }
+        let before = Brought::read(&kept).now;
+        let brought = Brought {
+            now: settings,
+            before: if replaced.is_some() {
+                before
+            } else {
+                Vec::new()
+            },
+        };
+        brought.write(&kept);
         // Up to 0.5.5 it was kept under the game's name.
         let _ = fs::remove_file(kept.with_file_name(self.library.game(game)?.name()));
         if self.tell_others(save).is_some() {
@@ -458,7 +532,7 @@ impl Organizer {
         }
         drop(lock);
         written?;
-        self.was_loaded(save);
+        self.was_loaded(save, brought.now);
         if mark_active {
             self.library
                 .set_active_save(save)

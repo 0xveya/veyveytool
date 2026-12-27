@@ -942,7 +942,7 @@ fn a_load_is_reported_to_other_windows_only() {
         for window in [&mut organizer, &mut other] {
             let loads = window.take_loads();
             assert_eq!(loads.len(), 1);
-            assert_eq!(loads[0].settings.as_deref(), Some(&[no_death.clone()][..]));
+            assert_eq!(loads[0].settings, std::slice::from_ref(&no_death));
         }
     }
 }
@@ -1492,19 +1492,23 @@ fn a_load_tells_what_the_save_and_its_folders_bring() {
     (organizer.update_metadata(folder, |map| edit.apply(map))).unwrap();
     assert_eq!(organizer.take_loads(), []);
 
-    let loaded = |settings: Option<&[Setting]>| Loaded {
+    let loaded = |settings: &[Setting]| Loaded {
         game: Some("dark-souls-1"),
-        settings: settings.map(<[Setting]>::to_vec),
+        settings: settings.to_vec(),
     };
+    let with_it = loaded(std::slice::from_ref(&no_death));
+    organizer.undo_load().unwrap_err();
     organizer.load(with, true).unwrap();
     organizer.load(without, true).unwrap();
-    organizer.undo_load().unwrap();
-    assert_eq!(
-        organizer.take_loads(),
-        [
-            loaded(Some(std::slice::from_ref(&no_death))),
-            loaded(Some(&[])),
-            loaded(None)
-        ]
-    );
+    assert_eq!(organizer.take_loads(), [with_it.clone(), loaded(&[])]);
+    // Putting a save back brings its settings back too, also after a restart
+    // and when they were changed since.
+    let edit = Edit::Setting(no_death, false);
+    (organizer.update_metadata(folder, |map| edit.apply(map))).unwrap();
+    drop(organizer);
+    let mut organizer = Organizer::open(&setup.state()).unwrap();
+    for expected in [with_it.clone(), loaded(&[]), with_it] {
+        organizer.undo_load().unwrap();
+        assert_eq!(organizer.take_loads(), [expected]);
+    }
 }

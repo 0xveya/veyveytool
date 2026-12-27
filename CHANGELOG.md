@@ -56,6 +56,8 @@ since your build.
 - Changing the character no longer adds to the time of a split.
 - The keys for the next and previous run go through the runs of the game you're
   playing, also while the app shows another one.
+- Undoing a load brings back the settings of the save that was there before,
+  also after a restart.
 
 ## 0.6.7 — 2026-12-26
 
