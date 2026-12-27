@@ -120,7 +120,8 @@ impl Watcher {
             // A run through several games goes on in the next one.
             let next = (at..run.splits.len()).find(|split| run.game_of(*split) == seen.game);
             if !run.starts_game(0) || run.game_of(0) == seen.game {
-                if rules.new_game && !after.now.is_fresh(run) {
+                let is_unused = after.now.is_fresh(run) && after.now.time_ms == 0;
+                if rules.new_game && !is_unused {
                     step(Step::Reset, &mut after);
                 }
             } else if let Some(next) = next.filter(|next| rules.new_game && *next != at) {
@@ -334,6 +335,17 @@ mod tests {
         game.runs += 1;
         assert_eq!(game.look(100), [Step::Reset]);
         assert_eq!(game.tally.attempts, 1);
+    }
+
+    #[test]
+    fn a_new_game_starts_the_time_over_too() {
+        let mut game = Game::new(&[None, None]);
+        game.look(50_000);
+        assert_eq!(game.tally.now.time_ms, 50_000);
+        game.runs += 1;
+        assert_eq!(game.look(0), [Step::Reset]);
+        // Nothing had happened that would make it an attempt.
+        assert_eq!((game.tally.now.time_ms, game.tally.attempts), (0, 0));
     }
 
     #[test]
