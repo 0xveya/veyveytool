@@ -25,6 +25,8 @@ since your build.
   Pinwheel, Sif, the Gaping Dragon, the Centipede Demon, Manus, and Ornstein and
   Smough.
 - Dark Souls II: Force Phase and Next Phase for 23 bosses.
+- Bloodborne: Force Phase and Next Phase for the Blood-starved Beast, Father
+  Gascoigne, Laurence and Ludwig. Untested, by the health that guides give.
 
 ### Changed
 

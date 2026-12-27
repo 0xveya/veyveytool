@@ -393,6 +393,8 @@ mod bloodborne_controls {
         Command::Value(ValCmd::I32(&bloodborne::target::Health)),
         Command::Value(ValCmd::F32(&bloodborne::target::HealthPercentage)),
         Command::Unit(&bloodborne::target::Kill),
+        Command::Unit(&bloodborne::phases::NextPhase),
+        Command::Value(ValCmd::Phase(&bloodborne::phases::ForcePhase)),
         Command::Value(ValCmd::U8(&bloodborne::target::RepeatAction)),
         Command::Toggle(&bloodborne::target::RepeatLastAction),
     ];
