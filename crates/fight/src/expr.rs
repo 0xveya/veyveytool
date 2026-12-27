@@ -241,7 +241,6 @@ impl P {
                 self.i += 1;
                 Some(Expr::Bool(n == "true"))
             }
-            Tok::Sym("{") => self.table(),
             _ => self.suffixed(),
         }
     }
@@ -297,6 +296,7 @@ impl P {
 
     fn suffixed(&mut self) -> Option<Expr> {
         let mut e = match self.peek()?.clone() {
+            Tok::Sym("{") => self.table()?,
             Tok::Name(n) => {
                 self.i += 1;
                 Expr::Name(n)

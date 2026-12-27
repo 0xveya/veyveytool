@@ -82,9 +82,15 @@ fn page(page: usize, f: &FunctionView) -> Page {
         let steps = b
             .stmts
             .iter()
-            .map(|s| {
+            .flat_map(|s| {
                 let stmt = expr::stmt(&s.text);
                 let action = action(&stmt, &tables, &names).unwrap_or(Action::Other);
+                let mut out = Vec::new();
+                if let Action::Pick = action
+                    && let Stmt::Call(Expr::Call(_, args)) = &stmt
+                {
+                    inline_tables(&mut out, args, &names);
+                }
                 if let Stmt::Assign(lhs, rhs) = stmt {
                     for (i, l) in lhs.iter().enumerate() {
                         if let Expr::Name(n) = l {
@@ -98,10 +104,11 @@ fn page(page: usize, f: &FunctionView) -> Page {
                         }
                     }
                 }
-                Step {
+                out.push(Step {
                     text: s.text.clone(),
                     action,
-                }
+                });
+                out
             })
             .collect();
         let mut send = |to: usize| {
@@ -213,40 +220,15 @@ fn action(stmt: &Stmt, t: &Tables, names: &Bindings) -> Option<Action> {
             let r = rhs.first()?;
             if let Expr::Index(table, key) = lhs.first()? {
                 let act = id(resolve(key, names))?;
-                if let Expr::Call(f, a) = r {
-                    match text(f).as_str() {
-                        "REGIST_FUNC" => {
-                            return Some(Action::Register {
-                                act,
-                                function: text(a.get(2)?),
-                            });
-                        }
-                        "SetCoolTime" if text(table) == t.weights && a.len() >= 6 => {
-                            if let Some(animation) = id(resolve(&a[2], names)) {
-                                return Some(Action::Cooldown {
-                                    act,
-                                    animation,
-                                    seconds: value(&a[3]),
-                                    during: value(&a[5]),
-                                });
-                            }
-                        }
-                        _ => {}
-                    }
+                let table = text(table);
+                if table == t.weights || table == "actPerArr" {
+                    return Some(weight(act, r, names));
                 }
-                if text(table) == t.weights {
-                    return Some(Action::Weight {
-                        act,
-                        value: text(r),
-                    });
+                if let Some(a) = registration(act, r) {
+                    return Some(a);
                 }
-                if text(table) == t.defaults
-                    && let Expr::Table(fields) = r
-                {
-                    return Some(Action::Default {
-                        act,
-                        args: fields.iter().map(|(_, e)| value(e)).collect(),
-                    });
+                if table == t.defaults {
+                    return default_act(act, r, names);
                 }
             }
             if let Expr::Name(n) = lhs.first()?
@@ -315,5 +297,83 @@ fn action(stmt: &Stmt, t: &Tables, names: &Bindings) -> Option<Action> {
             }
         }
         _ => None,
+    }
+}
+
+fn weight(act: u32, r: &Expr, names: &Bindings) -> Action {
+    if let Expr::Call(f, a) = r
+        && text(f) == "SetCoolTime"
+        && a.len() >= 6
+        && let Expr::Index(_, key) = &a[4]
+        && let Some(input) = id(resolve(key, names))
+        && let Some(animation) = id(resolve(&a[2], names))
+    {
+        return Action::Cooldown {
+            act,
+            input,
+            animation,
+            seconds: text(resolve(&a[3], names)),
+            during: text(resolve(&a[5], names)),
+        };
+    }
+    Action::Weight {
+        act,
+        value: text(r),
+    }
+}
+
+fn registration(act: u32, r: &Expr) -> Option<Action> {
+    if let Expr::Call(f, a) = r
+        && text(f) == "REGIST_FUNC"
+    {
+        return Some(Action::Register {
+            act,
+            function: text(a.get(2)?),
+        });
+    }
+    None
+}
+
+fn default_act(act: u32, r: &Expr, names: &Bindings) -> Option<Action> {
+    let Expr::Table(fields) = r else { return None };
+    Some(Action::Default {
+        act,
+        args: fields
+            .iter()
+            .map(|(_, e)| text(resolve(e, names)))
+            .collect(),
+    })
+}
+
+// Straight-line functions can pass populated table constructors to the pick.
+fn inline_tables(out: &mut Vec<Step>, args: &[Expr], names: &Bindings) {
+    for index in [2, 3, 5] {
+        let Some(Expr::Table(fields)) = args.get(index) else {
+            continue;
+        };
+        let mut sequence = 0;
+        for (k, v) in fields {
+            let act = match k {
+                Some(e) => match id(resolve(e, names)) {
+                    Some(n) => n,
+                    None => continue,
+                },
+                None => {
+                    sequence += 1;
+                    sequence
+                }
+            };
+            let action = match index {
+                2 => Some(weight(act, v, names)),
+                3 => registration(act, v),
+                _ => default_act(act, v, names),
+            };
+            if let Some(action) = action {
+                out.push(Step {
+                    text: format!("[{act}] = {}", text(v)),
+                    action,
+                });
+            }
+        }
     }
 }

@@ -37,20 +37,21 @@ impl Weights {
                 Action::Cooldown {
                     act,
                     animation,
+                    input,
                     seconds,
                     during,
                 } => {
-                    let before = self.values.get(act).copied().unwrap_or(Some(0.));
+                    let before = self.values.get(input).copied().unwrap_or(Some(0.));
                     let after = match before {
                         Some(w) if w <= 0. => Some(0.),
                         Some(_) => match cooling(*animation, seconds) {
                             Some(true) => self.read(during).or_else(|| value(during)),
-                            Some(false) => continue,
+                            Some(false) => before,
                             None => None,
                         },
                         None => None,
                     };
-                    if before == after {
+                    if act == input && before == after {
                         continue;
                     }
                     (*act, after)

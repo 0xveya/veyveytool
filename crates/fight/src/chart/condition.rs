@@ -114,12 +114,16 @@ impl Condition {
                 width,
                 start,
                 extra,
+                min,
                 max,
             } => {
                 let start = start.map(|n| format!(" {n}°")).unwrap_or_default();
                 let mut s = format!("{who} → {target} {dir}{start}, width {width}°");
                 if let Some(extra) = extra {
                     s.push_str(&format!(", {extra}"));
+                }
+                if let Some(min) = min {
+                    s.push_str(&format!(", min {min} m"));
                 }
                 if let Some(max) = max {
                     s.push_str(&format!(", max {max} m"));
@@ -154,6 +158,33 @@ impl Condition {
 
 fn predicate(e: &Expr, names: &Bindings) -> Option<Condition> {
     use Condition::*;
+    if let Expr::Call(f, args) = e
+        && let Expr::Name(name) = &**f
+    {
+        let get = |i| Some(text(resolve(args.get(i)?, names)));
+        return match name.as_str() {
+            "InsideRange" | "InsideDir" if matches!(args.len(), 4 | 6) => {
+                let dir = get(2)?;
+                let start = dir.parse::<i32>().ok().map(|n| n.rem_euclid(360) as u16);
+                Some(Angle {
+                    who: "TARGET_SELF".into(),
+                    target: "TARGET_ENE_0".into(),
+                    dir,
+                    start,
+                    width: get(3)?,
+                    min: get(4).map(String::into_boxed_str),
+                    max: get(5),
+                    extra: None,
+                })
+            }
+            "SpaceCheck" if args.len() == 4 => Some(Space {
+                who: "TARGET_SELF".into(),
+                dir: get(2)?,
+                distance: get(3)?,
+            }),
+            _ => None,
+        };
+    }
     let Expr::Method(_, method, args) = e else {
         return None;
     };
@@ -184,6 +215,7 @@ fn predicate(e: &Expr, names: &Bindings) -> Option<Condition> {
                             == Some(d)
                     })
                     .map(|n| n as u16 * 45),
+                min: None,
                 extra: (rest.len() == 2).then(|| text(&rest[0])),
                 max: rest.last().map(|v| text(resolve(v, names))),
             }

@@ -17,6 +17,11 @@ since your build.
 - Steps, strafes, walking and backing off have an animation in the flowchart
   and the 3D viewer, in every game that has one for them.
 
+### Fixed
+
+- AI charts keep the source move when a cooldown copies its weight to a
+  different move, and show choices passed directly to the move picker.
+
 ## 0.6.7 — 2026-12-26
 
 ### Added

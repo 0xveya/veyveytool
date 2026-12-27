@@ -138,3 +138,41 @@ fn a_global_watch_links_an_interrupt_to_its_animation() {
     };
     assert_eq!(args.last().unwrap(), "90");
 }
+
+#[test]
+fn cooldown_reads_its_argument_even_when_writing_another_act() {
+    let chart = Chart::from_lua(&[page(
+        "Goal.Activate",
+        vec![block(
+            0,
+            &[
+                "w[1] = 60",
+                "w[2] = 5",
+                "w[2] = SetCoolTime(ai, goal, 3210, 4, w[1], 0)",
+                "Common_Battle_Activate(ai, goal, w, f)",
+            ],
+            Jump::Return,
+        )],
+    )]);
+    let mut weights = Weights::default();
+    weights.apply(&chart.pages[0].blocks[&0], |_, _| Some(false), |_| None);
+    assert_eq!(weights.odds().unwrap()[1].chance, 0.5);
+}
+
+#[test]
+fn inline_table_fields_keep_their_order() {
+    let chart = Chart::from_lua(&[page(
+        "Goal.Activate",
+        vec![block(
+            0,
+            &[
+                "Common_Battle_Activate(ai, goal, {[1] = 3, [1] = SetCoolTime(ai, goal, 3005, 5, {[1] = 3}[1], 1)}, {[1] = REGIST_FUNC(ai, goal, Boss_Act01)})",
+            ],
+            Jump::Return,
+        )],
+    )]);
+    let mut weights = Weights::default();
+    weights.apply(&chart.pages[0].blocks[&0], |_, _| Some(true), |_| None);
+    assert_eq!(weights.values[&1], Some(1.));
+    assert_eq!(weights.functions[&1], "Boss_Act01");
+}

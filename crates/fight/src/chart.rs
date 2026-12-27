@@ -88,6 +88,8 @@ pub enum Action {
     },
     Cooldown {
         act: u32,
+        /// The act whose weight is read (sometimes different from the destination).
+        input: u32,
         animation: u32,
         seconds: String,
         during: String,
@@ -146,6 +148,7 @@ pub enum Condition {
         width: String,
         start: Option<u16>,
         extra: Option<String>,
+        min: Option<Box<str>>,
         max: Option<String>,
     },
     HpShare {
