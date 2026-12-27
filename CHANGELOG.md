@@ -24,6 +24,7 @@ since your build.
 - Dark Souls Remastered: Force Phase and Next Phase for the Bell Gargoyles,
   Pinwheel, Sif, the Gaping Dragon, the Centipede Demon, Manus, and Ornstein and
   Smough.
+- Dark Souls II: Force Phase and Next Phase for 23 bosses.
 
 ### Changed
 

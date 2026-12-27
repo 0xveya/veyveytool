@@ -222,6 +222,8 @@ mod darksouls2_controls {
         Command::Value(ValCmd::I32(&darksouls2::target::Health)),
         Command::Value(ValCmd::F32(&darksouls2::target::HealthPercentage)),
         Command::Unit(&darksouls2::target::Kill),
+        Command::Unit(&darksouls2::phases::NextPhase),
+        Command::Value(ValCmd::Phase(&darksouls2::phases::ForcePhase)),
         Command::Value(ValCmd::I32(&darksouls2::target::RepeatAction)),
         Command::Value(ValCmd::F32(&darksouls2::target::Speed)),
         Command::Toggle(&darksouls2::target::NoDamage),

@@ -9,6 +9,8 @@ First Sin (1.0.1 to 1.0.3).
 - **Switches (`code_switch`, `health`)**: `code_switch` swaps a few bytes of game
   code and only touches bytes it knows; `health` holds the flags that the
   `keep_health` and `one_shot` hooks read.
+- **Boss phases (`phases`)**: which phase the target is in, and putting it into
+  another one by its health. Not tried in the game yet.
 - **Travel and progress (`travel`, `bonfire`, `event`, `covenant`, `item`)**:
   bonfire warps, unlocking bonfires, event flags, covenants and item spawns.
 - **Enemy AI (`event::esd`)**: reads the live ezstate (ESD) state of enemies for
