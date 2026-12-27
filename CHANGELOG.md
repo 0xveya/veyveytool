@@ -54,6 +54,8 @@ since your build.
 - In a run through several games, a game you're done with no longer adds hits
   and time to the next one.
 - Changing the character no longer adds to the time of a split.
+- The keys for the next and previous run go through the runs of the game you're
+  playing, also while the app shows another one.
 
 ## 0.6.7 — 2026-12-26
 

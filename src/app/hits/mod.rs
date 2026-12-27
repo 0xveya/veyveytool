@@ -177,6 +177,12 @@ impl Desktop {
     /// Show this run and count in it from now on. The one before stays as it
     /// is.
     pub(super) fn count_run(&mut self, key: &str, cx: &mut Context<Self>) {
+        let game = self.hits_game().to_owned();
+        self.count_run_in(key, game, cx);
+    }
+
+    /// The same, for a run of any game in this one.
+    fn count_run_in(&mut self, key: &str, game: String, cx: &mut Context<Self>) {
         self.finish_splits(cx);
         let Some(run) = self.saves.runs.get(key).cloned() else {
             return;
@@ -186,7 +192,7 @@ impl Desktop {
         let open = game_id(self.context().game);
         let mut games = run.games();
         if games.is_empty() {
-            games.push(self.hits_game());
+            games.push(&game);
         }
         let game = if games.contains(&open) {
             open
@@ -213,12 +219,17 @@ impl Desktop {
         self.feed_overlay();
     }
 
-    /// Show another run: the next one of its game, or one by its name.
-    fn switch_run(&mut self, to: &To, cx: &mut Context<Self>) -> Result<String, String> {
-        let game = self.hits_game().to_owned();
+    /// Show another run: the next one of this game, or one by its name.
+    fn switch_run(
+        &mut self,
+        game: String,
+        to: &To,
+        cx: &mut Context<Self>,
+    ) -> Result<String, String> {
         let runs: Vec<_> = self.saves.runs.of(&game).collect();
         let by = |by: isize| {
-            let at = (self.hit_run()).and_then(|open| runs.iter().position(|r| r.key == open.key));
+            let at =
+                (self.run_of(&game)).and_then(|open| runs.iter().position(|r| r.key == open.key));
             let at = at.map_or(0, |at| at as isize + by);
             runs.get(at.rem_euclid(runs.len().max(1) as isize) as usize)
                 .copied()
@@ -235,7 +246,7 @@ impl Desktop {
             (None, To::Named(name)) => return Err(format!("There's no run called {name}")),
             (None, _) => return Err("There are no runs yet".into()),
         };
-        self.count_run(&key, cx);
+        self.count_run_in(&key, game, cx);
         cx.notify();
         Ok(name)
     }
@@ -423,7 +434,7 @@ impl Desktop {
             .map_err(|error| format!("{error:#}"))
             .and_then(|change| {
                 match &change {
-                    Quick::Run(to) => return self.switch_run(to, cx),
+                    Quick::Run(to) => return self.switch_run(game.clone(), to, cx),
                     Quick::Pause => return Ok(self.pause_hits(cx).into()),
                     _ => {}
                 }
