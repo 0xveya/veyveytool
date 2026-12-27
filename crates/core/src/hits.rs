@@ -180,8 +180,9 @@ pub fn save_tallies(tallies: BTreeMap<String, Tally>) -> Result<()> {
     veyveytool_storage::global()?.save_list(&veyveytool_storage::TALLIES, &list)
 }
 
-/// How many flags a [`Feed`] holds. Whoever reads it is never this far behind.
-const FLAGS: usize = 256;
+/// How many flags a [`Feed`] holds: twice what a game's own list has, so that
+/// whoever reads it misses none of one look.
+const FLAGS: usize = 1024;
 /// Some games put their own code back, which takes a jump out.
 const KEEP: Duration = Duration::from_secs(1);
 const RETRY: Duration = Duration::from_secs(5);
@@ -302,12 +303,7 @@ impl Watch {
         match flags {
             Some(Ok(flags)) => {
                 self.feed.flags_failed = None;
-                for flag in flags {
-                    self.flags += 1;
-                    self.feed.flags.push_back((self.flags, flag));
-                }
-                let old = self.feed.flags.len().saturating_sub(FLAGS);
-                self.feed.flags.drain(..old);
+                self.add_flags(flags);
             }
             Some(Err(error)) => self.feed.flags_failed = Some(error),
             None => {}
@@ -320,6 +316,15 @@ impl Watch {
             Some(Err(error)) => self.feed.counting = Counting::Failed(error),
             None => {}
         }
+    }
+
+    fn add_flags(&mut self, flags: Vec<u32>) {
+        for flag in flags {
+            self.flags += 1;
+            self.feed.flags.push_back((self.flags, flag));
+        }
+        let old = self.feed.flags.len().saturating_sub(FLAGS);
+        self.feed.flags.drain(..old);
     }
 
     fn count(&mut self, counter: Option<&HitCounter>, is_loaded: bool) -> Result<()> {
@@ -409,6 +414,15 @@ mod tests {
         watch.let_go(Game::DarkSouls3, None).unwrap();
         assert!(!watch.wanted);
         assert_ne!(watch.feed.attachment, before);
+    }
+
+    #[test]
+    fn no_flag_of_two_full_looks_is_lost() {
+        let mut watch = Watch::default();
+        watch.add_flags((0..512).collect());
+        watch.add_flags((512..1024).collect());
+        let flags = watch.feed.flags.iter().map(|(_, flag)| *flag);
+        assert!(flags.eq(0..1024));
     }
 
     #[test]

@@ -48,6 +48,7 @@ since your build.
   has no run.
 - Detaching tries harder to leave nothing in the game, and tells you if
   something is left.
+- A split no longer stays open when very much happens in the game at once.
 
 ## 0.6.7 — 2026-12-26
 
