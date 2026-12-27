@@ -51,6 +51,8 @@ since your build.
 - A split no longer stays open when very much happens in the game at once.
 - With 0 seconds between hits, two hits right after each other count as two.
 - A new game starts the time over, even if you had no hits or splits yet.
+- In a run through several games, a game you're done with no longer adds hits
+  and time to the next one.
 
 ## 0.6.7 — 2026-12-26
 

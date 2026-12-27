@@ -76,6 +76,20 @@ const LONGEST_LOOK_MS: u64 = 60_000;
 /// Some flags are set twice for one thing.
 const FLAG_APART_MS: u64 = 5000;
 
+/// Whether the run is through with this game and waits for the next one.
+fn is_over_here(run: &Run, tally: &Tally, game: &str) -> bool {
+    let at = tally.position(run);
+    let here = run.game_of(at);
+    if at >= run.splits.len() || here.is_empty() || here == game {
+        return false;
+    }
+    let was_here = at
+        .checked_sub(1)
+        .is_some_and(|before| run.game_of(before) == game);
+    // Someone who forgot to split is still counted.
+    was_here || !(at..run.splits.len()).any(|split| run.game_of(split) == game)
+}
+
 /// Turns what happens in the game into steps.
 #[derive(Clone, Debug, Default)]
 pub struct Watcher {
@@ -93,7 +107,10 @@ impl Watcher {
     /// What happened since the last look: how many milliseconds were played,
     /// for the split it was in, and then the steps in order.
     pub fn look(&mut self, run: &Run, tally: &Tally, rules: Rules, seen: Seen) -> (u64, Vec<Step>) {
-        let played = self.played(&seen);
+        let mut played = self.played(&seen);
+        if is_over_here(run, tally, seen.game) {
+            played = 0;
+        }
         let first = self.session.replace(seen.session) != Some(seen.session);
         let hits = seen.hits.wrapping_sub(self.hits);
         let runs = seen.runs.wrapping_sub(self.runs);
@@ -132,7 +149,7 @@ impl Watcher {
             let is_new = (self.last_hit).is_none_or(|last| seen.now_ms - last >= rules.apart_ms);
             if is_new {
                 self.last_hit = Some(seen.now_ms);
-                if rules.hits && !after.now.is_done {
+                if rules.hits && !after.now.is_done && !is_over_here(run, &after, seen.game) {
                     // Each on its own if none of them are taken together.
                     let hits = if rules.apart_ms == 0 { hits } else { 1 };
                     let hits = i32::try_from(hits).unwrap_or(1);
@@ -346,6 +363,32 @@ mod tests {
         assert_eq!(game.look(0), [Step::Reset]);
         // Nothing had happened that would make it an attempt.
         assert_eq!((game.tally.now.time_ms, game.tally.attempts), (0, 0));
+    }
+
+    #[test]
+    fn a_game_the_run_is_through_with_counts_nothing_more() {
+        let mut game = Game::new(&[Some(10), Some(20), Some(10)]);
+        for (split, id) in game.run.splits.iter_mut().zip([3, 4, 5]) {
+            split.game = format!("game-{id}");
+        }
+        game.id = "game-3";
+        game.set(10);
+        assert_eq!(game.look(100), [Step::Done(0)]);
+        let time = game.tally.now.time_ms;
+        game.hits += 1;
+        assert_eq!(game.look(9000), []);
+        assert_eq!(game.tally.now.time_ms, time);
+        game.id = "game-4";
+        game.hits += 1;
+        assert_eq!(game.look(9000), [HIT]);
+        assert_eq!(game.tally.now.time_ms, time + 9000);
+        // The split before was forgotten.
+        game.id = "game-5";
+        game.hits += 1;
+        assert_eq!(game.look(9000), [HIT]);
+        game.id = "game-3";
+        game.hits += 1;
+        assert_eq!(game.look(9000), []);
     }
 
     #[test]
