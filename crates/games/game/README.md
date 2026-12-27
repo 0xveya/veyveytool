@@ -16,6 +16,9 @@ What every game crate shares.
   on the player adds one to a counter in the game's memory. They go in all or
   none, only over code that's known, and come out again. A game crate gives the
   routines and a table with their places per version.
+- **Boss phases (`phases`)**: which phase a boss is in, which ones it can be
+  forced into, and the steps that do it. A game crate gives a table of its bosses
+  and how to reach a character.
 - `act_array`, `event_log`, `event_flags`, `map_flags`: act lists for the
   repeat-act tools, the in-game event log reader and where games keep their
   event flags.

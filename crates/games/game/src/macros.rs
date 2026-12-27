@@ -200,6 +200,10 @@ macro_rules! val_cmd {
     (ActArray, $struct_name:ident) => {
         $crate::command::ValCmd::ActArray(&$struct_name)
     };
+
+    (PhaseName, $struct_name:ident) => {
+        $crate::command::ValCmd::Phase(&$struct_name)
+    };
 }
 
 #[macro_export]

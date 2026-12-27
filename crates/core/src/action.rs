@@ -76,6 +76,10 @@ fn prepare_value(
             Command::Value(ValCmd::ActArray(_)) => {
                 validate::<veyveytool_game::act_array::ActArray>(&value)?
             }
+            Command::Value(ValCmd::Phase(_)) => {
+                let name = value.as_deref().context("Supply the name of a phase")?;
+                ensure!(!name.trim().is_empty(), "Supply the name of a phase");
+            }
             Command::Value(ValCmd::F32(_)) => {
                 finite(value.as_deref().context("Supply a value")?)?;
             }

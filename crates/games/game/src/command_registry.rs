@@ -2,6 +2,7 @@ use {
     crate::{
         act_array::ActArray,
         command::{Command, StatCommand, ToggleCommand, UnitCommand, ValCmd},
+        phases::PhaseName,
     },
     anyhow::{anyhow, bail},
 };
@@ -72,6 +73,7 @@ impl CommandAction {
                 ValCmd::U32(v) => v.set(value.parse::<u32>()?),
                 ValCmd::U64(v) => v.set(value.parse::<u64>()?),
                 ValCmd::ActArray(v) => v.set(value.parse::<ActArray>()?),
+                ValCmd::Phase(v) => v.set(value.parse::<PhaseName>()?),
             },
             Self::Stat { command, value } => {
                 let val = value.parse::<u32>()?;

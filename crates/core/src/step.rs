@@ -12,7 +12,7 @@ pub const HINT: &str = "\"up 0.25\" and \"down 0.25\" change it, \"1 or 2\" swit
 /// Whether the command is set to a number.
 pub fn takes_number(command: &Command) -> bool {
     match command {
-        Command::Value(value) => !matches!(value, ValCmd::ActArray(_)),
+        Command::Value(value) => !matches!(value, ValCmd::ActArray(_) | ValCmd::Phase(_)),
         Command::Stat(_) | Command::Option(_) => true,
         Command::Unit(_) | Command::Toggle(_) => false,
     }

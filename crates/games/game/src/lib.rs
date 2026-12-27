@@ -12,6 +12,7 @@ pub mod hits;
 pub mod macros;
 pub mod map_flags;
 pub mod obj_ref;
+pub mod phases;
 pub mod pointer_cache;
 pub mod restore;
 pub mod title_case;

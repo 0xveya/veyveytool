@@ -1,4 +1,8 @@
-use {crate::act_array::ActArray, std::fmt::Display, veyveytool_memory::sys::sys_error::SysResult};
+use {
+    crate::{act_array::ActArray, phases::PhaseName},
+    std::fmt::Display,
+    veyveytool_memory::sys::sys_error::SysResult,
+};
 
 /// Turning on "Repeat Last Action" before the target did anything.
 pub const NOTHING_TO_REPEAT: &str = "The target hasn't attacked yet";
@@ -30,6 +34,7 @@ pub enum ValCmd {
     U32(&'static dyn ValueCommand<u32>),
     U64(&'static dyn ValueCommand<u64>),
     ActArray(&'static dyn ValueCommand<ActArray>),
+    Phase(&'static dyn ValueCommand<PhaseName>),
 }
 
 #[derive(Clone, Copy)]
@@ -105,6 +110,7 @@ impl Display for ValCmd {
             Self::U32(v) => v,
             Self::U64(v) => v,
             Self::ActArray(v) => v,
+            Self::Phase(v) => v,
         };
 
         value.fmt(f)
@@ -120,6 +126,7 @@ impl ValCmd {
             Self::U32(v) => v.key(),
             Self::U64(v) => v.key(),
             Self::ActArray(v) => v.key(),
+            Self::Phase(v) => v.key(),
         }
     }
 }

@@ -208,7 +208,7 @@ impl Mock {
             Command::Toggle(_) => if index % 4 == 1 { "On" } else { "Off" }.into(),
             Command::Stat(_) => (12 + (index * 7) % 30).to_string(),
             Command::Value(ValCmd::F32(_)) => "1.0".into(),
-            Command::Value(ValCmd::ActArray(_)) => String::new(),
+            Command::Value(ValCmd::ActArray(_) | ValCmd::Phase(_)) => String::new(),
             Command::Value(_) => (1500 + index * 250).to_string(),
             Command::Option(_) => "Off".into(),
             Command::Unit(_) => return None,

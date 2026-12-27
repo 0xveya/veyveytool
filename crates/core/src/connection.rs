@@ -55,6 +55,7 @@ pub fn execute(command: &'static Command, input: &str, clear: bool) -> Result<()
 pub fn input_label(command: &Command) -> &'static str {
     match command {
         Command::Value(ValCmd::ActArray(_)) => "Space-separated acts",
+        Command::Value(ValCmd::Phase(_)) => "Name of the phase",
         _ => "Value",
     }
 }
@@ -78,6 +79,7 @@ pub fn read_value(command: &Command) -> Option<String> {
             ValCmd::U32(command) if command.can_get() => command.get().ok()?.to_string(),
             ValCmd::U64(command) if command.can_get() => command.get().ok()?.to_string(),
             ValCmd::ActArray(command) if command.can_get() => command.get().ok()?.to_string(),
+            ValCmd::Phase(command) if command.can_get() => command.get().ok()?.to_string(),
             _ => return None,
         }
         .into(),
