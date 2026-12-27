@@ -38,6 +38,8 @@ since your build.
 - Splits that end with a boss or an event no longer risk a crash at the moment
   counting starts or stops.
 - A save's setting you change during a loading screen stays as you set it.
+- Dark Souls II saves can't bring Fast Quitout any more, as it could stay on
+  after detaching.
 
 ## 0.6.7 — 2026-12-26
 

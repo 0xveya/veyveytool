@@ -12,7 +12,7 @@ const PATIENCE: Duration = Duration::from_secs(5);
 
 /// Settings a save can't bring along: they change the character instead of how
 /// the game behaves, or have to follow the loading screen by themselves.
-const NOT_OFFERED: [&str; 3] = ["all-no-damage", "no-clip", "rune-arc"];
+const NOT_OFFERED: [&str; 2] = ["no-clip", "rune-arc"];
 
 /// What a save of this game can turn on and off, with where that is.
 pub fn offered(game: Game) -> impl Iterator<Item = (Section, &'static str, &'static Command)> {
@@ -24,17 +24,24 @@ pub fn offered(game: Game) -> impl Iterator<Item = (Section, &'static str, &'sta
                 .filter_map(move |command| Some((section, command.key()?, command)))
         })
         .filter(move |(_, key, _)| {
-            // Only Dark Souls turns All No Damage off for every loading screen.
-            let is_safe = *key == "all-no-damage" && game != Game::DarkSouls1;
-            is_safe || !NOT_OFFERED.contains(key)
+            match (*key, game) {
+                // Only Dark Souls turns it off for every loading screen.
+                ("all-no-damage", game) => game != Game::DarkSouls1,
+                // It's only taken out of the game at the next loading screen,
+                // which may be after the app has let go of the game.
+                ("fast-quitout", game) => game != Game::DarkSouls2,
+                (key, _) => !NOT_OFFERED.contains(&key),
+            }
         })
 }
 
 /// What a setting is called, or its command if this version doesn't know it.
 pub fn name(game: Game, command: &str) -> String {
-    offered(game)
-        .find(|(_, key, _)| *key == command)
-        .map_or_else(|| command.to_owned(), |(.., found)| found.to_string())
+    [Section::Player, Section::Utility]
+        .into_iter()
+        .flat_map(|section| catalog::controls(game, section))
+        .find(|control| control.key() == Some(command))
+        .map_or_else(|| command.to_owned(), ToString::to_string)
 }
 
 /// The settings in a game, or what stands for them.
@@ -376,6 +383,10 @@ mod tests {
             assert_eq!(keys.len(), count, "{game}");
             assert!(!keys.contains(&"rune-arc") && !keys.contains(&"no-clip"));
         }
+        // Dark Souls II needs a loading screen to put it back.
+        let has = |game| offered(game).any(|(_, key, _)| key == "fast-quitout");
+        assert!(has(Game::DarkSouls1) && !has(Game::DarkSouls2));
+        assert_eq!(name(Game::DarkSouls2, "fast-quitout"), "Fast Quitout");
         assert_eq!(name(GAME, DEATH), "No Death");
         assert_eq!(name(GAME, "from-later"), "from-later");
     }
