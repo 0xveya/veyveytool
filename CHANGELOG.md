@@ -37,6 +37,7 @@ since your build.
   game's memory.
 - Splits that end with a boss or an event no longer risk a crash at the moment
   counting starts or stops.
+- A save's setting you change during a loading screen stays as you set it.
 
 ## 0.6.7 — 2026-12-26
 

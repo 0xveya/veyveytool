@@ -131,6 +131,8 @@ pub struct Keeper {
     /// What the save that was loaded last wants, per game.
     wanted: Vec<(Game, Vec<(String, bool)>)>,
     held: Vec<Held>,
+    /// The save hasn't been in the game yet.
+    is_new: bool,
     /// The character is still the one from before the save was loaded.
     is_old: bool,
     /// What's wanted was compared with this character since then.
@@ -151,6 +153,7 @@ impl Keeper {
         });
         self.wanted.push((game, known.collect()));
         self.is_old = is_playing;
+        self.is_new = true;
         self.since = None;
         self.unread.clear();
     }
@@ -159,8 +162,8 @@ impl Keeper {
     pub fn by_hand(&mut self, game: Game, command: &str) {
         self.held.retain(|held| held.command != command);
         self.unread.retain(|(other, _)| other != command);
-        // The next save's settings still count.
-        if self.since.is_some() {
+        // Those of a save that isn't in the game yet still count.
+        if !self.is_new {
             for (_, wanted) in self.wanted.iter_mut().filter(|(other, _)| *other == game) {
                 wanted.retain(|(other, _)| other != command);
             }
@@ -195,6 +198,7 @@ impl Keeper {
             let wanted = (self.wanted.iter()).find(|(other, _)| *other == game);
             self.unread = wanted.map(|(_, wanted)| wanted.clone()).unwrap_or_default();
             self.since = Some(now);
+            self.is_new = false;
             let unread = &self.unread;
             let gone =
                 (self.held).extract_if(.., |held| !unread.iter().any(|(c, _)| *c == held.command));
@@ -441,6 +445,26 @@ mod tests {
         session.load(&[(DEATH, false)]);
         assert!(!session.is_on(DEATH));
         session.load(&[]);
+        assert!(session.is_on(DEATH));
+    }
+
+    #[test]
+    fn what_the_user_changes_behind_a_loading_screen_stays_too() {
+        let mut session = Session::new(&[(DEATH, false)]);
+        session.load(&[(DEATH, true)]);
+        session.poll(Character::Away);
+        session.game.on.insert(DEATH.into(), false);
+        session.keeper.by_hand(GAME, DEATH);
+        assert!(session.poll(Character::Ready).is_empty());
+        assert!(!session.is_on(DEATH));
+
+        // But a save that was just loaded still brings its own.
+        session
+            .keeper
+            .want(GAME, &[Setting::new(DEATH, true)], true);
+        session.poll(Character::Away);
+        session.keeper.by_hand(GAME, DEATH);
+        session.poll(Character::Ready);
         assert!(session.is_on(DEATH));
     }
 
