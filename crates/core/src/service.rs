@@ -426,8 +426,9 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                 state.fights.release();
                 state.damage = None;
                 if state.snapshot.connection.is_some() {
-                    state.let_go_of_settings();
-                    state.stop_hits();
+                    for problem in state.let_go() {
+                        eprintln!("{problem}");
+                    }
                     attached::detach();
                 }
             });
@@ -895,25 +896,26 @@ impl State {
         }
     }
 
-    /// Put back what saves changed, while the game can still be reached.
-    fn let_go_of_settings(&mut self) {
+    /// Put back what saves changed and take the hit counter out, while the
+    /// game can still be reached. Tells what's still in it.
+    fn let_go(&mut self) -> Vec<String> {
+        let mut problems = Vec::new();
         let mut switches = crate::save_settings::InGame(self.game);
-        self.keeper
-            .let_go(self.snapshot.player_loaded, &mut switches);
+        let is_playing = self.snapshot.player_loaded;
+        let changes = self.keeper.let_go(is_playing, &mut switches);
+        if !changes.failed.is_empty() {
+            problems.push(changes.describe(self.game));
+        }
+        if let Err(error) = self.hits.let_go(self.game, self.events.as_mut()) {
+            problems.push(format!("The hit counter is still in the game: {error:#}"));
+        }
+        self.publish_hits();
+        problems
     }
 
     fn poll_hits(&mut self) {
         let is_loaded = self.snapshot.player_loaded;
         (self.hits).poll(self.game, is_loaded, self.events.as_mut());
-        self.publish_hits();
-    }
-
-    fn stop_hits(&mut self) {
-        if let Err(error) = self.hits.stop(self.game, self.events.as_mut()) {
-            let message = format!("The hit counter is still in the game: {error:#}");
-            self.snapshot.notify(message, true);
-        }
-        self.hits.reset();
         self.publish_hits();
     }
 

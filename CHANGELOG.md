@@ -46,6 +46,8 @@ since your build.
   work right away. If it doesn't work for long, you're told.
 - Attaching to another game no longer starts the hit counter there if that game
   has no run.
+- Detaching tries harder to leave nothing in the game, and tells you if
+  something is left.
 
 ## 0.6.7 — 2026-12-26
 

@@ -152,6 +152,35 @@ fn counting_is_asked_for_in_one_attached_game_only() {
 }
 
 #[test]
+fn detaching_says_what_is_left_in_the_game() {
+    use crate::save_settings::{Character, Setting, Switches};
+
+    /// It works now, but not once it's let go of.
+    struct On(bool);
+    impl Switches for On {
+        fn is_on(&self, _: &str) -> Option<bool> {
+            Some(self.0)
+        }
+        fn set(&mut self, _: &str, on: bool) -> anyhow::Result<()> {
+            self.0 = on;
+            Ok(())
+        }
+    }
+    let mut state = attached(Game::DarkSouls3);
+    state.snapshot.player_loaded = true;
+    let wanted = [Setting::new("no-death", true)];
+    state.keeper.want(Game::DarkSouls3, &wanted, false);
+    let now = std::time::Instant::now();
+    (state.keeper).poll(state.game, Character::Ready, now, &mut On(false));
+    refused(
+        &mut state,
+        Request::Detach,
+        "Detached, but not cleanly. Couldn't change No Death",
+    );
+    assert_eq!(state.snapshot.connection, None);
+}
+
+#[test]
 fn requests_for_another_game_or_process_are_refused() {
     let mut state = attached(Game::DarkSouls3);
     refused(

@@ -188,6 +188,10 @@ const RETRY: Duration = Duration::from_secs(5);
 /// An effect that drains health all the time is one hit per this long.
 const DRAIN: Duration = Duration::from_secs(20);
 
+/// How often to try to take the counter out of a game before it's let go of.
+const STOP_TRIES: u32 = 10;
+const STOP_WAIT: Duration = Duration::from_millis(30);
+
 /// Whether hits are counted on their own.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Counting {
@@ -342,6 +346,22 @@ impl Watch {
         Ok(())
     }
 
+    /// Takes everything out before the game is let go of, and tries hard to, as
+    /// nobody does it later.
+    pub fn let_go(&mut self, game: Game, mut events: Option<&mut Events>) -> Result<()> {
+        let mut tries = 1;
+        let out = loop {
+            let out = self.stop(game, events.as_deref_mut());
+            if out.is_ok() || tries == STOP_TRIES {
+                break out;
+            }
+            tries += 1;
+            std::thread::sleep(STOP_WAIT);
+        };
+        self.reset();
+        out
+    }
+
     /// Takes everything out of the game again. The error is also in the feed.
     pub fn stop(&mut self, game: Game, events: Option<&mut Events>) -> Result<()> {
         if self.feed.counting == Counting::Off {
@@ -386,7 +406,7 @@ mod tests {
             ..Watch::default()
         };
         let before = watch.feed.attachment;
-        watch.reset();
+        watch.let_go(Game::DarkSouls3, None).unwrap();
         assert!(!watch.wanted);
         assert_ne!(watch.feed.attachment, before);
     }

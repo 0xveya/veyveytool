@@ -17,7 +17,7 @@ impl State {
                 self.snapshot.scanned = true;
             }
             Request::Attach(pid) => self.attach(pid).await?,
-            Request::Detach => self.detach(),
+            Request::Detach => self.detach()?,
             Request::CountHits(on) => {
                 if self.snapshot.connection.is_some() {
                     self.hits.wanted = on;
@@ -218,14 +218,14 @@ impl State {
         failed.map_or(Ok(()), |failed| Err(failed.into()))
     }
 
-    fn detach(&mut self) {
+    /// An error tells what's still in the game, which is let go of either way.
+    fn detach(&mut self) -> Result<()> {
         self.flask = None;
         self.map_watches.clear();
         self.map_last_poll = None;
         self.snapshot.map = None;
         self.cancel_spawn();
-        self.let_go_of_settings();
-        self.stop_hits();
+        let problems = self.let_go();
         // Takes its hook out while the game is still attached.
         self.damage = None;
         self.fights.release();
@@ -237,6 +237,12 @@ impl State {
         self.snapshot.target = None;
         self.snapshot.player_effects.clear();
         self.snapshot.values.clear();
+        ensure!(
+            problems.is_empty(),
+            "Detached, but not cleanly. {}",
+            problems.join(". ")
+        );
+        Ok(())
     }
 
     fn control(&mut self, section: Section, index: usize, input: &str, clear: bool) -> Result<()> {
