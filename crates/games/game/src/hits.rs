@@ -183,15 +183,23 @@ impl HitCounter {
             self.forget_passing(block)?;
             block
         } else {
-            // Before the slot points to another block, which is the only way
-            // to find these jumps again.
-            old.take_out()?;
-            let block = (self.allocate)(BLOCK, slot)?;
+            let block = match old.unused() {
+                Some(block) => block,
+                None => {
+                    // Before the slot points to another block, which is the
+                    // only way to find these jumps again.
+                    old.take_out()?;
+                    let block = (self.allocate)(BLOCK, slot)?;
+                    // Found again from here on, whatever goes wrong next.
+                    sys::write_bytes(block, &[0; CODE as usize])?;
+                    sys::write(block, MAGIC)?;
+                    block
+                }
+            };
             let code = self.build(block, &table, &mut places)?;
             sys::write_bytes(block + PLACES, &remember(&places))?;
             sys::write_bytes(block + CODE, &code)?;
             sys::write(block + 8, hash(&code))?;
-            sys::write(block, MAGIC)?;
             block
         };
         let new = Installed {
@@ -303,7 +311,8 @@ impl HitCounter {
         installed.jump()
     }
 
-    /// Takes the routines out of the game's code again.
+    /// Takes the routines out of the game's code again. Their block stays, as
+    /// a thread may still return into it, and is used again the next time.
     pub fn remove(&self) -> Result<()> {
         let Some(installed) = installed() else {
             return Ok(());
@@ -430,6 +439,12 @@ impl Old {
             block: Some(block),
             places,
         })
+    }
+
+    /// The block if no code was ever finished in it, so nothing can run there.
+    fn unused(&self) -> Option<u64> {
+        self.block
+            .filter(|block| sys::read::<u64>(*block + 8).is_ok_and(|hash| hash == 0))
     }
 
     /// Whether a jump at `site` goes into this block.
@@ -745,6 +760,29 @@ mod tests {
     }
 
     #[test]
+    fn a_block_is_used_again() {
+        game(DarkSouls3Version::Version1_15_2).run(|| {
+            for _ in 0..3 {
+                COUNTER.install().unwrap();
+                COUNTER.remove().unwrap();
+            }
+            assert_eq!(sys::read::<u64>(SLOT + 8).unwrap(), BLOCK_AT);
+        });
+    }
+
+    #[test]
+    fn a_block_that_was_never_finished_is_filled_later() {
+        game(DarkSouls3Version::Version1_15_2).run(|| {
+            sys::write(SLOT, BLOCK_AT).unwrap();
+            sys::write(SLOT + 8, BLOCK_AT).unwrap();
+            sys::write(BLOCK_AT, MAGIC).unwrap();
+            COUNTER.install().unwrap();
+            assert_eq!(sys::read::<u64>(SLOT).unwrap(), BLOCK_AT);
+            assert_eq!(COUNTER.read().unwrap(), Some(Counts::default()));
+        });
+    }
+
+    #[test]
     fn a_restored_place_gets_its_jump_again() {
         game(DarkSouls3Version::Version1_15_2).run(|| {
             COUNTER.install().unwrap();
@@ -779,7 +817,7 @@ mod tests {
             assert_eq!(COUNTER.read().unwrap().unwrap().hits, 7);
 
             // Another version of the routines replaces them in a new block.
-            sys::write(BLOCK_AT + 8, 0u64).unwrap();
+            sys::write(BLOCK_AT + 8, 1u64).unwrap();
             reattach();
             COUNTER.install().unwrap();
             assert_eq!(COUNTER.read().unwrap().unwrap().hits, 0);

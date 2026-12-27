@@ -33,6 +33,8 @@ since your build.
 - The hit counter only changes the game's code once every part of the game is
   known to stand still. Before, it could crash the game in rare cases.
 - If the hit counter can't start, nothing of it stays in the game.
+- Starting the hit counter over and over no longer takes more and more of the
+  game's memory.
 
 ## 0.6.7 — 2026-12-26
 
