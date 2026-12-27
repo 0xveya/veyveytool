@@ -40,6 +40,8 @@ since your build.
 - A save's setting you change during a loading screen stays as you set it.
 - Dark Souls II saves can't bring Fast Quitout any more, as it could stay on
   after detaching.
+- Dark Souls: showing dark areas is no longer undone by a save that brings its
+  own Filter Override.
 
 ## 0.6.7 — 2026-12-26
 

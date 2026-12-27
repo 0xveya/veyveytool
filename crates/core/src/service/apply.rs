@@ -90,9 +90,16 @@ impl State {
                         || matches!(action, crate::ds1_practice::Action::Shortcuts(_)),
                     "Select Dark Souls Remastered first"
                 );
+                let control = match &action {
+                    crate::ds1_practice::Action::Toggle(preference) => preference.control(),
+                    _ => None,
+                };
                 let result = self.practice(action).await;
                 self.snapshot.ds1_settings = self.ds1.settings.clone();
                 result?;
+                if let Some(control) = control {
+                    self.keeper.by_hand(self.game, control);
+                }
                 self.snapshot.ds1_event = self.ds1.last_event;
                 return Ok(self.ds1.notice.take().unwrap_or(acknowledgement));
             }

@@ -233,6 +233,11 @@ impl Preference {
         Self::GamepadLockOn,
     ];
 
+    /// The control that this one sets along with others.
+    pub fn control(self) -> Option<&'static str> {
+        matches!(self, Self::VisibleDarkAreas).then_some("filter-override")
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::HealOverTime => "Heal over time",
@@ -804,6 +809,14 @@ fn prepare_lock_on_pad() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_save_can_have_the_control_a_preference_sets() {
+        let mut offered = crate::save_settings::offered(veyveytool_games::Game::DarkSouls1);
+        let control = Preference::VisibleDarkAreas.control().unwrap();
+        assert!(offered.any(|(_, key, _)| key == control));
+        assert_eq!(Preference::TargetPolling.control(), None);
+    }
 
     #[test]
     fn act_names_round_trip_per_enemy_and_reset() {
