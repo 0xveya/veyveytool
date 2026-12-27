@@ -898,7 +898,8 @@ impl State {
     /// Put back what saves changed, while the game can still be reached.
     fn let_go_of_settings(&mut self) {
         let mut switches = crate::save_settings::InGame(self.game);
-        self.keeper.let_go(&mut switches);
+        self.keeper
+            .let_go(self.snapshot.player_loaded, &mut switches);
     }
 
     fn poll_hits(&mut self) {

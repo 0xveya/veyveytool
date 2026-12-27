@@ -481,7 +481,7 @@ impl Mock {
             Request::SaveSettings(game, settings) => self.load_save(*game, settings),
             Request::Detach => {
                 let mut keeper = std::mem::take(&mut self.keeper);
-                keeper.let_go(&mut Values(self, game));
+                keeper.let_go(true, &mut Values(self, game));
                 self.keeper = keeper;
                 self.attached = false;
                 "Mock: detached".into()

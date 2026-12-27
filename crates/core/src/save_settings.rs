@@ -10,6 +10,10 @@ pub use veyveytool_saves::meta::Setting;
 /// that's given up on.
 const PATIENCE: Duration = Duration::from_secs(5);
 
+/// How often to try to put something back before the game is let go of.
+const LAST_TRIES: u32 = 10;
+const LAST_WAIT: Duration = Duration::from_millis(20);
+
 /// Settings a save can't bring along: they change the character instead of how
 /// the game behaves, or have to follow the loading screen by themselves.
 const NOT_OFFERED: [&str; 2] = ["no-clip", "rune-arc"];
@@ -98,6 +102,53 @@ struct Held {
     lost: Option<Instant>,
 }
 
+/// A setting to put back as it was before a save changed it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Owed {
+    held: Held,
+    since: Instant,
+    /// It was set, but maybe not taken.
+    is_set: bool,
+    /// The user knows that it doesn't work.
+    is_told: bool,
+}
+
+impl Owed {
+    fn new(held: Held, since: Instant) -> Self {
+        Self {
+            held,
+            since,
+            is_set: false,
+            is_told: false,
+        }
+    }
+
+    /// Whether that's settled: it's back, or someone else changed it since.
+    fn put_back(&mut self, switches: &mut impl Switches, changes: &mut Changes) -> bool {
+        let Held {
+            command,
+            on,
+            before,
+            ..
+        } = &self.held;
+        if before == on {
+            return true;
+        }
+        if switches.is_on(command) == Some(*on) && switches.set(command, *before).is_ok() {
+            self.is_set = true;
+        }
+        match switches.is_on(command) {
+            Some(now) if now != *on => {
+                if self.is_set {
+                    changes.put_back.push((command.clone(), *before));
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
 /// What became of the settings, to tell the user.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Changes {
@@ -138,6 +189,8 @@ pub struct Keeper {
     /// What the save that was loaded last wants, per game.
     wanted: Vec<(Game, Vec<(String, bool)>)>,
     held: Vec<Held>,
+    /// Tried until it works.
+    owed: Vec<Owed>,
     /// The save hasn't been in the game yet.
     is_new: bool,
     /// The character is still the one from before the save was loaded.
@@ -168,6 +221,7 @@ impl Keeper {
     /// The user changed it, so from now on it's theirs.
     pub fn by_hand(&mut self, game: Game, command: &str) {
         self.held.retain(|held| held.command != command);
+        self.owed.retain(|owed| owed.held.command != command);
         self.unread.retain(|(other, _)| other != command);
         // Those of a save that isn't in the game yet still count.
         if !self.is_new {
@@ -209,11 +263,10 @@ impl Keeper {
             let unread = &self.unread;
             let gone =
                 (self.held).extract_if(.., |held| !unread.iter().any(|(c, _)| *c == held.command));
-            for held in gone.collect::<Vec<_>>() {
-                put_back(&held, switches, &mut changes);
-            }
+            self.owed.extend(gone.map(|held| Owed::new(held, now)));
         }
         self.take(now, switches, &mut changes);
+        self.repay(now, switches, &mut changes);
         self.keep(now, switches, &mut changes);
         changes
     }
@@ -230,6 +283,21 @@ impl Keeper {
                 }
                 continue;
             }
+            let owed = self
+                .owed
+                .iter()
+                .position(|owed| owed.held.command == command);
+            if let Some(owed) = owed {
+                // As it was before the first save that changed it.
+                let held = self.owed.swap_remove(owed).held;
+                changes.set.push((command, on));
+                self.held.push(Held {
+                    on,
+                    lost: None,
+                    ..held
+                });
+                continue;
+            }
             match switches.is_on(&command) {
                 Some(before) => {
                     changes.set.push((command.clone(), on));
@@ -244,6 +312,21 @@ impl Keeper {
                 None => self.unread.push((command, on)),
             }
         }
+    }
+
+    /// Put back what the last save changed. It's said once if that doesn't
+    /// work, and still tried.
+    fn repay(&mut self, now: Instant, switches: &mut impl Switches, changes: &mut Changes) {
+        self.owed.retain_mut(|owed| {
+            if owed.put_back(switches, changes) {
+                return false;
+            }
+            if !owed.is_told && now.duration_since(owed.since) > PATIENCE {
+                owed.is_told = true;
+                changes.failed.push(owed.held.command.clone());
+            }
+            true
+        });
     }
 
     /// Set again what the game changed, as it does for a new character.
@@ -266,12 +349,26 @@ impl Keeper {
     }
 
     /// Put everything back before the game is let go of. The save still wants
-    /// its settings if the game is attached again.
-    pub fn let_go(&mut self, switches: &mut impl Switches) -> Changes {
+    /// its settings if the game is attached again. Without a character there
+    /// may be nothing left that could be put back.
+    pub fn let_go(&mut self, is_playing: bool, switches: &mut impl Switches) -> Changes {
         let mut changes = Changes::default();
-        for held in std::mem::take(&mut self.held) {
-            put_back(&held, switches, &mut changes);
+        let now = Instant::now();
+        let mut owed = std::mem::take(&mut self.owed);
+        owed.extend(self.held.drain(..).map(|held| Owed::new(held, now)));
+        for tries in 1..=LAST_TRIES {
+            owed.retain_mut(|owed| !owed.put_back(switches, &mut changes));
+            if !is_playing {
+                owed.retain(|owed| switches.is_on(&owed.held.command).is_some());
+            }
+            if owed.is_empty() {
+                break;
+            }
+            if tries < LAST_TRIES {
+                std::thread::sleep(LAST_WAIT);
+            }
         }
+        (changes.failed).extend(owed.into_iter().map(|owed| owed.held.command));
         self.forget();
         changes
     }
@@ -279,20 +376,10 @@ impl Keeper {
     /// The game is gone, and its settings with it.
     pub fn forget(&mut self) {
         self.held.clear();
+        self.owed.clear();
         self.unread.clear();
         self.is_old = false;
         self.since = None;
-    }
-}
-
-/// Unless someone else changed it since.
-fn put_back(held: &Held, switches: &mut impl Switches, changes: &mut Changes) {
-    if held.before == held.on || switches.is_on(&held.command) != Some(held.on) {
-        return;
-    }
-    match switches.set(&held.command, held.before) {
-        Ok(()) => changes.put_back.push((held.command.clone(), held.before)),
-        Err(_) => changes.failed.push(held.command.clone()),
     }
 }
 
@@ -480,6 +567,51 @@ mod tests {
     }
 
     #[test]
+    fn what_cant_be_put_back_at_once_is_tried_until_it_works() {
+        let mut session = Session::new(&[(DEATH, false)]);
+        session.load(&[(DEATH, true)]);
+        // It can't be read for a moment.
+        session.keeper.want(GAME, &[], true);
+        session.poll(Character::Away);
+        session.game.on.clear();
+        assert!(session.poll(Character::Ready).is_empty());
+        session.game.on.insert(DEATH.into(), true);
+        let changes = session.poll(Character::Ready);
+        assert_eq!(changes.put_back, list(&[(DEATH, false)]));
+        assert!(!session.is_on(DEATH));
+
+        // It can't be changed for long.
+        session.load(&[(DEATH, true)]);
+        session.game.is_stuck = true;
+        session.load(&[]);
+        let told: Vec<_> = (0..200)
+            .flat_map(|_| session.poll(Character::Ready).failed)
+            .collect();
+        assert_eq!(told, [DEATH]);
+        // The next save goes on from how it was at first.
+        session.game.is_stuck = false;
+        session.load(&[(DEATH, true)]);
+        assert!(session.is_on(DEATH));
+        assert_eq!(
+            session.load(&[]).put_back,
+            list(&[(DEATH, false)]),
+            "not as the save before had it"
+        );
+    }
+
+    #[test]
+    fn letting_go_tells_what_is_left() {
+        for (is_playing, left) in [(true, vec![DEATH, STAMINA]), (false, vec![DEATH])] {
+            let mut session = Session::new(&[(DEATH, false), (STAMINA, false)]);
+            session.load(&[(DEATH, true), (STAMINA, true)]);
+            session.game.is_stuck = true;
+            session.game.on.remove(STAMINA);
+            let changes = session.keeper.let_go(is_playing, &mut session.game);
+            assert_eq!(changes.failed, left);
+        }
+    }
+
+    #[test]
     fn letting_go_puts_everything_back_and_attaching_brings_it_again() {
         let mut session = Session::new(&[(DEATH, false)]);
         // Loaded before the game was started.
@@ -487,7 +619,7 @@ mod tests {
         session.keeper.want(GAME, &wanted, false);
         assert!(!session.poll(Character::Ready).is_empty());
         assert_eq!(session.keeper.held().collect::<Vec<_>>(), [(DEATH, true)]);
-        let changes = session.keeper.let_go(&mut session.game);
+        let changes = session.keeper.let_go(true, &mut session.game);
         assert_eq!(changes.put_back, list(&[(DEATH, false)]));
         assert_eq!(session.keeper.held().count(), 0);
         assert!(!session.is_on(DEATH));
