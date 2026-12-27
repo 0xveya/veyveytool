@@ -14,7 +14,7 @@ use veyveytool_core::maps::{
 use veyveytool_core::{
     game::{Command, ValCmd},
     save_settings::{self, Keeper},
-    target::{Effect, Gauge, ResistanceMeter, Target},
+    target::{Choice, Effect, Gauge, ResistanceMeter, Target},
 };
 
 fn key(game: Game, section: Section, index: usize) -> (String, usize) {
@@ -49,6 +49,8 @@ pub(super) struct Mock {
     values: HashMap<(String, usize), String>,
     /// The act a Practice/Repeat request asked for, shown as repeating.
     repeating: Option<u32>,
+    /// The phase the target was forced into.
+    phase: Option<&'static str>,
     skin: veyveytool_core::ds1_skin::Settings,
     skin_color: Option<veyveytool_core::ds1_skin::Rgb>,
     logging: bool,
@@ -134,6 +136,27 @@ impl Fight {
     }
 }
 
+/// The phases of the enemy that is targeted here, in the one that was forced.
+fn phases(game: Game, forced: Option<&str>) -> Vec<Choice> {
+    let (names, forms): (&[_], _) = match game {
+        // The Soul of Cinder changes between all but the last one.
+        Game::DarkSouls3 => (&["Sword", "Lance", "Curved sword", "Staff", "Gwyn"], 4),
+        Game::DarkSouls2 | Game::EldenRing => (&["Phase 1", "Phase 2"], 0),
+        _ => (&[], 0),
+    };
+    let now = (names.iter())
+        .position(|name| Some(*name) == forced)
+        .unwrap_or_default();
+    (names.iter().enumerate())
+        .map(|(index, name)| Choice {
+            name,
+            now: index == now,
+            can_force: index > now || (index != now && now < forms),
+            assumed: game == Game::DarkSouls2,
+        })
+        .collect()
+}
+
 /// The made-up values, as settings a save can change.
 struct Values<'a>(&'a mut Mock, Game);
 
@@ -179,6 +202,7 @@ impl Mock {
             attached: true,
             values: HashMap::new(),
             repeating: None,
+            phase: None,
             skin: Default::default(),
             skin_color: None,
             logging: false,
@@ -433,6 +457,7 @@ impl Mock {
             distance: Some(fight.distance),
             // Elden Ring doesn't tell.
             angle: (game != Game::EldenRing).then_some(fight.angle),
+            phases: phases(game, self.phase),
         });
         if game == Game::DarkSouls1 {
             snapshot.ds1_soul_level = Some(42);
@@ -493,6 +518,10 @@ impl Mock {
                     Some(a) => format!("Mock: repeating act {a}"),
                     None => "Mock: stopped repeating".into(),
                 }
+            }
+            Request::ForcePhase(name) => {
+                self.phase = Some(name);
+                format!("Mock: {}", request.acknowledgement(game))
             }
             Request::Ds1Practice(veyveytool_core::ds1_practice::Action::Skin(action)) => {
                 use veyveytool_core::ds1_skin::Action as Skin;

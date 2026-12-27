@@ -59,6 +59,10 @@ pub enum Step {
     Facts {
         game: Game,
     },
+    /// The phases of the targeted boss, and which one it is in.
+    Phases {
+        game: Game,
+    },
     /// Automatic progress: boss kills, lit bonfires, unlocked graces.
     Progress {
         game: Game,
@@ -137,6 +141,9 @@ Batch steps, one per line (# starts a comment):
   flag <game> <id> [on|off]         read or set an event flag (ds1),
                                     e.g. flag ds1 3 off  (respawn Bell Gargoyles)
   item <game> <name> [count]        spawn an item, e.g. item ds1 \"Homeward Bone\" 5
+  phases <game>                     the phases of the boss you target: which one it is
+                                    in, and which it can be put into with e.g.
+                                    run ds3 target-phase Gwyn  (or target-next-phase)
   progress <game>
   facts <game>
   hits <game> on|off
@@ -267,6 +274,7 @@ pub fn parse_words(words: &[String]) -> Result<Step> {
             }
         }
         "progress" => Step::Progress { game: game()? },
+        "phases" => Step::Phases { game: game()? },
         "facts" => Step::Facts { game: game()? },
         "hits" => Step::Hits {
             game: game()?,
@@ -571,6 +579,7 @@ impl Session {
                 let on = if *on { "on" } else { "off" };
                 serde_json::from_str(&self.command(*game, "@hits", Some(on.into()))?)?
             }
+            Step::Phases { game } => serde_json::from_str(&self.command(*game, "@phases", None)?)?,
             Step::Facts { game } => serde_json::from_str(&self.command(*game, "@facts", None)?)?,
             Step::Progress { game } => {
                 serde_json::from_str(&self.command(*game, "@progress", None)?)?
@@ -899,6 +908,25 @@ mod tests {
         );
         // Refused before anything is attached to.
         assert!(parse("record er maybe").is_err());
+    }
+
+    #[test]
+    fn phases_are_listed_and_forced_by_name() {
+        assert_eq!(
+            parse("phases ds3").unwrap(),
+            Some(Step::Phases {
+                game: Game::DarkSouls3
+            })
+        );
+        assert!(parse("phases").is_err());
+        assert_eq!(
+            parse("run er target-phase \"Phase 2.5\"").unwrap(),
+            Some(Step::Run {
+                game: Game::EldenRing,
+                name: "target-phase".into(),
+                value: Some("Phase 2.5".into())
+            })
+        );
     }
 
     #[test]

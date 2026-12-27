@@ -82,6 +82,22 @@ impl State {
                 }
                 serde_json::json!({ "counting": self.hits.wanted })
             }
+            "@phases" => {
+                self.ensure_ready()?;
+                let phases = target::phases(self.game)?;
+                serde_json::json!({
+                    "phases": (phases.iter())
+                        .map(|phase| {
+                            serde_json::json!({
+                                "name": phase.name,
+                                "now": phase.now,
+                                "can_force": phase.can_force,
+                                "assumed": phase.assumed,
+                            })
+                        })
+                        .collect::<Vec<_>>(),
+                })
+            }
             "@facts" => serde_json::to_value(self.facts()?)?,
             "@warp" => {
                 let query = command.value.as_deref().context("Supply a warp target")?;

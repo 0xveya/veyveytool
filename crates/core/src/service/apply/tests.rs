@@ -117,6 +117,11 @@ fn requests_that_need_a_game_are_refused_without_one() {
     );
     refused(
         &mut state,
+        Request::ForcePhase("Phase 2"),
+        "Attach to a game first",
+    );
+    refused(
+        &mut state,
         watch(GameEdition::EldenRing, 7),
         "Attach to the requested game process before observing its map",
     );

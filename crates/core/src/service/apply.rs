@@ -142,6 +142,11 @@ impl State {
                 self.ensure_attached()?;
                 crate::target::repeat_act(self.game, act)?;
             }
+            Request::ForcePhase(name) => {
+                self.ensure_attached()?;
+                self.ensure_ready()?;
+                crate::target::force_phase(self.game, name)?;
+            }
             Request::Covenant(value) => {
                 ensure!(
                     self.snapshot.connection.is_some() && self.game == Game::DarkSouls2,

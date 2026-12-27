@@ -27,6 +27,8 @@ since your build.
 - Dark Souls II: Force Phase and Next Phase for 23 bosses.
 - Bloodborne: Force Phase and Next Phase for the Blood-starved Beast, Father
   Gascoigne, Laurence and Ludwig. Untested, by the health that guides give.
+- `veyveytool agent phases <game>` lists the phases of the boss you target: which
+  one it is in and which it can be put into.
 
 ### Changed
 

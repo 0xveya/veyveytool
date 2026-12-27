@@ -143,6 +143,8 @@ pub enum Request {
     Covenant(u8),
     /// Make the enemy you target repeat an act, or pick by itself again.
     RepeatAct(Option<u32>),
+    /// Put the boss you target into one of its [phases](crate::target::phases).
+    ForcePhase(&'static str),
     Ds1Practice(crate::ds1_practice::Action),
     /// Change a game's startup spawn. A settings change: no attachment needed.
     StartupSpawn(Game, crate::startup_spawn::Change),
@@ -208,6 +210,7 @@ impl Request {
             .into(),
             Self::Covenant(_) => "Covenant changed".into(),
             Self::RepeatAct(Some(act)) => format!("Repeats act {act}"),
+            Self::ForcePhase(name) => format!("Forced {name}"),
             Self::RepeatAct(None) => "Picks by itself again".into(),
             Self::Ds1Practice(crate::ds1_practice::Action::Skin(_)) => "Skin color changed".into(),
             Self::Ds1Practice(crate::ds1_practice::Action::Shortcuts(_)) => String::new(),

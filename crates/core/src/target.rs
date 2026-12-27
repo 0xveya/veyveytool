@@ -1,4 +1,5 @@
 use anyhow::Context as _;
+pub use veyveytool_game::phases::Choice;
 use veyveytool_games::{Game, bloodborne, darksouls1, darksouls2, darksouls3, eldenring};
 #[derive(Clone, Default)]
 pub struct Target {
@@ -23,6 +24,8 @@ pub struct Target {
     pub distance: Option<f32>,
     /// Where you stand around it: degrees clockwise from its front.
     pub angle: Option<f32>,
+    /// In the order they are fought, empty for most enemies.
+    pub phases: Vec<Choice>,
 }
 
 #[derive(Clone)]
@@ -230,7 +233,31 @@ fn read_ds3() -> Option<Target> {
     })
 }
 
+/// The phases of the boss you target, none if it has only one.
+pub fn phases(game: Game) -> anyhow::Result<Vec<Choice>> {
+    match game {
+        Game::DarkSouls1 => darksouls1::phases::current(),
+        Game::DarkSouls2 => darksouls2::phases::current(),
+        Game::DarkSouls3 => darksouls3::phases::current(),
+        Game::Bloodborne => bloodborne::phases::current(),
+        Game::EldenRing => eldenring::phases::current(),
+    }
+}
+
+/// Puts the enemy you target into the phase with this name.
+pub fn force_phase(game: Game, name: &str) -> anyhow::Result<()> {
+    let command = (veyveytool_games::commands(game).get_command("target-phase"))
+        .context("This game has no phases to choose from")?;
+    crate::action::prepare(command, Some(name.into()))?()
+}
+
 pub fn read(game: Game) -> Option<Target> {
+    let mut target = read_character(game)?;
+    target.phases = phases(game).unwrap_or_default();
+    Some(target)
+}
+
+fn read_character(game: Game) -> Option<Target> {
     match game {
         Game::DarkSouls1 => {
             use veyveytool_game::command::ValueCommand;
@@ -436,6 +463,26 @@ pub fn read(game: Game) -> Option<Target> {
 mod tests {
     use super::{Game, around, between, name_of, repeat_act, repeats};
     use std::f32::consts::{FRAC_PI_2, PI};
+
+    #[test]
+    fn a_phase_can_be_forced_in_every_game() {
+        for game in [
+            Game::DarkSouls1,
+            Game::DarkSouls2,
+            Game::DarkSouls3,
+            Game::Bloodborne,
+            Game::EldenRing,
+        ] {
+            let commands = veyveytool_games::commands(game);
+            for name in ["target-phase", "target-next-phase"] {
+                assert!(commands.get_command(name).is_some(), "{name} in {game}");
+            }
+            let command = commands.get_command("target-phase").unwrap();
+            assert!(crate::action::prepare(command, Some("Phase 2".into())).is_ok());
+            assert!(crate::action::prepare(command, Some(" ".into())).is_err());
+            assert!(crate::action::prepare(command, None).is_err());
+        }
+    }
 
     #[test]
     fn an_enemy_has_its_name_in_every_souls_game() {
