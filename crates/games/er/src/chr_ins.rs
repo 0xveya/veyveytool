@@ -15,7 +15,6 @@ use {
         resources::ASM,
     },
     anyhow::ensure,
-    std::time::Duration,
     veyveytool_game::{
         command::NOTHING_TO_REPEAT,
         effects::{self, ActiveEffect},
@@ -172,27 +171,11 @@ impl ChrIns {
             .write::<u8>(act)
     }
 
-    /// Makes the AI run `act` once: repeats it until the AI reports it as its
-    /// last act (at most 5 s). Repeating is turned off again however the wait
-    /// ends; a wait error wins over a cleanup error.
-    pub fn force_act(&mut self, act: u8) -> anyhow::Result<()> {
-        const TIMEOUT: Duration = Duration::from_secs(5);
-        self.repeat_act(act)?;
-        let start = std::time::Instant::now();
-        let waited = loop {
-            match self.get_last_act() {
-                Ok(last) if last == act => break Ok(()),
-                Err(e) => break Err(anyhow::Error::from(e)),
-                Ok(_) if start.elapsed() > TIMEOUT => {
-                    break Err(anyhow::anyhow!(
-                        "The enemy didn't start act {act} within {TIMEOUT:?}"
-                    ));
-                }
-                Ok(_) => std::thread::sleep(Duration::from_millis(50)),
-            }
-        };
-        let cleared = self.set_repeat_last_act(false);
-        waited.and(cleared)
+    /// Only debugging in the scripts of the game looks at it.
+    pub fn set_last_act(&mut self, act: u8) -> SysResult {
+        self.get_ptr(ResolvedChrPtr::AiThink)
+            .add_offset(ai_think_offsets::last_act())
+            .write::<u8>(act)
     }
 
     pub fn set_disable_ai(&mut self, state: bool) -> SysResult {

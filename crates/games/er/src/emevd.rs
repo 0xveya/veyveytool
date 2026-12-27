@@ -65,3 +65,16 @@ pub fn force_animation_playback(
     write_to_slice::<u8>(&mut param_data, 10, ignore_wait_for_transition as u8)?;
     execute_emevd_command(2003, 18, &param_data)
 }
+
+/// A bullet of the player's team that starts at a point of a character.
+pub fn shoot_bullet(from: u32, point: i32, behavior: i32) -> anyhow::Result<()> {
+    const PLAYER: i32 = 10000;
+    player_loaded_check()?;
+    let angles = [0, 1, 0];
+    let args = [PLAYER, from.cast_signed(), point, behavior]
+        .into_iter()
+        .chain(angles)
+        .flat_map(i32::to_le_bytes)
+        .collect::<Vec<_>>();
+    execute_emevd_command(2003, 5, &args)
+}

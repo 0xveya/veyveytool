@@ -8,7 +8,6 @@ use {
             lock_tgt_man_imp,
             module_offsets::Hook,
         },
-        phase_transition,
         pointer_cache::ResolvedPtr,
         resources::ASM,
     },
@@ -75,10 +74,6 @@ value_command!(HealthPercentage, f32 (display = "Health %") (cli_name = "target-
 
 unit_command!(Kill (cli_name = "target-kill") {
     Ok(target()?.set_hp(0)?)
-});
-
-unit_command!(NextPhase (cli_name = "target-next-phase") {
-    phase_transition::target_next_phase()
 });
 
 value_command_set!(RepeatAction, u8 (cli_name = "target-repeat-action") {

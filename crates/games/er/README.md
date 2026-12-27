@@ -5,7 +5,7 @@ Elden Ring (1.02 and newer).
 - **Practice (`player`, `target`, `chr_ins`, `utility`)**: no death, stats,
   runes, speed, target HP, poise and stagger, target-only AI, no heal and
   kill everything but the target.
-- **Boss practice (`encounter`, `phase_transition`, `ai`)**: force phases and
+- **Boss practice (`encounter`, `phases`, `ai`)**: force phases and
   act sequences, Rykard without the mega attack, and phase locks and forced
   elemental phases for both Divine Beast Dancing Lion fights.
 - **Debug views (`utility`)**: collision draw mode, navigation route, targeting

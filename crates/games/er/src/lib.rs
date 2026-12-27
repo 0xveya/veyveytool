@@ -15,7 +15,7 @@ pub mod item;
 pub mod motion;
 mod obj_refs;
 mod offsets;
-mod phase_transition;
+pub mod phases;
 pub mod player;
 mod pointer_cache;
 pub mod resources;

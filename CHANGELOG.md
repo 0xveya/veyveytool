@@ -15,6 +15,10 @@ since your build.
   script beside its blocks. The last one used is kept.
 - Point at an act, an attack or a special effect in the Lua and its animation
   plays beside the mouse.
+- Elden Ring: put the boss you target into the phase you want with the command
+  Force Phase, by its name or number, like `2` or `2.5`. Over 30 bosses, with the
+  steps between two phases: Radahn's 1.5, Rennala's 2.5, Placidusax's four, and
+  those with several bodies like Godfrey, the Fire Giant or the Scadutree Avatar.
 
 ### Changed
 
