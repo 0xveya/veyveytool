@@ -132,7 +132,10 @@ impl Watcher {
             if is_new {
                 self.last_hit = Some(seen.now_ms);
                 if rules.hits && !after.now.is_done {
-                    step(Step::Hit(Hit::Any, 1), &mut after);
+                    // Each on its own if none of them are taken together.
+                    let hits = if rules.apart_ms == 0 { hits } else { 1 };
+                    let hits = i32::try_from(hits).unwrap_or(1);
+                    step(Step::Hit(Hit::Any, hits), &mut after);
                 }
             }
         }
@@ -271,6 +274,17 @@ mod tests {
         game.hits += 1;
         assert_eq!(game.look(200), [HIT]);
         assert_eq!(game.look(9000), []);
+    }
+
+    #[test]
+    fn every_hit_counts_if_none_are_taken_together() {
+        let mut game = Game::new(&[None]);
+        game.rules.apart_ms = 0;
+        game.hits += 3;
+        assert_eq!(game.look(100), [Step::Hit(Hit::Any, 3)]);
+        game.hits += 1;
+        assert_eq!(game.look(100), [HIT]);
+        assert_eq!(game.look(100), []);
     }
 
     #[test]
