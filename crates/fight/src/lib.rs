@@ -12,6 +12,7 @@
 //!
 //! Works on Dark Souls (Remastered), Dark Souls III and Elden Ring scripts
 //! decompiled by `veyveytool-luadec`.
+pub mod chart;
 mod eval;
 pub mod expr;
 pub mod human;

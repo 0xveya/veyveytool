@@ -2,6 +2,11 @@
 
 The fight as a player sees it, from a decompiled battle script:
 
+- `chart::Chart::from_lua` (or `Fight::chart`): pages in source order. Each
+  branch keeps its original tests and both targets. Call `Weights::apply` on
+  each block along a path and `odds` at the pick. Unresolved weights stay
+  unknown. `tie_signals` takes the inspector’s animation effects. The opener
+  and phase indices point to candidate gates, not inferred game state.
 - `Fight::odds`: act odds for a `Situation` (distance, angle, boss HP, AI
   memory, assumed flags), by running `Activate` over its control-flow graph
   with probabilities; random rolls narrow per branch, so chained roll checks
