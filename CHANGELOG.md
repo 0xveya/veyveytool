@@ -29,6 +29,9 @@ since your build.
   Gascoigne, Laurence and Ludwig. Untested, by the health that guides give.
 - `veyveytool agent phases <game>` lists the phases of the boss you target: which
   one it is in and which it can be put into.
+- Hotkeys imported from SilkySouls3 for the forms of the Soul of Cinder and the
+  second phases of Oceiros, the Nameless King and the Deacons work here too. The
+  boss has to be your target.
 
 ### Changed
 
