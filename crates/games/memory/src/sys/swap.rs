@@ -67,13 +67,26 @@ fn replace(process: &attached::GameProcess, swaps: &[Swap]) -> SysResult {
     }
     for (done, swap) in swaps.iter().enumerate() {
         if let Err(error) = write(process, swap.at, swap.to) {
+            let mut back = Ok(());
             for swap in &swaps[..=done] {
-                let _ = write(process, swap.at, swap.from);
+                back = back.and(put_back(process, swap));
             }
-            return Err(error);
+            return back.and(Err(error));
         }
     }
     Ok(())
+}
+
+/// Makes sure that what was there is there again.
+fn put_back(process: &attached::GameProcess, swap: &Swap) -> SysResult {
+    let mut now = vec![0; swap.from.len()];
+    for _ in 0..3 {
+        let _ = write(process, swap.at, swap.from);
+        if super::read_remote(swap.at, &mut now).is_ok() && now == swap.from {
+            return Ok(());
+        }
+    }
+    Err(SysError::CodeChanged { address: swap.at })
 }
 
 fn write(process: &attached::GameProcess, address: u64, bytes: &[u8]) -> SysResult {
@@ -93,4 +106,42 @@ pub fn jumps_to(site: impl Address, code: impl Address) -> SysResult<bool> {
         target &= u64::from(u32::MAX);
     }
     Ok(jump == 0xe9 && target == code.u64_address())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        game_version::{DarkSouls3Version, GameVersion},
+        testing::{FakeGame, fail_writes},
+    };
+
+    #[test]
+    fn a_swap_that_fails_leaves_nothing_behind_or_says_where() {
+        const SITES: [u64; 3] = [0x1_4000_1000, 0x1_4000_2000, 0x1_4000_3000];
+        let swaps = SITES.map(|at| Swap {
+            at,
+            from: &[1, 2],
+            to: &[3, 4],
+        });
+        let mut game = FakeGame::new(GameVersion::DarkSouls3(DarkSouls3Version::Version1_15_2));
+        for at in SITES {
+            game.write(at, &[1, 2]);
+        }
+        let (_, game) = game.run(|| {
+            // The second one can't be written, nor at first the first one again.
+            fail_writes(1, 2);
+            let error = swap_code(&swaps).unwrap_err();
+            assert!(!matches!(error, SysError::CodeChanged { .. }));
+            for at in SITES {
+                assert_eq!(crate::sys::read::<[u8; 2]>(at).unwrap(), [1, 2]);
+            }
+            // The third one can't be written, nor the first one again.
+            fail_writes(2, 4);
+            let error = swap_code(&swaps).unwrap_err();
+            assert!(matches!(error, SysError::CodeChanged { address } if address == SITES[0]));
+        });
+        let now = SITES.map(|at| game.bytes(at, 2).unwrap().to_vec());
+        assert_eq!(now, [[3, 4], [1, 2], [1, 2]]);
+    }
 }

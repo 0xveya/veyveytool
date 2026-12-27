@@ -59,6 +59,8 @@ struct Installed {
     recent: Recent,
     /// A clock that only moves through [`advance`].
     clock: Instant,
+    /// See [`fail_writes`].
+    failing: std::ops::Range<u64>,
 }
 
 thread_local! {
@@ -135,6 +137,7 @@ impl FakeGame {
                 writes: 0,
                 recent: Recent::default(),
                 clock: Instant::now(),
+                failing: 0..0,
             })
         });
         struct Uninstall;
@@ -211,6 +214,22 @@ pub fn without_page<R>(address: u64, f: impl FnOnce() -> R) -> R {
     let out = f();
     change(page);
     out
+}
+
+/// Lets `count` writes fail, after `skip` more that work.
+pub fn fail_writes(skip: u64, count: u64) {
+    with_installed(|fake| fake.failing = skip..skip + count);
+}
+
+/// Whether this write has to fail.
+fn fails() -> bool {
+    with_installed(|fake| {
+        let std::ops::Range { start, end } = fake.failing;
+        let fails = start == 0 && end > 0;
+        fake.failing = start.saturating_sub(1)..end.saturating_sub(1);
+        fails
+    })
+    .unwrap_or_default()
 }
 
 /// Moves this thread's fake clock forward; page-cache ages follow it.
@@ -311,7 +330,15 @@ pub(crate) fn mapped(address: u64, len: usize) -> Option<bool> {
 }
 
 pub(crate) fn write(address: u64, data: &[u8]) -> Option<SysResult> {
+    let fails = fails();
     with_pages(|pages| {
+        if fails {
+            return Err(SysError::partial_access(
+                AccessType::Write(crate::sys::sys_error::WriteType::Bytes(data.len())),
+                0,
+                address,
+            ));
+        }
         for (i, &byte) in data.iter().enumerate() {
             let at = address + i as u64;
             let Some(page) = pages.get_mut(&(at - at % PAGE as u64)) else {

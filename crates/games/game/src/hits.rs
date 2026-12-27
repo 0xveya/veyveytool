@@ -199,12 +199,23 @@ impl HitCounter {
             block,
             places,
         };
-        new.jump()?;
+        // Known before anything is changed, so that whatever went in can be
+        // taken out again.
+        {
+            let mut all = lock();
+            let old = all.len().saturating_sub(16);
+            all.drain(..old);
+            all.push(new.clone());
+        }
+        if let Err(error) = new.jump() {
+            // What can't be taken out now is still known, and `keep` and
+            // `remove` go on with it.
+            if new.take_out().is_ok() {
+                new.forget();
+            }
+            return Err(error);
+        }
         ensure!(owner == attached::generation(), "The game was closed");
-        let mut all = lock();
-        let old = all.len().saturating_sub(16);
-        all.drain(..old);
-        all.push(new);
         Ok(())
     }
 
@@ -298,7 +309,7 @@ impl HitCounter {
             return Ok(());
         };
         installed.take_out()?;
-        lock().retain(|other| other.owner != installed.owner);
+        installed.forget();
         Ok(())
     }
 
@@ -342,6 +353,10 @@ fn installed() -> Option<Installed> {
 }
 
 impl Installed {
+    fn forget(&self) {
+        lock().retain(|other| other.owner != self.owner);
+    }
+
     /// Writes every jump that isn't there. Returns whether one was missing.
     fn jump(&self) -> Result<bool> {
         let mut missing = Vec::new();
@@ -584,7 +599,7 @@ mod tests {
         veyveytool_memory::{
             asm::{AsmTemplate, Relocation},
             game_version::{DarkSouls3Version, GameVersion},
-            testing::{FakeGame, reattach},
+            testing::{FakeGame, fail_writes, reattach},
         },
     };
 
@@ -706,6 +721,27 @@ mod tests {
             assert!(!COUNTER.is_installed());
         });
         assert_eq!([after.bytes(HIT, 5), after.bytes(FALL, 5)], original);
+    }
+
+    #[test]
+    fn whatever_went_in_comes_out_after_a_failure() {
+        for skip in 0.. {
+            let before = game(DarkSouls3Version::Version1_15_2);
+            let original = [before.bytes(HIT, 5), before.bytes(FALL, 5)];
+            let (has_failed, after) = before.run(|| {
+                fail_writes(skip, 1000);
+                let out = COUNTER.install();
+                fail_writes(0, 0);
+                COUNTER.remove().unwrap();
+                out.is_err()
+            });
+            let now = [after.bytes(HIT, 5), after.bytes(FALL, 5)];
+            assert_eq!(now, original, "{skip}");
+            if !has_failed {
+                assert!(skip > 2);
+                break;
+            }
+        }
     }
 
     #[test]
