@@ -58,6 +58,7 @@ since your build.
   playing, also while the app shows another one.
 - Undoing a load brings back the settings of the save that was there before,
   also after a restart.
+- Importing a broken or malicious file of splits can't freeze the app any more.
 
 ## 0.6.7 — 2026-12-26
 

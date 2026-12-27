@@ -10,9 +10,9 @@ pub(crate) const PREFIX: &str = "vey1:run:";
 /// Goes up when an older veyveytool would drop something that matters. What's
 /// only new is a field with a default.
 const VERSION: u32 = 1;
-const LONGEST_NAME: usize = 200;
+pub(crate) const LONGEST_NAME: usize = 200;
 const LONGEST_NOTE: usize = 10_000;
-const MOST_SPLITS: usize = 2000;
+pub(crate) const MOST_SPLITS: usize = 2000;
 /// Links that mean the same on another computer. A save, a workspace or a note
 /// of one's own doesn't.
 const SHARED_LINKS: [&str; 3] = ["place", "boss", "item"];

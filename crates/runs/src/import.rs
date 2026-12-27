@@ -1,11 +1,30 @@
-use crate::{Run, Split, rows};
+use crate::{
+    Run, Split, rows,
+    share::{LONGEST_NAME, MOST_SPLITS},
+};
 use anyhow::{Context, Result, ensure};
 use roxmltree::{Document, Node, ParsingOptions};
-use std::path::Path;
+use std::{io::Read, path::Path};
+
+/// LiveSplit keeps its icons in the file, so it may be large.
+const LARGEST: u64 = 32 << 20;
+/// Of all runs in one file together.
+const MOST_IN_A_FILE: usize = 50_000;
 
 /// The runs in a file of splits; see the crate's description for the formats.
 pub fn import(path: &Path) -> Result<Vec<Run>> {
-    let bytes = std::fs::read(path).with_context(|| format!("couldn't read {}", path.display()))?;
+    let read = || {
+        let mut bytes = Vec::new();
+        let mut file = std::fs::File::open(path)?.take(LARGEST + 1);
+        file.read_to_end(&mut bytes)?;
+        std::io::Result::Ok(bytes)
+    };
+    let bytes = read().with_context(|| format!("couldn't read {}", path.display()))?;
+    ensure!(
+        bytes.len() as u64 <= LARGEST,
+        "{} is too large for a list of splits",
+        path.display()
+    );
     let text = decode(&bytes);
     let name = path.file_stem().unwrap_or_default().to_string_lossy();
     parse(&text, &name).with_context(|| format!("couldn't use {}", path.display()))
@@ -37,12 +56,21 @@ fn parse(text: &str, name: &str) -> Result<Vec<Run>> {
         let document = Document::parse_with_options(text, options)?;
         let root = document.root_element();
         match root.tag_name().name() {
-            "Run" => vec![livesplit(root, name)],
-            "SettingsRoot" => hit_counter_manager(root),
+            "Run" => vec![livesplit(root, name)?],
+            "SettingsRoot" => hit_counter_manager(root)?,
             other => anyhow::bail!("<{other}> isn't from LiveSplit or HitCounterManager"),
         }
     } else {
         ensure!(!text.contains('\0'), "it isn't text");
+        // Every split has a copy of its heading, so before there are any.
+        let lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+        let mut count = 0;
+        for line in lines {
+            check(line)?;
+            count += 1;
+            // As many headings as splits.
+            ensure!(count <= 2 * MOST_SPLITS, "it has too many splits");
+        }
         let splits = (rows(text).into_iter())
             .map(|row| Split {
                 group: row.group,
@@ -56,6 +84,12 @@ fn parse(text: &str, name: &str) -> Result<Vec<Run>> {
         .collect();
     ensure!(!runs.is_empty(), "it has no splits");
     Ok(runs)
+}
+
+fn check(name: &str) -> Result<()> {
+    let is_short = name.len() <= LONGEST_NAME || name.chars().count() <= LONGEST_NAME;
+    ensure!(is_short, "a split's name in it is too long");
+    Ok(())
 }
 
 fn child<'a>(node: Node<'a, 'a>, name: &str) -> Option<Node<'a, 'a>> {
@@ -72,7 +106,7 @@ fn text<'a>(node: Node<'a, 'a>, name: &str) -> Option<&'a str> {
     Some(child(node, name)?.text()?.trim()).filter(|text| !text.is_empty())
 }
 
-fn livesplit(root: Node, file: &str) -> Run {
+fn livesplit(root: Node, file: &str) -> Result<Run> {
     let name: Vec<_> = [text(root, "GameName"), text(root, "CategoryName")]
         .into_iter()
         .flatten()
@@ -89,6 +123,8 @@ fn livesplit(root: Node, file: &str) -> Run {
         let Some(name) = text(segment, "Name") else {
             continue;
         };
+        check(name)?;
+        ensure!(splits.len() < MOST_SPLITS, "it has too many splits");
         // `-name` is a subsplit, and `{group}name` the last one of a group.
         // Without `{group}` the last one's name is the group's.
         let (name, end) = match name.strip_prefix('{').and_then(|rest| rest.split_once('}')) {
@@ -119,10 +155,11 @@ fn livesplit(root: Node, file: &str) -> Run {
             }
         }
     }
-    Run::with(name, splits)
+    Ok(Run::with(name, splits))
 }
 
-fn hit_counter_manager(root: Node) -> Vec<Run> {
+fn hit_counter_manager(root: Node) -> Result<Vec<Run>> {
+    let mut count = 0;
     let list = child(root, "Profiles").and_then(|profiles| child(profiles, "ProfileList"));
     children(list, "Profile")
         .map(|profile| {
@@ -132,6 +169,12 @@ fn hit_counter_manager(root: Node) -> Vec<Run> {
                 let mut split = Split::new(
                     text(row, "Title")
                         .map_or_else(|| format!("Split {}", splits.len() + 1), str::to_owned),
+                );
+                check(&split.name)?;
+                count += 1;
+                ensure!(
+                    splits.len() < MOST_SPLITS && count <= MOST_IN_A_FILE,
+                    "it has too many splits"
                 );
                 // A subsplit belongs to the split before it.
                 if text(row, "SubSplit") == Some("true")
@@ -144,7 +187,8 @@ fn hit_counter_manager(root: Node) -> Vec<Run> {
                 }
                 splits.push(split);
             }
-            Run::with(text(profile, "Name").unwrap_or("Unnamed"), splits)
+            let name = text(profile, "Name").unwrap_or("Unnamed");
+            Ok(Run::with(name, splits))
         })
         .collect()
 }
@@ -227,5 +271,37 @@ mod tests {
         assert!(parse("\n \n", "x").is_err());
         assert!(parse("<Layout></Layout>", "x").is_err());
         assert!(parse("a\0b", "x").is_err());
+    }
+
+    #[test]
+    fn a_file_cant_ask_for_more_than_a_run_can_have() {
+        let error = |text: &str| parse(text, "x").unwrap_err().to_string();
+        let many = MOST_SPLITS + 1;
+        // A heading that every split would have a copy of.
+        let long = "x".repeat(LONGEST_NAME + 1);
+        assert!(error(&format!("# {long}\na\nb")).contains("too long"));
+        let rows = |row: &str| row.repeat(many);
+        assert!(error(&rows("a\n\n").repeat(2)).contains("too many"));
+        for (start, row, end) in [
+            (
+                "<Run><Segments>",
+                "<Segment><Name>-a</Name></Segment>",
+                "</Segments></Run>",
+            ),
+            (
+                "<SettingsRoot><Profiles><ProfileList><Profile><Rows>",
+                "<ProfileRow><Title>a</Title><SubSplit>true</SubSplit></ProfileRow>",
+                "</Rows></Profile></ProfileList></Profiles></SettingsRoot>",
+            ),
+        ] {
+            assert!(error(&format!("{start}{}{end}", rows(row))).contains("too many"));
+            let row = row.replace("a</", &format!("{long}</"));
+            assert!(error(&format!("{start}{row}{end}")).contains("too long"));
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("splits.txt");
+        let large = std::fs::File::create(&file).unwrap();
+        large.set_len(LARGEST + 1).unwrap();
+        assert!(import(&file).unwrap_err().to_string().contains("too large"));
     }
 }
