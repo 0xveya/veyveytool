@@ -7,6 +7,8 @@ Dark Souls Remastered (1.01 through 1.03.1).
   slots, heal over time and the SilkySouls hotkey actions.
 - **Repeat act (`repeat_act`)**: hooks that make the locked target repeat one
   act, for practising a single attack.
+- **Boss phases (`phases`)**: which phase the target is in, and putting it into
+  another one. Not tried in the game yet.
 - **Travel and items (`travel`, `item`, `event`)**: bonfire and boss warps, event
   flags, item spawns and startup spawns on a new game.
 - **Noclip and debug draws (`noclip`, `debug_draw`)**: free movement with

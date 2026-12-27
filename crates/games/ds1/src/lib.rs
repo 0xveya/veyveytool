@@ -13,6 +13,7 @@ pub use mem::load_overlay;
 pub mod menu;
 pub mod noclip;
 mod offsets;
+pub mod phases;
 pub mod player;
 pub mod practice;
 mod repeat_act;

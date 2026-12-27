@@ -115,6 +115,8 @@ mod darksouls1_controls {
         Command::Toggle(&darksouls1::target::SaveTargetHook),
         Command::Unit(&darksouls1::target::TargetHeal),
         Command::Unit(&darksouls1::target::TargetKill),
+        Command::Unit(&darksouls1::phases::NextPhase),
+        Command::Value(ValCmd::Phase(&darksouls1::phases::ForcePhase)),
     ];
 
     pub const UTILITY: &[Command] = &[
