@@ -137,6 +137,21 @@ fn an_attached_game_blocks_scanning_and_switching() {
 }
 
 #[test]
+fn counting_is_asked_for_in_one_attached_game_only() {
+    let mut state = detached(Game::DarkSouls3);
+    apply(&mut state, Request::CountHits(true)).unwrap();
+    assert!(!state.hits.wanted);
+
+    let mut state = attached(Game::DarkSouls3);
+    apply(&mut state, Request::CountHits(true)).unwrap();
+    assert!(state.hits.wanted);
+    let before = state.snapshot.hits.attachment;
+    apply(&mut state, Request::Detach).unwrap();
+    assert!(!state.hits.wanted);
+    assert_ne!(state.snapshot.hits.attachment, before, "the app asks again");
+}
+
+#[test]
 fn requests_for_another_game_or_process_are_refused() {
     let mut state = attached(Game::DarkSouls3);
     refused(

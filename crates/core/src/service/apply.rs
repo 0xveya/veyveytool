@@ -19,8 +19,8 @@ impl State {
             Request::Attach(pid) => self.attach(pid).await?,
             Request::Detach => self.detach(),
             Request::CountHits(on) => {
-                self.hits.wanted = on;
                 if self.snapshot.connection.is_some() {
+                    self.hits.wanted = on;
                     self.poll_hits();
                 }
             }

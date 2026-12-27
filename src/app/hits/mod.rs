@@ -105,8 +105,8 @@ pub(super) struct Hits {
     pub(super) preferences: Preferences,
     watcher: Watcher,
     pub(super) timer: Option<timer::Timer>,
-    /// The process that was asked to count, or not to.
-    asked: Option<(Game, u32, bool)>,
+    /// The game and attachment that was asked to count, or not to.
+    asked: Option<(Game, u64, bool)>,
     /// The splits are shown as text.
     pub(super) editing: bool,
     /// The split whose details are shown.
@@ -264,18 +264,22 @@ impl Desktop {
 
     /// Have the attached game counted as long as there's a run for it.
     fn ask_to_count(&mut self) {
-        let attached = (self.snapshot.game.zip(self.snapshot.pid))
+        let attached = (self.snapshot.game)
             .filter(|_| self.snapshot.connection.is_some() && self.mock.is_none());
-        let Some((game, pid)) = attached else {
+        let Some(game) = attached else {
             self.hits.asked = None;
             return;
         };
         let rules = self.hits.preferences;
         let is_wanted = (rules.hits || rules.splits || rules.new_game)
             && (self.run_of(game_id(game))).is_some_and(|run| !run.splits.is_empty());
-        let ask = (game, pid, is_wanted);
+        let attachment = self.snapshot.hits.attachment;
+        let ask = (game, attachment, is_wanted);
         // Nothing is put into a game unasked, so there's nothing to take out.
-        let is_new = self.hits.asked.is_none_or(|(_, last, _)| last != pid);
+        let is_new = self
+            .hits
+            .asked
+            .is_none_or(|(_, last, _)| last != attachment);
         if self.hits.asked == Some(ask) || (is_new && !is_wanted) {
             return;
         }

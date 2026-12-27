@@ -44,6 +44,8 @@ since your build.
   own Filter Override.
 - What a save has turned on is turned off again after it, even if that doesn't
   work right away. If it doesn't work for long, you're told.
+- Attaching to another game no longer starts the hit counter there if that game
+  has no run.
 
 ## 0.6.7 — 2026-12-26
 

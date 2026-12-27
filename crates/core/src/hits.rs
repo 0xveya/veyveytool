@@ -202,6 +202,9 @@ pub enum Counting {
 /// What the game has counted. The counts go up only, and start anywhere.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Feed {
+    /// Another one when a game was let go of. Nobody has asked for the next
+    /// one yet.
+    pub attachment: u64,
     /// Another one when the counts have started over.
     pub session: u64,
     pub counting: Counting,
@@ -218,6 +221,7 @@ pub struct Feed {
 
 #[derive(Default)]
 pub(crate) struct Watch {
+    /// For the game that's attached now, and no other.
     pub wanted: bool,
     pub feed: Feed,
     flags: u64,
@@ -346,15 +350,21 @@ impl Watch {
         let hits = lifecycle(game).hits.map_or(Ok(()), HitCounter::remove);
         let flags = events.map_or(Ok(()), |events| events.watch(false));
         let out = hits.and(flags);
-        self.reset();
+        self.clear();
         if let Err(error) = &out {
             self.feed.counting = Counting::Failed(format!("{error:#}"));
         }
         out
     }
 
-    /// The game is gone.
+    /// The game is gone, or let go of.
     pub fn reset(&mut self) {
+        self.wanted = false;
+        self.feed.attachment += 1;
+        self.clear();
+    }
+
+    fn clear(&mut self) {
         self.feed.counting = Counting::Off;
         self.feed.play_time = None;
         self.feed.flags_failed = None;
@@ -368,6 +378,18 @@ impl Watch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_next_game_is_only_counted_when_asked() {
+        let mut watch = Watch {
+            wanted: true,
+            ..Watch::default()
+        };
+        let before = watch.feed.attachment;
+        watch.reset();
+        assert!(!watch.wanted);
+        assert_ne!(watch.feed.attachment, before);
+    }
 
     #[test]
     fn a_drain_is_one_hit_until_it_has_gone_on_for_long() {
