@@ -159,6 +159,7 @@ impl Desktop {
                     _ => Request::RepeatAct(act),
                 });
             }
+            Action::ForcePhase(name) => self.request(Request::ForcePhase(name)),
             Action::Arrange(action) => self.arrange_action(action, cx),
             Action::SavePreset
             | Action::CancelPreset

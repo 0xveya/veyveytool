@@ -126,10 +126,39 @@ impl Desktop {
         {
             view = view.child(meter("Health", health, ACCENT.get()));
         }
+        view = view.children(self.target_phases(&target.phases, cx));
         if let Some(distance) = target.distance {
             view = view.child(muted(format!("Distance  {distance:.1}")));
         }
         view
+    }
+
+    /// The phases of a boss, to put it into another one.
+    pub(in crate::app) fn target_phases(
+        &self,
+        phases: &[veyveytool_core::target::Choice],
+        cx: &Context<Self>,
+    ) -> Option<Div> {
+        let ready = self.ready();
+        let buttons = row()
+            .flex_wrap()
+            .gap_1()
+            .children(phases.iter().map(|phase| {
+                let id = format!("target-phase-{}", phase.name);
+                // Off, it would look like one that can't be chosen.
+                let button = if phase.now {
+                    Button::new(SharedString::from(id))
+                        .label(phase.name)
+                        .primary()
+                } else {
+                    let force = Action::ForcePhase(phase.name);
+                    self.button(id, phase.name, force, ready && phase.can_force, cx)
+                };
+                button
+                    .small()
+                    .when(phase.assumed, |button| button.tooltip("Not tested yet"))
+            }));
+        (!phases.is_empty()).then_some(buttons)
     }
 
     fn target_poise(

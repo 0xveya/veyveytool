@@ -282,7 +282,10 @@ impl Desktop {
             )
             .icon(icon("play"))
             .tooltip(TIP);
-        Some(row().gap_1().child(live).children(stop))
+        // Followed, it's the boss that's shown here.
+        let phases =
+            (target.filter(|_| on)).and_then(|target| self.target_phases(&target.phases, cx));
+        Some(row().gap_1().child(live).children(phases).children(stop))
     }
 }
 

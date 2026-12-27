@@ -150,6 +150,7 @@ enum Action {
     /// Make the enemy you target repeat an act, or pick by itself again.
     #[cfg(feature = "inspector")]
     RepeatAct(Option<u32>),
+    ForcePhase(&'static str),
     Arrange(panes::arrange::Arrange),
     ResetLayout(FeatureContext),
     ApplyPreset(FeatureContext, String),

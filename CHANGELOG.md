@@ -32,6 +32,8 @@ since your build.
 - Hotkeys imported from SilkySouls3 for the forms of the Soul of Cinder and the
   second phases of Oceiros, the Nameless King and the Deacons work here too. The
   boss has to be your target.
+- The target's overview has a button for each phase of a boss, with the one it is
+  in marked. So has the fight in Bosses & AI while it follows the game.
 
 ### Changed
 
