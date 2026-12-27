@@ -177,15 +177,9 @@ unit_command!(Ember {
     change_effect(Function::ApplySpEffect, EMBER)
 });
 
-/// Calls a function that takes a character and an effect.
 fn change_effect(function: Function, id: u32) -> anyhow::Result<()> {
     player_loaded_check()?;
-    let args = [
-        Arg::Ptr(ResolvedPtr::PlayerIns.get()?),
-        Arg::U32(id),
-        Arg::U32(0),
-    ];
-    run_game_function(found(function, "Changing effects")?, &args)
+    ChrIns::new(ResolvedPtr::PlayerIns.get()?).change_effect(function, id)
 }
 
 value_command_set!(ApplyEffect, u32 {

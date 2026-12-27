@@ -1,6 +1,7 @@
 pub mod bonfires;
 pub mod bosses;
 pub mod items;
+pub mod phases;
 pub mod talk_commands;
 
 use veyveytool_memory::asm::AsmFolder;

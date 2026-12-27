@@ -1,5 +1,11 @@
 use {
-    crate::camera,
+    crate::{
+        camera,
+        mem::{run_custom_function, run_game_function},
+        offsets::{code_cave::CaveAddr, module_offsets::Function},
+        resources::ASM,
+        utils::found,
+    },
     anyhow::ensure,
     veyveytool_game::{
         command::NOTHING_TO_REPEAT,
@@ -7,10 +13,11 @@ use {
         pointer_cache::{PointerCache, PointerKey},
     },
     veyveytool_memory::{
-        address::{ChainReadExt, Pointer},
+        address::{ChainReadExt, POINTER, Pointer},
+        asm::DWORD,
         attached::version,
         game_version::DarkSouls3Version::{self, *},
-        sys::{read, read_pointer, sys_error::SysResult},
+        sys::{call::Arg, read, read_pointer, sys_error::SysResult, write},
     },
 };
 
@@ -22,6 +29,12 @@ const HIT_RADIUS: u64 = 0x370;
 /// `AiThink`: the act it is made to do, and the one it did last.
 const FORCED_ACT: i32 = 0xb681;
 const LAST_ACT: i32 = 0xb682;
+/// `AiThink`: what its battle script counts with.
+const NUMBERS: i32 = 0x6bc;
+/// What the events of a map call a character.
+const EVENT_ID: u64 = 0x1a1c;
+/// `EventModule`: the animation to play next.
+const REQUESTED_ANIMATION: i32 = 0x20;
 /// Where a character keeps which map block it is in.
 const BLOCK: (u64, i32, i32) = (0x1ac8, 0x18, 0x4e8);
 
@@ -184,6 +197,35 @@ impl ChrIns {
             .write::<u8>(act)
     }
 
+    /// Only debugging in the scripts of the game looks at it.
+    pub fn set_last_act(&mut self, act: u8) -> SysResult {
+        self.get_ptr(ResolvedChrPtr::AiThink)
+            .add_offset(LAST_ACT)
+            .write::<u8>(act)
+    }
+
+    pub fn set_number(&mut self, index: u8, value: f32) -> SysResult {
+        self.get_ptr(ResolvedChrPtr::AiThink)
+            .add_offset(NUMBERS + i32::from(index) * 4)
+            .write::<f32>(value)
+    }
+
+    /// What the events of the map call it, 0 if they don't.
+    pub fn event_id(&self) -> SysResult<u32> {
+        read::<u32>(self.base + EVENT_ID)
+    }
+
+    pub fn play_animation(&mut self, id: i32) -> SysResult {
+        let request = self.get_ptr(ResolvedChrPtr::EventModule)? + REQUESTED_ANIMATION;
+        write::<i32>(request, id)
+    }
+
+    /// Calls a function that takes a character and an effect.
+    pub(crate) fn change_effect(&self, function: Function, id: u32) -> anyhow::Result<()> {
+        let args = [Arg::Ptr(self.base), Arg::U32(id), Arg::U32(0)];
+        run_game_function(found(function, "Changing effects")?, &args)
+    }
+
     pub fn repeat_last_act(&mut self, state: bool) -> anyhow::Result<()> {
         let act = if state { self.last_act()? } else { 0 };
         ensure!(!state || act != 0, NOTHING_TO_REPEAT);
@@ -280,6 +322,19 @@ impl ChrIns {
             base: pointer,
             pointers: PointerCache::new_with_base(pointer),
         }
+    }
+
+    /// The character with this [`event_id`](Self::event_id).
+    pub fn from_event_id(id: u32) -> anyhow::Result<Self> {
+        let look_up = found(Function::ChrInsByEventId, "Finding a character")?;
+        let mut fun = ASM.get_function("chr_ins_by_event_id");
+        fun.patch::<DWORD>("event_id", id);
+        fun.patch::<POINTER>("fn_chr_ins", look_up);
+        fun.patch::<POINTER>("looked_up", CaveAddr::LookedUpCharacter);
+        run_custom_function(fun)?;
+        let pointer = read_pointer(CaveAddr::LookedUpCharacter)?;
+        ensure!(!pointer.is_null(), "Character {id} is not loaded");
+        Ok(Self::new(pointer))
     }
 
     pub fn get_ptr(&mut self, pointer: ResolvedChrPtr) -> SysResult<Pointer> {

@@ -19,6 +19,8 @@ since your build.
   Force Phase, by its name or number, like `2` or `2.5`. Over 30 bosses, with the
   steps between two phases: Radahn's 1.5, Rennala's 2.5, Placidusax's four, and
   those with several bodies like Godfrey, the Fire Giant or the Scadutree Avatar.
+- Dark Souls III: Force Phase and Next Phase. Choose the form of the Soul of
+  Cinder (Sword, Lance, Curved sword, Staff, Gwyn), or a phase of 20 other bosses.
 
 ### Changed
 

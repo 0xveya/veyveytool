@@ -17,6 +17,8 @@ pub enum CaveAddr {
 
     HitMemory = 0x980, // u64
 
+    LookedUpCharacter = 0x990, // u64
+
     // Hooks
     EventLogHook = 0x1000,   // 0x43
     WarpCoordsHook = 0x1050, // 0x21
@@ -55,6 +57,7 @@ mod tests {
             bytes(crate::game_state::StateFlag::COUNT as u64),
         ),
         (HitMemory, bytes(0x8)),
+        (LookedUpCharacter, bytes(0x8)),
         (CustomFunction, cave::custom_function()),
         (EventLogWriteIdx, bytes(0x4)),
         (EventLogBuffer, bytes(0x1000)),

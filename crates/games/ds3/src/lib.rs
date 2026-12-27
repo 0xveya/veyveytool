@@ -14,6 +14,7 @@ pub mod hits;
 pub mod item;
 mod obj_refs;
 mod offsets;
+pub mod phases;
 pub mod player;
 mod pointer_cache;
 pub mod resources;

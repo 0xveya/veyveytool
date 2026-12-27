@@ -33,6 +33,7 @@ pub enum Function {
     RefreshFromStorage,
     ApplySpEffect,
     FindAndRemoveSpEffect,
+    ChrInsByEventId,
 }
 
 #[base_address]

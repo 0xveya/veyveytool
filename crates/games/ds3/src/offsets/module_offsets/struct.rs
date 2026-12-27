@@ -52,6 +52,7 @@ pub struct ModuleOffsets {
     pub no_roll: u64,
     pub dbg_draw_flag: u64,
     pub is_world_paused: u64,
+    pub chr_ins_by_event_id: u64,
 }
 
 #[inline(always)]

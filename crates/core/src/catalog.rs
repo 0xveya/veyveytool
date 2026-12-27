@@ -317,6 +317,8 @@ mod darksouls3_controls {
         Command::Value(ValCmd::I32(&darksouls3::target::Health)),
         Command::Value(ValCmd::F32(&darksouls3::target::HealthPercentage)),
         Command::Unit(&darksouls3::target::Kill),
+        Command::Unit(&darksouls3::phases::NextPhase),
+        Command::Value(ValCmd::Phase(&darksouls3::phases::ForcePhase)),
         Command::Value(ValCmd::U8(&darksouls3::target::RepeatAction)),
         Command::Toggle(&darksouls3::target::RepeatLastAction),
         Command::Toggle(&darksouls3::target::NoDamage),
