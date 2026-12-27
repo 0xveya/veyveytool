@@ -5,11 +5,13 @@ use {
         sys::sys_error::{PtraceAction, SysError, SysResult},
     },
     nix::{
+        errno::Errno,
         sys::signal::{Signal, kill},
         unistd::Pid,
     },
     std::{
         fs,
+        io::ErrorKind,
         path::{Path, PathBuf},
         time::{Duration, Instant},
     },
@@ -31,13 +33,13 @@ impl Paused {
     }
 
     fn pause(pid: Pid) -> SysResult<Self> {
-        let was_stopped = threads(pid)?.iter().all(|thread| is_still(thread));
+        let was_stopped = are_still(pid)?;
         let paused = Self { pid, was_stopped };
         if !was_stopped {
             kill(pid, Signal::SIGSTOP).map_err(failed)?;
         }
         let start = Instant::now();
-        while !threads(pid)?.iter().all(|thread| is_still(thread)) {
+        while !are_still(pid)? {
             if start.elapsed() > WAIT {
                 return Err(SysError::CodeRunning);
             }
@@ -48,13 +50,13 @@ impl Paused {
 
     /// Where each thread goes on.
     pub(crate) fn places(&self) -> SysResult<Vec<u64>> {
-        Ok((threads(self.pid)?.iter())
-            .filter_map(|thread| {
-                let line = fs::read_to_string(thread.join("syscall")).ok()?;
-                let ip = line.trim().rsplit_once(" 0x")?.1;
-                u64::from_str_radix(ip, 16).ok()
-            })
-            .collect())
+        let mut places = Vec::new();
+        for thread in threads(self.pid)? {
+            if let Some(line) = read(&thread.join("syscall"))? {
+                places.push(place(&line).ok_or(SysError::CodeRunning)?);
+            }
+        }
+        Ok(places)
     }
 }
 
@@ -66,27 +68,74 @@ impl Drop for Paused {
     }
 }
 
-fn failed(error: nix::errno::Errno) -> SysError {
+fn failed(error: Errno) -> SysError {
     SysError::ptrace(PtraceAction::Wait, error)
 }
 
 fn threads(pid: Pid) -> SysResult<Vec<PathBuf>> {
     let threads = fs::read_dir(format!("/proc/{pid}/task")).map_err(|_| SysError::NotAttached)?;
-    Ok(threads.flatten().map(|thread| thread.path()).collect())
+    (threads.map(|thread| thread.map(|thread| thread.path())))
+        .collect::<Result<_, _>>()
+        .map_err(|_| SysError::CodeRunning)
 }
 
-/// Stopped, or gone since it was listed.
-fn is_still(thread: &Path) -> bool {
-    fs::read_to_string(thread.join("stat")).map_or(true, |stat| {
-        // The name before the state may hold anything, also brackets.
-        (stat.rsplit_once(") ")).is_some_and(|(_, rest)| rest.starts_with(['T', 't', 'Z', 'X']))
-    })
+/// What a file of a thread says, `None` if the thread is gone. Anything else
+/// that goes wrong is an error, as the thread may be running.
+fn read(file: &Path) -> SysResult<Option<String>> {
+    match fs::read_to_string(file) {
+        Ok(text) => Ok(Some(text)),
+        Err(error)
+            if error.kind() == ErrorKind::NotFound
+                || error.raw_os_error() == Some(Errno::ESRCH as i32) =>
+        {
+            Ok(None)
+        }
+        Err(_) => Err(SysError::CodeRunning),
+    }
+}
+
+fn are_still(pid: Pid) -> SysResult<bool> {
+    for thread in threads(pid)? {
+        if read(&thread.join("stat"))?.is_some_and(|stat| !is_still(&stat)) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn is_still(stat: &str) -> bool {
+    // The name before the state may hold anything, also brackets.
+    (stat.rsplit_once(") ")).is_some_and(|(_, rest)| rest.starts_with(['T', 't', 'Z', 'X']))
+}
+
+/// The last number in `/proc/…/syscall`. A thread that runs has none.
+fn place(line: &str) -> Option<u64> {
+    u64::from_str_radix(line.trim().rsplit_once(" 0x")?.1, 16).ok()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::process::Command;
+
+    #[test]
+    fn a_thread_that_cant_be_told_to_stand_still_runs() {
+        assert!(is_still("12 (a) R (b) T 1 2"));
+        for running in ["12 (a) T) R 1 2", "12 (game) D 1", "12", ""] {
+            assert!(!is_still(running), "{running}");
+        }
+        assert_eq!(place("0 0x1 0x2 0x7ffd10 0x7f8a1c\n"), Some(0x7f_8a1c));
+        assert_eq!(place("-1 0x7ffd10 0x1400\n"), Some(0x1400));
+        for unknown in ["running\n", ""] {
+            assert_eq!(place(unknown), None);
+        }
+        let folder = std::env::temp_dir();
+        assert!(matches!(
+            read(&folder.join("veyveytool-no-such-thread")),
+            Ok(None)
+        ));
+        assert!(matches!(read(&folder), Err(SysError::CodeRunning)));
+    }
 
     #[test]
     fn a_paused_game_stands_still_and_goes_on_afterwards() {

@@ -6,14 +6,6 @@ since your build.
 
 ## Unreleased
 
-### Changed
-
-- Attacks and acts are no longer given names like "Fire shot" or "Steps aside"
-  that nobody uses. An act shows the numbers of its animations, a move without
-  an attack the script's own word for it, and either shows the name you gave it.
-- The questions in a flowchart are short facts now: "Max distance: 5.5",
-  "Angle start: 0", "HP ≤ 80%", instead of "How far away?" and "Where are you?".
-
 ### Added
 
 - Steps, strafes, walking and backing off have an animation in the flowchart
@@ -24,12 +16,22 @@ since your build.
 - Point at an act, an attack or a special effect in the Lua and its animation
   plays beside the mouse.
 
+### Changed
+
+- Attacks and acts are no longer given names like "Fire shot" or "Steps aside"
+  that nobody uses. An act shows the numbers of its animations, a move without
+  an attack the script's own word for it, and either shows the name you gave it.
+- The questions in a flowchart are short facts now: "Max distance: 5.5",
+  "Angle start: 0", "HP ≤ 80%", instead of "How far away?" and "Where are you?".
+
 ### Fixed
 
 - Soul of Cinder: the flowchart says which of its five forms it shows, and a
   click on a form opens it.
 - AI charts keep the source move when a cooldown copies its weight to a
   different move, and show choices passed directly to the move picker.
+- The hit counter only changes the game's code once every part of the game is
+  known to stand still. Before, it could crash the game in rare cases.
 
 ## 0.6.7 — 2026-12-26
 

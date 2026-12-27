@@ -9,7 +9,7 @@ use {
         os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
     },
     windows::Win32::{
-        Foundation::HANDLE,
+        Foundation::{ERROR_NO_MORE_FILES, HANDLE},
         System::{
             Diagnostics::{
                 Debug::{
@@ -29,6 +29,9 @@ use {
     },
 };
 
+/// How often to look for threads that still run.
+const ROUNDS: u32 = 50;
+
 /// No thread of the game runs as long as this exists.
 pub(crate) struct Paused<'a> {
     process: &'a GameProcess,
@@ -41,12 +44,12 @@ impl<'a> Paused<'a> {
             process,
             threads: Vec::new(),
         };
-        let mut seen = HashSet::new();
-        // A thread that wasn't stopped yet may have started another.
-        loop {
-            let new: Vec<_> = (thread_ids(process.pid.as_u32())?.into_iter())
-                .filter(|id| seen.insert(*id))
-                .collect();
+        let mut stopped = HashSet::new();
+        // A thread that wasn't stopped yet may have started another. One that
+        // can't be stopped is about to end, or else nothing may be changed.
+        for _ in 0..ROUNDS {
+            let ids = thread_ids(process.pid.as_u32())?;
+            let new: Vec<_> = ids.into_iter().filter(|id| !stopped.contains(id)).collect();
             if new.is_empty() {
                 return Ok(paused);
             }
@@ -62,9 +65,11 @@ impl<'a> Paused<'a> {
                 // SAFETY: the handle is open.
                 if unsafe { SuspendThread(thread) } != u32::MAX {
                     paused.threads.push(owned);
+                    stopped.insert(id);
                 }
             }
         }
+        Err(SysError::CodeRunning)
     }
 
     /// Where each thread goes on.
@@ -122,13 +127,19 @@ fn thread_ids(pid: u32) -> SysResult<Vec<u32>> {
     };
     let mut ids = Vec::new();
     // SAFETY: the snapshot is open and `entry` says how long it is.
-    let mut more = unsafe { Thread32First(snapshot, &mut entry) }.is_ok();
-    while more {
+    let mut more = unsafe { Thread32First(snapshot, &mut entry) };
+    while more.is_ok() {
         if entry.th32OwnerProcessID == pid {
             ids.push(entry.th32ThreadID);
         }
         // SAFETY: as above.
-        more = unsafe { Thread32Next(snapshot, &mut entry) }.is_ok();
+        more = unsafe { Thread32Next(snapshot, &mut entry) };
     }
-    Ok(ids)
+    // The list has to be whole, and a game that runs has threads.
+    let is_whole = more.is_err_and(|error| error.code() == ERROR_NO_MORE_FILES.to_hresult());
+    if is_whole && !ids.is_empty() {
+        Ok(ids)
+    } else {
+        Err(SysError::CodeRunning)
+    }
 }
