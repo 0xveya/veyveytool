@@ -1,156 +1,24 @@
 //! Names for the variables a compiled script has none for anymore. They come
 //! from the script itself: from the call that fills a variable, such as
 //! `distance` from `ai:GetDist(…)`, or from the argument it is given as.
+use super::names;
 use super::{Arm, Binary, Block, Call, Expr, Field, Function, Name, Stat, StatKind};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::borrow::Cow;
 use std::sync::Arc;
 
-/// What the arguments of a goal are, its life first.
-fn goal_arguments(goal: &str) -> &'static [&'static str] {
-    const ATTACK: &[&str] = &[
-        "life",
-        "animation",
-        "target",
-        "successDist",
-        "turnTime",
-        "frontAngle",
-        "upperAngle",
-        "lowerAngle",
-    ];
-    let Some(name) = goal.strip_prefix("GOAL_COMMON_") else {
-        return &ATTACK[..1];
-    };
-    match name {
-        "SpinStep" => &[
-            "life",
-            "animation",
-            "target",
-            "turnTime",
-            "side",
-            "checkDist",
-        ],
-        "StepSafety" => &[
-            "life",
-            "frontWeight",
-            "backWeight",
-            "leftWeight",
-            "rightWeight",
-            "target",
-            "checkDist",
-            "turnTime",
-            "successIfUnsafe",
-        ],
-        "SidewayMove" => &[
-            "life",
-            "target",
-            "isRight",
-            "angle",
-            "isWalk",
-            "isLifeSuccess",
-            "guardAnimation",
-        ],
-        "ApproachTarget" => &[
-            "life",
-            "target",
-            "stopDist",
-            "turnTarget",
-            "isWalk",
-            "guardAnimation",
-        ],
-        "LeaveTarget" | "LeaveTargetToPathEnd" => &[
-            "life",
-            "target",
-            "leaveDist",
-            "turnTarget",
-            "isWalk",
-            "guardAnimation",
-        ],
-        "Turn" => &["life", "target", "angle", "guardAnimation"],
-        "Attack" | "AttackTunableSpin" => ATTACK,
-        name if name.starts_with("Combo") => ATTACK,
-        _ => &ATTACK[..1],
-    }
-}
-
 /// What argument `index` of `call` is.
 fn argument(call: &Call, index: usize) -> Option<&'static str> {
-    let names: &[&str] = match (&call.method, &call.callee) {
+    let names = match (&call.method, &call.callee) {
         (Some(method), _) => {
             let adds = ["AddSubGoal", "AddTopGoal", "AddSubGoal_Front"];
             let (true, Some(Expr::Global(goal))) = (adds.contains(&&**method), call.args.first())
             else {
                 return None;
             };
-            return goal_arguments(goal).get(index.checked_sub(1)?).copied();
+            return names::goal(goal).get(index.checked_sub(1)?).copied();
         }
-        (None, Expr::Global(function)) => match &**function {
-            "Common_Battle_Activate" => &[
-                "ai",
-                "goal",
-                "probabilities",
-                "acts",
-                "afterAct",
-                "paramTbls",
-            ],
-            "REGIST_FUNC" | "SetCoolTime" => &["ai", "goal"],
-            "Common_Clear_Param" => &["probabilities", "acts", "paramTbls"],
-            "Approach_Act_Flex" | "NPC_Approach_Act_Flex" => &[
-                "ai",
-                "goal",
-                "stopDist",
-                "walkDist",
-                "runDist",
-                "runOdds",
-                "guardOdds",
-                "walkLife",
-                "runLife",
-            ],
-            "Approach_Act" | "NPC_Approach_Act" | "BusyApproach_Act" => {
-                &["ai", "goal", "stopDist", "runDist", "guardOdds", "life"]
-            }
-            "Approach_or_Leave_Act" => &[
-                "ai",
-                "goal",
-                "leaveDist",
-                "stopDist",
-                "runDist",
-                "guardOdds",
-            ],
-            "Approach_and_Attack_Act" => &[
-                "ai",
-                "goal",
-                "stopDist",
-                "runDist",
-                "guardOdds",
-                "animation",
-                "successDist",
-                "turnTime",
-                "frontAngle",
-            ],
-            "KeepDist_and_Attack_Act" => &[
-                "ai",
-                "goal",
-                "leaveDist",
-                "stopDist",
-                "runDist",
-                "guardOdds",
-                "animation",
-                "successDist",
-            ],
-            "Shoot_Act" => &["ai", "goal", "firstShot", "nextShot", "shots"],
-            "RebByOpGuard_Step" => &[
-                "ai",
-                "goal",
-                "odds",
-                "backWeight",
-                "leftWeight",
-                "rightWeight",
-                "checkDist",
-            ],
-            "SpaceCheck" => &["ai", "goal", "angle", "checkDist"],
-            _ => return None,
-        },
+        (None, Expr::Global(function)) => names::shared(function),
         _ => return None,
     };
     names.get(index).copied()
@@ -264,7 +132,7 @@ impl Found {
             return;
         };
         let known = &mut self.names[local];
-        if known.as_ref().is_none_or(|(known, _)| tells > *known) && super::names::is_name(&name) {
+        if known.as_ref().is_none_or(|(known, _)| tells > *known) && names::is_name(&name) {
             *known = Some((tells, name));
         }
     }

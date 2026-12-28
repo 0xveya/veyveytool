@@ -27,3 +27,13 @@ end
 function other()
     return baseDist2
 end
+
+function finish(_, goal)
+    local successDist = 3
+    local turnTime = 1
+    local frontAngle = 20
+    goal:AddSubGoal(GOAL_COMMON_AttackTunableSpin, 5, 3000, TARGET_ENE_0, successDist, turnTime, frontAngle)
+    local upperAngle = 30
+    local lowerAngle = 40
+    goal:AddSubGoal(GOAL_COMMON_ComboFinal, 5, 3001, TARGET_ENE_0, successDist, upperAngle, lowerAngle)
+end

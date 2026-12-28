@@ -33,3 +33,256 @@ fn is_act(name: &str) -> bool {
         !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
     })
 }
+
+/// What a goal is given, its life first. The scripts that make the goals
+/// register what most of these are.
+pub(super) fn goal(goal: &str) -> &'static [&'static str] {
+    /// One that turns first and has a limit for it.
+    const TUNABLE: &[&str] = &[
+        "life",
+        "animation",
+        "target",
+        "successDist",
+        "turnTime",
+        "frontAngle",
+        "upperAngle",
+        "lowerAngle",
+    ];
+    const ATTACK: &[&str] = &[
+        "life",
+        "animation",
+        "target",
+        "successDist",
+        "upperAngle",
+        "lowerAngle",
+        "successAngle",
+    ];
+    const LEAVE: &[&str] = &[
+        "life",
+        "target",
+        "leaveDist",
+        "turnTarget",
+        "isWalk",
+        "guardAnimation",
+        "guardResult",
+        "isGuardLifeSuccess",
+        "pathCheckDist",
+    ];
+    let Some(name) = goal.strip_prefix("GOAL_COMMON_") else {
+        return match goal {
+            "GOAL_EnemyMultiAttack" => &[
+                "life",
+                "target",
+                "comboOdds",
+                "attack1",
+                "attack2",
+                "attack3",
+                "attack4",
+                "attack5",
+                "attack6",
+            ],
+            "GOAL_EnemyBeforeAttack" => &[
+                "life",
+                "target",
+                "turnTarget",
+                "action",
+                "walkDist",
+                "runDist",
+                "runOdds",
+                "guardOdds",
+                "backstepOdds",
+                "frontStepOdds",
+                "stepInterval",
+            ],
+            _ => &ATTACK[..1],
+        };
+    };
+    match name {
+        "SpinStep" => &[
+            "life",
+            "animation",
+            "target",
+            "turnTime",
+            "side",
+            "checkDist",
+        ],
+        "StepSafety" => &[
+            "life",
+            "frontWeight",
+            "backWeight",
+            "leftWeight",
+            "rightWeight",
+            "target",
+            "checkDist",
+            "turnTime",
+            "successIfUnsafe",
+        ],
+        "SidewayMove" => &[
+            "life",
+            "target",
+            "isRight",
+            "angle",
+            "isWalk",
+            "isLifeSuccess",
+            "guardAnimation",
+            "guardResult",
+            "isGuardLifeSuccess",
+        ],
+        "ApproachTarget" | "ApproachTarget_ParallelMov" => &[
+            "life",
+            "target",
+            "stopDist",
+            "turnTarget",
+            "isWalk",
+            "guardAnimation",
+            "guardResult",
+            "isGuardLifeSuccess",
+            "distType",
+        ],
+        "ApproachSettingDirection" | "ApproachAround" => &[
+            "life",
+            "target",
+            "stopDist",
+            "turnTarget",
+            "isWalk",
+            "guardAnimation",
+            "direction",
+            "directionDist",
+            "isLifeSuccess",
+        ],
+        "MoveToSomewhere" => &[
+            "life",
+            "target",
+            "direction",
+            "stopDist",
+            "turnTarget",
+            "isWalk",
+        ],
+        "DashTarget" => &[
+            "life",
+            "target",
+            "stopDist",
+            "turnTarget",
+            "guardAnimation",
+            "guardResult",
+            "isGuardLifeSuccess",
+        ],
+        "LeaveTarget" | "LeaveTargetToPathEnd" | "LeaveTarget_Continuous" => LEAVE,
+        "Turn" => &[
+            "life",
+            "target",
+            "angle",
+            "guardAnimation",
+            "guardResult",
+            "isGuardLifeSuccess",
+        ],
+        "WalkAround_Anywhere" => &[
+            "life",
+            "stopDist",
+            "moveTime",
+            "isWalk",
+            "lookAnimation",
+            "lookTime",
+            "lookCount",
+            "isLookFirst",
+            "isNewPoint",
+            "isLookFinished",
+        ],
+        "NPCStepAttack" => &["life", "target", "distR1", "distR2", "oddsR1"],
+        "CommonAttack" => &[
+            "life",
+            "animation",
+            "target",
+            "successDist",
+            "successAngle",
+            "turnTime",
+            "frontAngle",
+            "isCombo",
+            "isMoveCancel",
+            "isGuardBreak",
+            "isTurn",
+            "upperAngle",
+            "lowerAngle",
+        ],
+        "AttackTunableSpin"
+        | "ComboAttackTunableSpin"
+        | "GuardBreakTunable"
+        | "EndureAttack"
+        | "StabCounterAttack" => TUNABLE,
+        name if name.starts_with("ComboTunable") => TUNABLE,
+        "Attack" | "GuardBreakAttack" => ATTACK,
+        name if name.starts_with("Combo") || name.starts_with("Nonspinning") => ATTACK,
+        _ => &ATTACK[..1],
+    }
+}
+
+/// What a function that every script can call is given.
+pub(super) fn shared(function: &str) -> &'static [&'static str] {
+    match function {
+        "Common_Battle_Activate" => &[
+            "ai",
+            "goal",
+            "probabilities",
+            "acts",
+            "afterAct",
+            "paramTbls",
+        ],
+        "REGIST_FUNC" | "SetCoolTime" => &["ai", "goal"],
+        "Common_Clear_Param" => &["probabilities", "acts", "paramTbls"],
+        "Approach_Act_Flex" | "NPC_Approach_Act_Flex" => &[
+            "ai",
+            "goal",
+            "stopDist",
+            "walkDist",
+            "runDist",
+            "runOdds",
+            "guardOdds",
+            "walkLife",
+            "runLife",
+        ],
+        "Approach_Act" | "NPC_Approach_Act" | "BusyApproach_Act" => {
+            &["ai", "goal", "stopDist", "runDist", "guardOdds", "life"]
+        }
+        "Approach_or_Leave_Act" => &[
+            "ai",
+            "goal",
+            "leaveDist",
+            "stopDist",
+            "runDist",
+            "guardOdds",
+        ],
+        "Approach_and_Attack_Act" => &[
+            "ai",
+            "goal",
+            "stopDist",
+            "runDist",
+            "guardOdds",
+            "animation",
+            "successDist",
+            "turnTime",
+            "frontAngle",
+        ],
+        "KeepDist_and_Attack_Act" => &[
+            "ai",
+            "goal",
+            "leaveDist",
+            "stopDist",
+            "runDist",
+            "guardOdds",
+            "animation",
+            "successDist",
+        ],
+        "Shoot_Act" => &["ai", "goal", "firstShot", "nextShot", "shots"],
+        "RebByOpGuard_Step" => &[
+            "ai",
+            "goal",
+            "odds",
+            "backWeight",
+            "leftWeight",
+            "rightWeight",
+            "checkDist",
+        ],
+        "SpaceCheck" => &["ai", "goal", "angle", "checkDist"],
+        _ => &[],
+    }
+}
