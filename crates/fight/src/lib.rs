@@ -16,6 +16,7 @@ pub mod chart;
 mod eval;
 pub mod expr;
 pub mod human;
+pub mod outline;
 mod places;
 mod tree;
 

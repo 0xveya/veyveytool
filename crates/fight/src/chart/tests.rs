@@ -176,3 +176,34 @@ fn inline_table_fields_keep_their_order() {
     assert_eq!(weights.values[&1], Some(1.));
     assert_eq!(weights.functions[&1], "Boss_Act01");
 }
+
+#[test]
+fn a_second_question_about_a_roll_knows_the_first() {
+    let chart = Chart::from_lua(&[page(
+        "Goal.Activate",
+        vec![
+            block(
+                0,
+                &["r = ai:GetRandam_Int(1, 100)"],
+                branch("r <= 30", 1, 2),
+            ),
+            block(1, &[], Jump::Return),
+            block(2, &[], branch("r <= 65", 3, 4)),
+            block(3, &["ai:SetNumber(0, 1)"], branch("r <= 20", 4, 5)),
+            block(
+                4,
+                &["r = ai:GetRandam_Int(1, 100)"],
+                branch("r <= 65", 5, 5),
+            ),
+            block(5, &[], Jump::Return),
+        ],
+    )]);
+    let percent = |block| match &chart.pages[0].blocks[&block].exit {
+        Exit::Branch {
+            condition: Condition::Random { percent, .. },
+            ..
+        } => percent.round(),
+        exit => panic!("{exit:?}"),
+    };
+    assert_eq!([0, 2, 3, 4].map(percent), [30., 50., 0., 65.]);
+}

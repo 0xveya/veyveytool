@@ -17,7 +17,11 @@ impl Chart {
         let pages = functions
             .iter()
             .enumerate()
-            .map(|(i, f)| page(i, f))
+            .map(|(i, f)| {
+                let mut page = page(i, f);
+                super::chances::settle_page(&mut page);
+                page
+            })
             .collect();
         let mut chart = Self {
             pages,

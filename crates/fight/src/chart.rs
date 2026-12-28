@@ -1,5 +1,6 @@
 //! Decisions in script order. Pages share tails between branches, so a late
 //! override or cooldown is written once and belongs to every path reaching it.
+mod chances;
 mod condition;
 mod index;
 mod lua;
