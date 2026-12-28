@@ -1,5 +1,5 @@
 //! The animations of goals that move an enemy without naming one: walking,
-//! strafing, backing off and stepping.
+//! strafing, backing off, stepping and turning.
 use crate::EnemyData;
 use veyveytool_fight::{Outcome, Step};
 
@@ -7,6 +7,9 @@ use veyveytool_fight::{Outcome, Step};
 const WALK: [[u64; 4]; 2] = [[2000, 2001, 2002, 2003], [200, 201, 202, 203]];
 const RUN: [u64; 2] = [2100, 500];
 const STEP: [[u64; 4]; 2] = [[6000, 6001, 6002, 6003], [700, 701, 702, 703]];
+/// 90° to the left and right, then 180°, as the behavior files name them:
+/// `TurnBattle_Left90`.
+const TURN: [[u64; 4]; 2] = [[5000, 5001, 5002, 5003], [602, 603, 604, 605]];
 
 /// What `step` can play, of the animations the enemy `has`: either side for a
 /// strafe, as the script leaves open which.
@@ -56,6 +59,10 @@ pub fn animations(step: &Step, has: impl Fn(u64) -> bool) -> Vec<u64> {
         ways(WALK, &[1])
     } else if is(&["Approach", "MoveToSomewhere"]) {
         ways(WALK, &[0])
+    } else if is(&["TurnAround"]) {
+        ways(TURN, &[2, 3])
+    } else if is(&["Turn"]) {
+        ways(TURN, &[0, 1])
     } else {
         Vec::new()
     }
@@ -101,6 +108,15 @@ mod tests {
         assert_eq!(of(&[2000, 2001, 2002, 2003]), [2002, 2003]);
         assert_eq!(of(&[200, 201, 202, 203]), [202, 203], "Dark Souls 1");
         assert!(of(&[3000]).is_empty(), "it can't walk");
+    }
+
+    #[test]
+    fn a_turn_goes_either_way_and_around() {
+        let of = |name: &str, has: &[u64]| animations(&goal(name), |id| has.contains(&id));
+        let new = [5000, 5001, 5002, 5003];
+        assert_eq!(of("GOAL_COMMON_Turn", &new), [5000, 5001]);
+        assert_eq!(of("GOAL_COMMON_TurnAround", &new), [5002, 5003]);
+        assert_eq!(of("GOAL_COMMON_Turn", &[602, 603, 604]), [602, 603]);
     }
 
     #[test]
