@@ -38,12 +38,31 @@ impl Look {
 pub(super) struct State {
     charts: HashMap<String, Arc<Chart>>,
     layouts: HashMap<String, Rc<Layout>>,
+    link: Option<Link>,
+}
+
+/// A block and its lines, lit up beside each other.
+#[derive(Clone, PartialEq)]
+pub(super) struct Link {
+    /// The key of the script.
+    source: String,
+    page: usize,
+    block: usize,
+    /// Where the other half of it still has to be shown.
+    show: Option<Half>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Half {
+    Chart,
+    Lua,
 }
 
 impl State {
     pub(super) fn clear(&mut self) {
         self.charts.clear();
         self.layouts.clear();
+        self.link = None;
     }
 }
 
@@ -198,6 +217,39 @@ fn lines(layout: Rc<Layout>, scale: f32) -> impl IntoElement {
 }
 
 impl Desktop {
+    /// Lights up a block and its lines, and shows the `other` half of them.
+    pub(super) fn link_block(
+        &mut self,
+        source: String,
+        (page, block): (usize, usize),
+        other: Half,
+        cx: &mut Context<Self>,
+    ) {
+        self.inspector.decisions.link = Some(Link {
+            source,
+            page,
+            block,
+            show: Some(other),
+        });
+        cx.notify();
+    }
+
+    /// The page and block that are lit up, and whether this `half` of them
+    /// still has to be shown. It counts as shown from now on.
+    pub(super) fn linked_block(
+        &mut self,
+        script: ScriptRef<'_>,
+        half: Half,
+    ) -> Option<((usize, usize), bool)> {
+        let source = self.inspector.source_key(script);
+        let link = self.inspector.decisions.link.as_mut()?;
+        if link.source != source {
+            return None;
+        }
+        let shows = link.show.take_if(|show| *show == half).is_some();
+        Some(((link.page, link.block), shows))
+    }
+
     pub(super) fn chart_of(&mut self, script: ScriptRef<'_>) -> Arc<Chart> {
         let key = self.inspector.source_key(script);
         let charts = &mut self.inspector.decisions.charts;
@@ -357,17 +409,37 @@ impl Desktop {
             .h(px(h * scale))
             .text_size(px(12. * scale))
             .line_height(px(17. * scale));
+        // Beside the Lua, a click shows its lines.
+        let page = view.page;
+        let has_lines = !view.chart.pages[page].has_states();
+        let link = (self.inspector.look == Look::Lua && has_lines).then(|| {
+            let source = self.inspector.source_key(view.tree.script);
+            let at = (page, node.block);
+            cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.link_block(source.clone(), at, Half::Lua, cx);
+            })
+        });
         let raw_menu = |raw: &str| {
             let scope = view.tree.scope.clone();
             self.symbol_menu(scope, raw.to_owned(), cx)
         };
         match &node.kind {
             Kind::Act { .. } | Kind::Does(_) => base
+                .id(SharedString::from(format!("page-chip-{index}")))
+                // The tile keeps its clicks to itself.
+                .when_some(link, |d, link| {
+                    d.capture_any_mouse_down(move |e, window, cx| {
+                        if e.button == MouseButton::Left {
+                            link(&ClickEvent::default(), window, cx);
+                        }
+                    })
+                })
                 .children(self.page_tile(view, (index, node), scale, cx))
                 .into_any_element(),
             Kind::Ask { text, raw, word } => {
                 let tooltip = self.lua_condition(view, node.block);
                 base.id(SharedString::from(format!("page-ask-{index}")))
+                    .when_some(link, |d, link| d.cursor_pointer().on_click(link))
                     .flex()
                     .items_center()
                     .gap(px(6. * scale))
@@ -484,6 +556,20 @@ impl Desktop {
             Style::List => (self.graph_width(&key) - 24.).max(420.).round(),
         };
         let layout = self.page_layout(view, style, width);
+        let linked = (self.linked_block(script, Half::Chart))
+            .filter(|((page, _), _)| *page == view.page && self.inspector.look == Look::Lua);
+        let lit = |node: &&Node| {
+            let has_code = !matches!(
+                node.kind,
+                Kind::Answer(_) | Kind::Else | Kind::End | Kind::State(_) | Kind::Go(_)
+            );
+            has_code && linked.is_some_and(|((_, block), _)| block == node.block)
+        };
+        if let Some((_, true)) = linked
+            && let Some(node) = layout.nodes.iter().find(lit)
+        {
+            self.graph_reveal(&key, node.rect);
+        }
         let camera = self.graph_camera(key.clone(), layout.size, cx);
         let scale = camera.scale;
         let [w, h] = layout.size.map(|side| px(side * scale));
@@ -496,6 +582,18 @@ impl Desktop {
             .w(w)
             .h(h)
             .child(lines(layout.clone(), scale))
+            .children(layout.nodes.iter().filter(lit).map(|node| {
+                // A little bigger than the node that is drawn over it.
+                let (x, y, w, h) = node.rect;
+                div()
+                    .absolute()
+                    .left(px(x * scale - 3.))
+                    .top(px(y * scale - 3.))
+                    .w(px(w * scale + 6.))
+                    .h(px(h * scale + 6.))
+                    .rounded(px(10. * scale))
+                    .bg(rgba((ACCENT.get() << 8) | 0x60))
+            }))
             .children(nodes)
             .into_any_element();
         self.graph_surface(camera, layout.size, content, cx)

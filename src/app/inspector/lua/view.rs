@@ -1,4 +1,5 @@
 //! The scrolling code list, its selection, copying and symbol menus.
+use super::super::decisions::Half;
 use super::super::*;
 use super::meaning::{Meaning, Spot, Tip};
 use super::{CachedRow, Document, build_document};
@@ -20,6 +21,10 @@ struct CodeRows {
     script: usize,
     /// What the lines do, unless the script is a state machine.
     chart: Option<Arc<Chart>>,
+    /// The key of the script for [`Desktop::link_block`].
+    source: String,
+    /// The function and the instructions that are lit up.
+    lit: Option<(usize, Range<usize>)>,
     desktop: Entity<Desktop>,
     font: SharedString,
     font_size: Pixels,
@@ -33,7 +38,20 @@ fn gutter_width(lines: usize) -> f32 {
     (digits.max(3) as f32) * 8.5 + 16.
 }
 
+fn overlap(a: &Range<usize>, b: &Range<usize>) -> bool {
+    a.start < b.end && b.start < a.end
+}
+
 impl CodeRows {
+    /// The block of the chart that a line is from.
+    fn block(&self, index: usize) -> Option<(usize, usize)> {
+        let line = self.document.lines.get(index)?;
+        let page = self.chart.as_ref()?.pages.get(line.function)?;
+        let mut blocks = page.blocks.iter();
+        let (id, _) = blocks.find(|(_, block)| overlap(&line.code, &(block.start..block.end)))?;
+        Some((line.function, *id))
+    }
+
     fn row(&self, index: usize, selected: bool) -> AnyElement {
         let cached = self.document.cached_row(
             index,
@@ -49,6 +67,12 @@ impl CodeRows {
         let click_desktop = self.desktop.clone();
         let menu_desktop = self.desktop.clone();
         let accent = self.accent;
+        let block = self.block(index);
+        let source = self.source.clone();
+        let is_lit = self.document.lines.get(index).is_some_and(|line| {
+            let lit = self.lit.as_ref();
+            lit.is_some_and(|(page, code)| *page == line.function && overlap(code, &line.code))
+        });
         div()
             .id(("lua-row", index))
             .flex()
@@ -59,13 +83,17 @@ impl CodeRows {
             .font_family(self.font.clone())
             .text_size(self.font_size)
             .line_height(dp(CODE_LINE_HEIGHT))
+            .when(is_lit, |d| d.bg(rgba((accent << 8) | 0x1c)))
             .when(selected, |d| d.bg(rgba((accent << 8) | 0x2a)))
             .hover(|d| d.bg(HOVER.rgb()))
             .on_mouse_down(MouseButton::Left, move |e, window, cx| {
                 window.focus(&left.focus, cx);
                 left.select(index, e.modifiers.shift);
                 left.activate_hovered_symbol();
-                cx.notify(click_desktop.entity_id());
+                click_desktop.update(cx, |desktop, cx| match block {
+                    Some(block) => desktop.link_block(source.clone(), block, Half::Chart, cx),
+                    None => cx.notify(),
+                });
             })
             .on_mouse_down(MouseButton::Right, move |_, window, cx| {
                 window.focus(&right.focus, cx);
@@ -207,11 +235,27 @@ impl Desktop {
             .or_insert_with(|| build_document(source, function, &inspector.labels.book, cx))
             .clone();
         let line_count = document.lines.len();
+        let linked = self.linked_block(source, Half::Lua);
+        let lit = linked.and_then(|((page, block), _)| {
+            let block = chart.as_ref()?.pages.get(page)?.blocks.get(&block)?;
+            Some((page, block.start..block.end))
+        });
+        if let (Some((_, true)), Some((page, code))) = (linked, &lit) {
+            let mut lines = document.lines.iter();
+            let first = lines.position(|l| l.function == *page && overlap(&l.code, code));
+            if let Some(first) = first {
+                document
+                    .scroll
+                    .scroll_to_item(first, ScrollStrategy::Center);
+            }
+        }
         let rows = CodeRows {
             title: source.title,
             data: source.data.clone(),
             script: source.index,
             chart,
+            source: self.inspector.source_key(source),
+            lit,
             desktop: cx.entity(),
             font: cx.theme().mono_font_family.clone(),
             font_size: cx.theme().mono_font_size,

@@ -19,6 +19,8 @@ since your build.
   `or`, loops and tables, no more `goto`. It is exact, too: compiled again it
   gives the game's own file for every script of Dark Souls Remastered, Dark Souls
   III and Elden Ring. `veyveytool inspect` prints it as well.
+- Lua: click a line and its block of the flowchart lights up, click a block and
+  its lines do.
 - Elden Ring: put the boss you target into the phase you want with the command
   Force Phase, by its name or number, like `2` or `2.5`. Over 30 bosses, with the
   steps between two phases: Radahn's 1.5, Rennala's 2.5, Placidusax's four, and
