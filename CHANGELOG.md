@@ -30,8 +30,9 @@ since your build.
   Gwyn begins with your next hit, as the game wants it.
 - Dark Souls Remastered: Force Phase and Next Phase for the Bell Gargoyles,
   Pinwheel, Sif, the Gaping Dragon, the Centipede Demon, Manus, and Ornstein and
-  Smough.
-- Dark Souls II: Force Phase and Next Phase for 23 bosses.
+  Smough. Point at a phase to see whether it was tried in the game yet.
+- Dark Souls II: Force Phase and Next Phase for 23 bosses. Only the Fume Knight's
+  were tried in the game yet.
 - Bloodborne: Force Phase and Next Phase for the Blood-starved Beast, Father
   Gascoigne, Laurence and Ludwig. Untested, by the health that guides give.
 - `veyveytool agent phases <game>` lists the phases of the boss you target: which

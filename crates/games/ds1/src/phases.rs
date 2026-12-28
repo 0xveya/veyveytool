@@ -33,8 +33,8 @@ const P1: Phase = Phase::new("Phase 1");
 const P2: Phase = Phase::new("Phase 2");
 
 /// The phases of the bosses, by the row of their parameters. The health is from
-/// the battle scripts and events of the game, but that the rows have the numbers
-/// of the scripts is a guess.
+/// the battle scripts and events of the game. That the rows have the numbers of
+/// the scripts was seen with Sif, Ornstein and Smough.
 static BOSSES: &[Boss] = &[
     Boss {
         bodies: &[GARGOYLE],
@@ -48,9 +48,9 @@ static BOSSES: &[Boss] = &[
         bodies: &[SIF],
         phases: &[
             P1,
-            // His script only says what he does when he is hurt, not when it
-            // begins.
-            P2.effects(&[5401]).by(&[Health(Share(0.1))]).assumed(),
+            // His script only says what he does when he is hurt. That it begins
+            // here was seen in the game.
+            P2.effects(&[5401]).by(&[Health(Share(0.1))]),
         ],
     },
     Boss {
@@ -72,8 +72,7 @@ static BOSSES: &[Boss] = &[
             P1.body(&[ORNSTEIN, SMOUGH]),
             P2.body(&[SUPER_ORNSTEIN, SUPER_SMOUGH])
                 .from(ORNSTEIN, &[At(SMOUGH, &[Health(Points(0))])])
-                .from(SMOUGH, &[At(ORNSTEIN, &[Health(Points(0))])])
-                .assumed(),
+                .from(SMOUGH, &[At(ORNSTEIN, &[Health(Points(0))])]),
         ],
     },
 ];

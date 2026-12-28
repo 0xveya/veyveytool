@@ -196,9 +196,8 @@ pub static BOSSES: &[Boss] = &[
                         Wait(ONE_DOWN),
                         Health(Points(1)),
                     ],
-                )
-                .assumed(),
-            P3.effects(&[5022]).by(&[Health(Share(0.65))]).assumed(),
+                ),
+            P3.effects(&[5022]).by(&[Health(Share(0.65))]),
         ],
     },
     Boss {

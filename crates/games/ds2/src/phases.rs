@@ -33,11 +33,13 @@ const ELANA: u32 = 6820;
 const BURNT_IVORY_KING: u32 = 6900;
 const ALDIA: u32 = 6920;
 
-/// Nobody has watched one of them in the game. What their state machines compare
-/// with these numbers only looks like the health in percent.
+/// The state machines compare these numbers with the health in percent, as was
+/// seen with the Fume Knight. Nobody has watched the others in the game.
 const P1: Phase = Phase::new("Phase 1");
 const P2: Phase = Phase::new("Phase 2").assumed();
 const P3: Phase = Phase::new("Phase 3").assumed();
+const SEEN_P2: Phase = Phase::new("Phase 2");
+const SEEN_P3: Phase = Phase::new("Phase 3");
 
 /// The phases of the bosses, by model. The game asks for less than a round
 /// number.
@@ -59,7 +61,7 @@ static BOSSES: &[Boss] = &[
     boss(&[OLD_DRAGONSLAYER], AT_50),
     boss(&[LOST_SINNER], AT_70_AND_50),
     boss(&[NASHANDRA], AT_65),
-    boss(&[FUME_KNIGHT], AT_60_AND_40),
+    boss(&[FUME_KNIGHT], FUME_PHASES),
     boss(&[SIR_ALONNE], AT_60),
     boss(&[SINH], AT_50),
     boss(&[ELANA], AT_75_AND_50),
@@ -87,7 +89,7 @@ const AT_85_AND_65: &[Phase] = &[P1, at!(P2, 0.849), at!(P3, 0.649)];
 const AT_75_AND_50: &[Phase] = &[P1, at!(P2, 0.749), at!(P3, 0.499)];
 const AT_70_AND_50: &[Phase] = &[P1, at!(P2, 0.699), at!(P3, 0.499)];
 const AT_70_AND_40: &[Phase] = &[P1, at!(P2, 0.699), at!(P3, 0.399)];
-const AT_60_AND_40: &[Phase] = &[P1, at!(P2, 0.599), at!(P3, 0.399)];
+const FUME_PHASES: &[Phase] = &[P1, at!(SEEN_P2, 0.599), at!(SEEN_P3, 0.399)];
 
 /// The phases of the target, none if it isn't a boss that has some.
 pub fn current() -> anyhow::Result<Vec<Choice>> {
