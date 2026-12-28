@@ -237,9 +237,7 @@ impl Chart {
         }
     }
 
-    /// Use the animation set with the most matching signals, falling back
-    /// to set zero for missing animations, as in the inspector.
-    pub fn tie_signals(&mut self, started: &BTreeMap<u64, Vec<i64>>) {
+    fn animation_set(&self, started: &BTreeMap<u64, Vec<i64>>) -> u64 {
         const SET: u64 = 1_000_000;
         let wanted: BTreeSet<_> = self.signals.iter().filter_map(|s| s.effect).collect();
         let mut matches = BTreeMap::<u64, BTreeSet<i64>>::new();
@@ -249,10 +247,35 @@ impl Chart {
                 .or_default()
                 .extend(effects.iter().filter(|e| wanted.contains(e)));
         }
-        let own = matches
+        matches
             .iter()
             .max_by_key(|(set, effects)| (effects.len(), std::cmp::Reverse(*set)))
-            .map_or(0, |(s, _)| *s);
+            .map_or(0, |(s, _)| *s)
+    }
+
+    /// Signals in animation event order. Multiple tests of one effect keep
+    /// their source order. The caller supplies the effects in playback order.
+    pub fn signals_for(&self, animation: u32, started: &BTreeMap<u64, Vec<i64>>) -> Vec<&Signal> {
+        let id = u64::from(animation);
+        let set = self.animation_set(started);
+        started
+            .get(&(set * 1_000_000 + id))
+            .or_else(|| started.get(&id))
+            .into_iter()
+            .flatten()
+            .flat_map(|effect| {
+                self.signals
+                    .iter()
+                    .filter(move |s| s.effect == Some(*effect))
+            })
+            .collect()
+    }
+
+    /// Use the animation set with the most matching signals, falling back
+    /// to set zero for missing animations.
+    pub fn tie_signals(&mut self, started: &BTreeMap<u64, Vec<i64>>) {
+        const SET: u64 = 1_000_000;
+        let own = self.animation_set(started);
         let mut by_effect = BTreeMap::<i64, Vec<u32>>::new();
         for (id, effects) in started {
             if id / SET == own || (id / SET == 0 && !started.contains_key(&(own * SET + id))) {

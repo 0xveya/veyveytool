@@ -6,7 +6,8 @@ The fight as a player sees it, from a decompiled battle script:
   branch keeps its original tests and both targets. Call `Weights::apply` on
   each block along a path and `odds` at the pick. Use `Weights::condition` after
   applying a block to see the random roll for that path. Unresolved weights stay
-  unknown. `tie_signals` takes the inspector’s animation effects. The opener
+  unknown. `tie_signals` takes the inspector’s animation effects. For one move,
+  `signals_for` uses the order of its animation events. The opener
   and phase indices point to candidate gates, not inferred game state.
   `Chart::inline_acts` links acts written inside Activate to their entry blocks.
 - `Fight::odds`: act odds for a `Situation` (distance, angle, boss HP, AI

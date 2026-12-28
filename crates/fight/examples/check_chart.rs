@@ -86,6 +86,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut chart = Chart::from_lua(&functions);
         verify(&functions, &chart);
         chart.tie_signals(&started);
+        for signal in &chart.signals {
+            for &animation in &signal.animations {
+                assert!(
+                    chart
+                        .signals_for(animation, &started)
+                        .iter()
+                        .any(|s| std::ptr::eq(*s, signal))
+                );
+            }
+        }
         let samples = std::env::var("SAMPLES")
             .ok()
             .map(|n| n.parse::<u32>())

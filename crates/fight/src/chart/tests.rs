@@ -345,3 +345,26 @@ fn inline_acts_stop_before_the_common_tail() {
     assert_eq!(chart.acts[&1].animations, [3000]);
     assert_eq!(chart.acts[&2].animations, [3001]);
 }
+
+#[test]
+fn follow_ups_use_each_moves_event_order() {
+    let chart = Chart::from_lua(&[page(
+        "Goal.Interrupt",
+        vec![
+            block(
+                0,
+                &[],
+                branch("ai:GetSpecialEffectActivateInterruptId(9)", 2, 1),
+            ),
+            block(
+                1,
+                &[],
+                branch("ai:GetSpecialEffectActivateInterruptId(5)", 2, 2),
+            ),
+            block(2, &[], Jump::Return),
+        ],
+    )]);
+    let started = [(3000, vec![9, 5]), (3001, vec![5, 9])].into();
+    assert_eq!(chart.signals_for(3000, &started)[0].effect, Some(9));
+    assert_eq!(chart.signals_for(3001, &started)[0].effect, Some(5));
+}
