@@ -123,6 +123,18 @@ impl Sim<'_> {
         }
     }
 
+    /// Where a jump from before `start` to `target` was meant to go. When that
+    /// is a `while`, the compiler lets it do the first jump of the loop, too,
+    /// from its start to its condition.
+    fn before_loop(&self, target: usize, start: usize) -> usize {
+        let whiles = &self.code.whiles;
+        let at = whiles.partition_point(|(test, _)| *test < target);
+        match whiles.get(at) {
+            Some((test, first)) if *test == target && *first >= start => *first,
+            _ => target,
+        }
+    }
+
     /// Whether the jump at `pc`, if there is one, ends up at `target`.
     pub(super) fn leads(&self, mut pc: usize, target: usize) -> bool {
         for _ in 0..64 {
@@ -173,6 +185,7 @@ impl Sim<'_> {
             repeats: None,
             ..around
         };
+        let (skips, otherwise) = (otherwise, self.before_loop(otherwise, start));
         let mut then = match self.within(otherwise, end) {
             Some(then) if then >= start => then,
             // Back to the start of a loop, from its very end.
@@ -187,7 +200,7 @@ impl Sim<'_> {
         };
         // An `if false then … else` right after this one took over the jump to
         // its end.
-        if let Some(dead) = self.dead_jump(start, then, otherwise)
+        if let Some(dead) = self.dead_jump(start, then, skips)
             && (self.last_jump(dead + 1, then)).is_some_and(|target| target > then)
         {
             then = dead;
@@ -196,6 +209,7 @@ impl Sim<'_> {
         let mut other = None;
         if let Some(target) = self.last_jump(start, then)
             && !self.is_break(target, around)
+            && let target = self.before_loop(target, then)
             && let Some(after) = self.within(target, end)
             && after >= then
         {

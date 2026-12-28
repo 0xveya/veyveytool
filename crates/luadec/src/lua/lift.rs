@@ -52,6 +52,9 @@ pub(crate) struct Code<'f> {
     dead: Vec<usize>,
     /// Comparisons with a constant that was written first, such as `5 < x`.
     first: Vec<usize>,
+    /// Per `while`, sorted: where its condition is, and the jump there that
+    /// it begins with.
+    whiles: Vec<(usize, usize)>,
 }
 
 impl<'f> Code<'f> {
@@ -93,6 +96,7 @@ impl<'f> Code<'f> {
             loops,
             near: (1usize << layout.c).saturating_sub(MAXSTACK),
             dead: dead_jumps(&ins),
+            whiles: if loops { whiles(&ins) } else { Vec::new() },
             ins,
             first,
         }
@@ -104,6 +108,19 @@ impl<'f> Code<'f> {
             Err(_) => &[],
         }
     }
+}
+
+fn whiles(ins: &[Ins]) -> Vec<(usize, usize)> {
+    let jumps = |at: usize| ins.get(at).filter(|ins| ins.op == Op::Jmp);
+    let starts = (0..ins.len()).filter_map(|last| {
+        // From behind the condition back to the block, which follows a jump.
+        let first = jump(jumps(last)?, last).checked_sub(1)?;
+        let test = jump(jumps(first)?, first);
+        (first < test && test <= last).then_some((test, first))
+    });
+    let mut found: Vec<_> = starts.collect();
+    found.sort_unstable();
+    found
 }
 
 fn dead_jumps(ins: &[Ins]) -> Vec<usize> {
