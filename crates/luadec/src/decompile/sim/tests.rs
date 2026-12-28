@@ -134,6 +134,26 @@ fn locals_are_declared_once_and_then_assigned() {
     assert_eq!(source(f), "local x = 3\nx = 4.5\n");
 }
 
+/// Only the first 262 constants fit in the instruction for a method.
+#[test]
+fn a_method_with_a_late_name_keeps_it() {
+    let mut constants: Vec<_> = (0..300).map(|n| Constant::Number(f64::from(n))).collect();
+    constants.push(text("IsReady"));
+    constants.push(text("ai"));
+    let f = function(
+        constants,
+        vec![
+            bx(Op::GetGlobal, 0, 301),
+            bx(Op::LoadK, 2, 300),
+            abc(Op::SelfOp, 0, 0, 2),
+            bx(Op::LoadK, 2, 5),
+            abc(Op::Call, 0, 3, 1),
+            END(),
+        ],
+    );
+    assert_eq!(source(f), "ai:IsReady(5)\n");
+}
+
 #[test]
 fn unread_calls_are_statements_and_read_ones_are_inlined() {
     let f = function(

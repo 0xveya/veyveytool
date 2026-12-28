@@ -486,7 +486,18 @@ impl<'arena> Sim<'_, '_, 'arena> {
     fn method(&mut self, ins: &CompactIns, pc: usize) {
         let (a, b, c) = operands(ins);
         let obj = paren(self.read(b, pc), ATOM);
-        let name = self.ctx.string_const(c).unwrap_or("?").to_owned();
+        let name = match self.ctx.string_const(c) {
+            Some(name) => name.to_owned(),
+            // The number of the constant was too large for the instruction:
+            // the name was loaded into a register just before.
+            None => {
+                let (text, _) = self.read(c, pc);
+                let name = text
+                    .strip_prefix('"')
+                    .and_then(|text| text.strip_suffix('"'));
+                name.unwrap_or("?").to_owned()
+            }
+        };
         self.reg_set(
             a + 1,
             Slot {

@@ -60,6 +60,8 @@ since your build.
 
 ### Fixed
 
+- Elden Ring: the Lua and the flowchart of c2120 (212000_battle) name the special
+  effect check that stood there as `?(150)`.
 - Soul of Cinder: the flowchart says which of its five forms it shows, and a
   click on a form opens it.
 - AI charts keep the source move when a cooldown copies its weight to a
