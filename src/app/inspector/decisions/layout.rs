@@ -91,7 +91,7 @@ pub(super) struct Words<'a> {
 /// The weight or cooldown as it stands beside an act.
 fn value(action: &Action) -> Option<(u32, Option<String>)> {
     match action {
-        Action::Weight { act, value } => Some((*act, Some(outline::plain(value)))),
+        Action::Weight { act, value } => Some((*act, Some(outline::weight(*act, value)))),
         Action::Cooldown {
             act,
             seconds,

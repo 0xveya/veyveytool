@@ -324,6 +324,18 @@ pub fn plain(text: &str) -> String {
         .replace("TARGET_ENE_0", "you")
 }
 
+/// The weight an act is given, or what is done to the one it has: "+10".
+pub fn weight(act: u32, value: &str) -> String {
+    let own = value.split_once(&format!("[{act}] "));
+    let own = own.filter(|(table, _)| table.chars().all(|c| c.is_alphanumeric() || c == '_'));
+    match own.and_then(|(_, change)| change.split_once(' ')) {
+        Some((sign @ ("+" | "-"), by)) => format!("{sign}{}", plain(by)),
+        Some(("*", by)) => format!("×{}", plain(by)),
+        Some(("/", by)) => format!("÷{}", plain(by)),
+        _ => plain(value),
+    }
+}
+
 /// The opposite, as a condition of its own where there is one.
 fn opposite(condition: &Condition) -> Option<Condition> {
     use Condition::*;
@@ -657,6 +669,15 @@ mod tests {
         assert_eq!(lines(&not), ["Not: Interrupt: X", "OR", "Random: 70%"]);
         let two = Condition::All(vec![roll("a", ">", 80.), roll("b", "<=", 50.)]);
         assert_eq!(lines(&two), ["Random: 80%", "Random: 50%"]);
+    }
+
+    #[test]
+    fn a_weight_that_changes_says_by_how_much() {
+        assert_eq!(weight(7, "R3[7] + 10"), "+10");
+        assert_eq!(weight(7, "actPerArr[7] * 0.5"), "×0.5");
+        assert_eq!(weight(7, "25"), "25");
+        // Another act's.
+        assert_eq!(weight(7, "R3[17] + 10"), "R3[17] + 10");
     }
 
     /// `0 ?1{2} [3] .` for reading in a test.
