@@ -1,4 +1,4 @@
-use crate::matcher::{MODIFIERS, Matcher, Outcome};
+use crate::matcher::{MODIFIERS, Matcher, Outcome, is_pretended, pressed_key};
 use anyhow::{Result, bail};
 use std::sync::{Mutex, OnceLock, mpsc::Sender};
 use windows_sys::Win32::{
@@ -11,8 +11,9 @@ use windows_sys::Win32::{
         },
         WindowsAndMessaging::{
             CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW,
-            GetWindowThreadProcessId, HC_ACTION, KBDLLHOOKSTRUCT, MSG, SetWindowsHookExW,
-            TranslateMessage, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+            GetWindowThreadProcessId, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_EXTENDED, MSG,
+            SetWindowsHookExW, TranslateMessage, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP,
+            WM_SYSKEYDOWN, WM_SYSKEYUP,
         },
     },
 };
@@ -91,13 +92,21 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
         let is_up = message == WM_KEYUP || message == WM_SYSKEYUP;
         let outcome = if let Ok(mut table) = table().lock() {
             let foreground = table.matcher.capture_raw && is_down && app_is_foreground();
-            let outcome =
-                table
-                    .matcher
-                    .on_key(info.vkCode, is_down, is_up, info.time, foreground, |vk| {
-                        // SAFETY: all modifier entries are valid virtual-key codes.
-                        unsafe { GetAsyncKeyState(vk as i32) < 0 }
-                    });
+            let outcome = if is_pretended(info.vkCode, info.scanCode) {
+                table.matcher.hide_shift(is_up, info.time);
+                Outcome::PassThrough
+            } else {
+                let is_extended = info.flags & LLKHF_EXTENDED != 0;
+                if is_down {
+                    let (vk, scan) = (info.vkCode, info.scanCode);
+                    (table.matcher).check_hidden_shift(vk, scan, is_extended, info.time);
+                }
+                let vk = pressed_key(info.vkCode, info.scanCode, is_extended);
+                (table.matcher).on_key(vk, is_down, is_up, info.time, foreground, |vk| {
+                    // SAFETY: all modifier entries are valid virtual-key codes.
+                    unsafe { GetAsyncKeyState(vk as i32) < 0 }
+                })
+            };
             match &outcome {
                 Outcome::Fired { index, .. } => {
                     if let Some(sender) = &table.sender {

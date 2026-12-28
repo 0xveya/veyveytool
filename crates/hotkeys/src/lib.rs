@@ -111,7 +111,8 @@ fn named(key: &str) -> Option<&'static (&'static str, &'static str, &'static str
             "nummultiply"
         }
         "kpdivide" | "kp_divide" | "numpaddivide" | "numpad_divide" | "divide" => "numdivide",
-        "kpdecimal" | "kp_decimal" | "numpaddecimal" | "numpad_decimal" | "decimal" => "numdecimal",
+        "kpdecimal" | "kp_decimal" | "numpaddecimal" | "numpad_decimal" | "decimal"
+        | "separator" => "numdecimal",
         other => other,
     };
     NAMED_KEYS
@@ -174,12 +175,49 @@ fn xkb_key(key: &str) -> String {
     named(key).map_or_else(|| key.to_owned(), |(_, xkb, ..)| (*xkb).to_owned())
 }
 
+/// Every keysym the key has. One on the keypad has another without Num Lock or
+/// with Shift, and the decimal key also has one of some layouts, like German.
+/// niri looks for the one it has right now, Hyprland for the one without.
+fn xkb_keys(key: &str) -> Vec<String> {
+    let others: &[&str] = match key {
+        "Num0" => &["KP_Insert"],
+        "Num1" => &["KP_End"],
+        "Num2" => &["KP_Down"],
+        "Num3" => &["KP_Next"],
+        "Num4" => &["KP_Left"],
+        "Num5" => &["KP_Begin"],
+        "Num6" => &["KP_Right"],
+        "Num7" => &["KP_Home"],
+        "Num8" => &["KP_Up"],
+        "Num9" => &["KP_Prior"],
+        "NumDecimal" => &["KP_Delete", "KP_Separator"],
+        _ => &[],
+    };
+    std::iter::once(xkb_key(key))
+        .chain(others.iter().map(|key| (*key).to_owned()))
+        .collect()
+}
+
+/// The combination in the syntax of `desktop`, once for each keysym its key
+/// may have there.
+fn render_all(combo: &str, desktop: Desktop) -> Result<Vec<String>> {
+    let first = render_combo(combo, desktop)?;
+    let combo = combination(combo)?.context("Set a key combination first")?;
+    let key = combo.rsplit('+').next().unwrap_or_default();
+    let modifiers = first.strip_suffix(&xkb_key(key)).unwrap_or_default();
+    Ok(xkb_keys(key)
+        .into_iter()
+        .map(|key| format!("{modifiers}{key}"))
+        .collect())
+}
+
 /// A combination from a toolkit key event: `key` is the pressed key's name
 /// (`"a"`, `"f5"`, `"pageup"`, `"-"`), with the held modifiers. Returns
 /// `None` for lone modifier presses so callers keep waiting for a real key.
 /// Unshifts US shifted symbols (GPUI folds Shift into `!`, `_`, `+`, etc. and
 /// clears `shift`) so shortcuts like `Ctrl+Shift+1` or `Ctrl+Shift+Equal`
-/// record cleanly.
+/// record cleanly. A digit alone is one of the keypad, as GPUI calls both the
+/// same and no other can be used without a modifier.
 pub fn from_keystroke(
     key: &str,
     ctrl: bool,
@@ -215,6 +253,10 @@ pub fn from_keystroke(
         "~" => ("Grave", true),
         other => (other, false),
     };
+    let is_digit = matches!(base.as_bytes(), [b'0'..=b'9']);
+    if is_digit && !(ctrl || alt || shift || implied_shift || super_) {
+        return Some(format!("Num{base}"));
+    }
     let mut text = String::new();
     for (on, name) in [
         (ctrl, "Ctrl+"),
@@ -461,10 +503,9 @@ fn apply_niri(bindings: &[Binding], state: &Path, remove: bool) -> Result<String
             .map(|arg| quote(&arg))
             .collect::<Vec<_>>()
             .join(" ");
-        binds.push_str(&format!(
-            "    {} repeat=false {{ spawn {spawn}; }}\n",
-            render_combo(&hotkey.combo, Desktop::Niri)?
-        ));
+        for combo in render_all(&hotkey.combo, Desktop::Niri)? {
+            binds.push_str(&format!("    {combo} repeat=false {{ spawn {spawn}; }}\n"));
+        }
     }
     binds.push_str("}\n");
     let include = format!(
@@ -517,12 +558,11 @@ fn apply_niri(bindings: &[Binding], state: &Path, remove: bool) -> Result<String
 fn hyprland_binds(bindings: &[Binding]) -> Result<String> {
     let mut binds = String::from("# Managed by veyveytool: global hotkeys\n");
     for hotkey in bindings {
-        binds.push_str(&format!(
-            "bind = {}, exec, {}\n",
-            render_combo(&hotkey.combo, Desktop::Hyprland)?,
-            // A single # starts a comment, also in quotes.
-            hotkey.shell_line().replace('#', "##")
-        ));
+        // A single # starts a comment, also in quotes.
+        let run = hotkey.shell_line().replace('#', "##");
+        for combo in render_all(&hotkey.combo, Desktop::Hyprland)? {
+            binds.push_str(&format!("bind = {combo}, exec, {run}\n"));
+        }
     }
     Ok(binds)
 }
@@ -898,6 +938,29 @@ mod tests {
         assert!(from_keystroke("shift", false, false, true, false).is_none());
         assert!(render_combo("", Desktop::Niri).is_err());
         assert!(combination("K").is_err());
+    }
+
+    #[test]
+    fn keypad_numbers_work_without_num_lock_and_can_be_recorded() {
+        assert_eq!(
+            render_all("Ctrl+Num1", Desktop::Niri).unwrap(),
+            ["Ctrl+KP_1", "Ctrl+KP_End"]
+        );
+        assert_eq!(
+            render_all("NumDecimal", Desktop::Hyprland).unwrap(),
+            [", KP_Decimal", ", KP_Delete", ", KP_Separator"]
+        );
+        assert_eq!(render_all("NumAdd", Desktop::Niri).unwrap(), ["KP_Add"]);
+        assert_eq!(render_all("Alt+K", Desktop::Niri).unwrap(), ["Alt+K"]);
+
+        let recorded = |key, ctrl| {
+            let text = from_keystroke(key, ctrl, false, false, false).unwrap();
+            combination(&text).unwrap().unwrap()
+        };
+        assert_eq!(recorded("1", false), "Num1");
+        assert_eq!(recorded("1", true), "Ctrl+1");
+        assert_eq!(recorded("add", false), "NumAdd");
+        assert_eq!(recorded("separator", false), "NumDecimal");
     }
 
     #[test]

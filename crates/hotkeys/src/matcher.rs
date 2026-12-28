@@ -41,10 +41,43 @@ pub const MODIFIERS: [(u32, u8); 11] = [
     (VK_RWIN, WIN),
 ];
 
+/// The key that was pressed, not what Num Lock or Shift make of it: a number on
+/// the keypad is an arrow or Home, End, Insert… without Num Lock or with Shift.
+/// Its scan code is another one than that of the arrows, which are `extended`.
+pub fn pressed_key(vk: u32, scan: u32, extended: bool) -> u32 {
+    if extended {
+        return vk;
+    }
+    match (vk, scan) {
+        (0x2D, 0x52) => 0x60,
+        (0x23, 0x4F) => 0x61,
+        (0x28, 0x50) => 0x62,
+        (0x22, 0x51) => 0x63,
+        (0x25, 0x4B) => 0x64,
+        (0x0C, 0x4C) => 0x65,
+        (0x27, 0x4D) => 0x66,
+        (0x24, 0x47) => 0x67,
+        (0x26, 0x48) => 0x68,
+        (0x21, 0x49) => 0x69,
+        (0x2E, 0x53) => 0x6E,
+        _ => vk,
+    }
+}
+
+/// Whether Windows only acts as if Shift was let go, or pressed again. It does
+/// so around a key of the keypad that's pressed with Shift and Num Lock.
+pub fn is_pretended(vk: u32, scan: u32) -> bool {
+    matches!(vk, VK_SHIFT | VK_LSHIFT | VK_RSHIFT) && scan & 0x200 != 0
+}
+
 /// Grace window during which a freshly observed modifier transition is trusted
 /// over `GetAsyncKeyState`, which can lag by a couple of milliseconds during
 /// fast `SendInput` bursts.
 const MODIFIER_GRACE_MS: u32 = 100;
+
+/// How long Shift counts as held without another sign of it. As long as a key
+/// of the keypad is, it repeats sooner.
+const SHIFT_HIDDEN_MS: u32 = 1500;
 
 /// Maximum interval between auto-repeats of a held swallowed trigger key
 /// before assuming its key-up was lost (e.g. UAC or an elevated window).
@@ -92,6 +125,9 @@ pub struct Matcher {
     held: Vec<Held>,
     /// `(is_down, last_change_time_ms)` for each entry in [`MODIFIERS`].
     modifiers: [(bool, u32); MODIFIERS.len()],
+    /// Since when Shift is held though Windows says it isn't. See
+    /// [`is_pretended`].
+    shift_hidden: Option<u32>,
     /// Suppress matching while the app is recording a shortcut.
     pub recording: bool,
     /// Also capture raw combinations directly when the app is foreground.
@@ -104,6 +140,7 @@ impl Default for Matcher {
             entries: Vec::new(),
             held: Vec::new(),
             modifiers: [(false, 0); MODIFIERS.len()],
+            shift_hidden: None,
             recording: false,
             capture_raw: false,
         }
@@ -121,6 +158,25 @@ impl Matcher {
         self.held.clear();
     }
 
+    /// Windows pretends to let go of Shift, or to press it again.
+    pub fn hide_shift(&mut self, is_hidden: bool, time_ms: u32) {
+        self.shift_hidden = is_hidden.then_some(time_ms);
+    }
+
+    /// A key is pressed. Shift is only hidden while Windows takes the keypad's
+    /// numbers for arrows and the like. Otherwise the event that ends it got
+    /// lost, as an elevated window had the focus or the screen was locked.
+    pub fn check_hidden_shift(&mut self, vk: u32, scan: u32, extended: bool, time_ms: u32) {
+        if MODIFIERS.iter().any(|(modifier, _)| *modifier == vk) {
+            return;
+        }
+        let is_shifted = pressed_key(vk, scan, extended) != vk;
+        let is_hidden = |since: u32| time_ms.wrapping_sub(since) <= SHIFT_HIDDEN_MS;
+        self.shift_hidden = (self.shift_hidden)
+            .filter(|since| is_shifted && is_hidden(*since))
+            .map(|_| time_ms);
+    }
+
     /// Process one low-level keyboard event.
     /// `app_foreground` indicates whether our own process currently owns the
     /// foreground window (only queried when `capture_raw` is active).
@@ -135,6 +191,9 @@ impl Matcher {
     ) -> Outcome {
         if let Some(i) = MODIFIERS.iter().position(|&(m, _)| m == vk) {
             if is_down || is_up {
+                if MODIFIERS[i].1 == SHIFT {
+                    self.shift_hidden = None;
+                }
                 // Windows reports Ctrl, Shift and Alt under both a side-specific
                 // code and a generic alias. A cached alias must not outlive release.
                 for (j, &(alias, bit)) in MODIFIERS.iter().enumerate() {
@@ -209,7 +268,8 @@ impl Matcher {
             let (down, changed_at) = self.modifiers[i];
             let recent = time_ms.wrapping_sub(changed_at) <= MODIFIER_GRACE_MS;
             let active = if down {
-                if recent || is_async_down(mod_vk) {
+                let is_hidden = bit == SHIFT && self.shift_hidden.is_some();
+                if recent || is_hidden || is_async_down(mod_vk) {
                     true
                 } else {
                     // Key-up was missed (UAC, Win+L, Alt+Tab, RDP).
@@ -541,6 +601,76 @@ mod tests {
                 Outcome::Fired { index: 0, .. }
             ));
         }
+    }
+
+    #[test]
+    fn a_keypad_number_is_the_same_without_num_lock_and_with_shift() {
+        assert_eq!(pressed_key(0x23, 0x4F, false), 0x61);
+        assert_eq!(pressed_key(0x2E, 0x53, false), 0x6E);
+        // The real End, and one that a program sends without a scan code.
+        assert_eq!(pressed_key(0x23, 0x4F, true), 0x23);
+        assert_eq!(pressed_key(0x23, 0, false), 0x23);
+        assert_eq!(pressed_key(0x61, 0x4F, false), 0x61);
+
+        assert!(is_pretended(VK_LSHIFT, 0x22A));
+        assert!(!is_pretended(VK_LSHIFT, 0x2A));
+        let mut m = Matcher {
+            entries: vec![Entry {
+                vk: 0x61,
+                mods: SHIFT,
+                index: 0,
+            }],
+            ..Default::default()
+        };
+        m.on_key(VK_LSHIFT, true, false, 100, false, |_| false);
+        // Held for long. Windows lets go of Shift before the key comes.
+        m.hide_shift(true, 900);
+        m.check_hidden_shift(0x23, 0x4F, false, 900);
+        assert!(matches!(
+            m.on_key(0x61, true, false, 900, false, |_| false),
+            Outcome::Fired { index: 0, .. }
+        ));
+        m.on_key(0x61, false, true, 950, false, |_| false);
+        // Really let go.
+        m.on_key(VK_LSHIFT, false, true, 1000, false, |_| false);
+        assert_eq!(
+            m.on_key(0x61, true, false, 1200, false, |_| false),
+            Outcome::PassThrough
+        );
+    }
+
+    #[test]
+    fn a_hidden_shift_ends_when_the_event_for_it_got_lost() {
+        let press = |at: u32, (key, scan, extended): (u32, u32, bool)| {
+            let vk = pressed_key(key, scan, extended);
+            let mut m = Matcher {
+                entries: vec![Entry {
+                    vk,
+                    mods: SHIFT,
+                    index: 0,
+                }],
+                ..Default::default()
+            };
+            m.on_key(VK_LSHIFT, true, false, 100, false, |_| false);
+            m.hide_shift(true, 900);
+            m.check_hidden_shift(key, scan, extended, at);
+            m.on_key(vk, true, false, at, false, |_| false)
+        };
+        let shifted = (0x23, 0x4F, false);
+        assert!(matches!(press(1000, shifted), Outcome::Fired { .. }));
+        // Too late, a 1 though Shift makes it an End, the real End, and F1.
+        assert_eq!(press(5000, shifted), Outcome::PassThrough);
+        for other in [(0x61, 0x4F, false), (0x23, 0x4F, true), (0x70, 0x3B, false)] {
+            assert_eq!(press(1000, other), Outcome::PassThrough);
+        }
+
+        // It stays hidden while a key of the keypad repeats.
+        let mut m = Matcher::default();
+        m.hide_shift(true, 0);
+        for at in [1000, 2000, 3000] {
+            m.check_hidden_shift(0x23, 0x4F, false, at);
+        }
+        assert!(m.shift_hidden.is_some());
     }
 
     #[test]

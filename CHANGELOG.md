@@ -23,6 +23,9 @@ since your build.
 - On Windows, pressing or releasing a modifier while holding a key no longer
   triggers another shortcut. The extra key beside left Shift on ISO keyboards
   can also be bound.
+- Hotkeys on the keypad's numbers also work without Num Lock, on niri, Hyprland
+  and Windows, and on Windows with Shift held. On Linux you can set one by
+  pressing it.
 
 ## 0.7.4 — 2026-12-30
 

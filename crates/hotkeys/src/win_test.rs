@@ -2,10 +2,14 @@
 use std::{ptr::null_mut, time::Duration};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, RegisterHotKey, SendInput,
-    UnregisterHotKey, VK_CONTROL, VK_F20, VK_F21, VK_F22, VK_F23, VK_SHIFT,
+    UnregisterHotKey, VK_CONTROL, VK_END, VK_F20, VK_F21, VK_F22, VK_F23, VK_SHIFT,
 };
 
 fn send(keys: &[(u16, bool)]) {
+    send_scanned(keys, 0);
+}
+
+fn send_scanned(keys: &[(u16, bool)], scan: u16) {
     let events: Vec<_> = keys
         .iter()
         .map(|&(w_vk, down)| INPUT {
@@ -13,6 +17,7 @@ fn send(keys: &[(u16, bool)]) {
             Anonymous: INPUT_0 {
                 ki: KEYBDINPUT {
                     wVk: w_vk,
+                    wScan: scan,
                     dwFlags: if down { 0 } else { KEYEVENTF_KEYUP },
                     ..Default::default()
                 },
@@ -69,9 +74,12 @@ fn global_shortcuts_survive_rebinding_and_swallow_repeats() {
     for key in [VK_F21, VK_F22, VK_F23] {
         send(&[(key, true), (key, false)]);
     }
+    // The keypad's 1 without Num Lock, then the other End.
+    send_scanned(&[(VK_END, true), (VK_END, false)], 0x4F);
+    send(&[(VK_END, true), (VK_END, false)]);
     // SAFETY: same thread and identifier as the registration above.
     unsafe { UnregisterHotKey(null_mut(), 17) };
-    for index in [0, 1, 2, 3, 4, 4, 5, 6, 8] {
+    for index in [0, 1, 2, 3, 4, 4, 5, 6, 8, 0] {
         assert_eq!(fired.recv_timeout(Duration::from_secs(3)).unwrap(), index);
     }
     assert!(fired.recv_timeout(Duration::from_millis(100)).is_err());
