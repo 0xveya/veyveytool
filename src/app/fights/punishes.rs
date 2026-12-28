@@ -408,13 +408,7 @@ impl Desktop {
             .find(|row| Some(&row.key) == self.fights.punish.as_ref())
             .or_else(|| listed.shown().next())
             .cloned();
-        // Combos of different lengths don't share a clock.
-        let clocked = match which {
-            Which::Version(_) => true,
-            _ if attack.uses.is_empty() => attack.known.len() < 2,
-            _ => attack.versions.len() < 2 && attack.count(Which::Interrupted) == 0,
-        };
-        let timeline = (clocked && !parts.is_empty()).then(|| {
+        let timeline = (attack.has_one_clock(which) && !parts.is_empty()).then(|| {
             let fits = chosen.as_ref().and_then(|row| {
                 let (color, text) = fit(row, parts, &afterwards, possible)?;
                 Some(

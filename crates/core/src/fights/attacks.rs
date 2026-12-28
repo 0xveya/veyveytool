@@ -305,6 +305,19 @@ impl Attack {
         self.uses.iter().filter(|one| which.has(one)).count()
     }
 
+    /// Whether each part comes at the same time in all uses in question, unlike in
+    /// combos of different lengths.
+    pub fn has_one_clock(&self, which: Which) -> bool {
+        match which {
+            Which::Version(_) => true,
+            _ => {
+                self.versions.len() < 2
+                    && self.count(Which::Interrupted) == 0
+                    && !(self.uses.is_empty() && self.known.len() > 1)
+            }
+        }
+    }
+
     /// The parts of the uses in question by when they come, and how often
     /// something hit that none of them explains.
     pub fn threats(&self, which: Which) -> (Vec<Part>, usize) {
@@ -1950,6 +1963,26 @@ pub(super) mod tests {
             (45, Lands(1, 900)),
         ];
         assert_eq!(kinds(&broken).last(), Some(&(StanceBreak, 900.)));
+    }
+
+    #[test]
+    fn versions_met_only_in_other_fights_have_no_common_clock() {
+        let version = |attacks: &[i32]| Version {
+            attacks: attacks.to_vec(),
+            parts: attacks.len(),
+            uses: 0,
+            elsewhere: Vec::new(),
+            hit: Share::default(),
+        };
+        let mut attack = Attack {
+            known: vec![3000],
+            versions: vec![version(&[3000])],
+            ..Attack::default()
+        };
+        assert!(attack.has_one_clock(Which::All));
+        attack.versions.push(version(&[3000, 3001]));
+        assert!(!attack.has_one_clock(Which::All));
+        assert!(attack.has_one_clock(Which::Version(1)));
     }
 
     #[test]
