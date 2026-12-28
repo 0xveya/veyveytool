@@ -1,5 +1,5 @@
 //! What the player did about the openings of an attack.
-use super::attacks::{Attack, Form, Part, PartId, Which};
+use super::attacks::{Attack, Form, Left, Openings, Part, PartId, Which};
 use super::book::Book;
 use std::{
     collections::{HashMap, HashSet},
@@ -10,7 +10,7 @@ use veyveytool_fights::{
     attacks::Moves,
     contact::PLAYER,
     lengths::{Lengths, Usual},
-    openings::Opening,
+    openings::{Kind, Opening},
     player::{Chain, Doing, End},
     punishes::{Place, Punish},
     rules::Rule,
@@ -24,6 +24,9 @@ const ROLLED: Ticks = 4_000_000;
 /// Attacks that only work after something else: on a boss that is down, and right
 /// after a block.
 const ANSWERS: [&str; 2] = ["Critical hit", "Guard counter"];
+
+/// How long the fastest attack takes while none is known.
+const FASTEST: Ticks = 10_000_000;
 
 /// How far apart the moments are at which a punish could begin, and for how long
 /// after a part to look at them.
@@ -41,6 +44,11 @@ pub struct Move {
 }
 
 impl Move {
+    /// Whether it only works after something else.
+    fn is_answer(&self) -> bool {
+        self.names.iter().any(|name| ANSWERS.contains(name))
+    }
+
     /// "R1 × 2" or "Jumping R2, R1".
     pub fn name(&self) -> String {
         let mut names: Vec<(&str, usize)> = Vec::new();
@@ -420,31 +428,84 @@ impl Attack {
             .collect()
     }
 
-    /// The openings after the uses in question that count: those in which the player
-    /// attacked, those in which they waited, or all. Nobody can do either in one of
-    /// which another boss or failing left nothing.
-    pub fn openings(&self, which: Which, attacked: Option<bool>) -> Lengths {
-        let mut lengths = Lengths::default();
+    /// The openings of one kind in the uses in question, as far as they count.
+    pub fn openings(&self, which: Which, kind: Kind<PartId>) -> Openings {
+        let mut found = Openings {
+            kind,
+            times: 0,
+            all: Lengths::default(),
+            attacked: Lengths::default(),
+            waited: Lengths::default(),
+            damage: 0.,
+        };
+        let mut used = 0;
         for one in self.uses.iter().filter(|one| which.has(one)) {
-            let Some(opening) = one.opening.filter(|opening| one.counts(opening.from)) else {
-                continue;
-            };
-            let until = one.until.unwrap_or(opening.until).min(opening.until);
-            let is_one = |attacked: bool| attacked == one.attacked && until > opening.from;
-            if attacked.is_none_or(is_one) {
+            let lefts = one.openings.iter().filter(|left| left.kind == kind);
+            for left in lefts.filter(|left| one.counts(left.opening.from)) {
+                let opening = left.opening;
+                found.times += 1;
+                if left.attacked {
+                    used += 1;
+                    found.damage += left.landed as f32;
+                }
+                if opening.down {
+                    continue;
+                }
+                let until = one.until.unwrap_or(opening.until).min(opening.until);
+                let length = until - opening.from;
                 let cut = opening.cut || until < opening.until;
-                lengths.add(until - opening.from, cut);
+                found.all.add(length, cut);
+                if length > 0 {
+                    let some = match left.attacked {
+                        true => &mut found.attacked,
+                        false => &mut found.waited,
+                    };
+                    some.add(length, cut);
+                }
             }
         }
-        lengths
+        found.damage /= used.max(1) as f32;
+        found
     }
 
-    /// The openings that the boss left after the uses in question, whether or not it
-    /// counts what the player did then.
+    /// Every kind of opening that the uses in question left, in the order in which they
+    /// come: once the attack is over, at its `parts`, and with the boss's stance broken.
+    /// Between two parts there is only one when the `fastest` attack usually fits, and
+    /// through a part when one has worked before.
+    pub fn kinds(&self, which: Which, parts: &[Part], fastest: Ticks) -> Vec<Openings> {
+        let all = || self.uses.iter().flat_map(|one| &one.openings);
+        let worked: HashSet<Kind<PartId>> = all()
+            .filter(|left| left.worked)
+            .map(|left| left.kind)
+            .collect();
+        let place = |id: PartId| parts.iter().position(|part| part.id == id);
+        let order = |kind: &Kind<PartId>| match *kind {
+            Kind::After => (0, None, None),
+            Kind::Through(first, last) => (1, place(first), place(last)),
+            Kind::Between(before, after) => (1, place(before), place(after)),
+            Kind::StanceBreak => (2, None, None),
+        };
+        let kinds: HashSet<Kind<PartId>> = all().map(|left| left.kind).collect();
+        let mut kinds: Vec<_> = kinds.intersection(&worked).copied().collect();
+        kinds.sort_unstable_by_key(|kind| (order(kind), *kind));
+        let openings = kinds.into_iter().map(|kind| self.openings(which, kind));
+        let fits = |openings: &Openings| match openings.kind {
+            Kind::Between(..) => {
+                let usual = openings.all.usual();
+                usual.is_some_and(|usual| usual.ticks() >= fastest)
+            }
+            _ => openings.times > 0,
+        };
+        openings.filter(fits).collect()
+    }
+
+    /// How long the openings were that the boss left after the uses in question, whether
+    /// or not it counts what the player did then.
     pub fn left_openings(&self, which: Which) -> Lengths {
         let mut lengths = Lengths::default();
         let uses = self.uses.iter().filter(|one| which.has(one));
-        for opening in uses.filter_map(|one| one.opening) {
+        let openings = uses.filter_map(|one| Some(one.after()?.opening));
+        for opening in openings.filter(|opening| !opening.down) {
             lengths.add(opening.length(), opening.cut);
         }
         lengths
@@ -508,22 +569,22 @@ pub(super) fn find_missed(attack: &mut Attack, book: &Book, measured: &HashMap<M
         }
     }
     for one in &mut attack.uses {
-        let counts = |opening: &Opening| !one.attacked && one.counts(opening.from);
-        let Some(opening) = one.opening.filter(counts) else {
+        // Nobody waits on the ground.
+        let waited = |left: &&Left| !left.attacked && !left.opening.down;
+        let Some(left) = one.after().filter(waited) else {
             continue;
         };
+        let opening = left.opening;
+        if !one.counts(opening.from) {
+            continue;
+        }
         let opening = Opening {
             until: one.until.unwrap_or(opening.until).min(opening.until),
             ..opening
         };
         let story: &Arc<_> = &book.entries[one.entry].story;
         let thing = story.uses[one.place].thing;
-        let busy = story
-            .player
-            .did(Doing::UsingItem, opening.from, opening.until)
-            || story
-                .player
-                .did(Doing::Reeling, opening.from, opening.from + 1);
+        let busy = (story.player).did(Doing::UsingItem, opening.from, opening.until);
         let hands = story.held(opening.from);
         if busy {
             continue;
@@ -540,11 +601,25 @@ pub(super) fn find_missed(attack: &mut Attack, book: &Book, measured: &HashMap<M
     }
 }
 
+/// How long the fastest attack takes that hit a boss after or during one of these, out of
+/// what was `measured`.
+pub(super) fn fastest<'a>(
+    attacks: impl IntoIterator<Item = &'a Attack>,
+    measured: &HashMap<Move, Measured>,
+) -> Ticks {
+    let uses = attacks.into_iter().flat_map(|attack| &attack.uses);
+    let done = uses.flat_map(|one| &one.punishes).map(Done::is);
+    let anytime = done.filter(|one| !one.is_answer());
+    let takes = anytime.filter_map(|one| measured.get(&one)?.until_dodge());
+    takes.min().unwrap_or(FASTEST)
+}
+
 /// How long after the last part the player usually begins to attack.
 pub(super) fn delay<'a>(attacks: impl IntoIterator<Item = &'a Attack>) -> Ticks {
     let mut delays = Vec::new();
     for one in attacks.into_iter().flat_map(|attack| &attack.uses) {
-        let Some(opening) = one.opening.filter(|opening| one.counts(opening.from)) else {
+        let after = one.after().map(|left| left.opening);
+        let Some(opening) = after.filter(|opening| one.counts(opening.from)) else {
             continue;
         };
         let first = one
@@ -617,14 +692,11 @@ pub(super) fn find_fits(
                 }
             });
             let moments: Vec<Moment> = moments.collect();
-            let forbidden = |name: &str| {
+            let forbidden = |name: &&str| {
                 let mut rules = rules.iter();
                 rules.any(|rule| rule.forbids(Doing::Attacking, Some(name)))
             };
-            let anytime = |moves: &&Move| {
-                let mut names = moves.names.iter();
-                !names.any(|name| ANSWERS.contains(name) || forbidden(name))
-            };
+            let anytime = |moves: &&Move| !moves.is_answer() && !moves.names.iter().any(forbidden);
             for (moves, measured) in measured.iter().filter(|(moves, _)| anytime(moves)) {
                 if let Some(after) = measured.fits(length, &moments) {
                     fits.push(Fit {

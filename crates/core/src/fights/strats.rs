@@ -246,7 +246,7 @@ mod tests {
             fights: vec![true],
             ..Scope::default()
         };
-        let lists = attacks::list(&book, &scope, &forms, &[]);
+        let lists = attacks::list(&book, &scope, &forms, &[]).0;
         let moment = Moment {
             fight: book.entries[0].id,
             place: 0,
@@ -315,7 +315,7 @@ mod tests {
             fights: vec![true; 2],
             ..Scope::default()
         };
-        let before = attacks::list(&book, &scope, &forms, &[]);
+        let before = attacks::list(&book, &scope, &forms, &[]).0;
         book.entries.remove(0);
         let moment = Moment {
             fight: book.entries[0].id,
@@ -364,7 +364,7 @@ mod tests {
                 fights: vec![true, counts],
                 ..Scope::default()
             };
-            let lists = attacks::list(&book, &scope, &forms, &[]);
+            let lists = attacks::list(&book, &scope, &forms, &[]).0;
             let (strat, _) = moment.strat(&book, &lists).unwrap();
             assert_eq!(strat.parts[0].did, "Rolled");
         }

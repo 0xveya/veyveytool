@@ -13,8 +13,8 @@ use std::{
 use veyveytool_fights::{
     Ticks,
     attacks::{Came, Fight, Hit, Moves, Swing, Threat, Tried, tried},
-    lengths::Usual,
-    openings::{Opening, openings},
+    lengths::{Lengths, Usual},
+    openings::{self, Kind, Opening},
     player::{Did, Doing},
     rules::Rule,
     share::{FEWEST, Share},
@@ -54,11 +54,10 @@ pub struct Used {
     pub tried: Tried,
     /// The damage that the player did to the boss meanwhile.
     pub landed: i64,
-    pub opening: Option<Opening>,
-    /// Whether the player attacked in the opening, and what that did.
-    pub attacked: bool,
-    pub landed_after: i64,
-    /// Whether they could have, going by what they did before.
+    /// All that it left to the player, in no order.
+    pub openings: Vec<Left>,
+    /// Whether they waited after it although they could have attacked, going by what
+    /// they did before.
     pub missed: bool,
     pub punishes: Vec<Done>,
     /// The place in the versions. `None` when it was cut short, so what it would
@@ -72,6 +71,42 @@ pub struct Used {
     pub spot: Spot,
     /// What the boss picked itself after it.
     pub next: Option<Next>,
+}
+
+/// An opening of one use.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Left {
+    pub kind: Kind<PartId>,
+    pub opening: Opening,
+    /// Whether the player attacked in it, and what that did.
+    pub attacked: bool,
+    pub landed: i64,
+    /// Whether an attack of theirs landed without them being hit. Only asked of those
+    /// through a part.
+    pub worked: bool,
+}
+
+/// What follows one use of a fight.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rest {
+    pub after: Option<Opening>,
+    pub stance_breaks: Vec<Opening>,
+}
+
+/// The openings of one kind.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Openings {
+    pub kind: Kind<PartId>,
+    /// How many there were.
+    pub times: usize,
+    /// How long they were, in all, and where the player attacked or waited. Without
+    /// those that began with the player knocked down, and those of which another boss
+    /// or failing left nothing count only in the first.
+    pub all: Lengths,
+    pub attacked: Lengths,
+    pub waited: Lengths,
+    /// The damage in one on average, of those in which the player attacked.
+    pub damage: f32,
 }
 
 /// One way in which an act goes on when nothing cuts it short.
@@ -150,14 +185,26 @@ impl Used {
         self.hit() || threats.any(|threat| threat.could_hit() && self.counts(threat.when()))
     }
 
+    /// The opening once it was over.
+    pub fn after(&self) -> Option<&Left> {
+        let mut openings = self.openings.iter();
+        openings.find(|left| left.kind == Kind::After)
+    }
+
     /// Which part one of its threats is.
     pub fn part(&self, threat: usize) -> PartId {
-        let threat = &self.tried.threats[threat];
-        let animation = self.attacks[threat.attack];
+        PartId::new(&self.attacks, &self.tried.threats[threat])
+    }
+}
+
+impl PartId {
+    /// Of a use with these attack animations.
+    fn new(attacks: &[i32], threat: &Threat) -> Self {
+        let animation = attacks[threat.attack];
         let same = |other: &&i32| attack(**other) == attack(animation);
-        PartId {
+        Self {
             attack: attack(animation).unwrap_or(animation),
-            nth: self.attacks[..threat.attack].iter().filter(same).count(),
+            nth: attacks[..threat.attack].iter().filter(same).count(),
             part: threat.part,
         }
     }
@@ -383,6 +430,8 @@ pub struct Attacks {
     pub unseen: Vec<Attack>,
     /// What the moves of the player were like in all fights.
     pub measured: Arc<HashMap<Move, Measured>>,
+    /// How long the fastest of those takes that they used against it.
+    pub fastest: Ticks,
 }
 
 /// What every form of the boss did in what `scope` has. `forms` has what is
@@ -393,16 +442,20 @@ pub struct Attacks {
 /// What only the boss decides is learned from the fights that don't count as well: when
 /// its parts come, how far they reach and which versions there are. `rules` are what
 /// the player may not do.
+///
+/// Tells also what followed each use, by the ID of the fight, whether or not that is in
+/// question.
 pub fn list(
     book: &Book,
     scope: &Scope,
     forms: &HashMap<u32, Arc<Form>>,
     rules: &[Rule],
-) -> Vec<Attacks> {
+) -> (Vec<Attacks>, HashMap<i64, Vec<Rest>>) {
     let same = same_attacks(book, forms);
     let (mut met, mut others) = (Met::new(), Met::new());
+    let mut rest = HashMap::new();
     for fight in fought(book, forms) {
-        fight.add(scope, &mut met, &mut others);
+        rest.insert(fight.entry.id, fight.add(scope, &mut met, &mut others));
     }
     let known = forms.keys().filter(|_| book.entries.is_empty());
     let known = known.map(|param| same.get(param).unwrap_or(param));
@@ -422,6 +475,7 @@ pub fn list(
             let usable = usable.map(|(one, measured)| (one.clone(), *measured));
             let usable: HashMap<Move, Measured> = usable.collect();
             let form = forms.get(&param).cloned().unwrap_or_default();
+            let fastest = punishes::fastest(met.values(), &usable);
             for attack in met.values_mut() {
                 finish(attack);
                 punishes::find_missed(attack, book, &measured);
@@ -455,12 +509,13 @@ pub fn list(
                 met: met.into_values().collect(),
                 unseen,
                 measured: Arc::clone(&measured),
+                fastest,
             }
         })
         .collect();
     let hits = |list: &Attacks| list.met.iter().map(|attack| attack.hit.some).sum::<usize>();
     lists.sort_by_key(|list| (Reverse(hits(list)), Reverse(list.met.len()), list.param));
-    lists
+    (lists, rest)
 }
 
 /// The form that stands for another one with the same attacks, by the NPC parameter
@@ -496,7 +551,7 @@ pub(super) fn outcome(
         .flat_map(|attack| &attack.uses);
     let fight = book.entries.get(entry)?.id;
     if let Some(used) = uses.find(|one| (one.fight, one.place) == (fight, place)) {
-        return Some((used.tried.clone(), used.opening));
+        return Some((used.tried.clone(), used.after().map(|left| left.opening)));
     }
     // It is one of those that aren't in question.
     let forms: HashMap<u32, Arc<Form>> = lists
@@ -507,7 +562,8 @@ pub(super) fn outcome(
         })
         .collect();
     let mut tried = fought(book, &forms).swap_remove(entry).tried;
-    let opening = *openings(&book.entries[entry].story.uses, &tried).get(place)?;
+    let story = &book.entries[entry].story;
+    let opening = *openings::after(&story.uses, &tried, &story.player).get(place)?;
     Some((tried.swap_remove(place), opening))
 }
 
@@ -580,11 +636,14 @@ struct Fought<'a> {
 }
 
 impl Fought<'_> {
-    /// Adds its uses to those of the same act: to `others` when they don't count.
-    fn add(self, scope: &Scope, met: &mut Met, others: &mut Met) {
+    /// Adds its uses to those of the same act: to `others` when they don't count. Says
+    /// what followed each.
+    fn add(self, scope: &Scope, met: &mut Met, others: &mut Met) -> Vec<Rest> {
         let until = scope.filters.until(self.entry);
         let (entry, story) = (self.entry, &self.entry.story);
-        let openings = openings(&story.uses, &self.tried);
+        let after = openings::after(&story.uses, &self.tried, &story.player);
+        let between = openings::between(&story.uses, &self.tried, &story.player);
+        let breaks = openings::stance_breaks(&story.uses, &story.events, &story.player);
         let fight = veyveytool_fights::punishes::Fight {
             events: &story.events,
             uses: &story.uses,
@@ -592,10 +651,16 @@ impl Fought<'_> {
             distances: &story.distances,
             stance: &story.stance,
         };
-        let punishes = veyveytool_fights::punishes::punishes(fight, &self.tried, &openings);
+        let punishes = veyveytool_fights::punishes::punishes(fight, &self.tried, &after);
         let deadly = entry.blame.failed();
-        let found = self.tried.into_iter().zip(openings).zip(punishes);
-        for ((place, one), ((tried, opening), punishes)) in story.uses.iter().enumerate().zip(found)
+        let rest = after.into_iter().zip(breaks);
+        let rest = rest.map(|(after, stance_breaks)| Rest {
+            after,
+            stance_breaks,
+        });
+        let rest: Vec<Rest> = rest.collect();
+        let found = self.tried.into_iter().zip(between).zip(punishes);
+        for ((place, one), ((tried, between), punishes)) in story.uses.iter().enumerate().zip(found)
         {
             let Some(&param) = self.bosses.get(&one.thing) else {
                 continue;
@@ -608,25 +673,46 @@ impl Fought<'_> {
             attack.act = one.act;
             let ended = deadly.is_some_and(|nth| tried.struck.contains(&nth));
             attack.ended += usize::from(ended);
-            // What the player did afterwards doesn't count.
-            let opening_counts = opening.map(|opening| {
+            let attacks: Vec<i32> = one.attacks().map(|played| played.id).collect();
+            let left = |kind: Kind, opening: Opening, worked| {
+                // What the player did afterwards doesn't count.
                 let over = until.map_or(opening.until, |until| until.max(opening.from));
-                (opening.from, opening.until.min(over))
+                let (from, until) = (opening.from, opening.until.min(over));
+                Left {
+                    kind: kind.map(|part| PartId::new(&attacks, &tried.threats[part])),
+                    opening,
+                    attacked: story.player.did(Doing::Attacking, from, until),
+                    landed: story.landed(one.thing, from, until),
+                    worked,
+                }
+            };
+            let through = punishes.iter().filter_map(|punish| {
+                let through = openings::through(punish, &tried, rest[place].after);
+                let (first, last, opening) = through?;
+                let worked = punish.hits > 0 && !punish.was_hit;
+                Some(left(Kind::Through(first, last), opening, worked))
             });
+            let between = between
+                .into_iter()
+                .map(|(before, next, opening)| left(Kind::Between(before, next), opening, true));
+            let after = rest[place].after.map(|one| left(Kind::After, one, true));
+            let breaks = rest[place].stance_breaks.iter();
+            let breaks = breaks.map(|one| left(Kind::StanceBreak, *one, true));
+            let openings: Vec<Left> = (after.into_iter())
+                .chain(between)
+                .chain(through)
+                .chain(breaks)
+                .collect();
             attack.uses.push(Used {
                 entry: self.place,
                 fight: entry.id,
                 place,
                 at: one.at,
-                attacks: one.attacks().map(|played| played.id).collect(),
+                attacks,
                 until,
                 tried,
                 landed: story.landed(one.thing, one.at, one.until),
-                opening,
-                attacked: opening_counts
-                    .is_some_and(|(from, until)| story.player.did(Doing::Attacking, from, until)),
-                landed_after: opening_counts
-                    .map_or(0, |(from, until)| story.landed(one.thing, from, until)),
+                openings,
                 missed: false,
                 phase: entry.phase(one.at),
                 forced: story.is_forced(one),
@@ -643,6 +729,7 @@ impl Fought<'_> {
                 version: (!one.interrupted).then_some(0),
             });
         }
+        rest
     }
 }
 
@@ -709,8 +796,8 @@ fn finish(attack: &mut Attack) {
     attack.most = attack
         .uses
         .iter()
-        .filter(|one| one.opening.is_some_and(|opening| one.counts(opening.from)))
-        .map(|one| one.landed_after)
+        .filter_map(|one| one.after().filter(|left| one.counts(left.opening.from)))
+        .map(|left| left.landed)
         .max()
         .unwrap_or(0);
     let numbers = |attacks: &[i32]| -> Vec<Option<i32>> {
@@ -821,7 +908,10 @@ pub fn sorted(attacks: &[Attack], sort: Sort) -> (Vec<usize>, Vec<usize>) {
     let share = |attack: &Attack| attack.hit.share().unwrap_or(0.);
     let openings: Vec<_> = attacks
         .iter()
-        .map(|attack| attack.openings(Which::All, None).usual().map(Usual::ticks))
+        .map(|attack| {
+            let openings = attack.openings(Which::All, Kind::After);
+            openings.all.usual().map(Usual::ticks)
+        })
         .collect();
     places.sort_by(|&a, &b| {
         let opening = openings[b].cmp(&openings[a]);
@@ -1043,12 +1133,17 @@ pub(super) mod tests {
     }
 
     fn list_in(book: &Book, scope: &Scope, window: Window) -> Attacks {
+        list_of(book, scope, vec![window])
+    }
+
+    /// The same when each of these is a part of the attack.
+    fn list_of(book: &Book, scope: &Scope, parts: Vec<Window>) -> Attacks {
         let form = Form {
-            moves: Some(Moves::new([(3000, vec![window])])),
+            moves: Some(Moves::new([(3000, parts)])),
             ..Form::default()
         };
         let forms = HashMap::from([(ONE, Arc::new(form))]);
-        let lists = list(book, scope, &forms, &[]);
+        let lists = list(book, scope, &forms, &[]).0;
         lists.into_iter().find(|list| list.param == ONE).unwrap()
     }
 
@@ -1059,6 +1154,7 @@ pub(super) mod tests {
             &HashMap::new(),
             &[],
         )
+        .0
     }
 
     #[test]
@@ -1078,7 +1174,7 @@ pub(super) mod tests {
                 company,
                 ..all_of(&[true])
             };
-            let lists = list(&book, &scope, &HashMap::new(), &[]);
+            let lists = list(&book, &scope, &HashMap::new(), &[]).0;
             [ONE, OTHER].map(|param| {
                 let list = lists.iter().find(|list| list.param == param).unwrap();
                 list.met.iter().map(|one| one.uses.len()).sum::<usize>()
@@ -1121,7 +1217,7 @@ pub(super) mod tests {
         };
         let lists = |other| {
             let forms = HashMap::from([(ONE, form(3000)), (OTHER, form(other))]);
-            let lists = list(&book, &all_of(&[true]), &forms, &[]);
+            let lists = list(&book, &all_of(&[true]), &forms, &[]).0;
             let uses = |list: &Attacks| (list.param, list.met[0].uses.len());
             lists.iter().map(uses).collect::<Vec<_>>()
         };
@@ -1218,7 +1314,7 @@ pub(super) mod tests {
             (50, Plays(2, 3000)),
         ]);
         let book = book_of(&[&other, &fight]);
-        let lists = list(&book, &all_of(&[false, true]), &HashMap::new(), &[]);
+        let lists = list(&book, &all_of(&[false, true]), &HashMap::new(), &[]).0;
         let one = lists.iter().find(|list| list.param == ONE).unwrap();
         let met = &one.met[0];
         assert_eq!((one.met.len(), met.hit.all), (1, 1));
@@ -1273,7 +1369,7 @@ pub(super) mod tests {
         };
         // How often it was used, and how often it and its two parts hit.
         let numbers = |scope: &Scope| {
-            let list = list(&book, scope, &HashMap::new(), &[]).remove(0);
+            let list = list(&book, scope, &HashMap::new(), &[]).0.remove(0);
             let attack = &list.met[0];
             let (parts, _) = attack.threats(Which::All);
             let hits = parts.iter().map(|part| part.hit);
@@ -1356,7 +1452,7 @@ pub(super) mod tests {
                 phase,
                 ..all_of(&[true])
             };
-            let list = list(&book, &scope, &HashMap::new(), &[]).remove(0);
+            let list = list(&book, &scope, &HashMap::new(), &[]).0.remove(0);
             let met = list
                 .met
                 .iter()
@@ -1527,7 +1623,7 @@ pub(super) mod tests {
         let lines = book::moments(&entry.story.events, entry);
         let hit = lines.iter().filter(|line| !line.taken.is_empty());
         assert_eq!(hit.map(|line| line.used).collect::<Vec<_>>(), [Some(0)]);
-        let list = list(&book, &all_of(&[true]), &forms, &[]).remove(0);
+        let list = list(&book, &all_of(&[true]), &forms, &[]).0.remove(0);
         let ended = list
             .met
             .iter()
@@ -1608,11 +1704,16 @@ pub(super) mod tests {
         };
         let list = list_in(&book, &scope, window());
         let openings = |attacked| {
-            let lengths = list.met[0].openings(Which::All, attacked);
+            let openings = list.met[0].openings(Which::All, openings::Kind::After);
+            let lengths = if attacked {
+                openings.attacked
+            } else {
+                openings.all
+            };
             (lengths.len(), lengths.usual())
         };
-        assert_eq!(openings(None), (1, Some(Usual::AtLeast(13 * TENTH))));
-        assert_eq!(openings(Some(true)), (0, None));
+        assert_eq!(openings(false), (1, Some(Usual::AtLeast(13 * TENTH))));
+        assert_eq!(openings(true), (0, None));
         // What once took them a second would have fit before one of them failed.
         let punish = [
             (20, Does::Moves(30_500)),
@@ -1682,7 +1783,12 @@ pub(super) mod tests {
         // The next attack is staggered, 0.8 s after the last part.
         fight.extend([(65, Pick(1, 8)), (75, Plays(1, 8000))]);
         let list = list_with(&book_of(&[&fight]), window());
-        let usual = |place: usize| list.met[place].openings(Which::All, None).usual();
+        let usual = |place: usize| {
+            list.met[place]
+                .openings(Which::All, openings::Kind::After)
+                .all
+                .usual()
+        };
         // Until the next one can hit, half a second after it begins.
         assert_eq!(usual(0), Some(Usual::Is(48 * TENTH)));
         assert_eq!(usual(1), Some(Usual::AtLeast(8 * TENTH)));
@@ -1712,7 +1818,7 @@ pub(super) mod tests {
                 ..Form::default()
             };
             let forms = HashMap::from([(ONE, Arc::new(form))]);
-            let list = list(&book, &all_of(&[true]), &forms, rules).remove(0);
+            let list = list(&book, &all_of(&[true]), &forms, rules).0.remove(0);
             [0, 1].map(|place| list.met[place].should_fit(Which::All, &list.measured))
         };
         let fitting = |fight: &[(Ticks, Does)]| fitting_with(fight, &[]);
@@ -1790,7 +1896,7 @@ pub(super) mod tests {
                 ..Form::default()
             };
             let forms = HashMap::from([(ONE, Arc::new(form))]);
-            let list = list(&book, &all_of(&[true; 3]), &forms, &[]).remove(0);
+            let list = list(&book, &all_of(&[true; 3]), &forms, &[]).0.remove(0);
             let rows = list.met[1].should_fit(Which::All, &list.measured);
             let between = rows.iter().filter(|row| match row.key.place {
                 Place::Before(part) => part.part == 1,
@@ -1802,6 +1908,48 @@ pub(super) mod tests {
         };
         assert_eq!(starts([200, 200, 900]), [("R1".into(), 11 * TENTH)]);
         assert_eq!(starts([200, 900, 900]), []);
+    }
+
+    #[test]
+    fn an_attack_has_the_kinds_of_openings_that_can_be_used() {
+        // It can hit from 1.5 to 1.7 s, and from 2.4 to 2.6 s.
+        let later = Window {
+            from: 1.4,
+            until: 1.6,
+            ..window()
+        };
+        let kinds = |extra: &[(Ticks, Does)]| {
+            let book = book_of(&[&opening(extra)]);
+            let list = list_of(&book, &all_of(&[true]), vec![window(), later.clone()]);
+            let (parts, _) = list.met[0].threats(Which::All);
+            let kinds = list.met[0].kinds(Which::All, &parts, list.fastest);
+            let place = |id| parts.iter().position(|part| part.id == id).unwrap();
+            let kinds = kinds.iter().map(|one| (one.kind.map(place), one.damage));
+            kinds.collect::<Vec<_>>()
+        };
+        use openings::Kind::{After, Between, StanceBreak, Through};
+        // 0.7 s are too short while nobody knows a faster attack than one of a second.
+        assert_eq!(kinds(&[]), [(After, 0.)]);
+        // One that they can dodge after 0.6 s.
+        let quick = [
+            (30, Does::Moves(30_000)),
+            (33, Lands(1, 100)),
+            (36, Does::Moves(27_100)),
+        ];
+        assert_eq!(kinds(&quick), [(After, 100.), (Between(0, 1), 0.)]);
+        // One goes through the second part, and lands or doesn't.
+        let through = [(22, Does::Moves(30_000)), (28, Does::Moves(27_100))];
+        assert_eq!(kinds(&through), [(After, 0.)]);
+        let landed = [through[0], (25, Lands(1, 100)), through[1]];
+        let found = kinds(&landed);
+        assert_eq!(found.last(), Some(&(Through(1, 1), 100.)));
+        // The boss's stance breaks after the attack.
+        let broken = [
+            (40, Plays(1, 8000)),
+            (42, Does::Moves(30_000)),
+            (45, Lands(1, 900)),
+        ];
+        assert_eq!(kinds(&broken).last(), Some(&(StanceBreak, 900.)));
     }
 
     #[test]

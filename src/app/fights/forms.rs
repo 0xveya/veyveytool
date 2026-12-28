@@ -51,7 +51,7 @@ fn short(names: &[String]) -> Vec<String> {
 }
 
 /// How wide buttons with these names are next to each other.
-fn width(choices: &[(String, bool, Edit)]) -> f32 {
+pub(super) fn width(choices: &[(String, bool, Edit)]) -> f32 {
     let one = |name: &str| name.chars().count() as f32 * LETTER + AROUND;
     choices.iter().map(|(name, ..)| one(name)).sum()
 }
@@ -171,7 +171,7 @@ impl Desktop {
     }
 
     /// A menu that is called like what was chosen in it.
-    fn choice_menu(
+    pub(super) fn choice_menu(
         &self,
         id: &'static str,
         what: &str,

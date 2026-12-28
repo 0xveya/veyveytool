@@ -5,11 +5,12 @@ use gpui::component::{ElementExt as _, menu::DropdownMenu as _};
 use serde::{Deserialize, Serialize};
 use strats::{Moment, Spot};
 use veyveytool_core::fights::{
-    attacks::{Attack, Attacks, Part, PartId, Which},
+    attacks::{Attack, Attacks, Openings, Part, PartId, Which},
     punishes::{Key, Row},
 };
 use veyveytool_fights::{
     lengths::{Lengths, Usual},
+    openings::Kind,
     punishes::Place,
     share::{FEWEST, Share},
 };
@@ -128,6 +129,26 @@ fn place_name(key: &Key, parts: &[Part], all: bool) -> String {
     }
 }
 
+/// What a kind of opening is called. `None` when one of its parts isn't shown.
+fn kind_name(kind: Kind<PartId>, parts: &[Part]) -> Option<String> {
+    let number = |id| Some(parts.iter().position(|part| part.id == id)? + 1);
+    Some(match kind {
+        Kind::After => "After".into(),
+        Kind::Between(before, after) => {
+            format!("Between {} and {}", number(before)?, number(after)?)
+        }
+        Kind::Through(first, last) => {
+            // They can usually come in another order than they did this time.
+            let (first, last) = (number(first)?, number(last)?);
+            match (first.min(last), first.max(last)) {
+                (first, last) if first == last => format!("Through {first}"),
+                (first, last) => format!("Through {first}–{last}"),
+            }
+        }
+        Kind::StanceBreak => "Stance break".into(),
+    })
+}
+
 /// How a punish fits into the attack: well, barely or not at all.
 fn fit(
     row: &Row,
@@ -237,6 +258,19 @@ impl Listed {
     }
 }
 
+/// The openings of one kind as they are shown.
+struct Shown<'a> {
+    openings: &'a Openings,
+    /// The lengths of those of them in question.
+    lengths: &'a Lengths,
+    /// How short they can get at least, going by the game's files.
+    possible: Option<Ticks>,
+    /// Whether those are in question in which the player waited, and whether that can
+    /// be chosen.
+    is_waited: bool,
+    can_choose: bool,
+}
+
 /// What there is on a timeline, all counted from when the attack began.
 #[derive(Default)]
 pub(super) struct Clock {
@@ -249,6 +283,8 @@ pub(super) struct Clock {
     pub shortest: Option<Ticks>,
     pub usual: Option<Usual>,
     pub is_one: bool,
+    /// When the openings between two parts begin, and how long they usually are.
+    pub gaps: Vec<(Ticks, Usual)>,
     pub you: Vec<Did>,
 }
 
@@ -317,91 +353,56 @@ impl Desktop {
     ) -> AnyElement {
         let which = self.fights.shown_uses(attack);
         let listed = self.fights.listed_punishes(list, attack, parts);
-        let all = attack.openings(which, None);
-        let left = attack.left_openings(which);
-        let attacked = attack.openings(which, Some(true));
-        let waited = attack.openings(which, Some(false));
+        let kinds: Vec<(Openings, String)> = (attack.kinds(which, parts, list.fastest))
+            .into_iter()
+            .filter_map(|openings| {
+                let name = kind_name(openings.kind, parts)?;
+                Some((openings, name))
+            })
+            .collect();
+        let after = attack.openings(which, Kind::After);
+        let shown = kinds
+            .iter()
+            .find(|(openings, _)| Some(openings.kind) == self.fights.opening)
+            .or(kinds.first())
+            .map_or(&after, |(openings, _)| openings);
+        let is_after = shown.kind == Kind::After;
         // Whoever only ever did one of both wants to see that.
-        let is_waited = match self.fights.waited {
-            _ if waited.is_empty() => false,
-            _ if attacked.is_empty() => true,
+        let is_waited = |openings: &Openings| match self.fights.waited {
+            _ if openings.waited.is_empty() => false,
+            _ if openings.attacked.is_empty() => true,
             is_waited => is_waited,
         };
-        let lengths = match is_waited {
-            // Those that were never tried have to fit into whatever the boss leaves.
-            _ if listed.fits => &left,
-            true => &waited,
-            false => &attacked,
+        let some = |openings: &Openings| match is_waited(openings) {
+            true => openings.waited.clone(),
+            false => openings.attacked.clone(),
         };
+        // Punishes that were never tried have to fit into whatever the boss leaves.
+        let afterwards = match listed.fits {
+            true => attack.left_openings(which),
+            false => some(&after),
+        };
+        let lengths = match is_after {
+            true => afterwards.clone(),
+            false => some(shown),
+        };
+        let is_waited = is_waited(shown);
         let possible = attack.shortest_possible(which, &list.form);
-        let usual = lengths.usual();
-        let shortest = lengths.shortest();
-        let missed = attack.missed(which);
-        let fact = |name: String, value: AnyElement| {
-            column()
-                .flex_shrink_0()
-                .gap(dp(1.))
-                .child(muted(name).text_size(dp(11.)).line_height(dp(14.)))
-                .child(
-                    div()
-                        .text_size(dp(13.))
-                        .line_height(dp(18.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(value),
-                )
+        let strip = Shown {
+            openings: shown,
+            lengths: &lengths,
+            possible: possible.filter(|_| is_after),
+            is_waited,
+            can_choose: !(is_after && listed.fits),
         };
-        let text = |text: String| label(text).into_any_element();
-        let mut facts = Vec::new();
-        if let Some(usual) = usual {
-            let name = match usual {
-                Usual::Is(_) => "Usual",
-                Usual::AtLeast(_) => "Usual, at least",
-            };
-            facts.push(fact(name.into(), text(seconds(usual.ticks()))));
-        }
-        if let Some(shortest) = shortest {
-            let name = format!("Shortest of {}", lengths.whole());
-            facts.push(fact(name, text(seconds(shortest))));
-        }
-        if let Some(possible) = possible {
-            facts.push(fact("Shortest possible".into(), text(seconds(possible))));
-        }
-        if !all.is_empty() {
-            let value = format!("{} of {}", missed.len(), all.len());
-            let value = match missed.is_empty() {
-                true => text(value),
-                false => self
-                    .missed_menu(attack, &missed, value, cx)
-                    .into_any_element(),
-            };
-            facts.push(fact("Missed".into(), value));
-        }
-        let both = !attacked.is_empty() && !waited.is_empty();
-        let choice = (both && !listed.fits).then(|| {
-            self.segments(
-                "fights-attacked",
-                [
-                    ("You attacked", !is_waited, Edit::Waited(false)),
-                    ("You waited", is_waited, Edit::Waited(true)),
-                ],
-                cx,
-            )
+        let strip = self.openings_strip(attack, which, &strip, cx);
+        let kind = shown.kind;
+        let choices = kinds.iter().map(|(openings, name)| {
+            let kind_ = openings.kind;
+            (name.clone(), kind_ == kind, Edit::Opening(kind_))
         });
-        let strip = (!facts.is_empty()).then(|| {
-            row()
-                .flex_shrink_0()
-                .flex_wrap()
-                .px(dp(10.))
-                .py(dp(6.))
-                .gap_x_4()
-                .gap_y_1()
-                .items_start()
-                .rounded_md()
-                .bg(SURFACE.rgb())
-                .children(facts)
-                .child(div().flex_1())
-                .children(choice)
-        });
+        let choices: Vec<_> = choices.collect();
+        let kind_choice = (kinds.len() > 1 || !is_after).then(|| self.kind_choice(choices, cx));
         let chosen = listed
             .shown()
             .find(|row| Some(&row.key) == self.fights.punish.as_ref())
@@ -415,7 +416,7 @@ impl Desktop {
         };
         let timeline = (clocked && !parts.is_empty()).then(|| {
             let fits = chosen.as_ref().and_then(|row| {
-                let (color, text) = fit(row, parts, lengths, possible)?;
+                let (color, text) = fit(row, parts, &afterwards, possible)?;
                 Some(
                     row_of_text(row.key.moves.name(), text, color)
                         .flex_wrap()
@@ -446,6 +447,13 @@ impl Desktop {
                     .child(div().flex_1().min_w_0().children(fits))
                     .children(star)
             });
+            let gaps = kinds.iter().filter_map(|(openings, _)| {
+                let Kind::Between(before, _) = openings.kind else {
+                    return None;
+                };
+                let before = parts.iter().find(|part| part.id == before)?;
+                Some((before.until, openings.all.usual()?))
+            });
             column()
                 .flex_shrink_0()
                 .px(dp(10.))
@@ -459,9 +467,10 @@ impl Desktop {
                     &Clock {
                         parts: parts.iter().map(|part| (part.at, part.until)).collect(),
                         opens: None,
-                        shortest,
-                        usual: usual.or(possible.map(Usual::Is)),
+                        shortest: afterwards.shortest(),
+                        usual: afterwards.usual().or(possible.map(Usual::Is)),
                         is_one: false,
+                        gaps: gaps.collect(),
                         you: chosen.iter().map(did).collect(),
                     },
                 ))
@@ -499,12 +508,112 @@ impl Desktop {
                     .px_3()
                     .pb_3()
                     .gap_2()
+                    .children(kind_choice)
                     .children(strip)
                     .children(timeline)
                     .child(choice)
                     .child(table),
             )
             .into_any_element()
+    }
+
+    /// How long openings of one kind are, and what came of them.
+    fn openings_strip(
+        &self,
+        attack: &Attack,
+        which: Which,
+        shown: &Shown,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
+        let (openings, is_waited) = (shown.openings, shown.is_waited);
+        let fact = |name: String, value: AnyElement| {
+            column()
+                .flex_shrink_0()
+                .gap(dp(1.))
+                .child(muted(name).text_size(dp(11.)).line_height(dp(14.)))
+                .child(
+                    div()
+                        .text_size(dp(13.))
+                        .line_height(dp(18.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(value),
+                )
+        };
+        let text = |text: String| label(text).into_any_element();
+        let mut facts = Vec::new();
+        if let Some(usual) = shown.lengths.usual() {
+            let name = match usual {
+                Usual::Is(_) => "Usual",
+                Usual::AtLeast(_) => "Usual, at least",
+            };
+            facts.push(fact(name.into(), text(seconds(usual.ticks()))));
+        }
+        if let Some(shortest) = shown.lengths.shortest() {
+            let name = format!("Shortest of {}", shown.lengths.whole());
+            facts.push(fact(name, text(seconds(shortest))));
+        }
+        if let Some(possible) = shown.possible {
+            facts.push(fact("Shortest possible".into(), text(seconds(possible))));
+        }
+        if openings.damage > 0. && !is_waited {
+            let value = text(format!("{:.0}", openings.damage));
+            facts.push(fact("Average damage".into(), value));
+        }
+        if openings.kind == Kind::After && !openings.all.is_empty() {
+            let missed = attack.missed(which);
+            let value = format!("{} of {}", missed.len(), openings.all.len());
+            let value = match missed.is_empty() {
+                true => text(value),
+                false => self
+                    .missed_menu(attack, &missed, value, cx)
+                    .into_any_element(),
+            };
+            facts.push(fact("Missed".into(), value));
+        }
+        let both = !openings.attacked.is_empty() && !openings.waited.is_empty();
+        let choice = (both && shown.can_choose).then(|| {
+            self.segments(
+                "fights-attacked",
+                [
+                    ("You attacked", !is_waited, Edit::Waited(false)),
+                    ("You waited", is_waited, Edit::Waited(true)),
+                ],
+                cx,
+            )
+        });
+        (!facts.is_empty()).then(|| {
+            row()
+                .flex_shrink_0()
+                .flex_wrap()
+                .px(dp(10.))
+                .py(dp(6.))
+                .gap_x_4()
+                .gap_y_1()
+                .items_start()
+                .rounded_md()
+                .bg(SURFACE.rgb())
+                .children(facts)
+                .child(div().flex_1())
+                .children(choice)
+        })
+    }
+
+    /// Switches between the kinds of openings.
+    fn kind_choice(&mut self, choices: Vec<(String, bool, Edit)>, cx: &Context<Self>) -> Div {
+        const ID: &str = "fights-opening";
+        let bounds = self.ui.bounds.entry(ID.into()).or_default().clone();
+        let fits = forms::width(&choices) <= scale::units(bounds.get().size.width);
+        row()
+            .flex_shrink_0()
+            .on_prepaint(move |now, window, _| {
+                if bounds.replace(now).size.width != now.size.width {
+                    window.request_animation_frame();
+                }
+            })
+            .child(match fits {
+                true => self.segments(ID, choices, cx).into_any_element(),
+                false => self.choice_menu(ID, "Opening", choices, cx),
+            })
     }
 
     /// The openings in which the player could have attacked, newest first.
@@ -523,7 +632,7 @@ impl Desktop {
             .filter_map(|place| {
                 let used = attack.uses.get(*place)?;
                 let entry = book.as_ref()?.entries.get(used.entry)?;
-                let opening = used.opening?;
+                let opening = used.after()?.opening;
                 let until = used.until.unwrap_or(opening.until).min(opening.until);
                 let name = format!(
                     "{}, {} · {}",
@@ -565,6 +674,7 @@ impl Desktop {
             shortest,
             usual,
             is_one,
+            ref gaps,
             ref you,
         } = clock;
         let width = scale::units(bounds.get().size.width) - LANES;
@@ -666,7 +776,14 @@ impl Desktop {
             };
             bar(0, at, until, BOSS.get()).text_center().children(number)
         });
-        let mut openings = Vec::new();
+        let gaps = gaps.iter().map(|&(from, usual)| {
+            let name = attacks::usual_name(usual);
+            let fits = name.chars().count() as f32 * LETTER + 8. <= time(usual.ticks()) * scale;
+            bar(1, from, from + usual.ticks(), GOOD.get())
+                .text_center()
+                .children(fits.then_some(name))
+        });
+        let mut openings: Vec<Div> = gaps.collect();
         let longer = |usual: &Usual| shortest.is_none_or(|least| usual.ticks() > least);
         if let Some(known) = usual.filter(longer) {
             let usual = known.ticks();

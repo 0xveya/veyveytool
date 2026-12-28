@@ -6,20 +6,58 @@ use veyveytool_core::fights::{
     behavior::RINGS,
     book::{Moment, What},
 };
+use veyveytool_fights::{lengths::Usual, openings::Opening};
+
+/// How wide the length of an opening is.
+const OPENING: f32 = 56.;
+
+/// How long the player had, muted when they were on the ground at first.
+fn opening_view(openings: &[Opening]) -> AnyElement {
+    let length: Ticks = openings.iter().map(|one| one.length()).sum();
+    if length == 0 {
+        return muted("").into_any_element();
+    }
+    let has = |is: fn(&Opening) -> bool| openings.iter().any(is);
+    let (cut, down, far) = (has(|one| one.cut), has(|one| one.down), has(|one| one.far));
+    let usual = if cut {
+        Usual::AtLeast(length)
+    } else {
+        Usual::Is(length)
+    };
+    let about = [
+        (down, "Began once you were up"),
+        (far, "Ended by an attack out of reach"),
+    ];
+    let about = about
+        .into_iter()
+        .filter_map(|(is, text)| is.then_some(text));
+    let about = SharedString::from(about.collect::<Vec<_>>().join("\n"));
+    label(attacks::usual_name(usual))
+        .text_color(if down { MUTED.rgb() } else { GOOD.rgb() })
+        .id("opening")
+        .when(!about.is_empty(), |s| {
+            s.tooltip(move |window, cx| {
+                gpui::component::tooltip::Tooltip::new(about.clone()).build(window, cx)
+            })
+        })
+        .into_any_element()
+}
 
 /// Rows with something the boss or the player did, and the lines between them.
 ///
-/// `boss` names who did it, in a fight against several. `star` saves it.
+/// `boss` names who did it, in a fight against several. `openings` are those that it
+/// left. `star` saves it.
 fn moment_view(
     moment: &Moment,
     phases: &[String],
     act_name: &impl Fn(BossAct) -> String,
     boss: Option<&str>,
+    openings: &[Opening],
     star: Option<Div>,
 ) -> Div {
     let (text, color) = match moment.what {
         What::Act(act) => (act_name(act), TEXT.get()),
-        What::Stagger => ("Staggered".into(), MUTED.get()),
+        What::Stagger(_) => ("Staggered".into(), MUTED.get()),
         What::Pause => ("No attack".into(), MUTED.get()),
         What::Phase(phase) => {
             let name = phases.get(phase).cloned();
@@ -33,7 +71,7 @@ fn moment_view(
         What::Killed => ("Killed".into(), GOOD.get()),
         What::Left => ("Left".into(), WARNING.get()),
     };
-    let is_event = !matches!(moment.what, What::Act(_) | What::Stagger | What::Pause);
+    let is_event = !matches!(moment.what, What::Act(_) | What::Stagger(_) | What::Pause);
     let taken = match &moment.taken[..] {
         [] => String::new(),
         [one] => one.to_string(),
@@ -50,7 +88,11 @@ fn moment_view(
         let text = text.font_weight(FontWeight::SEMIBOLD);
         return fight_row(muted(clock(moment.at)), text, None);
     }
-    let numbers = [label(taken).text_color(BAD.rgb()), label(landed)];
+    let numbers = [
+        opening_view(openings),
+        label(taken).text_color(BAD.rgb()).into_any_element(),
+        label(landed).into_any_element(),
+    ];
     let boss = boss.map(|boss| muted(boss.to_owned()).min_w_0().truncate());
     let what = row().min_w_0().gap_2();
     let what = match boss {
@@ -64,8 +106,8 @@ fn moment_view(
     fight_row(muted(clock(moment.at)), what, Some(numbers))
 }
 
-fn fight_row(at: Div, what: Div, numbers: Option<[Div; 2]>) -> Div {
-    let numbers = numbers.into_iter().flatten();
+fn fight_row(at: Div, what: Div, numbers: Option<[AnyElement; 3]>) -> Div {
+    let numbers = numbers.into_iter().flatten().zip([OPENING, 64., 64.]);
     row()
         .w_full()
         .px_3()
@@ -74,7 +116,14 @@ fn fight_row(at: Div, what: Div, numbers: Option<[Div; 2]>) -> Div {
         .text_size(dp(13.))
         .child(at.w(dp(40.)).flex_shrink_0())
         .child(what.flex_1())
-        .children(numbers.map(|number| number.w(dp(64.)).flex_shrink_0().text_right()))
+        .children(numbers.map(|(number, width)| {
+            let number = div()
+                .w(dp(width))
+                .flex_shrink_0()
+                .text_right()
+                .child(number);
+            number.whitespace_nowrap()
+        }))
 }
 
 impl Desktop {
@@ -149,8 +198,9 @@ impl Desktop {
         {
             scroll.scroll_to_item(row, ScrollStrategy::Center);
         }
-        let [taken, landed] = ["Hit you", "You hit"].map(|name| muted(name).text_size(dp(12.)));
-        let header = fight_row(div(), div(), Some([taken, landed]))
+        let names = ["Opening", "Hit you", "You hit"];
+        let names = names.map(|name| muted(name).text_size(dp(12.)).into_any_element());
+        let header = fight_row(div(), div(), Some(names))
             .h(dp(24.))
             .border_b_1()
             .border_color(BORDER.rgb());
@@ -170,6 +220,7 @@ impl Desktop {
         let chosen = self.fights.attack;
         let accent = ACCENT.get();
         let saved = self.saved();
+        let rest = Arc::clone(&self.fights.rest);
         let list = uniform_list(
             "fight-moments",
             fight.moments.len(),
@@ -203,7 +254,18 @@ impl Desktop {
                             let star = star.id("star").on_click(|_, _, cx| cx.stop_propagation());
                             Some(div().child(star))
                         });
-                        moment_view(moment, &phases, &act_name, boss.as_deref(), star)
+                        let followed = |place: usize| rest.get(&fight.id)?.get(place);
+                        let openings = match moment.what {
+                            What::Act(_) => {
+                                let followed = moment.used.and_then(followed);
+                                followed.map_or(&[][..], |one| one.after.as_slice())
+                            }
+                            What::Stagger(place) => {
+                                followed(place).map_or(&[][..], |one| &one.stance_breaks)
+                            }
+                            _ => &[],
+                        };
+                        moment_view(moment, &phases, &act_name, boss.as_deref(), openings, star)
                             .group("fight-moment")
                             .id(place)
                             .h(dp(28.))

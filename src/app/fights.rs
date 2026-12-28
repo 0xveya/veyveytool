@@ -33,7 +33,7 @@ pub(super) use strats::Change as StratChange;
 use veyveytool_core::{
     fights::{
         Action as Command, State,
-        attacks::{Attacks, PartId, Sort, Which},
+        attacks::{Attacks, PartId, Rest, Sort, Which},
         book::{self, Book, BossAct, Entry, Fatal, Fight},
         choose_category,
         scope::{Company, Filters, Scope},
@@ -41,7 +41,7 @@ use veyveytool_core::{
     route::game_id,
     workspace::FightsPane,
 };
-use veyveytool_fights::{Ticks, player::Doing, record::Mode};
+use veyveytool_fights::{Ticks, openings::Kind, player::Doing, record::Mode};
 use veyveytool_storage::Fights;
 
 #[derive(Clone, Debug)]
@@ -84,6 +84,8 @@ pub(super) enum Edit {
     Tab(details::Tab),
     /// Shows how long openings are in which the player attacked, or waited.
     Waited(bool),
+    /// Shows how long the openings of one kind are.
+    Opening(Kind<PartId>),
     Punish(veyveytool_core::fights::punishes::Key),
     Order(punishes::Order),
     /// Lists what should fit but was never tried, or what was.
@@ -186,6 +188,8 @@ pub(super) struct FightsState {
     /// What each form of the boss did, the last time it was worked out.
     lists: Option<Arc<Vec<Attacks>>>,
     listed_for: Option<ListedFor>,
+    /// What followed each use of a fight, by the ID of the fight.
+    rest: Arc<HashMap<i64, Vec<Rest>>>,
     /// The NPC parameters of the form to show, or the one that hit most.
     form: Option<u32>,
     /// The act in the details, or the first of the list.
@@ -203,6 +207,8 @@ pub(super) struct FightsState {
     /// Whether to show how long the openings are in which the player waited, not
     /// those in which they attacked.
     waited: bool,
+    /// The chosen kind of opening, or the first that there is.
+    opening: Option<Kind<PartId>>,
     /// The chosen punish, or the first of the list.
     punish: Option<veyveytool_core::fights::punishes::Key>,
     /// How the punishes are sorted in each category.
@@ -309,6 +315,7 @@ impl FightsState {
         self.cell = None;
         self.tried = None;
         self.punish = None;
+        self.opening = None;
     }
 
     /// Goes back to what is shown first about a boss.
@@ -518,6 +525,7 @@ impl Desktop {
             Edit::Try(fight, place) => self.fights.tried = Some((fight, place)),
             Edit::Tab(tab) => self.fights.tab = tab,
             Edit::Waited(waited) => self.fights.waited = waited,
+            Edit::Opening(kind) => self.fights.opening = Some(kind),
             Edit::Punish(key) => self.fights.punish = Some(key),
             Edit::Order(order) => {
                 let category = self.fights.shown_categories()[0];

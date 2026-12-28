@@ -14,6 +14,15 @@ since your build.
   too.
 - Boss stats tells which swing hit you when a part of an attack has several, like
   Morgott's flurries: "Swing 3 of 5".
+- Boss stats tells the openings of an attack apart: after it, between two of its
+  parts, through a part where an attack of yours has worked, and while the boss's
+  stance is broken. An opened fight shows how long you had after each attack.
+
+### Changed
+
+- An opening in Boss stats begins once you can act. While you are still knocked
+  down it is shown in the fight, but doesn't count for how long openings usually
+  are or for those you missed.
 
 ### Fixed
 

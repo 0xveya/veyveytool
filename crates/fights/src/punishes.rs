@@ -148,7 +148,7 @@ mod tests {
     use crate::{
         attacks::{self, Moves, Window},
         contact::{Contact, contact},
-        openings::openings,
+        openings::{after, between, stance_breaks, through},
         player::{Doing, End, Motion},
         record::Value,
     };
@@ -187,6 +187,20 @@ mod tests {
     /// 3001 shoots something after 0.5 s and can hit after 1 second. Attack 3002 can
     /// hit from 1 to 3 seconds.
     fn fight(list: &[(Ticks, Does)]) -> (Vec<Option<Opening>>, Vec<Vec<Punish>>) {
+        let found = found(list);
+        (found.after, found.punishes)
+    }
+
+    struct Found {
+        after: Vec<Option<Opening>>,
+        between: Vec<Vec<(usize, usize, Opening)>>,
+        stance_breaks: Vec<Vec<Opening>>,
+        punishes: Vec<Vec<Punish>>,
+        /// For each punish.
+        through: Vec<Vec<Option<(usize, usize, Opening)>>>,
+    }
+
+    fn found(list: &[(Ticks, Does)]) -> Found {
         let mut events = Vec::new();
         for (at, does) in list {
             let event = match *does {
@@ -261,7 +275,7 @@ mod tests {
             },
             |_| Some(&moves),
         );
-        let openings = openings(&uses, &tried);
+        let after = after(&uses, &tried, &player);
         let stance = Track::new(&events, Value::Stance);
         let fight = Fight {
             events: &events,
@@ -270,8 +284,18 @@ mod tests {
             distances: &distances,
             stance: &stance,
         };
-        let punishes = punishes(fight, &tried, &openings);
-        (openings, punishes)
+        let punishes = punishes(fight, &tried, &after);
+        let through = punishes.iter().enumerate().map(|(place, punishes)| {
+            let through = |one| through(one, &tried[place], after[place]);
+            punishes.iter().map(through).collect()
+        });
+        Found {
+            between: between(&uses, &tried, &player),
+            stance_breaks: stance_breaks(&uses, &events, &player),
+            through: through.collect(),
+            after,
+            punishes,
+        }
     }
 
     fn spans(openings: &[Option<Opening>]) -> Vec<Option<(Ticks, Ticks, bool)>> {
@@ -357,6 +381,99 @@ mod tests {
             (21, Plays(BOSS, 3000)),
         ]);
         assert_eq!(spans(&openings)[0], Some((31, 31, false)));
+    }
+
+    #[test]
+    fn an_opening_begins_once_the_player_can_act() {
+        let (openings, _) = fight(&[
+            (0, Plays(BOSS, 3000)),
+            // On the ground, hit once more and getting up.
+            (21, Plays(PLAYER, 5)),
+            (23, Plays(PLAYER, 5)),
+            (28, Plays(PLAYER, 1)),
+            (40, Plays(BOSS, 3000)),
+            // Hit by the first part, and up again before the second.
+            (51, Plays(PLAYER, 5)),
+            (57, Plays(PLAYER, 1)),
+            (80, Plays(BOSS, 3000)),
+            // Until the end.
+            (101, Plays(PLAYER, 5)),
+        ]);
+        let down: Vec<_> = openings.iter().flatten().map(|one| one.down).collect();
+        assert_eq!(
+            spans(&openings),
+            [
+                Some((28, 50, false)),
+                Some((62, 90, false)),
+                Some((200, 200, true)),
+            ]
+        );
+        assert_eq!(down, [true, false, true]);
+    }
+
+    #[test]
+    fn the_time_between_two_parts_is_an_opening_unless_another_boss_uses_it() {
+        let found = found(&[
+            (0, Plays(BOSS, 3000)),
+            // Its first part comes in between.
+            (6, Plays(OTHER, 3000)),
+            (40, Plays(BOSS, 3000)),
+        ]);
+        let between = |place: usize| -> Vec<_> {
+            let found = found.between[place].iter();
+            found
+                .map(|(before, next, one)| (*before, *next, one.from / TENTH, one.until / TENTH))
+                .collect()
+        };
+        assert_eq!(between(0), [(0, 1, 12, 16)]);
+        assert_eq!(between(2), [(0, 1, 52, 60)]);
+    }
+
+    #[test]
+    fn a_stance_break_lasts_until_the_boss_does_something_else() {
+        let found = found(&[
+            (0, Plays(BOSS, 3000)),
+            (15, Plays(BOSS, 8000)),
+            // A critical hit, and getting up.
+            (40, Plays(BOSS, 11_000)),
+            (70, Plays(BOSS, 0)),
+            (90, Plays(BOSS, 3000)),
+            // Until the end of the fight.
+            (130, Plays(BOSS, 8000)),
+        ]);
+        let breaks: Vec<_> = (found.stance_breaks.iter())
+            .map(|breaks| {
+                let breaks = breaks.iter().map(|one| Some(*one));
+                spans(&breaks.collect::<Vec<_>>())
+            })
+            .collect();
+        assert_eq!(
+            breaks,
+            [vec![Some((15, 70, false))], vec![Some((130, 200, true))],]
+        );
+    }
+
+    #[test]
+    fn an_opening_through_a_part_goes_on_until_what_comes_after_it() {
+        let found = found(&[
+            (0, Plays(BOSS, 3000)),
+            // Through the first part, until the second one.
+            (8, Plays(PLAYER, 3)),
+            (13, Plays(PLAYER, 1)),
+            // Through the second one, until the next attack.
+            (18, Plays(PLAYER, 3)),
+            (23, Plays(PLAYER, 1)),
+            // Through nothing.
+            (25, Plays(PLAYER, 3)),
+            (28, Plays(PLAYER, 1)),
+            (40, Plays(BOSS, 3000)),
+        ]);
+        let through: Vec<_> = (found.through[0].iter())
+            .map(|one| {
+                one.map(|(first, last, one)| (first, last, one.from / TENTH, one.until / TENTH))
+            })
+            .collect();
+        assert_eq!(through, [Some((0, 0, 8, 20)), Some((1, 1, 18, 50)), None]);
     }
 
     #[test]

@@ -841,8 +841,9 @@ pub struct Setup {
 pub enum What {
     /// A boss used an act.
     Act(BossAct),
-    /// The boss was staggered and couldn't do anything.
-    Stagger,
+    /// The boss was staggered and couldn't do anything, after the use at this place in
+    /// the fight.
+    Stagger(usize),
     /// The boss didn't attack.
     Pause,
     /// A phase began, by its place in [`Book::phases`].
@@ -1021,15 +1022,8 @@ pub(super) fn moments(events: &[Timed], entry: &Entry) -> Vec<Moment> {
         let moment = match last {
             Some(last) if by.is_some() || *at <= uses[last].until => &mut moments[last],
             _ => between.entry(begun).or_insert_with(|| {
-                let staggered = last.is_some_and(|last| uses[last].next == Next::Stagger);
-                line(
-                    *at,
-                    if staggered {
-                        What::Stagger
-                    } else {
-                        What::Pause
-                    },
-                )
+                let staggered = last.filter(|last| uses[*last].next == Next::Stagger);
+                line(*at, staggered.map_or(What::Pause, What::Stagger))
             }),
         };
         if taken {
@@ -1182,7 +1176,9 @@ mod tests {
             ..Form::default()
         };
         let forms = HashMap::from([(21_300_014, Arc::new(form))]);
-        let list = attacks::list(&book, &Scope::default(), &forms, &[]).remove(0);
+        let list = attacks::list(&book, &Scope::default(), &forms, &[])
+            .0
+            .remove(0);
         let rows = list.unseen[0].should_fit(attacks::Which::All, &list.measured);
         let charged = rows.iter().find(|row| row.key.moves.name() == "Charged R2");
         assert!(charged.unwrap().measured.elsewhere);
@@ -1300,7 +1296,7 @@ mod tests {
             lines,
             [
                 (2, What::Act(BossAct { param: 1, act: 7 }), 1, 100),
-                (4, What::Stagger, 1, 500),
+                (4, What::Stagger(0), 1, 500),
                 (6, What::Left, 0, 0),
             ]
         );

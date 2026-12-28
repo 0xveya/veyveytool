@@ -96,7 +96,7 @@ pub fn during(uses: &[Use], thing: u32, at: Ticks) -> Option<usize> {
 
 /// Animations in which a boss can't go on: stance breaks, critical hits and
 /// getting up from them.
-fn is_helpless(animation: i32) -> bool {
+pub(crate) fn is_helpless(animation: i32) -> bool {
     matches!(animation.rem_euclid(PHASE), 8000..9000 | 11000..12000)
 }
 

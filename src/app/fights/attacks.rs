@@ -61,7 +61,7 @@ impl Value {
         let count = |count: String| if count == "0" { "–".into() } else { count };
         match self {
             Self::Opening => {
-                let usual = attack.openings(Which::All, None).usual();
+                let usual = attack.openings(Which::All, Kind::After).all.usual();
                 usual.map_or("–".into(), usual_name)
             }
             Self::Landed => count(attack.most.to_string()),
@@ -326,12 +326,12 @@ impl Desktop {
         let rules = book.rules(&wanted.categories);
         self.fights.listed_for = Some(wanted.clone());
         cx.spawn(async move |this, cx| {
-            let (lists, learned) = cx
+            let (lists, rest, learned) = cx
                 .background_executor()
                 .spawn(async move {
-                    let lists = attacks::list(&book, &scope, &forms, &rules);
+                    let (lists, rest) = attacks::list(&book, &scope, &forms, &rules);
                     let mut book = Book::clone(&book);
-                    (lists, book.learn(&forms).then_some(book))
+                    (lists, rest, book.learn(&forms).then_some(book))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -342,6 +342,7 @@ impl Desktop {
                         this.fights.book = Some(Arc::new(book));
                         this.fights.learned += 1;
                     }
+                    this.fights.rest = Arc::new(rest);
                     this.fights.take_lists(lists);
                     cx.notify();
                     cx.refresh_windows();

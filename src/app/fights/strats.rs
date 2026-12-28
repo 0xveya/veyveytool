@@ -533,6 +533,7 @@ impl Desktop {
                 .map(|(from, until)| ticks(until - from.max(end))),
             usual: None::<Usual>,
             is_one: true,
+            gaps: Vec::new(),
             you: (strat.deeds.iter())
                 .map(|deed| Did {
                     name: deed.name.clone(),
