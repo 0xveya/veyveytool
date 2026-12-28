@@ -6,6 +6,11 @@ since your build.
 
 ## 0.7.3 — 2026-12-30
 
+### Added
+
+- ERTool's builds and grace profiles open in Items and Travel, like the files of
+  TarnishedTool and SilkySouls. What is here already doesn't come twice.
+
 ### Changed
 
 - The circle with you around the boss is beside the flowchart, above the selected
@@ -25,6 +30,8 @@ since your build.
 - The first time you open a game, reading its archives is up to nine times
   faster: a tenth of a second for Elden Ring, not a whole one.
 - Large folders of game files list faster.
+- Loadouts in Elden Ring can have a weapon with an affinity and its own skill,
+  without an Ash of War.
 
 ## 0.7.2 — 2026-12-30
 

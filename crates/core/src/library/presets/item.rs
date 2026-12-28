@@ -111,11 +111,9 @@ impl Item {
         }
         if let Some(name) = named(&self.affinity_name, "Standard") {
             let key = name.replace(' ', "");
-            request.affinity = request
-                .aow
-                .valid_affinities()
-                .into_iter()
+            request.affinity = (er::resources::aow::AFFINITIES.iter().copied())
                 .find(|affinity| affinity.name.replace(' ', "") == key)
+                .filter(|affinity| request.supports_affinity(*affinity))
                 .with_context(|| format!("{} can't be {name}", item.name))?;
         }
         let wanted = request.upgrade;

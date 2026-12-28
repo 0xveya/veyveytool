@@ -94,9 +94,19 @@ impl ItemSpawnRequest {
         if !self.aow.supports_item(self.item) {
             self.aow = AOW[0];
         }
-        if !self.aow.supports_affinity(self.affinity) {
+        if !self.supports_affinity(self.affinity) {
             self.affinity = AFFINITIES[0];
         }
+    }
+
+    /// Without an Ash of War the weapon keeps its own skill, with every
+    /// affinity that some Ash of War could give it.
+    pub fn supports_affinity(&self, affinity: Affinity) -> bool {
+        if self.aow.id != AOW[0].id {
+            return self.aow.supports_affinity(affinity);
+        }
+        let ashes = self.item.valid_aows();
+        ashes.iter().any(|aow| aow.supports_affinity(affinity))
     }
 
     pub fn can_quantity(&self) -> bool {

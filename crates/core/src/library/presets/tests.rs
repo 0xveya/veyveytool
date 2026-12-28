@@ -39,10 +39,19 @@ fn tarnished_tool_loadouts_import_and_skip_unknown_items() {
     assert_eq!(labels[1], "Golden Rune [1] ×max");
     let request = presets.loadouts[0].items[0].request().unwrap();
     assert_eq!((request.upgrade, request.aow.name), (5, "Unsheathe"));
-    // A second import keeps both copies apart.
-    presets
-        .apply(Game::EldenRing, Edit::Import(Kind::Loadout, LOADOUT.into()))
-        .unwrap();
+    // Nothing comes twice, but another one of that name does.
+    let mut again = |text: String| {
+        let message = presets.apply(Game::EldenRing, Edit::Import(Kind::Loadout, text));
+        message.unwrap()
+    };
+    let message = again(LOADOUT.into());
+    assert!(
+        message.starts_with("Every loadout is here already"),
+        "{message}"
+    );
+    let other = LOADOUT.replace("\"Upgrade\":5", "\"Upgrade\":6");
+    again(other.clone());
+    again(other);
     assert_eq!(presets.names(Kind::Loadout), ["RL1 start", "RL1 start (2)"]);
 }
 
@@ -289,4 +298,57 @@ fn bonfires_make_a_preset() {
     let shelf = |game, kind| Shelf { game, kind };
     assert!(!shelf(Game::DarkSouls1, Kind::Graces).exists());
     assert!(!shelf(Game::Bloodborne, Kind::Loadout).exists());
+}
+
+#[test]
+fn ertool_builds_import() {
+    let text = "Bleed|Uchigatana|Blood|Unsheathe|10|1;Dagger|Keen|Default|3|1;\
+        Arrow|Normal|Default|0|200;Lone Wolf Ashes +4|Normal|Default|0|1;\
+        Ash of War: Glintstone Pebble|Normal|Default|0|1;Glintstone Pebble|Normal|Default|0|1;\
+        Beast Claw|Normal|Default|25|1;Beast Claw|Normal|Default|0|1;\
+        Moonveil|Keen|Default|0|1;Nothing|Normal|Default|0|1\r\n\r\nEmpty|\r\n";
+    let mut presets = Presets::default();
+    let shelf = |kind| Shelf {
+        game: Game::EldenRing,
+        kind,
+    };
+    let merged = presets.merge(shelf(Kind::Loadout), text).unwrap();
+    assert_eq!(merged.added, [("Bleed".into(), 8), ("Empty".into(), 0)]);
+    let skipped = ["Moonveil can't be Keen", "Unknown item: Nothing"];
+    assert_eq!(merged.skipped, skipped);
+    let labels = presets.labels(Kind::Loadout, "Bleed").unwrap();
+    let expected = [
+        "Uchigatana +10 · Blood · Unsheathe",
+        "Dagger +3 · Keen",
+        "Arrows ×99",
+        "Lone Wolf Ashes +4",
+        "Glintstone Pebble",
+        "Glintstone Pebble",
+        "Beast Claw +25",
+        "Beast Claw",
+    ];
+    assert_eq!(labels, expected);
+    // The Ash of War, then the sorcery.
+    let ids = [4, 5].map(|at| {
+        let request = presets.loadouts[0].items[at].request().unwrap();
+        request.item.id >= 0x8000_0000
+    });
+    assert_eq!(ids, [true, false]);
+    assert_eq!(presets.merge(shelf(Kind::Loadout), text).unwrap().same, 2);
+
+    let text = format!("Boss: runs:{},{},1\n", GRACES[2].flag_id, GRACES[2].flag_id);
+    let merged = presets.merge(shelf(Kind::Graces), &text).unwrap();
+    assert_eq!(merged.added, [("Boss: runs".into(), 1)]);
+    assert_eq!(merged.skipped, ["Unknown grace flag 1"]);
+    // None of its entries is known, so nothing is left of it.
+    let merged = presets.merge(shelf(Kind::Graces), "Other:2,3").unwrap();
+    assert!(merged.added.is_empty() && merged.skipped.len() == 2);
+}
+
+#[test]
+fn ertools_other_names_are_items() {
+    for (name, id) in ertool::NAMES {
+        let item = ITEMS.iter().find(|item| item.id == *id);
+        assert!(item.is_some_and(|item| item.name != *name), "{name}");
+    }
 }

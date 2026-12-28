@@ -492,7 +492,7 @@ fn preset_menu(shelf: Shelf, cx: &Context<Desktop>) -> impl IntoElement + use<> 
             menu.item(Desktop::menu_action(
                 &desktop,
                 match (shelf.game, shelf.kind) {
-                    (Game::EldenRing, _) => "Import TarnishedTool file",
+                    (Game::EldenRing, _) => "Import TarnishedTool or ERTool file",
                     (Game::DarkSouls2 | Game::DarkSouls3, Kind::Loadout) => {
                         "Import SilkySouls file"
                     }

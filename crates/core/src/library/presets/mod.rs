@@ -4,6 +4,7 @@
 //! TarnishedTool's JSON field names so its exported files import as they are.
 //! Every edit reads the game's file, changes it and writes it back, so two
 //! windows or the CLI never overwrite each other with stale copies.
+mod ertool;
 mod item;
 mod silky;
 mod site;
@@ -16,7 +17,10 @@ use anyhow::{Context as _, Result, bail, ensure};
 pub use item::Item;
 use serde::{Deserialize, Serialize};
 pub use site::Site;
-use std::{collections::HashMap, time::SystemTime};
+use std::{
+    collections::{HashMap, HashSet},
+    time::SystemTime,
+};
 use veyveytool_games::{Game, eldenring as er};
 
 /// The file of every game that has presets.
@@ -122,8 +126,8 @@ pub enum Edit {
     AddItem(String, Box<Action>),
     /// Add the grace or bonfire at this catalog index to a preset.
     AddGrace(String, usize),
-    /// Merge a JSON export of this tool or TarnishedTool, or SilkySouls'
-    /// `CustomLoadouts.csv`.
+    /// Merge a JSON export of this tool or TarnishedTool, SilkySouls'
+    /// `CustomLoadouts.csv`, or ERTool's `builds.txt` and `grace_profiles.txt`.
     Import(Kind, String),
 }
 
@@ -163,6 +167,96 @@ fn parse_list<T: serde::de::DeserializeOwned>(json: &str) -> Result<Vec<T>> {
         return Ok(vec![serde_json::from_str(json).context("Not a preset")?]);
     }
     serde_json::from_str(json).context("Not a list of presets")
+}
+
+/// What came of the presets in a file.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Merged {
+    /// The new ones, with how many entries each has.
+    pub added: Vec<(String, usize)>,
+    /// How many were here already.
+    pub same: usize,
+    /// Why entries were left out.
+    pub skipped: Vec<String>,
+}
+
+impl Merged {
+    /// What `check` takes, or `None` if entries were left out and none remains.
+    fn known<T>(&mut self, all: Vec<T>, check: impl Fn(T) -> Result<T>) -> Option<Vec<T>> {
+        let was_empty = all.is_empty();
+        let known: Vec<T> = all
+            .into_iter()
+            .filter_map(|entry| match check(entry) {
+                Ok(entry) => Some(entry),
+                Err(error) => {
+                    self.skipped.push(format!("{error:#}"));
+                    None
+                }
+            })
+            .collect();
+        (was_empty || !known.is_empty()).then_some(known)
+    }
+}
+
+/// A named list of entries.
+trait Preset {
+    type Entry: PartialEq;
+    fn new(name: String, entries: Vec<Self::Entry>) -> Self;
+    fn name(&self) -> &str;
+    fn entries(&self) -> &[Self::Entry];
+}
+
+impl Preset for Loadout {
+    type Entry = Item;
+    fn new(name: String, items: Vec<Item>) -> Self {
+        Self { name, items }
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn entries(&self) -> &[Item] {
+        &self.items
+    }
+}
+
+impl Preset for Route {
+    type Entry = Site;
+    fn new(name: String, graces: Vec<Site>) -> Self {
+        Self { name, graces }
+    }
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn entries(&self) -> &[Site] {
+        &self.graces
+    }
+}
+
+/// Adds one to those here, unless it is here already, maybe with a number.
+fn merge_into<T: Preset>(
+    here: &mut Vec<T>,
+    name: &str,
+    entries: Option<Vec<T::Entry>>,
+    merged: &mut Merged,
+) {
+    let Some(entries) = entries else { return };
+    let name = name.trim();
+    if let Err(error) = check_name(name) {
+        merged.skipped.push(format!("{error:#}"));
+        return;
+    }
+    let numbered = format!("{name} (");
+    let is_same = |known: &T| {
+        (known.name() == name || known.name().starts_with(&numbered)) && known.entries() == entries
+    };
+    if here.iter().any(is_same) {
+        merged.same += 1;
+        return;
+    }
+    let taken: Vec<_> = here.iter().map(T::name).collect();
+    let name = unique(name, &taken);
+    merged.added.push((name.clone(), entries.len()));
+    here.push(T::new(name, entries));
 }
 
 fn plural(n: usize, noun: &str) -> String {
@@ -290,71 +384,64 @@ impl Presets {
             .with_context(|| format!("No preset named {name}"))
     }
 
-    /// Merge presets from a file. Entries this catalog doesn't know are
-    /// skipped and counted, never fatal; a clashing name gets a number.
+    /// Merges presets from a file and says what came of it.
     fn import(&mut self, shelf: Shelf, text: &str) -> Result<String> {
-        let Shelf { game, kind } = shelf;
-        let mut skipped = Vec::new();
-        let mut added = Vec::new();
-        match kind {
-            Kind::Loadout => {
-                let presets = match silky::loadouts(text) {
-                    Some(presets) => presets,
-                    None => parse_list::<Loadout>(text)?,
-                };
-                for mut preset in presets {
-                    preset.name = preset.name.trim().into();
-                    check_name(&preset.name)?;
-                    preset.items.retain(|item| match item.check(game) {
-                        Ok(()) => true,
-                        Err(error) => {
-                            skipped.push(format!("{error:#}"));
-                            false
-                        }
-                    });
-                    let taken = self.names(kind);
-                    preset.name = unique(
-                        &preset.name,
-                        &taken.iter().map(String::as_str).collect::<Vec<_>>(),
-                    );
-                    added.push(preset.name.clone());
-                    self.loadouts.push(preset);
-                }
-            }
-            Kind::Graces => {
-                for mut preset in parse_list::<Route>(text)? {
-                    preset.name = preset.name.trim().into();
-                    check_name(&preset.name)?;
-                    let mut sites: Vec<Site> = Vec::new();
-                    for site in &preset.graces {
-                        match site.known(game) {
-                            Ok(site) if !sites.iter().any(|s| s.flag_id == site.flag_id) => {
-                                sites.push(site);
-                            }
-                            Ok(_) => {}
-                            Err(error) => skipped.push(format!("{error:#}")),
-                        }
-                    }
-                    preset.graces = sites;
-                    let taken = self.names(kind);
-                    preset.name = unique(
-                        &preset.name,
-                        &taken.iter().map(String::as_str).collect::<Vec<_>>(),
-                    );
-                    added.push(preset.name.clone());
-                    self.graces.push(preset);
-                }
-            }
-        }
-        ensure!(!added.is_empty(), "Nothing to import");
-        let mut message = format!("Imported {}", plural(added.len(), shelf.noun()));
-        if let Some(first) = skipped.first() {
+        let merged = self.merge(shelf, text)?;
+        let added = merged.added.len();
+        ensure!(
+            added + merged.same + merged.skipped.len() > 0,
+            "Nothing to import"
+        );
+        let mut message = match (added, merged.same) {
+            (0, 1..) => format!("Every {} is here already", shelf.noun()),
+            _ => format!("Imported {}", plural(added, shelf.noun())),
+        };
+        if let Some(first) = merged.skipped.first() {
             message.push_str(&format!(
                 "; skipped {} ({first})",
-                plural(skipped.len(), "unknown entry")
+                plural(merged.skipped.len(), "unknown entry")
             ));
         }
         Ok(message)
+    }
+
+    /// Adds the presets of an export of this tool, TarnishedTool, SilkySouls or
+    /// ERTool. Entries this catalog doesn't know are skipped, never fatal; a
+    /// clashing name gets a number, and what is here already doesn't come again.
+    pub fn merge(&mut self, shelf: Shelf, text: &str) -> Result<Merged> {
+        let Shelf { game, kind } = shelf;
+        let mut merged = Merged::default();
+        match kind {
+            Kind::Loadout => {
+                let is_elden_ring = game == Game::EldenRing;
+                let presets = match silky::loadouts(text) {
+                    Some(presets) => presets,
+                    None => (is_elden_ring.then(|| ertool::loadouts(text)).flatten())
+                        .map_or_else(|| parse_list::<Loadout>(text), Ok)?,
+                };
+                for Loadout { name, items } in presets {
+                    let check = |item: Item| item.check(game).map(|()| item);
+                    let items = merged.known(items, check);
+                    merge_into(&mut self.loadouts, &name, items, &mut merged);
+                }
+            }
+            Kind::Graces => {
+                let presets = match ertool::routes(text) {
+                    Some(presets) if game == Game::EldenRing => presets,
+                    _ => parse_list::<Route>(text)?,
+                };
+                for Route { name, graces } in presets {
+                    let known = merged.known(graces, |site: Site| site.known(game));
+                    let sites = known.map(|mut sites| {
+                        let mut seen = HashSet::new();
+                        sites.retain(|site| seen.insert(site.flag_id));
+                        sites
+                    });
+                    merge_into(&mut self.graces, &name, sites, &mut merged);
+                }
+            }
+        }
+        Ok(merged)
     }
 
     /// Spawn a loadout or unlock a preset's graces in the attached game.
