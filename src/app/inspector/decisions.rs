@@ -685,6 +685,8 @@ impl Desktop {
             Some((page, format!("Act {act}")))
         });
         let states = script.is_state_machine();
+        let is_code = self.inspector.look == Look::Lua;
+        let whole = is_code && self.inspector.encounters[title].ai.whole;
         let name = |index: usize| {
             let function = &chart.pages[index].function;
             match states {
@@ -710,7 +712,8 @@ impl Desktop {
             .filter(|index| states || script.get().functions[*index].depth > 0)
             .map(|index| {
                 let action = EncounterAction::Page(index).of(title);
-                Choice::new(name(index), Action::Inspector(action)).checked(index == view.page)
+                Choice::new(name(index), Action::Inspector(action))
+                    .checked(!whole && index == view.page)
             });
         let button = Button::new("page-all").label(match states {
             true => "State groups",
@@ -728,7 +731,7 @@ impl Desktop {
                     format!("page-tab-{page}"),
                     text,
                     action,
-                    page == view.page,
+                    !whole && page == view.page,
                     cx,
                 )
             }))
@@ -738,6 +741,11 @@ impl Desktop {
                 all.collect(),
                 cx,
             ))
+            .when(is_code, |tabs| {
+                let action = EncounterAction::WholeScript.of(title);
+                tabs.child(self.chip("page-whole", "Whole script", action, whole, cx))
+            })
+            .when(whole, |tabs| tabs.child(self.script_tools(script, cx)))
     }
 
     /// The script in the order it is written, in the look that is chosen.
@@ -779,6 +787,14 @@ impl Desktop {
             Look::List => Style::List,
             _ => Style::Blocks,
         };
+        if look == Look::Lua && self.inspector.encounters[script.title].ai.whole {
+            let text = self.lua_view(script, None, cx);
+            return column()
+                .size_full()
+                .child(self.page_tabs(&view, cx))
+                .child(div().flex_1().min_h_0().child(text))
+                .into_any_element();
+        }
         let drawn = self.page_chart(&view, style, window, cx);
         let source = (look == Look::Lua).then(|| self.lua_view(script, Some(page), cx));
         column()

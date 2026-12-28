@@ -11,6 +11,8 @@ since your build.
 - The circle with you around the boss is beside the flowchart, above the selected
   attack, and no longer covers any. It is big, with the likeliest attacks in
   it, until you pick one.
+- The Script tab is part of Lua: "Whole script" shows all of it, to copy or
+  save.
 
 ## 0.7.2 — 2026-12-30
 

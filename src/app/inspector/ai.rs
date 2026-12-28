@@ -94,6 +94,14 @@ impl Desktop {
         Some(ScriptRef { title, data, index })
     }
 
+    /// The script is beside the chart where there is one.
+    fn shown_mode(&self, title: Title, data: &EnemyData) -> AiMode {
+        match self.inspector.encounters[title].ai.mode {
+            AiMode::Script if !fightless(data) => AiMode::Fight,
+            mode => mode,
+        }
+    }
+
     pub(super) fn ai_view(
         &mut self,
         context: FeatureContext,
@@ -134,7 +142,7 @@ impl Desktop {
         let Some(data) = self.current(title) else {
             return div().into_any_element();
         };
-        let mode = self.inspector.encounters[title].ai.mode;
+        let mode = self.shown_mode(title, &data);
         let shown = self.shown_script(title, &data);
         if mode == AiMode::Attacks || (mode == AiMode::Fight && fightless(&data)) {
             return self.attacks_grid(title, &data, cx);
@@ -156,7 +164,7 @@ impl Desktop {
                 .into_any_element();
         }
         if mode == AiMode::Script {
-            return self.lua_view(source, None, cx);
+            return self.whole_script(source, cx);
         }
         let look = self.inspector.look;
         if look.is_by_place() {
@@ -194,7 +202,7 @@ impl Desktop {
         let Some(data) = self.current(title) else {
             return bar;
         };
-        let mode = self.inspector.encounters[title].ai.mode;
+        let mode = self.shown_mode(title, &data);
         let script = self.shown_script(title, &data);
         let fightless = fightless(&data);
         let states = script.is_some_and(ScriptRef::is_state_machine);
@@ -236,10 +244,14 @@ impl Desktop {
                 [
                     (AiMode::Fight, "Fight"),
                     (AiMode::Attacks, "All attacks"),
-                    (AiMode::Script, "Script"),
+                    (AiMode::Script, "Code"),
                 ]
                 .into_iter()
-                .filter(|(shows, _)| !(fightless && *shows == AiMode::Fight))
+                .filter(|(shows, _)| match shows {
+                    AiMode::Fight => !fightless,
+                    AiMode::Attacks => true,
+                    AiMode::Script => fightless,
+                })
                 .map(|(shows, text)| {
                     let selected = match shows {
                         AiMode::Attacks if fightless => {

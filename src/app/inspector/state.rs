@@ -130,6 +130,8 @@ impl IndexMut<Title> for Encounters {
 pub(super) struct AiState {
     pub(super) script: usize,
     pub(super) function: Option<usize>,
+    /// All of the script instead of a function, in the look of the Lua.
+    pub(super) whole: bool,
     pub(super) mode: AiMode,
 }
 
@@ -258,6 +260,11 @@ impl InspectorState {
         self.graphs.clear();
         self.decisions.clear();
         self.fights = Default::default();
+    }
+
+    /// The text of one function, or of the whole script without one.
+    pub(super) fn document_key(&self, script: ScriptRef<'_>, function: Option<usize>) -> String {
+        format!("{}/{function:?}", self.source_key(script))
     }
 
     /// Installation, encounter and actual script, never just the shared model.

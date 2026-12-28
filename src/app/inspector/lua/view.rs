@@ -226,7 +226,7 @@ impl Desktop {
         function: Option<usize>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let key = format!("{}/{function:?}", self.inspector.source_key(source));
+        let key = self.inspector.document_key(source, function);
         let chart = (!source.is_state_machine()).then(|| self.chart_of(source));
         let inspector = &mut self.inspector;
         let document = inspector
@@ -289,9 +289,6 @@ impl Desktop {
         let reset = document.clone();
         column()
             .size_full()
-            .when(function.is_none(), |c| {
-                c.child(self.raw_lua_toolbar(key, source, cx))
-            })
             .child(
                 div()
                     .id("lua-document")
@@ -332,14 +329,33 @@ impl Desktop {
             .into_any_element()
     }
 
-    fn raw_lua_toolbar(&self, key: String, source: ScriptRef<'_>, cx: &Context<Self>) -> Div {
+    /// All of the script with what can be done with it.
+    pub(in crate::app::inspector) fn whole_script(
+        &mut self,
+        source: ScriptRef<'_>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let text = self.lua_view(source, None, cx);
+        column()
+            .size_full()
+            .child(self.script_tools(source, cx).px_2().py_1())
+            .child(div().flex_1().min_h_0().child(text))
+            .into_any_element()
+    }
+
+    /// Copying and saving all of the script, and its names.
+    pub(in crate::app::inspector) fn script_tools(
+        &self,
+        source: ScriptRef<'_>,
+        cx: &Context<Self>,
+    ) -> Div {
+        let key = self.inspector.document_key(source, None);
         let script = source.get();
         let battle = script.battle_id;
         let desktop = cx.entity();
         row()
+            .flex_1()
             .gap_1()
-            .px_2()
-            .py_1()
             .child(
                 self.chip(
                     "raw-lua-copy",

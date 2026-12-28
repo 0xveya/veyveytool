@@ -139,9 +139,14 @@ impl Desktop {
             A::AiMode(mode) => ai.mode = mode,
             A::Look(look) => {
                 ai.function = None;
+                ai.whole = false;
                 self.set_pictures(Setting::Look(look), cx);
             }
-            A::Page(index) => ai.function = Some(index),
+            A::Page(index) => {
+                ai.function = Some(index);
+                ai.whole = false;
+            }
+            A::WholeScript => ai.whole = true,
             A::PlaySequence(list) => playback.play(list),
             A::Show(id, act, attacks) => self.show_act(title, id, act, attacks, window, cx),
             #[cfg(feature = "viewer3d")]
@@ -394,6 +399,7 @@ impl Desktop {
         if let Some((script, function)) = found.next() {
             encounter.ai.script = script;
             encounter.ai.function = Some(function);
+            encounter.ai.whole = false;
         }
         if encounter.ai.mode == AiMode::Attacks {
             encounter.ai.mode = AiMode::Fight;
