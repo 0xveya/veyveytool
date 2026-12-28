@@ -13,7 +13,7 @@ use veyveytool_fights::{
     player::History,
 };
 
-fn figure(row: &Row) -> Figure {
+pub(crate) fn figure(row: &Row) -> Figure {
     Figure {
         place: Vec3::from([Field::X, Field::Y, Field::Z].map(|field| row.get_f32(field))),
         facing: row.get_f32(Field::Angle),

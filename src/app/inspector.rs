@@ -12,6 +12,10 @@ pub(super) use decisions::Look;
 pub(super) use pictures::{Pictures, Setting};
 mod notes;
 mod part;
+#[cfg(feature = "viewer3d")]
+mod paths;
+#[cfg(feature = "viewer3d")]
+pub(crate) use paths::report as paths;
 mod pictures;
 
 mod fight;

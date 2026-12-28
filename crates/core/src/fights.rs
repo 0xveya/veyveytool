@@ -11,7 +11,7 @@ pub mod cast;
 pub mod course;
 pub mod hotkey;
 pub mod punishes;
-pub(crate) mod report;
+pub mod report;
 pub mod sample;
 mod sampler;
 pub mod scope;

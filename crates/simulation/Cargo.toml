@@ -12,3 +12,4 @@ workspace = true
 [dependencies]
 glam = "0.33"
 veyveytool-fights = { path = "../fights" }
+veyveytool-havok = { path = "../havok" }

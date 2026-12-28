@@ -77,23 +77,28 @@ fn closest(from: f32, to: f32, distance: impl Fn(f32) -> f32) -> f32 {
     values[0].min(values[1]).min(ends)
 }
 
-/// The distance between two lines with these ends, from Christer Ericson, Real-Time
-/// Collision Detection, 5.1.9.
+/// The distance between two lines with these ends.
 fn between(a: [Vec3; 2], b: [Vec3; 2]) -> f32 {
+    let [on_a, on_b] = closest_shares(a, b);
+    a[0].lerp(a[1], on_a).distance(b[0].lerp(b[1], on_b))
+}
+
+/// How far along each of two lines its closest point to the other one is, from 0 to 1. From Christer Ericson, Real-Time
+/// Collision Detection, 5.1.9.
+pub fn closest_shares(a: [Vec3; 2], b: [Vec3; 2]) -> [f32; 2] {
     /// Lines shorter than this, squared, are points.
     const POINT: f32 = 1e-9;
     let (along_a, along_b, apart) = (a[1] - a[0], b[1] - b[0], a[0] - b[0]);
     let (length_a, length_b) = (along_a.length_squared(), along_b.length_squared());
     let on_b = along_b.dot(apart);
-    // How far along each line its closest point is, from 0 to 1.
-    let (on_a, on_b) = if length_a <= POINT && length_b <= POINT {
-        (0., 0.)
+    if length_a <= POINT && length_b <= POINT {
+        [0., 0.]
     } else if length_a <= POINT {
-        (0., (on_b / length_b).clamp(0., 1.))
+        [0., (on_b / length_b).clamp(0., 1.)]
     } else {
         let start = along_a.dot(apart);
         if length_b <= POINT {
-            ((-start / length_a).clamp(0., 1.), 0.)
+            [(-start / length_a).clamp(0., 1.), 0.]
         } else {
             let both = along_a.dot(along_b);
             let slant = length_a * length_b - both * both;
@@ -106,15 +111,14 @@ fn between(a: [Vec3; 2], b: [Vec3; 2]) -> f32 {
             // Past an end of the other line, the closest point of this one is another.
             let from_a = (both * on_a + on_b) / length_b;
             if from_a < 0. {
-                ((-start / length_a).clamp(0., 1.), 0.)
+                [(-start / length_a).clamp(0., 1.), 0.]
             } else if from_a > 1. {
-                (((both - start) / length_a).clamp(0., 1.), 1.)
+                [((both - start) / length_a).clamp(0., 1.), 1.]
             } else {
-                (on_a, from_a)
+                [on_a, from_a]
             }
         }
-    };
-    (apart + along_a * on_a - along_b * on_b).length()
+    }
 }
 
 #[cfg(test)]

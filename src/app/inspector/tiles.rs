@@ -564,6 +564,7 @@ mod tests {
             start: 0.,
             end: 1.,
             params: param.to_le_bytes().as_slice().into(),
+            place: 0,
         };
         let animation = |id, events| tae::Animation {
             id,

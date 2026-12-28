@@ -15,7 +15,7 @@ use veyveytool_fights::{
     share::Share,
 };
 use veyveytool_games::Game;
-use veyveytool_storage::FoughtBoss;
+use veyveytool_storage::{Fights, FoughtBoss};
 
 fn mode(mode: Mode) -> &'static str {
     match mode {
@@ -24,7 +24,7 @@ fn mode(mode: Mode) -> &'static str {
     }
 }
 
-fn seconds(ticks: Ticks) -> f64 {
+pub fn seconds(ticks: Ticks) -> f64 {
     // To the millisecond, which is far finer than a frame.
     (ticks as f64 / 10_000.).round() / 1000.
 }
@@ -125,12 +125,18 @@ fn find<'a>(bosses: &'a [FoughtBoss], wanted: &str) -> Result<&'a FoughtBoss> {
 
 /// Where the calculated distances of a boss's swings and the recorded hits disagree.
 pub(crate) fn gaps(game: Game, boss: &str) -> Result<Value> {
+    let (_, book) = book(game, boss)?;
+    Ok(disagreements(&book))
+}
+
+/// Every recorded fight against a boss, by its key or name.
+pub fn book(game: Game, boss: &str) -> Result<(&'static Fights, Book)> {
     let game = crate::route::game_id(game);
     let fights = veyveytool_storage::fights_if_any()?.context("No fights were recorded")?;
     let bosses = fights.bosses(game)?;
     let boss = find(&bosses, boss)?;
     let book = book::load(fights, game, Some(&boss.key), None, None)?;
-    Ok(disagreements(&book))
+    Ok((fights, book))
 }
 
 fn disagreements(book: &Book) -> Value {

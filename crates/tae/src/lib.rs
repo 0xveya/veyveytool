@@ -24,6 +24,9 @@ pub enum Flavor {
 /// The kind of the event that lets a character turn its body towards its target, on top
 /// of the animation.
 pub const TURN: i32 = 700;
+/// The kind of the event that makes the way of an animation longer or shorter, so that it
+/// ends near the target.
+pub const LUNGE: i32 = 760;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Event {
@@ -31,9 +34,12 @@ pub struct Event {
     /// Seconds from the start of the animation.
     pub start: f32,
     pub end: f32,
-    /// The first parameter bytes: enough for flag types and attack ids, and all of an
-    /// event that lets a character [turn](TURN).
+    /// The first parameter bytes: enough for flag types and attack ids, and all of the
+    /// events that let a character [turn](TURN) or [lunge](LUNGE).
     pub params: SmallVec<[u8; 16]>,
+    /// Its place among the events in the file. When two of a kind overlap that set the same
+    /// thing, the game goes by the later one.
+    pub place: u16,
 }
 
 impl Event {
@@ -288,7 +294,7 @@ fn read_events(
     let mut h = r.clone();
     h.seek(headers)?;
     let mut events = Vec::with_capacity(count);
-    for _ in 0..count {
+    for place in 0..count {
         let start_at = h.varint(wide)? as usize;
         let end_at = h.varint(wide)? as usize;
         let data_at = h.varint(wide)? as usize;
@@ -304,7 +310,11 @@ fn read_events(
         let params = if params_at == 0 {
             SmallVec::new()
         } else {
-            let len = if kind == TURN { 40 } else { 16 };
+            let len = match kind {
+                TURN => 40,
+                LUNGE => 24,
+                _ => 16,
+            };
             let len = len.min(r.len().saturating_sub(params_at));
             SmallVec::from_slice(r.slice(params_at, len)?)
         };
@@ -313,6 +323,7 @@ fn read_events(
             start,
             end,
             params,
+            place: place as u16,
         });
     }
     if !events.is_sorted_by(|a, b| a.start.total_cmp(&b.start).is_le()) {
@@ -552,6 +563,7 @@ mod tests {
             start: 0.1,
             end: 0.4,
             params: SmallVec::from_slice(&8i32.to_le_bytes()),
+            place: 0,
         };
         assert_eq!(ds1_event(&event).1, Category::Invincible);
         assert_eq!(category(&event, Flavor::Ds1), Category::Invincible);
@@ -564,6 +576,7 @@ mod tests {
             start: 0.,
             end: 1.,
             params: SmallVec::from_slice(&param.to_le_bytes()),
+            place: 0,
         };
         assert!(is_grab(&event(304, 0), Flavor::Ds3));
         assert!(!is_grab(&event(1, 0), Flavor::Ds3));
@@ -590,6 +603,7 @@ mod tests {
                             start: 0.0,
                             end: 1.0,
                             params: SmallVec::from_slice(&flag.to_le_bytes()),
+                            place: 0,
                         };
                         assert_eq!(
                             category(&event, flavor),
@@ -603,6 +617,7 @@ mod tests {
                         start: 0.0,
                         end: 1.0,
                         params: SmallVec::new(),
+                        place: 0,
                     };
                     assert_eq!(category(&empty, flavor), describe(&empty, flavor).1);
                 } else {
@@ -611,6 +626,7 @@ mod tests {
                         start: 0.0,
                         end: 1.0,
                         params: SmallVec::from_slice(&[1, 0, 0, 0, 2, 0, 0, 0]),
+                        place: 0,
                     };
                     assert_eq!(
                         category(&event, flavor),

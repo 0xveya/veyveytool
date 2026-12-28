@@ -314,6 +314,29 @@ pub enum Behavior {
     Other(u8, i32),
 }
 
+/// How an enemy moves among others.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stature {
+    /// How fast it turns while its animation doesn't say, in degrees per second.
+    pub turns: f32,
+    /// The room it takes up among other characters, in metres.
+    pub height: f32,
+    pub radius: f32,
+    /// Whether it is stopped by other characters as a whole. The others have a body for each
+    /// limb.
+    pub is_one_body: bool,
+}
+
+/// How far a hit throws whoever it hits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Knockback {
+    /// In metres, when the attacker looks straight at them.
+    pub distance: f32,
+    /// How many seconds they go at an even speed, and how many they slow down for.
+    pub holds: f32,
+    pub slows: f32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NpcBinding {
     pub row: i32,
@@ -329,7 +352,10 @@ pub struct NpcBinding {
 pub struct GameParams {
     pub layout: Layout,
     atk: Param,
+    /// The attacks of players.
+    own_atk: Option<Param>,
     behavior: Param,
+    knockback: Option<Param>,
     npc: Option<Param>,
     bullet: Option<Param>,
     think: Option<Param>,
@@ -360,6 +386,8 @@ impl GameParams {
                 layout,
                 atk: load(b"atkparam_npc.param", b"atkparam_npc", false)?
                     .context("no AtkParam_Npc in the parameters")?,
+                own_atk: load(b"atkparam_pc.param", b"atkparam_pc", false)?,
+                knockback: load(b"knockbackparam.param", b"knockbackparam", false)?,
                 behavior: load(b"behaviorparam.param", b"behaviorparam", false)?
                     .context("no BehaviorParam in the parameters")?,
                 npc: load(b"npcparam.param", b"npcparam", true)?,
@@ -449,6 +477,26 @@ impl GameParams {
         };
         let row = self.npc.as_ref()?.row(npc)?;
         f32_at(row, start + 0x14).filter(|radius| radius.is_finite() && *radius > 0.)
+    }
+
+    /// How an enemy moves among others (Elden Ring only).
+    pub fn stature(&self, npc: i32) -> Option<Stature> {
+        const TURNS: usize = 0x10;
+        const BODIES: usize = 0x3C;
+        const HEIGHT: usize = 0x154;
+        const RADIUS: usize = 0x158;
+        /// Of the values of the field, the one that stands for a single body.
+        const ONE: u8 = 0;
+        if self.layout != Layout::Er {
+            return None;
+        }
+        let row = self.npc.as_ref()?.row(npc)?;
+        Some(Stature {
+            turns: f32_at(row, TURNS)?,
+            height: f32_at(row, HEIGHT)?,
+            radius: f32_at(row, RADIUS)?,
+            is_one_body: *row.get(BODIES)? == ONE,
+        })
     }
 
     /// The special effects an enemy starts with.
@@ -592,6 +640,51 @@ impl GameParams {
     /// layout is unknown.
     pub fn spares_jumps(&self, atk: i32) -> bool {
         self.atk_flag(atk, 0x18A, 3)
+    }
+
+    /// How far an AtkParam_Npc row throws who it hits (Elden Ring only). `None` when it
+    /// doesn't.
+    pub fn knockback(&self, atk: i32) -> Option<Knockback> {
+        /// The row of the times that the game goes by.
+        const TIMES: i32 = 1;
+        const SLOWS: usize = 0x3C;
+        const DAMAGE_LEVEL: usize = 0x72;
+        let distance = self.knockback_distance(&self.atk, atk)?;
+        // The times stand in another order than the levels of damage.
+        let column = match self.atk.row(atk)?[DAMAGE_LEVEL] {
+            level @ 1..=3 => usize::from(level),
+            4 => 5,
+            5 => 8,
+            6 => 6,
+            7 => 4,
+            8 => 0,
+            9 => 7,
+            11 => 9,
+            _ => return None,
+        };
+        let times = self.knockback.as_ref()?.row(TIMES)?;
+        let (holds, slows) = (
+            f32_at(times, column * 4)?,
+            f32_at(times, SLOWS + column * 4)?,
+        );
+        (holds + slows > 0.).then_some(Knockback {
+            distance,
+            holds,
+            slows,
+        })
+    }
+
+    /// How far an AtkParam_Pc row pushes the player back from what it hits, in metres
+    /// (Elden Ring only).
+    pub fn own_knockback(&self, atk: i32) -> Option<f32> {
+        self.knockback_distance(self.own_atk.as_ref()?, atk)
+    }
+
+    fn knockback_distance(&self, attacks: &Param, atk: i32) -> Option<f32> {
+        const DISTANCE: usize = 0x10;
+        let row = attacks.row(atk);
+        let row = row.filter(|row| self.layout == Layout::Er && row.len() == 456)?;
+        f32_at(row, DISTANCE).filter(|distance| *distance > 0.)
     }
 
     fn atk_flag(&self, atk: i32, byte: usize, bit: u8) -> bool {

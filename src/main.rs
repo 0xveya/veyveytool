@@ -159,6 +159,12 @@ fn agent(step: Vec<String>) -> anyhow::Result<()> {
         );
         std::process::exit(1)
     };
+    let session = || {
+        let session = agent::Session::default();
+        #[cfg(feature = "viewer3d")]
+        let session = session.with_paths(app::paths);
+        session
+    };
     match step.first().map(String::as_str) {
         Some("batch") => {
             let keep_going = step.iter().any(|a| a == "--keep-going");
@@ -167,7 +173,7 @@ fn agent(step: Vec<String>) -> anyhow::Result<()> {
                 None | Some("-") => std::io::read_to_string(std::io::stdin())?,
                 Some(path) => std::fs::read_to_string(path)?,
             };
-            match agent::batch(&text, keep_going, std::io::stdout()) {
+            match agent::batch(session(), &text, keep_going, std::io::stdout()) {
                 Ok(true) => Ok(()),
                 Ok(false) => std::process::exit(1),
                 Err(error) => fail(error),
@@ -182,8 +188,7 @@ fn agent(step: Vec<String>) -> anyhow::Result<()> {
             Err(error) => fail(error),
         },
         _ => {
-            let result =
-                agent::parse_words(&step).and_then(|step| agent::Session::default().execute(&step));
+            let result = agent::parse_words(&step).and_then(|step| session().execute(&step));
             match result {
                 Ok(value) => {
                     println!("{}", serde_json::json!({ "ok": true, "result": value }));

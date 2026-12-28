@@ -54,3 +54,43 @@ fn rows_with_the_same_name_do_not_multiply_it() {
     assert_eq!(few.names[&19].len(), 1000);
     assert!(Param::parse(named(20_000, 100_000)).is_err());
 }
+
+#[test]
+fn a_hit_throws_as_long_as_its_level_says() {
+    const ROW: usize = 456;
+    const FIRST: usize = 0x50;
+    let with = |id, floats: &[(usize, f32)], level| {
+        let mut data = param(&[(id, FIRST as u32)], FIRST + ROW);
+        data[FIRST + 0x72] = level;
+        for (at, value) in floats {
+            data[FIRST + at..][..4].copy_from_slice(&value.to_le_bytes());
+        }
+        Param::parse(data).unwrap()
+    };
+    // The game keeps the times of level 4 in the sixth column: 0.5 s, and 0.7 s slower.
+    let times = [
+        (5 * 4, 0.5),
+        (0x3C + 5 * 4, 0.7),
+        (4 * 4, 9.),
+        (0x3C + 4 * 4, 9.),
+    ];
+    let params = |distance, level| GameParams {
+        layout: Layout::Er,
+        atk: with(10, &[(0x10, distance)], level),
+        own_atk: None,
+        behavior: with(1, &[], 0),
+        knockback: Some(with(1, &times, 0)),
+        npc: None,
+        bullet: None,
+        think: None,
+    };
+    let throw = Knockback {
+        distance: 3.,
+        holds: 0.5,
+        slows: 0.7,
+    };
+    assert_eq!(params(3., 4).knockback(10), Some(throw));
+    // One without a distance or a level throws nobody.
+    assert_eq!(params(0., 4).knockback(10), None);
+    assert_eq!(params(3., 0).knockback(10), None);
+}

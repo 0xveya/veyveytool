@@ -935,6 +935,7 @@ mod tests {
             start,
             end,
             params: Default::default(),
+            place: 0,
         };
         let mut data = EnemyData {
             goal_scripts: Default::default(),

@@ -24,6 +24,8 @@ since your build.
   by 12 cm", or "Went through you" when only a roll or a jump saved you. It is
   worked out from the recorded positions and the game's own hitboxes when you
   open a boss, also for older fights, and stays when you delete their positions.
+- `veyveytool agent paths er "Fire Giant"` calculates where Elden Ring lets a boss
+  and you go during its attacks, and tells how far that is from your fights.
 
 ### Changed
 
