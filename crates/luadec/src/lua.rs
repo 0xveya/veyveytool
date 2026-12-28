@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 mod lift;
 mod live;
+mod locals;
 mod marks;
 mod names;
 mod print;
@@ -47,7 +48,8 @@ pub struct Function {
 pub struct Local {
     pub name: Name,
     /// Whether the name is the script's own, from its debug info or a
-    /// signature every script shares. The others only have a number.
+    /// signature every script shares. The others are called by what fills them
+    /// or what they are given to, or only have a number.
     pub known: bool,
 }
 
@@ -191,7 +193,9 @@ pub fn read(data: &[u8]) -> Result<Script> {
 
 /// The syntax tree of every function in `chunk`.
 pub fn lift(chunk: &Chunk) -> Script {
-    lift::script(chunk)
+    let mut script = lift::script(chunk);
+    locals::name(&mut script.functions);
+    script
 }
 
 #[cfg(test)]

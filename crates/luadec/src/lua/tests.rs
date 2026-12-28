@@ -1,6 +1,6 @@
 //! `tests/*.lua` compiled with Lua 5.0.2 (`luac -s`) has to read the same
-//! again: `v1` is the first variable of a function, `arg0` its first
-//! parameter.
+//! again: `v1` is the first variable of a function that nothing names, `arg0`
+//! its first parameter.
 use super::*;
 
 const ACTS: &[u8] = include_bytes!("tests/acts.luac");
@@ -24,6 +24,59 @@ fn reads_like_what_was_compiled() {
         }
         assert_eq!(text, source);
     }
+}
+
+#[test]
+fn a_name_hides_no_other() {
+    let local = |name: &str| Local {
+        name: name.into(),
+        known: false,
+    };
+    let declare = |local, value| Stat {
+        code: 0..0,
+        kind: StatKind::Local {
+            locals: vec![local],
+            values: vec![value],
+        },
+    };
+    let distance = || {
+        Expr::Call(Box::new(Call {
+            callee: Expr::Global("ai".into()),
+            method: Some("GetDist".into()),
+            args: vec![Expr::Global("TARGET_ENE_0".into())],
+        }))
+    };
+    let inside = |body| Stat {
+        code: 0..0,
+        kind: StatKind::Do(body),
+    };
+    let function = Function {
+        name: "test".into(),
+        line: 0,
+        depth: 0,
+        params: 0,
+        vararg: false,
+        locals: ["v1", "v2", "v3", "v4"].map(local).to_vec(),
+        upvalues: vec![],
+        // Two blocks beside each other can use the same name, one inside of
+        // another can't.
+        body: vec![
+            inside(vec![
+                declare(0, distance()),
+                inside(vec![declare(1, distance())]),
+            ]),
+            inside(vec![declare(2, distance())]),
+            declare(3, Expr::Number(5.)),
+        ],
+    };
+    let mut functions = [function];
+    super::locals::name(&mut functions);
+    let names: Vec<&str> = functions[0]
+        .locals
+        .iter()
+        .map(|local| &*local.name)
+        .collect();
+    assert_eq!(names, ["distance", "distance2", "distance", "v4"]);
 }
 
 #[test]
@@ -71,7 +124,7 @@ fn numbers_say_what_they_stand_for() {
             "GOAL_COMMON_ComboTunable_SuccessAngle180",
             goal("GOAL_COMMON_ComboTunable_SuccessAngle180"),
         ),
-        ("v1", Kind::Animation(3026)),
+        ("animation", Kind::Animation(3026)),
         ("GOAL_COMMON_ComboFinal", goal("GOAL_COMMON_ComboFinal")),
         ("v2[2]", Kind::Animation(3028)),
         // Waits 3000 of something else.

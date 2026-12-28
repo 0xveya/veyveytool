@@ -15,6 +15,8 @@ since your build.
   switches for the turns, strafes and steps, and for pictures that play under
   the mouse.
 - Settings → General: what Home shows.
+- The Lua names its variables after what they are for: `successDist` or
+  `odds`, where it only said `v12`.
 
 ## 0.7.0 — 2026-12-28
 

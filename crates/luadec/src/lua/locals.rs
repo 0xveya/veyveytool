@@ -1,0 +1,477 @@
+//! Names for the variables a compiled script has none for anymore. They come
+//! from the script itself: from the call that fills a variable, such as
+//! `distance` from `ai:GetDist(…)`, or from the argument it is given as.
+use super::{Arm, Block, Call, Expr, Field, Function, Name, Stat, StatKind};
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+/// What the arguments of a goal are, its life first.
+fn goal_arguments(goal: &str) -> &'static [&'static str] {
+    const ATTACK: &[&str] = &[
+        "life",
+        "animation",
+        "target",
+        "successDist",
+        "turnTime",
+        "frontAngle",
+        "upperAngle",
+        "lowerAngle",
+    ];
+    let Some(name) = goal.strip_prefix("GOAL_COMMON_") else {
+        return &ATTACK[..1];
+    };
+    match name {
+        "SpinStep" => &[
+            "life",
+            "animation",
+            "target",
+            "turnTime",
+            "side",
+            "checkDist",
+        ],
+        "StepSafety" => &[
+            "life",
+            "frontWeight",
+            "backWeight",
+            "leftWeight",
+            "rightWeight",
+            "target",
+            "checkDist",
+            "turnTime",
+            "successIfUnsafe",
+        ],
+        "SidewayMove" => &[
+            "life",
+            "target",
+            "isRight",
+            "angle",
+            "isWalk",
+            "isLifeSuccess",
+            "guardAnimation",
+        ],
+        "ApproachTarget" => &[
+            "life",
+            "target",
+            "stopDist",
+            "turnTarget",
+            "isWalk",
+            "guardAnimation",
+        ],
+        "LeaveTarget" | "LeaveTargetToPathEnd" => &[
+            "life",
+            "target",
+            "leaveDist",
+            "turnTarget",
+            "isWalk",
+            "guardAnimation",
+        ],
+        "Turn" => &["life", "target", "angle", "guardAnimation"],
+        "Attack" | "AttackTunableSpin" => ATTACK,
+        name if name.starts_with("Combo") => ATTACK,
+        _ => &ATTACK[..1],
+    }
+}
+
+/// What argument `index` of `call` is.
+fn argument(call: &Call, index: usize) -> Option<&'static str> {
+    let names: &[&str] = match (&call.method, &call.callee) {
+        (Some(method), _) => {
+            let adds = ["AddSubGoal", "AddTopGoal", "AddSubGoal_Front"];
+            let (true, Some(Expr::Global(goal))) = (adds.contains(&&**method), call.args.first())
+            else {
+                return None;
+            };
+            return goal_arguments(goal).get(index.checked_sub(1)?).copied();
+        }
+        (None, Expr::Global(function)) => match &**function {
+            "Common_Clear_Param" => &["probabilities", "acts", "paramTbls"],
+            "Approach_Act_Flex" | "NPC_Approach_Act_Flex" => &[
+                "ai",
+                "goal",
+                "stopDist",
+                "walkDist",
+                "runDist",
+                "runOdds",
+                "guardOdds",
+                "walkLife",
+                "runLife",
+            ],
+            "Approach_Act" | "NPC_Approach_Act" | "BusyApproach_Act" => {
+                &["ai", "goal", "stopDist", "runDist", "guardOdds", "life"]
+            }
+            "Approach_or_Leave_Act" => &[
+                "ai",
+                "goal",
+                "leaveDist",
+                "stopDist",
+                "runDist",
+                "guardOdds",
+            ],
+            "Approach_and_Attack_Act" => &[
+                "ai",
+                "goal",
+                "stopDist",
+                "runDist",
+                "guardOdds",
+                "animation",
+                "successDist",
+                "turnTime",
+                "frontAngle",
+            ],
+            "KeepDist_and_Attack_Act" => &[
+                "ai",
+                "goal",
+                "leaveDist",
+                "stopDist",
+                "runDist",
+                "guardOdds",
+                "animation",
+                "successDist",
+            ],
+            "Shoot_Act" => &["ai", "goal", "firstShot", "nextShot", "shots"],
+            "RebByOpGuard_Step" => &[
+                "ai",
+                "goal",
+                "odds",
+                "backWeight",
+                "leftWeight",
+                "rightWeight",
+                "checkDist",
+            ],
+            "SpaceCheck" => &["ai", "goal", "angle", "checkDist"],
+            _ => return None,
+        },
+        _ => return None,
+    };
+    names.get(index).copied()
+}
+
+/// What `method` is called on: the enemy's AI or the goal it is at.
+fn receiver(method: &str) -> Option<&'static str> {
+    const AI: [&str; 9] = [
+        "GetDist",
+        "GetExistMesh",
+        "GetHpRate",
+        "GetMapHitRadius",
+        "GetNpcThinkParamID",
+        "GetRandam",
+        "HasSpecialEffect",
+        "IsFinishTimer",
+        "IsInsideTarget",
+    ];
+    if method.starts_with("AddSubGoal") {
+        return Some("goal");
+    }
+    let of_ai = AI.iter().any(|name| method.starts_with(name));
+    of_ai.then_some("ai")
+}
+
+/// How much a name says. The most telling one is taken, else the first.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Tells {
+    /// Only that it is drawn.
+    Random,
+    /// What it is counted from.
+    Near,
+    /// What it is given as.
+    Use,
+    Value,
+}
+
+/// The name for what `call` gives.
+fn result(call: &Call) -> Option<(Tells, String)> {
+    let method = call.method.as_deref()?;
+    let first = call.args.first();
+    let number = || match call.args.last()? {
+        Expr::Number(id) if *id >= 0. && id.fract() == 0. => Some(*id as u64),
+        _ => None,
+    };
+    let name = match method {
+        "GetRandam_Int" | "GetRandam_Float" => return Some((Tells::Random, "random".into())),
+        "GetDist" => "distance".to_owned(),
+        "GetExcelParam" => match first? {
+            // `AI_EXCEL_THINK_PARAM_TYPE__thinkAttr_doAdmirer`.
+            Expr::Global(param) => lower(param.rsplit_once('_')?.1),
+            _ => return None,
+        },
+        "GetStringIndexedNumber" => match first? {
+            Expr::String(name) => name.to_string(),
+            _ => return None,
+        },
+        "GetNumber" => format!("number{}", number()?),
+        "GetTimer" => format!("timer{}", number()?),
+        "HasSpecialEffectId" => format!("hasEffect{}", number()?),
+        _ if method.starts_with("Is") || method.starts_with("Has") => lower(method),
+        _ => lower(method.strip_prefix("Get")?),
+    };
+    Some((Tells::Value, name))
+}
+
+/// `HpRate` as `hpRate`.
+fn lower(name: &str) -> String {
+    let mut chars = name.chars();
+    let first = chars.next().map(|first| first.to_ascii_lowercase());
+    first.into_iter().chain(chars).collect()
+}
+
+/// The name for a variable that holds `value`.
+fn value(value: &Expr) -> Option<(Tells, String)> {
+    match value {
+        Expr::Call(call) => result(call),
+        Expr::Paren(inner) => self::value(inner),
+        // `ai:GetDist(…) - 3` is still a distance.
+        Expr::Binary(_, sides) => match (&sides.0, &sides.1) {
+            (one, Expr::Number(_)) | (Expr::Number(_), one) => {
+                let (tells, name) = self::value(one)?;
+                Some((tells.min(Tells::Near), name))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The names found for the variables of a function.
+struct Found {
+    names: Vec<Option<(Tells, String)>>,
+    globals: BTreeSet<Name>,
+    /// The functions made in it.
+    inner: Vec<usize>,
+}
+
+impl Found {
+    fn tell(&mut self, local: usize, found: Option<(Tells, String)>) {
+        let Some((tells, name)) = found.filter(|(_, name)| super::names::is_name(name)) else {
+            return;
+        };
+        let known = &mut self.names[local];
+        if known.as_ref().is_none_or(|(known, _)| tells > *known) {
+            *known = Some((tells, name));
+        }
+    }
+
+    fn block(&mut self, block: &Block) {
+        block.iter().for_each(|stat| self.stat(stat));
+    }
+
+    fn all(&mut self, values: &[Expr]) {
+        values.iter().for_each(|value| self.expr(value));
+    }
+
+    fn stat(&mut self, stat: &Stat) {
+        match &stat.kind {
+            StatKind::Local { locals, values } => {
+                for (local, given) in locals.iter().zip(values) {
+                    self.tell(*local, value(given));
+                }
+                self.all(values);
+            }
+            StatKind::Assign { targets, values } => {
+                for (target, given) in targets.iter().zip(values) {
+                    if let Expr::Local(local) = target {
+                        self.tell(*local, value(given));
+                    }
+                }
+                self.all(targets);
+                self.all(values);
+            }
+            StatKind::Call(call) => self.expr(call),
+            StatKind::Function { target, function } => {
+                self.expr(target);
+                self.inner.push(*function);
+            }
+            StatKind::LocalFunction { function, .. } => self.inner.push(*function),
+            StatKind::If { arms, otherwise } => {
+                for Arm {
+                    condition, body, ..
+                } in arms
+                {
+                    self.expr(condition);
+                    self.block(body);
+                }
+                otherwise.iter().for_each(|block| self.block(block));
+            }
+            StatKind::While { condition, body } => {
+                self.expr(condition);
+                self.block(body);
+            }
+            StatKind::Repeat { body, until } => {
+                self.block(body);
+                self.expr(until);
+            }
+            StatKind::NumericFor {
+                start,
+                limit,
+                step,
+                body,
+                ..
+            } => {
+                [Some(start), Some(limit), step.as_ref()]
+                    .into_iter()
+                    .flatten()
+                    .for_each(|value| self.expr(value));
+                self.block(body);
+            }
+            StatKind::GenericFor { values, body, .. } => {
+                self.all(values);
+                self.block(body);
+            }
+            StatKind::Do(body) => self.block(body),
+            StatKind::Return(values) => self.all(values),
+            StatKind::Break | StatKind::Unread(_) => {}
+        }
+    }
+
+    fn expr(&mut self, expr: &Expr) {
+        match expr {
+            Expr::Global(name) => {
+                self.globals.insert(name.clone());
+            }
+            Expr::Function(function) => self.inner.push(*function),
+            Expr::Index(both) | Expr::Binary(_, both) => {
+                self.expr(&both.0);
+                self.expr(&both.1);
+            }
+            Expr::Call(call) => {
+                if let (Expr::Local(local), Some(method)) = (&call.callee, &call.method) {
+                    let name = receiver(method).map(|name| (Tells::Value, name.to_owned()));
+                    self.tell(*local, name);
+                }
+                for (index, given) in call.args.iter().enumerate() {
+                    if let (Expr::Local(local), Some(name)) = (given, argument(call, index)) {
+                        self.tell(*local, Some((Tells::Use, name.to_owned())));
+                    }
+                }
+                self.expr(&call.callee);
+                self.all(&call.args);
+            }
+            Expr::Paren(inner) | Expr::Unary(_, inner) => self.expr(inner),
+            Expr::Table(fields) => fields.iter().for_each(|field| match field {
+                Field::Item(value) => self.expr(value),
+                Field::Keyed(key, value) => {
+                    self.expr(key);
+                    self.expr(value);
+                }
+            }),
+            Expr::Nil
+            | Expr::Bool(_)
+            | Expr::Number(_)
+            | Expr::String(_)
+            | Expr::Local(_)
+            | Expr::Upvalue(_) => {}
+        }
+    }
+}
+
+/// Gives out the names, so that none hides another that can be seen from where
+/// it is: only then the text still means the same.
+struct Giving<'a> {
+    found: Vec<Option<(Tells, String)>>,
+    /// Names that belong to something else in the function.
+    taken: &'a BTreeSet<Name>,
+    names: Vec<Name>,
+    /// The variables that can be seen.
+    seen: Vec<usize>,
+}
+
+impl Giving<'_> {
+    fn declare(&mut self, local: usize) {
+        if let Some((_, name)) = self.found[local].take() {
+            let free = |name: &str| {
+                !self.taken.contains(name)
+                    && !(self.seen.iter()).any(|other| &*self.names[*other] == name)
+            };
+            let numbered = (2..).map(
+                |number| match name.ends_with(|c: char| c.is_ascii_digit()) {
+                    true => format!("{name}_{number}"),
+                    false => format!("{name}{number}"),
+                },
+            );
+            let mut names = std::iter::once(name.clone()).chain(numbered);
+            if let Some(name) = names.find(|name| free(name)) {
+                self.names[local] = Arc::from(name);
+            }
+        }
+        self.seen.push(local);
+    }
+
+    fn block(&mut self, block: &Block, with: &[usize]) {
+        let outside = self.seen.len();
+        with.iter().for_each(|local| self.declare(*local));
+        for stat in block {
+            match &stat.kind {
+                StatKind::Local { locals, .. } => {
+                    locals.iter().for_each(|local| self.declare(*local));
+                }
+                StatKind::LocalFunction { local, .. } => self.declare(*local),
+                StatKind::If { arms, otherwise } => {
+                    arms.iter().for_each(|arm| self.block(&arm.body, &[]));
+                    otherwise.iter().for_each(|block| self.block(block, &[]));
+                }
+                StatKind::While { body, .. } | StatKind::Repeat { body, .. } => {
+                    self.block(body, &[]);
+                }
+                StatKind::Do(body) => self.block(body, &[]),
+                StatKind::NumericFor { local, body, .. } => self.block(body, &[*local]),
+                StatKind::GenericFor { locals, body, .. } => self.block(body, locals),
+                _ => {}
+            }
+        }
+        self.seen.truncate(outside);
+    }
+}
+
+/// Names the variables of all `functions` that only have a number so far.
+pub(super) fn name(functions: &mut [Function]) {
+    let read = functions.iter().map(|function| {
+        let mut found = Found {
+            names: vec![None; function.locals.len()],
+            globals: BTreeSet::new(),
+            inner: Vec::new(),
+        };
+        found.block(&function.body);
+        found
+    });
+    let mut all: Vec<Found> = read.collect();
+    // A variable would hide a global from the functions inside too. Those
+    // come after the one they are in.
+    for index in (0..all.len()).rev() {
+        for inner in all[index].inner.clone() {
+            let globals = all[inner].globals.clone();
+            all[index].globals.extend(globals);
+        }
+    }
+    for (index, found) in all.into_iter().enumerate() {
+        let function = &functions[index];
+        let Found {
+            mut names,
+            globals: mut taken,
+            inner,
+        } = found;
+        // The functions inside know a variable they use by its name.
+        let used = inner.iter().flat_map(|inner| &functions[*inner].upvalues);
+        let used: BTreeSet<&Name> = used.collect();
+        for (local, name) in function.locals.iter().zip(&mut names) {
+            if local.known || used.contains(&local.name) {
+                *name = None;
+            }
+            if name.is_none() {
+                taken.insert(local.name.clone());
+            }
+        }
+        taken.extend(function.upvalues.iter().cloned());
+        let old = function.locals.iter().map(|local| local.name.clone());
+        let mut giving = Giving {
+            found: names,
+            taken: &taken,
+            names: old.collect(),
+            seen: Vec::new(),
+        };
+        let parameters: Vec<usize> = (0..function.params).collect();
+        giving.block(&function.body, &parameters);
+        let names = giving.names;
+        for (local, name) in functions[index].locals.iter_mut().zip(names) {
+            local.name = name;
+        }
+    }
+}

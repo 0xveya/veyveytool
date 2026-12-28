@@ -1,16 +1,16 @@
 function Test_Activate(ai, goal)
-    local v1 = ai:GetDist(TARGET_ENE_0)
-    local v2 = ai:GetRandam_Int(1, 100)
-    if v1 >= 5 and v2 <= 30 then
-        far(v1)
-    elseif v1 < 2 or ai:IsFinished() then
-        near(v2)
+    local distance = ai:GetDist(TARGET_ENE_0)
+    local random = ai:GetRandam_Int(1, 100)
+    if distance >= 5 and random <= 30 then
+        far(distance)
+    elseif distance < 2 or ai:IsFinished() then
+        near(random)
     elseif not ready(ai) then
-        if v2 == 1 then
+        if random == 1 then
             one()
         end
     else
-        other(v1, v2)
+        other(distance, random)
     end
     if a and b then
     else
@@ -19,7 +19,7 @@ function Test_Activate(ai, goal)
     if a or b and (c or d) then
         return true
     end
-    return v1 + v2
+    return distance + random
 end
 
 function Test_Update(ai, goal)

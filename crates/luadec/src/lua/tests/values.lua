@@ -47,16 +47,16 @@ function late(arg0)
     return arg0.other.last == "last"
 end
 
-function shared(arg0)
+function shared(ai)
     local v1 = {}
     local v2 = 1
-    v2, other = both(arg0)
+    v2, other = both(ai)
     v1[1], v1[2] = both(v2)
-    if 3 < arg0:GetDist() then
+    if 3 < ai:GetDist() then
         v2 = 3030
-        v2 = v2 + arg0
+        v2 = v2 + ai
     end
-    if arg0:IsReady() and (v2 == 10) == true then
+    if ai:IsReady() and (v2 == 10) == true then
         return 1
     end
     call(1, {[1] = 5})
@@ -67,7 +67,7 @@ function shared(arg0)
         v3 = 703
     end
     local v4 = false
-    v4 = v4 or arg0.a or arg0.b
+    v4 = v4 or ai.a or ai.b
     if v3 == 5 then
         v2 = 1
     end
