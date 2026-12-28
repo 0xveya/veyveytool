@@ -101,7 +101,7 @@ impl Desktop {
             .unwrap_or(0);
         if mode == AiMode::Fight {
             let look = self.inspector.look;
-            return if states || look == Look::Places {
+            return if look == Look::Places {
                 self.tree_view(context, source, window, cx)
             } else {
                 self.decisions_view(context, source, look, window, cx)
@@ -197,8 +197,7 @@ impl Desktop {
         let assume = assume
             .and(script)
             .and_then(|script| self.assume_menu(script, cx));
-        let places = states || self.inspector.look == Look::Places;
-        let looks = (mode == AiMode::Fight && !states).then(|| self.look_switch(title, cx));
+        let looks = (mode == AiMode::Fight).then(|| self.look_switch(title, states, cx));
         let bar = bar.children(looks);
         bar.when(mode == AiMode::Fight && places, |bar| {
             bar.children(self.phase_chips(title, cx))
@@ -236,8 +235,14 @@ impl Desktop {
     }
 
     /// The ways to show a fight.
-    fn look_switch(&self, title: Title, cx: &Context<Self>) -> Div {
+    fn look_switch(&self, title: Title, states: bool, cx: &Context<Self>) -> Div {
         segments().children(Look::ALL.map(|(look, text)| {
+            // The states of Dark Souls II aren't Lua.
+            let text = if states && look == Look::Lua {
+                "Code"
+            } else {
+                text
+            };
             let action = EncounterAction::Look(look).of(title);
             let selected = look == self.inspector.look;
             self.chip(format!("look-{look:?}"), text, action, selected, cx)
@@ -387,6 +392,18 @@ impl Desktop {
         bar
     }
 
+    /// What a state group is called: its own name or its number.
+    pub(super) fn state_group(&self, source: ScriptRef<'_>, index: usize, group: &str) -> String {
+        let scope = source.scope(Some(index));
+        let key = scope.key(veyveytool_labels::Kind::StateGroup, group);
+        match self.inspector.labels.book.name(&key) {
+            Some(name) => name.to_owned(),
+            None => veyveytool_inspector::fight::human::esd_group(
+                group.trim_start_matches("StateGroup_"),
+            ),
+        }
+    }
+
     /// The state groups of a Dark Souls II script.
     fn state_group_bar(&self, source: ScriptRef<'_>, selected: usize, cx: &Context<Self>) -> Div {
         let choices: Vec<String> = source
@@ -395,15 +412,7 @@ impl Desktop {
             .iter()
             .enumerate()
             .map(|(i, function)| {
-                let key = source
-                    .scope(Some(i))
-                    .key(veyveytool_labels::Kind::StateGroup, &function.name);
-                let name = match self.inspector.labels.book.name(&key) {
-                    Some(name) => name.to_owned(),
-                    None => veyveytool_inspector::fight::human::esd_group(
-                        function.name.trim_start_matches("StateGroup_"),
-                    ),
-                };
+                let name = self.state_group(source, i, &function.name);
                 format!("State group {name}")
             })
             .collect();

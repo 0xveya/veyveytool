@@ -59,6 +59,37 @@ impl PageView<'_> {
         let block = self.chart.pages[self.page].blocks.get(&block)?;
         block.steps.get(step)
     }
+
+    /// The page of the states that a step runs.
+    fn group_of(&self, step: &Step) -> Option<usize> {
+        let chart::Action::Goal { goal, .. } = &step.action else {
+            return None;
+        };
+        if !self.chart.pages[self.page].has_states() {
+            return None;
+        }
+        let mut pages = self.chart.pages.iter();
+        pages.position(|page| page.function == *goal)
+    }
+}
+
+/// How many attacks a page of states chooses from.
+fn attacks_of(page: &chart::Page) -> usize {
+    let steps = page.blocks.values().flat_map(|block| &block.steps);
+    let attacks = steps.filter(|step| match &step.action {
+        chart::Action::Goal { animation, .. } => animation.is_some(),
+        action => matches!(action, chart::Action::Act(_)),
+    });
+    attacks.count()
+}
+
+/// The page to start with: where the enemy decides what it does.
+fn first_page(chart: &Chart) -> usize {
+    let pages = chart.pages.iter().enumerate();
+    let states = pages.filter(|(_, page)| page.has_states());
+    let most = states.min_by_key(|(_, page)| std::cmp::Reverse(attacks_of(page)));
+    let most = most.map(|(index, _)| index);
+    most.or(chart.neutral).unwrap_or_default()
 }
 
 fn yes_or_no(answer: bool) -> u32 {
@@ -173,24 +204,50 @@ impl Desktop {
         if let Some(chart) = charts.get(&key) {
             return chart.clone();
         }
-        let mut chart = Chart::from_lua(&script.get().functions);
-        chart.tie_signals(&script.data.started_effects());
+        let chart = script.data.states_chart(script.get()).unwrap_or_else(|| {
+            let mut chart = Chart::from_lua(&script.get().functions);
+            chart.tie_signals(&script.data.started_effects());
+            chart
+        });
         let chart = Arc::new(chart);
         charts.insert(key, chart.clone());
         chart
     }
 
-    /// What a step plays, and what it is called.
-    fn step_does(&self, script: ScriptRef<'_>, step: &Step) -> (String, Vec<u64>) {
-        let Some(does) = outline::does(&step.action) else {
-            return Default::default();
-        };
+    /// What a step plays, and what it is called. `None` if it only gets a line
+    /// of text.
+    fn step_does(&self, view: &PageView<'_>, step: &Step) -> Option<(String, Vec<u64>)> {
+        let script = view.tree.script;
+        if let Some(group) = view.group_of(step) {
+            let chart::Action::Goal { animation, .. } = &step.action else {
+                return None;
+            };
+            let Some(animation) = animation else {
+                let function = &script.get().functions[group];
+                let words = outline::says(step);
+                let args = words.find(" (").map_or("", |at| &words[at..]);
+                let name = self.state_group(script, group, &function.name);
+                return Some((format!("Run {name}{args}"), Vec::new()));
+            };
+            let mut acts = view.chart.acts.iter();
+            let act = acts.find(|(_, act)| act.animations.first() == Some(animation));
+            let plays = vec![u64::from(*animation)];
+            let name = match act {
+                Some((act, _)) if view.tree.tree.acts.contains_key(act) => {
+                    self.act_words(script, view.tree.tree, &view.tree.key, *act)
+                }
+                _ => self.attack_words(script.title, script.data, &plays),
+            };
+            let act = act.map_or_else(String::new, |(act, _)| format!("A{act} "));
+            return Some((act + &name, plays));
+        }
+        let does = outline::does(&step.action)?;
         let words = does.describe();
         let outcome = Outcome {
             chance: 1.,
             steps: vec![does],
         };
-        (words, script.data.plays(&outcome))
+        Some((words, script.data.plays(&outcome)))
     }
 
     /// A condition with the names its numbers were given, and the attacks that
@@ -219,8 +276,8 @@ impl Desktop {
                 (format!("A{act} {name}"), true)
             },
             does: &|step| {
-                let (words, plays) = self.step_does(script, step);
-                (words, !plays.is_empty())
+                let (words, plays) = self.step_does(view, step)?;
+                Some((words, !plays.is_empty()))
             },
             text: &|text| self.facts_text(view, text),
         };
@@ -251,7 +308,7 @@ impl Desktop {
             return None;
         };
         let step = view.step(node.block, step)?;
-        let (label, plays) = self.step_does(script, step);
+        let (label, plays) = self.step_does(view, step)?;
         let playing = self.inspector.encounters[script.title].playback.animation;
         let first = plays.first().copied();
         let tile = tiles::Tile {
@@ -268,10 +325,14 @@ impl Desktop {
             ambiguous: false,
             selected: first.is_some() && first == playing,
             follows: false,
-            select: match (first, script_of(script.data, &step.action)) {
-                (_, Some(script)) => EncounterAction::Script(script),
-                (Some(first), None) => EncounterAction::Attack(first),
-                (None, None) => EncounterAction::FocusAct(None),
+            select: if let Some(script) = script_of(script.data, &step.action) {
+                EncounterAction::Script(script)
+            } else if let Some(first) = first {
+                EncounterAction::Attack(first)
+            } else if let Some(group) = view.group_of(step) {
+                EncounterAction::Page(group)
+            } else {
+                EncounterAction::FocusAct(None)
             },
             name: None,
             scale,
@@ -283,6 +344,7 @@ impl Desktop {
         &self,
         view: &PageView<'_>,
         (index, node): (usize, &Node),
+        (layout, key): (&Rc<Layout>, &str),
         scale: f32,
         cx: &Context<Self>,
     ) -> AnyElement {
@@ -346,6 +408,38 @@ impl Desktop {
                 .child(div().truncate().child(text.clone()))
                 .context_menu(raw_menu(raw))
                 .into_any_element(),
+            Kind::State(state) => base
+                .id(SharedString::from(format!("page-state-{index}")))
+                .text_size(px(15. * scale))
+                .line_height(px(node.rect.3 * scale))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(self.named_text(&view.tree.scope, &format!("State {state}")))
+                .context_menu(raw_menu(&format!("State {state}")))
+                .into_any_element(),
+            Kind::Go(state) => {
+                let mut nodes = layout.nodes.iter();
+                let to = nodes.find(|to| matches!(to.kind, Kind::State(s) if s == *state));
+                let to = to.map(|to| to.rect);
+                let key = key.to_owned();
+                let name = self.named_text(&view.tree.scope, &format!("State {state}"));
+                base.id(SharedString::from(format!("page-go-{index}")))
+                    .flex()
+                    .items_center()
+                    .text_color(MUTED.rgb())
+                    .cursor_pointer()
+                    .hover(|s| s.text_color(TEXT.rgb()))
+                    .child(div().truncate().child(format!("→ {name}")))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some((x, y, w, _)) = to {
+                            // Higher than any pane, so that it is put at the top.
+                            this.graph_reveal(&key, (x, y, w, 1e6));
+                            cx.notify();
+                        }
+                    }))
+                    .context_menu(raw_menu(&format!("State {state}")))
+                    .into_any_element()
+            }
             Kind::End => base
                 .rounded(px(2. * scale))
                 .bg(BORDER_STRONG.rgb())
@@ -390,12 +484,12 @@ impl Desktop {
             Style::List => (self.graph_width(&key) - 24.).max(420.).round(),
         };
         let layout = self.page_layout(view, style, width);
-        let camera = self.graph_camera(key, layout.size, cx);
+        let camera = self.graph_camera(key.clone(), layout.size, cx);
         let scale = camera.scale;
         let [w, h] = layout.size.map(|side| px(side * scale));
         let nodes = (layout.nodes.iter().enumerate())
             .filter(|(_, node)| self.graph_visible(&camera, node.rect))
-            .map(|node| self.page_node(view, node, scale, cx))
+            .map(|node| self.page_node(view, node, (&layout, &key), scale, cx))
             .collect::<Vec<_>>();
         let content = div()
             .relative()
@@ -417,23 +511,41 @@ impl Desktop {
             let page = chart.acts.get(&act)?.page?;
             Some((page, format!("Act {act}")))
         });
+        let states = script.is_state_machine();
+        let name = |index: usize| {
+            let function = &chart.pages[index].function;
+            match states {
+                true => self.state_group(script, index, function),
+                false => function.clone(),
+            }
+        };
         let mut tabs: Vec<(usize, String)> = Vec::new();
-        tabs.extend(chart.neutral.map(|page| (page, "Activate".to_owned())));
-        tabs.extend(chart.interrupt.map(|page| (page, "Interrupt".to_owned())));
-        tabs.extend(act);
-        if !tabs.iter().any(|(page, _)| *page == view.page) {
-            tabs.push((view.page, chart.pages[view.page].function.clone()));
+        if states {
+            // Those that choose attacks.
+            let pages = chart.pages.iter().enumerate();
+            let pages = pages.filter(|(_, page)| attacks_of(page) > 0);
+            tabs.extend(pages.map(|(index, _)| (index, name(index))));
+        } else {
+            tabs.extend(chart.neutral.map(|page| (page, "Activate".to_owned())));
+            tabs.extend(chart.interrupt.map(|page| (page, "Interrupt".to_owned())));
+            tabs.extend(act);
         }
-        let all = (chart.pages.iter().enumerate())
-            .filter(|(index, _)| script.get().functions[*index].depth > 0)
-            .map(|(index, page)| {
+        if !tabs.iter().any(|(page, _)| *page == view.page) {
+            tabs.push((view.page, name(view.page)));
+        }
+        let all = (0..chart.pages.len())
+            .filter(|index| states || script.get().functions[*index].depth > 0)
+            .map(|index| {
                 let action = EncounterAction::Page(index).of(title);
-                let name = page.function.clone();
-                Choice::new(name, Action::Inspector(action)).checked(index == view.page)
+                Choice::new(name(index), Action::Inspector(action)).checked(index == view.page)
             });
-        let button = Button::new("page-all").label("Functions");
+        let button = Button::new("page-all").label(match states {
+            true => "State groups",
+            false => "Functions",
+        });
         row()
             .flex_shrink_0()
+            .flex_wrap()
             .gap_1()
             .px_2()
             .py_1()
@@ -476,8 +588,7 @@ impl Desktop {
         let focus = self.focused_act(script.title, &tree);
         let ai = &self.inspector.encounters[script.title].ai;
         let page = (ai.function)
-            .or(chart.neutral)
-            .unwrap_or_default()
+            .unwrap_or_else(|| first_page(&chart))
             .min(chart.pages.len().saturating_sub(1));
         if chart.pages.is_empty() {
             return column()

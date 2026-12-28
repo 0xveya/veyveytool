@@ -21,6 +21,8 @@ const INDENT: f32 = 22.;
 const NOTE_LINE: f32 = 17.;
 const NOTE_WIDTH: f32 = 420.;
 const MARGIN: f32 = 8.;
+const STATE_WIDTH: f32 = 96.;
+const STATE_HEIGHT: f32 = 26.;
 /// Room for "else if" in front of a question.
 const WORD: f32 = 44.;
 
@@ -51,6 +53,10 @@ pub(super) enum Kind {
         text: String,
         raw: String,
     },
+    /// What follows belongs to this state.
+    State(usize),
+    /// Goes on in another state.
+    Go(usize),
     End,
 }
 
@@ -77,7 +83,8 @@ pub(super) struct Layout {
 #[derive(Clone, Copy)]
 pub(super) struct Words<'a> {
     pub act: &'a dyn Fn(u32) -> (String, bool),
-    pub does: &'a dyn Fn(&Step) -> (String, bool),
+    /// Nothing for a step that only gets a line of text.
+    pub does: &'a dyn Fn(&Step) -> Option<(String, bool)>,
     pub text: &'a dyn Fn(&str) -> String,
 }
 
@@ -96,16 +103,6 @@ fn value(action: &Action) -> Option<(u32, Option<String>)> {
         }
         Action::Act(act) => Some((*act, None)),
         _ => None,
-    }
-}
-
-fn note(step: &Step) -> String {
-    match &step.action {
-        Action::Pick => "Pick by weight".into(),
-        action => {
-            let kept = outline::remembers(action);
-            kept.unwrap_or_else(|| outline::plain(step.text.trim()))
-        }
     }
 }
 
@@ -192,16 +189,16 @@ impl Builder<'_> {
                     let width = chip_width(&(self.words.act)(act), false) + odds;
                     Some((Kind::Act { act, value }, width))
                 }
-                None => outline::does(&step.action).map(|_| {
-                    let width = chip_width(&(self.words.does)(step), false);
+                None => (self.words.does)(step).map(|words| {
+                    let width = chip_width(&words, false);
                     (Kind::Does(index), width)
                 }),
             };
             if let Some(chip) = chip {
                 chips.push(chip);
                 let more = rest.peek().is_some_and(|next| {
-                    let action = &all[*next].action;
-                    value(action).is_some() || outline::does(action).is_some()
+                    let next = &all[*next];
+                    value(&next.action).is_some() || (self.words.does)(next).is_some()
                 });
                 if more {
                     continue;
@@ -225,7 +222,7 @@ impl Builder<'_> {
                 right = right.max(columns * (width + GAP) - GAP);
                 top += count.div_ceil(columns as usize) as f32 * (CHIP + GAP);
             } else {
-                let raw = note(step);
+                let raw = outline::says(step);
                 let text = (self.words.text)(&raw);
                 let most = room.unwrap_or(NOTE_WIDTH);
                 let width = (text_width(&text, 12.) + 8.).min(most);
@@ -237,15 +234,41 @@ impl Builder<'_> {
                 right = right.max(width);
                 top += NOTE_LINE;
                 // Not glued to pictures below it.
-                if rest
-                    .peek()
-                    .is_none_or(|next| value(&all[*next].action).is_some())
-                {
+                let is_chip = |next: &Step| {
+                    value(&next.action).is_some() || (self.words.does)(next).is_some()
+                };
+                if rest.peek().is_none_or(|next| is_chip(&all[*next])) {
                     top += GAP;
                 }
             }
         }
         [right, (top - GAP).max(NOTE_LINE)]
+    }
+
+    /// The way to another state, with the attacks that wait there. Returns
+    /// where it ends.
+    fn go(&mut self, (x, y): (f32, f32), state: usize) -> f32 {
+        /// More attacks than these are seen in the state itself.
+        const SHOWN: usize = 3;
+        let page = self.page;
+        self.push((x, y, STATE_WIDTH, CHIP), Kind::Go(state), 0);
+        let mut left = x + STATE_WIDTH;
+        let mut shown: Vec<String> = Vec::new();
+        for (id, block) in page.blocks.iter().filter(|(_, block)| block.start == state) {
+            for (index, step) in block.steps.iter().enumerate() {
+                let Some(words) = (self.words.does)(step).filter(|(_, plays)| *plays) else {
+                    continue;
+                };
+                if shown.len() == SHOWN || shown.contains(&words.0) {
+                    continue;
+                }
+                let width = chip_width(&words, false);
+                self.push((left, y, width, CHIP), Kind::Does(index), *id);
+                left += width + GAP;
+                shown.push(words.0);
+            }
+        }
+        left
     }
 
     fn jump(&self, to: usize) -> Kind {
@@ -298,6 +321,15 @@ impl Builder<'_> {
                     right = right.max(x + NOTE_WIDTH);
                     bottom = y + NOTE_LINE;
                     return self.region(right, bottom, Vec::new());
+                }
+                Item::State { state } => {
+                    self.push((x, y, STATE_WIDTH, STATE_HEIGHT), Kind::State(*state), 0);
+                    right = right.max(x + STATE_WIDTH);
+                    bottom = y + STATE_HEIGHT;
+                }
+                Item::Go { state } => {
+                    let end = self.go((x, y), *state);
+                    return self.region(right.max(end), y + CHIP, Vec::new());
                 }
                 Item::End => {
                     self.push((spine - 9., y, 18., 4.), Kind::End, 0);
@@ -445,6 +477,15 @@ impl Builder<'_> {
                     y += NOTE_LINE + GAP;
                 }
                 Item::End => {}
+                Item::State { state } => {
+                    y += if y > MARGIN { BELOW } else { 0. };
+                    self.push((x, y, STATE_WIDTH, STATE_HEIGHT), Kind::State(*state), 0);
+                    y += STATE_HEIGHT + GAP;
+                }
+                Item::Go { state } => {
+                    self.go((x, y), *state);
+                    y += CHIP + GAP;
+                }
                 Item::Ask { .. } => y = self.list_question(item, x, y),
             }
         }
@@ -527,8 +568,16 @@ impl Layout {
         };
         let size = match style {
             Style::Blocks => {
-                let region = builder.blocks(&items, (0., 0.), Vec::new());
-                [region.right + MARGIN, region.bottom + MARGIN]
+                // Nothing leads into a state from the one above it.
+                let parts = items.chunk_by(|_, next| !matches!(next, Item::State { .. }));
+                let [mut right, mut bottom] = [0_f32, 0.];
+                for part in parts {
+                    let y = if bottom > 0. { bottom + 2. * BELOW } else { 0. };
+                    let region = builder.blocks(part, (0., y), Vec::new());
+                    right = right.max(region.right);
+                    bottom = region.bottom;
+                }
+                [right + MARGIN, bottom + MARGIN]
             }
             Style::List => [width, builder.list(&items, 0., 0.) + MARGIN],
         };
@@ -585,7 +634,7 @@ mod tests {
     fn lay_out(exits: Vec<Exit>, style: Style) -> Layout {
         let words = Words {
             act: &|act| (act.to_string(), true),
-            does: &|_| (String::new(), false),
+            does: &|_| None,
             text: &str::to_owned,
         };
         Layout::new(&page(exits), style, 600., words)

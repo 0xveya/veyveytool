@@ -115,7 +115,7 @@ fn turned(op: Bin) -> Bin {
     }
 }
 
-fn opposite(op: Bin) -> Option<Bin> {
+pub(super) fn opposite(op: Bin) -> Option<Bin> {
     Some(match op {
         Bin::Lt => Bin::Ge,
         Bin::Le => Bin::Gt,
@@ -127,7 +127,7 @@ fn opposite(op: Bin) -> Option<Bin> {
     })
 }
 
-fn written(op: Bin) -> &'static str {
+pub(super) fn written(op: Bin) -> &'static str {
     match op {
         Bin::Lt => "<",
         Bin::Le => sign("<="),
@@ -234,6 +234,9 @@ fn said(asked: &Expr, not: bool) -> Option<String> {
 
 /// The fact in `text`, or its opposite.
 pub(super) fn asked(text: &str, not: bool) -> String {
+    if let Some(fact) = super::states::asked(text, not) {
+        return fact;
+    }
     said(&expr::expr(text), not).unwrap_or_else(|| {
         let text = compared(&plain(text));
         if not { format!("Not: {text}") } else { text }

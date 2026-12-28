@@ -34,10 +34,9 @@ since your build.
   boss has to be your target.
 - The target's overview has a button for each phase of a boss, with the one it is
   in marked. So has the fight in Bosses & AI while it follows the game.
-- Soul of Cinder’s form changes keep the roll and move weights for each branch.
-- Dark Souls II charts show state transitions, guarded commands and attack numbers.
-- Dark Souls Remastered charts link acts written inside the move picker to their attacks.
-- Follow-ups can be read in the order their effects start during a move.
+- Dark Souls II fights have Blocks and List too: every state with its questions,
+  its attacks and the state it goes on in. A click on a state goes there. Code
+  shows them beside the script.
 
 ### Changed
 

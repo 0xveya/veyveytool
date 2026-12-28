@@ -2,7 +2,7 @@
 use crate::{EnemyData, Script};
 use std::collections::{BTreeMap, BTreeSet};
 use veyveytool_fight::Tree;
-use veyveytool_statefight::{Moves, picks_attacks, tree};
+use veyveytool_statefight::{Moves, chart, picks_attacks, tree};
 
 impl Script {
     /// Whether it is a state machine that picks attacks, not one that only
@@ -16,6 +16,11 @@ impl EnemyData {
     fn moves(&self) -> Moves {
         let animations = self.tae.iter().flat_map(|tae| &tae.animations);
         Moves::new(animations.map(|animation| (animation.id, animation.motion)))
+    }
+
+    /// What the states of a script do one after another, `None` if it has none.
+    pub fn states_chart(&self, script: &Script) -> Option<veyveytool_fight::chart::Chart> {
+        Some(chart(script.states.as_deref()?, &self.moves()))
     }
 
     /// Every animation of an attack that state machines ask for by number, with

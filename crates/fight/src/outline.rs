@@ -5,6 +5,7 @@ use crate::{Step as Does, eval::Val};
 use std::collections::BTreeSet;
 
 mod asked;
+mod states;
 use asked::asked;
 
 /// What a script does one after another.
@@ -27,12 +28,20 @@ pub enum Item {
         to: usize,
     },
     End,
+    /// What follows is done and asked in this state.
+    State {
+        state: usize,
+    },
+    /// Goes on in another state.
+    Go {
+        state: usize,
+    },
 }
 
 /// Whether anything comes after it.
 pub fn ends(items: &[Item]) -> bool {
     match items.last() {
-        Some(Item::End | Item::Jump { .. }) => true,
+        Some(Item::End | Item::Jump { .. } | Item::Go { .. }) => true,
         Some(Item::Ask { yes, no, .. }) => ends(yes) && ends(no),
         _ => false,
     }
@@ -47,7 +56,8 @@ fn silent(step: &Step) -> bool {
             let text = step.text.trim();
             // Tables to fill, and what the questions say when they use it.
             let read = |value: &str| value == "{}" || value.contains(":Get");
-            text.contains(":DeleteObserve")
+            states::is_silent(text)
+                || text.contains(":DeleteObserve")
                 || text.contains(":AddObserve")
                 || text.contains(":ClearSubGoal(")
                 || text.starts_with("Init_Pseudo_Global")
@@ -185,6 +195,8 @@ impl<'a> Builder<'a> {
 pub fn does(action: &Action) -> Option<Does> {
     let number = |args: &[String], index: usize| args.get(index)?.parse::<f64>().ok();
     match action {
+        // A group of states, not an attack.
+        Action::Goal { goal, .. } if goal.starts_with(states::GROUP) => None,
         Action::Goal { goal, args, .. } => {
             let rest: Vec<Val> = (args.iter().skip(2))
                 .map(|arg| arg.parse().map_or(Val::Nil, Val::Num))
@@ -208,6 +220,9 @@ pub fn does(action: &Action) -> Option<Does> {
 
 /// The page from its first block on.
 pub fn outline(page: &Page) -> Outline {
+    if page.has_states() {
+        return states::outline(page);
+    }
     Builder::new(page).from(page.entry, None)
 }
 
@@ -218,7 +233,7 @@ fn flipped(op: &str) -> Option<&'static str> {
         "<=" => ">",
         ">=" => "<",
         "==" => "~=",
-        "~=" => "==",
+        "~=" | "!=" => "==",
         _ => return None,
     })
 }
@@ -246,7 +261,7 @@ fn sign(op: &str) -> &str {
         "<=" => "≤",
         ">=" => "≥",
         "==" => "=",
-        "~=" => "≠",
+        "~=" | "!=" => "≠",
         op => op,
     }
 }
@@ -275,6 +290,9 @@ fn say_calls(text: &str, name: &str, say: impl Fn(&str) -> String) -> String {
 
 /// What a number the script remembers is called: `#5`, or its own name.
 pub fn memory(key: &str) -> String {
+    if let Some(name) = states::memory(key) {
+        return name;
+    }
     match key.trim_matches('"') {
         name if name.len() < key.len() => name.to_owned(),
         index => format!("#{index}"),
@@ -540,8 +558,19 @@ pub fn inline(condition: &Condition) -> String {
     out
 }
 
+/// A step in words, for one that has no picture.
+pub fn says(step: &Step) -> String {
+    let text = step.text.trim();
+    match &step.action {
+        Action::Pick => "Pick by weight".into(),
+        action => (states::does(text))
+            .or_else(|| remembers(action))
+            .unwrap_or_else(|| plain(text)),
+    }
+}
+
 /// What a step keeps in mind: "Set counter #5 to 0".
-pub fn remembers(action: &Action) -> Option<String> {
+fn remembers(action: &Action) -> Option<String> {
     let (name, key, value, unit) = match action {
         Action::SetCounter { key, value } => {
             let name = memory(key);
@@ -637,6 +666,8 @@ mod tests {
             Item::Ask { yes, no, .. } => format!("?({} | {})", text(yes), text(no)),
             Item::Jump { to } => format!(">{to}"),
             Item::End => ".".into(),
+            Item::State { state } => format!("#{state}"),
+            Item::Go { state } => format!("->{state}"),
         };
         items.iter().map(item).collect::<Vec<_>>().join(" ")
     }

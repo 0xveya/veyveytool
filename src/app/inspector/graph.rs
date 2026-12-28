@@ -72,8 +72,13 @@ impl View {
 
     /// Moves as little as it takes to have the whole height of `rect` on
     /// screen, or its top if it doesn't fit.
-    fn reveal(&mut self, (_, y, _, h): Rect) {
+    fn reveal(&mut self, (x, y, _, h): Rect) {
         const MARGIN: f32 = 16.;
+        let left = self.offset[0] + x * self.scale;
+        if !self.tree && !(0. ..f32::from(self.bounds.size.width)).contains(&left) {
+            self.offset[0] -= left - MARGIN;
+            self.auto = false;
+        }
         let height = f32::from(self.bounds.size.height);
         let top = self.offset[1] + y * self.scale;
         let bottom = top + h * self.scale;

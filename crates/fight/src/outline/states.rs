@@ -1,0 +1,591 @@
+//! Dark Souls II, whose scripts are states instead of functions: what a state
+//! does, asks one question after another, and to which state it goes on.
+use super::{Builder, Item, Outline};
+use crate::chart::{Action, Block, Condition, Exit, Id, Page, Step};
+use crate::expr::{self, Bin, Expr};
+use crate::human;
+use std::collections::{BTreeMap, VecDeque};
+
+pub(super) const GROUP: &str = "StateGroup_";
+
+impl Page {
+    /// Whether its blocks are states with a number, not lines of a function.
+    pub fn has_states(&self) -> bool {
+        self.function.starts_with(GROUP)
+    }
+}
+
+/// Questions that are always answered yes: one that isn't any, and whether the
+/// state has begun.
+const ALWAYS: [&str; 2] = ["1", "f3() >= 0"];
+
+/// What the game answers with yes or no. `{}` is what it is asked with.
+const FACTS: [(u32, &str, &str); 52] = [
+    (5000, "Ready to attack", "Not ready to attack"),
+    (5001, "Under attack", "Not under attack"),
+    (5003, "Dodging", "Not dodging"),
+    (5004, "Defending", "Not defending"),
+    (5005, "Taking damage", "Not taking damage"),
+    (5006, "Attacking", "Not attacking"),
+    (5010, "Attack failed", "Attack not failed"),
+    (5011, "Waiting", "Not waiting"),
+    (5013, "In a dash", "Not in a dash"),
+    (5015, "Has to chase", "No need to chase"),
+    (5023, "Stunned", "Not stunned"),
+    (5050, "Target status: {}", "Target status not: {}"),
+    (5052, "Projectile check {}", "Projectile check not {}"),
+    (5054, "Own status: {}", "Own status not: {}"),
+    (5060, "Using an object", "Using no object"),
+    (5061, "Object in use", "Object not in use"),
+    (5063, "Object use failed", "Object use not failed"),
+    (5065, "Starting up", "Not starting up"),
+    (5072, "Special effect {}", "No special effect {}"),
+    (5078, "Phantom ready", "Phantom not ready"),
+    (5079, "Can summon a phantom", "Can't summon a phantom"),
+    (5091, "Action {} possible", "Action {} not possible"),
+    (5092, "Touches the target", "Not touching the target"),
+    (5093, "Can grab the target", "Can't grab the target"),
+    (5103, "Target weapon ranged", "Target weapon not ranged"),
+    (5204, "Guard worked", "Guard didn't work"),
+    (5602, "Path found", "No path found"),
+    (5605, "Path ends at target", "Path doesn't end at target"),
+    (5620, "Can't move on", "Can move on"),
+    (5621, "On the ground", "Off the ground"),
+    (5622, "Turning fast", "Not turning fast"),
+    (5640, "Object {} in the way", "No object {} in the way"),
+    (5641, "Has to climb a ladder", "No ladder to climb"),
+    (5642, "Has to leave the ladder", "No ladder to leave"),
+    (5643, "On walkable ground", "Off walkable ground"),
+    (5646, "Has to get off a wall", "No wall to get off"),
+    (
+        5647,
+        "Someone above on the ladder",
+        "Nobody above on the ladder",
+    ),
+    (
+        5648,
+        "Someone below on the ladder",
+        "Nobody below on the ladder",
+    ),
+    (5903, "Spawn flag {} on", "Spawn flag {} off"),
+    (5909, "Spawn flag {} on", "Spawn flag {} off"),
+    (5910, "Boss fight running", "No boss fight running"),
+    (7080, "Something in the way", "Nothing in the way"),
+    (7082, "Wall in front", "No wall in front"),
+    (7083, "Object in front", "No object in front"),
+    (7086, "Search failed", "Search not failed"),
+    (7092, "Has a movement area", "Has no movement area"),
+    (7120, "Target out of sight", "Target in sight"),
+    (7300, "Has a goal", "Has no goal"),
+    (7301, "Goal type: {}", "Goal type not: {}"),
+    (7302, "Locked on", "Not locked on"),
+    (7303, "Search over", "Search not over"),
+    (5202, "Got over the damage", "Not over the damage"),
+];
+
+/// What the game answers with a number.
+const VALUES: [(u32, &str); 32] = [
+    (1, "Roll #{}"),
+    (2, "Timer #{}"),
+    (3, "Time in this state"),
+    (4, "random {}"),
+    (5008, "Hits of the combo"),
+    (5009, "Kinds of damage {}"),
+    (5017, "chase distance"),
+    (5022, "Kind of dodge"),
+    (5077, "First state"),
+    (5100, "Weapon"),
+    (5201, "Damage taken {}"),
+    (5600, "Path search"),
+    (5603, "Path left"),
+    (5604, "Angle to the path"),
+    (5607, "Distance to the path"),
+    (5608, "Height to the path"),
+    (5644, "Distance to the ground's center"),
+    (5645, "Distance to the next ground's center"),
+    (5700, "Group flag {}"),
+    (5702, "Place in the group"),
+    (5703, "Group size"),
+    (5706, "Members with flag {}"),
+    (5707, "Distance to member {}"),
+    (5900, "Counter #{}"),
+    (5901, "Mode"),
+    (5908, "Wait time"),
+    (7002, "Angle to target"),
+    (7005, "Angle from target"),
+    (7006, "Flat distance"),
+    (7007, "Height difference"),
+    (7008, "Target HP"),
+    (7010, "Distance to its place"),
+];
+
+/// Commands that make the enemy do something.
+const COMMANDS: [(u32, &str); 16] = [
+    (5205, "Shoot"),
+    (5206, "Defend"),
+    (5208, "Cancel the combo"),
+    (5221, "Dodge"),
+    (5251, "Leave the object"),
+    (5253, "Use the object"),
+    (5421, "Stop moving"),
+    (5505, "Walk, facing the target"),
+    (5506, "Walk the path, facing the target"),
+    (5535, "Dash, facing the target"),
+    (5536, "Dash the path, facing the target"),
+    (5565, "Strafe, facing the target"),
+    (5800, "Look for a path"),
+    (5903, "No fast turns"),
+    (5904, "Turn to the path"),
+    (7013, "Choose a target"),
+];
+
+/// Commands a reader learns nothing from: messages for the developers, and
+/// failures that are forgotten.
+const SILENT: [u32; 7] = [90, 91, 92, 93, 5230, 5232, 5420];
+
+/// The number of a query, `f5000`.
+fn query(name: &Expr) -> Option<u32> {
+    let Expr::Name(name) = name else { return None };
+    name.strip_prefix('f')?.parse().ok()
+}
+
+fn list(args: &[Expr]) -> String {
+    args.iter().map(name).collect::<Vec<_>>().join(", ")
+}
+
+/// A value as it is written in a question.
+fn name(value: &Expr) -> String {
+    match value {
+        Expr::Num(number) => expr::num(*number),
+        Expr::Call(call, args) => {
+            if matches!(&**call, Expr::Name(name) if name == "id") {
+                return format!("argument {}", list(args));
+            }
+            let known = query(call).and_then(|id| VALUES.iter().find(|(known, _)| *known == id));
+            match known {
+                Some((_, words)) => words.replace("{}", &list(args)),
+                None => format!("{}({})", call.text(), list(args)),
+            }
+        }
+        Expr::Bin(op @ (Bin::Add | Bin::Sub | Bin::Mul | Bin::Div), left, right) => {
+            let op = match op {
+                Bin::Add => "+",
+                Bin::Sub => "-",
+                Bin::Mul => "×",
+                _ => "/",
+            };
+            format!("{} {op} {}", name(left), name(right))
+        }
+        value => value.text(),
+    }
+}
+
+/// Whether it is answered with yes or no.
+fn is_fact(asked: &Expr) -> bool {
+    match asked {
+        Expr::Bin(op, ..) => !matches!(op, Bin::Add | Bin::Sub | Bin::Mul | Bin::Div),
+        Expr::Not(_) => true,
+        Expr::Call(call, _) => {
+            query(call).is_some_and(|id| !VALUES.iter().any(|(known, _)| *known == id))
+        }
+        _ => false,
+    }
+}
+
+fn said(asked: &Expr, not: bool) -> Option<String> {
+    Some(match asked {
+        Expr::Not(asked) => said(asked, !not)?,
+        Expr::Num(number) => match (*number != 0.) != not {
+            true => "Always".into(),
+            false => "Never".into(),
+        },
+        // Every answer is compared with 0 or 1.
+        Expr::Bin(op @ (Bin::Eq | Bin::Ne), asked, answer)
+            if is_fact(asked)
+                && matches!(**answer, Expr::Num(answer) if answer == 0. || answer == 1.) =>
+        {
+            let yes = matches!(**answer, Expr::Num(answer) if answer == 1.);
+            said(asked, ((*op == Bin::Eq) == yes) == not)?
+        }
+        Expr::Bin(op, left, right) => {
+            let op = if not {
+                super::asked::opposite(*op)?
+            } else {
+                *op
+            };
+            let result = matches!(&**left, Expr::Name(name) if name == "call_result");
+            let ongoing = matches!(&**right, Expr::Name(name) if name == "call_ongoing");
+            match (result, ongoing, op) {
+                (true, true, Bin::Ne) => "Finished".into(),
+                (true, true, Bin::Eq) => "Still running".into(),
+                (true, false, op) => {
+                    format!("Result {} {}", super::asked::written(op), name(right))
+                }
+                _ => {
+                    let op = super::asked::written(op);
+                    format!("{} {op} {}", name(left), name(right))
+                }
+            }
+        }
+        Expr::Call(call, args) => {
+            let id = query(call)?;
+            match FACTS.iter().find(|(known, ..)| *known == id) {
+                Some((_, yes, no)) => if not { no } else { yes }.replace("{}", &list(args)),
+                None if not => format!("Not: {}", name(asked)),
+                None => name(asked),
+            }
+        }
+        _ => return None,
+    })
+}
+
+/// The fact in a question of a state, or its opposite. `None` if it isn't one.
+pub(super) fn asked(text: &str, not: bool) -> Option<String> {
+    // `f5000(`, not a part of a longer name.
+    let is_query = |(at, _): (usize, &str)| {
+        !text[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_')
+            && text[at + 1..].starts_with(|c: char| c.is_ascii_digit())
+    };
+    if text != "1" && !text.contains("call_result") && !text.match_indices('f').any(is_query) {
+        return None;
+    }
+    said(&expr::expr(&text.replace("!=", "~=")), not)
+}
+
+/// What a script calls a number that it keeps: `f5900(3)` is `#3`.
+pub(super) fn memory(key: &str) -> Option<String> {
+    match key {
+        "f5901()" => Some("Mode".into()),
+        "f5100()" => Some("Weapon".into()),
+        key => {
+            let index = key.strip_prefix("f5900(")?.strip_suffix(')')?;
+            Some(format!("#{index}"))
+        }
+    }
+}
+
+/// A command `1:5300(0, 39)`: its bank, its number and what is given to it.
+fn command(text: &str) -> Option<(u32, u32, &str)> {
+    let (bank, rest) = text.split_once(':')?;
+    let (id, args) = rest.split_once('(')?;
+    let bank = bank.parse().ok()?;
+    Some((bank, id.parse().ok()?, args.strip_suffix(')')?))
+}
+
+pub(super) fn is_silent(text: &str) -> bool {
+    command(text).is_some_and(|(bank, id, _)| matches!(bank, 1 | 5) && SILENT.contains(&id))
+}
+
+/// A command in words, `None` if it isn't one.
+pub(super) fn does(text: &str) -> Option<String> {
+    let (bank, id, args) = command(text)?;
+    let Expr::Call(_, args) = expr::expr(&format!("command({args})")) else {
+        return None;
+    };
+    let with = |what: &str| match list(&args) {
+        args if args.is_empty() => what.to_owned(),
+        args => format!("{what} ({args})"),
+    };
+    let args = args.iter().map(name).collect::<Vec<_>>();
+    Some(match (bank, id) {
+        (6, group) => with(&format!("Run {}", human::esd_group(&group.to_string()))),
+        (1 | 5, 1) => {
+            let [slot, from, to] = args.as_slice() else {
+                return None;
+            };
+            match from == to {
+                true => format!("Set roll #{slot} to {from}"),
+                false => format!("Roll #{slot} from {from} to {to}"),
+            }
+        }
+        (1 | 5, 2) => format!("Start timer #{}", args.join(", ")),
+        (1 | 5, 5300) => format!("Set counter #{} to {}", args.first()?, args.get(1)?),
+        (1 | 5, id) => match COMMANDS.iter().find(|(known, _)| *known == id) {
+            Some((_, words)) => with(words),
+            None => text.to_owned(),
+        },
+        _ => text.to_owned(),
+    })
+}
+
+/// One state as a page of its own, in the order it is gone through.
+struct State<'a> {
+    page: &'a Page,
+    number: usize,
+    /// The blocks that are read, last one first.
+    order: Vec<usize>,
+}
+
+impl State<'_> {
+    /// Where a block goes on, without questions that are always answered yes.
+    fn exit(&self, block: &Block) -> Exit {
+        match &block.exit {
+            Exit::Branch {
+                condition: Condition::Other(always),
+                yes,
+                ..
+            } if ALWAYS.contains(&always.as_str()) => Exit::Goto(*yes),
+            exit => exit.clone(),
+        }
+    }
+
+    fn is_mine(&self, id: usize) -> bool {
+        (self.page.blocks.get(&id)).is_some_and(|block| block.start == self.number)
+    }
+
+    fn read(&mut self, id: usize, seen: &mut Vec<usize>) {
+        if seen.contains(&id) || !self.is_mine(id) {
+            return;
+        }
+        seen.push(id);
+        match self.exit(&self.page.blocks[&id]) {
+            Exit::Return => {}
+            Exit::Goto(to) => self.read(to, seen),
+            Exit::Branch { yes, no, .. } => {
+                self.read(no, seen);
+                self.read(yes, seen);
+            }
+        }
+        self.order.push(id);
+    }
+
+    fn outline(mut self, entry: usize) -> Outline {
+        self.read(entry, &mut Vec::new());
+        self.order.reverse();
+        let count = self.order.len();
+        let position: BTreeMap<usize, usize> = self.order.iter().copied().zip(0..).collect();
+        // Another state, once per way there, and waiting for the next look.
+        let mut others: Vec<usize> = Vec::new();
+        let mut blocks: BTreeMap<usize, Block> = BTreeMap::new();
+        const WAIT: usize = usize::MAX;
+        for (at, id) in self.order.iter().enumerate() {
+            let mut to = |target: usize| match position.get(&target) {
+                Some(next) if *next > at => *next,
+                Some(_) => WAIT,
+                None => {
+                    others.push(target);
+                    count + others.len() - 1
+                }
+            };
+            let block = &self.page.blocks[id];
+            let exit = match self.exit(block) {
+                Exit::Goto(next) => Exit::Goto(to(next)),
+                Exit::Branch {
+                    condition,
+                    yes,
+                    no,
+                    tests,
+                } => Exit::Branch {
+                    condition,
+                    yes: to(yes),
+                    no: to(no),
+                    tests,
+                },
+                Exit::Return => Exit::Return,
+            };
+            let steps = block.steps.clone();
+            blocks.insert(
+                at,
+                Block {
+                    steps,
+                    exit,
+                    ..*block
+                },
+            );
+        }
+        let empty = |id: usize, steps| Block {
+            id: Id { page: 0, block: id },
+            start: 0,
+            end: 0,
+            steps,
+            exit: Exit::Return,
+        };
+        // A step, so that it isn't left out.
+        let leaves = Step {
+            text: String::new(),
+            action: Action::Pick,
+        };
+        for index in 0..others.len() {
+            let id = count + index;
+            blocks.insert(id, empty(id, vec![leaves.clone()]));
+        }
+        blocks.insert(WAIT, empty(WAIT, vec![]));
+        let page = Page {
+            function: self.page.function.clone(),
+            line: 0,
+            entry: 0,
+            blocks,
+        };
+        let mut items = Builder::new(&page).from(0, Some(WAIT));
+        self.back(&mut items, &others);
+        items
+    }
+
+    /// The numbers its blocks have on the page.
+    fn back(&self, items: &mut Outline, others: &[usize]) {
+        let count = self.order.len();
+        for item in items.iter_mut() {
+            match item {
+                Item::Do { block, .. } | Item::Jump { to: block } if *block >= count => {
+                    let block = others[*block - count];
+                    let state = self.page.blocks.get(&block).map_or(0, |block| block.start);
+                    *item = Item::Go { state };
+                }
+                Item::Do { block, .. } | Item::Jump { to: block } => *block = self.order[*block],
+                Item::Ask { block, yes, no } => {
+                    *block = self.order[*block];
+                    self.back(yes, others);
+                    self.back(no, others);
+                }
+                Item::End | Item::Go { .. } | Item::State { .. } => {}
+            }
+        }
+        // It is left there, so nothing has to say that it ends.
+        if let Some(at) = (items.iter()).position(|item| matches!(item, Item::Go { .. })) {
+            items.truncate(at + 1);
+        }
+    }
+}
+
+/// The states that `items` go on in.
+fn next_states(items: &[Item], out: &mut Vec<usize>) {
+    for item in items {
+        match item {
+            Item::Go { state } => out.push(*state),
+            Item::Ask { yes, no, .. } => {
+                next_states(yes, out);
+                next_states(no, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The states of a page: from the first one on in the order they are reached,
+/// then those that nothing leads to.
+pub(super) fn outline(page: &Page) -> Outline {
+    let mut entries: BTreeMap<usize, usize> = BTreeMap::new();
+    for (id, block) in &page.blocks {
+        entries.entry(block.start).or_insert(*id);
+    }
+    let mut out = Outline::new();
+    let mut next = VecDeque::new();
+    while let Some(number) = next.pop_front().or(entries.keys().next().copied()) {
+        let Some(entry) = entries.remove(&number) else {
+            continue;
+        };
+        out.push(Item::State { state: number });
+        let state = State {
+            page,
+            number,
+            order: Vec::new(),
+        };
+        let items = state.outline(entry);
+        let mut after = Vec::new();
+        next_states(&items, &mut after);
+        next.extend(after);
+        out.extend(items);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn questions_are_facts() {
+        for (text, yes, no) in [
+            ("f5000() == 1", "Ready to attack", "Not ready to attack"),
+            ("f5000() == 0", "Not ready to attack", "Ready to attack"),
+            ("f5000() != 0", "Ready to attack", "Not ready to attack"),
+            ("f2(3) >= 5", "Timer #3 ≥ 5", "Timer #3 < 5"),
+            ("f5900(39) == 1", "Counter #39 = 1", "Counter #39 ≠ 1"),
+            ("call_result == call_ongoing", "Still running", "Finished"),
+            ("1", "Always", "Never"),
+        ] {
+            assert_eq!(asked(text, false).as_deref(), Some(yes), "{text}");
+            assert_eq!(asked(text, true).as_deref(), Some(no), "{text}");
+        }
+        for lua in ["ai:IsFinishTimer(3)", "arg0 == 2", "buf5(1) == 2"] {
+            assert_eq!(asked(lua, false), None, "{lua}");
+        }
+    }
+
+    #[test]
+    fn commands_have_words() {
+        for (text, words) in [
+            ("1:1(0, 1, 100)", "Roll #0 from 1 to 100"),
+            ("1:1(0, 7, 7)", "Set roll #0 to 7"),
+            ("5:2(3)", "Start timer #3"),
+            ("1:5300(39, 1)", "Set counter #39 to 1"),
+            ("6:2147483629(12, 0)", "Run x18 (12, 0)"),
+            ("1:5421()", "Stop moving"),
+        ] {
+            assert_eq!(does(text).as_deref(), Some(words), "{text}");
+        }
+        assert_eq!(does("ai:SetTimer(3, 5)"), None);
+        assert!(is_silent("1:90(1)"));
+        assert!(!is_silent("1:5300(39, 1)"));
+    }
+
+    fn block(id: usize, state: usize, exit: Exit) -> (usize, Block) {
+        let steps = vec![Step {
+            text: format!("1:5300({id}, 1)"),
+            action: Action::Other,
+        }];
+        let block = Block {
+            id: Id { page: 0, block: id },
+            start: state,
+            end: state + 1,
+            steps,
+            exit,
+        };
+        (id, block)
+    }
+
+    fn ask(yes: usize, no: usize) -> Exit {
+        Exit::Branch {
+            condition: Condition::Other("f5000() == 1".into()),
+            yes,
+            no,
+            tests: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_state_says_where_it_goes_on() {
+        // State 3 asks until it goes on in state 8, which has no way out.
+        let blocks = [
+            block(0, 3, Exit::Goto(2)),
+            block(1, 8, Exit::Return),
+            block(2, 3, ask(3, 4)),
+            block(3, 3, Exit::Goto(1)),
+            block(4, 3, Exit::Goto(2)),
+        ];
+        let page = Page {
+            function: format!("{GROUP}10"),
+            line: 0,
+            entry: 0,
+            blocks: blocks.into(),
+        };
+        let items = outline(&page);
+        let [
+            Item::State { state: 3 },
+            Item::Do { block: 0, .. },
+            Item::Do { block: 2, .. },
+            Item::Ask { block: 2, yes, no },
+            Item::State { state: 8 },
+            Item::Do { block: 1, .. },
+            ..,
+        ] = items.as_slice()
+        else {
+            panic!("{items:?}");
+        };
+        assert!(matches!(
+            yes.as_slice(),
+            [Item::Do { block: 3, .. }, Item::Go { state: 8 }]
+        ));
+        assert!(matches!(no.as_slice(), [Item::Do { block: 4, .. }, ..]));
+    }
+}
