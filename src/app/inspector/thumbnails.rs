@@ -281,6 +281,11 @@ impl Desktop {
         plays: Plays,
         fallback: &str,
     ) -> Stateful<Div> {
+        let plays = if self.inspector.pictures.play {
+            plays
+        } else {
+            Plays::Never
+        };
         let worker = self.inspector.thumbnails.worker.clone();
         let failed = key.as_ref().is_none_or(|key| {
             worker

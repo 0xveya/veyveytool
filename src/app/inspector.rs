@@ -8,8 +8,10 @@ mod attacks;
 mod catalog;
 mod decisions;
 pub(super) use decisions::Look;
+pub(super) use pictures::{Pictures, Setting};
 mod notes;
 mod part;
+mod pictures;
 
 mod fight;
 mod forms;

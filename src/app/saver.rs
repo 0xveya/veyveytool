@@ -77,6 +77,8 @@ struct SessionItems {
     #[cfg(feature = "inspector")]
     /// How fights are shown.
     look: super::inspector::Look,
+    #[cfg(feature = "inspector")]
+    pictures: super::inspector::Pictures,
 }
 
 impl SessionItems {
@@ -95,6 +97,12 @@ impl SessionItems {
                 .ok()
                 .flatten()
                 .unwrap_or_default(),
+            #[cfg(feature = "inspector")]
+            pictures: session
+                .load("fight-pictures")
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
         })
     }
 
@@ -106,7 +114,10 @@ impl SessionItems {
         session.set("hits", &self.hits)?;
         session.set("recent", &self.recent)?;
         #[cfg(feature = "inspector")]
-        session.set("fight-look", &self.look)?;
+        {
+            session.set("fight-look", &self.look)?;
+            session.set("fight-pictures", &self.pictures)?;
+        }
         Ok(())
     }
 }
@@ -378,6 +389,8 @@ impl Desktop {
                     recent: self.home.recent.clone(),
                     #[cfg(feature = "inspector")]
                     look: self.inspector.look,
+                    #[cfg(feature = "inspector")]
+                    pictures: self.inspector.pictures,
                 };
                 Box::new(move || {
                     items.save(veyveytool_storage::session()?)?;
@@ -566,6 +579,7 @@ impl Desktop {
         #[cfg(feature = "inspector")]
         {
             self.inspector.look = session.look;
+            self.inspector.pictures = session.pictures;
         }
         self.restore_cameras(session.cameras);
         self.saves.sources.handled.extend(session.imported);
@@ -794,6 +808,11 @@ mod tests {
                 },
                 #[cfg(feature = "inspector")]
                 look: crate::app::inspector::Look::List,
+                #[cfg(feature = "inspector")]
+                pictures: crate::app::inspector::Pictures {
+                    moves: false,
+                    play: true,
+                },
                 ..Default::default()
             };
             items.save(&session).unwrap();
@@ -804,7 +823,7 @@ mod tests {
             assert_eq!(read.imported, items.imported);
             assert_eq!(read.hits, items.hits);
             #[cfg(feature = "inspector")]
-            assert_eq!(read.look, items.look);
+            assert_eq!((read.look, read.pictures), (items.look, items.pictures));
         }
     }
 }

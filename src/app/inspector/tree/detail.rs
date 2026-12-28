@@ -52,7 +52,7 @@ impl Desktop {
         let script = self.script_with_acts(ScriptRef { title, data, index })?;
         let (tree, key) = self.fight_tree(context, script, cx)?;
         let act = self.focused_act(title, &tree)?;
-        let view = TreeView::new(script, &tree, key, Some(act));
+        let view = TreeView::new(script, &tree, key, Some(act), self.inspector.pictures);
         Some(self.tree_act_detail(&view, act, cx))
     }
 
@@ -156,8 +156,22 @@ impl Desktop {
                 }
                 other => self.named_text(&view.scope, &other.describe()),
             };
-            steps = steps.child(match step.animation() {
-                Some(anim) => row()
+            let plays = match step.animation() {
+                Some(anim) => vec![u64::from(anim)],
+                None if view.pictures.moves => view.script.data.step_plays(step),
+                None => Vec::new(),
+            };
+            let numbers: Vec<String> = plays.iter().map(|id| format!("a{id}")).collect();
+            steps = steps.child(if plays.is_empty() {
+                div()
+                    .px_1()
+                    .text_size(dp(12.))
+                    .text_color(TEXT.rgb())
+                    .child(text)
+                    .into_any_element()
+            } else {
+                let is_attack = matches!(step, Step::Attack { .. });
+                row()
                     .id(SharedString::from(format!("tree-step-{id}-{j}")))
                     .gap_1()
                     .px_1()
@@ -165,26 +179,20 @@ impl Desktop {
                     .cursor_pointer()
                     .hover(|s| s.bg(HOVER.rgb()))
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.inspector_action(
-                            EncounterAction::Animation(u64::from(anim)).of(title),
-                            window,
-                            cx,
-                        )
+                        let action = match plays[..] {
+                            [one] => EncounterAction::Animation(one),
+                            _ => EncounterAction::PlaySequence(plays.clone()),
+                        };
+                        this.inspector_action(action.of(title), window, cx)
                     }))
                     .child(
                         div()
                             .text_size(dp(12.))
-                            .text_color(ATTACK.rgb())
+                            .text_color(if is_attack { ATTACK.rgb() } else { TEXT.rgb() })
                             .child(text),
                     )
-                    .child(muted(format!("a{anim}")).text_size(dp(11.)))
-                    .into_any_element(),
-                None => div()
-                    .px_1()
-                    .text_size(dp(12.))
-                    .text_color(TEXT.rgb())
-                    .child(text)
-                    .into_any_element(),
+                    .child(muted(numbers.join(" / ")).text_size(dp(11.)))
+                    .into_any_element()
             });
         }
         steps
@@ -210,7 +218,7 @@ impl Desktop {
         let several = plans.len() > 1;
         let mut out = section(if several { "Can go" } else { "Goes" });
         for (i, outcome) in plans.iter().take(SHOWN).enumerate() {
-            let chain = view.script.data.plays(outcome);
+            let chain = view.pictures.chain(view.script.data, outcome);
             out = out.child(
                 row()
                     .gap_2()

@@ -28,6 +28,7 @@ pub(super) struct TreeView<'a> {
     /// The enemy's key in the act names.
     pub key: String,
     pub focus: Option<u32>,
+    pub pictures: Pictures,
     /// Acts that can come right after the selected one.
     follows: Vec<u32>,
     /// From which HP on an act comes, where that isn't the whole fight.
@@ -249,7 +250,7 @@ impl Desktop {
         let ScriptRef { title, data, .. } = view.script;
         let node = view.tree.acts.get(&act);
         let plans = node.map(|node| node.plan.as_slice()).unwrap_or_default();
-        let chain = plans.first().map(|plan| data.plays(plan));
+        let chain = plans.first().map(|plan| view.pictures.chain(data, plan));
         let chain = chain.unwrap_or_default();
         self.act_tile(
             title,
@@ -384,8 +385,8 @@ impl Desktop {
             chance: 1.,
             steps: steps.to_vec(),
         }];
-        let chain = data.plays(&outcome[0]);
-        let first = chain.first().copied();
+        let chain = view.pictures.chain(data, &outcome[0]);
+        let first = view.pictures.of(data, &outcome[0]).first().copied();
         let label = self.steps_words(title, data, &outcome[0]);
         let playing = self.inspector.encounters[title].playback.animation;
         self.act_tile(
@@ -458,7 +459,7 @@ impl Desktop {
                     steps: steps.to_vec(),
                 };
                 let name = self.steps_words(title, data, &outcome);
-                (name, !data.plays(&outcome).is_empty())
+                (name, !view.pictures.of(data, &outcome).is_empty())
             }
         }
     }
@@ -611,7 +612,8 @@ impl Desktop {
         let part = state.part;
         let view_key = format!("tree/{source}/{hp}/{part:?}/{window_id:?}");
         let width = (self.graph_width(&view_key) - 24.).round();
-        let view = TreeView::new(script, &tree, key, self.focused_act(title, &tree));
+        let focus = self.focused_act(title, &tree);
+        let view = TreeView::new(script, &tree, key, focus, self.inspector.pictures);
         let known = (self.acts.changes, Arc::as_ptr(script.data));
         let geometry_key = format!("{source}/{hp}/{width}/{part:?}/{known:?}");
         let known = (self.inspector.encounters[title].tree.geometry)
@@ -759,6 +761,7 @@ impl<'a> TreeView<'a> {
         tree: &'a Tree,
         key: String,
         focus: Option<u32>,
+        pictures: Pictures,
     ) -> Self {
         let next = focus.and_then(|act| tree.acts.get(&act));
         Self {
@@ -767,6 +770,7 @@ impl<'a> TreeView<'a> {
             scope: script.act_scope(),
             key,
             focus,
+            pictures,
             since: acts_since(tree),
             follows: next
                 .map(|node| node.next.iter().map(|(act, _)| *act).collect())
@@ -780,9 +784,13 @@ impl<'a> TreeView<'a> {
         let source = self.script.get().acts.iter().find(|a| a.number == act);
         let attacks: Vec<u32> = (source.into_iter().flat_map(|source| &source.attacks))
             .map(|attack| attack.animation)
+            .filter(|id| {
+                self.pictures.moves || !veyveytool_inspector::movement::is_step(u64::from(*id))
+            })
             .collect();
         let plans = plans.unwrap_or_default().iter();
-        collect_preview_animations(plans.map(|plan| self.script.data.plays(plan)), &attacks)
+        let shown = plans.map(|plan| self.pictures.of(self.script.data, plan));
+        collect_preview_animations(shown, &attacks)
     }
 }
 

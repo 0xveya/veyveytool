@@ -139,8 +139,7 @@ impl Desktop {
             A::AiMode(mode) => ai.mode = mode,
             A::Look(look) => {
                 ai.function = None;
-                self.inspector.look = look;
-                self.schedule_save(crate::app::saver::SaveTarget::Session, cx);
+                self.set_pictures(Setting::Look(look), cx);
             }
             A::Page(index) => ai.function = Some(index),
             A::PlaySequence(list) => playback.play(list),
@@ -312,7 +311,8 @@ impl Desktop {
             Some(act) => act.plan.clone(),
             None => (self.fight_for(script)).plan(act, &self.situation(title)),
         };
-        let chain = plan.first().map(|outcome| data.plays(outcome));
+        let pictures = self.inspector.pictures;
+        let chain = plan.first().map(|outcome| pictures.chain(&data, outcome));
         let chain = chain.unwrap_or_default();
         let playback = &mut self.inspector.encounters[title].playback;
         if chain.is_empty() {

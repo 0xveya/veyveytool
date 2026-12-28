@@ -26,6 +26,7 @@ pub(in crate::app) struct InspectorState {
     pub(super) decisions: decisions::State,
     /// How the fights of all games are shown.
     pub(in crate::app) look: decisions::Look,
+    pub(in crate::app) pictures: super::Pictures,
     pub(super) lua: HashMap<String, lua::Document>,
     pub(super) labels: labels::State,
     pub(in crate::app) notes: notes::State,

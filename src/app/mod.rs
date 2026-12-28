@@ -172,6 +172,9 @@ enum Action {
     /// Switch a note editor between editing and its Markdown preview.
     NoteMode(saver::NoteMode),
     NoteVim(bool),
+    /// How the fights of the bosses are shown.
+    #[cfg(feature = "inspector")]
+    FightLook(inspector::Setting),
     Theme(themes::ThemeEdit),
     /// Opens `notes.lua`.
     #[cfg(feature = "lua")]

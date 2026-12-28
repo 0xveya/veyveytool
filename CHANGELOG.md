@@ -9,7 +9,11 @@ since your build.
 ### Added
 
 - Turning has an animation too, in Dark Souls Remastered, Dark Souls III and
-  Elden Ring.
+  Elden Ring. Playing an act shows the turns, strafes and steps between its
+  attacks, and a click on one of them plays it alone.
+- Settings → General: the flowchart you want (Places, Blocks, List or Lua), and
+  switches for the turns, strafes and steps, and for pictures that play under
+  the mouse.
 
 ## 0.7.0 — 2026-12-28
 

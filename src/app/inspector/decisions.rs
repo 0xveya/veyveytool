@@ -26,7 +26,7 @@ pub(in crate::app) enum Look {
 }
 
 impl Look {
-    pub(super) const ALL: [(Self, &'static str); 4] = [
+    pub(in crate::app) const ALL: [(Self, &'static str); 4] = [
         (Self::Places, "Places"),
         (Self::Blocks, "Blocks"),
         (Self::List, "List"),
@@ -317,7 +317,7 @@ impl Desktop {
             chance: 1.,
             steps: vec![does],
         };
-        Some((words, script.data.plays(&outcome)))
+        Some((words, view.tree.pictures.of(script.data, &outcome)))
     }
 
     /// A condition with the names its numbers were given, and the attacks that
@@ -701,7 +701,7 @@ impl Desktop {
                 .child(muted("No functions"))
                 .into_any_element();
         }
-        let tree = TreeView::new(script, &tree, key, focus);
+        let tree = TreeView::new(script, &tree, key, focus, self.inspector.pictures);
         let view = PageView {
             tree: &tree,
             chart: &chart,
