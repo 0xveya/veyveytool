@@ -57,7 +57,8 @@ impl Loose {
             };
             for entry in entries.flatten() {
                 let path = entry.path();
-                if path.is_dir() {
+                // Directory entries already identify most files. Links still need a lookup.
+                if !entry.file_type().is_ok_and(|t| t.is_file()) && path.is_dir() {
                     stack.push(path);
                 } else if let Some(rel) = path.strip_prefix(dir).ok().and_then(|r| r.to_str()) {
                     files.insert(normalize(rel), path);
@@ -154,5 +155,32 @@ pub fn open(title: Title, dir: &Path) -> Result<Box<dyn Source>> {
             "{} keeps its files in archives; rebuild with the `archives` feature",
             title.label()
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loose_files_include_nested_and_linked_directories() {
+        let dir = tempfile::tempdir().unwrap();
+        let chr = dir.path().join("Chr");
+        std::fs::create_dir(&chr).unwrap();
+        std::fs::write(chr.join("A.bin"), b"abc").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&chr, dir.path().join("link")).unwrap();
+        let check = |files: &dyn Source| {
+            assert_eq!(files.read("/chr/a.bin").unwrap(), b"abc");
+            #[cfg(unix)]
+            assert_eq!(files.read("/link/a.bin").unwrap(), b"abc");
+        };
+        check(&Loose::open(dir.path()));
+        #[cfg(feature = "archives")]
+        check(&veyveytool_unpacker::GameFiles::from_archives(
+            veyveytool_unpacker::GameKind::DarkSoulsRemastered,
+            dir.path(),
+            Vec::new(),
+        ));
     }
 }

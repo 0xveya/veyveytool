@@ -721,7 +721,7 @@ impl GameFiles {
                 };
                 for entry in entries.flatten() {
                     let path = entry.path();
-                    if path.is_dir() {
+                    if !entry.file_type().is_ok_and(|t| t.is_file()) && path.is_dir() {
                         let follow = !path.is_symlink()
                             || (path.canonicalize()).is_ok_and(|target| linked.insert(target));
                         if follow {
