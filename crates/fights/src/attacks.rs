@@ -11,8 +11,11 @@ use std::collections::HashMap;
 
 const SECOND: f32 = 10_000_000.;
 /// Stretches in which an attack can hit belong to the same part when they begin
-/// this close together, in seconds. One dodge avoids all of them.
+/// this close together, in seconds. Mostly one dodge avoids all of them. A flurry
+/// is one part as well, even when it goes on for longer than a dodge protects.
 const SAME_PART: f32 = 0.4;
+/// Those that begin this close together are one swing, such as with both hands.
+const SAME_SWING: f32 = 0.1;
 /// A projectile hits at most this long after the act that shot it.
 const IN_THE_AIR: Ticks = 15 * 10_000_000;
 /// A hit can be noted this much before the part that did it, because hits have
@@ -74,10 +77,29 @@ impl Window {
     }
 }
 
+/// Which swing of a part it was that hit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Swing {
+    /// Counted from 1.
+    pub nth: usize,
+    /// How many the part has.
+    pub of: usize,
+}
+
+/// One swing of a part: when it can hit first, in seconds into the animation, and
+/// what it hits with.
+#[derive(Clone, Debug, PartialEq)]
+struct Start {
+    at: f32,
+    attacks: Vec<u32>,
+}
+
 /// When every animation of a boss can hit, from the game's files.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Moves {
     parts: HashMap<i32, Vec<Window>>,
+    /// The swings of each part.
+    swings: HashMap<i32, Vec<Vec<Start>>>,
     /// When the boss can begin something else, in seconds.
     over: HashMap<i32, f32>,
 }
@@ -85,13 +107,13 @@ pub struct Moves {
 impl Moves {
     /// `windows` is every animation with all stretches in which it can hit.
     pub fn new(windows: impl IntoIterator<Item = (i32, Vec<Window>)>) -> Self {
-        let joined = windows
-            .into_iter()
-            .map(|(animation, windows)| (animation, join(windows)));
-        Self {
-            parts: joined.collect(),
-            over: HashMap::new(),
+        let mut moves = Self::default();
+        for (animation, windows) in windows {
+            let (parts, swings) = join(windows).into_iter().unzip();
+            moves.parts.insert(animation, parts);
+            moves.swings.insert(animation, swings);
         }
+        moves
     }
 
     /// `over` is from when on the boss can pick another act in each animation, in
@@ -105,37 +127,62 @@ impl Moves {
     /// with another act. `None` when it can't hit.
     pub fn rest(&self, animation: i32) -> Option<f32> {
         let last = self.parts(animation)?.last()?;
-        let over = self
-            .over
-            .get(&animation)
-            .or_else(|| self.over.get(&attack(animation)?))?;
+        let over = of(&self.over, animation)?;
         Some((over - last.until).max(0.))
     }
 
     /// The parts of an animation: separate threats, each with something to avoid.
     /// `None` when it isn't in the game's files.
     pub fn parts(&self, animation: i32) -> Option<&[Window]> {
-        // Another phase often only has some animations of its own.
-        let found = self
-            .parts
-            .get(&animation)
-            .or_else(|| self.parts.get(&attack(animation)?))?;
-        Some(found)
+        of(&self.parts, animation).map(Vec::as_slice)
+    }
+
+    /// Which swing of a part hit with `attack` that many seconds into the animation.
+    /// `None` when the part is a single swing, and for what is shot, which can still
+    /// be on its way when the next one follows.
+    fn swing(&self, animation: i32, part: usize, attack: u32, seconds: f32) -> Option<Swing> {
+        if self.parts(animation)?.get(part)?.flies_on() {
+            return None;
+        }
+        let swings = of(&self.swings, animation)?.get(part)?;
+        let hit = |swing: &Start| swing.at <= seconds && swing.attacks.contains(&attack);
+        let nth = swings.iter().rposition(hit)? + 1;
+        let of = swings.len();
+        (of > 1).then_some(Swing { nth, of })
     }
 }
 
-fn join(mut windows: Vec<Window>) -> Vec<Window> {
+/// What is known about an animation. Another phase often only has some animations of
+/// its own.
+fn of<T>(known: &HashMap<i32, T>, animation: i32) -> Option<&T> {
+    known
+        .get(&animation)
+        .or_else(|| known.get(&attack(animation)?))
+}
+
+/// The parts of an animation, each with its swings.
+fn join(mut windows: Vec<Window>) -> Vec<(Window, Vec<Start>)> {
     windows.sort_by(|a, b| a.from.total_cmp(&b.from));
-    let mut parts: Vec<Window> = Vec::new();
+    let mut parts: Vec<(Window, Vec<Start>)> = Vec::new();
     let mut last = f32::NEG_INFINITY;
     for window in windows {
         let same = window.from - last <= SAME_PART;
         last = window.from;
+        let start = Start {
+            at: window.from,
+            attacks: window.attacks.clone(),
+        };
         match parts.last_mut() {
-            Some(part) if same || window.from <= part.until => {
+            Some((part, swings)) if same || window.from <= part.until => {
                 part.add(window);
+                match swings.last_mut() {
+                    Some(swing) if start.at - swing.at <= SAME_SWING => {
+                        swing.attacks.extend(start.attacks);
+                    }
+                    _ => swings.push(start),
+                }
             }
-            _ => parts.push(window),
+            _ => parts.push((window, vec![start])),
         }
     }
     parts
@@ -254,11 +301,18 @@ pub struct Hit {
     pub at: Ticks,
     /// All of its hits together.
     pub damage: i64,
+    /// Which swing hit first, if the part has several and that can be told.
+    pub swing: Option<Swing>,
 }
 
 impl Hit {
-    fn add(hit: &mut Option<Self>, at: Ticks, damage: i32) {
-        hit.get_or_insert(Self { at, damage: 0 }).damage += i64::from(damage);
+    fn add(hit: &mut Option<Self>, at: Ticks, damage: i32, swing: Option<Swing>) {
+        let hit = hit.get_or_insert(Self {
+            at,
+            damage: 0,
+            swing,
+        });
+        hit.damage += i64::from(damage);
     }
 }
 
@@ -344,6 +398,12 @@ pub fn tried<'a>(fight: Fight, moves: impl Fn(u32) -> Option<&'a Moves>) -> Vec<
                 })?;
                 Some((one, place))
             });
+        let swing = named.and_then(|(one, place)| {
+            let threat = &tried[one].threats[place];
+            let played = uses[one].attacks().nth(threat.attack)?;
+            let since = (*at + EARLY).saturating_sub(played.at) as f32 / SECOND;
+            moves(attacker)?.swing(played.id, threat.part, contact.attack, played.from + since)
+        });
         let one = named.map(|(one, _)| one);
         let Some(one) = one.or_else(|| during(uses, attacker, *at)) else {
             continue;
@@ -357,7 +417,7 @@ pub fn tried<'a>(fight: Fight, moves: impl Fn(u32) -> Option<&'a Moves>) -> Vec<
                 None => &mut one.other,
             },
         };
-        Hit::add(hit, *at, contact.damage);
+        Hit::add(hit, *at, contact.damage, swing);
     }
     for (one, tried) in uses.iter().zip(&mut tried) {
         for threat in &mut tried.threats {
@@ -614,6 +674,43 @@ mod tests {
         let tried = tried(fight(&events, &uses), |_| Some(&moves));
         assert_eq!(hits(&tried), [[(0, 0, 200), (0, 1, 100)]]);
         assert_eq!(tried[0].threats[0].hit.unwrap().at, 10 * TENTH);
+    }
+
+    #[test]
+    fn a_hit_of_a_flurry_tells_which_swing_it_was() {
+        let flurry = vec![
+            window(0.1, 0.2, 20),
+            // Both hands at once.
+            window(0.4, 0.9, 20),
+            window(0.4, 0.9, 21),
+            window(0.7, 0.8, 22),
+        ];
+        // The second of two shots can come before the first one lands.
+        let shots = [0.1, 0.4].map(|from| Window {
+            reach: vec![9.; 60],
+            ..window(from, from, 30)
+        });
+        let moves = Moves::new([
+            (3000, flurry),
+            (3001, vec![window(0.1, 0.2, 40)]),
+            (3002, shots.into()),
+        ]);
+        let swing = |animation: i32, after: Ticks, attack: u32| {
+            let (events, uses) = events(&[(10, -1), (10, animation)], &[(10 + after, attack)]);
+            let tried = tried(fight(&events, &uses), |_| Some(&moves));
+            let hit = tried[0].threats[0].hit.unwrap();
+            hit.swing.map(|swing| (swing.nth, swing.of))
+        };
+        assert_eq!(swing(3000, 1, 20), Some((1, 3)));
+        assert_eq!(swing(3000, 5, 21), Some((2, 3)));
+        assert_eq!(swing(3000, 7, 22), Some((3, 3)));
+        assert_eq!(
+            swing(3000, 8, 20),
+            Some((2, 3)),
+            "it goes on under the third"
+        );
+        assert_eq!(swing(3001, 1, 40), None);
+        assert_eq!(swing(3002, 5, 30), None);
     }
 
     #[test]

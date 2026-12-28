@@ -12,6 +12,8 @@ since your build.
   and Maliketh: their times, and what the boss does in each, like Malenia's
   second phase or Fire Giant's 1.5. Fights that were recorded before have them
   too.
+- Boss stats tells which swing hit you when a part of an attack has several, like
+  Morgott's flurries: "Swing 3 of 5".
 
 ### Fixed
 

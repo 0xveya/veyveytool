@@ -12,7 +12,7 @@ use std::{
 };
 use veyveytool_fights::{
     Ticks,
-    attacks::{Came, Fight, Hit, Moves, Threat, Tried, tried},
+    attacks::{Came, Fight, Hit, Moves, Swing, Threat, Tried, tried},
     lengths::Usual,
     openings::{Opening, openings},
     player::{Did, Doing},
@@ -201,6 +201,8 @@ pub struct Try {
     /// When the part got to the player.
     pub at: Ticks,
     pub hit: bool,
+    /// Which swing it was that hit, if the part has several.
+    pub swing: Option<Swing>,
     pub did: Did,
     /// For how long they had been doing it then, in seconds. Negative when they
     /// only began afterwards.
@@ -303,6 +305,7 @@ impl Attack {
                         used,
                         at,
                         hit: threat.hit.is_some(),
+                        swing: threat.hit.and_then(|hit| hit.swing),
                         did,
                         lead,
                         distance,

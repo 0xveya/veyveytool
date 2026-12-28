@@ -3,7 +3,7 @@ use super::*;
 use gpui::component::ElementExt as _;
 use strats::{Moment, Spot};
 use veyveytool_core::fights::attacks::{Attack, Part, Try, Way};
-use veyveytool_fights::player::Doing;
+use veyveytool_fights::{attacks::Swing, player::Doing};
 
 /// The columns: what the player did, then one for each part.
 const NAMES: f32 = 92.;
@@ -220,6 +220,11 @@ fn mark(hit: bool) -> Div {
                 .bg(GOOD.rgb())
                 .into_any_element(),
         })
+}
+
+/// "Swing 2 of 5".
+fn swing_name(swing: Swing) -> String {
+    format!("Swing {} of {}", swing.nth, swing.of)
 }
 
 fn result_name(hit: bool) -> &'static str {
@@ -617,6 +622,7 @@ impl Desktop {
         let entry = entries.and_then(|entries| entries.get(used.entry));
         let choose = entry.map(|entry| Edit::Try(entry.id, used.place));
         let mut about = vec![result_name(one.hit).to_owned()];
+        about.extend(one.swing.map(swing_name));
         about.extend(value_name(one, along));
         about.extend(one.did.name.map(str::to_owned));
         if let Some(entry) = entry {
@@ -707,6 +713,7 @@ impl Desktop {
                         .child(mark(one.hit))
                         .child(label(result_name(one.hit)).text_color(rgb(color))),
                 )
+                .children(one.swing.map(swing_name).map(label))
                 .children(value_name(one, along).map(muted))
                 .children(one.did.name.map(label))
                 .children(landed)
@@ -790,6 +797,7 @@ mod tests {
 
     fn attempt(doing: Doing, hit: bool, lead: f32) -> Try {
         Try {
+            swing: None,
             used: 0,
             at: 0,
             hit,
