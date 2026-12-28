@@ -283,16 +283,7 @@ pub fn run(
                         if !options.decompress {
                             // Plain copy: stream through this worker's buffer.
                             return write_with(&root, &job.output, options.replace, |file| {
-                                let mut out = std::io::BufWriter::with_capacity(1 << 16, file);
-                                let written = archive.copy_entry(
-                                    handle,
-                                    entry,
-                                    &mut out,
-                                    &mut buffer,
-                                    &cancelled,
-                                )?;
-                                out.flush()?;
-                                Ok(written)
+                                archive.copy_entry(handle, entry, file, &mut buffer, &cancelled)
                             });
                         }
                         archive.read_entry_into(handle, entry, &mut buffer)?;
@@ -377,7 +368,8 @@ pub fn write_with(
     let result = (|| -> Result<u64> {
         let mut file = File::create(&temp)?;
         let written = fill(&mut file)?;
-        file.sync_data().ok();
+        // The rename publishes a complete file. Let the OS batch disk writes.
+        drop(file);
         std::fs::rename(&temp, &path)?;
         Ok(written)
     })();
@@ -408,6 +400,21 @@ mod tests {
         for h in [0u64, 1, 0xf, 0x10, 0xdead_beef, u64::MAX] {
             assert_eq!(format_hash_tag(h, &mut buf), format!("#{h:x}"));
         }
+    }
+
+    #[test]
+    fn interrupted_write_keeps_previous_file() {
+        let out = tempfile::tempdir().unwrap();
+        let root = out.path().canonicalize().unwrap();
+        let path = Path::new("chr/a.bin");
+        write_file(&root, path, b"old", false).unwrap();
+        let result = write_with(&root, path, true, |file| {
+            file.write_all(b"partial")?;
+            bail!(crate::Cancelled)
+        });
+        assert!(result.unwrap_err().is::<crate::Cancelled>());
+        assert_eq!(std::fs::read(root.join(path)).unwrap(), b"old");
+        assert!(!root.join("chr/a.bin.partial").exists());
     }
 
     #[test]

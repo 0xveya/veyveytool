@@ -20,6 +20,8 @@ since your build.
   `responseDist` or `backstepOdds`, where it said `v5` or `arg4`.
 - Lua breaks long lines, with every condition of an `if` on its own, and has an
   empty line between the parts of a function.
+- Unpacking a game is five to fifty times faster, most of all with lots of small
+  files.
 
 ## 0.7.2 — 2026-12-30
 
