@@ -286,6 +286,10 @@ impl Desktop {
         }
         self.ui.hints.press();
         let pressed = Pressed::new(&event.keystroke);
+        if self.home_key(pressed.key, pressed.modifiers, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         if self.ui.palette.is_none() && self.canvas_key(pressed.key, pressed.modifiers, window, cx)
         {
             cx.stop_propagation();

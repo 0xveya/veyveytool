@@ -266,6 +266,7 @@ enum Field {
     HitRuns,
     /// The bosses on Home.
     HomeBosses,
+    Launcher,
 }
 struct NotesEntry {
     state: Entity<gpui::component::input::TextareaState>,

@@ -11,8 +11,10 @@ use veyveytool_runs::Run;
 use veyveytool_saves::EntryId;
 
 mod bosses;
+mod launcher;
 
 pub(super) use bosses::{Listed, Record};
+pub(super) use launcher::{Launcher, Row};
 
 #[derive(Default)]
 pub(super) struct HomeState {
@@ -23,6 +25,7 @@ pub(super) struct HomeState {
     /// The boss that's looked at, in each game.
     pub(super) bosses: HashMap<Game, String>,
     pub(super) boss_filter: String,
+    pub(super) launcher: Launcher,
     known: bosses::Known,
     /// A save to load as soon as the saves of its game are open.
     wanted: Option<Wanted>,
@@ -81,6 +84,9 @@ pub(super) enum HomeAction {
     PickWorkspace,
     Boss(Game, String),
     PractiseBoss(Game, String),
+    Launch(usize),
+    /// Keep something at the top of the launcher, or not anymore.
+    Pin(Thing),
 }
 
 pub(super) fn now_ms() -> u64 {
@@ -213,6 +219,11 @@ impl Desktop {
                 self.home.bosses.insert(game, name);
             }
             HomeAction::PractiseBoss(game, name) => self.practise_boss(game, &name, window, cx),
+            HomeAction::Launch(row) => self.launch(row, window, cx),
+            HomeAction::Pin(thing) => {
+                self.home.settings.toggle_pin(thing);
+                self.save_now(saver::SaveTarget::Home, cx);
+            }
         }
         cx.notify();
     }
@@ -667,5 +678,21 @@ impl Desktop {
             },
         };
         self.used(Thing::Note(note), cx);
+    }
+
+    /// Moves the selection of the launcher, or runs it. `true` if the key was
+    /// one of its own.
+    pub(super) fn home_key(
+        &mut self,
+        key: &str,
+        modifiers: Modifiers,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let is_shown = self.workspaces.open.is_none()
+            && self.workspace.location.tab == Tab::Home
+            && self.home.settings.screen == Screen::Launcher
+            && self.ui.palette.is_none();
+        is_shown && self.launcher_key(key, modifiers, window, cx)
     }
 }

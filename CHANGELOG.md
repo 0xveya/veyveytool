@@ -37,7 +37,7 @@ since your build.
 - Dark Souls II fights have Blocks and List too: every state with its questions,
   its attacks and the state it goes on in. A click on a state goes there. Code
   shows them beside the script.
-- Home has four screens now, to choose from in its header; the one you pick
+- Home has five screens now, to choose from in its header; the one you pick
   stays. **Runs**: pick a run, and Set up opens its game, its splits, the save of
   the split you are at and a workspace for it, which is made if there is none.
 - **Workspace**: Home is a workspace of your own. It starts with your splits,
@@ -47,6 +47,8 @@ since your build.
 - **Bosses**: every boss of the game with its picture, pinned ones first. Practise
   loads a save before it or warps there, and opens its fight. Its saves, notes,
   splits and your recorded fights are beside it.
+- **Launcher**: one search for your runs, workspaces, saves, bosses and every
+  feature, with the arrow keys and Enter. Ctrl+D pins what you use the most.
 
 ### Changed
 

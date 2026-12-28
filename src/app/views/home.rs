@@ -1,5 +1,6 @@
-//! Home: one of a few screens, chosen in its header.
+//! Home: one of five screens, chosen in its header.
 mod bosses;
+mod launcher;
 mod recent;
 mod runs;
 mod status;
@@ -20,6 +21,7 @@ fn screen_icon(screen: Screen) -> &'static str {
         Screen::Recent => "play",
         Screen::Workspace => "dashboard",
         Screen::Bosses => "target",
+        Screen::Launcher => "search",
     }
 }
 
@@ -55,6 +57,7 @@ impl Desktop {
             Screen::Recent => self.home_recent(room, cx),
             Screen::Workspace => self.home_panes(window, cx),
             Screen::Bosses => self.home_bosses(room, window, cx),
+            Screen::Launcher => self.home_launcher(window, cx),
         };
         let header = page_header()
             .child(page_title("Home"))

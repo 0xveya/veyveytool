@@ -20,10 +20,18 @@ pub enum Screen {
     Workspace,
     /// A boss to pick, with everything there is for it.
     Bosses,
+    /// Everything in one list, for the keyboard.
+    Launcher,
 }
 
 impl Screen {
-    pub const ALL: [Self; 4] = [Self::Runs, Self::Recent, Self::Workspace, Self::Bosses];
+    pub const ALL: [Self; 5] = [
+        Self::Runs,
+        Self::Recent,
+        Self::Workspace,
+        Self::Bosses,
+        Self::Launcher,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -31,6 +39,7 @@ impl Screen {
             Self::Recent => "Carry on",
             Self::Workspace => "Workspace",
             Self::Bosses => "Bosses",
+            Self::Launcher => "Launcher",
         }
     }
 }
@@ -44,6 +53,9 @@ pub struct Home {
     /// The workspaces that are Home, by the id of the game.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub workspaces: BTreeMap<String, u64>,
+    /// What is always at the top of the launcher.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pinned: Vec<Thing>,
 }
 
 impl Default for Home {
@@ -52,6 +64,7 @@ impl Default for Home {
             screen: Screen::default(),
             loads_save: true,
             workspaces: BTreeMap::new(),
+            pinned: Vec::new(),
         }
     }
 }
@@ -63,6 +76,14 @@ impl Home {
 
     pub fn save(&self) -> anyhow::Result<()> {
         config::save(FILE, self)
+    }
+
+    pub fn toggle_pin(&mut self, thing: Thing) {
+        let before = self.pinned.len();
+        self.pinned.retain(|pinned| *pinned != thing);
+        if self.pinned.len() == before {
+            self.pinned.push(thing);
+        }
     }
 }
 
@@ -220,9 +241,18 @@ mod tests {
 
     #[test]
     fn an_older_file_keeps_the_defaults_for_the_rest() {
-        let mut home: Home = toml::from_str("screen = \"bosses\"").unwrap();
-        assert_eq!(home.screen, Screen::Bosses);
+        let mut home: Home = toml::from_str("screen = \"launcher\"").unwrap();
+        assert_eq!(home.screen, Screen::Launcher);
         assert!(home.loads_save);
+        home.toggle_pin(Thing::Run("any%".into()));
+        home.toggle_pin(Thing::Boss {
+            game: "er".into(),
+            key: "c2120:Malenia".into(),
+            name: "Malenia".into(),
+        });
+        home.toggle_pin(Thing::Workspace(3));
+        home.toggle_pin(Thing::Run("any%".into()));
+        assert_eq!(home.pinned.len(), 2);
         home.workspaces.insert("er".into(), 3);
         let again: Home = toml::from_str(&toml::to_string(&home).unwrap()).unwrap();
         assert_eq!(again, home);

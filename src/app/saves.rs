@@ -341,6 +341,12 @@ impl Saves {
         self.view.save_file.is_some()
     }
 
+    /// The game's save file by its name.
+    pub(super) fn save_file_name(&self) -> Option<String> {
+        let name = self.view.save_file.as_ref()?.file_name()?;
+        Some(name.to_string_lossy().into_owned())
+    }
+
     /// Saves and folders bound to a map place.
     pub(super) fn linked_to_place(&self, game: Game, place: &str) -> Vec<(String, Action)> {
         self.view

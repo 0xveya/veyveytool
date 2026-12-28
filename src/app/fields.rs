@@ -183,6 +183,7 @@ impl Desktop {
                 .map(|picker| picker.query.clone())
                 .unwrap_or_default(),
             Field::HomeBosses => self.home.boss_filter.clone(),
+            Field::Launcher => self.home.launcher.query.clone(),
             Field::WorkspaceName(id) => self
                 .workspaces
                 .store
@@ -211,6 +212,7 @@ impl Desktop {
             Field::SavesFilter => "Filter",
             Field::HitRuns => "Search runs",
             Field::HomeBosses => "Find a boss",
+            Field::Launcher => "Search everything",
             Field::HotkeyValue(_) => "Value",
             Field::Hotkey => "Ctrl+Alt+F1 (empty to unbind)",
             Field::Palette => "Search features, games, commands…",
@@ -263,6 +265,7 @@ impl Desktop {
                 self.home.boss_filter = value;
                 return;
             }
+            Field::Launcher => return self.home.launcher.search(value),
             Field::Camera(draft) => {
                 self.camera.drafts.insert(draft, value);
                 return;
