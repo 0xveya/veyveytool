@@ -80,7 +80,11 @@ impl Desktop {
     /// Asks which runs of a chosen file to take.
     pub(in crate::app) fn offer_counter(&mut self, found: Found, cx: &mut Context<Self>) {
         let found = Rc::new(found);
-        if found.sets.len() == 1 {
+        if found.sets.len() == 1
+            && found.designs.is_empty()
+            && found.keys.is_empty()
+            && found.options == Default::default()
+        {
             self.import_counter(&found, Some(0), cx);
             return;
         }
@@ -101,7 +105,8 @@ impl Desktop {
                 0 => splits,
                 attempts => format!("{splits} · attempt {}", attempts.saturating_add(1)),
             };
-            item(set.run.name.clone(), detail, Some(at))
+            let game = picker::game_name(&set.run.game);
+            item(set.run.name.clone(), format!("{game} · {detail}"), Some(at))
         });
         let items = std::iter::once(all).chain(runs).collect();
         self.offer_items(items, "Import…", |_| None, cx);
@@ -132,7 +137,12 @@ impl Desktop {
         run: Option<usize>,
         cx: &mut Context<Self>,
     ) {
-        let imported = self.take_counter(found, run, false, cx);
+        let mut imported = self.take_counter(found, run, false, cx);
+        if run.is_none() && !found.left.is_empty() {
+            imported
+                .messages
+                .push(format!("Skipped {}", found.left.join(", ")));
+        }
         let is_error = !imported.errors.is_empty();
         let text = [imported.messages, imported.errors].concat().join("; ");
         self.set_status(text, is_error);
@@ -146,6 +156,7 @@ impl Desktop {
             tallies: self.hits.board.tallies().clone(),
             kept: self.hits.kept.clone(),
             hotkeys: self.hotkeys.config.clone(),
+            preferences: self.hits.preferences,
             overlay: self.hits.overlay.settings().clone(),
             library: library()?,
         })
@@ -175,6 +186,7 @@ impl Desktop {
             Some(at) => {
                 single = found.clone();
                 single.keys.clear();
+                single.options = Default::default();
                 single.designs.clear();
                 (&single, vec![at])
             }
@@ -194,6 +206,9 @@ impl Desktop {
         }
         self.hits.kept = here.kept;
         self.hotkeys.config = here.hotkeys;
+        if here.preferences != self.hits.preferences {
+            self.set_hit_preferences(here.preferences, cx);
+        }
         self.set_overlay(here.overlay);
         for target in [
             saver::SaveTarget::Runs,

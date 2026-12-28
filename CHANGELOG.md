@@ -10,6 +10,8 @@ since your build.
 
 - In Hits, copy a local HTML file path or a server address for OBS, preview
   the overlay and see the browser source size. The file needs no server.
+- AutoHitCounter imports include practice mode, reset on new game, separate
+  timer shortcuts and the selected overlay, including older settings files.
 
 ### Changed
 

@@ -53,6 +53,9 @@ pub enum Action {
     Previous,
     Reset,
     SaveBest,
+    Practice,
+    StartTimer,
+    PauseTimer,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,6 +97,13 @@ pub struct Set {
     pub is_shipped: bool,
 }
 
+/// Only options that were explicitly saved by the other counter.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    pub practice: Option<bool>,
+    pub new_game: Option<bool>,
+}
+
 /// What one tool has.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
@@ -104,6 +114,7 @@ pub struct Found {
     /// The index of the run it was showing.
     pub current: Option<usize>,
     pub keys: Vec<Key>,
+    pub options: Options,
     pub designs: Vec<Design>,
     /// What can't be taken over.
     pub left: Vec<String>,
@@ -117,6 +128,7 @@ impl Found {
             sets: Vec::new(),
             current: None,
             keys: Vec::new(),
+            options: Options::default(),
             designs: Vec::new(),
             left: Vec::new(),
         }
@@ -124,7 +136,11 @@ impl Found {
 
     /// `None` if there's nothing to import.
     fn some(self) -> Option<Self> {
-        (!self.sets.is_empty() || !self.designs.is_empty()).then_some(self)
+        (!self.sets.is_empty()
+            || !self.designs.is_empty()
+            || !self.keys.is_empty()
+            || self.options != Options::default())
+        .then_some(self)
     }
 }
 
@@ -181,13 +197,17 @@ pub fn read(path: &Path) -> Result<Found> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let found = if is_kind("xml") && name != hcm::SAVE {
         hcm::file(path)?
-    } else if is_kind("json") && !name.ends_with("Profiles.json") {
+    } else if is_kind("json") && !matches!(&*name, "Profiles.json" | "DefaultProfiles.json") {
         ahc::file(path)?
     } else if folder.join(hcm::SAVE).is_file() {
         hcm::read(folder)?
-    } else if ["Profiles.json", "DefaultProfiles.json"]
-        .iter()
-        .any(|name| folder.join(name).is_file())
+    } else if name == "settings.txt"
+        && folder
+            .file_name()
+            .is_some_and(|name| name == "AutoHitCounter")
+        || ["Profiles.json", "DefaultProfiles.json"]
+            .iter()
+            .any(|name| folder.join(name).is_file())
     {
         ahc::read(folder, &[folder.to_owned()])?
     } else if folder.join("presets").is_dir() || folder.join("presets.toml").is_file() {

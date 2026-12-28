@@ -20,7 +20,7 @@ use veyveytool_core::{
     hits::{Counting, Kept, Preferences},
     route::game_id,
 };
-use veyveytool_hits::{Board, Look, Quick, Seen, Step, To, Watcher};
+use veyveytool_hits::{Board, Look, Quick, Seen, Step, TimerAction, To, Watcher};
 use veyveytool_runs::Run;
 
 pub(super) use {
@@ -415,7 +415,7 @@ impl Desktop {
         let is_changed = match change {
             Quick::Step(step) => self.hits.board.apply(run, step, now_ms()),
             Quick::Undo => self.hits.board.undo(run),
-            Quick::Pause | Quick::Timer | Quick::Run(_) => false,
+            Quick::Pause | Quick::Timer(_) | Quick::Run(_) => false,
         };
         if is_changed {
             self.hits_changed(cx);
@@ -445,8 +445,8 @@ impl Desktop {
                 if run.splits.is_empty() {
                     return Err(format!("{} has no splits yet", run.name));
                 }
-                if change == Quick::Timer {
-                    return (self.switch_timer(&run, cx))
+                if let Quick::Timer(action) = change {
+                    return (self.switch_timer(&run, action, cx))
                         .map(Into::into)
                         .map_err(Into::into);
                 }
@@ -499,9 +499,9 @@ impl Desktop {
             HitsAction::Do(Quick::Pause) => {
                 self.pause_hits(cx);
             }
-            HitsAction::Do(Quick::Timer) => {
+            HitsAction::Do(Quick::Timer(action)) => {
                 if let Some(run) = self.hit_run().cloned()
-                    && let Err(error) = self.switch_timer(&run, cx)
+                    && let Err(error) = self.switch_timer(&run, action, cx)
                 {
                     self.set_status(error.into(), true);
                 }

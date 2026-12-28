@@ -35,9 +35,18 @@ impl Desktop {
     pub(super) fn switch_timer(
         &mut self,
         run: &Run,
+        action: TimerAction,
         cx: &mut Context<Self>,
     ) -> Result<&'static str, &'static str> {
-        if self.is_timing(&run.key) {
+        let was_running = self.is_timing(&run.key);
+        if action.running(was_running) == was_running {
+            return Ok(if was_running {
+                "Timer already running"
+            } else {
+                "Timer already stopped"
+            });
+        }
+        if was_running {
             self.stop_timer(cx);
             return Ok("Time stopped");
         }

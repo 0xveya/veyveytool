@@ -22,6 +22,7 @@ pub struct Here {
     pub tallies: BTreeMap<String, Tally>,
     pub kept: core::Kept,
     pub hotkeys: Hotkeys,
+    pub preferences: core::Preferences,
     pub overlay: core::Overlay,
     pub library: Library,
 }
@@ -35,6 +36,7 @@ impl Here {
                 .load("hits")?
                 .unwrap_or_default(),
             hotkeys: Hotkeys::load()?,
+            preferences: core::Preferences::load()?,
             overlay: core::Overlay::load()?,
             library: library()?,
         })
@@ -45,6 +47,7 @@ impl Here {
         core::save_tallies(self.tallies)?;
         veyveytool_storage::session()?.set("hits", &self.kept)?;
         self.hotkeys.save()?;
+        self.preferences.save()?;
         self.overlay.save()
     }
 }
@@ -83,7 +86,14 @@ pub fn wanted(found: &Found) -> Vec<usize> {
     };
     match is(|set| !set.is_shipped) {
         none if none.is_empty() => is(|set| is_ours(&set.run.game)),
-        own => own,
+        mut own => {
+            if let Some(at) = found.current
+                && !own.contains(&at)
+            {
+                own.push(at);
+            }
+            own
+        }
     }
 }
 
@@ -96,6 +106,9 @@ pub fn detail(found: &Found) -> String {
     }
     if !found.designs.is_empty() {
         parts.push(counted(found.designs.len(), "overlay"));
+    }
+    if found.options != import::Options::default() {
+        parts.push("settings".into());
     }
     parts.join(", ")
 }
@@ -111,6 +124,9 @@ pub fn offer(found: &Found) -> Offer {
             if unused == 1 { "was" } else { "were" }
         ));
     }
+    for key in found.keys.iter().filter(|key| combo(key).is_none()) {
+        left.push(format!("Unsupported shortcut for {}", form(key.action).1));
+    }
     let runs = wanted.iter().map(|at| {
         let Set { run, tally, .. } = &found.sets[*at];
         let mut line = format!("{}, {}", run.name, counted(run.splits.len(), "split"));
@@ -125,12 +141,14 @@ pub fn offer(found: &Found) -> Offer {
     let keys = (found.keys.iter())
         .filter_map(|key| Some(format!("{} for \"{}\"", combo(key)?, form(key.action).1)));
     let designs = (found.designs.iter()).map(|design| format!("The overlay {}", design.name));
+    let options =
+        options(found).map(|(name, on)| format!("{name} {}", if on { "on" } else { "off" }));
     let place = found.at.display().to_string();
     Offer {
         id: format!("{}:{place}", found.tool.id()),
         title: found.tool.name().into(),
         detail: detail(found),
-        brings: runs.chain(keys).chain(designs).collect(),
+        brings: runs.chain(keys).chain(designs).chain(options).collect(),
         replaces: Vec::new(),
         left,
         is_guess: false,
@@ -152,7 +170,19 @@ pub fn replaces(found: &Found, here: &Here) -> Vec<String> {
         (!set.combo.is_empty() && Some(&set.combo) != combo(key).as_ref())
             .then(|| format!("{} for \"{name}\"", set.combo))
     });
-    runs.chain(keys).collect()
+    let settings = here.settings(found, true) != here.settings(found, false);
+    runs.chain(keys)
+        .chain(settings.then(|| "Hit counter settings".into()))
+        .collect()
+}
+
+fn options(found: &Found) -> impl Iterator<Item = (&'static str, bool)> {
+    [
+        found.options.practice.map(|on| ("Practice mode", on)),
+        found.options.new_game.map(|on| ("Reset on new game", on)),
+    ]
+    .into_iter()
+    .flatten()
 }
 
 fn combo(key: &Key) -> Option<String> {
@@ -160,7 +190,9 @@ fn combo(key: &Key) -> Option<String> {
     let mods = (held.into_iter())
         .filter(|(is_held, _)| *is_held)
         .fold(0, |mods, (_, key)| mods | key);
-    combo_from_vk(key.vk, mods)
+    veyveytool_hotkeys::combination(&combo_from_vk(key.vk, mods)?)
+        .ok()
+        .flatten()
 }
 
 /// Our own hotkey for something, with its name.
@@ -174,6 +206,9 @@ fn form(action: Action) -> (&'static str, &'static str) {
         Action::Previous => "previous",
         Action::Reset => "reset",
         Action::SaveBest => "save-best",
+        Action::Practice => "pause",
+        Action::StartTimer => "start-timer",
+        Action::PauseTimer => "pause-timer",
     };
     let known = veyveytool_hits::Quick::ALL.iter();
     known
@@ -253,6 +288,22 @@ impl Here {
             .position(|key| key.command == core::COMMAND && key.value.as_deref() == Some(form))
     }
 
+    fn settings(&self, found: &Found, replace: bool) -> core::Preferences {
+        let mut own = self.preferences;
+        let defaults = core::Preferences::default();
+        if let Some(on) = found.options.practice
+            && (replace || own.paused == defaults.paused)
+        {
+            own.paused = on;
+        }
+        if let Some(on) = found.options.new_game
+            && (replace || own.new_game == defaults.new_game)
+        {
+            own.new_game = on;
+        }
+        own
+    }
+
     /// Takes over the runs with these indices and everything else. What is
     /// set here stays, unless it may be replaced.
     pub fn take(&mut self, found: &Found, runs: &[usize], replace: bool, imported: &mut Imported) {
@@ -306,11 +357,16 @@ impl Here {
         if added > 0 {
             parts.push(counted(added, "run"));
         }
-        let keys = self.take_keys(found, replace);
+        let settings = self.settings(found, replace);
+        if settings != self.preferences {
+            self.preferences = settings;
+            parts.push("settings".into());
+        }
+        let keys = self.take_keys(found, replace, &mut imported.messages);
         if keys > 0 {
             parts.push(counted(keys, "hotkey"));
         }
-        let designs = self.take_designs(found, &mut imported.errors);
+        let designs = self.take_designs(found, replace, &mut imported.errors);
         if designs > 0 {
             parts.push(counted(designs, "overlay"));
         }
@@ -325,14 +381,23 @@ impl Here {
         imported.messages.push(message);
     }
 
-    fn take_keys(&mut self, found: &Found, replace: bool) -> usize {
+    fn take_keys(&mut self, found: &Found, replace: bool, messages: &mut Vec<String>) -> usize {
         let mut taken = 0;
         for key in &found.keys {
-            let Some(combo) = combo(key) else { continue };
-            let (value, _) = form(key.action);
+            let (value, name) = form(key.action);
+            let Some(combo) = combo(key) else {
+                messages.push(format!("Unsupported shortcut for {name}"));
+                continue;
+            };
             // Each key does one thing.
             let is_used = (self.hotkeys.entries.iter()).any(|own| own.combo == combo);
             if is_used {
+                if self
+                    .key(value)
+                    .is_none_or(|at| self.hotkeys.entries[at].combo != combo)
+                {
+                    messages.push(format!("Skipped {name}, {combo} is in use"));
+                }
                 continue;
             }
             match self.key(value) {
@@ -359,28 +424,39 @@ impl Here {
         taken
     }
 
-    fn take_designs(&mut self, found: &Found, errors: &mut Vec<String>) -> usize {
+    fn take_designs(&mut self, found: &Found, replace: bool, errors: &mut Vec<String>) -> usize {
         let mut taken = 0;
         let here = self.library.list();
         for design in &found.designs {
+            if design.feed == Feed::PeepoRun || design.page.as_os_str().is_empty() {
+                match self.take_look(design, replace) {
+                    Ok(is_new) => taken += usize::from(is_new),
+                    Err(error) => errors.push(format!("{}: {error:#}", design.name)),
+                }
+                continue;
+            }
             let feed = match design.feed {
                 Feed::AutoHitCounter => veyveytool_stream::Feed::AutoHitCounter,
                 Feed::HitCounterManager => veyveytool_stream::Feed::HitCounterManager,
-                // It writes its page itself, so ours looks like it.
-                Feed::PeepoRun => {
-                    match self.take_look(&design.style) {
-                        Ok(is_new) => taken += usize::from(is_new),
-                        Err(error) => errors.push(format!("{}: {error:#}", design.name)),
-                    }
-                    continue;
-                }
+                Feed::PeepoRun => continue,
             };
             let own = (here.iter()).find(|own| own.name == design.name.trim() && own.feed == feed);
-            if own.is_some_and(|own| self.library.is_same(own, &design.folder, &design.page)) {
+            if let Some(own) = own
+                && self.library.is_same(own, &design.folder, &design.page)
+            {
+                if replace && own.style != design.style {
+                    let mut updated = own.clone();
+                    updated.style.clone_from(&design.style);
+                    match self.library.save(&updated) {
+                        Ok(()) => taken += 1,
+                        Err(error) => errors.push(format!("{}: {error:#}", design.name)),
+                    }
+                }
                 continue;
             }
-            // A newer page keeps what was set here.
-            let style = own.map_or_else(|| design.style.clone(), |own| own.style.clone());
+            let style = own
+                .filter(|_| !replace)
+                .map_or_else(|| design.style.clone(), |own| own.style.clone());
             let added = (self.library).add(&design.name, feed, &design.folder, &design.page, style);
             match added {
                 Ok(design) => {
@@ -396,16 +472,23 @@ impl Here {
     }
 
     /// Whether our own page didn't look like this yet.
-    fn take_look(&mut self, theme: &serde_json::Value) -> Result<bool> {
-        let mut design = self.library.get("peeporun")?;
-        let is_new = !design.style.is_object();
-        if is_new {
-            design.style = serde_json::json!({});
+    fn take_look(&mut self, source: &import::Design, replace: bool) -> Result<bool> {
+        let theme = &source.style;
+        let (id, style) = if source.feed == Feed::AutoHitCounter {
+            ("autohitcounter", basic_style(theme))
+        } else {
+            let mut style = serde_json::json!({});
             for (from, to) in [("accent_color", "accent"), ("show_pb", "best")] {
                 if !theme[from].is_null() {
-                    design.style[to] = theme[from].clone();
+                    style[to] = theme[from].clone();
                 }
             }
+            ("peeporun", style)
+        };
+        let mut design = self.library.get(id)?;
+        let is_new = !design.style.is_object() || (replace && style != design.style);
+        if is_new {
+            design.style = style;
             self.library.save(&design)?;
         }
         if self.overlay.design.is_empty() {
@@ -413,6 +496,41 @@ impl Here {
         }
         Ok(is_new)
     }
+}
+
+/// Only the built-in page's options, never CSS from a third-party page.
+fn basic_style(theme: &serde_json::Value) -> serde_json::Value {
+    let mut style = serde_json::json!({});
+    for (from, to) in [
+        ("showAttempts", "attempts"),
+        ("showDiff", "ahead"),
+        ("showPb", "best"),
+        ("showIgt", "time"),
+        ("showTitle", "title"),
+        ("showProgressBar", "bar"),
+        ("showRunComplete", "finished"),
+        ("fontFamily", "font"),
+        ("fontSize", "size"),
+        ("currentSplitBorderColor", "clean"),
+        ("currentSplitHitBorderColor", "hit"),
+        ("igtColor", "accent"),
+    ] {
+        if !theme[from].is_null() {
+            style[to] = theme[from].clone();
+        }
+    }
+    if let Some(alpha) = theme["backgroundOpacity"].as_f64() {
+        style["plate"] = ((alpha.clamp(0., 1.) * 100.).round() as u32).into();
+    }
+    if let (Some(before), Some(after)) =
+        (theme["prevSplits"].as_u64(), theme["nextSplits"].as_u64())
+    {
+        style["rows"] = before.saturating_add(after).saturating_add(1).into();
+    }
+    if let Some(mode) = theme["groupCollapseMode"].as_u64() {
+        style["areas"] = if mode == 2 { "headings" } else { "fold" }.into();
+    }
+    style
 }
 
 /// Takes all of it over while the app isn't open.
@@ -434,6 +552,7 @@ mod tests {
             tallies: BTreeMap::new(),
             kept: core::Kept::default(),
             hotkeys: Hotkeys::default(),
+            preferences: core::Preferences::default(),
             overlay: core::Overlay::default(),
             library: Library::new(folder),
         }
@@ -565,6 +684,36 @@ mod tests {
         assert_eq!((&new.style, new.version), (&own.style, own.version + 1));
         assert!(done.messages[3].ends_with("imported 1 overlay"));
         assert!(done.errors.is_empty(), "{:?}", done.errors);
+    }
+
+    #[test]
+    fn counter_settings_and_shortcuts_without_the_original_page() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path().join("AutoHitCounter");
+        std::fs::create_dir(&folder).unwrap();
+        let path = folder.join("settings.txt");
+        std::fs::write(&path, "PracticeMode=True\nAutoResetOnNewGameStart=False\nOverlayWidth=300\nBackgroundOpacity=0.45\nShowPb=False\nHotkeyActionIds=TogglePracticeMode=F9;StartTimer=F5;PauseTimer=F6;Reset=A").unwrap();
+        let found = import::read(&path).unwrap();
+        let mut here = here(&folder);
+        let mut done = Imported::default();
+        here.take(&found, &[], false, &mut done);
+        assert!(here.preferences.paused);
+        assert!(!here.preferences.new_game);
+        let design = here.library.get(&here.overlay.design).unwrap();
+        assert_eq!(design.style, serde_json::json!({"best":false,"plate":45}));
+        assert_eq!(here.hotkeys.entries.len(), 3);
+        for (action, combo) in [
+            ("pause", "F9"),
+            ("start-timer", "F5"),
+            ("pause-timer", "F6"),
+        ] {
+            assert_eq!(here.hotkeys.entries[here.key(action).unwrap()].combo, combo);
+        }
+        assert!(
+            done.messages
+                .iter()
+                .any(|message| message.contains("Unsupported shortcut"))
+        );
     }
 
     #[test]

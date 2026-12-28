@@ -5,6 +5,7 @@ use super::{Action, Design, Feed, Found, Key, Set, Tool, best, count, game, prog
 use crate::{Mark, Tally};
 use anyhow::{Context, Result};
 use serde::Deserialize;
+use serde_json::Value;
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
@@ -22,6 +23,7 @@ struct Profile {
     attempt_count: i64,
     distance_pb: i64,
     saved_run: Option<SavedRun>,
+    game_settings: Option<BTreeMap<String, bool>>,
 }
 
 impl Default for Profile {
@@ -33,6 +35,7 @@ impl Default for Profile {
             attempt_count: 0,
             distance_pb: -1,
             saved_run: None,
+            game_settings: None,
         }
     }
 }
@@ -86,7 +89,7 @@ pub fn read(folder: &Path, unpacked: &[PathBuf]) -> Result<Option<Found>> {
             for profile in profiles {
                 let is_current = setting("LastSelectedGame") == name
                     && Some(setting("LastSelectedProfile")) == profile.name.as_deref();
-                if let Some(set) = set(name, profile, is_old) {
+                if let Some(set) = set(name, profile, is_old, &mut found.left) {
                     if is_current {
                         found.current = Some(found.sets.len());
                     }
@@ -97,43 +100,104 @@ pub fn read(folder: &Path, unpacked: &[PathBuf]) -> Result<Option<Found>> {
     }
     found.keys = keys(setting("HotkeyActionIds"), &mut found.left);
 
-    let page = unpacked.iter().find(|folder| {
-        folder.join("Overlay.html").is_file() && folder.join("DefaultProfiles.json").is_file()
+    let flag = |key| match setting(key).to_ascii_lowercase().as_str() {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    };
+    found.options.practice = flag("PracticeMode");
+    found.options.new_game = flag("AutoResetOnNewGameStart");
+    if settings.contains_key("EnableHotkeys") {
+        found
+            .left
+            .push("Hotkey activation, focus and blocking rules".into());
+    }
+    if flag("ExternalIntegrationEnabled") == Some(true) {
+        found
+            .left
+            .push("External hit reporting and runner ID".into());
+    }
+    if settings.contains_key("ThemeMode") || settings.contains_key("AlwaysOnTop") {
+        found
+            .left
+            .push("Window, editor, update and game launch settings".into());
+    }
+    designs(&mut found, &settings, unpacked);
+    Ok(found.some())
+}
+
+fn designs(found: &mut Found, settings: &HashMap<String, String>, unpacked: &[PathBuf]) {
+    let page = std::iter::once(&found.at).chain(unpacked).find(|folder| {
+        (*folder == &found.at || folder.join("DefaultProfiles.json").is_file())
+            && folder.join("Overlay.html").is_file()
     });
-    let mut styles: Vec<_> = fs::read_dir(folder.join("overlay-profiles"))
+    let selected = settings
+        .get("SelectedOverlayProfile")
+        .map_or("Default", String::as_str);
+    let mut styles: Vec<_> = fs::read_dir(found.at.join("overlay-profiles"))
         .into_iter()
         .flatten()
         .flatten()
         .map(|entry| entry.path())
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension == "json")
-        })
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
         .collect();
-    styles.sort();
-    match page {
-        Some(folder) => {
-            for path in styles {
-                let Ok(style) = text(&path).and_then(|text| Ok(serde_json::from_str(&text)?))
-                else {
-                    found.left.push(format!("{} can't be read", path.display()));
-                    continue;
-                };
-                found.designs.push(Design {
-                    name: stem(&path),
-                    feed: Feed::AutoHitCounter,
-                    folder: folder.clone(),
-                    page: "Overlay.html".into(),
-                    style,
-                });
-            }
+    styles.sort_by_key(|path| (stem(path) != selected, path.clone()));
+    let mut looks = Vec::new();
+    for path in styles {
+        match text(&path).and_then(|text| Ok(serde_json::from_str(&text)?)) {
+            Ok(style @ Value::Object(_)) => looks.push((stem(&path), style)),
+            _ => found.left.push(format!("{} can't be read", path.display())),
         }
-        None if !styles.is_empty() => found.left.push(
-            "The looks of its overlay, as Overlay.html wasn't found next to the program".into(),
-        ),
-        None => {}
     }
-    Ok(found.some())
+    if looks.is_empty() && settings.contains_key("OverlayWidth") {
+        looks.push(("Default".into(), legacy_style(settings)));
+    }
+    for (name, style) in looks {
+        let Some(folder) = page else {
+            found.left.push("Full overlay styles need AutoHitCounter's Overlay.html. Only the selected look's basic settings carry over".into());
+            found.designs.push(Design {
+                name,
+                feed: Feed::AutoHitCounter,
+                folder: found.at.clone(),
+                page: PathBuf::new(),
+                style,
+            });
+            break;
+        };
+        found.designs.push(Design {
+            name,
+            feed: Feed::AutoHitCounter,
+            folder: folder.clone(),
+            page: "Overlay.html".into(),
+            style,
+        });
+    }
+}
+
+/// Version 1.0 stored the page's options beside private settings. Only
+/// pass the fields of its OverlayConfig to the page.
+fn legacy_style(settings: &HashMap<String, String>) -> Value {
+    const FIELDS: &str = "ShowAttempts PrevSplits NextSplits ShowDiff ShowPb ShowIgt
+        OverlayWidth OverlayHeight ShowProgress ShowFooterTotals TableMode BackgroundOpacity
+        FontFamily FontSize RowHeight FontBold FontItalic FontUnderline IgtFontFamily IgtFontSize
+        HeaderTextColor AttemptsZeroColor AttemptsActiveColor SplitNameColor GroupNameColor
+        HitsZeroColor HitsActiveColor PbColor DiffPosColor DiffNegColor DiffZeroColor RowHitColor
+        RowClearedColor AlternatingRows CurrentSplitColor CurrentSplitBorderColor CurrentSplitHitColor
+        CurrentSplitHitBorderColor IgtColor RunCompleteBannerColor SplitNameOnHitColor SplitNameOnHitlessColor";
+    let fields = FIELDS.split_whitespace().filter_map(|field| {
+        let text = settings.get(field)?;
+        let value = match text.as_str() {
+            "True" => Value::Bool(true),
+            "False" => Value::Bool(false),
+            _ => text
+                .parse::<serde_json::Number>()
+                .map_or_else(|_| Value::String(text.clone()), Value::Number),
+        };
+        let mut name = field.to_owned();
+        name[..1].make_ascii_lowercase();
+        Some((name, value))
+    });
+    Value::Object(fields.collect())
 }
 
 fn stem(path: &Path) -> String {
@@ -147,7 +211,10 @@ pub fn file(path: &Path) -> Result<Option<Found>> {
     let profiles: serde_json::Value = serde_json::from_str(&text(path)?)
         .with_context(|| format!("{} isn't from AutoHitCounter", path.display()))?;
     let games = match profiles {
-        serde_json::Value::Object(games) => games.into_iter().collect(),
+        profile @ Value::Object(_) if profile["Splits"].is_array() => {
+            vec![(String::new(), Value::Array(vec![profile]))]
+        }
+        Value::Object(games) => games.into_iter().collect(),
         profiles => vec![(String::new(), profiles)],
     };
     for (name, profiles) in games {
@@ -157,7 +224,12 @@ pub fn file(path: &Path) -> Result<Option<Found>> {
             .sets
             .extend(profiles.into_iter().filter_map(|mut profile| {
                 let own = profile.game_name.take();
-                set(own.as_deref().unwrap_or(&name), profile, false)
+                set(
+                    own.as_deref().unwrap_or(&name),
+                    profile,
+                    false,
+                    &mut found.left,
+                )
             }));
     }
     Ok(found.some())
@@ -189,7 +261,15 @@ fn settings(folder: &Path) -> HashMap<String, String> {
         .collect()
 }
 
-fn set(game_name: &str, profile: Profile, is_old: bool) -> Option<Set> {
+fn set(game_name: &str, profile: Profile, is_old: bool, left: &mut Vec<String>) -> Option<Set> {
+    for (key, enabled) in profile.game_settings.into_iter().flatten() {
+        if enabled {
+            left.push(format!(
+                "{}: {key}",
+                profile.name.as_deref().unwrap_or(game_name)
+            ));
+        }
+    }
     let id = game(game_name);
     let entries = profile.splits?;
     let mut headings: BTreeMap<String, String> = BTreeMap::new();
@@ -199,7 +279,11 @@ fn set(game_name: &str, profile: Profile, is_old: bool) -> Option<Set> {
     // For each of its rows the split it's at.
     let mut rows = Vec::new();
     for (row, entry) in entries.into_iter().enumerate() {
-        let label = (entry.display_name.or(entry.name)).filter(|name| !name.trim().is_empty());
+        let label = entry
+            .display_name
+            .filter(|name| !name.trim().is_empty())
+            .or(entry.name)
+            .filter(|name| !name.trim().is_empty());
         let name = label.unwrap_or_else(|| format!("Split {}", row + 1));
         rows.push(splits.len());
         if entry.r#type == Some(0) {
@@ -227,7 +311,10 @@ fn set(game_name: &str, profile: Profile, is_old: bool) -> Option<Set> {
         return None;
     }
     let name = profile.name.unwrap_or_else(|| "Unnamed".into());
-    let is_shipped = SHIPPED.contains(&(game_name, name.as_str()));
+    let is_shipped = SHIPPED.contains(&(game_name, name.as_str()))
+        && splits.iter().all(|split| split.note.is_empty())
+        && profile.saved_run.is_none()
+        && profile.distance_pb < 0;
     let mut run = Run::with(name, splits);
     id.clone_into(&mut run.game);
     if id.is_empty() {
@@ -310,6 +397,9 @@ fn keys(text: &str, left: &mut Vec<String>) -> Vec<Key> {
             "Reset" => Action::Reset,
             "IncrementHit" => Action::AddHit,
             "DecrementHit" => Action::RemoveHit,
+            "TogglePracticeMode" => Action::Practice,
+            "StartTimer" => Action::StartTimer,
+            "PauseTimer" => Action::PauseTimer,
             _ => {
                 if !combination.trim().is_empty() {
                     left.push(format!("The hotkey for {}", words(name.trim())));
@@ -500,10 +590,11 @@ mod tests {
             found.keys,
             [
                 key(Action::Next, 0x61, false, false),
-                key(Action::AddHit, 0x32, true, true)
+                key(Action::AddHit, 0x32, true, true),
+                key(Action::StartTimer, 0x74, false, false)
             ]
         );
-        assert_eq!(found.left.len(), 3, "{:?}", found.left);
+        assert_eq!(found.left.len(), 2, "{:?}", found.left);
 
         // With the program next to it, its page comes along.
         write("Overlay.html", "<html>");
@@ -514,6 +605,33 @@ mod tests {
         assert_eq!(found.designs.len(), 1);
         assert_eq!(found.designs[0].name, "Default");
         assert_eq!(found.designs[0].style["ShowPb"], true);
+    }
+
+    #[test]
+    fn selected_overlay_precedes_the_default_and_legacy_settings() {
+        let place = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| fs::write(place.path().join(name), text).unwrap();
+        write("Overlay.html", "<html>");
+        write(
+            "settings.txt",
+            "SelectedOverlayProfile=Mine
+OverlayWidth=300
+ShowPb=True
+ExternalIntegrationUserIdentifier=private",
+        );
+        let found = || read(place.path(), &[]).unwrap().unwrap();
+        assert_eq!(
+            found().designs[0].style,
+            serde_json::json!({"overlayWidth":300,"showPb":true})
+        );
+
+        fs::create_dir(place.path().join("overlay-profiles")).unwrap();
+        write("overlay-profiles/Default.json", "{}");
+        write("overlay-profiles/Mine.json", r#"{"overlayWidth":420}"#);
+        let designs = found().designs;
+        assert_eq!(designs.len(), 2);
+        assert_eq!(designs[0].name, "Mine");
+        assert_eq!(designs[0].style["overlayWidth"], 420);
     }
 
     #[test]

@@ -12,7 +12,7 @@ use veyveytool_hits::{Look, Rules, Tally};
 
 pub const COMMAND: &str = "hits";
 /// Argument forms accepted by [`COMMAND`], for `command list`.
-pub const ARGUMENT: &str = "add|remove|add-on-the-way|remove-on-the-way|next|previous|undo|reset|save-best|next-run|previous-run|run NAME";
+pub const ARGUMENT: &str = "add|remove|add-on-the-way|remove-on-the-way|next|previous|undo|reset|save-best|pause|timer|start-timer|pause-timer|next-run|previous-run|run NAME";
 
 /// What is counted on its own, and how.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]

@@ -9,9 +9,26 @@ pub enum Quick {
     /// Leave the game's hits and splits alone, or count them again.
     Pause,
     /// Start or stop the time by hand.
-    Timer,
+    Timer(TimerAction),
     /// Count in another run.
     Run(To),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimerAction {
+    Toggle,
+    Start,
+    Pause,
+}
+
+impl TimerAction {
+    pub fn running(self, was_running: bool) -> bool {
+        match self {
+            Self::Toggle => !was_running,
+            Self::Start => true,
+            Self::Pause => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,7 +41,7 @@ pub enum To {
 
 impl Quick {
     /// Every form a hotkey can be bound to, and what to call it.
-    pub const ALL: [(&str, &str); 13] = [
+    pub const ALL: [(&str, &str); 15] = [
         ("add", "Add a hit"),
         ("remove", "Remove a hit"),
         ("add-on-the-way", "Add a hit on the way"),
@@ -36,6 +53,8 @@ impl Quick {
         ("save-best", "Save the attempt as the best"),
         ("pause", "Pause the counting, to practice"),
         ("timer", "Start or stop the time"),
+        ("start-timer", "Start the timer"),
+        ("pause-timer", "Pause the timer"),
         ("next-run", "Next run"),
         ("previous-run", "Previous run"),
     ];
@@ -55,7 +74,9 @@ impl Quick {
                 "previous" | "prev" => Step::Previous,
                 "undo" => return Ok(Self::Undo),
                 "pause" => return Ok(Self::Pause),
-                "timer" => return Ok(Self::Timer),
+                "timer" => return Ok(Self::Timer(TimerAction::Toggle)),
+                "start-timer" => return Ok(Self::Timer(TimerAction::Start)),
+                "pause-timer" => return Ok(Self::Timer(TimerAction::Pause)),
                 "reset" => Step::Reset,
                 "save-best" => Step::SaveBest,
                 "next-run" => return Ok(Self::Run(To::Next)),
@@ -66,5 +87,22 @@ impl Quick {
                 ),
             },
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn separate_timer_keys_never_toggle() {
+        for (name, expected) in [("start-timer", true), ("pause-timer", false)] {
+            let Quick::Timer(action) = Quick::parse(name).unwrap() else {
+                panic!()
+            };
+            for running in [true, false] {
+                assert_eq!(action.running(running), expected);
+            }
+        }
     }
 }

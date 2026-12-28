@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use veyveytool_runs::Run;
 pub use {
     look::{Area, Areas, Color, Column, Look, Paint, Total},
-    quick::{Quick, To},
+    quick::{Quick, TimerAction, To},
     tally::{Attempt, Best, Hit, Mark, PAST_LIMIT, Past, Tally},
     watch::{Rules, Seen, Step, Watcher},
 };

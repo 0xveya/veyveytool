@@ -604,7 +604,7 @@ impl Desktop {
                         "hits-timer",
                         if running { "pause" } else { "play" },
                         tip("timer"),
-                        Action::Hits(HitsAction::Do(Quick::Timer)),
+                        Action::Hits(HitsAction::Do(Quick::Timer(TimerAction::Toggle))),
                         !tally.now.is_done,
                         cx,
                     )
