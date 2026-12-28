@@ -253,7 +253,9 @@ impl Desktop {
 
     /// The canvas that is on screen and listening for its keys, if any.
     fn active_canvas(&self) -> Option<u64> {
-        self.workspaces.open.filter(|id| self.shows_canvas(*id))
+        (self.workspaces.open)
+            .or_else(|| self.shown_home_workspace())
+            .filter(|id| self.shows_canvas(*id))
     }
 
     /// Whether workspace `id` is a canvas, and not hidden by a maximized pane.

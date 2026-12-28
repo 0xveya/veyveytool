@@ -5,7 +5,7 @@ use veyveytool_core::{
     home::{Home, Screen},
     layout::Layout,
     route::game_id,
-    workspace::{BrowserPane, ControlPane, MapPane},
+    workspace::{BrowserPane, ControlPane, MapPane, TargetPanel},
 };
 use veyveytool_runs::Run;
 
@@ -61,6 +61,9 @@ pub(super) enum HomeAction {
     AddRun {
         ready: bool,
     },
+    /// This workspace is Home from now on, or a new one.
+    UseWorkspace(Option<u64>),
+    PickWorkspace,
 }
 
 pub(super) fn game_by_id(id: &str) -> Option<Game> {
@@ -103,6 +106,26 @@ fn run_layout(game: Game) -> Layout<Slot> {
     )
 }
 
+/// What Home starts as when it's a workspace.
+fn home_layout(game: Game) -> Layout<Slot> {
+    let target = Slot::pane(
+        FeatureContext {
+            game,
+            section: Section::Target,
+        },
+        Pane::Control(ControlPane::Target(TargetPanel::Overview)),
+    );
+    let mut layout = run_layout(game);
+    if let Layout::Split { b, .. } = &mut layout
+        && let Layout::Split { a, .. } = &mut **b
+        && let Layout::Split { ratio, b, .. } = &mut **a
+    {
+        *ratio = 0.75;
+        **b = Layout::Pane { value: target };
+    }
+    layout
+}
+
 impl Desktop {
     pub(super) fn home_action(
         &mut self,
@@ -131,6 +154,25 @@ impl Desktop {
                     hits::HitsAction::NewRun
                 };
                 self.action(Action::Hits(add), window, cx);
+            }
+            HomeAction::UseWorkspace(id) => {
+                let id = id.unwrap_or_else(|| self.make_home_workspace(cx));
+                self.use_as_home(id, cx);
+            }
+            HomeAction::PickWorkspace => {
+                let mut items = self.workspace_items();
+                for item in &mut items {
+                    if let Action::OpenCustom(id) = item.action {
+                        item.action = Action::Home(HomeAction::UseWorkspace(Some(id)));
+                    }
+                }
+                items.push(PickItem {
+                    title: "New workspace".into(),
+                    detail: format!("For {}", self.context().game),
+                    action: Action::Home(HomeAction::UseWorkspace(None)),
+                    game: None,
+                });
+                self.open_picker(items, "Use a workspace as Home…", window, cx);
             }
         }
         cx.notify();
@@ -269,6 +311,50 @@ impl Desktop {
         }
         self.save_now(saver::SaveTarget::Workspaces, cx);
         id
+    }
+
+    /// A workspace for Home in the game that is open.
+    fn make_home_workspace(&mut self, cx: &mut Context<Self>) -> u64 {
+        let game = self.context().game;
+        self.make_workspace(game, ("Main".into(), "home"), None, home_layout(game), cx)
+    }
+
+    fn use_as_home(&mut self, id: u64, cx: &mut Context<Self>) {
+        let game = game_id(self.context().game).to_owned();
+        self.home.settings.workspaces.insert(game, id);
+        self.save_now(saver::SaveTarget::Home, cx);
+    }
+
+    /// The workspace that is Home in the game that is open, if there is one.
+    pub(super) fn chosen_home_workspace(&self) -> Option<u64> {
+        let id = (self.home.settings.workspaces).get(game_id(self.context().game));
+        id.copied()
+            .filter(|id| self.workspaces.store.get(*id).is_some())
+    }
+
+    /// [`Self::chosen_home_workspace`], made the first time.
+    pub(super) fn home_workspace(&mut self, cx: &mut Context<Self>) -> Option<u64> {
+        if !self.persistence.stores_loaded {
+            return None;
+        }
+        if let Some(id) = self.chosen_home_workspace() {
+            return Some(id);
+        }
+        // They couldn't be read, so a new one wouldn't be kept.
+        if (self.persistence.load_failed).contains(&saver::SaveTarget::Workspaces) {
+            return None;
+        }
+        let id = self.make_home_workspace(cx);
+        self.use_as_home(id, cx);
+        Some(id)
+    }
+
+    /// Whether Home shows this workspace now.
+    pub(super) fn shown_home_workspace(&self) -> Option<u64> {
+        let is_home = self.workspaces.open.is_none()
+            && self.workspace.location.tab == Tab::Home
+            && self.home.settings.screen == Screen::Workspace;
+        self.chosen_home_workspace().filter(|_| is_home)
     }
 
     /// Opens everything a run needs: its game, its splits, the save of the

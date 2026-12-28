@@ -1,6 +1,7 @@
 //! Which screen Home is.
 use crate::config;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 pub(crate) const FILE: &str = "home.toml";
 
@@ -10,14 +11,17 @@ pub enum Screen {
     /// A run to pick, with everything set up for it.
     #[default]
     Runs,
+    /// A workspace.
+    Workspace,
 }
 
 impl Screen {
-    pub const ALL: [Self; 1] = [Self::Runs];
+    pub const ALL: [Self; 2] = [Self::Runs, Self::Workspace];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Runs => "Runs",
+            Self::Workspace => "Workspace",
         }
     }
 }
@@ -28,6 +32,9 @@ pub struct Home {
     pub screen: Screen,
     /// Setting up a run loads the save of its split.
     pub loads_save: bool,
+    /// The workspaces that are Home, by the id of the game.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub workspaces: BTreeMap<String, u64>,
 }
 
 impl Default for Home {
@@ -35,6 +42,7 @@ impl Default for Home {
         Self {
             screen: Screen::default(),
             loads_save: true,
+            workspaces: BTreeMap::new(),
         }
     }
 }
@@ -55,9 +63,10 @@ mod tests {
 
     #[test]
     fn an_older_file_keeps_the_defaults_for_the_rest() {
-        let home: Home = toml::from_str("screen = \"runs\"").unwrap();
-        assert_eq!(home.screen, Screen::Runs);
+        let mut home: Home = toml::from_str("screen = \"workspace\"").unwrap();
+        assert_eq!(home.screen, Screen::Workspace);
         assert!(home.loads_save);
+        home.workspaces.insert("er".into(), 3);
         let again: Home = toml::from_str(&toml::to_string(&home).unwrap()).unwrap();
         assert_eq!(again, home);
     }

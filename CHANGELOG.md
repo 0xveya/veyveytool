@@ -37,8 +37,11 @@ since your build.
 - Dark Souls II fights have Blocks and List too: every state with its questions,
   its attacks and the state it goes on in. A click on a state goes there. Code
   shows them beside the script.
-- Home shows your runs: pick one, and Set up opens its game, its splits, the save
-  of the split you are at and a workspace for it, which is made if there is none.
+- Home has two screens now, to choose from in its header; the one you pick
+  stays. **Runs**: pick a run, and Set up opens its game, its splits, the save of
+  the split you are at and a workspace for it, which is made if there is none.
+- **Workspace**: Home is a workspace of your own. It starts with your splits,
+  saves, target and notes; change its panes or use another workspace instead.
 
 ### Changed
 

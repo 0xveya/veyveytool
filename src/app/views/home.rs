@@ -1,6 +1,7 @@
 //! Home: one of a few screens, chosen in its header.
 mod runs;
 mod status;
+mod workspace;
 
 pub(in crate::app) use status::processes_of;
 
@@ -14,6 +15,7 @@ const WIDE: f32 = 820.;
 fn screen_icon(screen: Screen) -> &'static str {
     match screen {
         Screen::Runs => "hits",
+        Screen::Workspace => "dashboard",
     }
 }
 
@@ -43,11 +45,13 @@ impl Desktop {
         let room = scale::units(window.viewport_size().width) - self.sidebar_width(window);
         let body = match screen {
             Screen::Runs => self.home_runs(room, cx),
+            Screen::Workspace => self.home_panes(window, cx),
         };
         let header = page_header()
             .child(page_title("Home"))
             .child(self.home_switch(room, cx))
             .child(div().flex_1())
+            .children((screen == Screen::Workspace).then(|| self.home_panes_menu(room, cx)))
             .child(self.home_status(room < WIDE, cx));
         column()
             .flex_1()
