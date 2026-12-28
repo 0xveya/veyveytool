@@ -1,7 +1,9 @@
 //! [AutoHitCounter](https://github.com/borgCode/AutoHitCounter) keeps its
 //! profiles as JSON in `%APPDATA%\AutoHitCounter`, and the ones it comes with
 //! and its page next to the program.
-use super::{Action, Design, Feed, Found, Key, Set, Tool, best, count, game, progress, text};
+use super::{
+    Action, Design, Feed, Found, Key, Sending, Set, Tool, best, count, game, progress, text,
+};
 use crate::{Mark, Tally};
 use anyhow::{Context, Result};
 use serde::Deserialize;
@@ -114,10 +116,12 @@ pub fn read(folder: &Path, unpacked: &[PathBuf]) -> Result<Option<Found>> {
     }
     found.options.practice = flag("PracticeMode");
     found.options.new_game = flag("AutoResetOnNewGameStart");
-    if flag("ExternalIntegrationEnabled") == Some(true) {
-        found
-            .left
-            .push("External hit reporting and runner ID".into());
+    let address = setting("ExternalIntegrationEndpointUrl").trim();
+    if flag("ExternalIntegrationEnabled") == Some(true) && !address.is_empty() {
+        found.sending = Some(Sending {
+            address: address.into(),
+            user: setting("ExternalIntegrationUserIdentifier").trim().into(),
+        });
     }
     let tweaks = TWEAKS.iter().filter(|(key, _)| flag(key) == Some(true));
     found
@@ -644,17 +648,29 @@ mod tests {
             read(place.path(), &[]).unwrap().unwrap()
         };
         let on = found(
-            "HotkeyActionIds=NextSplit=F5\nEnableHotkeys=True\nGlobalHotkeys=False\n\
+            "ExternalIntegrationEnabled=False\nExternalIntegrationEndpointUrl=https://a.example\n\
+             HotkeyActionIds=NextSplit=F5\nEnableHotkeys=True\nGlobalHotkeys=False\n\
              BlockHotkeysFromGame=True\nERNoLogo=True\nAlwaysOnTop=False",
         );
         assert_eq!(on.keys.len(), 1);
         assert_eq!(on.options.keys_only_in_game, Some(true));
         assert_eq!(on.options.shares_keys, Some(false));
         assert_eq!(on.left, ["No Logo for Elden Ring"]);
+        assert_eq!(on.sending, None);
         let off = found("HotkeyActionIds=NextSplit=F5\nEnableHotkeys=False\nPracticeMode=False");
         assert!(off.keys.is_empty());
         assert_eq!(off.options.shares_keys, None);
         assert_eq!(off.left, ["Hotkeys, which are off there"]);
+
+        let sending = found(
+            "ExternalIntegrationEnabled=True\nExternalIntegrationEndpointUrl=https://a.example/h?a=b\n\
+             ExternalIntegrationUserIdentifier=me",
+        );
+        let told = sending.sending.unwrap();
+        assert_eq!(
+            (&*told.address, &*told.user),
+            ("https://a.example/h?a=b", "me")
+        );
     }
 
     #[test]

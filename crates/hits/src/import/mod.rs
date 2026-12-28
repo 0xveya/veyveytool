@@ -108,6 +108,14 @@ pub struct Options {
     pub shares_keys: Option<bool>,
 }
 
+/// Where a tool told about each hit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sending {
+    pub address: String,
+    /// Who plays, as they call themselves there.
+    pub user: String,
+}
+
 /// What one tool has.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
@@ -119,6 +127,7 @@ pub struct Found {
     pub current: Option<usize>,
     pub keys: Vec<Key>,
     pub options: Options,
+    pub sending: Option<Sending>,
     pub designs: Vec<Design>,
     /// What can't be taken over.
     pub left: Vec<String>,
@@ -133,6 +142,7 @@ impl Found {
             current: None,
             keys: Vec::new(),
             options: Options::default(),
+            sending: None,
             designs: Vec::new(),
             left: Vec::new(),
         }
@@ -143,6 +153,7 @@ impl Found {
         (!self.sets.is_empty()
             || !self.designs.is_empty()
             || !self.keys.is_empty()
+            || self.sending.is_some()
             || self.options != Options::default())
         .then_some(self)
     }

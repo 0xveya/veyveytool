@@ -84,6 +84,7 @@ impl Desktop {
             && found.designs.is_empty()
             && found.keys.is_empty()
             && found.options == Default::default()
+            && found.sending.is_none()
         {
             self.import_counter(&found, Some(0), cx);
             return;
@@ -159,6 +160,7 @@ impl Desktop {
             hotkeys: self.hotkeys.config.clone(),
             preferences: self.hits.preferences,
             overlay: self.hits.overlay.settings().clone(),
+            sending: self.hits.sending.settings.clone(),
             library: library()?,
         })
     }
@@ -188,6 +190,7 @@ impl Desktop {
                 single = found.clone();
                 single.keys.clear();
                 single.options = Default::default();
+                single.sending = None;
                 single.designs.clear();
                 (&single, vec![at])
             }
@@ -209,6 +212,9 @@ impl Desktop {
         self.hotkeys.config = here.hotkeys;
         if here.preferences != self.hits.preferences {
             self.set_hit_preferences(here.preferences, cx);
+        }
+        if here.sending != self.hits.sending.settings {
+            self.set_sending(|settings| *settings = here.sending, cx);
         }
         self.set_overlay(here.overlay);
         for target in [

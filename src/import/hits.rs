@@ -24,6 +24,7 @@ pub struct Here {
     pub hotkeys: Hotkeys,
     pub preferences: core::Preferences,
     pub overlay: core::Overlay,
+    pub sending: core::Sending,
     pub library: Library,
 }
 
@@ -38,6 +39,7 @@ impl Here {
             hotkeys: Hotkeys::load()?,
             preferences: core::Preferences::load()?,
             overlay: core::Overlay::load()?,
+            sending: core::Sending::load()?,
             library: library()?,
         })
     }
@@ -48,6 +50,7 @@ impl Here {
         veyveytool_storage::session()?.set("hits", &self.kept)?;
         self.hotkeys.save()?;
         self.preferences.save()?;
+        self.sending.save()?;
         self.overlay.save()
     }
 }
@@ -107,7 +110,7 @@ pub fn detail(found: &Found) -> String {
     if !found.designs.is_empty() {
         parts.push(counted(found.designs.len(), "overlay"));
     }
-    if found.options != import::Options::default() {
+    if found.options != import::Options::default() || sending(found).is_some() {
         parts.push("settings".into());
     }
     parts.join(", ")
@@ -143,12 +146,17 @@ pub fn offer(found: &Found) -> Offer {
     let designs = (found.designs.iter()).map(|design| format!("The overlay {}", design.name));
     let options =
         options(found).map(|(name, on)| format!("{name} {}", if on { "on" } else { "off" }));
+    let sending = sending(found);
+    let sending = sending.map(|to| format!("Sending each hit to {}", to.address));
     let place = found.at.display().to_string();
     Offer {
         id: format!("{}:{place}", found.tool.id()),
         title: found.tool.name().into(),
         detail: detail(found),
-        brings: runs.chain(keys).chain(designs).chain(options).collect(),
+        brings: (runs.chain(keys).chain(designs))
+            .chain(options)
+            .chain(sending)
+            .collect(),
         replaces: Vec::new(),
         left,
         is_guess: false,
@@ -171,9 +179,24 @@ pub fn replaces(found: &Found, here: &Here) -> Vec<String> {
             .then(|| format!("{} for \"{name}\"", set.combo))
     });
     let settings = here.settings(found, true) != here.settings(found, false);
+    let to = here.sending(found, true);
+    let sent = match &here.sending {
+        _ if to == here.sending(found, false) => None,
+        own if own.address != to.address && !own.address.is_empty() => {
+            Some(format!("Sending each hit to {}", own.address))
+        }
+        own => Some(format!("Sending hits as {}", own.user)),
+    };
     runs.chain(keys)
         .chain(settings.then(|| "Hit counter settings".into()))
+        .chain(sent)
         .collect()
+}
+
+/// Where the hits went, if they can go there from here.
+fn sending(found: &Found) -> Option<&import::Sending> {
+    let address = |to: &&import::Sending| veyveytool_hit_post::check(&to.address).is_ok();
+    found.sending.as_ref().filter(address)
 }
 
 /// Elsewhere the desktop runs the hotkeys, wherever the focus is, and keeps
@@ -201,6 +224,14 @@ pub fn left(found: &Found) -> Vec<String> {
     let mut left = found.left.clone();
     if !HAS_KEY_RULES && found.options.keys_only_in_game == Some(true) {
         left.push("Hotkeys only in the game, as they belong to the desktop here".into());
+    }
+    if let Some(to) = &found.sending
+        && sending(found).is_none()
+    {
+        left.push(format!(
+            "Sending each hit to {}, which isn't a web address",
+            to.address
+        ));
     }
     left
 }
@@ -303,6 +334,32 @@ impl Here {
         self.kept.imported.get(&source).map(String::as_str)
     }
 
+    /// Where hits go after an import. Another address stays unless it may be
+    /// replaced, and so does another name.
+    fn sending(&self, found: &Found, replace: bool) -> core::Sending {
+        let own = &self.sending;
+        let Some(to) = sending(found) else {
+            return own.clone();
+        };
+        let is_other = !own.address.is_empty() && own.address != to.address;
+        if is_other && !replace {
+            return own.clone();
+        }
+        let is_kept = !is_other && (to.user.is_empty() || (!replace && !own.user.is_empty()));
+        core::Sending {
+            address: to.address.clone(),
+            user: if is_kept { &own.user } else { &to.user }.clone(),
+        }
+    }
+
+    /// Whether hits go somewhere else now, or from someone else.
+    fn take_sending(&mut self, found: &Found, replace: bool) -> bool {
+        let to = self.sending(found, replace);
+        let is_new = to != self.sending;
+        self.sending = to;
+        is_new
+    }
+
     fn key(&self, form: &str) -> Option<usize> {
         (self.hotkeys.entries.iter())
             .position(|key| key.command == core::COMMAND && key.value.as_deref() == Some(form))
@@ -381,6 +438,9 @@ impl Here {
         if settings != self.preferences {
             self.preferences = settings;
             parts.push("settings".into());
+        }
+        if self.take_sending(found, replace) {
+            parts.push(format!("sending to {}", self.sending.address));
         }
         if HAS_KEY_RULES {
             self.take_key_rules(found, replace);
@@ -588,6 +648,7 @@ mod tests {
             hotkeys: Hotkeys::default(),
             preferences: core::Preferences::default(),
             overlay: core::Overlay::default(),
+            sending: core::Sending::default(),
             library: Library::new(folder),
         }
     }
@@ -748,6 +809,51 @@ mod tests {
                 .iter()
                 .any(|message| message.contains("Unsupported shortcut"))
         );
+    }
+
+    #[test]
+    fn hits_go_where_they_went_unless_they_go_elsewhere() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut found = found(folder.path());
+        let mut here = here(folder.path());
+        let to = |address: &str, user: &str| {
+            Some(import::Sending {
+                address: address.into(),
+                user: user.into(),
+            })
+        };
+        let (known, is_left) = (detail(&found), left(&found).len());
+        found.sending = to("localhost:3000/hits", "me");
+        assert!(!here.take_sending(&found, true));
+        assert_eq!(detail(&found), known);
+        assert_eq!(left(&found).len(), is_left + 1);
+        assert!(left(&found)[is_left].contains("localhost:3000/hits"));
+        found.sending = to("https://a.example/hits", "me");
+        assert!(replaces(&found, &here).is_empty());
+        assert_eq!(left(&found).len(), is_left);
+        assert!(here.take_sending(&found, false));
+        assert_eq!(here.sending.user, "me");
+        assert!(!here.take_sending(&found, true));
+
+        // The same address from someone else.
+        found.sending = to("https://a.example/hits", "you");
+        assert!(!here.take_sending(&found, false));
+        assert_eq!(replaces(&found, &here), ["Sending hits as me"]);
+        assert!(here.take_sending(&found, true));
+        assert_eq!(here.sending.user, "you");
+        found.sending = to("https://a.example/hits", "");
+        assert!(replaces(&found, &here).is_empty());
+        assert!(!here.take_sending(&found, true));
+        here.sending.user.clear();
+        found.sending = to("https://a.example/hits", "me");
+        assert!(replaces(&found, &here).is_empty());
+        assert!(here.take_sending(&found, false));
+
+        found.sending = to("https://b.example", "me");
+        assert!(!here.take_sending(&found, false));
+        let replaced = "Sending each hit to https://a.example/hits";
+        assert_eq!(replaces(&found, &here), [replaced]);
+        assert!(here.take_sending(&found, true));
     }
 
     #[test]
