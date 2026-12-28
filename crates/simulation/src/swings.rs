@@ -55,6 +55,8 @@ pub struct Frame {
     pub boss: Figure,
     pub player: Figure,
     pub protection: Protection,
+    /// During a dodge, how the player was right before it began.
+    pub undodged: Option<Figure>,
 }
 
 /// An event of an animation with which a boss can hit someone.
@@ -108,6 +110,8 @@ pub struct Swing {
     pub gap: Option<f32>,
     /// The same for the whole body, also while nothing could hit it.
     pub gap_to_all: f32,
+    /// The same if the player hadn't dodged, but stayed as they were.
+    pub gap_undodged: f32,
 }
 
 /// Frames that are further apart don't follow each other: 0.1 s.
@@ -172,9 +176,12 @@ pub fn swings(frames: &[Frame], files: &impl Files, mut turning: Turning) -> Vec
                 true => boss.matrix_towards(frame.player.place),
                 false => boss.matrix(),
             };
-            let to_world = frame.player.matrix();
-            let body = files.body(frame.player.animation, frame.player.time);
-            let body = body.map(|part| part.placed(&to_world));
+            let body = |player: Figure| {
+                let body = files.body(player.animation, player.time);
+                body.map(|part| part.placed(&player.matrix()))
+            };
+            let undodged = frame.undodged.map(body);
+            let body = body(frame.player);
             for nth in striking {
                 let strike = &strikes[nth];
                 let hitboxes = files.hitboxes(boss.animation, nth, boss.time, &turns);
@@ -200,6 +207,7 @@ pub fn swings(frames: &[Frame], files: &impl Files, mut turning: Turning) -> Vec
                         attack: strike.attack,
                         gap: None,
                         gap_to_all: f32::INFINITY,
+                        gap_undodged: f32::INFINITY,
                     });
                     open.push(swings.len() - 1);
                     swings.len() - 1
@@ -208,12 +216,18 @@ pub fn swings(frames: &[Frame], files: &impl Files, mut turning: Turning) -> Vec
                 swing.until = frame.at;
                 let protection = frame.protection;
                 let is_safe = protection.is_whole(strike.ignores_dodges, strike.spares_jumps);
-                for (part, capsule) in PARTS.iter().zip(&body) {
+                let gap_to = |capsule: &Capsule| {
                     let gaps = hitboxes.iter().enumerate().map(|(which, hitbox)| {
                         let from = from.map_or(hitbox, |from| &from[which]);
                         from.gap_on_the_way(hitbox, capsule)
                     });
-                    let gap = gaps.fold(f32::INFINITY, f32::min);
+                    gaps.fold(f32::INFINITY, f32::min)
+                };
+                let undodged = undodged.as_ref().unwrap_or(&body);
+                let gaps = undodged.iter().map(gap_to);
+                swing.gap_undodged = gaps.fold(swing.gap_undodged, f32::min);
+                for (part, capsule) in PARTS.iter().zip(&body) {
+                    let gap = gap_to(capsule);
                     swing.gap_to_all = swing.gap_to_all.min(gap);
                     if !is_safe && !(part.is_low && protection.is_low()) && gap.is_finite() {
                         swing.gap = Some(swing.gap.map_or(gap, |least| least.min(gap)));
@@ -301,6 +315,7 @@ mod tests {
                 ..Figure::default()
             },
             protection: Protection(flags),
+            undodged: None,
         });
         frames.collect()
     }
@@ -389,6 +404,26 @@ mod tests {
         // Only what is a metre above the feet can be hit in a jump, or nothing.
         near(gaps(jumping, |_| {}), 0.);
         assert_eq!(gaps(jumping, |strike| strike.spares_jumps = true), None);
+    }
+
+    #[test]
+    fn a_dodge_is_measured_from_where_it_began() {
+        // The ball is 2 m along `x`. The player stands 1.5 m beside it and then rolls away.
+        let mut frames = fight(&[[2., 1.5], [2., 3.], [2., 5.]], 0);
+        frames[0].player.place.z = 6.;
+        let before = Figure {
+            place: Vec3::new(2., 0., 1.5),
+            ..Figure::default()
+        };
+        for frame in &mut frames[1..] {
+            frame.undodged = Some(before);
+        }
+        let swing = &found(&[strike(0., 1.)], 0., &frames)[0];
+        near(Some(swing.gap_to_all), 2.);
+        near(Some(swing.gap_undodged), 0.5);
+        // Without a dodge it is where they really were.
+        let swing = &found(&[strike(0., 0.02)], 0., &frames[..1])[0];
+        near(Some(swing.gap_undodged), 5.);
     }
 
     #[test]

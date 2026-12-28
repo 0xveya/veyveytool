@@ -49,7 +49,7 @@ pub(super) fn leave_out(fights: &mut [Fought]) {
                 let animation = played.and_then(|played| u32::try_from(played.id).ok());
                 let animation = params.get(&one.thing).copied().zip(animation);
                 if animation.is_some_and(|animation| doubtful.contains(&animation)) {
-                    threat.near = None;
+                    (threat.near, threat.undodged) = (None, None);
                 }
             }
         }
@@ -92,6 +92,7 @@ mod tests {
             attack: 1,
             gap: Some(*gap),
             gap_to_all: *gap,
+            gap_undodged: *gap,
         });
         let entry = &mut book.entries[0];
         let strokes = Stroke::all(&passed.collect::<Vec<_>>(), &entry.story.events);

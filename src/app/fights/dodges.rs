@@ -1,6 +1,6 @@
 //! What the player did about each part of an attack, and how that went.
 use super::*;
-use gpui::component::ElementExt as _;
+use gpui::component::{ElementExt as _, tooltip::Tooltip};
 use strats::{Moment, Spot};
 use veyveytool_core::fights::attacks::{Attack, Part, Try, Way};
 use veyveytool_fights::{attacks::Swing, gaps::Near, player::Doing};
@@ -48,7 +48,7 @@ impl Table {
                 rows[row].1[place] = Some(way);
             }
         }
-        let tries = |ways: &[Option<Way>]| ways.iter().flatten().map(|way| way.hit.all).sum();
+        let tries = |ways: &[Option<Way>]| ways.iter().flatten().map(|way| way.tries.len()).sum();
         rows.sort_by_key(|(doing, ways)| (std::cmp::Reverse::<usize>(tries(ways)), *doing));
         Self { rows }
     }
@@ -200,8 +200,44 @@ fn value_name(one: &Try, along: Along) -> Option<String> {
     })
 }
 
-/// A cross for a hit and a dot for a miss, in the middle of a square.
-fn mark(hit: bool) -> Div {
+/// How a try went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Outcome {
+    Hit,
+    Missed,
+    /// It would have missed without the dodge, too.
+    NotNeeded,
+}
+
+impl Outcome {
+    fn of(one: &Try) -> Self {
+        match (one.hit, one.for_nothing) {
+            (true, _) => Self::Hit,
+            (false, true) => Self::NotNeeded,
+            (false, false) => Self::Missed,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Hit => "Hit you",
+            Self::Missed => "Missed you",
+            Self::NotNeeded => "Not needed",
+        }
+    }
+
+    fn color(self) -> Rgba {
+        match self {
+            Self::Hit => BAD.rgb(),
+            Self::Missed => GOOD.rgb(),
+            Self::NotNeeded => MUTED.rgb(),
+        }
+    }
+}
+
+/// A cross for a hit and a dot for anything else, in the middle of a square.
+fn mark(outcome: Outcome) -> Div {
+    let hit = outcome == Outcome::Hit;
     let size = if hit { 11. } else { 7. };
     div()
         .size(dp(13.))
@@ -212,12 +248,12 @@ fn mark(hit: bool) -> Div {
         .child(match hit {
             true => icon("close")
                 .size(dp(size))
-                .text_color(BAD.rgb())
+                .text_color(outcome.color())
                 .into_any_element(),
             false => div()
                 .size(dp(size))
                 .rounded_full()
-                .bg(GOOD.rgb())
+                .bg(outcome.color())
                 .into_any_element(),
         })
 }
@@ -227,13 +263,12 @@ fn swing_name(swing: Swing) -> String {
     format!("Swing {} of {}", swing.nth, swing.of)
 }
 
-fn result_name(hit: bool) -> &'static str {
-    if hit { "Hit you" } else { "Missed you" }
-}
-
-/// The same with how close it came: "Missed you by 12 cm".
+/// How a try went, with how close it came: "Missed you by 12 cm".
 fn result_of(one: &Try) -> String {
-    let result = result_name(one.hit);
+    let result = match one.hit {
+        true => Outcome::Hit.name(),
+        false => Outcome::Missed.name(),
+    };
     match one.near {
         Some(Near::Missed(metres)) if metres < 0.995 => {
             // No distance is known better than that, and none is nothing.
@@ -362,15 +397,15 @@ impl Desktop {
                         .into_any_element();
                 };
                 let on = here == cell;
+                let mut about = vec![doing.name().to_owned(), format!("part {}", part + 1)];
+                if way.hit.all > 0 {
+                    about.push(format!("hit you {} of {}", way.hit.some, way.hit.all));
+                }
+                let spared = not_needed_name(way);
+                about.extend(spared.clone());
                 frame
                     .role(Role::RadioButton)
-                    .aria_label(format!(
-                        "{}, part {}, hit you {} of {}",
-                        doing.name(),
-                        part + 1,
-                        way.hit.some,
-                        way.hit.all
-                    ))
+                    .aria_label(about.join(", "))
                     .aria_selected(on)
                     .pl(dp(6.))
                     .rounded_md()
@@ -382,6 +417,9 @@ impl Desktop {
                     })
                     .when(!on, |s| s.hover(|s| s.bg(HOVER.rgb())))
                     .child(way_view(way))
+                    .when_some(spared, |s, spared| {
+                        s.tooltip(move |window, cx| Tooltip::new(spared.clone()).build(window, cx))
+                    })
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.action(Action::Fights(choose.clone()), window, cx);
                     }))
@@ -478,12 +516,14 @@ impl Desktop {
             _ => format!(", part {}", cell.part + 1),
         };
         let likely = way.hit.likely().map(|_| attacks::likely_name(way.hit));
-        let key = |hit: bool| {
+        let key = |outcome: Outcome, name: String| {
             row()
                 .gap(dp(4.))
-                .child(mark(hit))
-                .child(muted(result_name(hit)).text_size(dp(12.)))
+                .child(mark(outcome))
+                .child(muted(name).text_size(dp(12.)))
         };
+        let all_keys = [Outcome::Hit, Outcome::Missed].map(|one| key(one, one.name().into()));
+        let not_needed = not_needed_name(way).map(|name| key(Outcome::NotNeeded, name));
         let head = row()
             .flex_shrink_0()
             .flex_wrap()
@@ -494,18 +534,18 @@ impl Desktop {
                     .child(label(cell.doing.name()).font_weight(FontWeight::SEMIBOLD))
                     .child(name),
             )
-            .child(
+            .children((way.hit.all > 0).then(|| {
                 row()
                     .gap(dp(6.))
                     .child(
                         label(format!("{} of {}", way.hit.some, way.hit.all))
                             .font_weight(FontWeight::SEMIBOLD),
                     )
-                    .child(muted(likely.unwrap_or_else(|| "too few to tell".into()))),
-            )
+                    .child(muted(likely.unwrap_or_else(|| "too few to tell".into())))
+            }))
             .child(div().flex_1())
-            .child(key(true))
-            .child(key(false));
+            .children(all_keys)
+            .children(not_needed);
         let shown = self.fights.shown_try(attack, &way.tries).copied();
         column()
             .flex_shrink_0()
@@ -637,6 +677,7 @@ impl Desktop {
         let entry = entries.and_then(|entries| entries.get(used.entry));
         let choose = entry.map(|entry| Edit::Try(entry.id, used.place));
         let mut about = vec![result_of(one)];
+        about.extend(one.for_nothing.then(|| "not needed".to_owned()));
         about.extend(one.swing.map(swing_name));
         about.extend(value_name(one, along));
         about.extend(one.did.name.map(str::to_owned));
@@ -660,10 +701,8 @@ impl Desktop {
                 s.bg(POPUP_HOVER.rgb()).border_1().border_color(TEXT.rgb())
             })
             .when(!on, |s| s.border_1().border_color(transparent_black()))
-            .child(mark(one.hit))
-            .tooltip(move |window, cx| {
-                gpui::component::tooltip::Tooltip::new(about.clone()).build(window, cx)
-            })
+            .child(mark(Outcome::of(one)))
+            .tooltip(move |window, cx| Tooltip::new(about.clone()).build(window, cx))
             .on_click(cx.listener(move |this, _, window, cx| {
                 if let Some(choose) = choose.clone() {
                     this.action(Action::Fights(choose), window, cx);
@@ -693,7 +732,7 @@ impl Desktop {
         let star = self.star(&self.saved(), (Spot::Try, moment), star, cx);
         let along = Axis::new(doing, &[]).along;
         let accent = ACCENT.get();
-        let color = if one.hit { BAD.get() } else { GOOD.get() };
+        let outcome = Outcome::of(one);
         let landed = (used.landed > 0).then(|| {
             row()
                 .gap(dp(5.))
@@ -725,9 +764,10 @@ impl Desktop {
                 .child(
                     row()
                         .gap(dp(4.))
-                        .child(mark(one.hit))
-                        .child(label(result_of(one)).text_color(rgb(color))),
+                        .child(mark(outcome))
+                        .child(label(result_of(one)).text_color(outcome.color())),
                 )
+                .children(one.for_nothing.then(|| muted("not needed")))
                 .children(one.swing.map(swing_name).map(label))
                 .children(value_name(one, along).map(muted))
                 .children(one.did.name.map(label))
@@ -746,8 +786,16 @@ pub(super) fn fight_name(entry: &Entry) -> String {
     format!("{mode} #{}", entry.number)
 }
 
+/// "4 not needed".
+fn not_needed_name(way: &Way) -> Option<String> {
+    (way.for_nothing > 0).then(|| format!("{} not needed", way.for_nothing))
+}
+
 /// "9 of 50" over a bar.
 fn way_view(way: &Way) -> Div {
+    if way.hit.all == 0 {
+        return div().children(not_needed_name(way).map(muted));
+    }
     let few = way.hit.share().is_none();
     let never = way.hit.some == 0;
     column()
@@ -827,6 +875,7 @@ mod tests {
             lead,
             distance: Some(lead.abs()),
             near: None,
+            for_nothing: false,
         }
     }
 

@@ -56,6 +56,7 @@ impl Bodies {
                     thing,
                     &fighters,
                     boss.at_rest(),
+                    &entry.story.player,
                 ));
             }
         }

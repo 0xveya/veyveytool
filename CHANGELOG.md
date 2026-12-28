@@ -36,6 +36,9 @@ since your build.
 - Boss stats counts the attacks of the first form of the Fire Giant. The same
   goes for other bosses whose health bar belongs to someone else, like the
   Godskin Duo, and for the serpents of Messmer.
+- Boss stats no longer counts a roll, backstep or jump as a dodge when the attack
+  would have missed you by more than 20 cm without it. Such a try is marked as
+  "not needed".
 - "No buffs" knows which effects come from consumables, greases, the physick
   and buff spells, instead of guessing by how long they last. A buff that is
   still on when the fight begins breaks it too, and so does a physick whose

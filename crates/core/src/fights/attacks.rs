@@ -261,13 +261,17 @@ pub struct Try {
     pub distance: Option<f32>,
     /// How close it came if it didn't hit, as far as that is known.
     pub near: Option<Near>,
+    /// Whether they dodged something that would have missed anyway.
+    pub for_nothing: bool,
 }
 
 /// Everything the player did about a part in the same way.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Way {
     pub doing: Doing,
+    /// Without those that were for nothing.
     pub hit: Share,
+    pub for_nothing: usize,
     pub tries: Vec<Try>,
 }
 
@@ -281,12 +285,17 @@ impl Part {
                 ways.push(Way {
                     doing: one.did.doing,
                     hit: Share::default(),
+                    for_nothing: 0,
                     tries: Vec::new(),
                 });
                 ways.len() - 1
             });
-            ways[place].hit.add(one.hit);
-            ways[place].tries.push(*one);
+            let way = &mut ways[place];
+            match one.for_nothing {
+                true => way.for_nothing += 1,
+                false => way.hit.add(one.hit),
+            }
+            way.tries.push(*one);
         }
         ways
     }
@@ -375,6 +384,7 @@ impl Attack {
                         lead,
                         distance,
                         near: threat.near,
+                        for_nothing: threat.was_dodged_for_nothing(),
                     });
                 }
             }
@@ -974,6 +984,7 @@ pub(super) mod tests {
         attacks::Window,
         attempt::Mark,
         contact::{Contact, PLAYER},
+        gaps::Passed,
         punishes::Place,
         record::{Event, Header, Kind, Mode, Thing, Timed, Tool, Value},
     };
@@ -1577,6 +1588,71 @@ pub(super) mod tests {
                 .tries
                 .iter()
                 .all(|one| (one.lead - 0.2).abs() < 0.01)
+        );
+    }
+
+    #[test]
+    fn dodging_what_would_have_missed_anyway_does_not_count() {
+        const ROLL: i32 = 27_100;
+        const WALK: i32 = 20_100;
+        // What they did, how close it came and would have come without a dodge, and whether
+        // it hit.
+        let tries = [
+            (ROLL, None, -0.1, false),
+            (ROLL, Some(0.6), 0.15, false),
+            (ROLL, Some(-0.1), 0.5, true),
+            // For nothing.
+            (ROLL, Some(0.6), 0.5, false),
+            // It should have hit, so nothing is known about it.
+            (ROLL, Some(-0.1), 0.5, false),
+            (WALK, Some(0.5), 0.5, false),
+        ];
+        let fights = tries.map(|(moves, _, _, hits)| {
+            let mut fight = vec![
+                (0, Away(1, 300)),
+                (0, Does::Moves(WALK)),
+                (10, Pick(1, 7)),
+                (10, Plays(1, 3000)),
+                (18, Does::Moves(moves)),
+            ];
+            if hits {
+                fight.push((21, Hits(1, 900)));
+            }
+            fight
+        });
+        let mut book = book_of(&fights.each_ref().map(|fight| &fight[..]));
+        for (entry, (_, gap, gap_undodged, _)) in book.entries.iter_mut().zip(tries) {
+            let passed = Passed {
+                thing: 1,
+                from: 20 * TENTH,
+                until: 22 * TENTH,
+                animation: 3000,
+                attack: 1,
+                gap,
+                gap_to_all: gap.unwrap_or(-0.1),
+                gap_undodged,
+            };
+            entry.strokes = Arc::new(Stroke::all(&[passed], &entry.story.events));
+        }
+        let window = Window {
+            from: 1.,
+            until: 1.2,
+            attacks: vec![1],
+            reach: vec![4.; 6],
+            is_melee: true,
+        };
+        let (parts, _) = attack_with(&book, window).threats(Which::All);
+        let ways = parts[0].ways();
+        let ways = ways.iter().map(|way| {
+            let Share { some, all } = way.hit;
+            (way.doing, (some, all), way.for_nothing, way.tries.len())
+        });
+        assert_eq!(
+            ways.collect::<Vec<_>>(),
+            [
+                (Doing::Rolling, (1, 4), 1, 5),
+                (Doing::Walking, (0, 1), 0, 1)
+            ]
         );
     }
 

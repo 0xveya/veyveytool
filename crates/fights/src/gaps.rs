@@ -10,7 +10,7 @@ use crate::{
 
 /// The version of the rules it is worked out by. It goes up whenever the same fight can get
 /// other results, so that they are worked out again.
-pub const VERSION: i64 = 1;
+pub const VERSION: i64 = 2;
 
 /// One swing of a boss, from when it began until it was over.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -27,6 +27,8 @@ pub struct Passed {
     pub gap: Option<f32>,
     /// The same for the whole body, also while nothing could hit it.
     pub gap_to_all: f32,
+    /// The same if the player hadn't dodged, but stayed as they were.
+    pub gap_undodged: f32,
 }
 
 /// Swings that began together, such as those of both hands, with what the game said about
@@ -41,6 +43,7 @@ pub struct Stroke {
     /// The least of the swings, see [`Passed`].
     pub gap: Option<f32>,
     pub gap_to_all: f32,
+    pub gap_undodged: f32,
     /// Whether the game said that it hit the player.
     pub hit: bool,
 }
@@ -86,6 +89,7 @@ impl Stroke {
                     attacks: vec![one.attack],
                     gap: one.gap,
                     gap_to_all: one.gap_to_all,
+                    gap_undodged: one.gap_undodged,
                     hit: false,
                 });
                 continue;
@@ -94,6 +98,7 @@ impl Stroke {
             stroke.attacks.push(one.attack);
             stroke.gap = [stroke.gap, one.gap].into_iter().flatten().reduce(f32::min);
             stroke.gap_to_all = stroke.gap_to_all.min(one.gap_to_all);
+            stroke.gap_undodged = stroke.gap_undodged.min(one.gap_undodged);
         }
         for timed in events {
             let Event::Contact(contact) = &timed.event else {
@@ -120,13 +125,14 @@ impl Stroke {
 }
 
 /// How close a part with these attacks came, which `animation` of `thing` has, if it didn't
-/// hit. `None` when that wasn't worked out.
+/// hit, and how close it would have come to a player who didn't dodge. `None` when that wasn't
+/// worked out.
 pub fn near(
     strokes: &[Stroke],
     (thing, animation): (u32, i32),
     threat: &Threat,
     attacks: &[u32],
-) -> Option<Near> {
+) -> Option<(Near, f32)> {
     if threat.hit.is_some() {
         return None;
     }
@@ -139,12 +145,15 @@ pub fn near(
     });
     let mine: Vec<&Stroke> = mine.collect();
     let closest = mine.iter().map(|one| one.gap_to_all).reduce(f32::min)?;
+    let undodged = mine.iter().map(|one| one.gap_undodged);
+    let undodged = undodged.fold(f32::INFINITY, f32::min);
     // The game may have blamed a hit on something else.
-    Some(match mine.iter().any(|one| one.hit || !one.is_clear()) {
+    let near = match mine.iter().any(|one| one.hit || !one.is_clear()) {
         true => Near::Unclear,
         false if closest > 0. => Near::Missed(closest),
         false => Near::WentThrough,
-    })
+    };
+    Some((near, undodged))
 }
 
 #[cfg(test)]
@@ -167,6 +176,7 @@ mod tests {
             attack,
             gap,
             gap_to_all,
+            gap_undodged: gap_to_all,
         }
     }
 
@@ -236,11 +246,12 @@ mod tests {
             }),
             came: Came::Unknown,
             near: None,
+            undodged: None,
             answer: None,
         };
         let near = |swings: &[Passed]| {
             let strokes = Stroke::all(swings, &[]);
-            near(&strokes, (1, 3000), &threat(false), &[7, 8])
+            near(&strokes, (1, 3000), &threat(false), &[7, 8]).map(|(near, _)| near)
         };
         let first = swing(SECOND, 7, Some(0.5), 0.5);
         let second = swing(SECOND + 2 * TENTH, 8, Some(0.2), 0.2);
