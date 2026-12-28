@@ -3,15 +3,15 @@ use crate::act_number;
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Condition {
-    fn visit(&self, f: &mut impl FnMut(&Self)) {
+    fn visit(&self, positive: bool, f: &mut impl FnMut(&Self, bool)) {
         match self {
             Self::All(parts) | Self::Any(parts) => {
                 for part in parts {
-                    part.visit(f);
+                    part.visit(positive, f);
                 }
             }
-            Self::Not(c) => c.visit(f),
-            c => f(c),
+            Self::Not(c) => c.visit(!positive, f),
+            c => f(c, positive),
         }
     }
 }
@@ -94,9 +94,13 @@ impl Chart {
                 };
                 let mut phase = false;
                 let mut opener = false;
-                condition.visit(&mut |c| {
+                condition.visit(true, &mut |c, positive| {
                     use Condition::*;
                     if Some(page) == self.interrupt {
+                        // An excluded effect cannot start this follow-up.
+                        if !positive {
+                            return;
+                        }
                         let (name, effect) = match c {
                             Interrupt(n) => (n.clone(), None),
                             Activated(id) => {

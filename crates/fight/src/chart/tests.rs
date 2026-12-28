@@ -285,3 +285,27 @@ fn unknown_values_keep_explicit_boolean_comparisons() {
     };
     assert_eq!(condition.label(), "U7 == false");
 }
+
+#[test]
+fn an_excluded_effect_does_not_start_the_combo() {
+    let chart = Chart::from_lua(&[page(
+        "Goal.Interrupt",
+        vec![
+            block(
+                0,
+                &["ai:AddObserveSpecialEffectAttribute(TARGET_SELF, 12)"],
+                branch("ai:HasSpecialEffectId(TARGET_SELF, 12) == false", 1, 2),
+            ),
+            block(1, &[], Jump::Return),
+            block(2, &[], Jump::Return),
+        ],
+    )]);
+    assert!(chart.signals.is_empty());
+    assert!(matches!(
+        chart.pages[0].blocks[&0].exit,
+        Exit::Branch {
+            condition: Condition::Not(_),
+            ..
+        }
+    ));
+}

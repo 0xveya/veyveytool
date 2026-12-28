@@ -84,6 +84,7 @@ since your build.
   walls, towers and buildings stored in their covering medium and large tiles,
   leave out plain shadow-only and reflection-only stand-in boxes, and draw one
   level of detail per model instead of stacking LOD meshes.
+- A move that requires an effect to be absent no longer appears as a follow-up to that effect.
 
 ## 0.6.7 — 2026-12-26
 
