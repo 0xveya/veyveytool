@@ -91,7 +91,7 @@ impl Desktop {
             return self.lua_view(source, None, cx);
         }
         let look = self.inspector.look;
-        if look == Look::Places {
+        if look.is_by_place() {
             self.tree_view(context, source, window, cx)
         } else {
             self.decisions_view(context, source, look, window, cx)
@@ -136,9 +136,9 @@ impl Desktop {
             let link = Self::stats_link(&met, &data, act);
             self.icon_button("boss-stats", "bars", "Show in Boss stats", link, true, cx)
         });
-        let places = self.inspector.look == Look::Places;
+        let places = self.inspector.look.is_by_place();
         let assume = script.filter(|_| mode == AiMode::Fight && !states && places);
-        // Places shows a form for a script that only picks one.
+        // They show a form for a script that only picks one.
         let script = match places && !states && mode == AiMode::Fight {
             true => script.and_then(|script| self.script_with_acts(script)),
             false => script,

@@ -29,6 +29,11 @@ impl Shown {
             _ => (width * 0.11).clamp(56., 92.),
         }
     }
+
+    /// With the words around it.
+    pub(super) fn size(self, width: f32) -> f32 {
+        2. * (self.radius(width) + MARGIN)
+    }
 }
 
 /// Where in the circle a distance is. The boss tells some distances apart, and
@@ -192,7 +197,7 @@ impl Desktop {
         let phase = self.shown_phase(title);
         let big = encounter.tree.circle == Shown::Big;
         let radius = encounter.tree.circle.radius(width);
-        let size = 2. * (radius + MARGIN);
+        let size = encounter.tree.circle.size(width);
         let scale = Scale::new(phase.as_ref());
         let pictures = (phase.iter().filter(|_| big))
             .flat_map(|phase| places(phase, &scale, radius, |act| !view.preview(act).is_empty()))

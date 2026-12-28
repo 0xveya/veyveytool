@@ -5,7 +5,7 @@ use super::*;
 use gpui::component::menu::ContextMenuExt as _;
 use veyveytool_inspector::{blows::Kind, tae};
 
-pub(super) const WIDTH: f32 = 112.;
+pub(super) const WIDTH: f32 = 120.;
 const PICTURE: f32 = 94.;
 const CAPTION: f32 = 27.;
 const ODDS: f32 = 3.;
@@ -139,17 +139,39 @@ pub(super) fn legend(words: bool) -> Div {
         }))
 }
 
+/// The first of several attacks and how many there are after it, where all of
+/// them are wider than `room`.
+fn shorter(name: String, room: f32) -> String {
+    if tree::text_width(&name, 12.) <= room {
+        return name;
+    }
+    let (listed, counted) = (name.rsplit_once(" +"))
+        .and_then(|(listed, count)| Some((listed, count.parse::<usize>().ok()?)))
+        .unwrap_or((&name, 0));
+    let mut attacks = listed.split(" → ").flat_map(|way| way.split(" / "));
+    let first = attacks.next().unwrap_or_default();
+    match attacks.count() + counted {
+        0 => name,
+        more => format!("{first} +{more}"),
+    }
+}
+
 /// The odds as a bar and a number, with the name before it and how often it was
 /// seen.
 fn caption(name: String, seen: Option<usize>, chance: Option<f64>, scale: f32) -> Div {
     let odds = chance.unwrap_or_default().clamp(0., 1.) as f32;
     column()
         .flex_shrink_0()
-        .child(div().h(px(ODDS * scale)).w(relative(odds)).bg(ATTACK.rgb()))
+        .child(
+            div()
+                .h(px(ODDS * scale))
+                .bg(BORDER.rgb())
+                .child(div().h_full().w(relative(odds)).bg(ATTACK.rgb())),
+        )
         .child(
             row()
                 .h(px(CAPTION * scale))
-                .px(px(8. * scale))
+                .px(px(6. * scale))
                 .gap(px(4. * scale))
                 .items_center()
                 .justify_between()
@@ -445,7 +467,11 @@ impl Desktop {
         } else if small {
             small_words(&tile, scale)
         } else {
-            caption(tile.label.clone(), seen, tile.chance, scale)
+            // Beside the odds there is no room for how often it was seen.
+            let seen = seen.filter(|_| tile.chance.is_none());
+            let odds = if tile.chance.is_some() { 30. } else { 0. };
+            let name = shorter(tile.label.clone(), WIDTH - 12. - odds);
+            caption(name, seen, tile.chance, scale)
         };
         let back = match (grabs, moves && small) {
             (true, _) => GRAB_BACK.get(),
@@ -511,8 +537,19 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{EnemyData, Flavor, Kind, Mark, tae};
+    use super::{EnemyData, Flavor, Kind, Mark, shorter, tae};
     use veyveytool_inspector::blows::Blow;
+
+    #[test]
+    fn long_combos_are_counted() {
+        let short = |name: &str| shorter(name.to_owned(), 70.);
+        assert_eq!(short("A6 3014"), "A6 3014");
+        assert_eq!(short("A3 3008 → 3009 → 3010"), "A3 3008 +2");
+        assert_eq!(short("A3 3008 → 3009 → 3010 +4"), "A3 3008 +6");
+        assert_eq!(short("A47 6002 / 6003"), "A47 6002 +1");
+        // A name someone gave it stays.
+        assert_eq!(short("Two slashes and a jump"), "Two slashes and a jump");
+    }
 
     #[test]
     fn marks_come_once_and_in_a_fixed_order() {

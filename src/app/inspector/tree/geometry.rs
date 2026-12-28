@@ -3,7 +3,7 @@
 //! what the boss picks there. One part of the fight is shown at a time.
 use super::super::*;
 
-use tiles::CHIP;
+use tiles::{CHIP, HEIGHT, Look, WIDTH};
 use veyveytool_inspector::fight::{
     Cause, First, Follow, Phase, Place as Where, Plan, Range, Side, State, Step, Tree,
 };
@@ -27,6 +27,9 @@ const AFTER_WIDTH: f32 = 300.;
 /// Between chips.
 const GAP: f32 = 6.;
 const ROW_GAP: f32 = 12.;
+const COLUMN_GAP: f32 = 18.;
+/// How far a question is from its first answer at most.
+const QUESTION_REACH: f32 = 300.;
 /// Between the parts that don't belong to each other.
 const GROUP_GAP: f32 = 18.;
 /// A narrower chart than this scrolls sideways.
@@ -94,6 +97,7 @@ pub(super) struct Node {
 
 pub(super) struct Pick {
     pub rect: graph::Rect,
+    pub look: Look,
     pub what: What,
     pub chance: Option<f64>,
 }
@@ -105,6 +109,15 @@ pub(super) enum What {
     Nothing,
     /// What follows an attack, or that attack.
     Steps(Arc<[Step]>),
+}
+
+/// Which way the questions of a fight go.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Shape {
+    /// Down, with what it picks beside each answer.
+    Rows,
+    /// To the side, with pictures of what it picks below each answer.
+    Columns,
 }
 
 /// How things are called.
@@ -239,6 +252,14 @@ struct Asked<'a> {
     path: &'a [usize],
 }
 
+/// A question with all that hangs from it, as columns.
+struct Column {
+    width: f32,
+    height: f32,
+    /// Where the line to it comes down.
+    middle: f32,
+}
+
 struct Answer<'a> {
     text: String,
     here: Answers,
@@ -298,6 +319,25 @@ impl Answer<'_> {
             Then::Pick(_) => own,
         }
     }
+}
+
+/// What it picks in `range`, with its odds.
+fn picked(kind: Kind<'_>, range: &Range) -> Vec<(What, Option<f64>)> {
+    let what = |act: u32| match kind.chains {
+        Some(chains) => chains.get(act as usize).cloned().map(What::Steps),
+        None => Some(What::Act(act)),
+    };
+    // After an attack it often just goes back to picking.
+    let waits = kind.chains.is_none() && (range.acts.is_empty() || range.none > 0.01);
+    (range.acts.iter())
+        .filter_map(|(act, chance)| Some((what(*act)?, Some(*chance))))
+        .chain(waits.then_some((What::Nothing, Some(range.none))))
+        .collect()
+}
+
+/// More than a few pictures go in two columns.
+fn picture_columns(count: usize) -> usize {
+    if count > 4 { 2 } else { 1 }
 }
 
 /// About how wide text of this size is in the font of the app.
@@ -418,6 +458,7 @@ impl Geometry {
             }
             self.picks.push(Pick {
                 rect: (x, y + top, width, CHIP),
+                look: Look::Chip,
                 what,
                 chance,
             });
@@ -428,16 +469,139 @@ impl Geometry {
 
     /// What it picks in one place. Returns the height.
     fn pick(&mut self, at: (f32, f32), kind: Kind<'_>, range: &Range) -> f32 {
-        let what = |act: u32| match kind.chains {
-            Some(chains) => chains.get(act as usize).cloned().map(What::Steps),
-            None => Some(What::Act(act)),
-        };
-        // After an attack it often just goes back to picking.
-        let waits = kind.chains.is_none() && (range.acts.is_empty() || range.none > 0.01);
-        let acts = (range.acts.iter())
-            .filter_map(|(act, chance)| Some((what(*act)?, Some(*chance))))
-            .chain(waits.then_some((What::Nothing, Some(range.none))));
-        self.chips(at, kind, acts)
+        self.chips(at, kind, picked(kind, range).into_iter())
+    }
+
+    /// The same as pictures below each other. Returns the height.
+    fn pictures(&mut self, (x, y): (f32, f32), picks: Vec<(What, Option<f64>)>) -> f32 {
+        let columns = picture_columns(picks.len());
+        let mut end = y;
+        for (index, (what, chance)) in picks.into_iter().enumerate() {
+            let (column, line) = (index % columns, index / columns);
+            let height = if what == What::Nothing { CHIP } else { HEIGHT };
+            let left = x + column as f32 * (WIDTH + GAP);
+            let top = y + line as f32 * (HEIGHT + GAP);
+            self.picks.push(Pick {
+                rect: (left, top, WIDTH, height),
+                look: Look::Picture,
+                what,
+                chance,
+            });
+            end = end.max(top + height);
+        }
+        end - y
+    }
+
+    /// A question with its answers beside each other below it, and what comes
+    /// of each below that.
+    fn columns(
+        &mut self,
+        (x, y): (f32, f32),
+        path: &[usize],
+        kind: Kind<'_>,
+        question: &Question<'_>,
+    ) -> Column {
+        const LABEL_GAP: f32 = 4.;
+        let width = text_width(question.text, 13.) + 2. * POINT + 8.;
+        let at = (x, y + QUESTION / 2.);
+        let check = self.node(at, [width, QUESTION], question.text.into(), Level::Question);
+        let mut path = path.to_vec();
+        path.push(check);
+        let bus = y + QUESTION + 12.;
+        let top = bus + ARROW;
+        let answers = question.answers.iter();
+        let sizes: Vec<[f32; 2]> = (answers.clone())
+            .map(|answer| {
+                let lines = answer.text.lines().map(|line| text_width(line, 13.) + 4.);
+                let width = lines.fold(0., f32::max).min(PLACE_WIDTH);
+                [width, text_height(&answer.text, width)]
+            })
+            .collect();
+        let labels = sizes.iter().map(|size| size[1]).fold(0., f32::max);
+        let below = top + labels + LABEL_GAP + ARROW;
+        let (mut left, mut end, mut ends) = (x, below, Vec::new());
+        let mut gap = 0.;
+        for (answer, size) in answers.zip(sizes) {
+            let node = self.node(
+                (left, top + size[1] / 2.),
+                size,
+                answer.text.clone(),
+                Level::Answer,
+            );
+            self.stand(node, &answer.here);
+            let mut way = path.clone();
+            way.push(node);
+            let (column, next) = match &answer.then {
+                Then::Pick(range) => {
+                    let picks = picked(kind, range);
+                    let columns = picture_columns(picks.len()) as f32;
+                    let pictures = columns * (WIDTH + GAP) - GAP;
+                    let width = pictures.max(size[0]);
+                    let at = (left + (width - pictures) / 2., below);
+                    let height = self.pictures(at, picks);
+                    self.rows.push(Row {
+                        rect: (left - 5., top - 5., width + 10., below + height - top + 10.),
+                        path: way,
+                        place: answer.here.clone(),
+                    });
+                    let middle = left + width / 2.;
+                    let column = Column {
+                        width,
+                        height,
+                        middle,
+                    };
+                    (column, node)
+                }
+                Then::Ask(next) => {
+                    let check = self.nodes.len();
+                    (self.columns((left, below), &way, kind, next), check)
+                }
+            };
+            let middle = column.middle;
+            self.nodes[node].rect.0 = (middle - size[0] / 2.).max(left);
+            let from = [middle, top + size[1] + LABEL_GAP];
+            self.arrow(vec![from, [middle, below - 5.]], next);
+            ends.push((middle, node));
+            gap = match answer.then {
+                Then::Pick(_) => COLUMN_GAP,
+                Then::Ask(_) => 3. * COLUMN_GAP,
+            };
+            left += column.width.max(size[0]) + gap;
+            end = end.max(below + column.height);
+        }
+        let first = ends.first().map_or(x, |(middle, _)| *middle);
+        let last = ends.last().map_or(x, |(middle, _)| *middle);
+        // Over the middle of its answers, but where the chart starts to be read.
+        let over = ((first + last) / 2.).min(first + QUESTION_REACH);
+        let left_edge = (over - width / 2.).max(x);
+        let middle = left_edge + width / 2.;
+        self.nodes[check].rect.0 = left_edge;
+        for (to, node) in ends {
+            let start = [middle, y + QUESTION];
+            self.arrow(vec![start, [middle, bus], [to, bus], [to, top - 5.]], node);
+        }
+        Column {
+            width: (left - gap - x).max(width),
+            height: end - y,
+            middle,
+        }
+    }
+
+    /// Pictures beside each other, in as many lines as they need. Returns the
+    /// height.
+    fn side_by_side(&mut self, y: f32, picks: Vec<(What, Option<f64>)>) -> f32 {
+        let step = WIDTH + GAP;
+        let fit = (((self.size[0] + GAP) / step) as usize).max(1);
+        let mut used = 0.;
+        for line in picks.chunks(fit) {
+            let mut end = 0_f32;
+            for (index, pick) in line.iter().enumerate() {
+                let at = (index as f32 * step, y + used);
+                end = end.max(self.pictures(at, vec![pick.clone()]));
+            }
+            used += end + GAP;
+        }
+        used - GAP
     }
 
     /// A question with its answers and what comes of them. Returns the height.
@@ -554,20 +718,29 @@ impl Geometry {
         y + height.max(used) + GROUP_GAP
     }
 
-    fn fight(&mut self, phase: &Phase, kind: Kind<'_>) -> f32 {
+    fn fight(&mut self, phase: &Phase, kind: Kind<'_>, shape: Shape) -> f32 {
         let mut y = 0.;
         for first in &phase.first {
             y = self.begin(y, first, kind);
         }
         y + match phase.plan() {
             Plan::Pick(range) => {
-                let used = self.pick((0., y), kind, &range);
+                let used = match shape {
+                    Shape::Rows => self.pick((0., y), kind, &range),
+                    Shape::Columns => self.side_by_side(y, picked(kind, &range)),
+                };
                 self.rows.push(Row {
                     rect: (-6., y - 5., self.size[0] + 12., used + 10.),
                     path: Vec::new(),
                     place: Answers::default(),
                 });
                 used
+            }
+            Plan::Ask(answers) if shape == Shape::Columns => {
+                let question = Question::new(&Answers::default(), &answers);
+                let column = self.columns((0., y), &[], kind, &question);
+                self.size[0] = self.size[0].max(column.width);
+                column.height
             }
             Plan::Ask(answers) => {
                 let asked = Asked {
@@ -693,7 +866,13 @@ impl Geometry {
     }
 
     /// One part of the fight with `hp` left, 0–1, as wide as it may be.
-    pub fn new(tree: &Tree, hp: f32, width: f32, part: Part, words: Words<'_>) -> Self {
+    pub fn new(
+        tree: &Tree,
+        hp: f32,
+        width: f32,
+        (part, shape): (Part, Shape),
+        words: Words<'_>,
+    ) -> Self {
         let width = width.max(MIN_WIDTH) - 12.;
         let mut out = Self {
             size: [width, 0.],
@@ -707,14 +886,14 @@ impl Geometry {
         let end = match part {
             Part::State(index) => (tree.states.get(index))
                 .and_then(|state| state.phases.iter().find(|phase| phase.contains(hp)))
-                .map_or(0., |phase| out.fight(phase, kind)),
+                .map_or(0., |phase| out.fight(phase, kind, shape)),
             Part::Specials => out.special_cases(tree, kind),
             Part::Follows => {
                 let states = tree.states.iter().filter(|state| shown(state)).count();
                 out.follow_ups(tree, &tree.follows(hp), states, words)
             }
         };
-        out.size = [width + 12., end.max(0.) + BOTTOM];
+        out.size = [out.size[0] + 12., end.max(0.) + BOTTOM];
         out
     }
 }
@@ -739,18 +918,31 @@ pub(super) fn connectors(
                     (geometry.lines.iter()).filter(|line| lit.contains(&line.node) == on)
                 {
                     let mut points = points.iter().copied();
-                    if let Some(first) = points.next() {
-                        line.move_to(at(first));
-                    }
-                    let mut tip = [0.; 2];
+                    let Some(mut tip) = points.next() else {
+                        continue;
+                    };
+                    line.move_to(at(tip));
+                    let mut before = tip;
                     for next in points {
                         line.line_to(at(next));
-                        tip = next;
+                        (before, tip) = (tip, next);
                     }
                     let [x, y] = tip;
-                    heads.move_to(at([x + 1., y]));
-                    heads.line_to(at([x - 6., y - 3.5]));
-                    heads.line_to(at([x - 6., y + 3.5]));
+                    let down = x == before[0] && y > before[1];
+                    for (index, [along, across]) in
+                        [[1., 0.], [-6., -3.5], [-6., 3.5]].into_iter().enumerate()
+                    {
+                        let corner = at(if down {
+                            [x + across, y + along]
+                        } else {
+                            [x + along, y + across]
+                        });
+                        if index == 0 {
+                            heads.move_to(corner);
+                        } else {
+                            heads.line_to(corner);
+                        }
+                    }
                     heads.close();
                 }
                 for path in [line.build(), heads.build()].into_iter().flatten() {
@@ -784,7 +976,9 @@ pub(super) fn connectors(
 
 #[cfg(test)]
 mod tests {
-    use super::{Geometry, LINE_HEIGHT, Level, Part, Tree, What, Words, brief, node_height, parts};
+    use super::{
+        Geometry, LINE_HEIGHT, Level, Part, Shape, Tree, What, Words, brief, node_height, parts,
+    };
     use veyveytool_inspector::fight::{First, Phase, Range, Side, State};
 
     fn phase(hp_from: f32, hp_to: f32, sides: Vec<Side>) -> Phase {
@@ -823,11 +1017,15 @@ mod tests {
     }
 
     fn chart(tree: &Tree, hp: f32, width: f32) -> Geometry {
+        shaped(tree, hp, width, Shape::Rows)
+    }
+
+    fn shaped(tree: &Tree, hp: f32, width: f32, shape: Shape) -> Geometry {
         let words = Words {
             chip: &|_| ("Two slashes".to_owned(), true),
             text: &str::to_owned,
         };
-        Geometry::new(tree, hp, width, Part::State(0), words)
+        Geometry::new(tree, hp, width, (Part::State(0), shape), words)
     }
 
     fn acts(geometry: &Geometry) -> Vec<Option<u32>> {
@@ -866,6 +1064,55 @@ mod tests {
         let near = &geometry.picks[1..6];
         let second = near.iter().find(|pick| pick.rect.1 > near[0].rect.1);
         assert_eq!(second.map(|pick| pick.rect.0), Some(near[0].rect.0));
+    }
+
+    fn assert_apart(geometry: &Geometry) {
+        let nodes = geometry.nodes.iter().map(|node| node.rect);
+        let rects: Vec<_> = nodes.chain(geometry.picks.iter().map(|p| p.rect)).collect();
+        for (i, (ax, ay, aw, ah)) in rects.iter().enumerate() {
+            assert!(*ax >= 0. && ax + aw <= geometry.size[0] && ay + ah <= geometry.size[1]);
+            for (bx, by, bw, bh) in &rects[i + 1..] {
+                assert!(ax + aw <= *bx || bx + bw <= *ax || ay + ah <= *by || by + bh <= *ay);
+            }
+        }
+    }
+
+    #[test]
+    fn columns_go_down_with_every_pick_under_its_answer() {
+        let near = || {
+            vec![
+                range(0., Some(5.), &[1, 2, 3, 4, 5, 6, 7]),
+                range(5., None, &[2]),
+            ]
+        };
+        let behind = vec![range(0., Some(5.), &[3]), range(5., None, &[4])];
+        let sides = vec![side(315., 45., near()), side(45., 315., behind)];
+        let tree = tree(vec![phase(0., 1., sides)]);
+        let geometry = shaped(&tree, 1., 700., Shape::Columns);
+        assert_apart(&geometry);
+        let rows = chart(&tree, 1., 700.);
+        assert_eq!(acts(&geometry), acts(&rows), "the same fight");
+        assert_eq!(geometry.rows.len(), rows.rows.len());
+        for pick in &geometry.picks {
+            let holding = geometry.rows.iter().filter(|row| row.holds(pick.rect));
+            assert_eq!(holding.count(), 1);
+        }
+        for row in &geometry.rows {
+            let answer = geometry.nodes[*row.path.last().unwrap()].rect;
+            assert!(row.holds(answer));
+        }
+    }
+
+    #[test]
+    fn one_column_is_enough_without_questions() {
+        let acts: Vec<u32> = (1..=9).collect();
+        let sides = vec![side(0., 360., vec![range(0., None, &acts)])];
+        assert_apart(&shaped(
+            &tree(vec![phase(0., 1., sides)]),
+            1.,
+            700.,
+            Shape::Columns,
+        ));
     }
 
     #[test]

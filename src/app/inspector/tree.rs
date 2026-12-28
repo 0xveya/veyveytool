@@ -7,7 +7,7 @@ mod geometry;
 mod position;
 use super::fight::percent;
 use super::*;
-use geometry::{Geometry, Level, Node, What, connectors};
+use geometry::{Geometry, Level, Node, Shape, What, connectors};
 pub(super) use geometry::{LINE_HEIGHT, Part, chip_width, node_height, text_width};
 use gpui::component::menu::ContextMenuExt as _;
 use std::{cell::Cell, rc::Rc};
@@ -16,6 +16,9 @@ use veyveytool_inspector::fight::{Outcome, Phase, Step, Tree};
 
 /// What it does where it picks no act.
 const NO_ACT: &str = "No act";
+
+/// How high the legend at the bottom of the chart is.
+const LEGEND: f32 = 50.;
 
 /// The parts of a fight that there are, and their names.
 type Parts = Arc<[(Part, String)]>;
@@ -252,13 +255,17 @@ impl Desktop {
         let plans = node.map(|node| node.plan.as_slice()).unwrap_or_default();
         let chain = plans.first().map(|plan| view.pictures.chain(data, plan));
         let chain = chain.unwrap_or_default();
+        let label = self.act_words(view.script, view.tree, &view.key, act);
         self.act_tile(
             title,
             data,
             tiles::Tile {
                 id: format!("tree-act-{id}"),
                 look,
-                label: self.act_words(view.script, view.tree, &view.key, act),
+                label: match look {
+                    tiles::Look::Picture => format!("A{act} {label}"),
+                    _ => label,
+                },
                 number: format!("Act {act}"),
                 since: view.since.get(&act).filter(|_| value.is_none()).cloned(),
                 chance,
@@ -470,7 +477,7 @@ impl Desktop {
         &mut self,
         view: &TreeView<'_>,
         geometry: &Arc<Geometry>,
-        camera: graph::Camera,
+        (camera, size): (graph::Camera, [f32; 2]),
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let player = &self.inspector.encounters[view.script.title].player;
@@ -504,7 +511,6 @@ impl Desktop {
                 chart = chart.child(self.tree_node(view, (index, node), lit, scale, cx));
             }
         }
-        let look = tiles::Look::Chip;
         // What it does now, where you are if it does it there.
         let now = self.inspector.encounters[view.script.title].now;
         let now = now.and_then(|now| Some((now.act?, now.running)));
@@ -518,6 +524,7 @@ impl Desktop {
                 continue;
             }
             let (x, y, w, h) = pick.rect;
+            let look = pick.look;
             let tile = match &pick.what {
                 What::Act(act) => {
                     let id = format!("pick-{i}");
@@ -553,7 +560,7 @@ impl Desktop {
                     }),
             );
         }
-        self.graph_surface(camera, geometry.size, chart.into_any_element(), cx)
+        self.graph_surface(camera, size, chart.into_any_element(), cx)
     }
 
     /// The chart's tree if it is built, with the script it belongs to.
@@ -612,12 +619,18 @@ impl Desktop {
             state.part = parts.first().map(|(part, _)| *part).unwrap_or_default();
         }
         let part = state.part;
-        let view_key = format!("tree/{source}/{hp}/{part:?}/{window_id:?}");
+        // The rest of the fight is lists, not questions.
+        let is_tree = self.inspector.look == Look::Tree && matches!(part, Part::State(_));
+        let (shape, chart) = match is_tree {
+            true => (Shape::Columns, "columns"),
+            false => (Shape::Rows, "tree"),
+        };
+        let view_key = format!("{chart}/{source}/{hp}/{part:?}/{window_id:?}");
         let width = (self.graph_width(&view_key) - 24.).round();
         let focus = self.focused_act(title, &tree);
         let view = TreeView::new(script, &tree, key, focus, self.inspector.pictures);
         let known = (self.acts.changes, Arc::as_ptr(script.data));
-        let geometry_key = format!("{source}/{hp}/{width}/{part:?}/{known:?}");
+        let geometry_key = format!("{source}/{hp}/{width}/{part:?}/{shape:?}/{known:?}");
         let known = (self.inspector.encounters[title].tree.geometry)
             .get(&geometry_key)
             .cloned();
@@ -626,11 +639,19 @@ impl Desktop {
                 chip: &|what| self.chip_name(&view, what),
                 text: &|text| self.chart_text(&view, text),
             };
-            let geometry = Arc::new(Geometry::new(&tree, hp, width, part, words));
+            let geometry = Arc::new(Geometry::new(&tree, hp, width, (part, shape), words));
             (self.inspector.encounters[title].tree.geometry).insert(geometry_key, geometry.clone());
             geometry
         });
-        let camera = self.graph_camera(view_key.clone(), geometry.size, cx);
+        let shows_circle = part != Part::Specials
+            && self.inspector.encounters[title].tree.circle != position::Shown::Hidden;
+        // The last rows can be moved out from under what lies over the chart.
+        let over = match shows_circle {
+            true => self.inspector.encounters[title].tree.circle.size(width),
+            false => LEGEND,
+        };
+        let size = [geometry.size[0], geometry.size[1] + over + 12.];
+        let camera = self.graph_camera(view_key.clone(), size, cx);
         let follows = self.inspector.live && self.inspector.encounters[title].now.is_some();
         if follows || self.inspector.encounters[title].tree.reveal {
             let player = &self.inspector.encounters[title].player;
@@ -643,16 +664,14 @@ impl Desktop {
             if state.reveal || state.revealed != rect {
                 // Above the legend, not under it.
                 let done = rect
-                    .is_none_or(|(x, y, w, h)| self.graph_reveal(&view_key, (x, y, w, h + 50.)));
+                    .is_none_or(|(x, y, w, h)| self.graph_reveal(&view_key, (x, y, w, h + LEGEND)));
                 let state = &mut self.inspector.encounters[title].tree;
                 state.reveal = !done;
                 state.revealed = rect;
             }
         }
-        let chart = self.tree_chart(&view, &geometry, camera, cx);
-        let circle = (part != Part::Specials
-            && self.inspector.encounters[title].tree.circle != position::Shown::Hidden)
-            .then(|| self.position_circle(&view, width, cx));
+        let chart = self.tree_chart(&view, &geometry, (camera, size), cx);
+        let circle = shows_circle.then(|| self.position_circle(&view, width, cx));
         column()
             .size_full()
             .when(tree.incomplete, |c| {

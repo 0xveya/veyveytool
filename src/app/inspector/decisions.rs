@@ -19,6 +19,8 @@ pub(in crate::app) enum Look {
     /// By where you are around it.
     #[default]
     Places,
+    /// The same from top to bottom, with pictures.
+    Tree,
     Blocks,
     List,
     /// The script beside its blocks.
@@ -26,8 +28,14 @@ pub(in crate::app) enum Look {
 }
 
 impl Look {
-    pub(in crate::app) const ALL: [(Self, &'static str); 4] = [
+    /// By where you are, not as the script goes.
+    pub(super) fn is_by_place(self) -> bool {
+        matches!(self, Self::Places | Self::Tree)
+    }
+
+    pub(in crate::app) const ALL: [(Self, &'static str); 5] = [
         (Self::Places, "Places"),
+        (Self::Tree, "Tree"),
         (Self::Blocks, "Blocks"),
         (Self::List, "List"),
         (Self::Lua, "Lua"),

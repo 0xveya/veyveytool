@@ -26,11 +26,32 @@ pub(super) struct Camera {
     offset: [f32; 2],
 }
 
+/// How a chart is made to fit its pane until somebody moves it.
+#[derive(Clone, Copy, PartialEq)]
+enum Fit {
+    /// All of it, if it stays readable.
+    Whole,
+    /// As wide as its pane and read downwards.
+    Rows,
+    /// Its whole width if it stays readable, whatever its height.
+    Columns,
+}
+
+impl Fit {
+    fn of(key: &str) -> Self {
+        match key.split('/').next() {
+            Some("tree") => Self::Rows,
+            Some("columns") => Self::Columns,
+            _ => Self::Whole,
+        }
+    }
+}
+
 pub(super) struct View {
     offset: [f32; 2],
     scale: f32,
     auto: bool,
-    tree: bool,
+    kind: Fit,
     fitted: bool,
     size: [f32; 2],
     bounds: Bounds<Pixels>,
@@ -58,7 +79,7 @@ impl View {
     fn reveal(&mut self, (x, y, _, h): Rect) {
         const MARGIN: f32 = 16.;
         let left = self.offset[0] + x * self.scale;
-        if !self.tree && !(0. ..f32::from(self.bounds.size.width)).contains(&left) {
+        if self.kind != Fit::Rows && !(0. ..f32::from(self.bounds.size.width)).contains(&left) {
             self.offset[0] -= left - MARGIN;
             self.auto = false;
         }
@@ -98,7 +119,7 @@ impl View {
                 ],
             )
         } else {
-            auto_fit(size, graph, self.tree)
+            auto_fit(size, graph, self.kind)
         };
     }
 
@@ -114,27 +135,31 @@ impl View {
     }
 }
 
-fn auto_fit(size: [f32; 2], graph: [f32; 2], tree: bool) -> (f32, [f32; 2]) {
-    let fit = ((size[0] - 24.).max(1.) / graph[0].max(1.))
-        .min((size[1] - 24.).max(1.) / graph[1].max(1.))
-        .min(1.);
-    if tree {
-        // As wide as its pane, as long as it can be read.
-        let scale = ((size[0] - 24.) / graph[0].max(1.)).clamp(0.62, 1.);
-        return (scale, [12.; 2]);
-    }
+/// Smaller than this, the text of a chart can't be read.
+const READABLE: f32 = 0.62;
+
+fn auto_fit(size: [f32; 2], graph: [f32; 2], kind: Fit) -> (f32, [f32; 2]) {
+    let [wide, high] =
+        std::array::from_fn(|i| ((size[i] - 24.).max(1.) / graph[i].max(1.)).min(1.));
+    let scale = match kind {
+        Fit::Rows => return (wide.max(READABLE), [12.; 2]),
+        Fit::Columns => wide,
+        Fit::Whole => wide.min(high),
+    };
     // Large graphs start at a readable size; the rest is reached by panning.
-    if fit < 0.85 {
-        (1., [12.; 2])
-    } else {
-        (
-            fit,
-            [
-                (size[0] - graph[0] * fit) / 2.,
-                (size[1] - graph[1] * fit) / 2.,
-            ],
-        )
+    let least = match kind {
+        Fit::Whole => 0.75,
+        _ => READABLE,
+    };
+    if scale < least {
+        return (1., [12.; 2]);
     }
+    let middle: [f32; 2] = std::array::from_fn(|i| (size[i] - graph[i] * scale) / 2.);
+    let top = match kind {
+        Fit::Columns => 12.,
+        _ => middle[1],
+    };
+    (scale, [middle[0], top])
 }
 
 /// The nearest place to `offset` where `length` still fills a view of `size`,
@@ -168,7 +193,7 @@ impl Desktop {
                 offset: [0.; 2],
                 scale: 1.,
                 auto: true,
-                tree: key.starts_with("tree/"),
+                kind: Fit::of(&key),
                 fitted: false,
                 size: [0.; 2],
                 bounds: Bounds::default(),
@@ -185,7 +210,7 @@ impl Desktop {
         } else if !view.auto && size[0] > 1. && size[1] > 1. {
             // The chart ends where its last row does; a graph may be moved
             // out from under what lies over it.
-            let margin = if view.tree {
+            let margin = if view.kind == Fit::Rows {
                 [12.; 2]
             } else {
                 size.map(|s| s * 0.4)
@@ -406,7 +431,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{auto_fit, in_view, zoom_offset};
+    use super::{Fit, auto_fit, in_view, zoom_offset};
 
     #[test]
     fn a_chart_cannot_be_scrolled_away() {
@@ -421,19 +446,34 @@ mod tests {
 
     #[test]
     fn automatic_fit_preserves_readable_text() {
-        assert_eq!(auto_fit([440., 300.], [400., 180.], true), (1., [12.; 2]));
-        // A chart gets smaller in a narrow pane, but not too small to read.
-        assert_eq!(auto_fit([536., 300.], [640., 1800.], true), (0.8, [12.; 2]));
         assert_eq!(
-            auto_fit([300., 300.], [640., 1800.], true),
+            auto_fit([440., 300.], [400., 180.], Fit::Rows),
+            (1., [12.; 2])
+        );
+        // A chart gets smaller in a narrow pane, but not too small to read.
+        assert_eq!(
+            auto_fit([536., 300.], [640., 1800.], Fit::Rows),
+            (0.8, [12.; 2])
+        );
+        assert_eq!(
+            auto_fit([300., 300.], [640., 1800.], Fit::Rows),
             (0.62, [12.; 2])
         );
         assert_eq!(
-            auto_fit([440., 300.], [1200., 1800.], false),
+            auto_fit([440., 300.], [1200., 1800.], Fit::Whole),
             (1., [12.; 2])
         );
-        let (scale, _) = auto_fit([440., 300.], [460., 180.], false);
+        let (scale, _) = auto_fit([440., 300.], [460., 180.], Fit::Whole);
         assert!((0.85..=1.).contains(&scale));
+        // Columns only have to fit in width; too many of them are panned.
+        assert_eq!(
+            auto_fit([424., 300.], [500., 1800.], Fit::Columns),
+            (0.8, [12.; 2])
+        );
+        assert_eq!(
+            auto_fit([440., 300.], [1200., 1800.], Fit::Columns),
+            (1., [12.; 2])
+        );
     }
 
     #[test]

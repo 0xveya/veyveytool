@@ -22,6 +22,8 @@ since your build.
   flowcharts, the Lua and the effect lists, under the ones you gave yourself.
 - Name special effects by hand like acts: a selected attack lists the ones it
   starts, each with a pencil.
+- Another flowchart, Tree: the same questions as Places from top to bottom, with
+  a picture of every attack.
 
 ### Changed
 
@@ -34,6 +36,7 @@ since your build.
   Home.
 - A right click on a condition offers its special effects to rename, not "OR".
 - Naming a special effect that is on screen twice no longer closes the app.
+- The last rows of a flowchart can be moved out from under the circle.
 
 ## 0.7.0 — 2026-12-28
 
