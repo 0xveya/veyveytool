@@ -2,8 +2,9 @@
 //! is put in them. What is, was a variable and not a step of an expression.
 use super::lift::{Code, jump};
 use crate::op::{Ins, MAXSTACK, Op};
+use std::ops::Range;
 
-pub(super) struct Live {
+pub(crate) struct Live {
     /// Words per set.
     width: usize,
     /// For each instruction, the registers read from there on.
@@ -11,7 +12,7 @@ pub(super) struct Live {
 }
 
 impl Live {
-    pub(super) fn new(code: &Code<'_>) -> Self {
+    pub(crate) fn new(code: &Code<'_>) -> Self {
         let ins = code.ins.as_slice();
         let width = usize::from(code.function.max_stack) / 64 + 1;
         // One set more for the end of the code.
@@ -64,7 +65,7 @@ impl Live {
     }
 
     /// Whether `reg` is read from the instruction at `pc` on.
-    pub(super) fn at(&self, pc: usize, reg: usize) -> bool {
+    pub(crate) fn at(&self, pc: usize, reg: usize) -> bool {
         (self.before.get(pc * self.width + reg / 64))
             .is_some_and(|word| word >> (reg % 64) & 1 != 0)
     }
@@ -76,12 +77,46 @@ impl Live {
 
     /// Whether `reg` is read after the instruction at `pc`, unless that
     /// instruction itself puts something in it.
-    pub(super) fn after(&self, ins: &[Ins], pc: usize, reg: usize) -> bool {
+    pub(crate) fn after(&self, ins: &[Ins], pc: usize, reg: usize) -> bool {
         let mut read = false;
         self.successors(ins, pc, |to| {
             read |= self.at(to.min(ins.len()), reg);
         });
         read
+    }
+
+    /// Whether what `reg` holds before the instruction at `pc` is read after it.
+    pub(crate) fn keeps(&self, ins: &[Ins], pc: usize, reg: usize) -> bool {
+        !written(&ins[pc]).contains(&reg) && self.after(ins, pc, reg)
+    }
+}
+
+/// The registers the instruction puts something new in.
+fn written(ins: &Ins) -> Range<usize> {
+    let Ins { op, a, b, c, .. } = *ins;
+    match op {
+        Op::Move
+        | Op::Unm
+        | Op::Not
+        | Op::LoadK
+        | Op::LoadBool
+        | Op::GetUpval
+        | Op::GetGlobal
+        | Op::NewTable
+        | Op::GetTable
+        | Op::Add
+        | Op::Sub
+        | Op::Mul
+        | Op::Div
+        | Op::Pow
+        | Op::Concat
+        | Op::Closure => a..a + 1,
+        Op::LoadNil => a..b + 1,
+        Op::SelfOp => a..a + 2,
+        // A call uses up everything above it.
+        Op::Call | Op::TailCall => a..usize::MAX,
+        Op::TForLoop => a + 3..a + 3 + c,
+        _ => 0..0,
     }
 }
 
@@ -94,20 +129,9 @@ impl Set<'_> {
         }
     }
 
-    fn remove(&mut self, reg: usize) {
-        if let Some(word) = self.0.get_mut(reg / 64) {
-            *word &= !(1 << (reg % 64));
-        }
-    }
-
-    fn remove_from(&mut self, reg: usize) {
-        for (index, word) in self.0.iter_mut().enumerate() {
-            let first = index * 64;
-            if reg <= first {
-                *word = 0;
-            } else if reg < first + 64 {
-                *word &= (1 << (reg - first)) - 1;
-            }
+    fn remove(&mut self, regs: Range<usize>) {
+        for reg in regs.start..regs.end.min(self.0.len() * 64) {
+            self.0[reg / 64] &= !(1 << (reg % 64));
         }
     }
 }
@@ -116,6 +140,7 @@ impl Set<'_> {
 fn transfer(code: &Code<'_>, pc: usize, set: &mut Set<'_>) {
     let ins = code.ins.as_slice();
     let Ins { op, a, b, c, .. } = ins[pc];
+    set.remove(written(&ins[pc]));
     // The end of a list that a call left open.
     let open = || match pc.checked_sub(1).map(|before| ins[before]) {
         Some(call) if matches!(call.op, Op::Call) && call.c == 0 => call.a,
@@ -127,14 +152,8 @@ fn transfer(code: &Code<'_>, pc: usize, set: &mut Set<'_>) {
         }
     };
     match op {
-        Op::Move | Op::Unm | Op::Not => {
-            set.remove(a);
-            set.add(b);
-        }
-        Op::LoadK | Op::LoadBool | Op::GetUpval | Op::GetGlobal | Op::NewTable => set.remove(a),
-        Op::LoadNil => (a..=b).for_each(|reg| set.remove(reg)),
-        Op::GetTable => {
-            set.remove(a);
+        Op::Move | Op::Unm | Op::Not | Op::Test => set.add(b),
+        Op::GetTable | Op::SelfOp => {
             set.add(b);
             constant_or(set, c);
         }
@@ -144,28 +163,12 @@ fn transfer(code: &Code<'_>, pc: usize, set: &mut Set<'_>) {
             constant_or(set, b);
             constant_or(set, c);
         }
-        Op::SelfOp => {
-            set.remove(a);
-            set.remove(a + 1);
-            set.add(b);
-            constant_or(set, c);
-        }
-        Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow => {
-            set.remove(a);
+        Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow | Op::Eq | Op::Lt | Op::Le => {
             constant_or(set, b);
             constant_or(set, c);
         }
-        Op::Concat => {
-            set.remove(a);
-            (b..=c).for_each(|reg| set.add(reg));
-        }
-        Op::Eq | Op::Lt | Op::Le => {
-            constant_or(set, b);
-            constant_or(set, c);
-        }
-        Op::Test => set.add(b),
+        Op::Concat => (b..=c).for_each(|reg| set.add(reg)),
         Op::Call | Op::TailCall => {
-            set.remove_from(a);
             let last = if b == 0 { open() } else { a + b - 1 };
             (a..=last).for_each(|reg| set.add(reg));
         }
@@ -173,19 +176,23 @@ fn transfer(code: &Code<'_>, pc: usize, set: &mut Set<'_>) {
             let end = if b == 0 { open() + 1 } else { a + b - 1 };
             (a..end).for_each(|reg| set.add(reg));
         }
-        Op::ForLoop => (a..=a + 2).for_each(|reg| set.add(reg)),
-        Op::TForLoop => {
-            (a + 3..=a + 2 + c).for_each(|reg| set.remove(reg));
-            (a..=a + 2).for_each(|reg| set.add(reg));
-        }
+        Op::ForLoop | Op::TForLoop => (a..=a + 2).for_each(|reg| set.add(reg)),
         Op::SetList => (a..=a + ins[pc].bx % 32 + 1).for_each(|reg| set.add(reg)),
         Op::SetListO => (a..=open()).for_each(|reg| set.add(reg)),
         Op::Closure => {
-            set.remove(a);
             for (_, reg) in code.captures(pc).iter().filter(|(local, _)| *local) {
                 set.add(*reg);
             }
         }
-        Op::Jmp | Op::TForPrep | Op::Close | Op::Unknown(_) => {}
+        Op::LoadK
+        | Op::LoadBool
+        | Op::LoadNil
+        | Op::GetUpval
+        | Op::GetGlobal
+        | Op::NewTable
+        | Op::Jmp
+        | Op::TForPrep
+        | Op::Close
+        | Op::Unknown(_) => {}
     }
 }

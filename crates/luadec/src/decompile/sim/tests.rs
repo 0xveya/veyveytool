@@ -86,15 +86,12 @@ fn text_that_doubles_ends_the_script() {
     assert_eq!(source, "return x + x + (x + x)\n");
     assert!(doubled(60).is_err());
 
-    // Fields of a table that hold the table itself.
+    // A table in one of its own fields only takes its name.
     let mut code = vec![abc(Op::NewTable, 0, 0, 0)];
-    code.extend([abc(Op::SetTable, 0, k(0), 0)].repeat(60));
-    assert!(
-        all(&Chunk {
-            layout: LAYOUT,
-            main: function(vec![text("x")], code),
-        })
-        .is_err()
+    code.extend([abc(Op::SetTable, 0, k(0), 0)].repeat(2));
+    assert_eq!(
+        self::source(function(vec![text("x")], code)),
+        "R0 = {}\nR0.x = R0\nR0.x = R0\n"
     );
 }
 
@@ -107,7 +104,7 @@ fn conditions_count_as_text() {
         let (decoder, mut out) = (Decoder::new(&LAYOUT), Vec::new());
         walk(
             &main,
-            decoder,
+            (&LAYOUT, decoder),
             &Budget::new(limit),
             "main".into(),
             0,
@@ -371,6 +368,46 @@ fn a_call_result_tested_and_read_again_is_named_first() {
         ],
     );
     assert_eq!(source(f), "R0 = f()\nif R0 then\n    x = R0\nend\n");
+}
+
+/// A number and a sum that the first block already reads for its test.
+#[test]
+fn what_a_later_block_reads_again_is_assigned() {
+    let f = function(
+        vec![text("f"), Constant::Number(3.0), text("x")],
+        vec![
+            bx(Op::LoadK, 0, 1),
+            bx(Op::GetGlobal, 1, 2),
+            abc(Op::Add, 1, 1, 0),
+            abc(Op::Lt, 0, 1, 0),
+            jump(Op::Jmp, 0, 4),
+            bx(Op::GetGlobal, 2, 0),
+            abc(Op::Move, 3, 1, 0),
+            abc(Op::Move, 4, 0, 0),
+            abc(Op::Call, 2, 3, 1),
+            END(),
+        ],
+    );
+    assert_eq!(
+        source(f),
+        "R0 = 3\nR1 = x + 3\nif R1 < 3 then\n    f(R1, R0)\nend\n"
+    );
+}
+
+/// A roll that is read twice must stay one roll.
+#[test]
+fn a_call_read_twice_runs_once() {
+    let f = function(
+        vec![text("roll"), text("x"), text("y")],
+        vec![
+            bx(Op::GetGlobal, 0, 0),
+            abc(Op::Call, 0, 1, 2),
+            bx(Op::SetGlobal, 0, 1),
+            bx(Op::SetGlobal, 0, 2),
+            END(),
+        ],
+    );
+    assert_eq!(source(f), "R0 = roll()\nx = R0\ny = R0\n");
 }
 
 #[test]

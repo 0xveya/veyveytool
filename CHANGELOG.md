@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## Unreleased
+
+### Fixed
+
+- The flowcharts leave out no more values that a script works out once and uses
+  in several places, such as the odds behind some of Malenia's follow-ups.
+
 ## 0.7.1 — 2026-12-28
 
 ### Added
