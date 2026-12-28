@@ -16,6 +16,7 @@ mod choices;
 mod colors;
 mod error_log;
 mod hits;
+mod home;
 mod icons;
 #[cfg(feature = "inspector")]
 mod inspector;
@@ -114,7 +115,6 @@ enum Action {
     PaletteMove(isize),
     PaletteRun(usize),
     History(usize),
-    Scan,
     /// Attach to the game, after a choice when it runs more than once.
     AttachRunning,
     Attach(u32),
@@ -228,6 +228,7 @@ enum Action {
     CancelScope,
     Saves(saves::SavesAction),
     Hits(hits::HitsAction),
+    Home(home::HomeAction),
     CanvasMode(u64, bool),
     CanvasZoom(u64, f32),
     #[cfg(feature = "inspector")]
@@ -295,6 +296,7 @@ pub(super) struct Desktop {
     maps: map::MapState,
     saves: saves::Saves,
     hits: hits::Hits,
+    home: home::HomeState,
     notes: notes::NoteEditors,
     icons: icons::IconState,
     #[cfg(feature = "overlay")]
@@ -376,6 +378,7 @@ impl Desktop {
             themes,
             scale,
             notes,
+            home,
             problems: status,
         } = preferences;
         let look = themes::Look::new(themes);
@@ -403,6 +406,7 @@ impl Desktop {
             maps: Default::default(),
             saves: Default::default(),
             hits: Default::default(),
+            home: home::HomeState::new(home),
             notes: notes::NoteEditors::new(notes),
             icons: Default::default(),
             #[cfg(feature = "overlay")]

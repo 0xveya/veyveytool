@@ -37,6 +37,8 @@ since your build.
 - Dark Souls II fights have Blocks and List too: every state with its questions,
   its attacks and the state it goes on in. A click on a state goes there. Code
   shows them beside the script.
+- Home shows your runs: pick one, and Set up opens its game, its splits, the save
+  of the split you are at and a workspace for it, which is made if there is none.
 
 ### Changed
 

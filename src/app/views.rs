@@ -17,7 +17,7 @@ use gpui::component::menu::DropdownMenu as _;
 use gpui::component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui::component::switch::Switch;
 use veyveytool_core::sidebar::Group as SidebarGroup;
-use widgets::{card, card_title, kbd, page_header, page_title};
+use widgets::{card_title, kbd, page_header, page_title};
 
 impl Desktop {
     pub(super) fn main_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {

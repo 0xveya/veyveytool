@@ -100,7 +100,6 @@ impl Desktop {
                     window.focus(&self.ui.focus, cx);
                 }
             }
-            Action::Scan => self.request(Request::Scan),
             Action::AttachRunning => {
                 self.request(Request::Scan);
                 self.practice.attach_found = self.practice.pending.is_some();
@@ -180,6 +179,7 @@ impl Desktop {
             Action::OpenNote(note, place) => self.open_note_at(note, place, window, cx),
             Action::FindNote { in_text } => self.find_note(in_text, window, cx),
             Action::OpenRun(run) => self.open_hits_of(&run, cx),
+            Action::Home(action) => self.home_action(action, window, cx),
             Action::OpenCustom(_)
             | Action::RenameCustom(_)
             | Action::NewCustom

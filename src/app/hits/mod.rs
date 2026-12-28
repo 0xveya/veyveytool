@@ -27,7 +27,8 @@ pub(super) use {
     details::SplitEdit,
     look::LookEdit,
     overlay::OverlayEdit,
-    picker::PickerAction,
+    picker::{PickerAction, game_name},
+    view::clock,
     wheel::{Swatch, WheelEdit},
 };
 

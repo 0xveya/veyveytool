@@ -58,7 +58,7 @@ pub(super) fn splits(count: usize) -> String {
     format!("{count} {}", if count == 1 { "split" } else { "splits" })
 }
 
-pub(super) fn clock(ms: u64) -> String {
+pub(in crate::app) fn clock(ms: u64) -> String {
     let seconds = ms / 1000;
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
     if hours > 0 {

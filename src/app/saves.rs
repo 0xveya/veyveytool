@@ -621,6 +621,7 @@ impl Desktop {
             self.saves.run_list = Default::default();
         }
         self.follow_save();
+        self.load_wanted_save();
         let saves = &mut self.saves;
         if saves.tree.selected != selected {
             self.selected_save(cx);

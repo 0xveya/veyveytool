@@ -4,7 +4,7 @@ use super::saver::Stored;
 use super::*;
 use std::sync::mpsc::{self, Receiver};
 use tokio::sync::watch;
-use veyveytool_core::{ds1_practice::WindowGeometry, note_settings::NoteSettings};
+use veyveytool_core::{ds1_practice::WindowGeometry, home::Home, note_settings::NoteSettings};
 
 /// Preferences the first frame needs.
 pub(super) struct Preferences {
@@ -14,6 +14,7 @@ pub(super) struct Preferences {
     pub(super) themes: veyveytool_core::themes::Themes,
     pub(super) scale: Scale,
     pub(super) notes: NoteSettings,
+    pub(super) home: Home,
     /// Why some of them are the defaults, or nothing.
     pub(super) problems: String,
 }
@@ -43,6 +44,10 @@ impl Preferences {
             errors.push(format!("Load how notes are written: {error:#}"));
             Default::default()
         });
+        let home = Home::load().unwrap_or_else(|error| {
+            errors.push(format!("Load Home: {error:#}"));
+            Default::default()
+        });
         Self {
             pins,
             pages,
@@ -50,6 +55,7 @@ impl Preferences {
             themes,
             scale,
             notes,
+            home,
             problems: errors.join("; "),
         }
     }

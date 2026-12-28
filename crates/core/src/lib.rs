@@ -24,6 +24,7 @@ mod game_overlay;
 pub mod game_panel;
 pub mod groups;
 pub mod hits;
+pub mod home;
 pub mod hotkey;
 pub mod icons;
 pub mod input;

@@ -68,7 +68,7 @@ pub(super) fn has_notes(run: &Run) -> bool {
 /// Stands for the game of runs through more than one.
 const SEVERAL: &str = "several";
 
-pub(super) fn game_name(id: &str) -> String {
+pub(in crate::app) fn game_name(id: &str) -> String {
     if id == SEVERAL {
         return "Several games".into();
     }
@@ -102,7 +102,7 @@ impl Desktop {
     }
 
     /// Every run under the id of its game, in the order they were made.
-    pub(super) fn runs_by_game(&self) -> Vec<(&'static str, Vec<&Run>)> {
+    pub(in crate::app) fn runs_by_game(&self) -> Vec<(&'static str, Vec<&Run>)> {
         let ids = (GAMES.into_iter().map(game_id)).chain([SEVERAL, ""]);
         ids.map(|id| {
             let runs =
