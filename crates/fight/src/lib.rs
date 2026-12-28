@@ -33,8 +33,11 @@ use veyveytool_luadec::{Exit, FunctionView};
 /// Where the player is and what the AI can see.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Situation {
-    /// Meters from the boss.
+    /// Meters between you and the boss, from edge to edge as the script
+    /// measures it.
     pub distance: f32,
+    /// How far the boss's body reaches around its middle, where that is known.
+    pub radius: Option<f32>,
     /// Degrees clockwise from the boss's front (180 = behind it).
     pub angle: f32,
     /// Boss HP, 0–1.
@@ -42,26 +45,46 @@ pub struct Situation {
     pub player_hp: f32,
     /// AI memory (`GetNumber`) at the start of the pick.
     pub numbers: BTreeMap<i64, f64>,
+    /// The same for the memory with names (`GetStringIndexedNumber`).
+    pub named: BTreeMap<String, f64>,
+    /// How long ago things were. Without it every timer has run out and every
+    /// attack is long over.
+    pub clocks: Option<Clocks>,
     /// Answers to questions the overview cannot know (special effects,
     /// places, timers), keyed as in [`Odds::assumptions`].
     pub flags: BTreeMap<String, bool>,
     /// Special effects on the boss: the ones it starts with. An answer in
     /// `flags` counts more.
     pub effects: BTreeSet<i64>,
+    /// Special effects on you, where they are known.
+    pub player_effects: Option<BTreeSet<i64>>,
     /// The watched effect that just started on it, in [`Fight::combo`].
     pub signal: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Clocks {
+    /// Seconds since each attack last began, by its animation. The others were
+    /// never used.
+    pub since: BTreeMap<i64, f64>,
+    /// Seconds left on each of the script's timers. The others have run out.
+    pub timers: BTreeMap<i64, f64>,
 }
 
 impl Default for Situation {
     fn default() -> Self {
         Self {
             distance: 3.0,
+            radius: None,
             angle: 0.0,
             hp: 1.0,
             player_hp: 1.0,
             numbers: BTreeMap::new(),
+            named: BTreeMap::new(),
+            clocks: None,
             flags: BTreeMap::new(),
             effects: BTreeSet::new(),
+            player_effects: None,
             signal: None,
         }
     }

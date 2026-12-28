@@ -10,6 +10,8 @@ since your build.
 
 - The flowcharts leave out no more values that a script works out once and uses
   in several places, such as the odds behind some of Malenia's follow-ups.
+- The flowcharts of Dark Souls III and Elden Ring know how big a boss is, so
+  the distances of large ones like the Fire Giant are right.
 
 ## 0.7.1 — 2026-12-28
 

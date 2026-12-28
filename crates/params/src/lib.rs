@@ -439,6 +439,18 @@ impl GameParams {
         self.draw_mask_of(ids.filter(|id| *id as u32 / div == chr).min()?)
     }
 
+    /// How far an enemy's body reaches around its middle, in meters. Its script
+    /// measures from there.
+    pub fn hit_radius(&self, npc: i32) -> Option<f32> {
+        let start = match self.layout {
+            Layout::Ds1 => return None,
+            Layout::Ds3 => 0,
+            Layout::Er => 4,
+        };
+        let row = self.npc.as_ref()?.row(npc)?;
+        f32_at(row, start + 0x14).filter(|radius| radius.is_finite() && *radius > 0.)
+    }
+
     /// The special effects an enemy starts with.
     pub fn starting_effects(&self, npc: i32) -> Vec<i64> {
         // The first eight have their own place, later games added more.

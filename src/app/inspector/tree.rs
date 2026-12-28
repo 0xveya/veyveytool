@@ -179,8 +179,7 @@ impl Desktop {
         let base = Situation {
             numbers: player.memory.clone(),
             flags: player.flags.clone(),
-            effects: script.data.effects.iter().copied().collect(),
-            ..Situation::default()
+            ..script.data.at_the_start()
         };
         let key = format!("{}/{base:?}", self.inspector.source_key(script));
         if let Some((k, tree)) = &self.inspector.encounters[title].tree.cache

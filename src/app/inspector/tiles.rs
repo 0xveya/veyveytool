@@ -599,6 +599,7 @@ mod tests {
             animations_from: None,
             parts: None,
             effects: vec![],
+            radius: None,
             blows: [(3002, vec![throw])].into(),
             notes: vec![],
         };

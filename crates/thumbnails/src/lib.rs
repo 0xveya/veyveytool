@@ -954,6 +954,7 @@ mod tests {
             animations_from: None,
             parts: None,
             effects: vec![],
+            radius: None,
             blows: Default::default(),
             notes: Vec::new(),
         };
