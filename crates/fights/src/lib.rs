@@ -16,6 +16,7 @@ pub mod share;
 pub mod side;
 pub mod track;
 pub mod uses;
+pub mod weapons;
 
 /// Time in an attempt: the game's 10 MHz clock, from when the attempt began.
 pub type Ticks = u64;

@@ -708,6 +708,29 @@ fn saving_notes_needs_a_load_first() {
 }
 
 #[test]
+fn every_migration_file_is_applied_in_order() {
+    let lists = [
+        ("data", MIGRATIONS),
+        ("fights", crate::fights::FIGHTS_MIGRATIONS),
+        ("session", crate::session::SESSION_MIGRATIONS),
+    ];
+    for (folder, migrations) in lists {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("migrations")
+            .join(folder);
+        let mut files: Vec<_> = (std::fs::read_dir(folder).unwrap())
+            .map(|file| file.unwrap().path())
+            .collect();
+        files.sort();
+        let written: Vec<_> = (files.iter())
+            .map(|file| std::fs::read_to_string(file).unwrap())
+            .collect();
+        let applied: Vec<_> = migrations.iter().map(|one| one.2).collect();
+        assert_eq!(applied, written);
+    }
+}
+
+#[test]
 fn changed_migration_checksum_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     drop(Storage::open(dir.path(), None).unwrap());

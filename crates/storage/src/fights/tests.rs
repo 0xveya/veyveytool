@@ -190,7 +190,7 @@ fn an_attempt_comes_back_as_it_was_added() {
                     Value::Distance | Value::Stamina | Value::Equipment => {}
                     Value::Hp | Value::Stance | Value::Buildup if *thing != PLAYER => {}
                     Value::Effect if [7, 16_208].contains(detail) => {}
-                    Value::Setup if [13, 17, 18].contains(detail) => {}
+                    Value::Setup if [13, 16, 17, 18].contains(detail) => {}
                     Value::Tool if [1, 12].contains(detail) => {}
                     _ => return None,
                 },

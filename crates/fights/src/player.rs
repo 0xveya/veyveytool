@@ -85,6 +85,8 @@ pub struct Did {
     pub at: Ticks,
     pub doing: Doing,
     pub name: Option<&'static str>,
+    /// The game's number of the animation that it began with.
+    pub animation: i32,
 }
 
 /// How a row of attacks ended.
@@ -158,6 +160,7 @@ impl History {
                     at: *at,
                     doing,
                     name: motion.name,
+                    animation: id,
                 }),
             }
         }

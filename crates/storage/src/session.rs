@@ -10,7 +10,7 @@ use std::time::Instant;
 
 pub const SESSION_FILE: &str = "session.sqlite";
 
-const SESSION_MIGRATIONS: &[(i64, &str, &str)] = &[
+pub(crate) const SESSION_MIGRATIONS: &[(i64, &str, &str)] = &[
     (
         1,
         "session",

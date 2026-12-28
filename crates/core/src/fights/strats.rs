@@ -1,8 +1,9 @@
 //! Moments of recorded fights that are kept as strategies.
 use super::{
     attacks::{self, Attacks},
-    book::{self, Book, BossAct, Entry},
+    book::{Book, BossAct, Entry},
     punishes::Move,
+    weapons,
 };
 use veyveytool_fights::{
     Ticks,
@@ -10,6 +11,7 @@ use veyveytool_fights::{
     player::{Did, Doing},
     record::{Event, Kind},
     uses,
+    weapons::Wielded,
 };
 use veyveytool_notes::{Deed, Strat, StratPart, Target};
 
@@ -95,7 +97,10 @@ impl Moment {
             act,
             attacks,
             category: category.map_or(String::new(), |one| one.name.clone()),
-            weapon: book::weapons_name(story.held(self.punish.unwrap_or(one.at))),
+            weapon: weapons::wielded_name(match &punish {
+                Some(chain) => story.wielded(chain),
+                None => story.held(one.at).wielded(None),
+            }),
             parts: parts.collect(),
             opening: opening.map(|opening| (time(opening.from), time(opening.until))),
             deeds: deeds
@@ -128,7 +133,7 @@ impl What {
             Self::Attacks(names) => {
                 let moves = Move {
                     names: names.clone(),
-                    hands: [0; 2],
+                    wielded: Wielded::Both([0; 2]),
                 };
                 moves.name()
             }

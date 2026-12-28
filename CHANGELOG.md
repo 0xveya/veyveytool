@@ -29,6 +29,8 @@ since your build.
 
 ### Changed
 
+- "Weapons" under Filters in Boss stats lists each weapon on its own instead of
+  what was in both hands.
 - An opened fight in Boss stats is shown as one strip with a mark for each of
   your hits, the phases and the longest gap without one, instead of how long you
   spent hitting, chasing and waiting. A click on a gap goes to that moment.
@@ -38,6 +40,10 @@ since your build.
 
 ### Fixed
 
+- Punishes in Boss stats tell which weapon attacked, and whether you held it in
+  both hands, like "Iron Ball, two-handed". An R1 with a dagger in one hand and one
+  with the weapon in the other hand counted as the same attack, which mixed their
+  damage and speed.
 - Boss stats counts the attacks of the first form of the Fire Giant. The same
   goes for other bosses whose health bar belongs to someone else, like the
   Godskin Duo, and for the serpents of Messmer.

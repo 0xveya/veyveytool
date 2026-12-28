@@ -15,6 +15,7 @@ use veyveytool_fights::{
     punishes::{Place, Punish},
     rules::Rule,
     share::{FEWEST, Share},
+    weapons::Wielded,
 };
 
 /// How long after a part the player usually begins to attack when too few punishes
@@ -33,14 +34,11 @@ const FASTEST: Ticks = 10_000_000;
 const STEP: Ticks = 2_000_000;
 const LONGEST: Ticks = 60_000_000;
 
-/// The items in the right and the left hand, 0 for none.
-pub type Hands = [i64; 2];
-
-/// Attacks of the player in a row, with what they held.
+/// Attacks of the player in a row, with what they were done with.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Move {
     pub names: Vec<&'static str>,
-    pub hands: Hands,
+    pub wielded: Wielded,
 }
 
 impl Move {
@@ -279,10 +277,10 @@ pub struct Fit {
     pub start: Ticks,
 }
 
-/// A punish against one use, with what the player held.
+/// A punish against one use, with what it was done with.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Done {
-    pub hands: Hands,
+    pub wielded: Wielded,
     pub punish: Punish,
 }
 
@@ -290,7 +288,7 @@ impl Done {
     fn is(&self) -> Move {
         Move {
             names: self.punish.chain.moves.clone(),
-            hands: self.hands,
+            wielded: self.wielded,
         }
     }
 }
@@ -444,9 +442,9 @@ impl Attack {
             for left in lefts.filter(|left| one.counts(left.opening.from)) {
                 let opening = left.opening;
                 found.times += 1;
-                if left.attacked {
+                if let (true, Some(landed)) = (left.attacked, left.landed) {
                     used += 1;
-                    found.damage += left.landed as f32;
+                    found.damage += landed as f32;
                 }
                 if opening.down {
                     continue;
@@ -560,13 +558,13 @@ fn quickest(moves: &Moves, attack: i32) -> Option<f32> {
 /// that they did after it before would have fit: it was over in time, the boss was
 /// near enough, they had stamina and weren't busy healing.
 pub(super) fn find_missed(attack: &mut Attack, book: &Book, measured: &HashMap<Move, Measured>) {
-    let mut known: Vec<(Hands, Measured)> = Vec::new();
+    let mut known: Vec<(Wielded, Measured)> = Vec::new();
     for done in attack.uses.iter().flat_map(|one| &one.punishes) {
         let after = done.punish.place == Place::After && done.punish.hits > 0;
         if let Some(measured) = measured.get(&done.is()).filter(|_| after)
-            && !known.contains(&(done.hands, *measured))
+            && !known.contains(&(done.wielded, *measured))
         {
-            known.push((done.hands, *measured));
+            known.push((done.wielded, *measured));
         }
     }
     for one in &mut attack.uses {
@@ -586,7 +584,7 @@ pub(super) fn find_missed(attack: &mut Attack, book: &Book, measured: &HashMap<M
         let story: &Arc<_> = &book.entries[one.entry].story;
         let thing = story.uses[one.place].thing;
         let busy = (story.player).did(Doing::UsingItem, opening.from, opening.until);
-        let hands = story.held(opening.from);
+        let held = story.held(opening.from);
         if busy {
             continue;
         }
@@ -597,7 +595,7 @@ pub(super) fn find_missed(attack: &mut Attack, book: &Book, measured: &HashMap<M
         });
         let moments: Vec<Moment> = moments.collect();
         one.missed = known.iter().any(|(with, move_)| {
-            *with == hands && move_.fits(opening.length(), &moments).is_some()
+            held.is_ready(*with) && move_.fits(opening.length(), &moments).is_some()
         });
     }
 }

@@ -17,6 +17,7 @@ mod sampler;
 pub mod scope;
 pub mod strats;
 pub mod summary;
+pub mod weapons;
 mod writer;
 
 use anyhow::{Context, Result};

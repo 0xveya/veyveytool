@@ -18,7 +18,7 @@ use veyveytool_fights::{
     gaps::{Near, Stroke},
     lengths::{Lengths, Usual},
     openings::{self, BlindSpot, Kind, Opening},
-    player::{Did, Doing},
+    player::{Chain, Did, Doing},
     rules::Rule,
     share::{FEWEST, Share},
     uses::{Use, attack},
@@ -81,9 +81,11 @@ pub struct Used {
 pub struct Left {
     pub kind: Kind<PartId>,
     pub opening: Opening,
-    /// Whether the player attacked in it, and what that did.
+    /// Whether the player attacked in it, with any weapon.
     pub attacked: bool,
-    pub landed: i64,
+    /// The damage that they did in it, `None` when they attacked only with weapons that
+    /// don't count.
+    pub landed: Option<i64>,
     /// Whether an attack of theirs landed without them being hit. Only asked of those
     /// through a part.
     pub worked: bool,
@@ -504,9 +506,8 @@ pub fn list(
             let mut others = others.remove(&param).unwrap_or_default();
             others.values_mut().for_each(finish);
             let phases = only_phases(book.forms_in.len(), [&met, &others]);
-            let hands = scope.filters.hands;
-            let held = |one: &Move| hands.is_none_or(|hands| hands == one.hands);
-            let usable = measured.iter().filter(|(one, _)| held(one));
+            let counts = |one: &Move| scope.filters.has_wielded(one.wielded);
+            let usable = measured.iter().filter(|(one, _)| counts(one));
             let usable = usable.map(|(one, measured)| (one.clone(), *measured));
             let usable: HashMap<Move, Measured> = usable.collect();
             let form = forms.get(&param).cloned().unwrap_or_default();
@@ -695,6 +696,13 @@ impl Fought<'_> {
             stance: &story.stance,
         };
         let punishes = veyveytool_fights::punishes::punishes(fight, &self.tried, &after);
+        // Only asked for when some weapons don't count.
+        let counted: Vec<Chain> = match scope.filters.weapon {
+            Some(_) => (story.player.chains().into_iter())
+                .filter(|chain| scope.filters.has_wielded(story.wielded(chain)))
+                .collect(),
+            None => Vec::new(),
+        };
         let deadly = entry.blame.failed();
         let rest = after.into_iter().zip(breaks);
         let rest = rest.map(|(after, stance_breaks)| Rest {
@@ -721,15 +729,27 @@ impl Fought<'_> {
                 // What the player did afterwards doesn't count.
                 let over = until.map_or(opening.until, |until| until.max(opening.from));
                 let (from, until) = (opening.from, opening.until.min(over));
+                let attacked = story.player.did(Doing::Attacking, from, until);
+                let mut counted = counted.iter();
+                let is_counted = !attacked
+                    || scope.filters.weapon.is_none()
+                    || counted.any(|chain| chain.at < until && from < chain.until);
                 Left {
                     kind: kind.map(|part| PartId::new(&attacks, &tried.threats[part])),
                     opening,
-                    attacked: story.player.did(Doing::Attacking, from, until),
-                    landed: story.landed(one.thing, from, until),
+                    attacked,
+                    landed: is_counted.then(|| story.landed(one.thing, from, until)),
                     worked,
                 }
             };
-            let through = punishes.iter().filter_map(|punish| {
+            let punishes = punishes.into_iter().map(|punish| Done {
+                wielded: story.wielded(&punish.chain),
+                punish,
+            });
+            let punishes: Vec<Done> = punishes
+                .filter(|done| scope.filters.has_wielded(done.wielded))
+                .collect();
+            let through = punishes.iter().filter_map(|Done { punish, .. }| {
                 let through = openings::through(punish, &tried, rest[place].after);
                 let (first, last, opening) = through?;
                 let worked = punish.hits > 0 && !punish.was_hit;
@@ -764,13 +784,7 @@ impl Fought<'_> {
                 forced: story.is_forced(one),
                 spot: Spot::new(one.distance, one.angle),
                 next: story.next(place),
-                punishes: punishes
-                    .into_iter()
-                    .map(|punish| Done {
-                        hands: story.held(punish.chain.at),
-                        punish,
-                    })
-                    .collect(),
+                punishes,
                 // Until every version is known.
                 version: (!one.interrupted).then_some(0),
             });
@@ -843,7 +857,7 @@ fn finish(attack: &mut Attack) {
         .uses
         .iter()
         .filter_map(|one| one.after().filter(|left| one.counts(left.opening.from)))
-        .map(|left| left.landed)
+        .filter_map(|left| left.landed)
         .max()
         .unwrap_or(0);
     let numbers = |attacks: &[i32]| -> Vec<Option<i32>> {
@@ -1001,8 +1015,9 @@ pub(super) mod tests {
         contact::{Contact, PLAYER},
         gaps::Passed,
         punishes::Place,
-        record::{Event, Header, Kind, Mode, Thing, Timed, Tool, Value},
+        record::{Event, Header, Kind, Mode, Setup, Thing, Timed, Tool, Value},
         side::Side,
+        weapons::Wielded,
     };
     use veyveytool_storage::Fights;
 
@@ -1027,6 +1042,10 @@ pub(super) mod tests {
         Lands(u32, i32),
         /// The weapon in the player's right hand.
         Holds(i64),
+        /// The one in their left hand.
+        HoldsLeft(i64),
+        /// How they hold them, see [`Setup::Grip`].
+        Grips(i64),
         /// The act that a practice tool makes someone pick.
         Forces(u32, i64),
         Stamina(i64),
@@ -1145,6 +1164,8 @@ pub(super) mod tests {
                     Away(thing, now) => changed(thing, Value::Distance, 0, now),
                     // The first right weapon comes after the first left one.
                     Holds(weapon) => changed(PLAYER, Value::Equipment, 1, weapon),
+                    Does::HoldsLeft(weapon) => changed(PLAYER, Value::Equipment, 0, weapon),
+                    Does::Grips(grip) => changed(PLAYER, Value::Setup, Setup::Grip as i64, grip),
                     Forces(thing, act) => changed(thing, Value::Tool, Tool::ForcedAct as i64, act),
                     Stamina(now) => changed(PLAYER, Value::Stamina, 0, now),
                     Hits(thing, hp_before) => hit(thing, PLAYER, 100, hp_before),
@@ -1447,12 +1468,12 @@ pub(super) mod tests {
         assert_eq!(scope([false, false, true], before).uses(&book), 0);
         // With the other weapon there is only the last attack.
         let other = Filters {
-            hands: Some([200, 0]),
+            weapon: Some(200),
             ..Filters::default()
         };
         assert_eq!(numbers(&scope(first, other)), (1, vec![(0, 1), (0, 1)]));
         let third = Filters {
-            hands: Some([300, 0]),
+            weapon: Some(300),
             ..Filters::default()
         };
         assert!(book.entries.iter().all(|entry| !third.has(entry)));
@@ -1874,11 +1895,62 @@ pub(super) mod tests {
         let rows = attack.punishes(Which::All, &measured);
         assert_eq!(rows.len(), 1);
         let row = &rows[0];
-        assert_eq!(row.key.moves.hands, [100, 0]);
+        let sword = Wielded::One {
+            weapon: 100,
+            two_handed: false,
+        };
+        assert_eq!(row.key.moves.wielded, sword);
         assert_eq!((row.landed.some, row.landed.all), (1, 2));
         assert_eq!(row.damage, 150.);
         assert_eq!((row.start, row.end()), (10 * TENTH, Some(20 * TENTH)));
         assert_eq!(attack.missed(Which::All), [2]);
+    }
+
+    #[test]
+    fn attacks_with_each_weapon_have_their_own_numbers() {
+        // An R1 with the dagger in their right hand, and one with the fist weapon in their
+        // left hand once they hold that in both.
+        const DAGGER: i64 = 100;
+        const FIST: i64 = 200;
+        let fight = |grip, attack, damage| {
+            opening(&[
+                (0, Does::HoldsLeft(FIST)),
+                (0, Does::Grips(grip)),
+                (20, Does::Moves(attack)),
+                (25, Lands(1, damage)),
+                (30, Does::Moves(27_100)),
+            ])
+        };
+        let fights = [fight(1, 30_000, 100), fight(2, 32_000, 400)];
+        let book = book_of(&fights.each_ref().map(|fight| &fight[..]));
+        let shown = |weapon| {
+            let filters = Filters {
+                weapon,
+                ..Filters::default()
+            };
+            let scope = Scope {
+                filters,
+                ..all_of(&[true; 2])
+            };
+            let list = list_in(&book, &scope, window());
+            let rows = list.met[0].punishes(Which::All, &list.measured);
+            let rows = rows.iter().map(|row| {
+                let wielded = row.key.moves.wielded;
+                let measured = list.measured[&row.key.moves].damage;
+                (wielded, row.landed.all, row.damage, measured)
+            });
+            let mut rows: Vec<_> = rows.collect();
+            rows.sort_by(|a, b| a.2.total_cmp(&b.2));
+            let openings = list.met[0].openings(Which::All, openings::Kind::After);
+            (rows, openings.damage)
+        };
+        let one = |weapon, two_handed| Wielded::One { weapon, two_handed };
+        let dagger = (one(DAGGER, false), 1, 100., 100.);
+        let fist = (one(FIST, true), 1, 400., 400.);
+        assert_eq!(shown(None), (vec![dagger, fist], 250.));
+        // Both were in a hand all the time, but only one of them attacked each time.
+        assert_eq!(shown(Some(DAGGER)), (vec![dagger], 100.));
+        assert_eq!(shown(Some(FIST)), (vec![fist], 400.));
     }
 
     #[test]
@@ -2041,7 +2113,7 @@ pub(super) mod tests {
         other.push((57, Holds(200)));
         assert_eq!(fitting(&other)[1].len(), 1);
         let filters = Filters {
-            hands: Some([200, 0]),
+            weapon: Some(200),
             ..Filters::default()
         };
         let scope = Scope {

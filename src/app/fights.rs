@@ -339,8 +339,8 @@ impl FightsState {
         self.attack = None;
         self.forget_choices();
         self.unseen = false;
-        // Another one was maybe never fought with them.
-        self.filters.hands = None;
+        // Another one was maybe never fought with it.
+        self.filters.weapon = None;
         self.phase = None;
         self.company = Company::Any;
         self.dragged = None;

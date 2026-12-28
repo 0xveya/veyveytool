@@ -7,6 +7,7 @@ use strats::{Moment, Spot};
 use veyveytool_core::fights::{
     attacks::{Attack, Attacks, Openings, Part, PartId, Which},
     punishes::{Key, Row},
+    weapons,
 };
 use veyveytool_fights::{
     lengths::{Lengths, Usual},
@@ -249,6 +250,9 @@ struct Listed {
     open: bool,
     /// Whether these are punishes that were never tried.
     fits: bool,
+    /// Whether what was tried and what should fit are done with different weapons, or
+    /// with one that is held differently. Otherwise only the tooltips name it.
+    several: bool,
     /// How many were tried, and how many weren't but should fit.
     counts: [usize; 2],
 }
@@ -307,6 +311,9 @@ impl FightsState {
         let tried = attack.punishes(which, &list.measured);
         let fitting = attack.should_fit(which, &list.measured);
         let counts = [tried.len(), fitting.len()];
+        let mut held = (tried.iter().chain(&fitting)).map(|row| row.key.moves.wielded);
+        let first = held.next();
+        let several = held.any(|wielded| Some(wielded) != first);
         let fits = self.fits || attack.uses.is_empty();
         let mut rows = if fits { fitting } else { tried };
         self.order().sort(&mut rows, parts);
@@ -318,6 +325,7 @@ impl FightsState {
             often,
             few,
             fits,
+            several,
             counts,
         }
     }
@@ -988,23 +996,13 @@ impl Desktop {
             .border_b_1()
             .border_color(BORDER.rgb())
             .children(head.collect::<Vec<_>>());
-        // Weapons are only worth a word when they differ.
-        let mut held = listed
-            .often
-            .iter()
-            .chain(&listed.few)
-            .map(|row| row.key.moves.hands);
-        let first = held.next();
-        let several = held.any(|hands| Some(hands) != first);
+        let several = listed.several;
         let body = |row_: &Row| {
             let on = chosen.is_some_and(|chosen| chosen.key == row_.key);
             let key = row_.key.clone();
             let name = key.moves.name();
-            let weapons = several.then(|| book::weapons_name(key.moves.hands));
-            let about = SharedString::from(match &weapons {
-                Some(weapons) => format!("{name} · {weapons}"),
-                None => name.clone(),
-            });
+            let weapons = weapons::wielded_name(key.moves.wielded);
+            let about = SharedString::from(format!("{name} · {weapons}"));
             let whole = |value: f32| format!("{value:.0}");
             let hits = row_.hit.some > 0 && row_.hit.all >= FEWEST;
             let share = |share: Share| format!("{} of {}", share.some, share.all);
@@ -1058,7 +1056,7 @@ impl Desktop {
                             gpui::component::tooltip::Tooltip::new(about.clone()).build(window, cx)
                         })
                         .child(name)
-                        .children(weapons.map(|weapons| {
+                        .children(several.then(|| {
                             gpui::div()
                                 .text_color(MUTED.rgb())
                                 .text_size(dp(11.5))
@@ -1133,7 +1131,7 @@ mod tests {
         attacks::{Part, PartId},
         punishes::{Key, Measured, Move, Row},
     };
-    use veyveytool_fights::{Ticks, lengths::Lengths, punishes::Place};
+    use veyveytool_fights::{Ticks, lengths::Lengths, punishes::Place, weapons::Wielded};
 
     const TENTH: Ticks = 1_000_000;
 
@@ -1158,7 +1156,7 @@ mod tests {
             key: Key {
                 moves: Move {
                     names: vec!["R1"],
-                    hands: [0; 2],
+                    wielded: Wielded::Both([0; 2]),
                 },
                 place: Place::After,
                 parts: 2,

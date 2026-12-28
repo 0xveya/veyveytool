@@ -4,8 +4,9 @@ use super::{
     behavior::{self, Spot},
     cast,
     course::Course,
-    punishes::{Hands, Move, Once, Samples},
+    punishes::{Move, Once, Samples},
     summary::{self, Summary},
+    weapons,
 };
 use crate::route::game_id;
 use anyhow::Result;
@@ -23,6 +24,7 @@ use veyveytool_fights::{
     rules::{self, Broken, FLASK, PHYSICK, Rule},
     track::Track,
     uses::{self, Next, Use},
+    weapons::Held,
 };
 use veyveytool_games::{
     Game,
@@ -65,9 +67,9 @@ pub struct Story {
     pub stance: Track,
     pub stamina: Track,
     /// What the player held from some moment on.
-    hands: Vec<(Ticks, Hands)>,
-    /// What they held when bosses attacked, without anything twice.
-    pub weapons: Vec<Hands>,
+    held: Vec<(Ticks, Held)>,
+    /// The weapons that were in their hands when bosses attacked, without any twice.
+    pub weapons: Vec<i64>,
     /// Which act a practice tool made someone pick from some moment on, 0 for none.
     forced: Vec<(Ticks, u32, i64)>,
     /// The moves of the player that hit a boss.
@@ -102,7 +104,7 @@ impl Story {
         let alive = alive(&events, cast);
         let [distances, stance, stamina] = [Value::Distance, Value::Stance, Value::Stamina]
             .map(|value| Track::new(&events, value));
-        let hands = hands(&events);
+        let held = weapons::held(&events);
         let forced = events.iter().filter_map(|timed| match timed.event {
             Event::Changed {
                 thing,
@@ -139,7 +141,7 @@ impl Story {
             distances,
             stance,
             stamina,
-            hands,
+            held,
             weapons: Vec::new(),
             forced,
             samples: HashMap::new(),
@@ -153,19 +155,20 @@ impl Story {
         };
         story.samples = story.measure();
         for one in &story.uses {
-            let held = story.held(one.at);
-            if !story.weapons.contains(&held) {
-                story.weapons.push(held);
+            for weapon in story.held(one.at).weapons() {
+                if !story.weapons.contains(&weapon) {
+                    story.weapons.push(weapon);
+                }
             }
         }
         story
     }
 
     /// What the player held at a moment.
-    pub fn held(&self, at: Ticks) -> Hands {
-        let changed = self.hands.partition_point(|(from, _)| *from <= at);
-        let held = self.hands[..changed].last().or(self.hands.first());
-        held.map_or([0; 2], |(_, hands)| *hands)
+    pub fn held(&self, at: Ticks) -> Held {
+        let changed = self.held.partition_point(|(from, _)| *from <= at);
+        let held = self.held[..changed].last().or(self.held.first());
+        held.map_or_else(Held::default, |(_, held)| *held)
     }
 
     /// Whether another boss was alive when one of them began this.
@@ -240,7 +243,7 @@ impl Story {
                 };
                 let key = Move {
                     names: chain.moves.clone(),
-                    hands: self.held(chain.at),
+                    wielded: self.wielded(&chain),
                 };
                 all.entry(key).or_default().add(&chain, once);
             }
@@ -917,65 +920,12 @@ fn setup(events: &[Timed]) -> Setup {
             setup.cycle = now;
         }
     }
-    let first = hands(events);
+    let first = weapons::held(events);
     let first = first.iter().rfind(|(at, _)| *at < SECOND);
-    let held = first.into_iter().flat_map(|(_, hands)| hands);
+    let held = first.into_iter().flat_map(|(_, held)| &held.hands);
     let names = held.filter_map(|weapon| eldenring::fight::weapon_name(*weapon));
     setup.weapons.extend(names);
     setup
-}
-
-/// "Iron Ball, Flail +3", or "2 Iron Ball" for the same in both hands.
-pub fn weapons_name(hands: Hands) -> String {
-    let names = hands.map(eldenring::fight::weapon_name);
-    match names {
-        [Some(right), Some(left)] if right == left => format!("2 {right}"),
-        names => {
-            let names: Vec<String> = names.into_iter().flatten().collect();
-            names.join(", ")
-        }
-    }
-}
-
-/// What the player held each time that it changed.
-fn hands(events: &[Timed]) -> Vec<(Ticks, Hands)> {
-    let mut weapons = [0; 6];
-    let mut chosen = [0, 0];
-    let mut held: Vec<(Ticks, Hands)> = Vec::new();
-    for Timed { at, event } in events {
-        let Event::Changed {
-            thing: PLAYER,
-            value,
-            detail,
-            now,
-        } = *event
-        else {
-            continue;
-        };
-        let is = |what: record::Setup| value == Value::Setup && detail == what as i64;
-        let slot = usize::try_from(detail).ok();
-        if is(record::Setup::RightWeapon) {
-            chosen[0] = now;
-        } else if is(record::Setup::LeftWeapon) {
-            chosen[1] = now;
-        } else if value == Value::Equipment
-            && let Some(slot) = slot.and_then(|slot| weapons.get_mut(slot))
-        {
-            *slot = now;
-        } else {
-            continue;
-        }
-        // The game keeps the first left weapon, the first right one, and so on.
-        let hand =
-            |hand: usize, first: usize| weapons.get(chosen[hand].clamp(0, 2) as usize * 2 + first);
-        let now = [hand(0, 1), hand(1, 0)].map(|weapon| weapon.copied().unwrap_or(0));
-        match held.last_mut() {
-            Some((last, hands)) if *last == *at => *hands = now,
-            Some((_, hands)) if *hands == now => {}
-            _ => held.push((*at, now)),
-        }
-    }
-    held
 }
 
 /// Whether the player hit one of `bosses`.
