@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use veyveytool_esd::Esd;
 use veyveytool_luadec::{Attack, FunctionView, lua};
+use veyveytool_statecode::Code;
 use veyveytool_tae::Tae;
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -82,6 +83,9 @@ pub struct Script {
     /// Dark Souls II's AI as the state machine it is.
     #[serde(skip)]
     pub states: Option<Arc<Esd>>,
+    /// Its states as code.
+    #[serde(skip)]
+    pub code: Option<Arc<Code>>,
     pub error: Option<String>,
 }
 
@@ -98,21 +102,10 @@ impl Script {
         if let Some(lua) = &self.lua {
             return function.map_or_else(|| lua.whole(), |index| lua.text(index));
         }
-        let mut out = lua::Text::default();
-        let all = self.functions.iter().enumerate();
-        for (index, view) in all.filter(|(index, _)| function.is_none_or(|f| f == *index)) {
-            for line in view.source().lines() {
-                let start = out.text.len();
-                out.text.push_str(line);
-                out.lines.push(lua::Line {
-                    span: start..out.text.len(),
-                    function: index,
-                    code: 0..0,
-                });
-                out.text.push('\n');
-            }
-        }
-        out
+        let Some(code) = &self.code else {
+            return lua::Text::default();
+        };
+        function.map_or_else(|| code.whole(), |index| code.text(index))
     }
 }
 
@@ -651,16 +644,24 @@ impl Catalog {
                     .read(&path)
                     .and_then(|d| veyveytool_esd::parse(&d));
                 scripts.push(match parsed {
-                    Ok(esd) => Script {
-                        battle_id: id,
-                        binder: path.clone(),
-                        file,
-                        functions: veyveytool_esd::functions(&esd, &|_| false),
-                        lua: None,
-                        acts: Vec::new(),
-                        states: Some(Arc::new(esd)),
-                        error: None,
-                    },
+                    Ok(esd) => {
+                        let code = Code::new(&esd);
+                        let mut functions = veyveytool_esd::functions(&esd, &|_| false);
+                        for (view, function) in functions.iter_mut().zip(&code.functions) {
+                            view.params.clone_from(&function.params);
+                        }
+                        Script {
+                            battle_id: id,
+                            binder: path.clone(),
+                            file,
+                            functions,
+                            lua: None,
+                            acts: Vec::new(),
+                            states: Some(Arc::new(esd)),
+                            code: Some(Arc::new(code)),
+                            error: None,
+                        }
+                    }
                     Err(e) => Script {
                         battle_id: id,
                         binder: path.clone(),
@@ -669,6 +670,7 @@ impl Catalog {
                         lua: None,
                         acts: Vec::new(),
                         states: None,
+                        code: None,
                         error: Some(format!("{e:#}")),
                     },
                 });
@@ -762,6 +764,7 @@ fn decompile(battle_id: u32, binder: String, file: String, data: &[u8]) -> Scrip
                 lua: lua::read(data).ok().map(Arc::new),
                 acts,
                 states: None,
+                code: None,
                 error: None,
             }
         }
@@ -773,6 +776,7 @@ fn decompile(battle_id: u32, binder: String, file: String, data: &[u8]) -> Scrip
             lua: None,
             acts: Vec::new(),
             states: None,
+            code: None,
             error: Some(format!("{error:#}")),
         },
     }

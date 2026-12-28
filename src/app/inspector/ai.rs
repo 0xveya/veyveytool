@@ -357,9 +357,7 @@ impl Desktop {
         let key = scope.key(veyveytool_labels::Kind::StateGroup, group);
         match self.inspector.labels.book.name(&key) {
             Some(name) => name.to_owned(),
-            None => veyveytool_inspector::fight::human::esd_group(
-                group.trim_start_matches("StateGroup_"),
-            ),
+            None => veyveytool_labels::group_name(group),
         }
     }
 }

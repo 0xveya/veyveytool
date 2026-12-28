@@ -19,8 +19,8 @@ struct CodeRows {
     title: Title,
     data: Arc<EnemyData>,
     script: usize,
-    /// What the lines do, unless the script is a state machine.
-    chart: Option<Arc<Chart>>,
+    /// What the lines do.
+    chart: Arc<Chart>,
     /// The key of the script for [`Desktop::link_block`].
     source: String,
     /// The function and the instructions that are lit up.
@@ -46,7 +46,7 @@ impl CodeRows {
     /// The block of the chart that a line is from.
     fn block(&self, index: usize) -> Option<(usize, usize)> {
         let line = self.document.lines.get(index)?;
-        let page = self.chart.as_ref()?.pages.get(line.function)?;
+        let page = self.chart.pages.get(line.function)?;
         let mut blocks = page.blocks.iter();
         let (id, _) = blocks.find(|(_, block)| overlap(&line.code, &(block.start..block.end)))?;
         Some((line.function, *id))
@@ -146,20 +146,23 @@ impl CodeRows {
         })
         .tooltip(move |offset, window, cx| {
             let source = document.lines.get(index)?;
-            let page = (chart.as_ref()).and_then(|chart| chart.pages.get(source.function));
+            let page = chart.pages.get(source.function);
             let spot = Spot {
                 line: &line,
                 offset,
                 mark: (document.mark_at(index, offset, &symbols)).map(|mark| &mark.kind),
                 code: &source.code,
             };
-            let meaning = Meaning::of(&spot, page, chart.as_deref(), &data);
+            let meaning = Meaning::of(&spot, page, &chart, &data);
             if let Some(meaning) = meaning {
                 return Some(Tip::show(meaning, title, &data, &desktop, cx));
             }
             let symbol = symbols.iter().find(|s| s.span.contains(&offset))?;
             Some(crate::app::widgets::tip(
-                format!("{:?} · {}", symbol.key.kind, symbol.key.raw),
+                match symbol.key.kind {
+                    veyveytool_labels::Kind::StateGroup => symbol.key.describe(),
+                    kind => format!("{kind:?} · {}", symbol.key.raw),
+                },
                 window,
                 cx,
             ))
@@ -227,7 +230,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let key = self.inspector.document_key(source, function);
-        let chart = (!source.is_state_machine()).then(|| self.chart_of(source));
+        let chart = self.chart_of(source);
         let inspector = &mut self.inspector;
         let document = inspector
             .lua
@@ -237,7 +240,7 @@ impl Desktop {
         let line_count = document.lines.len();
         let linked = self.linked_block(source, Half::Lua);
         let lit = linked.and_then(|((page, block), _)| {
-            let block = chart.as_ref()?.pages.get(page)?.blocks.get(&block)?;
+            let block = chart.pages.get(page)?.blocks.get(&block)?;
             Some((page, block.start..block.end))
         });
         if let (Some((_, true)), Some((page, code))) = (linked, &lit) {

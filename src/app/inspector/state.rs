@@ -337,6 +337,7 @@ mod tests {
                 lua: None,
                 acts: vec![],
                 states: None,
+                code: None,
                 error: None,
             }],
             tae: None,

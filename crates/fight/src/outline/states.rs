@@ -158,6 +158,39 @@ const COMMANDS: [(u32, &str); 23] = [
     (7302, "Stop locking on"),
 ];
 
+/// Words as a name in code: "Distance to member {}" is `DistanceToMember`.
+fn code_name(words: &str) -> String {
+    let words = words.replace("'s", "s").replace("'t", "t");
+    let words = words.split(|c: char| !c.is_ascii_alphanumeric());
+    let words = words.filter(|word| !matches!(*word, "" | "a" | "an" | "the"));
+    let mut out = String::new();
+    for word in words {
+        let (first, rest) = word.split_at(1);
+        out.push_str(&first.to_ascii_uppercase());
+        out.push_str(rest);
+    }
+    out
+}
+
+/// The name of what the game answers, for code: `f5000()` is `ReadyToAttack()`.
+pub fn query_name(id: u32) -> Option<String> {
+    let fact = FACTS.iter().map(|(id, words, _)| (id, words));
+    let value = VALUES.iter().map(|(id, words)| (id, words));
+    let (_, words) = fact.chain(value).find(|(known, _)| **known == id)?;
+    Some(code_name(words))
+}
+
+/// Whether the game is known to answer with a number, not with yes or no.
+pub fn answers_number(id: u32) -> bool {
+    VALUES.iter().any(|(known, _)| *known == id)
+}
+
+/// The name of a command, for code: `1:5221(…)` is `Dodge(…)`.
+pub fn command_name(id: u32) -> Option<String> {
+    let (_, words) = COMMANDS.iter().find(|(known, _)| *known == id)?;
+    Some(code_name(words))
+}
+
 /// Commands a reader learns nothing from: messages for the developers, and
 /// failures that are forgotten.
 const SILENT: [u32; 7] = [90, 91, 92, 93, 5230, 5232, 5420];
@@ -204,9 +237,7 @@ fn is_fact(asked: &Expr) -> bool {
     match asked {
         Expr::Bin(op, ..) => !matches!(op, Bin::Add | Bin::Sub | Bin::Mul | Bin::Div),
         Expr::Not(_) => true,
-        Expr::Call(call, _) => {
-            query(call).is_some_and(|id| !VALUES.iter().any(|(known, _)| *known == id))
-        }
+        Expr::Call(call, _) => query(call).is_some_and(|id| !answers_number(id)),
         _ => false,
     }
 }
@@ -728,6 +759,18 @@ mod tests {
         for lua in ["ai:IsFinishTimer(3)", "arg0 == 2", "buf5(1) == 2"] {
             assert_eq!(asked(lua, false), None, "{lua}");
         }
+    }
+
+    #[test]
+    fn words_are_names_in_code() {
+        let name = |id| query_name(id).unwrap();
+        assert_eq!(name(5000), "ReadyToAttack");
+        assert_eq!(name(5050), "TargetStatus");
+        assert_eq!(name(5079), "CanSummonPhantom");
+        assert_eq!(name(5644), "DistanceToGroundsCenter");
+        assert_eq!(query_name(5091).as_deref(), Some("ActionPossible"));
+        assert_eq!(query_name(5051), None);
+        assert_eq!(command_name(5505).as_deref(), Some("WalkFacingTarget"));
     }
 
     #[test]

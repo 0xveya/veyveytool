@@ -489,8 +489,7 @@ impl Desktop {
             .line_height(px(17. * scale));
         // Beside the Lua, a click shows its lines.
         let page = view.page;
-        let has_lines = !view.chart.pages[page].has_states();
-        let link = (self.inspector.look == Look::Lua && has_lines).then(|| {
+        let link = (self.inspector.look == Look::Lua).then(|| {
             let source = self.inspector.source_key(view.tree.script);
             let at = (page, node.block);
             cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -638,8 +637,12 @@ impl Desktop {
                 node.kind,
                 Kind::Answer(_) | Kind::Else | Kind::End | Kind::State(_) | Kind::Go { .. }
             );
+            let page = &view.chart.pages[view.page];
+            let state = |block| page.blocks.get(&block).map(|block| block.start);
             let holds = |block| match &node.kind {
                 Kind::Fold(fold) => !fold.open && fold.blocks.contains(&block),
+                // The code only says which state it is from.
+                _ if page.has_states() => state(block) == state(node.block),
                 _ => block == node.block,
             };
             has_code && linked.is_some_and(|((_, block), _)| holds(block))

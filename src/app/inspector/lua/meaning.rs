@@ -84,7 +84,7 @@ impl Meaning {
     pub(super) fn of(
         spot: &Spot<'_>,
         page: Option<&Page>,
-        chart: Option<&Chart>,
+        chart: &Chart,
         data: &EnemyData,
     ) -> Option<Self> {
         let animation = |id: u64| {
@@ -97,18 +97,18 @@ impl Meaning {
         };
         let named = |name: &str| {
             let number = veyveytool_inspector::fight::act_number(name)?;
-            act(chart?, number)
+            act(chart, number)
         };
         match spot.mark {
             Some(Kind::Act(number) | Kind::Weight { act: number, .. }) => {
-                return act(chart?, *number);
+                return act(chart, *number);
             }
             Some(Kind::Animation(id) | Kind::Cooldown { animation: id, .. }) => {
                 return animation(u64::from(*id));
             }
             Some(Kind::SpEffect(id)) => return effect(data, *id),
             Some(Kind::Function(index)) => {
-                return named(&chart?.pages.get(*index)?.function);
+                return named(&chart.pages.get(*index)?.function);
             }
             Some(Kind::Goal(_)) => return goal(data, page?, spot),
             Some(_) => return None,

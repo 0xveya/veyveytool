@@ -8785,6 +8785,7 @@ dependencies = [
  "veyveytool-params",
  "veyveytool-sfx",
  "veyveytool-simulation",
+ "veyveytool-statecode",
  "veyveytool-statefight",
  "veyveytool-storage",
  "veyveytool-tae",
@@ -9035,6 +9036,16 @@ dependencies = [
  "glam",
  "veyveytool-fights",
  "veyveytool-havok",
+]
+
+[[package]]
+name = "veyveytool-statecode"
+version = "0.1.0"
+dependencies = [
+ "veyveytool-esd",
+ "veyveytool-fight",
+ "veyveytool-luadec",
+ "veyveytool-statefight",
 ]
 
 [[package]]

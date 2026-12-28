@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 mod asked;
 mod states;
 use asked::asked;
+pub use states::{answers_number, command_name, query_name};
 
 /// What a script does one after another.
 pub type Outline = Vec<Item>;

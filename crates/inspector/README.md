@@ -11,8 +11,8 @@ DSR, single-file archive reads for the rest via `veyveytool-unpacker`).
 - `Catalog`: opens a game installation via parallel `rayon` passes across
   `GameFiles`, MSB enemy placements, battle script indexes, and regulation
   params (`load_params`); `load` decompiles battle scripts (following sub-goal
-  scripts; Dark Souls II's ezstate AI via `veyveytool-esd` and
-  `veyveytool-statefight`) and reads the TAE.
+  scripts; Dark Souls II's ezstate AI via `veyveytool-esd`,
+  `veyveytool-statefight` and `veyveytool-statecode`) and reads the TAE.
   Uses lazy `BinderView` scans to skip decompressing unrelated archive entries.
 - `model` (feature `viewer3d`): FLVER model, textures (TPFs, DS1 split
   binders, Elden Ring MATBINs in parallel), Havok skeleton (with pre-parsed

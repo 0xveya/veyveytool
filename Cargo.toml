@@ -147,6 +147,7 @@ members = [
     "crates/params",
     "crates/morpheme",
     "crates/esd",
+    "crates/statecode",
     "crates/statefight",
     "crates/thumbnails",
     "crates/arena",

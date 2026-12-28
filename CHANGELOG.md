@@ -18,6 +18,10 @@ since your build.
 - Setup offers saves it can't tell the game of, once for each it could be.
 - Dark Souls II: Places and Tree say what a boss does where it doesn't attack:
   wait, turn, walk around or walk up to you.
+- Dark Souls II: the code of a boss reads like a script somebody wrote, with
+  `if`, `while` and `return` instead of jumps, and names for what is known:
+  `DistanceToTarget() < 5`, `Random(1, 100)`. Point at an attack in it to see
+  its animation, and give groups, states and memory your own names.
 
 ### Changed
 

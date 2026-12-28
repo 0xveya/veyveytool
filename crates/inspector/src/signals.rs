@@ -214,6 +214,7 @@ mod tests {
                         attacks: (3000..3004).map(attack).collect(),
                     }],
                     states: None,
+                    code: None,
                     error: None,
                 }],
                 tae: Some(veyveytool_tae::Tae {

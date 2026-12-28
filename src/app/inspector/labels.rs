@@ -84,7 +84,10 @@ pub(super) fn scope(
                     .chain(&function.upvalues)
                     .map(|name| name.to_string())
             });
-            let text = source.functions[i].source();
+            let text = match &source.code {
+                Some(code) => code.text(i).text,
+                None => source.functions[i].source(),
+            };
             let locals: Vec<String> = veyveytool_labels::symbols(&scope, &text)
                 .into_iter()
                 .filter(|s| s.key.kind == Kind::Local)

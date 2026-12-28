@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, io::Write as _, ops::Range, path::Path, sync::Arc};
 
 pub mod effects;
+mod states;
+pub use states::group_name;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -62,6 +64,7 @@ impl Key {
         match self.kind {
             Kind::Effect => format!("special effect {}", self.raw),
             Kind::Region => format!("region {}", self.raw),
+            Kind::StateGroup => states::group_name(&self.raw),
             _ => self.raw.clone(),
         }
     }
@@ -506,9 +509,21 @@ pub fn symbols(scope: &Scope, text: &str) -> Vec<Symbol> {
         }
     }
     let local = |value: &str| scope.locals.contains(value) || declared.contains(value);
+    let has_states = states::are_in(scope);
     let mut out = Vec::new();
     for (i, token) in tokens.iter().enumerate() {
         let value = raw(i);
+        if has_states
+            && token.kind == TokenKind::Identifier
+            && !local(value)
+            && let Some((kind, raw)) = states::symbol(scope, value)
+        {
+            out.push(Symbol {
+                span: token.span.clone(),
+                key: scope.key(kind, &raw),
+            });
+            continue;
+        }
         let kind = match token.kind {
             TokenKind::Identifier if keyword(value) => continue,
             TokenKind::Identifier
@@ -573,6 +588,9 @@ pub fn symbols(scope: &Scope, text: &str) -> Vec<Symbol> {
                     Kind::Timer
                 } else if i >= 2 && raw(i - 2).eq_ignore_ascii_case("flag") {
                     Kind::Flag
+                } else if i >= 2 && raw(i - 2).eq_ignore_ascii_case("roll") {
+                    // Not a memory of the same number.
+                    continue;
                 } else {
                     Kind::Memory
                 }

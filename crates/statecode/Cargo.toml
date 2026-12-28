@@ -1,0 +1,16 @@
+[package]
+name = "veyveytool-statecode"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "The state machines of Dark Souls II's AI as structured, Lua-like code"
+
+[lints]
+workspace = true
+
+[dependencies]
+veyveytool-esd = { path = "../esd" }
+veyveytool-fight = { path = "../fight" }
+veyveytool-luadec = { path = "../luadec" }
+veyveytool-statefight = { path = "../statefight" }
