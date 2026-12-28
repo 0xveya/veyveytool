@@ -1,8 +1,24 @@
-//! How the fights look.
+//! Which of their looks Home and the fights have.
 use super::*;
+use crate::app::home::HomeAction;
+#[cfg(feature = "inspector")]
 use crate::app::inspector::{Look, Setting};
+use veyveytool_core::home::Screen;
 
 impl Desktop {
+    pub(super) fn home_settings(&self, cx: &Context<Self>) -> AnyElement {
+        let shown = self.home.settings.screen;
+        let screens = Screen::ALL.map(|screen| {
+            let action = Action::Home(HomeAction::Show(screen));
+            (screen.label(), screen == shown, action)
+        });
+        let choice = self.setting_choice("home-screen", "Home", screens.into(), cx);
+        (SettingsSection::new("Home").setting("Shows", choice))
+            .view()
+            .into_any_element()
+    }
+
+    #[cfg(feature = "inspector")]
     pub(super) fn fight_settings(&self, cx: &Context<Self>) -> AnyElement {
         let shown = self.inspector.look;
         let looks = Look::ALL

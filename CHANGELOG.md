@@ -14,6 +14,7 @@ since your build.
 - Settings → General: the flowchart you want (Places, Blocks, List or Lua), and
   switches for the turns, strafes and steps, and for pictures that play under
   the mouse.
+- Settings → General: what Home shows.
 
 ## 0.7.0 — 2026-12-28
 

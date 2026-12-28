@@ -4,7 +4,6 @@ use widgets::SettingsSection;
 mod hits;
 mod hotkeys;
 mod saves;
-#[cfg(feature = "inspector")]
 mod screens;
 
 /// The subjects of the settings, each on a page of its own.
@@ -106,6 +105,7 @@ impl Desktop {
             .clone();
         let sections: Vec<AnyElement> = match page {
             SettingsPage::General => vec![
+                self.home_settings(cx),
                 #[cfg(feature = "inspector")]
                 self.fight_settings(cx),
                 self.notes_settings(cx),
