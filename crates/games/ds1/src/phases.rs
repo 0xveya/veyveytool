@@ -79,18 +79,22 @@ static BOSSES: &[Boss] = &[
 
 /// The phases of the target, none if it isn't a boss that has some.
 pub fn current() -> anyhow::Result<Vec<Choice>> {
-    phases::choices(BOSSES, &mut Chr(target::pointer()?))
+    phases::choices(BOSSES, &mut target()?)
 }
 
 unit_command!(NextPhase (cli_name = "target-next-phase") {
-    phases::next(BOSSES, &mut Chr(target::pointer()?))
+    phases::next(BOSSES, &mut target()?)
 });
 
 value_command_set!(ForcePhase, PhaseName (cli_name = "target-phase") {
-    set(name): { phases::force(BOSSES, &mut Chr(target::pointer()?), &name) }
+    set(name): { phases::force(BOSSES, &mut target()?, &name) }
 });
 
 struct Chr(Pointer);
+
+fn target() -> anyhow::Result<Chr> {
+    target::pointer().map(Chr).context("Target not found")
+}
 
 impl Body for Chr {
     fn id(&mut self) -> anyhow::Result<u32> {
