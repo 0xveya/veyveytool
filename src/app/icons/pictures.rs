@@ -466,6 +466,7 @@ impl Pictures {
         let mut empty = Vec::new();
         let mut next = None;
         let mut room = ROOM_TO_PLAY;
+        let mut has_changed = false;
         for (key, slot) in &mut inner.slots {
             let is_seen = is_seen(slot.asked, now);
             let Some(picture) = slot.moving().filter(|picture| picture.avif.moves()) else {
@@ -479,7 +480,7 @@ impl Pictures {
                 room = room.saturating_sub(picture.playing());
             }
             if picture.reel.ahead() > 0 {
-                old.extend(picture.reel.play(now));
+                has_changed |= picture.reel.play(now, &mut old);
             }
             let is_low = !picture.reel.is_whole() && picture.reel.ahead() <= AHEAD / 2;
             if is_low && !matches!(picture.supply, Supply::Working | Supply::Broken) {
@@ -505,7 +506,6 @@ impl Pictures {
             }
             self.supply(&key, picture, cx);
         }
-        let has_changed = !old.is_empty();
         let Some(next) = next else {
             // None of them is in sight.
             drop(inner);
