@@ -47,6 +47,8 @@ since your build.
 - Dark Souls II: Places and Tree follow a boss that walks up to you, turns to
   you or changes its weapon, to the attack that comes then. Most of what The
   Pursuer and Scorpioness Najka do was missing.
+- Dark Souls II: attacks at a spot beside a boss, like the feet of the Ancient
+  Dragon, are where they belong.
 
 ## 0.7.2 — 2026-12-30
 

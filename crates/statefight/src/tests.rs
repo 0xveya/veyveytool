@@ -259,6 +259,23 @@ fn an_attack_to_the_front_begins_with_a_turn() {
 }
 
 #[test]
+fn an_attack_can_belong_to_a_spot_beside_it() {
+    // A foot 4 m to its right, 3 m around it.
+    let picks = vec![
+        way(compare(ask(7016, &[4, 0, 0]), AT_MOST, 3), 1),
+        way(number(1), 2),
+    ];
+    let part = vec![state(Vec::new(), picks), attack(10), attack(11)];
+    let tree = tree(&machine(part), &moves()).expect("a fight");
+    let one = |to, act| (to, vec![(act, 100.)]);
+    assert_eq!(
+        towards(&tree, 90.),
+        [one(Some(1.), 11), one(Some(7.), 10), one(None, 11)]
+    );
+    assert_eq!(towards(&tree, 270.), [(None, vec![(11, 100.)])]);
+}
+
+#[test]
 fn a_weapon_it_changes_to_is_the_one_it_has() {
     let has = compare(ask(5100, &[]), EQUAL, 1);
     let part = vec![

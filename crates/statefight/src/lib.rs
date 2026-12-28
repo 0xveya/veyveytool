@@ -409,9 +409,7 @@ impl<'a> Survey<'a> {
         let like = |known: &[(usize, Vec<Turn>, Vec<Range>)], direction: usize| {
             known.iter().position(|(other, turns, _)| {
                 let (here, there) = (angle(direction), angle(*other));
-                turns
-                    .iter()
-                    .all(|turn| turn.holds(here) == turn.holds(there))
+                turns.iter().all(|turn| turn.seen(here) == turn.seen(there))
             })
         };
         // The first says which others are worth a look, those side by side.
@@ -421,9 +419,7 @@ impl<'a> Survey<'a> {
             for direction in (0..DIRECTIONS).filter(|at| like(&known, *at).is_none()) {
                 let alike = |other: &usize| {
                     let (here, there) = (angle(direction), angle(*other));
-                    asked
-                        .iter()
-                        .all(|turn| turn.holds(here) == turn.holds(there))
+                    asked.iter().all(|turn| turn.seen(here) == turn.seen(there))
                 };
                 if !next.iter().any(alike) {
                     next.push(direction);
@@ -514,7 +510,8 @@ impl<'a> Survey<'a> {
         limits: &mut Limits,
     ) -> Vec<Range> {
         let mut out: Vec<Range> = Vec::new();
-        let mut from = 0.;
+        // Where it is, and where the chart says it is.
+        let (mut from, mut began) = (0., 0.);
         while from < FAR {
             let mut asked = Limits::default();
             let spot = Spot {
@@ -527,19 +524,26 @@ impl<'a> Survey<'a> {
             let to = beyond
                 .filter(|limit| *limit > from + 2e-3)
                 .fold(f64::INFINITY, f64::min);
+            // Nobody sees where exactly a circle on the ground ends.
+            let ends = match asked.spots.contains(&to) {
+                true => (to * 2.).round() / 2.,
+                false => to,
+            };
             asked.distance.clear();
+            asked.spots.clear();
             limits.add(asked);
             let range = Range {
-                from: from as f32,
-                to: (to < FAR).then_some(to as f32),
+                from: began as f32,
+                to: (to < FAR).then_some(ends as f32),
                 acts: pick.acts,
                 none: pick.none,
             };
             match out.last_mut() {
                 Some(last) if same_picks(last, &range) => last.to = range.to,
+                _ if ends <= began => {}
                 _ => out.push(range),
             }
-            from = to;
+            (from, began) = (to, ends.max(began));
         }
         out
     }

@@ -69,6 +69,8 @@ pub(crate) enum Until {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Limits {
     pub distance: Vec<f64>,
+    /// Distances where a spot beside it begins or ends in this direction.
+    pub spots: Vec<f64>,
     pub angle: Vec<Turn>,
     pub hp: Vec<f64>,
     /// Whether it asked which stance it is in.
@@ -78,6 +80,7 @@ pub(crate) struct Limits {
 impl Limits {
     pub fn add(&mut self, other: Self) {
         self.distance.extend(other.distance);
+        self.spots.extend(other.spots);
         for turn in other.angle {
             if !self.angle.contains(&turn) {
                 self.angle.push(turn);
@@ -95,6 +98,39 @@ pub(crate) enum Turn {
     Front(f64),
     /// Clockwise from one direction to another.
     Between(f64, f64),
+    /// How far from a spot beside it.
+    Beside(Beside, f64),
+}
+
+/// A spot that moves and turns with it: so far to its right and ahead.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Beside {
+    right: f64,
+    ahead: f64,
+}
+
+impl Beside {
+    /// How much of the way to it is in the direction of `angle`.
+    fn along(self, angle: f64) -> f64 {
+        let (sin, cos) = angle.to_radians().sin_cos();
+        self.right * sin + self.ahead * cos
+    }
+
+    /// How far from it you are.
+    fn from(self, distance: f64, angle: f64) -> f64 {
+        let (sin, cos) = angle.to_radians().sin_cos();
+        (distance * sin - self.right).hypot(distance * cos - self.ahead)
+    }
+
+    /// The distances in the direction of `angle` that are `limit` from it.
+    fn crossings(self, limit: f64, angle: f64) -> impl Iterator<Item = f64> {
+        let along = self.along(angle);
+        let across = self.right.powi(2) + self.ahead.powi(2) - along.powi(2);
+        let half = (limit.powi(2) - across).max(0.).sqrt();
+        let found = if half > 0. { 2 } else { 0 };
+        let both = [along - half, along + half].into_iter();
+        both.take(found).filter(|distance| *distance > 0.)
+    }
 }
 
 impl Turn {
@@ -104,7 +140,21 @@ impl Turn {
             Self::Between(from, to) => {
                 (angle - from).rem_euclid(360.) <= (to - from).rem_euclid(360.)
             }
+            Self::Beside(spot, limit) => spot.crossings(limit, angle).next().is_some(),
         }
+    }
+
+    /// The answer in a direction, for all distances together: whether it
+    /// holds, and for a spot from where to where, in half metres.
+    pub fn seen(self, angle: f64) -> [i32; 3] {
+        let mut seen = [i32::from(self.holds(angle)), 0, 0];
+        if let Self::Beside(spot, limit) = self {
+            let ends = spot.crossings(limit, angle);
+            for (seen, end) in seen[1..].iter_mut().zip(ends) {
+                *seen = (end * 2.).round() as i32;
+            }
+        }
+        seen
     }
 }
 
@@ -120,6 +170,8 @@ enum Value {
     Distance,
     /// How far from its front you are, to either side.
     Front,
+    /// How far from that spot you are.
+    From(Beside),
     Hp,
     /// The time since then, at most this long.
     Since(f64, f64),
@@ -356,6 +408,9 @@ impl<'a> Path<'a> {
                 match value {
                     Value::Number(number) => number.to_bits().hash(&mut hash),
                     Value::Roll(roll) => roll.hash(&mut hash),
+                    Value::From(spot) => {
+                        (spot.right.to_bits(), spot.ahead.to_bits()).hash(&mut hash);
+                    }
                     _ => {}
                 }
             }
@@ -919,6 +974,7 @@ impl<'a> Run<'a> {
             Value::Number(number) => number,
             Value::Distance => path.distance,
             Value::Front => front(path.angle),
+            Value::From(spot) => spot.from(path.distance, path.angle),
             Value::Hp => self.spot.hp,
             Value::Roll(roll) => path.rolls.get(&roll).copied().unwrap_or_default().middle(),
             Value::Ongoing => f64::NAN,
@@ -1059,6 +1115,14 @@ impl<'a> Run<'a> {
             match value {
                 Value::Distance => self.asked_distance(path, other),
                 Value::Front => self.asked_turn(path, Turn::Front(other)),
+                // It is never less than 0 away.
+                Value::From(spot) if other > 0. => {
+                    for distance in spot.crossings(other, path.angle) {
+                        self.asked_distance(path, distance);
+                        self.limits.borrow_mut().spots.push(distance);
+                    }
+                    self.asked_turn(path, Turn::Beside(spot, other));
+                }
                 Value::Hp => {
                     let mut limits = self.limits.borrow_mut();
                     if !limits.hp.contains(&other) {
@@ -1155,6 +1219,10 @@ impl<'a> Run<'a> {
                 let left = turn(Turn::Between(turned - to, turned - from));
                 truth((right || left) && arg(0) <= 0.)
             }
+            7016 => Value::From(Beside {
+                right: arg(0),
+                ahead: arg(2),
+            }),
             7018 => {
                 let (from, to) = (arg(0), arg(1));
                 self.asked_distance(path, from);
