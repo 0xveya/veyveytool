@@ -217,7 +217,7 @@ impl SetupWindow {
             Ok(found) => {
                 for new in found {
                     match choices.iter_mut().find(|choice| choice.id == new.id) {
-                        Some(known) => known.row.is_ticked = true,
+                        Some(known) => known.row.is_ticked |= new.row.is_ticked,
                         None => choices.push(new),
                     }
                 }

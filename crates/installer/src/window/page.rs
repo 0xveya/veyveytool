@@ -40,7 +40,7 @@ impl Choice {
             brings: lines(offer.brings),
             replaces: lines(offer.replaces),
             left: lines(offer.left),
-            is_ticked: true,
+            is_ticked: !offer.is_guess,
             ..Row::default()
         };
         let id = offer.id;

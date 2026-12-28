@@ -11,7 +11,8 @@ pub struct Import {
     /// What to take over, by the ids `--json` lists; without any, everything
     /// that can be is shown.
     ids: Vec<String>,
-    /// Take over everything found.
+    /// Take over everything found, but for saves that could be from more than
+    /// one game.
     #[arg(long, conflicts_with = "ids")]
     all: bool,
     /// Look in this file or folder instead, or with ids, there too. Can be
@@ -40,7 +41,9 @@ pub fn run(args: &Import) -> Result<()> {
         }
         return Ok(());
     }
-    if !args.all {
+    if args.all {
+        found.retain(|found| !found.offer().is_guess);
+    } else {
         let offered: Vec<_> = found.iter().map(|found| found.offer().id).collect();
         for id in &args.ids {
             ensure!(offered.contains(id), "{id:?} isn't there anymore");

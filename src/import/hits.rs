@@ -133,6 +133,7 @@ pub fn offer(found: &Found) -> Offer {
         brings: runs.chain(keys).chain(designs).collect(),
         replaces: Vec::new(),
         left,
+        is_guess: false,
     }
 }
 

@@ -25,6 +25,9 @@ pub struct Offer {
     /// What stays behind.
     #[serde(default)]
     pub left: Vec<String>,
+    /// Whether it's one of several games that the saves could be from.
+    #[serde(default)]
+    pub is_guess: bool,
 }
 
 /// What was chosen to import.

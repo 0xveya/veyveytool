@@ -456,6 +456,7 @@ pub fn offer(found: &Found, mut here: Here) -> Offer {
         brings: taken.brings,
         replaces: taken.replaces,
         left: taken.left,
+        is_guess: false,
     }
 }
 

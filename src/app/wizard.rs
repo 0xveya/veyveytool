@@ -103,7 +103,7 @@ impl Offer {
             brings: lines(offer.brings),
             replaces: lines(offer.replaces),
             left: lines(offer.left),
-            is_ticked,
+            is_ticked: is_ticked && !offer.is_guess,
             ..Row::default()
         };
         let id = offer.id;
@@ -270,7 +270,7 @@ impl Wizard {
         for (found, is_new) in found {
             let new = Offer::new(found, is_new, here.as_ref());
             match self.offers.iter_mut().find(|offer| offer.id == new.id) {
-                Some(known) => known.row.is_ticked |= is_new,
+                Some(known) => known.row.is_ticked |= new.row.is_ticked,
                 None => self.offers.push(new),
             }
         }

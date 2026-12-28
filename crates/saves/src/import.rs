@@ -40,6 +40,8 @@ pub struct Source {
     pub selected: bool,
     /// The games the saves can be from, if `game` is empty and they tell.
     pub fits: Vec<&'static str>,
+    /// Whether `game` is only one of those that the saves could be from.
+    pub is_guess: bool,
     /// What couldn't be read, and is missing from `profiles`.
     pub unread: Vec<PathBuf>,
     /// Why it can't be imported like this.
@@ -141,6 +143,7 @@ impl Source {
             selected_profile: None,
             selected: false,
             fits: Vec::new(),
+            is_guess: false,
             unread: Vec::new(),
             problem: None,
             space: None,
@@ -182,6 +185,23 @@ impl Source {
         game.clone_into(&mut self.game);
         self.fits.clear();
         self.settle();
+    }
+
+    /// The same saves once for each game they could be from, if only that has
+    /// to be asked.
+    #[must_use]
+    pub fn guesses(&self) -> Vec<Self> {
+        if self.problem.is_some() || !self.game.is_empty() || self.profiles.is_empty() {
+            return Vec::new();
+        }
+        let guess = |game: &&str| {
+            let mut guess = self.clone();
+            guess.set_game(game);
+            guess.id = format!("{}\n{game}\n{}", self.organizer, self.folder.display());
+            guess.is_guess = true;
+            guess
+        };
+        self.fits.iter().map(guess).collect()
     }
 
     /// Look at the folder again: saves come and go while it's shown.

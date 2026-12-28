@@ -40,6 +40,8 @@ pub struct Offer {
     pub replaces: Vec<String>,
     /// What there's no counterpart for here.
     pub left: Vec<String>,
+    /// Whether it's one of several games that the saves could be from.
+    pub is_guess: bool,
 }
 
 /// What an import did.
@@ -51,7 +53,7 @@ pub struct Imported {
     pub errors: Vec<String>,
 }
 
-/// What can be taken over without asking anything: on this computer, or only
+/// What can be taken over without asking more than which: on this computer, or only
 /// from a file or folder that was chosen.
 pub fn find(from: Option<&Path>) -> Result<Vec<Found>> {
     let mut sources = match from {
@@ -62,8 +64,11 @@ pub fn find(from: Option<&Path>) -> Result<Vec<Found>> {
             Vec::new()
         }
     };
-    // The others need a question answered, which the Saves tab asks.
+    // Which game some are from is up to whoever sees the offers. The others
+    // need a question answered that only the Saves tab asks.
+    let guesses: Vec<_> = sources.iter().flat_map(Source::guesses).collect();
     sources.retain(Source::is_ready);
+    sources.extend(guesses);
     if let Some(library) = default_state_dir() {
         (sources.iter_mut()).for_each(|source| source.measure(&library));
     }
@@ -215,7 +220,10 @@ fn saves_offer(source: &Source) -> Offer {
     let unread = source.unread.iter();
     Offer {
         id: source.id.clone(),
-        title: source.game.clone(),
+        title: match source.is_guess {
+            true => format!("{}?", source.game),
+            false => source.game.clone(),
+        },
         detail,
         brings: profiles
             .map(|profile| format!("{}, {}", profile.name, counted(profile.files.len(), "save")))
@@ -224,6 +232,7 @@ fn saves_offer(source: &Source) -> Offer {
         left: unread
             .map(|path| format!("{} can't be read", veyveytool_saves::paths::short(path)))
             .collect(),
+        is_guess: source.is_guess,
     }
 }
 
@@ -257,6 +266,28 @@ mod tests {
         assert_eq!(offer.id, source.id);
         assert!(offer.detail.starts_with("2 saves"));
         assert_eq!(offer.brings, ["Any%, 2 saves"]);
+    }
+
+    #[test]
+    fn saves_of_two_games_are_offered_for_either() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("Any%");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("asylum.sl2"), "save").unwrap();
+        let mut source = veyveytool_saves::import::folder(dir.path(), &[])
+            .unwrap()
+            .remove(0);
+        source.game.clear();
+        source.fits = vec!["Dark Souls Remastered", "Dark Souls III"];
+        let offers: Vec<_> = (source.guesses().into_iter())
+            .map(|guess| Found::Saves(Box::new(guess)).offer())
+            .collect();
+        assert_eq!(offers[0].title, "Dark Souls Remastered?");
+        assert_eq!(offers[1].title, "Dark Souls III?");
+        assert_ne!(offers[0].id, offers[1].id);
+        assert!(offers.iter().all(|offer| offer.is_guess));
+        source.set_game("Dark Souls III");
+        assert!(source.guesses().is_empty());
     }
 
     #[test]

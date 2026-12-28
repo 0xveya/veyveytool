@@ -15,6 +15,7 @@ since your build.
   TarnishedTool, SilkySouls 2 and 3 open there too.
 - Import from other practice tools, in the app and in setup, brings their
   loadouts, grace presets and positions along.
+- Setup offers saves it can't tell the game of, once for each it could be.
 
 ### Changed
 
