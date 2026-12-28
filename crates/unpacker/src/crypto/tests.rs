@@ -72,8 +72,12 @@ fn montgomery_matches_bigint_across_widths_and_exponents() {
         (1024, None, 16),            // K=16, large 1024-bit exp
         (2048, Some(65537u64), 132), // K=32, small exp, parallel (>=128 blocks)
         (2048, Some(0), 4),
+        (2048, Some(1), 5),
+        (2048, Some(0x7f), 5),         // odd all-ones exponent (2^7 - 1)
+        (2048, Some(0xffff_ffff), 10), // Elden Ring Data2 exponent (2^32 - 1)
         (2048, Some(0x8123_4567), 8),
         (2048, Some(u64::MAX - 1), 4),
+        (2048, Some(u64::MAX), 5),  // 64-bit all-ones exponent (2^64 - 1)
         (2048, None, 8),            // K=32, large 2048-bit exp
         (1536, Some(65537u64), 12), // K=24, dynamic path, small exp
         (1536, None, 6),            // K=24, dynamic path, large exp
@@ -113,6 +117,19 @@ fn montgomery_matches_bigint_across_widths_and_exponents() {
             "mismatch for {bits}-bit key (small_exp={small_exp:?})"
         );
 
+        // Also verify scalar block path (used on non-AVX2 CPUs and tail blocks).
+        let mut scalar_out = vec![0u8; (input.len() / size) * (size - 1)];
+        for (blk, plain) in input
+            .chunks_exact(size)
+            .zip(scalar_out.chunks_exact_mut(size - 1))
+        {
+            key.decrypt_block(blk, plain);
+        }
+        assert_eq!(
+            scalar_out, expected,
+            "scalar mismatch for {bits}-bit key (small_exp={small_exp:?})"
+        );
+
         // Also verify decrypt_in matches bit-for-bit.
         veyveytool_arena::scratch_streaming(|arena| {
             let got_arena = key.decrypt_in(&input, arena).unwrap();
@@ -128,8 +145,11 @@ fn montgomery_matches_bigint_on_bundled_keys() {
     }
     let keys = crate::KeySource::default();
     for (game, bhd) in [
+        (crate::GameKind::DarkSouls2Scholar, "GameDataEbl.bhd"),
         (crate::GameKind::DarkSouls3, "Data1.bhd"),
         (crate::GameKind::EldenRing, "Data0.bhd"),
+        (crate::GameKind::EldenRing, "Data2.bhd"),
+        (crate::GameKind::EldenRing, "DLC.bhd"),
     ] {
         let pem = keys
             .key(game, std::path::Path::new("/nonexistent"), bhd)

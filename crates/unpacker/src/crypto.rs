@@ -34,6 +34,9 @@ struct MontKey {
     /// Optional radix-2^52 precomputed key for 8-way AVX-512IFMA (1024-bit: 20 limbs, 2048-bit: 40 limbs).
     #[cfg(target_arch = "x86_64")]
     ifma: Option<Box<IfmaKey>>,
+    /// Optional radix-2^28 precomputed key for 4-way AVX2 (1024-bit: 37 limbs, 2048-bit: 74 limbs).
+    #[cfg(target_arch = "x86_64")]
+    avx2: Option<Box<Avx2Key>>,
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -164,6 +167,44 @@ impl RsaKey {
             return;
         }
 
+        #[cfg(target_arch = "x86_64")]
+        if let Some(mont) = &self.mont
+            && let Some(avx2) = &mont.avx2
+            && blocks >= 4
+            && has_avx2()
+        {
+            let full_groups = blocks / 4;
+            let enc_prefix = &encrypted[..full_groups * 4 * size];
+            let out_prefix = &mut out[..full_groups * 4 * plain_size];
+            if full_groups >= 8 {
+                use rayon::prelude::*;
+                enc_prefix
+                    .par_chunks_exact(4 * size)
+                    .zip(out_prefix.par_chunks_exact_mut(4 * plain_size))
+                    .for_each(|(g_in, g_out)| {
+                        // SAFETY: AVX2 verified at compile time or runtime.
+                        unsafe { mont.decrypt_4way_avx2(avx2, g_in, g_out, size, plain_size) };
+                    });
+            } else {
+                for (g_in, g_out) in enc_prefix
+                    .chunks_exact(4 * size)
+                    .zip(out_prefix.chunks_exact_mut(4 * plain_size))
+                {
+                    // SAFETY: AVX2 verified at compile time or runtime.
+                    unsafe { mont.decrypt_4way_avx2(avx2, g_in, g_out, size, plain_size) };
+                }
+            }
+            let tail_enc = &encrypted[full_groups * 4 * size..];
+            let tail_out = &mut out[full_groups * 4 * plain_size..];
+            for (block, plain) in tail_enc
+                .chunks_exact(size)
+                .zip(tail_out.chunks_exact_mut(plain_size))
+            {
+                mont.decrypt_block(block, plain);
+            }
+            return;
+        }
+
         if blocks >= 128 {
             use rayon::prelude::*;
             encrypted
@@ -284,6 +325,8 @@ impl MontKey {
         let exp_bits = exponent.bits() as usize;
         #[cfg(target_arch = "x86_64")]
         let ifma = IfmaKey::new(modulus, k).map(Box::new);
+        #[cfg(target_arch = "x86_64")]
+        let avx2 = Avx2Key::new(modulus, k).map(Box::new);
         Some(Self {
             n,
             r,
@@ -294,6 +337,8 @@ impl MontKey {
             exp_bits,
             #[cfg(target_arch = "x86_64")]
             ifma,
+            #[cfg(target_arch = "x86_64")]
+            avx2,
         })
     }
 
@@ -323,6 +368,39 @@ impl MontKey {
                 self.exp_bits,
                 blocks8,
                 plains8,
+                size,
+                plain_size,
+            ),
+            _ => unreachable!(),
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2")]
+    fn decrypt_4way_avx2(
+        &self,
+        avx2: &Avx2Key,
+        blocks4: &[u8],
+        plains4: &mut [u8],
+        size: usize,
+        plain_size: usize,
+    ) {
+        match avx2.l {
+            37 => decrypt_4way_avx2_fixed::<37>(
+                avx2,
+                &self.exp_limbs,
+                self.exp_bits,
+                blocks4,
+                plains4,
+                size,
+                plain_size,
+            ),
+            74 => decrypt_4way_avx2_fixed::<74>(
+                avx2,
+                &self.exp_limbs,
+                self.exp_bits,
+                blocks4,
+                plains4,
                 size,
                 plain_size,
             ),
@@ -402,7 +480,7 @@ impl MontKey {
 
 /// CIOS Montgomery multiplication for compile-time limb width `K` (`a * b * R^{-1} mod n`).
 /// Works for any `a < 2^(64*K)` and `b < n`.
-#[inline]
+#[inline(always)]
 fn mont_mul_fixed<const K: usize>(
     a: &[u64; K],
     b: &[u64; K],
@@ -511,7 +589,7 @@ fn mont_sqr_fixed<const K: usize>(a: &[u64; K], n: &[u64; K], n0_inv: u64) -> [u
 }
 
 /// CIOS Montgomery reduction (`a * R^{-1} mod n`) for compile-time limb width `K`.
-#[inline]
+#[inline(always)]
 fn mont_reduce_fixed<const K: usize>(a: &[u64; K], n: &[u64; K], n0_inv: u64) -> [u64; K] {
     let mut t = *a;
     let mut t_hi: u64 = 0;
@@ -546,6 +624,13 @@ fn exp_bit(limbs: &[u64], bit: usize) -> bool {
 }
 
 #[inline(always)]
+fn is_all_ones_exp(limbs: &[u64], exp_bits: usize) -> bool {
+    exp_bits > 0
+        && exp_bits <= 64
+        && matches!(limbs, [exp] if *exp == (u64::MAX >> (64 - exp_bits)))
+}
+
+#[inline(always)]
 fn modpow_fixed<const K: usize>(
     base: &[u64; K],
     n: &[u64; K],
@@ -556,6 +641,28 @@ fn modpow_fixed<const K: usize>(
     exp_bits: usize,
 ) -> [u64; K] {
     let base_m = mont_mul_fixed(base, r2, n, n0_inv);
+    if exp_bits == 0 {
+        return mont_reduce_fixed(r, n, n0_inv);
+    }
+    if is_all_ones_exp(exp_limbs, exp_bits) && exp_bits >= 4 {
+        let mut acc = base_m;
+        let mut cur_len = 1usize;
+        let top_bit = usize::BITS - 1 - exp_bits.leading_zeros();
+        for bit in (0..top_bit).rev() {
+            let mut shifted = acc;
+            for _ in 0..cur_len {
+                shifted = mont_sqr_fixed(&shifted, n, n0_inv);
+            }
+            acc = mont_mul_fixed(&shifted, &acc, n, n0_inv);
+            cur_len *= 2;
+            if ((exp_bits >> bit) & 1) != 0 {
+                acc = mont_sqr_fixed(&acc, n, n0_inv);
+                acc = mont_mul_fixed(&acc, &base_m, n, n0_inv);
+                cur_len += 1;
+            }
+        }
+        return mont_reduce_fixed(&acc, n, n0_inv);
+    }
     let mut acc = *r;
     // The game keys have short public exponents. A smaller window saves
     // building powers we rarely use. Sparse exponents need only the base.
@@ -604,7 +711,11 @@ fn modpow_fixed<const K: usize>(
 }
 
 #[cfg(target_arch = "x86_64")]
+mod avx2;
+#[cfg(target_arch = "x86_64")]
 mod ifma;
+#[cfg(target_arch = "x86_64")]
+use avx2::{Avx2Key, decrypt_4way_avx2_fixed, has_avx2};
 #[cfg(target_arch = "x86_64")]
 use ifma::{decrypt_8way_ifma_fixed, has_avx512ifma};
 
