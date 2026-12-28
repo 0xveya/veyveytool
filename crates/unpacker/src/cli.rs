@@ -163,27 +163,7 @@ pub fn run(command: Command) -> Result<()> {
             output,
             decompress,
             replace,
-        } => {
-            let files = open(&common)?;
-            // The same checked writer as `unpack`: not inside the game
-            // directory, no symlink escapes, no partial files.
-            let root = unpack::output_root(&files, &output)?;
-            for path in paths {
-                let mut data = files.read(&path)?;
-                if decompress && veyveytool_formats::dcx::is_compressed(&data) {
-                    data = veyveytool_formats::dcx::decompress(&data)?;
-                }
-                let normalized = crate::bhd5::normalize(&path);
-                let mut rel = unpack::safe_relative(&normalized)?;
-                if decompress && let Some(s) = rel.to_str().and_then(|s| s.strip_suffix(".dcx")) {
-                    rel = PathBuf::from(s);
-                }
-                let target = root.join(&rel);
-                unpack::write_file(&root, &rel, &data, replace)
-                    .with_context(|| target.display().to_string())?;
-                println!("{}\t{} bytes", target.display(), data.len());
-            }
-        }
+        } => run_extract(&common, &paths, &output, decompress, replace)?,
         Action::Unpack {
             common,
             output,
@@ -250,6 +230,143 @@ pub fn run(command: Command) -> Result<()> {
                 anyhow::bail!("{} files failed", report.failed.len());
             }
         }
+    }
+    Ok(())
+}
+
+fn run_extract(
+    common: &Common,
+    paths: &[String],
+    output: &std::path::Path,
+    decompress: bool,
+    replace: bool,
+) -> Result<()> {
+    use rayon::prelude::*;
+    use rustc_hash::FxHashSet;
+    use std::io::Write as _;
+
+    let files = open(common)?;
+    // The same checked writer as `unpack`: not inside the game
+    // directory, no symlink escapes, no partial files.
+    let root = unpack::output_root(&files, output)?;
+
+    struct ExtractItem {
+        index: usize,
+        rel: PathBuf,
+        loc: crate::Location,
+    }
+    let mut items = Vec::with_capacity(paths.len());
+    let mut verified_parents: FxHashSet<PathBuf> = FxHashSet::default();
+    let mut seen_rels: FxHashSet<PathBuf> = FxHashSet::default();
+    let mut has_dups = false;
+    for (index, path) in paths.iter().enumerate() {
+        let loc = files
+            .locate(path)
+            .with_context(|| format!("{path} not found"))?;
+        let normalized = crate::bhd5::normalize(path);
+        let mut rel = unpack::safe_relative(&normalized)?;
+        if decompress && let Some(s) = rel.to_str().and_then(|s| s.strip_suffix(".dcx")) {
+            rel = PathBuf::from(s);
+        }
+        if !seen_rels.insert(rel.clone()) {
+            has_dups = true;
+        }
+        if let Some(parent_rel) = rel.parent()
+            && verified_parents.insert(parent_rel.to_path_buf())
+        {
+            unpack::ensure_safe_dir(&root, &root.join(parent_rel))?;
+        }
+        items.push(ExtractItem { index, rel, loc });
+    }
+
+    // Sort archive items by `(archive, offset)` and prefetch lazy AES blocks.
+    let mut by_archive: Vec<Vec<usize>> = vec![Vec::new(); files.archives.len()];
+    for item in &items {
+        if let crate::Location::Archive { archive, entry } = item.loc {
+            by_archive[archive].push(entry);
+        }
+    }
+    files
+        .archives
+        .par_iter()
+        .zip(&by_archive)
+        .try_for_each(|(archive, entries)| {
+            if !entries.is_empty() {
+                archive.prefetch_aes_blocks(entries)?;
+            }
+            anyhow::Ok(())
+        })?;
+
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_unstable_by_key(|&i| match items[i].loc {
+        crate::Location::Archive { archive, entry } => (
+            0u8,
+            archive,
+            files.archives[archive].header.entries[entry].offset,
+        ),
+        crate::Location::Loose(_) => (1u8, 0, i as u64),
+    });
+
+    let extract_one = |item: &ExtractItem| -> Result<(usize, PathBuf, u64)> {
+        let target = root.join(&item.rel);
+        let written = match &item.loc {
+            crate::Location::Loose(real) if !decompress => {
+                // In-kernel copy (`copy_file_range` on Linux) avoids userspace copies.
+                unpack::write_with_checked_parent(&root, &item.rel, replace, |dst| {
+                    let mut src = std::fs::File::open(real)
+                        .with_context(|| format!("read {}", real.display()))?;
+                    Ok(std::io::copy(&mut src, dst)?)
+                })
+                .with_context(|| target.display().to_string())?
+            }
+            crate::Location::Loose(real) => {
+                let data =
+                    std::fs::read(real).with_context(|| format!("read {}", real.display()))?;
+                let payload = veyveytool_formats::dcx::decompress_cow(&data)?;
+                unpack::write_with_checked_parent(&root, &item.rel, replace, |dst| {
+                    dst.write_all(&payload)?;
+                    Ok(payload.len() as u64)
+                })
+                .with_context(|| target.display().to_string())?
+            }
+            crate::Location::Archive { archive, entry } if !decompress => {
+                let archive = &files.archives[*archive];
+                let entry = &archive.header.entries[*entry];
+                let mut buf = Vec::new();
+                unpack::write_with_checked_parent(&root, &item.rel, replace, |dst| {
+                    archive.copy_entry_fast(entry, dst, &mut buf, &|| false)
+                })
+                .with_context(|| target.display().to_string())?
+            }
+            crate::Location::Archive { archive, entry } => {
+                let archive = &files.archives[*archive];
+                let entry = &archive.header.entries[*entry];
+                let data = archive.read_entry_fast(entry)?;
+                let payload = veyveytool_formats::dcx::decompress_cow(&data)?;
+                unpack::write_with_checked_parent(&root, &item.rel, replace, |dst| {
+                    dst.write_all(&payload)?;
+                    Ok(payload.len() as u64)
+                })
+                .with_context(|| target.display().to_string())?
+            }
+        };
+        Ok((item.index, target, written))
+    };
+
+    let mut results: Vec<(usize, PathBuf, u64)> = if order.len() <= 1 || has_dups {
+        order
+            .into_iter()
+            .map(|i| extract_one(&items[i]))
+            .collect::<Result<_>>()?
+    } else {
+        order
+            .into_par_iter()
+            .map(|i| extract_one(&items[i]))
+            .collect::<Result<_>>()?
+    };
+    results.sort_unstable_by_key(|(idx, _, _)| *idx);
+    for (_, target, written) in results {
+        println!("{}\t{written} bytes", target.display());
     }
     Ok(())
 }

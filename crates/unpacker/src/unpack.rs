@@ -147,13 +147,23 @@ pub fn plan(files: &GameFiles, options: &Options) -> Result<Vec<Job>> {
                         || stem(&archive.name).eq_ignore_ascii_case(w)
                 })
         };
+        let matching_archives: Vec<&Archive> = files
+            .archives
+            .iter()
+            .filter(|a| archive_matches(a))
+            .collect();
+        // Warm compact dictionary tables in parallel across matching archives.
+        if matching_archives.len() > 1 {
+            use rayon::prelude::*;
+            matching_archives
+                .par_iter()
+                .for_each(|a| a.warm_name_table());
+        }
         let cap = if has_filters {
             0
         } else {
-            files
-                .archives
+            matching_archives
                 .iter()
-                .filter(|a| archive_matches(a))
                 .map(|a| a.header.entries.len())
                 .sum()
         };
@@ -244,15 +254,56 @@ pub fn run(
         return Ok(report);
     }
     let root = output_root(files, output)?;
+    // Create and canonicalize each unique parent directory once instead of per file,
+    // preserving symlink-escape checks while cutting redundant filesystem syscalls.
+    let mut verified_parents: FxHashSet<PathBuf> = FxHashSet::default();
+    let mut parent_errors: std::collections::HashMap<PathBuf, String> =
+        std::collections::HashMap::new();
+    for job in jobs {
+        let Some(parent_rel) = job.output.parent() else {
+            continue;
+        };
+        let parent_rel = parent_rel.to_path_buf();
+        if verified_parents.contains(&parent_rel) || parent_errors.contains_key(&parent_rel) {
+            continue;
+        }
+        let parent = root.join(&parent_rel);
+        match ensure_safe_dir(&root, &parent) {
+            Ok(()) => {
+                verified_parents.insert(parent_rel);
+            }
+            Err(err) => {
+                parent_errors.insert(parent_rel, format!("{err:#}"));
+            }
+        }
+    }
+
     // Decrypt only the RSA header blocks covering AES records of planned jobs.
     let mut by_archive: Vec<Vec<usize>> = vec![Vec::new(); files.archives.len()];
     for job in jobs {
-        by_archive[job.archive].push(job.entry);
-    }
-    for (archive, entries) in files.archives.iter().zip(&by_archive) {
-        if !entries.is_empty() {
-            archive.prefetch_aes_blocks(entries)?;
+        if job
+            .output
+            .parent()
+            .is_some_and(|p| parent_errors.contains_key(p))
+        {
+            continue;
         }
+        if let Some(slot) = by_archive.get_mut(job.archive) {
+            slot.push(job.entry);
+        }
+    }
+    {
+        use rayon::prelude::*;
+        files
+            .archives
+            .par_iter()
+            .zip(&by_archive)
+            .try_for_each(|(archive, entries)| {
+                if !entries.is_empty() {
+                    archive.prefetch_aes_blocks(entries)?;
+                }
+                anyhow::Ok(())
+            })?;
     }
     let cancelled = || {
         options
@@ -272,60 +323,94 @@ pub fn run(
         n => n,
     }
     .min(jobs.len().max(1));
+    // Grab small contiguous batches of sorted jobs so each worker reads sequential
+    // `.bdt` runs with less atomic contention.
+    const BATCH: usize = 8;
     std::thread::scope(|scope| {
         for _ in 0..jobs_n {
             scope.spawn(|| {
-                let mut handles: Vec<Option<File>> =
-                    (0..files.archives.len()).map(|_| None).collect();
                 // Reusable scratch buffers per worker (avoids per-file Vec allocations).
                 let mut buffer = Vec::with_capacity(1 << 20);
                 let mut decomp = Vec::new();
                 while !stop.load(Ordering::Relaxed) && !cancelled() {
-                    let i = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(job) = jobs.get(i) else { break };
-                    let archive: &Archive = &files.archives[job.archive];
-                    let result = (|| -> Result<u64> {
-                        let handle = match &mut handles[job.archive] {
-                            Some(h) => h,
-                            slot => slot.insert(File::open(&archive.data_path)?),
-                        };
-                        let entry = &archive.header.entries[job.entry];
-                        if !options.decompress {
-                            // Plain copy: stream through this worker's buffer.
-                            return write_with(&root, &job.output, options.replace, |file| {
-                                archive.copy_entry(handle, entry, file, &mut buffer, &cancelled)
-                            });
-                        }
-                        archive.read_entry_into(handle, entry, &mut buffer)?;
-                        let payload: &[u8] = if veyveytool_formats::dcx::is_compressed(&buffer) {
-                            veyveytool_formats::dcx::decompress_into(&buffer, &mut decomp)?;
-                            &decomp
-                        } else {
-                            &buffer
-                        };
-                        write_file(&root, &job.output, payload, options.replace)?;
-                        let written = payload.len() as u64;
-                        // Release unusually large outlier buffers so worker RSS stays bounded.
-                        if buffer.capacity() > 16 << 20 {
-                            buffer = Vec::with_capacity(1 << 20);
-                        }
-                        if decomp.capacity() > 32 << 20 {
-                            decomp = Vec::new();
-                        }
-                        Ok(written)
-                    })();
-                    match result {
-                        Ok(n) => {
-                            bytes.fetch_add(n, Ordering::Relaxed);
-                        }
-                        // Stopped mid-file: the temporary file is gone.
-                        Err(error) if error.is::<crate::Cancelled>() => break,
-                        Err(error) => failures
-                            .lock()
-                            .expect("lock")
-                            .push(format!("{}: {error:#}", job.output.display())),
+                    let start = next.fetch_add(BATCH, Ordering::Relaxed);
+                    if start >= jobs.len() {
+                        break;
                     }
-                    progress(done.fetch_add(1, Ordering::Relaxed) + 1, jobs.len());
+                    let end = (start + BATCH).min(jobs.len());
+                    for job in &jobs[start..end] {
+                        if stop.load(Ordering::Relaxed) || cancelled() {
+                            break;
+                        }
+                        if let Some(parent_rel) = job.output.parent()
+                            && let Some(err) = parent_errors.get(parent_rel)
+                        {
+                            failures
+                                .lock()
+                                .expect("lock")
+                                .push(format!("{}: {err}", job.output.display()));
+                            progress(done.fetch_add(1, Ordering::Relaxed) + 1, jobs.len());
+                            continue;
+                        }
+                        let archive: &Archive = &files.archives[job.archive];
+                        let result = (|| -> Result<u64> {
+                            let entry = &archive.header.entries[job.entry];
+                            if !options.decompress {
+                                // Plain copy: stream via lock-free `pread` through this worker's buffer.
+                                return write_with_checked_parent(
+                                    &root,
+                                    &job.output,
+                                    options.replace,
+                                    |file| {
+                                        archive.copy_entry_fast(
+                                            entry,
+                                            file,
+                                            &mut buffer,
+                                            &cancelled,
+                                        )
+                                    },
+                                );
+                            }
+                            archive.read_entry_fast_into(entry, &mut buffer)?;
+                            let payload: &[u8] = if veyveytool_formats::dcx::is_compressed(&buffer)
+                            {
+                                veyveytool_formats::dcx::decompress_into(&buffer, &mut decomp)?;
+                                &decomp
+                            } else {
+                                &buffer
+                            };
+                            write_with_checked_parent(
+                                &root,
+                                &job.output,
+                                options.replace,
+                                |file| {
+                                    file.write_all(payload)?;
+                                    Ok(payload.len() as u64)
+                                },
+                            )?;
+                            let written = payload.len() as u64;
+                            // Release unusually large outlier buffers so worker RSS stays bounded.
+                            if buffer.capacity() > 16 << 20 {
+                                buffer = Vec::with_capacity(1 << 20);
+                            }
+                            if decomp.capacity() > 32 << 20 {
+                                decomp = Vec::new();
+                            }
+                            Ok(written)
+                        })();
+                        match result {
+                            Ok(n) => {
+                                bytes.fetch_add(n, Ordering::Relaxed);
+                            }
+                            // Stopped mid-file: the temporary file is gone.
+                            Err(error) if error.is::<crate::Cancelled>() => break,
+                            Err(error) => failures
+                                .lock()
+                                .expect("lock")
+                                .push(format!("{}: {error:#}", job.output.display())),
+                        }
+                        progress(done.fetch_add(1, Ordering::Relaxed) + 1, jobs.len());
+                    }
                 }
             });
         }
@@ -348,23 +433,26 @@ pub fn write_file(root: &Path, rel: &Path, data: &[u8], replace: bool) -> Result
     .map(|_| ())
 }
 
-/// Like [`write_file`], with `fill` writing the contents into the temporary
-/// file (for streaming). Returns what `fill` returns.
-pub fn write_with(
+/// Create `dir` and verify its canonical path stays inside `root`.
+pub(crate) fn ensure_safe_dir(root: &Path, dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(dir)?;
+    ensure!(
+        dir.canonicalize()?.starts_with(root),
+        "{} escapes the output directory",
+        dir.display()
+    );
+    Ok(())
+}
+
+/// Like [`write_with`], assuming the parent directory has already been created
+/// and verified with [`ensure_safe_dir`].
+pub(crate) fn write_with_checked_parent(
     root: &Path,
     rel: &Path,
     replace: bool,
     fill: impl FnOnce(&mut File) -> Result<u64>,
 ) -> Result<u64> {
     let path = root.join(rel);
-    let parent = path.parent().context("output without parent")?;
-    std::fs::create_dir_all(parent)?;
-    // Symlinked directories inside the output could point elsewhere.
-    ensure!(
-        parent.canonicalize()?.starts_with(root),
-        "{} escapes the output directory",
-        rel.display()
-    );
     if path.exists() && !replace {
         bail!("already exists (pass --replace to overwrite)");
     }
@@ -387,6 +475,20 @@ pub fn write_with(
         let _ = std::fs::remove_file(&temp);
     }
     result
+}
+
+/// Like [`write_file`], with `fill` writing the contents into the temporary
+/// file (for streaming). Returns what `fill` returns.
+pub fn write_with(
+    root: &Path,
+    rel: &Path,
+    replace: bool,
+    fill: impl FnOnce(&mut File) -> Result<u64>,
+) -> Result<u64> {
+    let path = root.join(rel);
+    let parent = path.parent().context("output without parent")?;
+    ensure_safe_dir(root, parent)?;
+    write_with_checked_parent(root, rel, replace, fill)
 }
 
 #[cfg(test)]
@@ -448,6 +550,16 @@ mod tests {
             std::os::unix::fs::symlink(elsewhere.path(), root.join("link")).unwrap();
             assert!(write_file(&root, Path::new("link/x.bin"), b"x", false).is_err());
             assert!(!elsewhere.path().join("x.bin").exists());
+            let job = Job {
+                archive: 0,
+                entry: 0,
+                output: PathBuf::from("link/y.bin"),
+                name: Some("/link/y.bin".into()),
+                size: 1,
+            };
+            let report = run(&files, &[job], &root, &Options::default(), &|_, _| {}).unwrap();
+            assert_eq!(report.failed.len(), 1);
+            assert!(!elsewhere.path().join("y.bin").exists());
         }
     }
 }

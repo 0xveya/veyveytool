@@ -941,6 +941,10 @@ impl Archive {
         })
     }
 
+    pub(crate) fn warm_name_table(&self) {
+        let _ = self.name_table();
+    }
+
     pub fn name_of(&self, entry: &Entry) -> Option<&str> {
         self.name_table().get(entry.hash)
     }
@@ -1175,8 +1179,99 @@ impl Archive {
         Ok(())
     }
 
-    /// Read and decrypt one entry using the archive's pre-opened BDT handle (lock-free `pread`).
-    pub fn read_entry_fast(&self, entry: &Entry) -> Result<Vec<u8>> {
+    /// Stream one entry into `out` through `buffer` using the pre-opened BDT
+    /// handle via positional `pread` (no per-entry `fstat` or `lseek`).
+    pub(crate) fn copy_entry_fast(
+        &self,
+        entry: &Entry,
+        out: &mut impl std::io::Write,
+        buffer: &mut Vec<u8>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<u64> {
+        const CHUNK: u64 = 1 << 20;
+        ensure!(
+            entry
+                .offset
+                .checked_add(entry.padded_size)
+                .is_some_and(|end| end <= self.data_len),
+            "entry of {:#x} bytes at {:#x} is past the end of {} ({:#x})",
+            entry.padded_size,
+            entry.offset,
+            self.name,
+            self.data_len
+        );
+        let aes = self.resolve_aes(entry)?;
+        let ranges: &[(i64, i64)] = aes.as_ref().map_or(&[], |a| &a.ranges);
+        for &(start, end) in ranges {
+            if start < 0 || end < 0 || start == end {
+                continue;
+            }
+            ensure!(
+                start < end && end as u64 <= entry.padded_size && (end - start) % 16 == 0,
+                "AES range {start:#x}..{end:#x} is out of bounds or not block aligned"
+            );
+        }
+        let cipher = aes
+            .as_ref()
+            .filter(|a| !a.ranges.is_empty())
+            .map(|a| crypto::aes128_cipher(&a.key));
+        let total = entry
+            .size
+            .map_or(entry.padded_size, |s| s.min(entry.padded_size));
+        let limit = total.div_ceil(16).saturating_mul(16).min(entry.padded_size);
+        let chunk = CHUNK.min(limit) as usize;
+        if buffer.capacity() < chunk {
+            buffer.clear();
+            buffer.reserve_exact(chunk);
+        }
+        let mut position = 0u64;
+        while position < limit {
+            if cancelled() {
+                bail!(Cancelled);
+            }
+            let mut end = (position + CHUNK).min(limit);
+            loop {
+                let cut = ranges
+                    .iter()
+                    .filter(|(start, stop)| *start >= 0 && *stop >= 0)
+                    .find_map(|&(start, stop)| {
+                        let (start, stop) = (start as u64, stop as u64);
+                        (start < end && end < stop && !(end - start).is_multiple_of(16))
+                            .then(|| start + (end - start) / 16 * 16)
+                    });
+                match cut {
+                    Some(edge) => end = edge,
+                    None => break,
+                }
+            }
+            ensure!(
+                end > position,
+                "cannot split {} at {position:#x}",
+                self.name
+            );
+            let len = (end - position) as usize;
+            buffer.resize(len, 0);
+            read_exact_positional(&self.data_file, entry.offset + position, &mut buffer[..len])
+                .with_context(|| {
+                    format!(
+                        "read {len:#x} bytes at {:#x} from {}",
+                        entry.offset + position,
+                        self.name
+                    )
+                })?;
+            if let Some(cipher) = &cipher {
+                crypto::aes_decrypt_window_with(&mut buffer[..len], position, cipher, ranges)?;
+            }
+            let keep = (total.saturating_sub(position)).min(len as u64) as usize;
+            out.write_all(&buffer[..keep])?;
+            position = end;
+        }
+        Ok(total)
+    }
+
+    /// Read and decrypt one entry into `data` using the pre-opened BDT handle
+    /// via positional `pread` (reusing `data`'s allocation).
+    pub(crate) fn read_entry_fast_into(&self, entry: &Entry, data: &mut Vec<u8>) -> Result<()> {
         ensure!(
             entry
                 .offset
@@ -1189,21 +1284,29 @@ impl Archive {
             self.data_len
         );
         let padded = usize::try_from(entry.padded_size)?;
-        let mut data = vec![0u8; padded];
-        read_exact_positional(&self.data_file, entry.offset, &mut data).with_context(|| {
+        data.clear();
+        data.resize(padded, 0);
+        read_exact_positional(&self.data_file, entry.offset, data).with_context(|| {
             format!(
                 "read {:#x} bytes at {:#x} from {}",
                 entry.padded_size, entry.offset, self.name
             )
         })?;
         if let Some(aes) = self.resolve_aes(entry)? {
-            crypto::aes_decrypt(&mut data, &aes.key, &aes.ranges)?;
+            crypto::aes_decrypt(data, &aes.key, &aes.ranges)?;
         }
         if let Some(size) = entry.size
             && (size as usize) < data.len()
         {
             data.truncate(size as usize);
         }
+        Ok(())
+    }
+
+    /// Read and decrypt one entry using the archive's pre-opened BDT handle (lock-free `pread`).
+    pub fn read_entry_fast(&self, entry: &Entry) -> Result<Vec<u8>> {
+        let mut data = Vec::new();
+        self.read_entry_fast_into(entry, &mut data)?;
         Ok(data)
     }
 
