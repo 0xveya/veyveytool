@@ -2,7 +2,8 @@
 //! from the script itself: from the call that fills a variable, such as
 //! `distance` from `ai:GetDist(…)`, or from the argument it is given as.
 use super::{Arm, Block, Call, Expr, Field, Function, Name, Stat, StatKind};
-use std::collections::BTreeSet;
+use rustc_hash::FxHashSet;
+use std::borrow::Cow;
 use std::sync::Arc;
 
 /// What the arguments of a goal are, its life first.
@@ -178,8 +179,10 @@ enum Tells {
     Value,
 }
 
+type Suggestion = (Tells, Cow<'static, str>);
+
 /// The name for what `call` gives.
-fn result(call: &Call) -> Option<(Tells, String)> {
+fn result(call: &Call) -> Option<Suggestion> {
     let method = call.method.as_deref()?;
     let first = call.args.first();
     let number = || match call.args.last()? {
@@ -188,7 +191,7 @@ fn result(call: &Call) -> Option<(Tells, String)> {
     };
     let name = match method {
         "GetRandam_Int" | "GetRandam_Float" => return Some((Tells::Random, "random".into())),
-        "GetDist" => "distance".to_owned(),
+        "GetDist" => return Some((Tells::Value, "distance".into())),
         "GetExcelParam" => match first? {
             // `AI_EXCEL_THINK_PARAM_TYPE__thinkAttr_doAdmirer`.
             Expr::Global(param) => lower(param.rsplit_once('_')?.1),
@@ -204,7 +207,7 @@ fn result(call: &Call) -> Option<(Tells, String)> {
         _ if method.starts_with("Is") || method.starts_with("Has") => lower(method),
         _ => lower(method.strip_prefix("Get")?),
     };
-    Some((Tells::Value, name))
+    Some((Tells::Value, name.into()))
 }
 
 /// `HpRate` as `hpRate`.
@@ -215,7 +218,7 @@ fn lower(name: &str) -> String {
 }
 
 /// The name for a variable that holds `value`.
-fn value(value: &Expr) -> Option<(Tells, String)> {
+fn value(value: &Expr) -> Option<Suggestion> {
     match value {
         Expr::Call(call) => result(call),
         Expr::Paren(inner) => self::value(inner),
@@ -233,19 +236,19 @@ fn value(value: &Expr) -> Option<(Tells, String)> {
 
 /// The names found for the variables of a function.
 struct Found {
-    names: Vec<Option<(Tells, String)>>,
-    globals: BTreeSet<Name>,
+    names: Vec<Option<Suggestion>>,
+    globals: FxHashSet<Name>,
     /// The functions made in it.
     inner: Vec<usize>,
 }
 
 impl Found {
-    fn tell(&mut self, local: usize, found: Option<(Tells, String)>) {
-        let Some((tells, name)) = found.filter(|(_, name)| super::names::is_name(name)) else {
+    fn tell(&mut self, local: usize, found: Option<Suggestion>) {
+        let Some((tells, name)) = found else {
             return;
         };
         let known = &mut self.names[local];
-        if known.as_ref().is_none_or(|(known, _)| tells > *known) {
+        if known.as_ref().is_none_or(|(known, _)| tells > *known) && super::names::is_name(&name) {
             *known = Some((tells, name));
         }
     }
@@ -334,12 +337,12 @@ impl Found {
             }
             Expr::Call(call) => {
                 if let (Expr::Local(local), Some(method)) = (&call.callee, &call.method) {
-                    let name = receiver(method).map(|name| (Tells::Value, name.to_owned()));
+                    let name = receiver(method).map(|name| (Tells::Value, name.into()));
                     self.tell(*local, name);
                 }
                 for (index, given) in call.args.iter().enumerate() {
                     if let (Expr::Local(local), Some(name)) = (given, argument(call, index)) {
-                        self.tell(*local, Some((Tells::Use, name.to_owned())));
+                        self.tell(*local, Some((Tells::Use, name.into())));
                     }
                 }
                 self.expr(&call.callee);
@@ -366,10 +369,10 @@ impl Found {
 /// Gives out the names, so that none hides another that can be seen from where
 /// it is: only then the text still means the same.
 struct Giving<'a> {
-    found: Vec<Option<(Tells, String)>>,
+    found: Vec<Option<Suggestion>>,
     /// Names that belong to something else in the function.
-    taken: &'a BTreeSet<Name>,
-    names: Vec<Name>,
+    taken: &'a FxHashSet<Name>,
+    locals: &'a mut [super::Local],
     /// The variables that can be seen.
     seen: Vec<usize>,
 }
@@ -379,17 +382,19 @@ impl Giving<'_> {
         if let Some((_, name)) = self.found[local].take() {
             let free = |name: &str| {
                 !self.taken.contains(name)
-                    && !(self.seen.iter()).any(|other| &*self.names[*other] == name)
+                    && !(self.seen.iter()).any(|other| &*self.locals[*other].name == name)
             };
-            let numbered = (2..).map(
-                |number| match name.ends_with(|c: char| c.is_ascii_digit()) {
-                    true => format!("{name}_{number}"),
-                    false => format!("{name}{number}"),
-                },
-            );
-            let mut names = std::iter::once(name.clone()).chain(numbered);
-            if let Some(name) = names.find(|name| free(name)) {
-                self.names[local] = Arc::from(name);
+            let mut numbered =
+                (2..).map(
+                    |number| match name.ends_with(|c: char| c.is_ascii_digit()) {
+                        true => format!("{name}_{number}"),
+                        false => format!("{name}{number}"),
+                    },
+                );
+            if free(&name) {
+                self.locals[local].name = Arc::from(&*name);
+            } else if let Some(name) = numbered.find(|name| free(name)) {
+                self.locals[local].name = Arc::from(name);
             }
         }
         self.seen.push(local);
@@ -426,23 +431,33 @@ pub(super) fn name(functions: &mut [Function]) {
     let read = functions.iter().map(|function| {
         let mut found = Found {
             names: vec![None; function.locals.len()],
-            globals: BTreeSet::new(),
+            globals: FxHashSet::default(),
             inner: Vec::new(),
         };
-        found.block(&function.body);
+        // The chunk usually only defines functions. With no variables of
+        // its own it need not collect every global in the script.
+        if function.depth != 0 || !function.locals.is_empty() {
+            found.block(&function.body);
+        }
         found
     });
     let mut all: Vec<Found> = read.collect();
     // A variable would hide a global from the functions inside too. Those
     // come after the one they are in.
     for index in (0..all.len()).rev() {
-        for inner in all[index].inner.clone() {
-            let globals = all[inner].globals.clone();
-            all[index].globals.extend(globals);
+        let (outer, nested) = all.split_at_mut(index + 1);
+        let found = &mut outer[index];
+        for &inner in &found.inner {
+            found
+                .globals
+                .extend(nested[inner - index - 1].globals.iter().cloned());
         }
     }
     for (index, found) in all.into_iter().enumerate() {
         let function = &functions[index];
+        if !found.names.iter().any(Option::is_some) {
+            continue;
+        }
         let Found {
             mut names,
             globals: mut taken,
@@ -450,7 +465,7 @@ pub(super) fn name(functions: &mut [Function]) {
         } = found;
         // The functions inside know a variable they use by its name.
         let used = inner.iter().flat_map(|inner| &functions[*inner].upvalues);
-        let used: BTreeSet<&Name> = used.collect();
+        let used: FxHashSet<&Name> = used.collect();
         for (local, name) in function.locals.iter().zip(&mut names) {
             if local.known || used.contains(&local.name) {
                 *name = None;
@@ -460,18 +475,14 @@ pub(super) fn name(functions: &mut [Function]) {
             }
         }
         taken.extend(function.upvalues.iter().cloned());
-        let old = function.locals.iter().map(|local| local.name.clone());
+        let function = &mut functions[index];
         let mut giving = Giving {
             found: names,
             taken: &taken,
-            names: old.collect(),
+            locals: &mut function.locals,
             seen: Vec::new(),
         };
         let parameters: Vec<usize> = (0..function.params).collect();
         giving.block(&function.body, &parameters);
-        let names = giving.names;
-        for (local, name) in functions[index].locals.iter_mut().zip(names) {
-            local.name = name;
-        }
     }
 }

@@ -275,6 +275,19 @@ impl Sim<'_> {
         if outer.is_some() {
             return Err(Stop::Statement);
         }
+        if tests.len() == 1 {
+            let test = tests.swap_remove(0);
+            self.fill_again(pc, test.next, floor);
+            return Ok(Chain::Condition {
+                condition: if test.when {
+                    not(test.value)
+                } else {
+                    test.value
+                },
+                next: test.next,
+                otherwise: test.target,
+            });
+        }
         // The longest start of the chain that is one test. An empty `then`
         // jumps to where it goes on anyway.
         let mut nodes: Vec<Node<()>> = Vec::new();

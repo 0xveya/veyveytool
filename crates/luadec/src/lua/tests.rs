@@ -27,6 +27,21 @@ fn reads_like_what_was_compiled() {
 }
 
 #[test]
+fn the_whole_script_links_to_the_same_function_as_one_line() {
+    let mut script = read(include_bytes!("tests/values.luac")).unwrap();
+    // Two definitions of the same global still link to the first one.
+    script.functions[2].name = script.functions[1].name.clone();
+    for text in [script.whole(), script.text(0)] {
+        let mark = text
+            .marks
+            .iter()
+            .find(|mark| &text.text[mark.span.clone()] == "pick")
+            .unwrap();
+        assert_eq!(mark.kind, Kind::Function(1));
+    }
+}
+
+#[test]
 fn a_name_hides_no_other() {
     let local = |name: &str| Local {
         name: name.into(),

@@ -13,14 +13,24 @@ pub(crate) struct Live {
 
 impl Live {
     pub(crate) fn new(code: &Code<'_>) -> Self {
+        // The usual case fits in a single word.
+        match code.function.max_stack {
+            0..=63 => Self::build::<1>(code),
+            64..=127 => Self::build::<2>(code),
+            128..=191 => Self::build::<3>(code),
+            _ => Self::build::<4>(code),
+        }
+    }
+
+    fn build<const WIDTH: usize>(code: &Code<'_>) -> Self {
         let ins = code.ins.as_slice();
-        let width = usize::from(code.function.max_stack) / 64 + 1;
+        let width = WIDTH;
         // One set more for the end of the code.
         let mut live = Self {
             width,
             before: vec![0; (ins.len() + 1) * width],
         };
-        let mut set = vec![0u64; width];
+        let mut set = [0u64; WIDTH];
         loop {
             let mut changed = false;
             let mut loops = false;

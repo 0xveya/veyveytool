@@ -2,6 +2,7 @@
 use super::marks::{self, Facts, Kind, Mark, Role};
 use super::names::is_name;
 use super::{Binary, Block, Call, Expr, Field, Function, Script, Stat, StatKind, Unary};
+use rustc_hash::FxHashMap;
 use std::fmt::Write as _;
 use std::ops::Range;
 
@@ -63,7 +64,12 @@ impl Script {
     pub fn whole(&self) -> Text {
         let mut out = Text::default();
         if let Some(main) = self.functions.first() {
+            let mut names = FxHashMap::default();
+            for (index, function) in self.functions.iter().enumerate() {
+                names.entry(function.name.as_str()).or_insert(index);
+            }
             let mut printer = Printer::new(self, 0, main, &mut out);
+            printer.names = Some(&names);
             printer.facts = Facts::of(main);
             printer.block(&main.body, 0);
         }
@@ -141,6 +147,7 @@ struct Printer<'a> {
     index: usize,
     function: &'a Function,
     facts: Facts,
+    names: Option<&'a FxHashMap<&'a str, usize>>,
     /// The instructions behind the line being written.
     code: Range<usize>,
     out: &'a mut Text,
@@ -156,6 +163,7 @@ impl<'a> Printer<'a> {
             index,
             function,
             facts: Facts::default(),
+            names: None,
             code: 0..0,
             out,
             stubs: false,
@@ -384,6 +392,7 @@ impl<'a> Printer<'a> {
         let mut printer = Printer {
             code,
             stubs,
+            names: self.names,
             ..Printer::new(script, index, inner, &mut *self.out)
         };
         printer.put("(");
@@ -485,6 +494,8 @@ impl<'a> Printer<'a> {
             Some(Kind::Goal(name.clone()))
         } else if let Some(act) = marks::act(name) {
             Some(Kind::Act(act))
+        } else if let Some(names) = self.names {
+            names.get(&**name).copied().map(Kind::Function)
         } else {
             (self.script.functions.iter())
                 .position(|function| function.name == **name)
