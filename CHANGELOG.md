@@ -15,6 +15,8 @@ since your build.
   save.
 - Lua groups unused constants on one line and shows unused, unnamed arguments
   and variables as `_`.
+- Lua names shared distances, act weights and random thresholds after how the
+  enemy uses them.
 
 ## 0.7.2 — 2026-12-30
 

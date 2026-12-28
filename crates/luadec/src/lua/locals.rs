@@ -1,8 +1,8 @@
 //! Names for the variables a compiled script has none for anymore. They come
 //! from the script itself: from the call that fills a variable, such as
 //! `distance` from `ai:GetDist(…)`, or from the argument it is given as.
-use super::{Arm, Block, Call, Expr, Field, Function, Name, Stat, StatKind};
-use rustc_hash::FxHashSet;
+use super::{Arm, Binary, Block, Call, Expr, Field, Function, Name, Stat, StatKind};
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::borrow::Cow;
 use std::sync::Arc;
 
@@ -85,6 +85,15 @@ fn argument(call: &Call, index: usize) -> Option<&'static str> {
             return goal_arguments(goal).get(index.checked_sub(1)?).copied();
         }
         (None, Expr::Global(function)) => match &**function {
+            "Common_Battle_Activate" => &[
+                "ai",
+                "goal",
+                "probabilities",
+                "acts",
+                "afterAct",
+                "paramTbls",
+            ],
+            "REGIST_FUNC" | "SetCoolTime" => &["ai", "goal"],
             "Common_Clear_Param" => &["probabilities", "acts", "paramTbls"],
             "Approach_Act_Flex" | "NPC_Approach_Act_Flex" => &[
                 "ai",
@@ -221,6 +230,10 @@ fn lower(name: &str) -> String {
 fn value(value: &Expr) -> Option<Suggestion> {
     match value {
         Expr::Call(call) => result(call),
+        Expr::Global(name) if name.starts_with("TARGET_") => Some((Tells::Near, "target".into())),
+        Expr::Global(name) if name.starts_with("AI_DIR_TYPE_") => {
+            Some((Tells::Near, "direction".into()))
+        }
         Expr::Paren(inner) => self::value(inner),
         // `ai:GetDist(…) - 3` is still a distance.
         Expr::Binary(_, sides) => match (&sides.0, &sides.1) {
@@ -238,6 +251,8 @@ fn value(value: &Expr) -> Option<Suggestion> {
 struct Found {
     names: Vec<Option<Suggestion>>,
     referenced: Vec<bool>,
+    /// Locals set from a captured value, possibly with a constant offset.
+    captures: Vec<(usize, usize)>,
     globals: FxHashSet<Name>,
     /// The functions made in it.
     inner: Vec<usize>,
@@ -254,6 +269,21 @@ impl Found {
         }
     }
 
+    fn given(&mut self, local: usize, expr: &Expr) {
+        self.tell(local, value(expr));
+        let source = match expr {
+            Expr::Binary(Binary::Add | Binary::Subtract, sides)
+                if matches!(sides.1, Expr::Number(_)) =>
+            {
+                &sides.0
+            }
+            _ => expr,
+        };
+        if let Expr::Upvalue(index) = source {
+            self.captures.push((local, *index));
+        }
+    }
+
     fn block(&mut self, block: &Block) {
         block.iter().for_each(|stat| self.stat(stat));
     }
@@ -266,14 +296,21 @@ impl Found {
         match &stat.kind {
             StatKind::Local { locals, values } => {
                 for (local, given) in locals.iter().zip(values) {
-                    self.tell(*local, value(given));
+                    self.given(*local, given);
                 }
                 self.all(values);
             }
             StatKind::Assign { targets, values } => {
                 for (target, given) in targets.iter().zip(values) {
                     if let Expr::Local(local) = target {
-                        self.tell(*local, value(given));
+                        self.given(*local, given);
+                    } else if let Expr::Index(index) = target
+                        && let Expr::Local(table) = index.0
+                        && matches!(&self.names[table], Some((Tells::Use, name)) if name == "probabilities")
+                        && let Expr::Binary(Binary::Multiply, factors) = given
+                        && let (Expr::Number(_), Expr::Local(scale)) = &**factors
+                    {
+                        self.tell(*scale, Some((Tells::Near, "weightScale".into())));
                     }
                 }
                 self.all(targets);
@@ -332,6 +369,20 @@ impl Found {
                 self.globals.insert(name.clone());
             }
             Expr::Function(function) => self.inner.push(*function),
+            Expr::Binary(
+                Binary::Less | Binary::LessEqual | Binary::Greater | Binary::GreaterEqual,
+                both,
+            ) => {
+                if let (Expr::Local(a), Expr::Local(b)) = &**both {
+                    for (draw, limit) in [(*a, *b), (*b, *a)] {
+                        if matches!(self.names[draw], Some((Tells::Random, _))) {
+                            self.tell(limit, Some((Tells::Near, "threshold".into())));
+                        }
+                    }
+                }
+                self.expr(&both.0);
+                self.expr(&both.1);
+            }
             Expr::Index(both) | Expr::Binary(_, both) => {
                 self.expr(&both.0);
                 self.expr(&both.1);
@@ -459,12 +510,65 @@ impl Giving<'_> {
     }
 }
 
+/// A script often gives each act a distance at the top of the file. The
+/// closure and every function it passes that variable to share its name.
+fn distances(functions: &mut [Function], found: &[Found]) {
+    let Some((main, nested)) = functions.split_first_mut() else {
+        return;
+    };
+    if main.locals.is_empty() {
+        return;
+    }
+    let mut sources = FxHashSet::default();
+    for (function, hints) in nested.iter().zip(&found[1..]) {
+        for &(local, index) in &hints.captures {
+            if let Some((Tells::Use, name)) = &hints.names[local]
+                && matches!(
+                    &**name,
+                    "stopDist" | "runDist" | "successDist" | "leaveDist"
+                )
+                && let Some(source) = function.upvalues.get(index)
+            {
+                sources.insert(Arc::as_ptr(source));
+            }
+        }
+    }
+    if sources.is_empty() {
+        return;
+    }
+    let taken: FxHashSet<_> = nested
+        .iter()
+        .chain([&*main])
+        .flat_map(|f| f.locals.iter().filter(|l| l.known).map(|l| l.name.clone()))
+        .collect();
+    let mut names = (1..)
+        .map(|n| format!("baseDist{n}"))
+        .filter(|name| !taken.contains(name.as_str()) && !found[0].globals.contains(name.as_str()));
+    let mut renamed = FxHashMap::default();
+    for local in &mut main.locals {
+        let key = Arc::as_ptr(&local.name);
+        if !local.known
+            && sources.contains(&key)
+            && let Some(name) = names.next()
+        {
+            local.name = name.into();
+            renamed.insert(key, local.name.clone());
+        }
+    }
+    for up in nested.iter_mut().flat_map(|f| &mut f.upvalues) {
+        if let Some(name) = renamed.get(&Arc::as_ptr(up)) {
+            *up = name.clone();
+        }
+    }
+}
+
 /// Names the variables of all `functions` that only have a number so far.
 pub(super) fn name(functions: &mut [Function]) {
     let read = functions.iter().map(|function| {
         let mut found = Found {
             names: vec![None; function.locals.len()],
             referenced: vec![false; function.locals.len()],
+            captures: Vec::new(),
             globals: FxHashSet::default(),
             inner: Vec::new(),
         };
@@ -487,6 +591,7 @@ pub(super) fn name(functions: &mut [Function]) {
                 .extend(nested[inner - index - 1].globals.iter().cloned());
         }
     }
+    distances(functions, &all);
     let discard: Name = "_".into();
     for (index, found) in all.into_iter().enumerate() {
         let function = &functions[index];
@@ -496,6 +601,7 @@ pub(super) fn name(functions: &mut [Function]) {
         let Found {
             mut names,
             mut referenced,
+            captures: _,
             globals: mut taken,
             inner,
         } = found;
