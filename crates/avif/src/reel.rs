@@ -47,6 +47,13 @@ impl<F> Reel<F> {
         self.ready.extend(frames);
     }
 
+    /// Adds the rest of the frames after the first, so from now on they go
+    /// around.
+    pub fn finish(&mut self, frames: impl IntoIterator<Item = (F, Duration)>) {
+        self.ready.extend(frames);
+        self.is_whole = true;
+    }
+
     /// How many frames are ready after the one that's shown.
     pub fn ahead(&self) -> usize {
         self.ready.len() - 1
@@ -170,5 +177,23 @@ mod tests {
         reel.add([('d', ms(10)), ('e', ms(10))]);
         assert_eq!(reel.unload(), ['d', 'e']);
         assert_eq!((*reel.shown(), reel.due()), ('c', None));
+    }
+
+    #[test]
+    fn finishing_keeps_the_first_frame_and_loops() {
+        let mut reel = Reel::new('a', ms(10));
+        reel.finish([('b', ms(20)), ('c', ms(30))]);
+        assert!(reel.is_whole());
+        assert_eq!((*reel.shown(), reel.ahead()), ('a', 2));
+        let start = Instant::now();
+        let mut gone = Vec::new();
+        assert!(!reel.play(start, &mut gone));
+        assert!(reel.play(start + ms(10), &mut gone));
+        assert_eq!(*reel.shown(), 'b');
+        assert!(reel.play(start + ms(30), &mut gone));
+        assert_eq!(*reel.shown(), 'c');
+        assert!(reel.play(start + ms(60), &mut gone));
+        assert_eq!(*reel.shown(), 'a');
+        assert!(gone.is_empty());
     }
 }

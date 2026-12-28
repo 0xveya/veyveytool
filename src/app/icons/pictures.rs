@@ -160,10 +160,16 @@ impl Default for Pictures {
     }
 }
 
-/// The first frame, and what's needed for the others.
-fn first(avif: Avif, height: u32) -> anyhow::Result<(Avif, Frame)> {
-    let frame = avif.still(height)?;
-    Ok((avif, frame))
+/// The first frame, and the decoder ready at the second if it moves.
+fn first(avif: Avif, height: u32) -> anyhow::Result<(Avif, Frame, Option<Box<Frames>>)> {
+    if avif.moves() {
+        let mut frames = Box::new(avif.frames(height)?);
+        let frame = frames.next()?;
+        Ok((avif, frame, Some(frames)))
+    } else {
+        let frame = avif.still(height)?;
+        Ok((avif, frame, None))
+    }
 }
 
 fn image(frame: Frame) -> Option<(Shown, Duration)> {
@@ -179,18 +185,20 @@ fn decode(
     frames: Option<Box<Frames>>,
     is_whole: bool,
 ) -> anyhow::Result<(Box<Frames>, Vec<Frame>)> {
+    let has_first = frames.is_some();
     let mut frames = match frames {
         Some(frames) => frames,
-        None => {
-            let mut frames = Box::new(avif.frames(height)?);
-            if !is_whole {
-                // The first one is there already.
-                frames.next()?;
-            }
-            frames
-        }
+        None => Box::new(avif.frames(height)?),
     };
-    let count = if is_whole { avif.count() } else { AHEAD };
+    let count = if is_whole {
+        if has_first {
+            avif.count() - 1
+        } else {
+            avif.count()
+        }
+    } else {
+        AHEAD
+    };
     let next = (0..count)
         .map(|_| frames.next())
         .collect::<Result<_, _>>()?;
@@ -279,27 +287,51 @@ impl Pictures {
         .detach();
     }
 
-    fn loaded(&self, key: &Key, height: u32, loaded: anyhow::Result<(Avif, Frame)>, cx: &mut App) {
-        let state = match loaded {
-            Ok((avif, frame)) => {
-                let bytes = frame.pixels.len();
-                let Some((shown, lasts)) = image(frame) else {
-                    return;
-                };
-                State::Ready(Moving {
-                    avif,
-                    reel: Reel::new(shown, lasts),
-                    supply: Supply::None,
-                    height,
-                    frame: bytes,
-                })
-            }
-            // The usual icon is drawn instead, and choosing one again brings
-            // the file back.
-            Err(_) => State::Failed,
-        };
+    fn loaded(
+        &self,
+        key: &Key,
+        height: u32,
+        loaded: anyhow::Result<(Avif, Frame, Option<Box<Frames>>)>,
+        cx: &mut App,
+    ) {
+        let mut keep_idle = false;
         let old = {
             let mut inner = self.0.borrow_mut();
+            let used: usize = inner
+                .slots
+                .iter()
+                .filter(|(other, _)| *other != key)
+                .filter_map(|(_, slot)| match &slot.state {
+                    State::Ready(picture) if picture.is_loaded() => Some(picture.playing()),
+                    _ => None,
+                })
+                .sum();
+            let state = match loaded {
+                Ok((avif, frame, frames)) => {
+                    let bytes = frame.pixels.len();
+                    let Some((shown, lasts)) = image(frame) else {
+                        return;
+                    };
+                    let mut picture = Moving {
+                        avif,
+                        reel: Reel::new(shown, lasts),
+                        supply: Supply::None,
+                        height,
+                        frame: bytes,
+                    };
+                    if let Some(frames) = frames
+                        && !cx.reduce_motion()
+                        && used + picture.playing() <= ROOM_TO_PLAY
+                    {
+                        picture.supply = Supply::Ready(frames);
+                        keep_idle = inner.clock.is_none();
+                    }
+                    State::Ready(picture)
+                }
+                // The usual icon is drawn instead, and choosing one again brings
+                // the file back.
+                Err(_) => State::Failed,
+            };
             let Some(slot) = inner.slots.get_mut(key) else {
                 return;
             };
@@ -310,6 +342,9 @@ impl Pictures {
         };
         forget(old, cx);
         self.sweep(cx);
+        if keep_idle {
+            self.stop(cx);
+        }
         cx.refresh_windows();
     }
 
@@ -562,13 +597,14 @@ impl Pictures {
             Supply::Ready(frames) => Some(frames),
             _ => None,
         };
+        let has_first = frames.is_some();
         let (avif, height) = (picture.avif.clone(), picture.height);
         let work = (cx.background_executor())
             .spawn(async move { decode(&avif, height, frames, is_whole) });
         let (pictures, key) = (self.clone(), key.clone());
         cx.spawn(async move |cx| {
             let decoded = work.await;
-            cx.update(|cx| pictures.supplied(&key, height, is_whole, decoded, cx));
+            cx.update(|cx| pictures.supplied(&key, height, is_whole, has_first, decoded, cx));
         })
         .detach();
     }
@@ -578,6 +614,7 @@ impl Pictures {
         key: &Key,
         height: u32,
         is_whole: bool,
+        has_first: bool,
         decoded: anyhow::Result<(Box<Frames>, Vec<Frame>)>,
         cx: &mut App,
     ) {
@@ -609,7 +646,11 @@ impl Pictures {
             let next = next.into_iter().filter_map(image);
             if is_whole {
                 picture.supply = Supply::None;
-                old = Reel::whole(next).map(|reel| std::mem::replace(&mut picture.reel, reel));
+                if has_first {
+                    picture.reel.finish(next);
+                } else {
+                    old = Reel::whole(next).map(|reel| std::mem::replace(&mut picture.reel, reel));
+                }
             } else {
                 picture.reel.add(next);
                 picture.supply = Supply::Ready(frames);
@@ -642,5 +683,45 @@ fn forget(slot: Slot, cx: &mut App) {
     if let State::Ready(mut picture) = slot.state {
         let shown = picture.reel.shown().clone();
         drop_images(picture.reel.unload().into_iter().chain([shown]), cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AHEAD, decode, first};
+    use veyveytool_avif::Avif;
+
+    const MOVING: &[u8] = include_bytes!("../../../crates/avif/tests/files/moving.avif");
+    const STILL: &[u8] = include_bytes!("../../../crates/avif/tests/files/still.avif");
+
+    #[test]
+    fn first_and_decode_cover_every_frame_without_repeating_the_first() {
+        let avif = Avif::read(MOVING).unwrap();
+        let mut expected = avif.frames(16).unwrap();
+        let all: Vec<_> = (0..avif.count())
+            .map(|_| expected.next().unwrap())
+            .collect();
+
+        // Whole animation: `first` decodes frame 0, `decode` decodes only 1..count.
+        let (avif, frame0, frames) = first(avif, 16).unwrap();
+        assert_eq!(frame0, all[0]);
+        assert!(frames.is_some());
+        let (_, rest) = decode(&avif, 16, frames, true).unwrap();
+        assert_eq!(rest.len(), avif.count() - 1);
+        assert_eq!(rest, &all[1..]);
+
+        // Streaming: `first` decodes frame 0, `decode` starts directly at frame 1.
+        let (avif, frame0, frames) = first(avif, 16).unwrap();
+        assert_eq!(frame0, all[0]);
+        let (_, batch) = decode(&avif, 16, frames, false).unwrap();
+        assert_eq!(batch.len(), AHEAD);
+        for (i, frame) in batch.iter().enumerate() {
+            assert_eq!(frame, &all[(i + 1) % all.len()]);
+        }
+
+        // Still picture keeps no decoder.
+        let still = Avif::read(STILL).unwrap();
+        let (_, _, frames) = first(still, 16).unwrap();
+        assert!(frames.is_none());
     }
 }
