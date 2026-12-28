@@ -1,7 +1,7 @@
 //! What the inspector remembers, grouped by the feature that owns it.
 use super::catalog::{Place, Search};
 use super::{AiMode, Load, ScriptRef};
-use super::{fight, graph, installations, labels, live, lua, notes, tree};
+use super::{decisions, fight, graph, installations, labels, live, lua, notes, tree};
 #[cfg(feature = "viewer3d")]
 use super::{model3d, thumbnails};
 use crate::app::*;
@@ -23,6 +23,9 @@ pub(in crate::app) struct InspectorState {
     pub(super) encounters: Encounters,
     pub(super) fights: fight::State,
     pub(super) graphs: graph::State,
+    pub(super) decisions: decisions::State,
+    /// How the fights of all games are shown.
+    pub(in crate::app) look: decisions::Look,
     pub(super) lua: HashMap<String, lua::Document>,
     pub(super) labels: labels::State,
     pub(in crate::app) notes: notes::State,
@@ -244,6 +247,7 @@ impl InspectorState {
         encounter.tree.clear();
         encounter.now = None;
         self.graphs.clear();
+        self.decisions.clear();
         self.fights = Default::default();
     }
 

@@ -255,6 +255,7 @@ impl Desktop {
             title,
             view.script.data,
             tiles::Tile {
+                value: None,
                 id,
                 look: tiles::Look::Small,
                 label: self.steps_words(title, view.script.data, outcome),

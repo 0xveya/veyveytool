@@ -84,6 +84,7 @@ impl Desktop {
                     view,
                     id,
                     (*next, Some(*chance)),
+                    None,
                     (tiles::Look::Small, 1.),
                     cx,
                 )

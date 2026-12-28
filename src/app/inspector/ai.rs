@@ -1,3 +1,4 @@
+use super::decisions::Look;
 use super::*;
 use veyveytool_inspector::Script;
 
@@ -99,7 +100,12 @@ impl Desktop {
             .or_else(|| script.activate())
             .unwrap_or(0);
         if mode == AiMode::Fight {
-            return self.tree_view(context, source, window, cx);
+            let look = self.inspector.look;
+            return if states || look == Look::Places {
+                self.tree_view(context, source, window, cx)
+            } else {
+                self.decisions_view(context, source, look, window, cx)
+            };
         }
         let functions = if states {
             self.state_group_bar(source, function, cx)
@@ -181,11 +187,20 @@ impl Desktop {
             let link = Self::stats_link(&met, &data, act);
             self.icon_button("boss-stats", "bars", "Show in Boss stats", link, true, cx)
         });
-        let assume = script.filter(|_| mode == AiMode::Fight && !states);
+        let places = self.inspector.look == Look::Places;
+        let assume = script.filter(|_| mode == AiMode::Fight && !states && places);
+        // Places shows a form for a script that only picks one.
+        let script = match places && !states && mode == AiMode::Fight {
+            true => script.and_then(|script| self.script_with_acts(script)),
+            false => script,
+        };
         let assume = assume
-            .and_then(|script| self.script_with_acts(script))
+            .and(script)
             .and_then(|script| self.assume_menu(script, cx));
-        bar.when(mode == AiMode::Fight, |bar| {
+        let places = states || self.inspector.look == Look::Places;
+        let looks = (mode == AiMode::Fight && !states).then(|| self.look_switch(title, cx));
+        let bar = bar.children(looks);
+        bar.when(mode == AiMode::Fight && places, |bar| {
             bar.children(self.phase_chips(title, cx))
         })
         .children(assume)
@@ -218,6 +233,15 @@ impl Desktop {
                 }),
             ),
         )
+    }
+
+    /// The ways to show a fight.
+    fn look_switch(&self, title: Title, cx: &Context<Self>) -> Div {
+        segments().children(Look::ALL.map(|(look, text)| {
+            let action = EncounterAction::Look(look).of(title);
+            let selected = look == self.inspector.look;
+            self.chip(format!("look-{look:?}"), text, action, selected, cx)
+        }))
     }
 
     /// Everyone in the boss's fight, to look at one after another.

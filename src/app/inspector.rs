@@ -6,6 +6,8 @@ mod actions;
 mod ai;
 mod attacks;
 mod catalog;
+mod decisions;
+pub(super) use decisions::Look;
 mod notes;
 mod part;
 
@@ -123,6 +125,9 @@ pub(super) enum EncounterAction {
     Script(usize),
     Function(usize),
     AiMode(AiMode),
+    Look(decisions::Look),
+    /// A function of the script, in the look that is on screen.
+    Page(usize),
     /// Play these animations one after another (an act's attack chain).
     PlaySequence(Vec<u64>),
     /// Shows an act of another enemy with these attacks.

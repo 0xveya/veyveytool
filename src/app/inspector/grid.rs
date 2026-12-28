@@ -164,6 +164,7 @@ impl Desktop {
         let under: Vec<String> = number.into_iter().chain(acts).collect();
         let selected = self.inspector.encounters[title].playback.animation == Some(id);
         let tile = tiles::Tile {
+            value: None,
             id: format!("attack-{id}"),
             look: tiles::Look::Picture,
             label,

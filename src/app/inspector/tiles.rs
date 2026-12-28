@@ -243,13 +243,15 @@ fn chip_words(tile: &Tile, scale: f32) -> Div {
                 .text_color(WARNING.rgb())
                 .child(since)
         }))
-        .children(tile.chance.map(|chance| {
-            div()
-                .flex_shrink_0()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(ATTACK.rgb())
-                .child(percent(chance))
-        }))
+        .children(
+            (tile.value.clone().or(tile.chance.map(percent))).map(|odds| {
+                div()
+                    .flex_shrink_0()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(ATTACK.rgb())
+                    .child(odds)
+            }),
+        )
 }
 
 pub(super) struct Tile {
@@ -262,6 +264,8 @@ pub(super) struct Tile {
     /// When in the fight it starts to come.
     pub since: Option<String>,
     pub chance: Option<f64>,
+    /// The script's own number for it, in place of the odds.
+    pub value: Option<String>,
     pub chain: Vec<u64>,
     pub preview: Vec<u64>,
     pub fallback: String,

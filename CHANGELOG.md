@@ -18,9 +18,14 @@ since your build.
 
 - Steps, strafes, walking and backing off have an animation in the flowchart
   and the 3D viewer, in every game that has one for them.
+- Four ways to look at a fight, switched above it: Places, by where you stand;
+  Blocks and List, every question of the script in its own order; and Lua, the
+  script beside its blocks. The last one used is kept.
 
 ### Fixed
 
+- Soul of Cinder: the flowchart says which of its five forms it shows, and a
+  click on a form opens it.
 - AI charts keep the source move when a cooldown copies its weight to a
   different move, and show choices passed directly to the move picker.
 

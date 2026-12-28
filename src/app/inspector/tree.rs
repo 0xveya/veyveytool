@@ -7,8 +7,8 @@ mod geometry;
 mod position;
 use super::fight::percent;
 use super::*;
-pub(super) use geometry::Part;
-use geometry::{Geometry, LINE_HEIGHT, Level, Node, What, connectors};
+use geometry::{Geometry, Level, Node, What, connectors};
+pub(super) use geometry::{LINE_HEIGHT, Part, chip_width, node_height, text_width};
 use gpui::component::menu::ContextMenuExt as _;
 use std::{cell::Cell, rc::Rc};
 use veyveytool_inspector::Situation;
@@ -22,12 +22,12 @@ type Parts = Arc<[(Part, String)]>;
 
 /// The tree on screen, its selected act and how its acts are named.
 pub(super) struct TreeView<'a> {
-    script: ScriptRef<'a>,
-    tree: &'a Tree,
-    scope: veyveytool_labels::Scope,
+    pub script: ScriptRef<'a>,
+    pub tree: &'a Tree,
+    pub scope: veyveytool_labels::Scope,
     /// The enemy's key in the act names.
-    key: String,
-    focus: Option<u32>,
+    pub key: String,
+    pub focus: Option<u32>,
     /// Acts that can come right after the selected one.
     follows: Vec<u32>,
     /// From which HP on an act comes, where that isn't the whole fight.
@@ -236,11 +236,12 @@ impl Desktop {
         }
     }
 
-    fn tree_act_tile(
+    pub(super) fn tree_act_tile(
         &self,
         view: &TreeView<'_>,
         id: String,
         (act, chance): (u32, Option<f64>),
+        value: Option<String>,
         (look, scale): (tiles::Look, f32),
         cx: &Context<Self>,
     ) -> AnyElement {
@@ -257,8 +258,9 @@ impl Desktop {
                 look,
                 label: self.act_words(view.script, view.tree, &view.key, act),
                 number: format!("Act {act}"),
-                since: view.since.get(&act).cloned(),
+                since: view.since.get(&act).filter(|_| value.is_none()).cloned(),
                 chance,
+                value,
                 preview: view.preview(act),
                 fallback: tiles::fallback(plans),
                 chain: chain.clone(),
@@ -274,7 +276,7 @@ impl Desktop {
     }
 
     /// Text of the chart with the names of this script's numbers.
-    fn chart_text(&self, view: &TreeView<'_>, text: &str) -> String {
+    pub(super) fn chart_text(&self, view: &TreeView<'_>, text: &str) -> String {
         let named = self.named_text(&view.scope, text);
         after_attack(&named, view.tree).unwrap_or(named)
     }
@@ -389,6 +391,7 @@ impl Desktop {
             title,
             data,
             tiles::Tile {
+                value: None,
                 id,
                 look,
                 label,
@@ -514,7 +517,7 @@ impl Desktop {
             let tile = match &pick.what {
                 What::Act(act) => {
                     let id = format!("pick-{i}");
-                    self.tree_act_tile(view, id, (*act, pick.chance), (look, scale), cx)
+                    self.tree_act_tile(view, id, (*act, pick.chance), None, (look, scale), cx)
                 }
                 What::Nothing => {
                     let chance = pick.chance.unwrap_or(1.);

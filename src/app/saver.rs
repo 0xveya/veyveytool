@@ -70,6 +70,9 @@ struct SessionItems {
     /// Other organizers' saves that were imported or dismissed.
     imported: std::collections::BTreeSet<String>,
     hits: veyveytool_core::hits::Kept,
+    #[cfg(feature = "inspector")]
+    /// How fights are shown.
+    look: super::inspector::Look,
 }
 
 impl SessionItems {
@@ -80,6 +83,9 @@ impl SessionItems {
             run: session.load("saves-run")?,
             imported: session.load("saves-imported")?.unwrap_or_default(),
             hits: session.load("hits")?.unwrap_or_default(),
+            #[cfg(feature = "inspector")]
+            // One of a newer version is no reason to lose the rest.
+            look: session.load("fight-look").ok().flatten().unwrap_or_default(),
         })
     }
 
@@ -88,7 +94,10 @@ impl SessionItems {
         session.set("canvas-cameras", &self.cameras)?;
         session.set("saves-run", &self.run)?;
         session.set("saves-imported", &self.imported)?;
-        session.set("hits", &self.hits)
+        session.set("hits", &self.hits)?;
+        #[cfg(feature = "inspector")]
+        session.set("fight-look", &self.look)?;
+        Ok(())
     }
 }
 
@@ -351,6 +360,8 @@ impl Desktop {
                     run: (self.saves.run.clone()).or_else(|| self.persistence.unread_run.clone()),
                     imported: self.saves.sources.handled.clone(),
                     hits: self.hits.kept.clone(),
+                    #[cfg(feature = "inspector")]
+                    look: self.inspector.look,
                 };
                 Box::new(move || {
                     items.save(veyveytool_storage::session()?)?;
@@ -535,6 +546,10 @@ impl Desktop {
         // Still there when the runs weren't read, for the next start.
         self.persistence.unread_run = session.run;
         self.hits.kept = session.hits;
+        #[cfg(feature = "inspector")]
+        {
+            self.inspector.look = session.look;
+        }
         self.restore_cameras(session.cameras);
         self.saves.sources.handled.extend(session.imported);
         self.persistence.stores_loaded = true;
@@ -757,6 +772,8 @@ mod tests {
                     runs: [("dark-souls-3".to_owned(), "any%".to_owned())].into(),
                     ..Default::default()
                 },
+                #[cfg(feature = "inspector")]
+                look: crate::app::inspector::Look::List,
                 ..Default::default()
             };
             items.save(&session).unwrap();
@@ -765,6 +782,8 @@ mod tests {
             assert_eq!(read.cameras, items.cameras);
             assert_eq!(read.imported, items.imported);
             assert_eq!(read.hits, items.hits);
+            #[cfg(feature = "inspector")]
+            assert_eq!(read.look, items.look);
         }
     }
 }

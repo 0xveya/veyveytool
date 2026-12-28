@@ -148,6 +148,12 @@ impl Desktop {
                 }
             }
             A::AiMode(mode) => ai.mode = mode,
+            A::Look(look) => {
+                ai.function = None;
+                self.inspector.look = look;
+                self.schedule_save(crate::app::saver::SaveTarget::Session, cx);
+            }
+            A::Page(index) => ai.function = Some(index),
             A::PlaySequence(list) => playback.play(list),
             A::Show(id, act, attacks) => self.show_act(title, id, act, attacks, window, cx),
             #[cfg(feature = "viewer3d")]

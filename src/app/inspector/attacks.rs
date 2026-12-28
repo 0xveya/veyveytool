@@ -267,6 +267,7 @@ impl Desktop {
                     title,
                     data,
                     tiles::Tile {
+                        value: None,
                         id: format!("act-list-{number}"),
                         look: tiles::Look::Picture,
                         label: format!("Act {number}"),
