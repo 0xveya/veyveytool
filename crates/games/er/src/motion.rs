@@ -6,13 +6,10 @@
 //! and spells have their own versions of an animation, a multiple of a million higher.
 use veyveytool_fights::{
     player::{Doing, Motion},
-    rules::{FLASK, SKILL, SPELL},
+    rules::{FLASK, PHYSICK, SKILL, SPELL},
 };
 
 const VERSION: i32 = 1_000_000;
-
-/// What drinking the wondrous physick is called.
-pub const PHYSICK: &str = "Physick";
 
 /// The versions of the skills that parry: Parry, Buckler Parry, Carian Retaliation,
 /// Storm Wall, Golden Parry and Thops's Barrier. They are the only ones with a time in

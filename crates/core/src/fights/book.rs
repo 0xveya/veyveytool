@@ -19,13 +19,13 @@ use veyveytool_fights::{
     contact::{Contact, PLAYER},
     player::History,
     record::{self, Category, Event, Kind, Mode, Timed, Tool, Value},
-    rules::{self, Broken, FLASK, Rule},
+    rules::{self, Broken, FLASK, PHYSICK, Rule},
     track::Track,
     uses::{self, Next, Use},
 };
 use veyveytool_games::{
     Game,
-    eldenring::{self, casts::Cast, motion::PHYSICK},
+    eldenring::{self, casts::Cast, resources::buffs},
 };
 use veyveytool_storage::{Fights, FoughtBoss};
 
@@ -124,7 +124,7 @@ impl Story {
         let missed = |timed: &Timed| matches!(timed.event, Event::Missed { hits: 1.., .. });
         let missing = events.iter().any(missed);
         let player = History::new(&events, eldenring::motion::motion);
-        let broken = rules::broken(&events, &player);
+        let broken = rules::broken(&events, &player, buffs::is_buff);
         // They are most of the events, and take far less room there.
         events.retain(|timed| !matches!(timed.event, Event::Changed { .. }));
         let marks = record::for_judging(&events).0;

@@ -18,6 +18,10 @@ since your build.
 - Boss stats counts the attacks of the first form of the Fire Giant. The same
   goes for other bosses whose health bar belongs to someone else, like the
   Godskin Duo, and for the serpents of Messmer.
+- "No buffs" knows which effects come from consumables, greases, the physick
+  and buff spells, instead of guessing by how long they last. A buff that is
+  still on when the fight begins breaks it too, and so does a physick whose
+  tears are over at once.
 - The flowcharts leave out no more values that a script works out once and uses
   in several places, such as the odds behind some of Malenia's follow-ups.
 - The flowcharts of Dark Souls III and Elden Ring know how big a boss is, so
