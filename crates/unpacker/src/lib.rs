@@ -15,7 +15,7 @@ use anyhow::{Context, Result, bail, ensure};
 use bhd5::{Entry, Format, Header};
 use rustc_hash::FxHashMap;
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -161,21 +161,217 @@ impl KeySource {
         .unwrap_or_default()
     }
 
-    fn dictionary_map(&self, game: GameKind, bhd: &str) -> HashMap<u64, String> {
-        let format = game.format();
-        self.with_dictionary_text(game, bhd, |text| {
-            let est = memchr::memchr_iter(b'\n', text.as_bytes()).count() + 1;
-            let mut names = HashMap::with_capacity(est);
-            for line in text.lines() {
-                if !line.trim().is_empty() {
-                    let norm = bhd5::normalize(line);
-                    let hash = bhd5::hash_normalized(&norm, format);
-                    names.insert(hash, norm);
+    fn gunzip_dictionary(&self, game: GameKind, bhd: &str) -> Option<String> {
+        let stem = Path::new(bhd).file_stem().and_then(|s| s.to_str())?;
+        if let Some(plain) = self.dir.as_ref().and_then(|dir| {
+            std::fs::read(
+                dir.join(game.keys()?)
+                    .join("Hash")
+                    .join(format!("{stem}.txt")),
+            )
+            .ok()
+        }) {
+            return Some(utf8_valid_lines(&plain).to_owned());
+        }
+        let packed = self.read(game, "Hash", &format!("{stem}.txt.gz"))?;
+        let hint = if packed.len() >= 4 {
+            let isize_len =
+                u32::from_le_bytes(packed[packed.len() - 4..].try_into().expect("4 bytes"))
+                    as usize;
+            isize_len.min(packed.len().saturating_mul(64).max(1 << 16))
+        } else {
+            0
+        };
+        let mut out = Vec::with_capacity(hint);
+        let mut dec = flate2::read::GzDecoder::new(packed.as_ref());
+        dec.read_to_end(&mut out).ok()?;
+        match String::from_utf8(out) {
+            Ok(s) => Some(s),
+            Err(e) => {
+                let mut raw = e.into_bytes();
+                let valid = utf8_valid_lines(&raw).len();
+                raw.truncate(valid);
+                String::from_utf8(raw).ok()
+            }
+        }
+    }
+
+    fn build_name_table(&self, game: GameKind, bhd: &str) -> NameTable {
+        let Some(text) = self.gunzip_dictionary(game, bhd) else {
+            return NameTable::default();
+        };
+        NameTable::from_text(text, game.format())
+    }
+}
+
+/// Compact single-buffer hash-to-path lookup table using Fibonacci open addressing.
+///
+/// Bundled dictionaries are already normalized ASCII, so their decompressed text
+/// is indexed in place in parallel with zero per-line `String` allocations.
+#[derive(Default)]
+struct NameTable {
+    buf: Box<str>,
+    /// Flat open-addressed slots: `(hash, byte_offset, byte_len)`. `len == 0` marks empty.
+    slots: Box<[(u64, u32, u32)]>,
+    shift: u32,
+}
+
+impl NameTable {
+    fn from_text(text: String, format: Format) -> Self {
+        let bytes = text.as_bytes();
+        // Fast path: index already-normalized ASCII lines directly inside `text`
+        // without copying or allocating per line.
+        if let Some(pairs) = Self::hash_normalized_lines(bytes, format) {
+            return Self::from_buf_and_pairs(text.into_boxed_str(), &pairs);
+        }
+        // Fallback for external dictionaries containing unnormalized paths.
+        let mut norm_buf = String::with_capacity(text.len());
+        let mut pairs = Vec::with_capacity(memchr::memchr_iter(b'\n', bytes).count() + 1);
+        for line in text.lines() {
+            if !line.trim().is_empty() {
+                let norm = bhd5::normalize(line);
+                let hash = bhd5::hash_normalized(&norm, format);
+                let start = norm_buf.len();
+                norm_buf.push_str(&norm);
+                if let (Ok(off), Ok(len)) = (u32::try_from(start), u32::try_from(norm.len()))
+                    && len > 0
+                {
+                    pairs.push((hash, off, len));
                 }
             }
-            names
-        })
-        .unwrap_or_default()
+        }
+        Self::from_buf_and_pairs(norm_buf.into_boxed_str(), &pairs)
+    }
+
+    /// Hash lines of `bytes` in place if every non-empty line is already normalized ASCII.
+    /// Splits large dictionaries across rayon threads.
+    fn hash_normalized_lines(bytes: &[u8], format: Format) -> Option<Vec<(u64, u32, u32)>> {
+        if bytes.len() < 128 * 1024 {
+            return Self::hash_chunk(bytes, 0, format);
+        }
+        use rayon::prelude::*;
+        let chunks = rayon::current_num_threads().clamp(2, 8);
+        let target = bytes.len() / chunks;
+        let mut bounds = Vec::with_capacity(chunks + 1);
+        bounds.push(0usize);
+        let mut pos = 0usize;
+        while pos + target < bytes.len() {
+            let cut = memchr::memchr(b'\n', &bytes[pos + target..])
+                .map_or(bytes.len(), |i| pos + target + i + 1);
+            if cut > *bounds.last().unwrap() {
+                bounds.push(cut);
+            }
+            pos = cut;
+        }
+        if *bounds.last().unwrap() < bytes.len() {
+            bounds.push(bytes.len());
+        }
+        let parts: Option<Vec<Vec<(u64, u32, u32)>>> = bounds
+            .windows(2)
+            .collect::<Vec<_>>()
+            .into_par_iter()
+            .map(|w| Self::hash_chunk(&bytes[w[0]..w[1]], w[0], format))
+            .collect();
+        let parts = parts?;
+        let total: usize = parts.iter().map(Vec::len).sum();
+        let mut out = Vec::with_capacity(total);
+        for part in parts {
+            out.extend(part);
+        }
+        Some(out)
+    }
+
+    fn hash_chunk(chunk: &[u8], base_off: usize, format: Format) -> Option<Vec<(u64, u32, u32)>> {
+        let est = memchr::memchr_iter(b'\n', chunk).count() + 1;
+        let mut out = Vec::with_capacity(est);
+        let mut start = 0usize;
+        let is_er = format >= Format::EldenRing;
+        while start < chunk.len() {
+            let end = memchr::memchr(b'\n', &chunk[start..]).map_or(chunk.len(), |i| start + i);
+            let mut s = start;
+            let mut e = end;
+            while s < e && matches!(chunk[s], b' ' | b'\t' | b'\r') {
+                s += 1;
+            }
+            while e > s && matches!(chunk[e - 1], b' ' | b'\t' | b'\r') {
+                e -= 1;
+            }
+            if s < e {
+                let line = &chunk[s..e];
+                if line[0] != b'/' {
+                    return None;
+                }
+                let hash = if is_er {
+                    let mut h = 0u64;
+                    for &b in line {
+                        if !b.is_ascii() || b == b':' || b == b'\\' || b.is_ascii_uppercase() {
+                            return None;
+                        }
+                        h = h.wrapping_mul(133).wrapping_add(u64::from(b));
+                    }
+                    h
+                } else {
+                    let mut h = 0u32;
+                    for &b in line {
+                        if !b.is_ascii() || b == b':' || b == b'\\' || b.is_ascii_uppercase() {
+                            return None;
+                        }
+                        h = h.wrapping_mul(37).wrapping_add(u32::from(b));
+                    }
+                    u64::from(h)
+                };
+                let off = u32::try_from(base_off + s).ok()?;
+                let len = u32::try_from(e - s).ok()?;
+                out.push((hash, off, len));
+            }
+            start = if end < chunk.len() { end + 1 } else { end };
+        }
+        Some(out)
+    }
+
+    fn from_buf_and_pairs(buf: Box<str>, pairs: &[(u64, u32, u32)]) -> Self {
+        if pairs.is_empty() {
+            return Self::default();
+        }
+        let cap = (pairs.len().saturating_mul(2)).next_power_of_two().max(16);
+        let mask = cap - 1;
+        let shift = 64 - cap.trailing_zeros();
+        let mut slots = vec![(0u64, 0u32, 0u32); cap].into_boxed_slice();
+        for &(hash, off, len) in pairs {
+            if len == 0 {
+                continue;
+            }
+            let mut idx = (hash.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> shift) as usize;
+            loop {
+                let slot = &mut slots[idx];
+                if slot.2 == 0 || slot.0 == hash {
+                    *slot = (hash, off, len);
+                    break;
+                }
+                idx = (idx + 1) & mask;
+            }
+        }
+        Self { buf, slots, shift }
+    }
+
+    #[inline]
+    fn get(&self, hash: u64) -> Option<&str> {
+        if self.slots.is_empty() {
+            return None;
+        }
+        let mask = self.slots.len() - 1;
+        let mut idx = (hash.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> self.shift) as usize;
+        loop {
+            let (h, off, len) = self.slots[idx];
+            if len == 0 {
+                return None;
+            }
+            if h == hash {
+                let start = off as usize;
+                return Some(&self.buf[start..start + len as usize]);
+            }
+            idx = (idx + 1) & mask;
+        }
     }
 }
 
@@ -399,8 +595,9 @@ pub struct Archive {
     pub data_path: PathBuf,
     pub header: Header,
     pub encrypted_header: bool,
-    /// Dictionary names by hash.
-    pub names: HashMap<u64, String>,
+    /// Lazily loaded compact dictionary table (skipped completely for single-file reads).
+    names: OnceLock<NameTable>,
+    dict_source: Option<(GameKind, KeySource)>,
     /// Pre-opened BDT file handle + length for lock-free positional `pread` reads.
     data_file: File,
     data_len: u64,
@@ -722,22 +919,49 @@ impl Archive {
             .metadata()
             .with_context(|| format!("stat {}", data_path.display()))?
             .len();
-        let names = keys.dictionary_map(game, &name);
         Ok(Self {
             name,
             header_path: header_path.to_path_buf(),
             data_path,
             header,
             encrypted_header,
-            names,
+            names: OnceLock::new(),
+            dict_source: Some((game, keys.clone())),
             data_file,
             data_len,
             aes_source: Some(aes_source),
         })
     }
 
+    #[inline]
+    fn name_table(&self) -> &NameTable {
+        self.names.get_or_init(|| match &self.dict_source {
+            Some((game, keys)) => keys.build_name_table(*game, &self.name),
+            None => NameTable::default(),
+        })
+    }
+
     pub fn name_of(&self, entry: &Entry) -> Option<&str> {
-        self.names.get(&entry.hash).map(String::as_str)
+        self.name_table().get(entry.hash)
+    }
+
+    /// Look up an entry index by path hash using BHD5's native hash buckets
+    /// (`bucket = hash % buckets`) without building an external HashMap.
+    #[inline]
+    pub fn find_entry(&self, hash: u64) -> Option<usize> {
+        let h = &self.header;
+        if h.bucket_indexed && h.buckets > 0 && h.bucket_offsets.len() == h.buckets as usize + 1 {
+            let b = (hash % u64::from(h.buckets)) as usize;
+            let start = h.bucket_offsets[b] as usize;
+            let end = h.bucket_offsets[b + 1] as usize;
+            for idx in (start..end).rev() {
+                if h.entries[idx].hash == hash {
+                    return Some(idx);
+                }
+            }
+            return None;
+        }
+        h.entries.iter().rposition(|e| e.hash == hash)
     }
 
     /// Resolve an entry's AES key and ranges, lazily decrypting only the header
@@ -1015,8 +1239,6 @@ pub struct GameFiles {
     pub game: GameKind,
     pub dir: PathBuf,
     pub archives: Vec<Archive>,
-    /// hash -> (archive, entry); later archives win.
-    index: FxHashMap<u64, (usize, usize)>,
     loose: std::sync::OnceLock<FxHashMap<String, PathBuf>>,
     /// Archives that exist but could not be opened (for example DS3's
     /// Data0, whose key is not public).
@@ -1032,18 +1254,10 @@ impl GameFiles {
 
     /// Wrap already opened archives (for example a single header).
     pub fn from_archives(game: GameKind, dir: &Path, archives: Vec<Archive>) -> Self {
-        let total: usize = archives.iter().map(|a| a.header.entries.len()).sum();
-        let mut index = FxHashMap::with_capacity_and_hasher(total, Default::default());
-        for (a, archive) in archives.iter().enumerate() {
-            for (e, entry) in archive.header.entries.iter().enumerate() {
-                index.insert(entry.hash, (a, e));
-            }
-        }
         Self {
             game,
             dir: dir.to_path_buf(),
             archives,
-            index,
             loose: std::sync::OnceLock::new(),
             skipped: Vec::new(),
         }
@@ -1125,9 +1339,13 @@ impl GameFiles {
                 Err(h) => h,
             }
         };
-        self.index
-            .get(&hash)
-            .map(|&(archive, entry)| Location::Archive { archive, entry })
+        // Later archives override earlier ones.
+        for (a, archive) in self.archives.iter().enumerate().rev() {
+            if let Some(entry) = archive.find_entry(hash) {
+                return Some(Location::Archive { archive: a, entry });
+            }
+        }
+        None
     }
 
     pub fn exists(&self, path: &str) -> bool {
@@ -1241,23 +1459,28 @@ impl GameFiles {
 
         let prefix = bhd5::normalize(prefix);
         let prefix = prefix.as_str();
-        let mut out: Vec<String> = self
+        let all = prefix == "/";
+        // Ensure every archive's dictionary table is loaded in parallel first,
+        // then collect `&str` slices directly into their contiguous buffers so
+        // sorting and deduplication run without allocating per-entry Strings.
+        let mut refs: Vec<&str> = self
             .loose()
             .keys()
-            .filter(|p| p.starts_with(prefix))
-            .cloned()
+            .map(String::as_str)
+            .filter(|p| all || p.starts_with(prefix))
             .collect();
-        // Every header entry is indexed, including those overridden by a later archive.
-        out.par_extend(self.archives.par_iter().flat_map(|archive| {
+        refs.par_extend(self.archives.par_iter().flat_map(|archive| {
+            let table = archive.name_table();
             archive.header.entries.par_iter().filter_map(move |entry| {
-                archive
-                    .name_of(entry)
-                    .filter(|n| n.starts_with(prefix))
-                    .map(str::to_owned)
+                table
+                    .get(entry.hash)
+                    .filter(|n| all || n.starts_with(prefix))
             })
         }));
-        out.par_sort_unstable();
-        out.dedup();
+        refs.par_sort_unstable();
+        refs.dedup();
+        let mut out = Vec::with_capacity(refs.len());
+        out.extend(refs.into_iter().map(str::to_owned));
         out
     }
 }

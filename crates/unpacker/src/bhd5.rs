@@ -51,6 +51,12 @@ pub struct Header {
     pub salt: String,
     pub buckets: u32,
     pub entries: Vec<Entry>,
+    /// Start index in `entries` for each bucket (`buckets + 1` elements when populated).
+    #[serde(skip)]
+    pub(crate) bucket_offsets: Vec<u32>,
+    /// True when every entry sits in bucket `hash % buckets` (all standard archives).
+    #[serde(skip)]
+    pub(crate) bucket_indexed: bool,
 }
 
 /// How many times over a header may be read: entries can share the keys that
@@ -219,9 +225,13 @@ fn parse_inner(data: &[u8], format: Format, plain_len: usize, parse_aes: bool) -
     let budget = Budget::new(plain_len.saturating_mul(UNFOLD));
     // Each entry is at least 16 bytes; cap pre-allocation on corrupt headers.
     let mut entries = Vec::with_capacity(total_entries.min(plain_len / 16));
+    let mut bucket_offsets = Vec::with_capacity(bucket_count as usize + 1);
+    let mut bucket_indexed = bucket_count > 0;
+    let bucket_mod = u64::from(bucket_count.max(1));
     let mut e = r.clone();
     let mut k = r.clone();
     for bucket in 0..bucket_count {
+        bucket_offsets.push(entries.len() as u32);
         let at = buckets_offset + bucket as usize * 8;
         let count = r.u32_at(at)?;
         let cursor = r.u32_at(at + 4)? as usize;
@@ -255,6 +265,9 @@ fn parse_inner(data: &[u8], format: Format, plain_len: usize, parse_aes: bool) -
                     None
                 };
             }
+            if bucket_indexed && hash % bucket_mod != u64::from(bucket) {
+                bucket_indexed = false;
+            }
             let aes = if parse_aes && aes_offset != 0 {
                 k.seek(aes_offset as usize)?;
                 let key: [u8; 16] = k.bytes(16)?.try_into().expect("16 bytes");
@@ -281,12 +294,15 @@ fn parse_inner(data: &[u8], format: Format, plain_len: usize, parse_aes: bool) -
             });
         }
     }
+    bucket_offsets.push(entries.len() as u32);
     Ok(Header {
         format,
         big_endian,
         salt,
         buckets: bucket_count,
         entries,
+        bucket_offsets,
+        bucket_indexed,
     })
 }
 

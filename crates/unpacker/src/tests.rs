@@ -1,11 +1,23 @@
 use super::*;
 
-fn archive_with(data: &[u8], entries: Vec<bhd5::Entry>) -> (tempfile::TempDir, Archive) {
+fn archive_with(
+    data: &[u8],
+    entries: Vec<bhd5::Entry>,
+    names: &[(&str, u64)],
+) -> (tempfile::TempDir, Archive) {
     let dir = tempfile::tempdir().unwrap();
     let data_path = dir.path().join("Test.bdt");
     std::fs::write(&data_path, data).unwrap();
     let data_file = File::open(&data_path).unwrap();
     let data_len = data.len() as u64;
+    let mut buf = String::new();
+    let mut pairs = Vec::with_capacity(names.len());
+    for &(name, hash) in names {
+        let start = buf.len() as u32;
+        buf.push_str(name);
+        pairs.push((hash, start, name.len() as u32));
+    }
+    let table = NameTable::from_buf_and_pairs(buf.into_boxed_str(), &pairs);
     let archive = Archive {
         name: "Test".into(),
         header_path: dir.path().join("Test.bhd"),
@@ -16,9 +28,12 @@ fn archive_with(data: &[u8], entries: Vec<bhd5::Entry>) -> (tempfile::TempDir, A
             salt: String::new(),
             buckets: 1,
             entries,
+            bucket_offsets: Vec::new(),
+            bucket_indexed: false,
         },
         encrypted_header: false,
-        names: HashMap::new(),
+        names: OnceLock::from(table),
+        dict_source: None,
         data_file,
         data_len,
         aes_source: None,
@@ -38,11 +53,8 @@ fn list_merges_loose_and_overridden_paths_in_order() {
         aes_offset: 0,
         aes: None,
     });
-    let (dir, mut first) = archive_with(&[], entries.to_vec());
-    let (_other, mut second) = archive_with(&[], entries.to_vec());
-    first.names.insert(2, "/chr/b".into());
-    second.names.insert(2, "/chr/b".into());
-    second.names.insert(1, "/chr/a".into());
+    let (dir, first) = archive_with(&[], entries.to_vec(), &[("/chr/b", 2)]);
+    let (_other, second) = archive_with(&[], entries.to_vec(), &[("/chr/b", 2), ("/chr/a", 1)]);
     std::fs::create_dir(dir.path().join("Chr")).unwrap();
     std::fs::write(dir.path().join("Chr/C"), []).unwrap();
     std::fs::write(dir.path().join("Chr/B"), []).unwrap();
@@ -91,7 +103,7 @@ fn streamed_copy_matches_whole_read_across_chunks() {
         // Unencrypted, shorter than one chunk, exact size inside a block.
         entry(64, 4096, Some(4001), Vec::new()),
     ];
-    let (_dir, archive) = archive_with(&data, entries);
+    let (_dir, archive) = archive_with(&data, entries, &[]);
     let mut file = File::open(&archive.data_path).unwrap();
     let mut buffer = Vec::new();
     for entry in &archive.header.entries {
@@ -264,6 +276,38 @@ fn lazy_bhd5_skips_trailing_blocks_and_resolves_aes_on_demand() {
             .read_entry_fast(&archive2.header.entries[0])
             .unwrap(),
         &payload_plain[..60]
+    );
+}
+
+#[test]
+fn name_table_handles_fast_parallel_and_unnormalized_paths() {
+    // Fast parallel path (>128 KiB of already-normalized ASCII lines).
+    let mut big = String::with_capacity(160 * 1024);
+    for i in 0..5000 {
+        big.push_str(&format!("/chr/c{i:04}/model_entry_{i:04}.flver.dcx\n"));
+    }
+    assert!(big.len() > 128 * 1024);
+    let table = NameTable::from_text(big, bhd5::Format::EldenRing);
+    for i in [0usize, 42, 2499, 4999] {
+        let p = format!("/chr/c{i:04}/model_entry_{i:04}.flver.dcx");
+        let h = bhd5::hash(&p, bhd5::Format::EldenRing);
+        assert_eq!(table.get(h), Some(p.as_str()));
+    }
+    assert_eq!(table.get(0xdead_beef_cafe_babe), None);
+
+    // Fallback path with alias prefix, backslashes, uppercase, and Unicode.
+    let mixed = "data1:\\Chr\\C1000.chrbnd.dcx\r\n  /Map/M10/テスト.bin  \n\n";
+    let table = NameTable::from_text(mixed.to_owned(), bhd5::Format::DarkSouls3);
+    assert_eq!(
+        table.get(bhd5::hash(
+            "/chr/c1000.chrbnd.dcx",
+            bhd5::Format::DarkSouls3
+        )),
+        Some("/chr/c1000.chrbnd.dcx")
+    );
+    assert_eq!(
+        table.get(bhd5::hash("/map/m10/テスト.bin", bhd5::Format::DarkSouls3)),
+        Some("/map/m10/テスト.bin")
     );
 }
 
