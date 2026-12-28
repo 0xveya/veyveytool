@@ -2,7 +2,7 @@
 //! unpacker's single-file reads from BDT archives, so nothing is unpacked.
 use crate::Title;
 use anyhow::{Context, Result};
-use std::collections::BTreeMap;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 pub trait Source: Send + Sync {
@@ -42,51 +42,151 @@ pub fn normalize(path: &str) -> String {
     path
 }
 
+/// Append a path component normalized to lowercase (with `\` -> `/`) to `prefix`.
+#[inline]
+fn push_normalized_component(prefix: &str, name: &str) -> String {
+    let mut out = String::with_capacity(prefix.len() + name.len() + 1);
+    out.push_str(prefix);
+    if !out.ends_with('/') {
+        out.push('/');
+    }
+    if name.is_ascii() {
+        for b in name.bytes() {
+            out.push(match b {
+                b'\\' => '/',
+                b'A'..=b'Z' => (b + 32) as char,
+                _ => b as char,
+            });
+        }
+    } else {
+        for ch in name.chars() {
+            if ch == '\\' {
+                out.push('/');
+            } else {
+                for lc in ch.to_lowercase() {
+                    out.push(lc);
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Files on disk (DSR ships everything loose).
 pub struct Loose {
-    files: BTreeMap<String, PathBuf>,
+    /// Sorted by normalized lowercase `/`-prefixed relative path.
+    files: Vec<(String, PathBuf)>,
 }
 
 impl Loose {
     pub fn open(dir: &Path) -> Self {
-        let mut files = BTreeMap::new();
-        let mut stack = vec![dir.to_path_buf()];
-        while let Some(current) = stack.pop() {
-            let Ok(entries) = std::fs::read_dir(&current) else {
-                continue;
-            };
+        use rayon::prelude::*;
+
+        let root_canon = dir.canonicalize().ok();
+        let mut root_files = Vec::new();
+        let mut subdirs: Vec<(PathBuf, String, Option<PathBuf>)> = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
-                // Directory entries already identify most files. Links still need a lookup.
-                if !entry.file_type().is_ok_and(|t| t.is_file()) && path.is_dir() {
-                    stack.push(path);
-                } else if let Some(rel) = path.strip_prefix(dir).ok().and_then(|r| r.to_str()) {
-                    files.insert(normalize(rel), path);
+                let Ok(name_str) = entry.file_name().into_string() else {
+                    continue;
+                };
+                let key = push_normalized_component("/", &name_str);
+                let ft = entry.file_type().ok();
+                if ft.is_some_and(|t| t.is_file()) {
+                    root_files.push((key, path));
+                } else if path.is_dir() {
+                    let target = if ft.is_some_and(|t| t.is_symlink()) {
+                        path.canonicalize().ok()
+                    } else {
+                        None
+                    };
+                    if target.is_some() && target == root_canon {
+                        continue;
+                    }
+                    subdirs.push((path, key, target));
+                } else {
+                    root_files.push((key, path));
                 }
             }
         }
+
+        // Walk top-level subdirectories in parallel across cores, tracking
+        // incremental normalized prefixes to avoid repeated `strip_prefix`.
+        let mut files: Vec<(String, PathBuf)> = subdirs
+            .into_par_iter()
+            .flat_map(|(sub_path, sub_prefix, sub_target)| {
+                let mut local = Vec::new();
+                let mut linked = HashSet::new();
+                if let Some(rc) = &root_canon {
+                    linked.insert(rc.clone());
+                }
+                if let Some(t) = sub_target {
+                    linked.insert(t);
+                }
+                let mut stack = vec![(sub_path, sub_prefix)];
+                while let Some((current, prefix)) = stack.pop() {
+                    let Ok(entries) = std::fs::read_dir(&current) else {
+                        continue;
+                    };
+                    for entry in entries.flatten() {
+                        let path = entry.path();
+                        let Ok(name_str) = entry.file_name().into_string() else {
+                            continue;
+                        };
+                        let key = push_normalized_component(&prefix, &name_str);
+                        let ft = entry.file_type().ok();
+                        // Directory entries already identify most files. Links still need a lookup.
+                        if ft.is_some_and(|t| t.is_file()) {
+                            local.push((key, path));
+                        } else if path.is_dir() {
+                            let follow = !ft.is_some_and(|t| t.is_symlink())
+                                || path.canonicalize().is_ok_and(|t| linked.insert(t));
+                            if follow {
+                                stack.push((path, key));
+                            }
+                        } else {
+                            local.push((key, path));
+                        }
+                    }
+                }
+                local
+            })
+            .collect();
+        files.extend(root_files);
+        files.par_sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        files.dedup_by(|a, b| a.0 == b.0);
         Self { files }
     }
 }
 
 impl Source for Loose {
     fn read(&self, path: &str) -> Result<Vec<u8>> {
-        let real = self
+        let key = normalize(path);
+        let idx = self
             .files
-            .get(&normalize(path))
+            .binary_search_by(|(k, _)| k.as_str().cmp(key.as_str()))
+            .ok()
             .with_context(|| format!("{path} not found"))?;
+        let real = &self.files[idx].1;
         std::fs::read(real).with_context(|| format!("read {}", real.display()))
     }
     fn list(&self, prefix: &str) -> Vec<String> {
         let prefix = normalize(prefix);
-        self.files
-            .range(prefix.clone()..)
+        let start = self
+            .files
+            .partition_point(|(k, _)| k.as_str() < prefix.as_str());
+        self.files[start..]
+            .iter()
             .take_while(|(k, _)| k.starts_with(&prefix))
             .map(|(k, _)| k.clone())
             .collect()
     }
     fn exists(&self, path: &str) -> bool {
-        self.files.contains_key(&normalize(path))
+        let key = normalize(path);
+        self.files
+            .binary_search_by(|(k, _)| k.as_str().cmp(key.as_str()))
+            .is_ok()
     }
 }
 
