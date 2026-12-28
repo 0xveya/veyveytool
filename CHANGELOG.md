@@ -18,6 +18,12 @@ since your build.
 - Hits shows which run counts automatically, with Previous split and the
   manual timer beside Split. You can turn on the in-game counter there too.
 
+### Fixed
+
+- On Windows, pressing or releasing a modifier while holding a key no longer
+  triggers another shortcut. The extra key beside left Shift on ISO keyboards
+  can also be bound.
+
 ## 0.7.4 — 2026-12-30
 
 ### Added

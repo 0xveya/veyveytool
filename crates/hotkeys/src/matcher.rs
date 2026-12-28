@@ -70,10 +70,26 @@ pub enum Outcome {
     Recorded { combo: String, suppress_menu: bool },
 }
 
+struct Held {
+    vk: u32,
+    time: u32,
+    swallow: bool,
+}
+
+impl Held {
+    fn outcome(&self) -> Outcome {
+        if self.swallow {
+            Outcome::Swallow
+        } else {
+            Outcome::PassThrough
+        }
+    }
+}
+
 pub struct Matcher {
     pub entries: Vec<Entry>,
-    /// Trigger keys currently held after a match or capture: `(vk, last_time_ms)`.
-    held: Vec<(u32, u32)>,
+    /// A trigger keeps its first decision until release, even if modifiers change.
+    held: Vec<Held>,
     /// `(is_down, last_change_time_ms)` for each entry in [`MODIFIERS`].
     modifiers: [(bool, u32); MODIFIERS.len()],
     /// Suppress matching while the app is recording a shortcut.
@@ -119,24 +135,30 @@ impl Matcher {
     ) -> Outcome {
         if let Some(i) = MODIFIERS.iter().position(|&(m, _)| m == vk) {
             if is_down || is_up {
+                // Windows reports Ctrl, Shift and Alt under both a side-specific
+                // code and a generic alias. A cached alias must not outlive release.
+                for (j, &(alias, bit)) in MODIFIERS.iter().enumerate() {
+                    if bit == MODIFIERS[i].1 && matches!(alias, VK_CONTROL | VK_SHIFT | VK_MENU) {
+                        self.modifiers[j] = (false, time_ms);
+                    }
+                }
                 self.modifiers[i] = (is_down, time_ms);
             }
             return Outcome::PassThrough;
         }
         if is_up {
-            if let Some(i) = self.held.iter().position(|&(v, _)| v == vk) {
-                self.held.remove(i);
-                return Outcome::Swallow;
+            if let Some(i) = self.held.iter().position(|key| key.vk == vk) {
+                return self.held.remove(i).outcome();
             }
             return Outcome::PassThrough;
         }
         if !is_down {
             return Outcome::PassThrough;
         }
-        if let Some(i) = self.held.iter().position(|&(v, _)| v == vk) {
-            if time_ms.wrapping_sub(self.held[i].1) <= HELD_REPEAT_TIMEOUT_MS {
-                self.held[i].1 = time_ms;
-                return Outcome::Swallow;
+        if let Some(i) = self.held.iter().position(|key| key.vk == vk) {
+            if time_ms.wrapping_sub(self.held[i].time) <= HELD_REPEAT_TIMEOUT_MS {
+                self.held[i].time = time_ms;
+                return self.held[i].outcome();
             }
             // Key-up was lost (e.g. focus moved to an elevated window);
             // evict the stale entry and process this press normally.
@@ -161,11 +183,22 @@ impl Matcher {
             .find(|e| e.vk == vk && e.mods == mods)
             .copied()
         {
-            self.held.push((vk, time_ms));
+            self.held.push(Held {
+                vk,
+                time: time_ms,
+                swallow: true,
+            });
             return Outcome::Fired {
                 index: entry.index,
                 suppress_menu: (mods & (ALT | WIN)) != 0,
             };
+        }
+        if self.entries.iter().any(|entry| entry.vk == vk) {
+            self.held.push(Held {
+                vk,
+                time: time_ms,
+                swallow: false,
+            });
         }
         Outcome::PassThrough
     }
@@ -207,7 +240,11 @@ impl Matcher {
             return None;
         }
         let combo = combo_from_vk(vk, mods)?;
-        self.held.push((vk, time_ms));
+        self.held.push(Held {
+            vk,
+            time: time_ms,
+            swallow: true,
+        });
         Some(combo)
     }
 }
@@ -260,6 +297,7 @@ pub fn vk_from_name(name: &str) -> Option<u32> {
         "OEM_5" => 0xDC,
         "OEM_6" => 0xDD,
         "OEM_7" => 0xDE,
+        "OEM_102" => 0xE2,
         _ => return None,
     })
 }
@@ -307,6 +345,7 @@ pub fn name_from_vk(vk: u32) -> Option<String> {
             0xDC => "Backslash",
             0xDD => "BracketRight",
             0xDE => "Quote",
+            0xE2 => "IntlBackslash",
             _ => return None,
         }
         .to_owned(),
@@ -462,6 +501,46 @@ mod tests {
                 suppress_menu: false,
             }
         );
+    }
+
+    #[test]
+    fn released_modifiers_and_late_modifiers_cannot_trigger_a_held_key() {
+        for (side, generic, mods) in [
+            (VK_RCONTROL, VK_CONTROL, CTRL),
+            (VK_LSHIFT, VK_SHIFT, SHIFT),
+            (VK_RMENU, VK_MENU, ALT),
+        ] {
+            let mut m = Matcher {
+                entries: vec![Entry {
+                    vk: 0x61,
+                    mods,
+                    index: 0,
+                }],
+                ..Default::default()
+            };
+            m.on_key(side, true, false, 200, false, |_| false);
+            m.on_key(0x62, true, false, 350, false, |vk| {
+                vk == generic || vk == side
+            });
+            m.on_key(side, false, true, 355, false, |_| false);
+            assert_eq!(
+                m.on_key(0x61, true, false, 360, false, |_| false),
+                Outcome::PassThrough
+            );
+            m.on_key(side, true, false, 370, false, |_| false);
+            assert_eq!(
+                m.on_key(0x61, true, false, 380, false, |_| false),
+                Outcome::PassThrough
+            );
+            assert_eq!(
+                m.on_key(0x61, false, true, 390, false, |_| false),
+                Outcome::PassThrough
+            );
+            assert!(matches!(
+                m.on_key(0x61, true, false, 400, false, |_| false),
+                Outcome::Fired { index: 0, .. }
+            ));
+        }
     }
 
     #[test]

@@ -234,3 +234,7 @@ pub fn retire(generation: u64) {
         table.sender = None;
     }
 }
+
+#[cfg(test)]
+#[path = "win_test.rs"]
+mod tests;

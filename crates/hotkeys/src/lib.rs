@@ -66,6 +66,7 @@ const NAMED_KEYS: &[(&str, &str, &str, bool)] = &[
     ("Slash", "slash", "OEM_2", false),
     ("Backslash", "backslash", "OEM_5", false),
     ("Grave", "grave", "OEM_3", false),
+    ("IntlBackslash", "less", "OEM_102", false),
 ];
 
 /// Every key name `combination` accepts besides letters, digits and F-keys.
