@@ -13,7 +13,7 @@ mod run;
 #[cfg(test)]
 mod tests;
 
-pub use moves::{DASH, Moves, number};
+pub use moves::{DASH, Moves, hit_of, number};
 
 use program::Program;
 use rayon::prelude::*;

@@ -50,6 +50,8 @@ since your build.
   are left out.
 - Dark Souls II: the groups of states that choose between the most attacks come
   first; point at one to see how many.
+- Dark Souls II: attacks have short numbers beside their act, `A12 1010`. The
+  whole number is in the tooltip.
 
 ### Fixed
 

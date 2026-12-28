@@ -361,10 +361,16 @@ impl Desktop {
         let animation = tile.preview.first().copied();
         let tooltip = animation
             .map(|animation| {
-                format!(
+                let mut text = format!(
                     "{} · a{animation}",
                     self.attack_label(title, data, animation)
-                )
+                );
+                // Its label has only the ends of these numbers.
+                if title == Title::DarkSouls2Scholar && tile.name.is_some() {
+                    let more = tile.chain.iter().filter(|other| **other != animation);
+                    more.for_each(|other| text.push_str(&format!(" → a{other}")));
+                }
+                text
             })
             .unwrap_or_else(|| tile.fallback.clone());
         let tooltip = match &tile.name {

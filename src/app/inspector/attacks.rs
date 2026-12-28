@@ -211,12 +211,23 @@ impl Desktop {
         data: &Arc<EnemyData>,
         chain: &[u64],
     ) -> String {
+        self.attack_words_as(title, data, chain, u64::to_string)
+    }
+
+    /// The same with `number` for what an attack without a name is called.
+    pub(super) fn attack_words_as(
+        &self,
+        title: Title,
+        data: &Arc<EnemyData>,
+        chain: &[u64],
+        number: impl Fn(&u64) -> String,
+    ) -> String {
         /// More than these are only counted.
         const SHOWN: usize = 3;
         let first = chain.first().copied();
         let name = first.and_then(|first| self.attack_name(title, data, first));
         name.unwrap_or_else(|| {
-            let numbers = chain.iter().take(SHOWN).map(u64::to_string);
+            let numbers = chain.iter().take(SHOWN).map(number);
             let mut text = numbers.collect::<Vec<_>>().join(" → ");
             if let Some(more) = chain.len().checked_sub(SHOWN).filter(|more| *more > 0) {
                 text.push_str(&format!(" +{more}"));

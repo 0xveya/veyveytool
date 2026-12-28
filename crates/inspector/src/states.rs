@@ -2,13 +2,20 @@
 use crate::{EnemyData, Script};
 use std::collections::{BTreeMap, BTreeSet};
 use veyveytool_fight::Tree;
-use veyveytool_statefight::{Moves, chart, picks_attacks, tree};
+use veyveytool_statefight::{Moves, chart, hit_of, picks_attacks, tree};
 
 impl Script {
     /// Whether it is a state machine that picks attacks, not one that only
     /// says when to change how it fights.
     pub fn picks_in_states(&self) -> bool {
         self.states.as_deref().is_some_and(picks_attacks)
+    }
+
+    /// The number of an attack where the number of its act already stands:
+    /// `1020` for `65121020` beside `A12`. Only state machines number them so.
+    pub fn number_beside(&self, act: u32, animation: u64) -> String {
+        let hit = self.states.as_ref().and_then(|_| hit_of(animation, act));
+        hit.unwrap_or(animation).to_string()
     }
 }
 

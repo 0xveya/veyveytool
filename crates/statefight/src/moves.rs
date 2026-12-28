@@ -20,6 +20,13 @@ pub fn number(id: u32) -> Option<u32> {
     }
 }
 
+/// What the number of an animation says beside the number of its attack: which
+/// stance and which hit, `1020` of `65121020`. `None` if it is another attack.
+pub fn hit_of(animation: u64, number: u32) -> Option<u64> {
+    let attack = animation % SET / ATTACK;
+    (attack == u64::from(number % DASH)).then_some(animation % ATTACK)
+}
+
 /// Attack number to the animations of its hits, in order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Moves(BTreeMap<u32, Vec<u32>>);
@@ -113,6 +120,14 @@ mod tests {
         // Up and down a ladder.
         assert_eq!(number(30), None);
         assert_eq!(number(100), None);
+    }
+
+    #[test]
+    fn a_hit_is_what_is_left_of_the_number() {
+        assert_eq!(hit_of(65_121_020, 12), Some(1020));
+        assert_eq!(hit_of(75_091_050, 9), Some(1050));
+        assert_eq!(hit_of(65_101_011, 10 + DASH), Some(1011));
+        assert_eq!(hit_of(65_121_020, 13), None);
     }
 
     #[test]

@@ -233,6 +233,30 @@ impl Desktop {
         key: &str,
         act: u32,
     ) -> String {
+        self.act_words_as(script, tree, key, act, u64::to_string)
+    }
+
+    /// What stands beside the act's number, which says a part of the numbers
+    /// of its attacks already.
+    pub(super) fn words_beside_act(
+        &self,
+        script: ScriptRef<'_>,
+        tree: &Tree,
+        key: &str,
+        act: u32,
+    ) -> String {
+        let number = |animation: &u64| script.get().number_beside(act, *animation);
+        self.act_words_as(script, tree, key, act, number)
+    }
+
+    fn act_words_as(
+        &self,
+        script: ScriptRef<'_>,
+        tree: &Tree,
+        key: &str,
+        act: u32,
+        number: impl Fn(&u64) -> String,
+    ) -> String {
         let ScriptRef { title, data, .. } = script;
         if let Some(name) = game_of(title).and_then(|game| self.act_name(game, key, act)) {
             return name.to_owned();
@@ -249,7 +273,7 @@ impl Desktop {
         /// More ways than these are only counted.
         const SHOWN: usize = 2;
         let words: Vec<String> = (ways.iter().take(SHOWN))
-            .map(|way| self.attack_words(title, data, way))
+            .map(|way| self.attack_words_as(title, data, way, &number))
             .collect();
         match ways.len() {
             0 => tiles::fallback(plans),
@@ -272,7 +296,7 @@ impl Desktop {
         let plans = node.map(|node| node.plan.as_slice()).unwrap_or_default();
         let chain = plans.first().map(|plan| view.pictures.chain(data, plan));
         let chain = chain.unwrap_or_default();
-        let label = self.act_words(view.script, view.tree, &view.key, act);
+        let label = self.words_beside_act(view.script, view.tree, &view.key, act);
         self.act_tile(
             title,
             data,
@@ -470,7 +494,7 @@ impl Desktop {
         let ScriptRef { title, data, .. } = view.script;
         match what {
             What::Act(act) => {
-                let name = self.act_words(view.script, view.tree, &view.key, *act);
+                let name = self.words_beside_act(view.script, view.tree, &view.key, *act);
                 let since = view
                     .since
                     .get(act)

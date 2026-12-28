@@ -325,9 +325,13 @@ impl Desktop {
             let plays = vec![u64::from(*animation)];
             let name = match act {
                 Some((act, _)) if view.tree.tree.acts.contains_key(act) => {
-                    self.act_words(script, view.tree.tree, &view.tree.key, *act)
+                    self.words_beside_act(script, view.tree.tree, &view.tree.key, *act)
                 }
-                _ => self.attack_words(script.title, script.data, &plays),
+                Some((act, _)) => {
+                    let number = |animation: &u64| script.get().number_beside(*act, *animation);
+                    self.attack_words_as(script.title, script.data, &plays, number)
+                }
+                None => self.attack_words(script.title, script.data, &plays),
             };
             let act = act.map_or_else(String::new, |(act, _)| format!("A{act} "));
             return Some((act + &name, plays));
@@ -364,7 +368,7 @@ impl Desktop {
         }
         let words = Words {
             act: &|act| {
-                let name = self.act_words(script, view.tree.tree, &view.tree.key, act);
+                let name = self.words_beside_act(script, view.tree.tree, &view.tree.key, act);
                 (format!("A{act} {name}"), true)
             },
             does: &|step| {
