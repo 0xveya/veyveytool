@@ -30,10 +30,11 @@ combinations, and `render_combo` converts them to each desktop's syntax.
 `taken` tells which combinations already do something else on niri, Hyprland and
 GNOME, or belong to another program on Windows. niri then never runs ours.
 
-On Windows, `listen(&combos)` installs one process-wide `WH_KEYBOARD_LL` hook
+On Windows, `listen(&combos, rules)` installs one process-wide `WH_KEYBOARD_LL` hook
 (it keeps working over fullscreen games) and returns a channel of fired
 binding indices; calling it again swaps the table, and dropping the returned
-`Listener` disables it. `from_keystroke` turns a toolkit key event into a
+`Listener` disables it. `Rules` can leave the keys to the game too, or run them only
+while the game from `set_game` has the focus. `from_keystroke` turns a toolkit key event into a
 combination for shortcut capture fields.
 
 ## Credits

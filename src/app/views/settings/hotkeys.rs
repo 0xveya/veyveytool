@@ -16,7 +16,7 @@ fn about_applying(desktop: DesktopKind) -> &'static str {
             "Copy the commands and add them in your desktop's custom shortcut settings."
         }
         DesktopKind::Windows => {
-            "Active while veyveytool is open, including over borderless and exclusive fullscreen games (a low-level keyboard hook swallows the keys so the game does not see them). For hotkeys without the window, run \"veyveytool hotkeys listen\"."
+            "Active while veyveytool is open, including over borderless and exclusive fullscreen games. For hotkeys without the window, run \"veyveytool hotkeys listen\"."
         }
         _ => {
             "Adds the bindings to your desktop configuration. A backup is kept and Remove undoes it."
@@ -80,6 +80,26 @@ impl Desktop {
                         this.action(Action::ToggleHotkeyFlash, window, cx)
                     })),
             );
+            if desktop.in_process() {
+                let config = &self.hotkeys.config;
+                for (id, name, is_on, action) in [
+                    (
+                        "hotkey-focus",
+                        "Only while the attached game has the focus",
+                        config.only_in_game,
+                        Action::ToggleHotkeyFocus,
+                    ),
+                    (
+                        "hotkey-share",
+                        "The game gets the keys too",
+                        config.share_keys,
+                        Action::ToggleHotkeyShare,
+                    ),
+                ] {
+                    section =
+                        section.setting(name, self.setting_switch(id, name, is_on, action, cx));
+                }
+            }
             let records = (self.hotkeys.config.entries.iter())
                 .any(|hotkey| hotkey.command == veyveytool_core::fights::hotkey::COMMAND);
             if records {

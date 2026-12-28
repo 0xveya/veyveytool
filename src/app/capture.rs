@@ -758,7 +758,7 @@ impl Desktop {
                 return;
             }
             let combos: Vec<String> = triggers.iter().map(|(_, c)| c.clone()).collect();
-            match veyveytool_core::desktop_hotkeys::listen(&combos) {
+            match veyveytool_core::desktop_hotkeys::listen(&combos, self.hotkeys.config.rules()) {
                 Ok((listener, fired)) => {
                     self.hotkeys.listener = Some(listener);
                     cx.spawn(async move |this, cx| {

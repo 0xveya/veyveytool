@@ -7,9 +7,11 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 pub use veyveytool_controller::{Gesture, Recorder, Timing as PadTiming};
 use veyveytool_games::{Command, Game};
-pub use veyveytool_hotkeys::{Binding, Desktop, Taken, combination, from_keystroke, open_settings};
+pub use veyveytool_hotkeys::{
+    Binding, Desktop, Rules, Taken, combination, from_keystroke, open_settings,
+};
 #[cfg(windows)]
-pub use veyveytool_hotkeys::{Listener, listen, set_recording, start_recording};
+pub use veyveytool_hotkeys::{Listener, listen, set_game, set_recording, start_recording};
 
 const FILE: &str = "global-hotkeys.toml";
 
@@ -113,6 +115,13 @@ pub struct Hotkeys {
     /// Show over the game what a hotkey for recording fights did.
     #[serde(default = "yes")]
     pub on_screen: bool,
+    /// Windows: run them only while the attached game has the focus. Elsewhere
+    /// they belong to the desktop.
+    #[serde(default)]
+    pub only_in_game: bool,
+    /// Windows: the game gets their keys too.
+    #[serde(default)]
+    pub share_keys: bool,
 }
 
 fn yes() -> bool {
@@ -125,6 +134,8 @@ impl Default for Hotkeys {
             entries: Vec::new(),
             flash: true,
             on_screen: true,
+            only_in_game: false,
+            share_keys: false,
         }
     }
 }
@@ -194,6 +205,14 @@ pub fn commands(game: Game) -> Vec<(String, Option<String>, String)> {
 }
 
 impl Hotkeys {
+    /// How [`listen`] treats them.
+    pub fn rules(&self) -> Rules {
+        Rules {
+            only_in_game: self.only_in_game,
+            share: self.share_keys,
+        }
+    }
+
     pub fn load() -> Result<Self> {
         config::load(FILE)
     }
@@ -296,7 +315,7 @@ pub fn listen_blocking() -> Result<()> {
             }
         }
         anyhow::ensure!(!combos.is_empty(), "No hotkeys have a key combination yet");
-        let (_listener, fired) = veyveytool_hotkeys::listen(&combos)?;
+        let (_listener, fired) = veyveytool_hotkeys::listen(&combos, hotkeys.rules())?;
         eprintln!(
             "Listening for {} hotkeys; press Ctrl+C to stop",
             combos.len()

@@ -14,6 +14,9 @@ since your build.
   timer shortcuts and the selected overlay, including older settings files.
 - A hotkey that niri, Hyprland or GNOME already uses for something else says so
   below its field, and what for. On Windows it says when another program has it.
+- On Windows, Settings → Global hotkeys can limit hotkeys to the time the
+  attached game has the focus, and let the game have their keys too. An
+  AutoHitCounter import takes both over, and leaves hotkeys that are off there.
 
 ### Changed
 

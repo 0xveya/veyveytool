@@ -98,30 +98,31 @@ pub fn read(folder: &Path, unpacked: &[PathBuf]) -> Result<Option<Found>> {
             }
         }
     }
-    found.keys = keys(setting("HotkeyActionIds"), &mut found.left);
-
     let flag = |key| match setting(key).to_ascii_lowercase().as_str() {
         "true" => Some(true),
         "false" => Some(false),
         _ => None,
     };
+    found.keys = keys(setting("HotkeyActionIds"), &mut found.left);
+    if flag("EnableHotkeys") == Some(false) && !found.keys.is_empty() {
+        found.keys.clear();
+        found.left.push("Hotkeys, which are off there".into());
+    }
+    if !found.keys.is_empty() {
+        found.options.keys_only_in_game = flag("GlobalHotkeys").map(|on| !on);
+        found.options.shares_keys = flag("BlockHotkeysFromGame").map(|on| !on);
+    }
     found.options.practice = flag("PracticeMode");
     found.options.new_game = flag("AutoResetOnNewGameStart");
-    if settings.contains_key("EnableHotkeys") {
-        found
-            .left
-            .push("Hotkey activation, focus and blocking rules".into());
-    }
     if flag("ExternalIntegrationEnabled") == Some(true) {
         found
             .left
             .push("External hit reporting and runner ID".into());
     }
-    if settings.contains_key("ThemeMode") || settings.contains_key("AlwaysOnTop") {
-        found
-            .left
-            .push("Window, editor, update and game launch settings".into());
-    }
+    let tweaks = TWEAKS.iter().filter(|(key, _)| flag(key) == Some(true));
+    found
+        .left
+        .extend(tweaks.map(|(_, name)| (*name).to_owned()));
     designs(&mut found, &settings, unpacked);
     Ok(found.some())
 }
@@ -234,6 +235,34 @@ pub fn file(path: &Path) -> Result<Option<Found>> {
     }
     Ok(found.some())
 }
+
+/// What it changes in a game, and other switches that have nothing to do with
+/// counting here.
+const TWEAKS: [(&str, &str); 14] = [
+    ("DS3NoLogo", "No Logo for Dark Souls III"),
+    ("DS3StutterFix", "Stutter Fix for Dark Souls III"),
+    (
+        "DS3NoOnlineInvasions",
+        "No Online Invasions for Dark Souls III",
+    ),
+    ("ERNoLogo", "No Logo for Elden Ring"),
+    ("ERStutterFix", "Stutter Fix for Elden Ring"),
+    (
+        "ERDisableAchievements",
+        "Disable Achievements for Elden Ring",
+    ),
+    ("SKNoLogo", "No Logo for Sekiro"),
+    ("SKNoTutorials", "No Tutorials for Sekiro"),
+    ("DS2NoBabyJump", "No Baby Jump for Dark Souls II"),
+    ("DS2SkipCredits", "Skip Credits for Dark Souls II"),
+    (
+        "DS2DisableDoubleClick",
+        "Disable Double Click for Dark Souls II",
+    ),
+    ("NRNoLogo", "No Logo for Nightreign"),
+    ("BBNoLogo", "No Logo for Bloodborne"),
+    ("AlwaysOnTop", "Always On Top"),
+];
 
 /// The profiles it comes with, by game.
 const SHIPPED: [(&str, &str); 13] = [
@@ -605,6 +634,27 @@ mod tests {
         assert_eq!(found.designs.len(), 1);
         assert_eq!(found.designs[0].name, "Default");
         assert_eq!(found.designs[0].style["ShowPb"], true);
+    }
+
+    #[test]
+    fn hotkeys_keep_their_rules_and_stay_away_when_off() {
+        let place = tempfile::tempdir().unwrap();
+        let found = |text: &str| {
+            fs::write(place.path().join("settings.txt"), text).unwrap();
+            read(place.path(), &[]).unwrap().unwrap()
+        };
+        let on = found(
+            "HotkeyActionIds=NextSplit=F5\nEnableHotkeys=True\nGlobalHotkeys=False\n\
+             BlockHotkeysFromGame=True\nERNoLogo=True\nAlwaysOnTop=False",
+        );
+        assert_eq!(on.keys.len(), 1);
+        assert_eq!(on.options.keys_only_in_game, Some(true));
+        assert_eq!(on.options.shares_keys, Some(false));
+        assert_eq!(on.left, ["No Logo for Elden Ring"]);
+        let off = found("HotkeyActionIds=NextSplit=F5\nEnableHotkeys=False\nPracticeMode=False");
+        assert!(off.keys.is_empty());
+        assert_eq!(off.options.shares_keys, None);
+        assert_eq!(off.left, ["Hotkeys, which are off there"]);
     }
 
     #[test]

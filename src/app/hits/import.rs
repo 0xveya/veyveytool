@@ -2,7 +2,7 @@
 use super::*;
 use crate::import::{
     Folders, Imported,
-    hits::{Here, detail, find, library, wanted},
+    hits::{Here, detail, find, left, library, wanted},
     tools,
 };
 use palette::PickItem;
@@ -138,10 +138,11 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         let mut imported = self.take_counter(found, run, false, cx);
-        if run.is_none() && !found.left.is_empty() {
+        let left = left(found);
+        if run.is_none() && !left.is_empty() {
             imported
                 .messages
-                .push(format!("Skipped {}", found.left.join(", ")));
+                .push(format!("Skipped {}", left.join(", ")));
         }
         let is_error = !imported.errors.is_empty();
         let text = [imported.messages, imported.errors].concat().join("; ");

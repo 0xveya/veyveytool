@@ -1,6 +1,11 @@
+use crate::Rules;
 use crate::matcher::{MODIFIERS, Matcher, Outcome, is_pretended, pressed_key};
 use anyhow::{Result, bail};
-use std::sync::{Mutex, OnceLock, mpsc::Sender};
+use std::sync::{
+    Mutex, OnceLock,
+    atomic::{AtomicU32, Ordering},
+    mpsc::Sender,
+};
 use windows_sys::Win32::{
     Foundation::{LPARAM, LRESULT, WPARAM},
     System::{LibraryLoader::GetModuleHandleW, Threading::GetCurrentProcessId},
@@ -27,8 +32,17 @@ const SUPPRESS_TAG: usize = 0x5645_5956;
 /// bar / Win Start Menu activation after swallowing an Alt+ or Win+ hotkey.
 const VK_NONAME: u16 = 0xFC;
 
+/// The process of the game that's attached, 0 for none.
+static GAME: AtomicU32 = AtomicU32::new(0);
+
+pub fn set_game(pid: Option<u32>) {
+    GAME.store(pid.unwrap_or(0), Ordering::Relaxed);
+}
+
 struct Table {
     generation: u64,
+    /// Hotkeys only run while the attached game has the focus.
+    only_in_game: bool,
     matcher: Matcher,
     sender: Option<Sender<usize>>,
     recorder: Option<Sender<String>>,
@@ -39,6 +53,7 @@ fn table() -> &'static Mutex<Table> {
     TABLE.get_or_init(|| {
         Mutex::new(Table {
             generation: 0,
+            only_in_game: false,
             matcher: Matcher::default(),
             sender: None,
             recorder: None,
@@ -46,17 +61,31 @@ fn table() -> &'static Mutex<Table> {
     })
 }
 
-fn app_is_foreground() -> bool {
+/// The process whose window has the focus.
+fn foreground() -> Option<u32> {
     // SAFETY: GetForegroundWindow takes no pointers and returns null if none.
     let hwnd = unsafe { GetForegroundWindow() };
     if hwnd.is_null() {
-        return false;
+        return None;
     }
     let mut pid = 0u32;
     // SAFETY: hwnd is non-null and pid is a valid writable u32.
     unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+    (pid != 0).then_some(pid)
+}
+
+fn app_is_foreground() -> bool {
     // SAFETY: GetCurrentProcessId takes no arguments and cannot fail.
-    pid != 0 && pid == unsafe { GetCurrentProcessId() }
+    foreground() == Some(unsafe { GetCurrentProcessId() })
+}
+
+/// Whether the attached game has the focus. There may be none, as hits can be
+/// counted by hand in any game.
+fn game_is_foreground() -> bool {
+    match GAME.load(Ordering::Relaxed) {
+        0 => true,
+        game => foreground() == Some(game),
+    }
 }
 
 fn suppress_alt_win_menu() {
@@ -102,13 +131,16 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
                     (table.matcher).check_hidden_shift(vk, scan, is_extended, info.time);
                 }
                 let vk = pressed_key(info.vkCode, info.scanCode, is_extended);
+                if is_down && table.only_in_game && table.matcher.has(vk) {
+                    table.matcher.allowed = game_is_foreground();
+                }
                 (table.matcher).on_key(vk, is_down, is_up, info.time, foreground, |vk| {
                     // SAFETY: all modifier entries are valid virtual-key codes.
                     unsafe { GetAsyncKeyState(vk as i32) < 0 }
                 })
             };
             match &outcome {
-                Outcome::Fired { index, .. } => {
+                Outcome::Fired { index, .. } | Outcome::Shared { index } => {
                     if let Some(sender) = &table.sender {
                         let _ = sender.send(*index);
                     }
@@ -125,7 +157,7 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
             Outcome::PassThrough
         };
         match outcome {
-            Outcome::PassThrough => {}
+            Outcome::PassThrough | Outcome::Shared { .. } => {}
             Outcome::Swallow => return 1,
             Outcome::Fired { suppress_menu, .. } | Outcome::Recorded { suppress_menu, .. } => {
                 if suppress_menu {
@@ -249,13 +281,16 @@ pub fn start_recording(sender: Sender<String>) -> Result<()> {
 }
 
 /// Install the hook thread once, then swap in `entries`.
-pub fn install(entries: Vec<Entry>, sender: Sender<usize>) -> Result<u64> {
+pub fn install(entries: Vec<Entry>, rules: Rules, sender: Sender<usize>) -> Result<u64> {
     ensure_hook_thread()?;
     let mut table = table()
         .lock()
         .map_err(|_| anyhow::anyhow!("Hotkey table poisoned"))?;
     table.generation += 1;
     table.matcher.entries = entries;
+    table.matcher.share = rules.share;
+    table.matcher.allowed = true;
+    table.only_in_game = rules.only_in_game;
     table.matcher.clear_held();
     table.sender = Some(sender);
     Ok(table.generation)

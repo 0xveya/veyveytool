@@ -211,7 +211,9 @@ impl Desktop {
             | Action::CopyHotkeyCommands
             | Action::ToggleHotkeyGame(_, _)
             | Action::ToggleHotkeyFlash
-            | Action::ToggleHotkeyOnScreen => {
+            | Action::ToggleHotkeyOnScreen
+            | Action::ToggleHotkeyFocus
+            | Action::ToggleHotkeyShare => {
                 if !self.global_hotkey_action(action, window, cx) {
                     return;
                 }

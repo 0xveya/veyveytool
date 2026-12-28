@@ -137,6 +137,16 @@ impl Desktop {
                 self.hotkeys.config.on_screen = !self.hotkeys.config.on_screen;
                 self.save_now(saver::SaveTarget::Hotkeys, cx);
             }
+            Action::ToggleHotkeyFocus => {
+                self.hotkeys.config.only_in_game = !self.hotkeys.config.only_in_game;
+                self.save_now(saver::SaveTarget::Hotkeys, cx);
+                self.restart_hotkey_listener(cx);
+            }
+            Action::ToggleHotkeyShare => {
+                self.hotkeys.config.share_keys = !self.hotkeys.config.share_keys;
+                self.save_now(saver::SaveTarget::Hotkeys, cx);
+                self.restart_hotkey_listener(cx);
+            }
             _ => {}
         }
         true

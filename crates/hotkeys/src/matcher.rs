@@ -99,6 +99,8 @@ pub enum Outcome {
     /// A configured hotkey fired; swallow the key and optionally suppress
     /// Alt/Win menu activation on the foreground window.
     Fired { index: usize, suppress_menu: bool },
+    /// A configured hotkey fired, and the game gets the key as well.
+    Shared { index: usize },
     /// A key combination was captured for the shortcut editor; swallow it.
     Recorded { combo: String, suppress_menu: bool },
 }
@@ -132,6 +134,10 @@ pub struct Matcher {
     pub recording: bool,
     /// Also capture raw combinations directly when the app is foreground.
     pub capture_raw: bool,
+    /// Leave the keys of hotkeys to the game too.
+    pub share: bool,
+    /// Whether hotkeys run where the focus is now.
+    pub allowed: bool,
 }
 
 impl Default for Matcher {
@@ -143,6 +149,8 @@ impl Default for Matcher {
             shift_hidden: None,
             recording: false,
             capture_raw: false,
+            share: false,
+            allowed: true,
         }
     }
 }
@@ -152,6 +160,11 @@ impl Matcher {
         for (slot, down) in self.modifiers.iter_mut().zip(initial) {
             *slot = (down, now_ms);
         }
+    }
+
+    /// Whether a hotkey is on this key, with any modifiers.
+    pub fn has(&self, vk: u32) -> bool {
+        self.entries.iter().any(|entry| entry.vk == vk)
     }
 
     pub fn clear_held(&mut self) {
@@ -180,6 +193,7 @@ impl Matcher {
     /// Process one low-level keyboard event.
     /// `app_foreground` indicates whether our own process currently owns the
     /// foreground window (only queried when `capture_raw` is active).
+    /// Without [`allowed`](Self::allowed), hotkeys are left alone.
     pub fn on_key(
         &mut self,
         vk: u32,
@@ -239,20 +253,23 @@ impl Matcher {
         if let Some(entry) = self
             .entries
             .iter()
-            .find(|e| e.vk == vk && e.mods == mods)
+            .find(|e| self.allowed && e.vk == vk && e.mods == mods)
             .copied()
         {
             self.held.push(Held {
                 vk,
                 time: time_ms,
-                swallow: true,
+                swallow: !self.share,
             });
+            if self.share {
+                return Outcome::Shared { index: entry.index };
+            }
             return Outcome::Fired {
                 index: entry.index,
                 suppress_menu: (mods & (ALT | WIN)) != 0,
             };
         }
-        if self.entries.iter().any(|entry| entry.vk == vk) {
+        if self.has(vk) {
             self.held.push(Held {
                 vk,
                 time: time_ms,
@@ -601,6 +618,32 @@ mod tests {
                 Outcome::Fired { index: 0, .. }
             ));
         }
+    }
+
+    #[test]
+    fn a_shared_key_reaches_the_game_and_fires_once() {
+        let mut m = Matcher {
+            entries: vec![Entry {
+                vk: 0x70,
+                mods: 0,
+                index: 2,
+            }],
+            share: true,
+            ..Default::default()
+        };
+        let mut press = |is_down: bool, at| m.on_key(0x70, is_down, !is_down, at, false, |_| false);
+        assert_eq!(press(true, 10), Outcome::Shared { index: 2 });
+        assert_eq!(press(true, 40), Outcome::PassThrough);
+        assert_eq!(press(false, 60), Outcome::PassThrough);
+        // Pressed where no hotkey runs, it stays without one while it's held.
+        m.allowed = false;
+        let mut press = |is_down: bool, at| m.on_key(0x70, is_down, !is_down, at, false, |_| false);
+        assert_eq!(press(true, 80), Outcome::PassThrough);
+        m.allowed = true;
+        let mut press = |is_down: bool, at| m.on_key(0x70, is_down, !is_down, at, false, |_| false);
+        assert_eq!(press(true, 100), Outcome::PassThrough);
+        press(false, 120);
+        assert_eq!(press(true, 140), Outcome::Shared { index: 2 });
     }
 
     #[test]

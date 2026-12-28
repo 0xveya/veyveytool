@@ -807,6 +807,19 @@ pub fn open_settings(desktop: Desktop) -> Result<()> {
     Ok(())
 }
 
+/// When the hotkeys of [`listen`] run and who gets their keys.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rules {
+    /// Only while the game given to [`set_game`] has the focus, if there's one.
+    pub only_in_game: bool,
+    /// The program with the focus gets the keys as well.
+    pub share: bool,
+}
+
+/// Tell which process is the game that's attached.
+#[cfg(windows)]
+pub use win::set_game;
+
 /// The virtual key of a combination and the modifiers for it.
 #[cfg(windows)]
 fn windows_key(combo: &str) -> Result<(u32, u8)> {
@@ -828,7 +841,8 @@ fn windows_key(combo: &str) -> Result<(u32, u8)> {
 /// Process-wide hotkeys captured with a low-level keyboard hook
 /// (`WH_KEYBOARD_LL`). Unlike `RegisterHotKey`, the hook sees keys before games
 /// that read raw input, so bindings keep working in borderless or exclusive
-/// fullscreen. Matching keys are swallowed so the game does not also see them.
+/// fullscreen. Matching keys are swallowed so the game does not also see them,
+/// unless they're shared.
 ///
 /// One hook is installed for the life of the process; each call swaps the
 /// table it matches against. Each fired binding sends its index into `combos`
@@ -836,14 +850,17 @@ fn windows_key(combo: &str) -> Result<(u32, u8)> {
 /// again) retires the previous table and channel. Duplicate combinations are
 /// allowed; the first one wins.
 #[cfg(windows)]
-pub fn listen(combos: &[String]) -> Result<(Listener, std::sync::mpsc::Receiver<usize>)> {
+pub fn listen(
+    combos: &[String],
+    rules: Rules,
+) -> Result<(Listener, std::sync::mpsc::Receiver<usize>)> {
     let mut table = Vec::with_capacity(combos.len());
     for (index, combo) in combos.iter().enumerate() {
         let (vk, mods) = windows_key(combo)?;
         table.push(win::Entry { vk, mods, index });
     }
     let (sender, receiver) = std::sync::mpsc::channel();
-    let generation = win::install(table, sender)?;
+    let generation = win::install(table, rules, sender)?;
     Ok((Listener { generation }, receiver))
 }
 

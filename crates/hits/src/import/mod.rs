@@ -102,6 +102,10 @@ pub struct Set {
 pub struct Options {
     pub practice: Option<bool>,
     pub new_game: Option<bool>,
+    /// Hotkeys only run while the game has the focus.
+    pub keys_only_in_game: Option<bool>,
+    /// The game gets the hotkeys' keys too.
+    pub shares_keys: Option<bool>,
 }
 
 /// What one tool has.

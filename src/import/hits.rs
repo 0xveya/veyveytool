@@ -115,7 +115,7 @@ pub fn detail(found: &Found) -> String {
 
 pub fn offer(found: &Found) -> Offer {
     let wanted = wanted(found);
-    let mut left = found.left.clone();
+    let mut left = left(found);
     let unused = found.sets.len() - wanted.len();
     if unused > 0 {
         left.push(format!(
@@ -176,13 +176,33 @@ pub fn replaces(found: &Found, here: &Here) -> Vec<String> {
         .collect()
 }
 
+/// Elsewhere the desktop runs the hotkeys, wherever the focus is, and keeps
+/// their keys.
+const HAS_KEY_RULES: bool = cfg!(windows);
+
 fn options(found: &Found) -> impl Iterator<Item = (&'static str, bool)> {
+    let options = &found.options;
+    let rules = [
+        ("Hotkeys only in the game", options.keys_only_in_game),
+        ("Hotkeys reach the game", options.shares_keys),
+    ];
+    let rules = rules.into_iter().filter(|_| HAS_KEY_RULES);
     [
-        found.options.practice.map(|on| ("Practice mode", on)),
-        found.options.new_game.map(|on| ("Reset on new game", on)),
+        ("Practice mode", options.practice),
+        ("Reset on new game", options.new_game),
     ]
     .into_iter()
-    .flatten()
+    .chain(rules)
+    .filter_map(|(name, on)| Some((name, on?)))
+}
+
+/// What stays behind.
+pub fn left(found: &Found) -> Vec<String> {
+    let mut left = found.left.clone();
+    if !HAS_KEY_RULES && found.options.keys_only_in_game == Some(true) {
+        left.push("Hotkeys only in the game, as they belong to the desktop here".into());
+    }
+    left
 }
 
 fn combo(key: &Key) -> Option<String> {
@@ -362,6 +382,9 @@ impl Here {
             self.preferences = settings;
             parts.push("settings".into());
         }
+        if HAS_KEY_RULES {
+            self.take_key_rules(found, replace);
+        }
         let keys = self.take_keys(found, replace, &mut imported.messages);
         if keys > 0 {
             parts.push(counted(keys, "hotkey"));
@@ -379,6 +402,17 @@ impl Here {
             message.push_str(&format!(", kept your own hits in {}", counted(kept, "run")));
         }
         imported.messages.push(message);
+    }
+
+    /// Before its keys, as the rules are for all and so only change for none.
+    fn take_key_rules(&mut self, found: &Found, replace: bool) {
+        let own = &mut self.hotkeys;
+        if !replace && own.entries.iter().any(|key| !key.combo.is_empty()) {
+            return;
+        }
+        let options = &found.options;
+        own.only_in_game = options.keys_only_in_game.unwrap_or(own.only_in_game);
+        own.share_keys = options.shares_keys.unwrap_or(own.share_keys);
     }
 
     fn take_keys(&mut self, found: &Found, replace: bool, messages: &mut Vec<String>) -> usize {
@@ -714,6 +748,25 @@ mod tests {
                 .iter()
                 .any(|message| message.contains("Unsupported shortcut"))
         );
+    }
+
+    #[test]
+    fn rules_for_hotkeys_only_come_when_there_are_none() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut found = found(folder.path());
+        found.options.keys_only_in_game = Some(true);
+        found.options.shares_keys = Some(true);
+        let mut here = here(folder.path());
+        here.take_key_rules(&found, false);
+        assert!(here.hotkeys.only_in_game && here.hotkeys.share_keys);
+
+        here.hotkeys.only_in_game = false;
+        here.take_keys(&found, false, &mut Vec::new());
+        here.take_key_rules(&found, false);
+        assert!(!here.hotkeys.only_in_game);
+        here.take_key_rules(&found, true);
+        assert!(here.hotkeys.only_in_game);
+        assert_eq!(left(&found).is_empty(), HAS_KEY_RULES);
     }
 
     #[test]

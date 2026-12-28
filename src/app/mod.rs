@@ -218,6 +218,8 @@ enum Action {
     ToggleHotkeyGame(usize, Game),
     ToggleHotkeyFlash,
     ToggleHotkeyOnScreen,
+    ToggleHotkeyFocus,
+    ToggleHotkeyShare,
     MoveWorkspace(u64, isize),
     PanePicker(u64),
     WorkspacePicker,
@@ -505,6 +507,8 @@ impl Desktop {
             != snapshot.ds1_settings.global_hotkeys
             || self.snapshot.ds1_settings.hotkeys != snapshot.ds1_settings.hotkeys;
         self.snapshot = snapshot;
+        #[cfg(windows)]
+        veyveytool_core::desktop_hotkeys::set_game(self.snapshot.pid);
         if let Some(notice) = &self.snapshot.notification
             && is_news(
                 notice.at,
