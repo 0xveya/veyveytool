@@ -399,6 +399,10 @@ impl Side {
         all_around(&self.spans)
     }
 
+    pub fn facts(&self) -> String {
+        spans_facts(&self.spans)
+    }
+
     pub fn label(&self) -> String {
         spans_label(&self.spans)
     }
@@ -412,6 +416,10 @@ impl Side {
 impl ComboSide {
     pub fn contains(&self, angle: f32) -> bool {
         spans_contain(&self.spans, angle)
+    }
+
+    pub fn facts(&self) -> String {
+        spans_facts(&self.spans)
     }
 
     pub fn label(&self) -> String {
@@ -476,6 +484,31 @@ fn spans_degrees(spans: &[(f32, f32)]) -> String {
         .join(", ")
 }
 
+/// The spans as the script's checks have them, one fact per line.
+fn spans_facts(spans: &[(f32, f32)]) -> String {
+    if all_around(spans) {
+        return "Any angle".into();
+    }
+    let facts = spans.iter().map(|(from, to)| {
+        let width = (to - from).rem_euclid(360.0);
+        let start = (from + width / 2.0).round().rem_euclid(360.0);
+        format!("Angle start: {start:.0}\nAngle width: {width:.0}")
+    });
+    facts.collect::<Vec<_>>().join("\nOR\n")
+}
+
+/// The same for a stretch of distance.
+fn distance_facts(from: f32, to: Option<f32>) -> String {
+    let meters = |distance: f32| crate::expr::num(distance.into());
+    let min = (from > 0.0).then(|| format!("Min distance: {}", meters(from)));
+    let max = to.map(|to| format!("Max distance: {}", meters(to)));
+    let facts: Vec<String> = min.into_iter().chain(max).collect();
+    match facts.is_empty() {
+        true => "Any distance".into(),
+        false => facts.join("\n"),
+    }
+}
+
 /// A stretch of distance in words.
 fn distance_label(from: f32, to: Option<f32>) -> String {
     let meters = |distance: f32| crate::expr::num(distance.into());
@@ -499,11 +532,27 @@ impl Range {
     }
 }
 
+impl ComboRange {
+    /// "Min distance: 3" and "Max distance: 5", a line each.
+    pub fn facts(&self) -> String {
+        distance_facts(self.from, self.to)
+    }
+}
+
 impl Place {
     pub fn label(&self) -> String {
         match self {
             Self::Side(side) => side.label(),
             Self::Distance { from, to } => distance_label(*from, *to),
+        }
+    }
+
+    /// What is asked about, and the numbers that make it so, a line each:
+    /// "Angle start: 0", "Angle width: 120".
+    pub fn facts(&self) -> String {
+        match self {
+            Self::Side(side) => side.facts(),
+            Self::Distance { from, to } => distance_facts(*from, *to),
         }
     }
 }

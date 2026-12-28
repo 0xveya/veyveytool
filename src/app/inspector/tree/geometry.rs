@@ -32,7 +32,7 @@ const GROUP_GAP: f32 = 18.;
 /// A narrower chart than this scrolls sideways.
 const MIN_WIDTH: f32 = 640.;
 const PADDING: f32 = 20.;
-pub(super) const LINE_HEIGHT: f32 = 18.;
+pub(in crate::app::inspector) const LINE_HEIGHT: f32 = 18.;
 /// Room under the last row, so it can be moved out from under the circle.
 const BOTTOM: f32 = 260.;
 
@@ -183,17 +183,15 @@ impl Answers {
         }
     }
 
-    /// "Front, under 5 m", or nothing when it is anywhere.
+    /// A line for each of its limits, or nothing when it is anywhere.
     fn label(&self) -> Option<String> {
         let side = self.side.as_ref().filter(|side| !side.is_all_around());
         let far = (self.from > 0. || self.to.is_some()).then(|| {
             let (from, to) = (self.from, self.to);
-            Where::Distance { from, to }.label()
+            Where::Distance { from, to }.facts()
         });
-        match (side.map(Side::label), far) {
-            (Some(side), Some(far)) => Some(format!("{side}, {}", far.to_lowercase())),
-            (side, far) => side.or(far),
-        }
+        let facts: Vec<String> = far.into_iter().chain(side.map(Side::facts)).collect();
+        (!facts.is_empty()).then(|| facts.join("\n"))
     }
 }
 
@@ -250,22 +248,13 @@ struct Question<'a> {
 impl<'a> Question<'a> {
     fn new(so_far: &Answers, answers: &'a [(Where, Plan)]) -> Self {
         let text = match answers.first() {
-            Some((Where::Side(_), _)) => "Where are you?",
-            _ => "How far away?",
-        };
-        // Two of them can be on the same side, only farther round.
-        let name = |place: &Where| {
-            let text = place.label();
-            let same = (answers.iter()).filter(|(other, _)| other.label() == text);
-            match place {
-                Where::Side(side) if same.count() > 1 => format!("{text} {}", side.degrees()),
-                _ => text,
-            }
+            Some((Where::Side(_), _)) => "Angle",
+            _ => "Distance",
         };
         let answers = answers.iter().map(|(place, plan)| {
             let here = so_far.and(place);
             Answer {
-                text: name(place),
+                text: place.facts(),
                 then: match plan {
                     Plan::Pick(range) => Then::Pick(range),
                     Plan::Ask(answers) => Then::Ask(Question::new(&here, answers)),
@@ -301,7 +290,7 @@ impl Answer<'_> {
 }
 
 /// About how wide text of this size is in the font of the app.
-fn text_width(text: &str, size: f32) -> f32 {
+pub(in crate::app::inspector) fn text_width(text: &str, size: f32) -> f32 {
     let units: f32 = (text.chars())
         .map(|c| match c {
             'i' | 'j' | 'l' | 'I' | '.' | ',' | ':' | '\'' | '|' | '!' => 0.3,
@@ -317,23 +306,26 @@ fn text_width(text: &str, size: f32) -> f32 {
 
 /// Height of `text` wrapped to this width.
 fn text_height(text: &str, width: f32) -> f32 {
-    let mut lines = 1.;
-    let mut used = 0.;
-    for word in text.split_whitespace() {
-        let word = text_width(word, 13.);
-        if used > 0. && used + 5. + word > width {
-            lines += 1.;
-            used = 0.;
+    let mut lines = 0.;
+    for line in text.split('\n') {
+        lines += 1.;
+        let mut used = 0.;
+        for word in line.split_whitespace() {
+            let word = text_width(word, 13.);
+            if used > 0. && used + 5. + word > width {
+                lines += 1.;
+                used = 0.;
+            }
+            // A word longer than the line breaks in itself.
+            lines += ((word / width.max(1.)).ceil() - 1.).max(0.);
+            used += word + if used > 0. { 5. } else { 0. };
         }
-        // A word longer than the line breaks in itself.
-        lines += ((word / width.max(1.)).ceil() - 1.).max(0.);
-        used += word + if used > 0. { 5. } else { 0. };
     }
     lines * LINE_HEIGHT
 }
 
 /// Height of a box this wide with `text` wrapped in it.
-fn node_height(text: &str, width: f32) -> f32 {
+pub(in crate::app::inspector) fn node_height(text: &str, width: f32) -> f32 {
     text_height(text, width - PADDING) + 14.
 }
 
@@ -342,7 +334,7 @@ fn node_bottom((_, y, _, h): graph::Rect) -> f32 {
 }
 
 /// How wide what it does is drawn: picture, name and odds.
-fn chip_width((name, picture): &(String, bool), chance: bool) -> f32 {
+pub(in crate::app::inspector) fn chip_width((name, picture): &(String, bool), chance: bool) -> f32 {
     let picture = if *picture { CHIP } else { 0. };
     let odds = if chance { ODDS_WIDTH } else { 0. };
     picture + 8. + (text_width(name, 12.) + 8.).min(NAME_WIDTH) + odds + 8.
@@ -781,7 +773,7 @@ pub(super) fn connectors(
 
 #[cfg(test)]
 mod tests {
-    use super::{Geometry, Level, Part, Tree, What, Words, brief, node_height, parts};
+    use super::{Geometry, LINE_HEIGHT, Level, Part, Tree, What, Words, brief, node_height, parts};
     use veyveytool_inspector::fight::{First, Phase, Range, Side, State};
 
     fn phase(hp_from: f32, hp_to: f32, sides: Vec<Side>) -> Phase {
@@ -954,13 +946,17 @@ mod tests {
         assert_eq!(brief("When it has special effect 18000"), "Effect 18000");
         assert_eq!(brief("When it has Scarlet bloom"), "Scarlet bloom");
         assert_eq!(brief("When you are guarding"), "You are guarding");
-        assert_eq!(brief("After a3024"), "After a3024");
+        assert_eq!(brief("After 3024"), "After 3024");
     }
 
     #[test]
     fn long_text_gets_more_lines() {
         assert_eq!(node_height("Front", 112.), node_height("Behind-left", 112.));
         assert!(node_height("Front-right or Behind-left", 112.) > node_height("Front", 112.));
+        assert_eq!(
+            node_height("a\nb", 112.) - node_height("a", 112.),
+            LINE_HEIGHT
+        );
         assert!(node_height(&"x".repeat(60), 112.) > node_height("x", 112.) * 2.);
     }
 
@@ -981,10 +977,10 @@ mod tests {
         assert_eq!(
             answers.collect::<Vec<_>>(),
             [
-                "Front-right 15°–45°",
-                "Front-right 45°–60°",
-                "Behind-right",
-                "Left"
+                "Angle start: 30\nAngle width: 30",
+                "Angle start: 53\nAngle width: 15",
+                "Angle start: 120\nAngle width: 120",
+                "Angle start: 278\nAngle width: 195"
             ]
         );
     }

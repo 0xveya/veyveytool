@@ -162,11 +162,10 @@ impl Desktop {
                     }))
                     .text_size(dp(12.))
                     .child(
-                        label(side.label())
+                        label(side.facts().replace('\n', ", "))
                             .text_color(rgb(if here { TEXT.get() } else { MUTED.get() }))
                             .when(here, |name| name.font_weight(FontWeight::SEMIBOLD)),
                     )
-                    .child(muted(side.degrees()).text_size(dp(11.)))
                     .when(stops(side), |row| {
                         row.child(div().flex_1()).child(muted("Stops"))
                     }),
@@ -210,7 +209,7 @@ impl Desktop {
                     }))
                     .text_size(dp(12.))
                     .text_color(rgb(color))
-                    .child(range.label()),
+                    .child(range.facts().replace('\n', ", ")),
             )
             .child(
                 row()

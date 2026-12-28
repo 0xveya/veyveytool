@@ -80,6 +80,20 @@ fn collect_preview_animations(
     preview
 }
 
+/// What an act can play, each way once: the attacks and steps that its goals
+/// name.
+fn ways_of(plans: &[Outcome]) -> Vec<Vec<u64>> {
+    let mut ways: Vec<Vec<u64>> = Vec::new();
+    for plan in plans {
+        let named = plan.steps.iter().filter_map(Step::animation);
+        let way: Vec<u64> = named.map(u64::from).collect();
+        if !way.is_empty() && !ways.contains(&way) {
+            ways.push(way);
+        }
+    }
+    ways
+}
+
 /// The attacks of an outcome, without its steps.
 fn attacks_of(outcome: &Outcome) -> Vec<u64> {
     let attacks = outcome.steps.iter().filter_map(|step| match step {
@@ -90,24 +104,47 @@ fn attacks_of(outcome: &Outcome) -> Vec<u64> {
 }
 
 /// `text` with the special effect it asks about told by the attack that gives
-/// it: a phase that starts when Morgott has effect 16200 starts after a3024.
+/// it: a phase that starts when Morgott has effect 16200 starts after 3024.
 pub(super) fn after_attack(text: &str, tree: &Tree) -> Option<String> {
     const HAS: &str = "it has special effect ";
-    let (before, rest) = text.split_once(HAS)?;
-    let digits = rest
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(rest.len());
-    let (effect, after) = rest.split_at(digits);
-    let effect: i64 = effect.parse().ok()?;
-    // Several attacks give effects that say something else than a phase.
-    let [attack] = tree.starts.get(&effect)?.as_slice() else {
-        return None;
-    };
-    Some(match before {
-        "When " => format!("After a{attack}{after}"),
-        "When not (" => format!("Before a{attack}{}", after.strip_prefix(')')?),
-        _ => format!("{before}it did a{attack}{after}"),
-    })
+    const LACKS: &str = "it has no special effect ";
+    let mut out = String::new();
+    let mut rest = text;
+    let mut told = false;
+    loop {
+        let has = rest.find(HAS).map(|at| (at, HAS, "it did"));
+        let lacks = rest.find(LACKS).map(|at| (at, LACKS, "it has not done"));
+        let next = has.into_iter().chain(lacks).min_by_key(|(at, ..)| *at);
+        let Some((at, ask, did)) = next else {
+            out.push_str(rest);
+            return told.then_some(out);
+        };
+        let (before, after) = (&rest[..at], &rest[at + ask.len()..]);
+        let digits = after
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(after.len());
+        let (effect, after) = after.split_at(digits);
+        let attacks = effect
+            .parse()
+            .ok()
+            .and_then(|effect| tree.starts.get(&effect));
+        // Several attacks give effects that say something else than a phase.
+        let Some([attack]) = attacks.map(Vec::as_slice) else {
+            out.push_str(&rest[..at + ask.len() + digits]);
+            rest = after;
+            continue;
+        };
+        told = true;
+        rest = after;
+        match before {
+            "When " if out.is_empty() => out = format!("After {attack}"),
+            "When not (" if out.is_empty() && after.starts_with(')') => {
+                out = format!("Before {attack}");
+                rest = &after[1..];
+            }
+            _ => out.push_str(&format!("{before}{did} {attack}")),
+        }
+    }
 }
 
 impl Desktop {
@@ -181,16 +218,21 @@ impl Desktop {
         }
         let node = tree.acts.get(&act);
         let plans = node.map(|node| node.plan.as_slice()).unwrap_or_default();
-        let mut attacks = plans.first().map(attacks_of).unwrap_or_default();
-        if attacks.is_empty() {
+        let mut ways = ways_of(plans);
+        if plans.is_empty() {
             let act = script.get().acts.iter().find(|source| source.number == act);
             let used = act.into_iter().flat_map(|act| &act.attacks);
-            attacks.extend(used.map(|attack| u64::from(attack.animation)));
+            ways.extend(used.map(|attack| vec![u64::from(attack.animation)]));
         }
-        if attacks.is_empty() {
-            tiles::fallback(plans)
-        } else {
-            self.attack_words(title, data, &attacks)
+        /// More ways than these are only counted.
+        const SHOWN: usize = 2;
+        let words: Vec<String> = (ways.iter().take(SHOWN))
+            .map(|way| self.attack_words(title, data, way))
+            .collect();
+        match ways.len() {
+            0 => tiles::fallback(plans),
+            count if count > SHOWN => format!("{} / +{}", words.join(" / "), count - SHOWN),
+            _ => words.join(" / "),
         }
     }
 
@@ -777,7 +819,7 @@ pub(super) fn hp_phases(tree: &Tree) -> Vec<Phase> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Phase, Tree, collect_preview_animations, hp_phases};
+    use super::{Outcome, Phase, Step, Tree, collect_preview_animations, hp_phases, ways_of};
     use veyveytool_inspector::fight::State;
 
     #[test]
@@ -789,17 +831,26 @@ mod tests {
         let named = |text| super::after_attack(text, &tree);
         assert_eq!(
             named("When it has special effect 16200").as_deref(),
-            Some("After a3024")
+            Some("After 3024")
         );
         assert_eq!(
             named("When not (it has special effect 16200) and you are guarding").as_deref(),
-            Some("Before a3024 and you are guarding")
+            Some("Before 3024 and you are guarding")
         );
         assert_eq!(
             named("First, until it has special effect 16200").as_deref(),
-            Some("First, until it did a3024")
+            Some("First, until it did 3024")
         );
         assert_eq!(named("When it has special effect 7"), None);
+        assert_eq!(
+            named("HP ≤ 80% and it has no special effect 16200 or it has special effect 7")
+                .as_deref(),
+            Some("HP ≤ 80% and it has not done 3024 or it has special effect 7")
+        );
+        assert_eq!(
+            named("it has special effect 7 or it has special effect 16200").as_deref(),
+            Some("it has special effect 7 or it did 3024")
+        );
         assert_eq!(named("Usually"), None);
     }
 
@@ -837,6 +888,26 @@ mod tests {
             labels(vec![state(vec![phase(1., 1.), phase(0., 1.)])]),
             ["Full HP", "Whole fight"]
         );
+    }
+
+    #[test]
+    fn an_act_that_steps_to_either_side_has_two_ways() {
+        let step = |anim| Outcome {
+            chance: 0.5,
+            steps: vec![Step::Move {
+                goal: "SpinStep".into(),
+                anim: Some(anim),
+            }],
+        };
+        let walk = Outcome {
+            chance: 0.1,
+            steps: vec![Step::Move {
+                goal: "ApproachTarget".into(),
+                anim: None,
+            }],
+        };
+        let plans = [step(6003), step(6002), step(6003), walk];
+        assert_eq!(ways_of(&plans), [vec![6003], vec![6002]]);
     }
 
     #[test]

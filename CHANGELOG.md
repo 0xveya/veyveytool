@@ -11,6 +11,8 @@ since your build.
 - Attacks and acts are no longer given names like "Fire shot" or "Steps aside"
   that nobody uses. An act shows the numbers of its animations, a move without
   an attack the script's own word for it, and either shows the name you gave it.
+- The questions in a flowchart are short facts now: "Max distance: 5.5",
+  "Angle start: 0", "HP ≤ 80%", instead of "How far away?" and "Where are you?".
 
 ### Added
 
