@@ -4,7 +4,7 @@ use crate::op::MAXSTACK;
 use anyhow::ensure;
 
 #[inline]
-pub(super) fn is_ident(s: &str) -> bool {
+pub(crate) fn is_ident(s: &str) -> bool {
     let bytes = s.as_bytes();
     let Some(&first) = bytes.first() else {
         return false;

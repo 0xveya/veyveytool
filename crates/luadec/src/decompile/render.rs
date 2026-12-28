@@ -77,6 +77,15 @@ impl Graph {
         }
     }
 
+    /// The blocks that the instructions `code` are in, such as those behind a
+    /// line of the script's text.
+    pub fn blocks_at(&self, code: &std::ops::Range<usize>) -> Vec<usize> {
+        (self.blocks.iter())
+            .filter(|block| block.start < code.end && code.start < block.end)
+            .map(|block| block.id)
+            .collect()
+    }
+
     /// Blocks reachable from the entry (the compiler leaves an implicit
     /// `return` after explicit ones that nothing jumps to).
     pub fn reachable(&self) -> Vec<bool> {

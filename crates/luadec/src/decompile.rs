@@ -227,6 +227,7 @@ struct Ctx<'a, 'arena> {
 }
 
 mod context;
+pub(crate) use context::is_ident;
 use context::looks_numeric;
 
 mod sim;

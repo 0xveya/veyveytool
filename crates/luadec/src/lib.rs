@@ -8,6 +8,7 @@
 //! collected as [`Attack`]s so they can link to animations and notes.
 pub mod chunk;
 mod decompile;
+pub mod lua;
 pub mod op;
 mod simd;
 
