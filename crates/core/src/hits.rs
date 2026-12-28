@@ -77,6 +77,7 @@ impl Preferences {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Overlay {
+    pub local: bool,
     pub on: bool,
     /// The id of the chosen design, empty for the first one.
     pub design: String,

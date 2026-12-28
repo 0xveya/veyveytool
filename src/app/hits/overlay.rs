@@ -4,7 +4,7 @@ use super::{wheel::Swatch, *};
 use crate::import::hits::library;
 use anyhow::Context as _;
 use gpui::{
-    ExternalPaths,
+    ExternalDragPayload, ExternalPaths, FileDragPaths,
     component::{
         input::{Textarea, TextareaState},
         menu::ContextMenuExt as _,
@@ -15,7 +15,7 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use veyveytool_core::hits as core;
 use veyveytool_hits::Color;
-use veyveytool_stream::{Design, FIRST, Feed, Library, PORT, Scene, Stream};
+use veyveytool_stream::{Design, FIRST, Feed, Library, Local, PORT, Scene, Stream};
 use widgets::card_title;
 
 /// Two designs or tiles fit beside each other.
@@ -61,9 +61,9 @@ pub(in crate::app) enum OverlayEdit {
     On(bool),
     /// Take a port that's free.
     OtherPort,
-    CopyAddress,
-    /// Show the page in the browser.
-    Look,
+    File(bool),
+    Copy(Source),
+    Look(Source),
     Choose(String),
     Add,
     Remove(String),
@@ -77,10 +77,18 @@ pub(in crate::app) enum OverlayEdit {
     Reset,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::app) enum Source {
+    File,
+    Server,
+}
+
 #[derive(Default)]
 pub(in crate::app) struct Overlay {
     settings: core::Overlay,
     stream: Option<Stream>,
+    local: Option<Local>,
+    file_problem: Option<String>,
     /// Why there's no page.
     problem: Option<String>,
     designs: Vec<Design>,
@@ -100,6 +108,14 @@ struct Css {
 impl Overlay {
     pub(super) fn settings(&self) -> &core::Overlay {
         &self.settings
+    }
+
+    fn file_problem(&self) -> Option<String> {
+        let written = || {
+            let problem = self.local.as_ref()?.problem()?;
+            Some(format!("Update overlay.html: {problem}"))
+        };
+        self.file_problem.clone().or_else(written)
     }
 
     fn chosen(&self) -> Option<&Design> {
@@ -182,6 +198,10 @@ impl Desktop {
             Ok(settings) => self.hits.overlay.settings = settings,
             Err(error) => self.set_status(format!("Read the overlay: {error:#}"), true),
         }
+        if self.hits.overlay.settings.local {
+            self.read_designs();
+            self.start_file();
+        }
         if self.hits.overlay.settings.on {
             self.start_overlay();
         }
@@ -201,6 +221,20 @@ impl Desktop {
             let design = settings.design.clone();
             self.hits.overlay.settings = settings;
             self.choose_design(&design);
+        }
+    }
+
+    fn start_file(&mut self) {
+        let overlay = &mut self.hits.overlay;
+        overlay.file_problem = None;
+        let Some(design) = overlay.chosen().filter(|design| design.is_own()) else {
+            return;
+        };
+        let local = veyveytool_storage::data_dir()
+            .and_then(|folder| Local::new(folder.join("obs"), design));
+        match local {
+            Ok(local) => overlay.local = Some(local),
+            Err(error) => overlay.file_problem = Some(format!("Write overlay.html: {error:#}")),
         }
     }
 
@@ -231,10 +265,15 @@ impl Desktop {
 
     /// Show open pages how it's going. What they show already isn't sent
     /// again.
-    pub(super) fn feed_overlay(&mut self) {
-        let Some(stream) = &self.hits.overlay.stream else {
+    pub(in crate::app) fn feed_overlay(&mut self) {
+        // Before that there's no run, and the file still shows the last one.
+        if !self.persistence.stores_loaded {
             return;
-        };
+        }
+        let overlay = &self.hits.overlay;
+        if overlay.stream.is_none() && overlay.local.is_none() {
+            return;
+        }
         let scene = self.hit_run().map(|run| {
             let tally = self.hits.board.get(&run.key);
             let at = tally.position(run).min(run.splits.len().saturating_sub(1));
@@ -254,7 +293,20 @@ impl Desktop {
             }
             scene
         });
-        stream.show(scene.unwrap_or_default());
+        let scene = scene.unwrap_or_default();
+        if let Some(stream) = &overlay.stream {
+            if overlay.local.is_none() {
+                stream.show(scene);
+                return;
+            }
+            stream.show(scene.clone());
+        }
+        let overlay = &mut self.hits.overlay;
+        if let Some(design) = overlay.chosen().cloned()
+            && let Some(local) = &mut overlay.local
+        {
+            local.show(scene, &design);
+        }
     }
 
     pub(super) fn overlay_color(&self, ink: Ink) -> (Color, bool) {
@@ -313,6 +365,7 @@ impl Desktop {
         if let Err(error) = result {
             self.set_status(format!("Save the design: {error:#}"), true);
         }
+        self.feed_overlay();
     }
 
     fn choose_design(&mut self, id: &str) {
@@ -323,7 +376,15 @@ impl Desktop {
         if let Some(stream) = &overlay.stream {
             stream.choose(id);
         }
+        if overlay.settings.local {
+            if !overlay.chosen().is_some_and(Design::is_own) {
+                overlay.local = None;
+            } else if overlay.local.is_none() {
+                self.start_file();
+            }
+        }
         self.save_overlay();
+        self.feed_overlay();
     }
 
     pub(in crate::app) fn add_designs(&mut self, pages: Vec<PathBuf>, cx: &mut Context<Self>) {
@@ -350,6 +411,45 @@ impl Desktop {
             });
         })
         .detach();
+    }
+
+    fn use_source(&mut self, source: Source, preview: bool, cx: &mut Context<Self>) {
+        let overlay = &mut self.hits.overlay;
+        let text = match source {
+            Source::File => {
+                if overlay.local.is_none() {
+                    overlay.settings.local = true;
+                    self.start_file();
+                    self.save_overlay();
+                    self.feed_overlay();
+                }
+                let Some(local) = &self.hits.overlay.local else {
+                    return;
+                };
+                if preview {
+                    cx.open_with_system(&local.path());
+                    return;
+                }
+                local.path().display().to_string()
+            }
+            Source::Server => {
+                if overlay.stream.is_none() {
+                    overlay.settings.on = true;
+                    self.start_overlay();
+                    self.save_overlay();
+                }
+                let Some(stream) = &self.hits.overlay.stream else {
+                    return;
+                };
+                if preview {
+                    cx.open_url(&stream.address());
+                    return;
+                }
+                stream.address()
+            }
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        self.set_status(format!("Copied {text}"), false);
     }
 
     pub(super) fn edit_overlay(
@@ -382,16 +482,17 @@ impl Desktop {
                 self.start_overlay();
                 self.save_overlay();
             }
-            OverlayEdit::CopyAddress => {
-                if let Some(stream) = &overlay.stream {
-                    cx.write_to_clipboard(ClipboardItem::new_string(stream.address()));
-                    self.set_status("Copied the overlay's address".into(), false);
+            OverlayEdit::File(on) => {
+                overlay.settings.local = on;
+                overlay.local = None;
+                overlay.file_problem = None;
+                if on {
+                    self.start_file();
                 }
+                self.save_overlay();
             }
-            OverlayEdit::Look => {
-                if let Some(stream) = &overlay.stream {
-                    cx.open_url(&stream.address());
-                }
+            OverlayEdit::Copy(source) | OverlayEdit::Look(source) => {
+                self.use_source(source, matches!(edit, OverlayEdit::Look(_)), cx);
             }
             OverlayEdit::Choose(id) => self.choose_design(&id),
             OverlayEdit::Add => self.ask_for_page(cx),
@@ -470,67 +571,106 @@ impl Desktop {
         is_open
     }
 
-    /// Where the page is and who has it open.
-    fn overlay_address(&self, cx: &Context<Self>) -> Option<Div> {
-        let act = |edit| Action::Hits(HitsAction::Overlay(edit));
+    fn obs_sources(&self, cx: &Context<Self>) -> Div {
         let overlay = &self.hits.overlay;
-        if let Some(problem) = &overlay.problem {
-            let other = act(OverlayEdit::OtherPort);
-            return Some(
-                column()
-                    .gap_2()
-                    .child(label(problem.clone()).text_color(BAD.rgb()))
-                    .child(row().child(self.button(
-                        "overlay-port",
-                        "Use another port",
-                        other,
-                        true,
+        let act = |edit| Action::Hits(HitsAction::Overlay(edit));
+        let source = |kind, name: &'static str, on, change, enabled| {
+            row()
+                .gap_1()
+                .child(label(name).flex_1())
+                .child(
+                    self.icon_button(
+                        format!("copy-{name}"),
+                        "copy",
+                        if kind == Source::File {
+                            "Copy the local file path"
+                        } else {
+                            "Copy the server URL"
+                        },
+                        act(OverlayEdit::Copy(kind)),
+                        enabled,
                         cx,
-                    ))),
+                    )
+                    .small(),
+                )
+                .child(
+                    self.icon_button(
+                        format!("preview-{name}"),
+                        "open",
+                        "Preview in browser",
+                        act(OverlayEdit::Look(kind)),
+                        enabled,
+                        cx,
+                    )
+                    .small(),
+                )
+                .when(enabled, |row| {
+                    row.child(self.setting_switch(name, name, on, act(change), cx))
+                })
+        };
+        let settings = &overlay.settings;
+        let own = overlay.chosen().is_some_and(Design::is_own);
+        let file = source(
+            Source::File,
+            "Local file",
+            settings.local,
+            OverlayEdit::File(!settings.local),
+            own,
+        );
+        let file = column()
+            .gap_1()
+            .child(file)
+            .when(!own, |file| {
+                file.child(muted("Server only for imported designs"))
+            })
+            .when_some(overlay.local.as_ref(), |file, local| {
+                file.child(
+                    div()
+                        .id("drag-html")
+                        .cursor_grab()
+                        .child(muted("overlay.html"))
+                        .on_drag(local.path(), |path, _, _, cx| {
+                            cx.new(|_| ExternalPaths([path.clone()].into_iter().collect()))
+                        })
+                        .external_drag_payload(|path: &PathBuf, _, _| {
+                            Some(ExternalDragPayload::Files(FileDragPaths::new([(
+                                path.clone(),
+                                false,
+                            )])))
+                        }),
+                )
+            })
+            .when_some(overlay.file_problem(), |file, error| {
+                file.child(label(error).text_color(BAD.rgb()))
+            });
+        let server = source(
+            Source::Server,
+            "Local server",
+            settings.on,
+            OverlayEdit::On(!settings.on),
+            true,
+        );
+        let mut server = column().gap_1().child(server);
+        if let Some(problem) = &overlay.problem {
+            server = server
+                .child(label(problem.clone()).text_color(BAD.rgb()))
+                .child(self.button(
+                    "overlay-port",
+                    "Use another port",
+                    act(OverlayEdit::OtherPort),
+                    true,
+                    cx,
+                ));
+        } else if let Some(stream) = &overlay.stream {
+            let open = stream.connected();
+            server = server.child(
+                row()
+                    .gap_2()
+                    .child(muted(stream.address()))
+                    .child(muted(format!("{open} open"))),
             );
         }
-        let stream = overlay.stream.as_ref()?;
-        let open = stream.connected();
-        let (color, state) = match open {
-            0 => (MUTED.get(), "Not open anywhere".to_owned()),
-            1 => (0x5c_c98a, "Open in 1 place".to_owned()),
-            open => (0x5c_c98a, format!("Open in {open} places")),
-        };
-        let address = row()
-            .h(dp(36.))
-            .pl_3()
-            .pr_1()
-            .gap_1()
-            .rounded(dp(8.))
-            .bg(SURFACE.rgb())
-            .child(label(stream.address()).flex_1().truncate())
-            .child(
-                self.icon_button(
-                    "overlay-copy",
-                    "copy",
-                    "Copy for a browser source in OBS",
-                    act(OverlayEdit::CopyAddress),
-                    true,
-                    cx,
-                )
-                .small(),
-            )
-            .child(
-                self.icon_button(
-                    "overlay-open",
-                    "open",
-                    "Look at it in the browser",
-                    act(OverlayEdit::Look),
-                    true,
-                    cx,
-                )
-                .small(),
-            );
-        let state = row()
-            .gap_2()
-            .child(div().size(dp(8.)).rounded_full().bg(rgb(color)))
-            .child(muted(state));
-        Some(column().gap_2().child(address).child(state))
+        column().gap_2().child(file).child(server)
     }
 
     fn design_tile(&self, design: &Design, is_chosen: bool, cx: &Context<Self>) -> AnyElement {
@@ -735,14 +875,8 @@ impl Desktop {
         let accent = ACCENT.get();
         let head = row()
             .gap_2()
-            .child(card_title("Overlay").flex_1())
-            .child(self.setting_switch(
-                "overlay-on",
-                "Overlay",
-                overlay.settings.on,
-                act(OverlayEdit::On(!overlay.settings.on)),
-                cx,
-            ))
+            .child(card_title("OBS").flex_1())
+            .child(muted(source_size(chosen.as_ref())))
             .child(
                 self.icon_button(
                     "overlay-close",
@@ -814,11 +948,36 @@ impl Desktop {
                 this.add_designs(paths.paths().to_vec(), cx);
             }))
             .child(head)
-            .children((self.overlay_address(cx)).map(|part| part.flex_shrink_0()))
+            .child(self.obs_sources(cx).flex_shrink_0())
             .child(designs.flex_shrink_0())
             .children((settings.into_iter().flatten()).map(|part| part.flex_shrink_0()))
             .into_any_element()
     }
+}
+
+/// Leave room for the title, totals and finish as well as all requested rows.
+fn source_size(design: Option<&Design>) -> String {
+    let Some(design) = design else {
+        return String::new();
+    };
+    let style = design.whole_style();
+    let size = style["size"].as_u64().unwrap_or(20).clamp(8, 100);
+    let (width, height) = if !design.is_own() {
+        (
+            style["overlayWidth"].as_u64().unwrap_or(480),
+            style["overlayHeight"].as_u64().unwrap_or(720),
+        )
+    } else if design.id == "bar" {
+        (size * 36, size * 3)
+    } else {
+        let rows = style["rows"]
+            .as_u64()
+            .filter(|n| *n > 0)
+            .unwrap_or(16)
+            .min(40);
+        (size * 26, size * (rows * 2 + 10))
+    };
+    format!("{width} × {height}")
 }
 
 /// A design in small, in its colors.
@@ -901,6 +1060,20 @@ mod tests {
     use super::{Color, Feed, Ink, Library, add_page, color, mix};
     use serde_json::json;
     use std::fs;
+
+    #[test]
+    fn source_size_tracks_the_design() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::new(dir.path());
+        let mut pink = library.get("pink").unwrap();
+        assert_eq!(super::source_size(Some(&pink)), "520 × 680");
+        pink.style = json!({"size": 24, "rows": 20});
+        assert_eq!(super::source_size(Some(&pink)), "624 × 1200");
+        assert_eq!(
+            super::source_size(Some(&library.get("bar").unwrap())),
+            "864 × 72"
+        );
+    }
 
     #[test]
     fn pages_are_told_apart_and_named() {

@@ -1,8 +1,18 @@
 # veyveytool-stream
 
-Shows a run on stream. The streaming software gets one address,
-`http://127.0.0.1:16222/`, and never has to be touched again: the design, the
-run and the looks are chosen in the app and every open page follows at once.
+In Hits, open **OBS overlay**. Add a Browser source in OBS and use the size
+shown beside OBS. Copy or preview either source to turn it on.
+
+- **Local file** works without a server. Check Local file in OBS and paste the
+  path to `overlay.html`. Leave `run.js` beside it. The page reads that snapshot
+  four times a second and keeps showing it even if OBS opens before the app.
+  Only the built-in designs run as local files.
+- **Local server** also works with imported designs. Leave Local file unchecked
+  and paste the URL (normally `http://127.0.0.1:16222/`). If the port is taken,
+  choose **Use another port** and copy the new URL. The app remembers the port.
+  An open page keeps its last frame and reconnects when the app returns.
+  If OBS tried to load the URL while the app was closed, refresh the source
+  after starting the app.
 
 - `Stream` serves the page, to this computer only. The page holds one
   WebSocket and connects again by itself when veyveytool was closed.

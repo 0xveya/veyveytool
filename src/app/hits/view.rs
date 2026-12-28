@@ -250,7 +250,12 @@ impl Desktop {
                         .selected(is_open)
                 };
                 tools
-                    .child(side("hits-overlay", "broadcast", "Overlay", Side::Overlay))
+                    .child(side(
+                        "hits-overlay",
+                        "broadcast",
+                        "OBS overlay",
+                        Side::Overlay,
+                    ))
                     .child(side("hits-look", "tune", "Look", Side::Look))
             })
             .child(self.hits_menu(cx));

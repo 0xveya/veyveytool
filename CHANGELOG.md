@@ -6,6 +6,11 @@ since your build.
 
 ## 0.7.5 — 2026-12-30
 
+### Added
+
+- In Hits, copy a local HTML file path or a server address for OBS, preview
+  the overlay and see the browser source size. The file needs no server.
+
 ### Changed
 
 - Hits shows which run counts automatically, with Previous split and the

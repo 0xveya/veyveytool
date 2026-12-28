@@ -584,6 +584,8 @@ impl Desktop {
         self.restore_cameras(session.cameras);
         self.saves.sources.handled.extend(session.imported);
         self.persistence.stores_loaded = true;
+        // Nothing else does without an attached game.
+        self.feed_overlay();
         for feature in &mut self.workspace.features {
             let page = self.panes.pages.page(feature.context);
             feature.load_layout(&self.panes.layouts, page.hidden_panes());
