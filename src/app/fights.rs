@@ -229,7 +229,7 @@ fn clock(ticks: Ticks) -> String {
 }
 
 /// Where recorded fights are. Previews of the page have invented ones.
-fn store(invented: bool) -> anyhow::Result<Option<&'static Fights>> {
+pub(super) fn store(invented: bool) -> anyhow::Result<Option<&'static Fights>> {
     if !invented {
         return veyveytool_storage::fights_if_any();
     }

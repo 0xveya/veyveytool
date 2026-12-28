@@ -182,6 +182,7 @@ impl Desktop {
             Field::HitRuns => (self.hits.picker.as_ref())
                 .map(|picker| picker.query.clone())
                 .unwrap_or_default(),
+            Field::HomeBosses => self.home.boss_filter.clone(),
             Field::WorkspaceName(id) => self
                 .workspaces
                 .store
@@ -209,6 +210,7 @@ impl Desktop {
             Field::Saves => "",
             Field::SavesFilter => "Filter",
             Field::HitRuns => "Search runs",
+            Field::HomeBosses => "Find a boss",
             Field::HotkeyValue(_) => "Value",
             Field::Hotkey => "Ctrl+Alt+F1 (empty to unbind)",
             Field::Palette => "Search features, games, commands…",
@@ -255,6 +257,10 @@ impl Desktop {
                 if let Some(picker) = &mut self.hits.picker {
                     picker.search(value);
                 }
+                return;
+            }
+            Field::HomeBosses => {
+                self.home.boss_filter = value;
                 return;
             }
             Field::Camera(draft) => {

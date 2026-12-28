@@ -1,4 +1,5 @@
 //! Home: one of a few screens, chosen in its header.
+mod bosses;
 mod recent;
 mod runs;
 mod status;
@@ -18,6 +19,7 @@ fn screen_icon(screen: Screen) -> &'static str {
         Screen::Runs => "hits",
         Screen::Recent => "play",
         Screen::Workspace => "dashboard",
+        Screen::Bosses => "target",
     }
 }
 
@@ -45,12 +47,14 @@ impl Desktop {
         self.start_saves(cx);
         #[cfg(feature = "inspector")]
         self.ensure_notes(cx);
+        self.remember_boss(cx);
         let screen = self.home.settings.screen;
         let room = scale::units(window.viewport_size().width) - self.sidebar_width(window);
         let body = match screen {
             Screen::Runs => self.home_runs(room, cx),
             Screen::Recent => self.home_recent(room, cx),
             Screen::Workspace => self.home_panes(window, cx),
+            Screen::Bosses => self.home_bosses(room, window, cx),
         };
         let header = page_header()
             .child(page_title("Home"))

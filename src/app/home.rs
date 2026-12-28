@@ -10,12 +10,20 @@ use veyveytool_core::{
 use veyveytool_runs::Run;
 use veyveytool_saves::EntryId;
 
+mod bosses;
+
+pub(super) use bosses::{Listed, Record};
+
 #[derive(Default)]
 pub(super) struct HomeState {
     pub(super) settings: Home,
     pub(super) recent: Recent,
     /// The run that's looked at, if it isn't the one that's counted.
     pub(super) run: Option<String>,
+    /// The boss that's looked at, in each game.
+    pub(super) bosses: HashMap<Game, String>,
+    pub(super) boss_filter: String,
+    known: bosses::Known,
     /// A save to load as soon as the saves of its game are open.
     wanted: Option<Wanted>,
     /// How often the saves of its game may still be asked for.
@@ -71,6 +79,8 @@ pub(super) enum HomeAction {
     /// This workspace is Home from now on, or a new one.
     UseWorkspace(Option<u64>),
     PickWorkspace,
+    Boss(Game, String),
+    PractiseBoss(Game, String),
 }
 
 pub(super) fn now_ms() -> u64 {
@@ -87,6 +97,7 @@ pub(super) fn thing_icon(thing: &Thing) -> &'static str {
         Thing::Workspace(_) => "dashboard",
         Thing::Save(_) => "saves",
         Thing::Note(_) => "edit",
+        Thing::Boss { .. } => "target",
     }
 }
 
@@ -198,6 +209,10 @@ impl Desktop {
                 });
                 self.open_picker(items, "Use a workspace as Home…", window, cx);
             }
+            HomeAction::Boss(game, name) => {
+                self.home.bosses.insert(game, name);
+            }
+            HomeAction::PractiseBoss(game, name) => self.practise_boss(game, &name, window, cx),
         }
         cx.notify();
     }
@@ -519,7 +534,12 @@ impl Desktop {
         if let Some(Thing::Save(place)) = of(|thing| matches!(thing, Thing::Save(_))) {
             self.want_save(Wanted::Place(place), cx);
         }
+        // One page is open at the end. The others are chosen on theirs.
+        if let Some(boss) = of(|thing| matches!(thing, Thing::Boss { .. })) {
+            self.open_thing(&boss, window, cx);
+        }
         let page = of(|thing| matches!(thing, Thing::Workspace(_)))
+            .or_else(|| of(|thing| matches!(thing, Thing::Boss { .. })))
             .or_else(|| of(|thing| matches!(thing, Thing::Run(_))))
             .or_else(|| of(|thing| matches!(thing, Thing::Note(_))));
         if let Some(page) = page {
@@ -549,6 +569,11 @@ impl Desktop {
                     self.action(Action::OpenNote(key, None), window, cx);
                 }
             }
+            Thing::Boss { game, key, name } => {
+                if let Some(game) = game_by_id(game) {
+                    self.open_boss(game, key, name, window, cx);
+                }
+            }
         }
     }
 
@@ -566,6 +591,7 @@ impl Desktop {
             }
             #[cfg(not(feature = "inspector"))]
             Thing::Note(Note::Strategy(..)) => None,
+            Thing::Boss { game, .. } => game_by_id(game),
         }
     }
 
@@ -587,6 +613,7 @@ impl Desktop {
                 let key = self.note_key(note)?;
                 self.note_title(&key)
             }
+            Thing::Boss { name, .. } => Some(name.clone()),
         }
     }
 

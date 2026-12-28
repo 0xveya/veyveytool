@@ -18,16 +18,19 @@ pub enum Screen {
     Recent,
     /// A workspace.
     Workspace,
+    /// A boss to pick, with everything there is for it.
+    Bosses,
 }
 
 impl Screen {
-    pub const ALL: [Self; 3] = [Self::Runs, Self::Recent, Self::Workspace];
+    pub const ALL: [Self; 4] = [Self::Runs, Self::Recent, Self::Workspace, Self::Bosses];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Runs => "Runs",
             Self::Recent => "Carry on",
             Self::Workspace => "Workspace",
+            Self::Bosses => "Bosses",
         }
     }
 }
@@ -94,6 +97,13 @@ pub enum Thing {
     Workspace(u64),
     Save(SavePlace),
     Note(Note),
+    Boss {
+        /// Id of the game.
+        game: String,
+        /// Tells it from others with its name.
+        key: String,
+        name: String,
+    },
 }
 
 impl Thing {
@@ -210,8 +220,8 @@ mod tests {
 
     #[test]
     fn an_older_file_keeps_the_defaults_for_the_rest() {
-        let mut home: Home = toml::from_str("screen = \"recent\"").unwrap();
-        assert_eq!(home.screen, Screen::Recent);
+        let mut home: Home = toml::from_str("screen = \"bosses\"").unwrap();
+        assert_eq!(home.screen, Screen::Bosses);
         assert!(home.loads_save);
         home.workspaces.insert("er".into(), 3);
         let again: Home = toml::from_str(&toml::to_string(&home).unwrap()).unwrap();

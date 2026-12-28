@@ -6,7 +6,10 @@ use veyveytool_core::home::{Thing, Used, ago};
 const LISTED: usize = 5;
 /// What some of them are called, one of them, and which they are.
 type Kind = (&'static str, &'static str, fn(&Thing) -> bool);
-const KINDS: [Kind; 4] = [
+const KINDS: [Kind; 5] = [
+    ("Bosses", "Boss", |thing| {
+        matches!(thing, Thing::Boss { .. })
+    }),
     ("Runs", "Run", |thing| matches!(thing, Thing::Run(_))),
     ("Saves", "Save", |thing| matches!(thing, Thing::Save(_))),
     ("Workspaces", "Workspace", |thing| {
@@ -19,17 +22,21 @@ impl Desktop {
     pub(super) fn home_recent(&mut self, room: f32, cx: &mut Context<Self>) -> AnyElement {
         let things = self.to_carry_on();
         if things.is_empty() {
-            let show = Action::Home(HomeAction::Show(Screen::Runs));
+            let open = |id: &'static str, text: &'static str, screen| {
+                let show = Action::Home(HomeAction::Show(screen));
+                self.button(id, text, show, true, cx)
+            };
             return nothing(
                 "Nothing to go on with yet",
-                [self
-                    .button("home-to-runs", "Pick a run", show, true, cx)
-                    .primary()],
+                [
+                    open("home-to-bosses", "Pick a boss", Screen::Bosses).primary(),
+                    open("home-to-runs", "Pick a run", Screen::Runs),
+                ],
             )
             .into_any_element();
         }
         let is_wide = room >= WIDE;
-        let hero = self.home_carry_on(&things, cx);
+        let hero = self.home_carry_on(&things, room, cx);
         let now = state::now_ms();
         let used: Vec<Used> = self.home.recent.iter().cloned().collect();
         let mut lists = Vec::new();
@@ -63,7 +70,34 @@ impl Desktop {
     }
 
     /// The last things together, with one button for all of them.
-    fn home_carry_on(&self, things: &[Thing], cx: &Context<Self>) -> Div {
+    fn home_carry_on(&mut self, things: &[Thing], room: f32, cx: &mut Context<Self>) -> Div {
+        /// From this width on, the picture is beside the rest.
+        const BESIDE: f32 = 440.;
+        let is_wide = room >= BESIDE;
+        let boss = things.iter().find_map(|thing| match thing {
+            Thing::Boss { game, key, name } => {
+                Some((state::game_by_id(game)?, key.clone(), name.clone()))
+            }
+            _ => None,
+        });
+        #[cfg(feature = "inspector")]
+        if let Some(game) = things.iter().find_map(|thing| self.game_of(thing)) {
+            self.ensure_bosses(game, cx);
+        }
+        // Without one, the boss that is next in the run.
+        let next = || {
+            things.iter().find_map(|thing| {
+                let Thing::Run(key) = thing else {
+                    return None;
+                };
+                let run = self.saves.runs.get(key)?;
+                let (at, game) = self.split_now(run);
+                let boss = self.boss_of_split(game?, &run.splits.get(at)?.name)?;
+                Some((game?, boss.key?, boss.name))
+            })
+        };
+        let boss = boss.or_else(next);
+        let picture = boss.and_then(|(game, key, _)| self.home_boss_picture(game, &key, cx));
         let mut things: Vec<_> = things.iter().collect();
         things.sort_by_key(|thing| KINDS.iter().position(|(.., is_kind)| is_kind(thing)));
         let lines = things.iter().filter_map(|thing| {
@@ -103,21 +137,40 @@ impl Desktop {
             .primary()
             .large()
             .icon(icon("play"));
-        div().flex().rounded_lg().bg(SURFACE.rgb()).child(
-            column()
-                .flex_1()
-                .p_5()
-                .gap_3()
-                .child(
-                    label(game.map_or_else(|| "Carry on".into(), |game| game.to_string()))
-                        .text_size(dp(24.))
-                        .line_height(dp(30.))
-                        .font_weight(FontWeight::SEMIBOLD),
-                )
-                .child(column().mx(dp(-8.)).children(lines))
-                .child(div().flex_1())
-                .child(row().child(go)),
-        )
+        div()
+            .flex()
+            .when(!is_wide, |s| s.flex_col())
+            .rounded_lg()
+            .overflow_hidden()
+            .bg(SURFACE.rgb())
+            .children(picture.map(|picture| {
+                let picture = picture.rounded_none();
+                if is_wide {
+                    // As high as what's beside it.
+                    picture
+                        .rounded_l_lg()
+                        .w(dp((room * 0.4).min(400.)))
+                        .h_auto()
+                        .min_h(dp(300.))
+                } else {
+                    picture.rounded_t_lg().w_full().h(dp(200.))
+                }
+            }))
+            .child(
+                column()
+                    .flex_1()
+                    .p_5()
+                    .gap_3()
+                    .child(
+                        label(game.map_or_else(|| "Carry on".into(), |game| game.to_string()))
+                            .text_size(dp(24.))
+                            .line_height(dp(30.))
+                            .font_weight(FontWeight::SEMIBOLD),
+                    )
+                    .child(column().mx(dp(-8.)).children(lines))
+                    .child(div().flex_1())
+                    .child(row().child(go)),
+            )
     }
 
     fn home_used_row(&self, used: &Used, now: u64, cx: &Context<Self>) -> Option<AnyElement> {

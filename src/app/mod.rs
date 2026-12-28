@@ -264,6 +264,8 @@ enum Field {
     SavesFilter,
     /// The list of runs in the Hits tab.
     HitRuns,
+    /// The bosses on Home.
+    HomeBosses,
 }
 struct NotesEntry {
     state: Entity<gpui::component::input::TextareaState>,

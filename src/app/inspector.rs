@@ -15,6 +15,8 @@ mod fight;
 mod flowchart;
 mod forms;
 pub(super) use forms::Wanted;
+mod home;
+pub(super) use home::Bosses;
 mod installations;
 pub(super) use installations::FolderAction;
 mod graph;
