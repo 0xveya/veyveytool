@@ -91,7 +91,7 @@ fn a_name_hides_no_other() {
         .iter()
         .map(|local| &*local.name)
         .collect();
-    assert_eq!(names, ["distance", "distance2", "distance", "v4"]);
+    assert_eq!(names, ["distance", "distance2", "distance", "_"]);
 }
 
 #[test]

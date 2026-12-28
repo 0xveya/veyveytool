@@ -61,7 +61,7 @@ function loops(arg0)
         next(arg0)
     end
     repeat
-        local v5 = step(arg0)
+        local _ = step(arg0)
     until count > 3 or arg0.done
 end
 
@@ -78,4 +78,14 @@ function empty(arg0)
         v1 = 703
     end
     print(arg0)
+end
+
+function discard(_, arg1)
+    local _, _, _ = 0, 0, 0
+    use(arg1)
+end
+
+function keep(arg0)
+    local v1 = 1
+    _(arg0)
 end

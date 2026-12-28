@@ -13,6 +13,8 @@ since your build.
   it, until you pick one.
 - The Script tab is part of Lua: "Whole script" shows all of it, to copy or
   save.
+- Lua groups unused constants on one line and shows unused, unnamed arguments
+  and variables as `_`.
 
 ## 0.7.2 — 2026-12-30
 

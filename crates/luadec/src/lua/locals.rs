@@ -237,6 +237,7 @@ fn value(value: &Expr) -> Option<Suggestion> {
 /// The names found for the variables of a function.
 struct Found {
     names: Vec<Option<Suggestion>>,
+    referenced: Vec<bool>,
     globals: FxHashSet<Name>,
     /// The functions made in it.
     inner: Vec<usize>,
@@ -356,12 +357,8 @@ impl Found {
                     self.expr(value);
                 }
             }),
-            Expr::Nil
-            | Expr::Bool(_)
-            | Expr::Number(_)
-            | Expr::String(_)
-            | Expr::Local(_)
-            | Expr::Upvalue(_) => {}
+            Expr::Local(local) => self.referenced[*local] = true,
+            Expr::Nil | Expr::Bool(_) | Expr::Number(_) | Expr::String(_) | Expr::Upvalue(_) => {}
         }
     }
 }
@@ -373,6 +370,7 @@ struct Giving<'a> {
     /// Names that belong to something else in the function.
     taken: &'a FxHashSet<Name>,
     locals: &'a mut [super::Local],
+    group_unused: bool,
     /// The variables that can be seen.
     seen: Vec<usize>,
 }
@@ -400,18 +398,21 @@ impl Giving<'_> {
         self.seen.push(local);
     }
 
-    fn block(&mut self, block: &Block, with: &[usize]) {
+    fn block(&mut self, block: &mut Block, with: &[usize]) {
         let outside = self.seen.len();
         with.iter().for_each(|local| self.declare(*local));
-        for stat in block {
-            match &stat.kind {
+        for stat in &mut *block {
+            match &mut stat.kind {
                 StatKind::Local { locals, .. } => {
                     locals.iter().for_each(|local| self.declare(*local));
                 }
                 StatKind::LocalFunction { local, .. } => self.declare(*local),
                 StatKind::If { arms, otherwise } => {
-                    arms.iter().for_each(|arm| self.block(&arm.body, &[]));
-                    otherwise.iter().for_each(|block| self.block(block, &[]));
+                    arms.iter_mut()
+                        .for_each(|arm| self.block(&mut arm.body, &[]));
+                    otherwise
+                        .iter_mut()
+                        .for_each(|block| self.block(block, &[]));
                 }
                 StatKind::While { body, .. } | StatKind::Repeat { body, .. } => {
                     self.block(body, &[]);
@@ -423,6 +424,38 @@ impl Giving<'_> {
             }
         }
         self.seen.truncate(outside);
+        if self.group_unused {
+            block.dedup_by(|next, previous| self.group(next, previous));
+        }
+    }
+
+    /// Keep the registers, but give a run of unused constants one line.
+    fn group(&self, next: &mut Stat, previous: &mut Stat) -> bool {
+        let StatKind::Local { locals, values } = &mut previous.kind else {
+            return false;
+        };
+        let StatKind::Local {
+            locals: more,
+            values: given,
+        } = &mut next.kind
+        else {
+            return false;
+        };
+        let unused = |local: &usize| &*self.locals[*local].name == "_";
+        let constant = |value: &Expr| matches!(value, Expr::Number(_) | Expr::Bool(_));
+        if locals.len() >= 8
+            || locals.len() != values.len()
+            || more.len() != 1
+            || given.len() != 1
+            || !locals.iter().chain(&*more).all(unused)
+            || !values.iter().chain(&*given).all(constant)
+        {
+            return false;
+        }
+        locals.append(more);
+        values.append(given);
+        previous.code.end = next.code.end;
+        true
     }
 }
 
@@ -431,6 +464,7 @@ pub(super) fn name(functions: &mut [Function]) {
     let read = functions.iter().map(|function| {
         let mut found = Found {
             names: vec![None; function.locals.len()],
+            referenced: vec![false; function.locals.len()],
             globals: FxHashSet::default(),
             inner: Vec::new(),
         };
@@ -453,22 +487,25 @@ pub(super) fn name(functions: &mut [Function]) {
                 .extend(nested[inner - index - 1].globals.iter().cloned());
         }
     }
+    let discard: Name = "_".into();
     for (index, found) in all.into_iter().enumerate() {
         let function = &functions[index];
-        if !found.names.iter().any(Option::is_some) {
+        if function.locals.is_empty() {
             continue;
         }
         let Found {
             mut names,
+            mut referenced,
             globals: mut taken,
             inner,
         } = found;
         // The functions inside know a variable they use by its name.
         let used = inner.iter().flat_map(|inner| &functions[*inner].upvalues);
         let used: FxHashSet<&Name> = used.collect();
-        for (local, name) in function.locals.iter().zip(&mut names) {
+        for (index, (local, name)) in function.locals.iter().zip(&mut names).enumerate() {
             if local.known || used.contains(&local.name) {
                 *name = None;
+                referenced[index] = true;
             }
             if name.is_none() {
                 taken.insert(local.name.clone());
@@ -476,13 +513,27 @@ pub(super) fn name(functions: &mut [Function]) {
         }
         taken.extend(function.upvalues.iter().cloned());
         let function = &mut functions[index];
+        // An underscore may itself be a global, an upvalue or a real name.
+        let mut group_unused = false;
+        if !taken.contains("_") {
+            for (index, local) in function.locals.iter_mut().enumerate() {
+                if !referenced[index] && names[index].is_none() {
+                    local.name = discard.clone();
+                    group_unused = true;
+                }
+            }
+            if group_unused {
+                taken.insert(discard.clone());
+            }
+        }
         let mut giving = Giving {
             found: names,
             taken: &taken,
             locals: &mut function.locals,
+            group_unused,
             seen: Vec::new(),
         };
         let parameters: Vec<usize> = (0..function.params).collect();
-        giving.block(&function.body, &parameters);
+        giving.block(&mut function.body, &parameters);
     }
 }
