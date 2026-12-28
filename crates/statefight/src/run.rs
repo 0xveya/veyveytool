@@ -19,9 +19,10 @@ const DODGE: f64 = 1.0;
 const TICK: f64 = 0.5;
 /// Standing around for longer is waiting for you to do something.
 const PATIENCE: f64 = 12.0;
-/// Walking for longer is getting somewhere, which the distance asked about
-/// never does.
+/// The same while it moves without getting closer.
 const WALK: f64 = 6.0;
+/// Closer than this it only runs into you.
+const NEAR: f64 = 0.5;
 /// A fight in which it still has not attacked by then is one where it does not.
 const SOON: f64 = 10.0;
 /// The most hits and steps that follow one another. More is a loop.
@@ -126,6 +127,17 @@ enum Value {
     Ongoing,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+enum Walks {
+    #[default]
+    No,
+    /// To the side, or away.
+    About,
+    /// Towards you. It gets there: how long that takes depends on how fast it
+    /// is, which no script says.
+    Closer,
+}
+
 #[derive(Clone, Debug)]
 struct Frame {
     group: i64,
@@ -135,7 +147,9 @@ struct Frame {
     registers: [Value; 8],
     /// What the group called in this state returned.
     result: Option<f64>,
-    walks: bool,
+    walks: Walks,
+    /// Whether it turns to you, which it gets done like it gets to you.
+    turns: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -154,6 +168,10 @@ pub(crate) struct Path<'a> {
     /// The attack it began with.
     pub first: Option<u32>,
     pub steps: Vec<Step>,
+    /// How far away you are by now.
+    distance: f64,
+    /// The direction you are in by now.
+    angle: f64,
     /// The weapon it has changed to.
     weapon: Option<f64>,
     frames: Vec<Frame>,
@@ -171,6 +189,12 @@ pub(crate) struct Path<'a> {
     dodge: Option<f64>,
     /// The states of its mode it was in since it last attacked.
     been: Vec<i64>,
+    /// Where you were when it began with the first of them.
+    round: (f64, f64),
+    /// Whether it went towards you since then, and the next distance below
+    /// yours that it asked about.
+    closer: bool,
+    asked: f64,
     /// Whether it went after you.
     pub walked: bool,
     looks: usize,
@@ -275,6 +299,10 @@ pub(crate) struct Run<'a> {
     pub limits: RefCell<Limits>,
     /// When a time asked about in this look has another answer.
     pub next: Cell<f64>,
+    /// How close it has to come for that.
+    pub near: Cell<f64>,
+    /// How far it has to turn for that.
+    pub facing: Cell<f64>,
 }
 
 /// Paths to follow further, the earliest first. Those in the same state are
@@ -320,7 +348,7 @@ impl<'a> Path<'a> {
         let mut hash = FxHasher::default();
         let ago = |time: f64| (self.clock - time).to_bits();
         for frame in &self.frames {
-            (frame.group, frame.state, frame.walks).hash(&mut hash);
+            (frame.group, frame.state, frame.walks, frame.turns).hash(&mut hash);
             ago(frame.since).hash(&mut hash);
             frame.result.map(f64::to_bits).hash(&mut hash);
             for value in frame.args.iter().chain(&frame.registers) {
@@ -345,7 +373,10 @@ impl<'a> Path<'a> {
             (flag, value.to_bits()).hash(&mut hash);
         }
         ago(self.still).hash(&mut hash);
+        (self.distance.to_bits(), self.angle.to_bits()).hash(&mut hash);
         self.weapon.map(f64::to_bits).hash(&mut hash);
+        (self.round.0.to_bits(), self.round.1.to_bits()).hash(&mut hash);
+        (self.closer, self.asked.to_bits()).hash(&mut hash);
         (
             &self.been,
             self.walked,
@@ -380,6 +411,8 @@ impl<'a> Path<'a> {
             chance: 1.,
             first: None,
             steps: Vec::new(),
+            distance: 0.,
+            angle: 0.,
             weapon: None,
             frames: vec![Frame::new(mode, state, Vec::new())],
             orders: Vec::new(),
@@ -393,6 +426,9 @@ impl<'a> Path<'a> {
             attack: None,
             dodge: None,
             been: Vec::new(),
+            round: (0., 0.),
+            closer: false,
+            asked: 0.,
             walked: false,
             looks: 0,
             changes: 0,
@@ -409,6 +445,28 @@ impl<'a> Path<'a> {
     /// Whether it went on and on without attacking.
     pub fn late(&self) -> bool {
         self.first.is_none() && (self.clock - self.begun > SOON || self.looks > MAX_LOOKS)
+    }
+
+    /// Whether it goes through its mode again from somewhere else. Scripts let
+    /// a boss take a step towards you, look what it can do, and take another.
+    fn next_round(&mut self) -> bool {
+        if self.closer && self.round == (self.distance, self.angle) && self.distance > NEAR {
+            self.come_to(self.asked);
+        }
+        let here = (self.distance, self.angle);
+        let moved = self.round != here;
+        self.round = here;
+        self.closer = false;
+        self.been.clear();
+        moved
+    }
+
+    /// Walks up to you until it is just closer than `limit`.
+    fn come_to(&mut self, limit: f64) {
+        self.clock += TICK;
+        self.still = self.clock;
+        self.distance = (limit - 1e-3).max(NEAR);
+        self.asked = 0.;
     }
 
     /// The mode it goes on to.
@@ -449,7 +507,8 @@ impl<'a> Path<'a> {
         frame.state = state;
         frame.since = clock;
         frame.result = None;
-        frame.walks = false;
+        frame.walks = Walks::No;
+        frame.turns = false;
         // Every state asks anew before it looks at an answer again.
         frame.registers = [Value::Number(0.); 8];
         self.still = clock;
@@ -471,7 +530,8 @@ impl Frame {
             args,
             registers: [Value::Number(0.); 8],
             result: None,
-            walks: false,
+            walks: Walks::No,
+            turns: false,
         }
     }
 }
@@ -497,7 +557,10 @@ fn truth(yes: bool) -> Value {
 impl<'a> Run<'a> {
     /// Every way it can go from `start` until it has attacked, and what it
     /// does about you instead.
-    pub fn outcomes(&self, start: Path<'a>) -> Vec<Path<'a>> {
+    pub fn outcomes(&self, mut start: Path<'a>) -> Vec<Path<'a>> {
+        start.distance = self.spot.distance;
+        start.angle = self.spot.angle;
+        start.round = (start.distance, start.angle);
         let mut open = Open::default();
         open.push(start);
         let mut paths = Vec::new();
@@ -546,11 +609,14 @@ impl<'a> Run<'a> {
         if ends {
             return Ok(false);
         }
+        self.near.set(0.);
         if let Some(order) = path.orders.last().copied() {
             self.obey(path, order)?;
+            path.asked = path.asked.max(self.near.get());
             return Ok(true);
         }
         self.next.set(f64::INFINITY);
+        self.facing.set(0.);
         for index in 0..path.frames.len() {
             let frame = &path.frames[index];
             let Some(place) = self.program.place(frame.group, frame.state) else {
@@ -558,6 +624,7 @@ impl<'a> Run<'a> {
             };
             let mut registers = frame.registers;
             let way = self.way(path, index, &place.ways, &mut registers)?;
+            path.asked = path.asked.max(self.near.get());
             path.frames[index].registers = registers.map(|value| self.now(path, value));
             if let Some(way) = way {
                 return Ok(self.go(path, index, way));
@@ -587,7 +654,7 @@ impl<'a> Run<'a> {
             if over && self.until != Until::Leaving {
                 return false;
             }
-            if path.been.contains(&target) {
+            if path.been.contains(&target) && (path.first.is_some() || !path.next_round()) {
                 return false;
             }
             path.been.push(target);
@@ -603,7 +670,15 @@ impl<'a> Run<'a> {
     }
 
     fn wait(&self, path: &mut Path<'a>) -> bool {
-        let walks = path.frames.iter().any(|frame| frame.walks);
+        let walks = path.frames.iter().any(|frame| frame.walks != Walks::No);
+        // Just below the next distance that something is asked about.
+        let near = (self.near.get() - 1e-3).max(NEAR);
+        let closer = path.frames.iter().any(|frame| frame.walks == Walks::Closer);
+        let closer = closer && path.distance > near;
+        let facing = (self.facing.get() - 1e-3).max(0.);
+        // It looks at you while it walks.
+        let turns = walks || path.frames.iter().any(|frame| frame.turns);
+        let turns = turns && front(path.angle) > facing;
         let patience = match (path.first.is_some(), walks) {
             (true, _) => HIT,
             (false, true) => WALK,
@@ -623,6 +698,19 @@ impl<'a> Run<'a> {
                 next.min(path.still + patience)
             }
         };
+        if (closer || turns) && path.attack.is_none() && path.dodge.is_none() {
+            if turns {
+                let right = path.angle.rem_euclid(360.) < 180.;
+                path.angle = if right { facing } else { 360. - facing };
+            }
+            if closer {
+                path.come_to(self.near.get());
+            } else {
+                path.clock += TICK;
+                path.still = path.clock;
+            }
+            return true;
+        }
         let ticks = (self.next.get().min(until) - path.clock) / TICK;
         path.clock += TICK * ticks.ceil().max(1.);
         if let Some(attack) = &mut path.attack {
@@ -753,10 +841,13 @@ impl<'a> Run<'a> {
                 }
                 path.flags.insert(flag, value);
             }
-            What::Plain(5405 | 5406 | 5505 | 5506 | 5535 | 5536 | 5565 | 5566) => {
-                path.frames[index].walks = true;
+            What::Plain(5405 | 5406 | 5505 | 5506 | 5535 | 5536) => {
+                path.frames[index].walks = Walks::Closer;
+                path.closer = true;
             }
+            What::Plain(5903) => path.frames[index].turns = true,
             What::Plain(5210) => path.weapon = Some(number(0)),
+            What::Plain(5565 | 5566) => path.frames[index].walks = Walks::About,
             What::Plain(_) => {}
         }
         Ok(())
@@ -826,8 +917,8 @@ impl<'a> Run<'a> {
         match value {
             Value::Since(then, most) => (path.clock - then).min(most),
             Value::Number(number) => number,
-            Value::Distance => self.spot.distance,
-            Value::Front => front(self.spot.angle),
+            Value::Distance => path.distance,
+            Value::Front => front(path.angle),
             Value::Hp => self.spot.hp,
             Value::Roll(roll) => path.rolls.get(&roll).copied().unwrap_or_default().middle(),
             Value::Ongoing => f64::NAN,
@@ -916,10 +1007,32 @@ impl<'a> Run<'a> {
         })
     }
 
-    fn asked_distance(&self, limit: f64) {
+    fn asked_distance(&self, path: &Path<'a>, limit: f64) {
+        if limit < path.distance {
+            self.near.set(self.near.get().max(limit));
+        }
+        // It has walked there: not what tells two distances apart.
+        if path.distance != self.spot.distance {
+            return;
+        }
         let mut limits = self.limits.borrow_mut();
         if !limits.distance.contains(&limit) {
             limits.distance.push(limit);
+        }
+    }
+
+    fn asked_turn(&self, path: &Path<'a>, turn: Turn) {
+        if let Turn::Front(limit) = turn
+            && limit < front(path.angle)
+        {
+            self.facing.set(self.facing.get().max(limit));
+        }
+        if path.angle != self.spot.angle {
+            return;
+        }
+        let mut limits = self.limits.borrow_mut();
+        if !limits.angle.contains(&turn) {
+            limits.angle.push(turn);
         }
     }
 
@@ -944,13 +1057,8 @@ impl<'a> Run<'a> {
         };
         for (value, op, other) in [(left, op, b), (right, turned, a)] {
             match value {
-                Value::Distance => self.asked_distance(other),
-                Value::Front => {
-                    let mut limits = self.limits.borrow_mut();
-                    if !limits.angle.contains(&Turn::Front(other)) {
-                        limits.angle.push(Turn::Front(other));
-                    }
-                }
+                Value::Distance => self.asked_distance(path, other),
+                Value::Front => self.asked_turn(path, Turn::Front(other)),
                 Value::Hp => {
                     let mut limits = self.limits.borrow_mut();
                     if !limits.hp.contains(&other) {
@@ -992,11 +1100,8 @@ impl<'a> Run<'a> {
     fn ask(&self, path: &Path<'a>, frame: usize, id: u32, args: &[f64]) -> Value {
         let arg = |index: usize| args.get(index).copied().unwrap_or_default();
         let turn = |turn: Turn| {
-            let mut limits = self.limits.borrow_mut();
-            if !limits.angle.contains(&turn) {
-                limits.angle.push(turn);
-            }
-            turn.holds(self.spot.angle)
+            self.asked_turn(path, turn);
+            turn.holds(path.angle)
         };
         match id {
             1 => Value::Roll(arg(0) as u8),
@@ -1030,6 +1135,7 @@ impl<'a> Run<'a> {
             5200 => Value::Hp,
             // Its HP in points. Those that can be revived lie down with 1.
             5209 => Value::Number(1000.),
+            5622 => truth(path.frames[frame].turns && front(path.angle) > 1.),
             5600 => Value::Number(0.),
             5602 | 5605 | 5621 | 5643 | 5646 | 7093 | 7300 | 7303 => truth(true),
             5603 => Value::Number(99.),
@@ -1051,9 +1157,9 @@ impl<'a> Run<'a> {
             }
             7018 => {
                 let (from, to) = (arg(0), arg(1));
-                self.asked_distance(from);
-                self.asked_distance(to);
-                truth((from..to).contains(&self.spot.distance))
+                self.asked_distance(path, from);
+                self.asked_distance(path, to);
+                truth((from..to).contains(&path.distance))
             }
             _ => Value::Number(0.),
         }

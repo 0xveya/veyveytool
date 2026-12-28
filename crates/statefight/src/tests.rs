@@ -185,6 +185,36 @@ fn a_side_only_has_its_own_attack_there() {
     assert_eq!(at(270.), [(11, 100.)]);
 }
 
+#[test]
+fn an_attack_from_further_away_begins_with_a_walk() {
+    // Up to 5 m away it hits. From further away it walks up to you first, and
+    // hits in another way. If that takes too long it gives up on it.
+    let part = vec![
+        state(
+            vec![],
+            vec![way(compare(ask(7001, &[]), LESS, 5), 1), way(number(1), 2)],
+        ),
+        attack(10),
+        state(
+            vec![command(1, 5505, &[])],
+            vec![
+                way(compare(ask(7001, &[]), LESS, 3), 3),
+                way(compare(ask(3, &[]), AT_LEAST, 3), 4),
+            ],
+        ),
+        attack(11),
+        attack(12),
+    ];
+    let tree = tree(&machine(part), &moves()).expect("a fight");
+    let ranges = &tree.states[0].phases[0].sides[0].ranges;
+    let [near, far] = ranges.as_slice() else {
+        panic!("near and far: {ranges:?}");
+    };
+    assert_eq!((near.to, odds(near)), (Some(5.), vec![(10, 100.)]));
+    assert_eq!((far.to, odds(far)), (None, vec![(11, 100.)]));
+    assert_eq!(far.none, 0.);
+}
+
 /// Where a range ends, and its odds.
 type Ends = (Option<f32>, Vec<(u32, f64)>);
 
@@ -194,6 +224,38 @@ fn towards(tree: &Tree, angle: f32) -> Vec<Ends> {
     let side = sides.find(|side| side.contains(angle)).expect("a side");
     let ranges = side.ranges.iter();
     ranges.map(|range| (range.to, odds(range))).collect()
+}
+
+#[test]
+fn a_step_at_a_time_gets_it_to_you_too() {
+    // Further than 5 m away it takes a step, however far that is, and looks
+    // again.
+    let near = compare(ask(7001, &[]), AT_MOST, 5);
+    let part = vec![
+        state(Vec::new(), vec![way(near, 1), way(number(1), 2)]),
+        attack(10),
+        state(vec![command(1, 5505, &[])], vec![over()]),
+    ];
+    let tree = tree(&machine(part), &moves()).expect("a fight");
+    assert_eq!(towards(&tree, 0.), [(None, vec![(10, 100.)])]);
+}
+
+#[test]
+fn an_attack_to_the_front_begins_with_a_turn() {
+    let turning = state(
+        Vec::new(),
+        vec![
+            way(compare(ask(7002, &[]), AT_MOST, 30), 1),
+            way(compare(ask(5622, &[]), EQUAL, 0), 2),
+        ],
+    );
+    let turning = veyveytool_esd::State {
+        during: vec![command(5, 5903, &[1])],
+        ..turning
+    };
+    let tree = tree(&machine(vec![turning, attack(10), attack(11)]), &moves()).expect("a fight");
+    assert_eq!(towards(&tree, 0.), [(None, vec![(10, 100.)])]);
+    assert_eq!(towards(&tree, 180.), [(None, vec![(10, 100.)])]);
 }
 
 #[test]

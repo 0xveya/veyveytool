@@ -125,6 +125,8 @@ pub fn ends(esd: &Esd, moves: &Moves, mode: i64, distance: f64) -> Vec<End> {
         until: Until::Over,
         limits: RefCell::default(),
         next: Cell::default(),
+        near: Cell::default(),
+        facing: Cell::default(),
     };
     let ends = run.outcomes(start).into_iter();
     let ends = ends.map(|path| (path.chance, path.first, path.places()));
@@ -552,6 +554,8 @@ impl<'a> Survey<'a> {
             until,
             limits: RefCell::default(),
             next: Cell::default(),
+            near: Cell::default(),
+            facing: Cell::default(),
         }
     }
 
