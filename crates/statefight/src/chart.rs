@@ -22,6 +22,7 @@ pub fn chart(esd: &Esd, moves: &Moves) -> Chart {
             entries: states.keys().enumerate().map(|(i, &s)| (s, i)).collect(),
             state: 0,
             rolls: BTreeMap::new(),
+            registers: Default::default(),
         };
         for &id in states.keys() {
             reader.state = id;
@@ -102,6 +103,7 @@ struct Reader<'a> {
     blocks: BTreeMap<usize, Block>,
     state: i64,
     rolls: BTreeMap<String, (i64, i64)>,
+    registers: condition::Registers,
 }
 
 impl Reader<'_> {
@@ -128,6 +130,7 @@ impl Reader<'_> {
     fn read(&mut self, id: i64, s: &State) {
         self.state = id;
         self.rolls.clear();
+        self.registers = Default::default();
         let entry = self.entries[&id];
         let during = self.push(Exit::Return);
         let tests = self.push(Exit::Return);
@@ -151,8 +154,12 @@ impl Reader<'_> {
 
     fn branch(&mut self, at: usize, code: &[u8], yes: usize, no: usize) {
         let raw = decompile(code);
-        let condition = condition::read(code, &self.rolls)
-            .filter(|c| !matches!(c, Condition::Other(_)))
+        // What another question kept isn't in the words of this one.
+        let keeps = operations(code)
+            .iter()
+            .any(|op| matches!(op, Op::Store(_) | Op::Load(_)));
+        let condition = condition::read(code, &self.rolls, &mut self.registers)
+            .filter(|c| keeps || !matches!(c, Condition::Other(_)))
             .unwrap_or_else(|| Condition::Other(raw.clone()));
         self.connect(
             at,
@@ -177,6 +184,9 @@ impl Reader<'_> {
             let yes = self.push(Exit::Return);
             let no = self.push(Exit::Return);
             self.branch(at, &way.evaluator, yes, no);
+            // The next question is only asked after this one, not after those
+            // that a yes leads to.
+            let registers = self.registers.clone();
             let mut action = yes;
             if way.target.is_some() && !s.exit.is_empty() {
                 action = self.push(Exit::Return);
@@ -197,6 +207,7 @@ impl Reader<'_> {
                 self.ways(sub, &way.subconditions, s, no);
             }
             self.rolls = saved;
+            self.registers = registers;
             at = no;
         }
         self.connect(at, Exit::Goto(fallback));

@@ -20,7 +20,7 @@ impl Page {
 const ALWAYS: [&str; 2] = ["1", "f3() >= 0"];
 
 /// What the game answers with yes or no. `{}` is what it is asked with.
-const FACTS: [(u32, &str, &str); 52] = [
+const FACTS: [(u32, &str, &str); 57] = [
     (5000, "Ready to attack", "Not ready to attack"),
     (5001, "Under attack", "Not under attack"),
     (5003, "Dodging", "Not dodging"),
@@ -30,6 +30,7 @@ const FACTS: [(u32, &str, &str); 52] = [
     (5010, "Attack failed", "Attack not failed"),
     (5011, "Waiting", "Not waiting"),
     (5013, "In a dash", "Not in a dash"),
+    (5014, "Spells not allowed", "Spells allowed"),
     (5015, "Has to chase", "No need to chase"),
     (5023, "Stunned", "Not stunned"),
     (5050, "Target status: {}", "Target status not: {}"),
@@ -42,6 +43,7 @@ const FACTS: [(u32, &str, &str); 52] = [
     (5072, "Special effect {}", "No special effect {}"),
     (5078, "Phantom ready", "Phantom not ready"),
     (5079, "Can summon a phantom", "Can't summon a phantom"),
+    (5080, "On screen", "Off screen"),
     (5091, "Action {} possible", "Action {} not possible"),
     (5092, "Touches the target", "Not touching the target"),
     (5093, "Can grab the target", "Can't grab the target"),
@@ -76,6 +78,9 @@ const FACTS: [(u32, &str, &str); 52] = [
     (7086, "Search failed", "Search not failed"),
     (7092, "Has a movement area", "Has no movement area"),
     (7120, "Target out of sight", "Target in sight"),
+    (7200, "On the same ladder", "Not on the same ladder"),
+    (7201, "Above on the ladder", "Not above on the ladder"),
+    (7202, "Below on the ladder", "Not below on the ladder"),
     (7300, "Has a goal", "Has no goal"),
     (7301, "Goal type: {}", "Goal type not: {}"),
     (7302, "Locked on", "Not locked on"),
@@ -84,7 +89,7 @@ const FACTS: [(u32, &str, &str); 52] = [
 ];
 
 /// What the game answers with a number.
-const VALUES: [(u32, &str); 32] = [
+const VALUES: [(u32, &str); 35] = [
     (1, "Roll #{}"),
     (2, "Timer #{}"),
     (3, "Time in this state"),
@@ -96,6 +101,8 @@ const VALUES: [(u32, &str); 32] = [
     (5077, "First state"),
     (5100, "Weapon"),
     (5201, "Damage taken {}"),
+    (5212, "Damage to objects"),
+    (5213, "Damage to the map"),
     (5600, "Path search"),
     (5603, "Path left"),
     (5604, "Angle to the path"),
@@ -108,6 +115,7 @@ const VALUES: [(u32, &str); 32] = [
     (5703, "Group size"),
     (5706, "Members with flag {}"),
     (5707, "Distance to member {}"),
+    (5708, "Angle to member {}"),
     (5900, "Counter #{}"),
     (5901, "Mode"),
     (5908, "Wait time"),
@@ -120,9 +128,10 @@ const VALUES: [(u32, &str); 32] = [
 ];
 
 /// Commands that make the enemy do something.
-const COMMANDS: [(u32, &str); 16] = [
+const COMMANDS: [(u32, &str); 22] = [
     (5205, "Shoot"),
     (5206, "Defend"),
+    (5207, "Cancel the attack"),
     (5208, "Cancel the combo"),
     (5221, "Dodge"),
     (5251, "Leave the object"),
@@ -136,7 +145,12 @@ const COMMANDS: [(u32, &str); 16] = [
     (5800, "Look for a path"),
     (5903, "No fast turns"),
     (5904, "Turn to the path"),
+    (7009, "Forget the target"),
+    (7010, "Remember the target"),
+    (7011, "Take the remembered target"),
     (7013, "Choose a target"),
+    (7301, "Lock on"),
+    (7302, "Stop locking on"),
 ];
 
 /// Commands a reader learns nothing from: messages for the developers, and
@@ -300,6 +314,7 @@ pub(super) fn does(text: &str) -> Option<String> {
         }
         (1 | 5, 2) => format!("Start timer #{}", args.join(", ")),
         (1 | 5, 5300) => format!("Set counter #{} to {}", args.first()?, args.get(1)?),
+        (1 | 5, 5301) => format!("Set mode to {}", args.first()?),
         (1 | 5, id) => match COMMANDS.iter().find(|(known, _)| *known == id) {
             Some((_, words)) => with(words),
             None => text.to_owned(),
@@ -519,6 +534,7 @@ mod tests {
             ("1:1(0, 7, 7)", "Set roll #0 to 7"),
             ("5:2(3)", "Start timer #3"),
             ("1:5300(39, 1)", "Set counter #39 to 1"),
+            ("5:5301(30)", "Set mode to 30"),
             ("6:2147483629(12, 0)", "Run x18 (12, 0)"),
             ("1:5421()", "Stop moving"),
         ] {

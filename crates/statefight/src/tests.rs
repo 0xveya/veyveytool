@@ -238,3 +238,52 @@ fn chart_follows_an_attack_argument_across_groups() {
     let chart = chart(&esd, &moves());
     assert_eq!(chart.acts[&10].animations, [65_101_010, 65_101_020]);
 }
+
+#[test]
+fn chart_knows_what_an_earlier_question_kept() {
+    use veyveytool_fight::chart::{Condition as Test, Exit};
+    const KEEP: u8 = 0xA7;
+    const KEPT: u8 = 0xAF;
+    const EQUAL: u8 = 0x95;
+    let first = compare([ask(5900, &[3]), vec![KEEP]].concat(), EQUAL, 37);
+    let second = compare(compare(vec![KEPT], EQUAL, 38), NOT_EQUAL, 0);
+    let part = machine(vec![
+        state(vec![], vec![way(first, 1), way(second, 2)]),
+        attack(11),
+        attack(12),
+    ]);
+    let chart = chart(&part, &moves());
+    let blocks = chart.pages[1].blocks.values();
+    let mut counters = blocks.filter_map(|block| match &block.exit {
+        Exit::Branch {
+            condition: Test::Counter { key, value, .. },
+            ..
+        } => Some((key.as_str(), value.as_str())),
+        _ => None,
+    });
+    assert_eq!(counters.next(), Some(("f5900(3)", "37")));
+    assert_eq!(counters.next(), Some(("f5900(3)", "38")));
+}
+
+#[test]
+fn chart_reads_a_roll_of_another_state() {
+    use veyveytool_fight::chart::{Condition as Test, Exit};
+    let roll = compare(compare(ask(1, &[2]), AT_LEAST, 200), NOT_EQUAL, 0);
+    let far = compare(ask(7001, &[]), AT_LEAST, 5);
+    let both = [roll, far, vec![0x98]].concat();
+    let part = machine(vec![state(vec![], vec![way(both, 1)]), attack(11)]);
+    let chart = chart(&part, &moves());
+    let mut blocks = chart.pages[1].blocks.values();
+    let parts = blocks.find_map(|block| match &block.exit {
+        Exit::Branch {
+            condition: Test::All(parts),
+            ..
+        } => Some(parts),
+        _ => None,
+    });
+    let [Test::Other(roll), Test::Distance { value, .. }] = parts.unwrap().as_slice() else {
+        panic!()
+    };
+    assert_eq!(roll, "f1(2) >= 200 != 0");
+    assert_eq!(value, "5");
+}

@@ -4,6 +4,9 @@ use veyveytool_fight::chart::Condition as C;
 
 type Rolls = BTreeMap<String, (i64, i64)>;
 
+/// What the questions of a state keep for those after them.
+pub(super) type Registers = [Option<C>; 8];
+
 pub(super) fn phase(c: &C) -> bool {
     match c {
         C::HpShare { .. } => true,
@@ -23,11 +26,10 @@ pub(super) fn opener(c: &C) -> bool {
 }
 
 // Decode stack operations so a compound predicate keeps its actual grouping.
-// Leave unsupported operations (including cross-state register reads) to the
-// ESD decompiler. The original expression is always available on the branch.
-pub(super) fn read(code: &[u8], rolls: &Rolls) -> Option<C> {
+// Leave unsupported operations to the ESD decompiler. The original expression
+// is always available on the branch.
+pub(super) fn read(code: &[u8], rolls: &Rolls, registers: &mut Registers) -> Option<C> {
     let mut stack: Vec<C> = Vec::new();
-    let mut registers: [Option<C>; 8] = Default::default();
     for op in operations(code) {
         let v = match op {
             Op::Store(i) => {
@@ -37,7 +39,8 @@ pub(super) fn read(code: &[u8], rolls: &Rolls) -> Option<C> {
             Op::Load(i) => registers[i as usize]
                 .clone()
                 .unwrap_or_else(|| C::Other(format!("r{i}"))),
-            Op::Number(n) => C::Other(n.to_string()),
+            // Not 0.30000000000000004.
+            Op::Number(n) => C::Other(((n * 1e6).round() / 1e6).to_string()),
             Op::Argument => C::Other(format!("id({})", stack.pop()?.label())),
             Op::Not => C::Not(Box::new(stack.pop()?)),
             Op::Negate => C::Other(format!("-({})", stack.pop()?.label())),
@@ -137,20 +140,24 @@ fn combine(a: C, bin: Binary, b: C, rolls: &Rolls) -> Option<C> {
             op: op.into(),
             value,
         }),
-        _ if key.starts_with("f1(") => {
-            let Some(&(lo, hi)) = rolls.get(key.strip_prefix("f1(")?.strip_suffix(')')?) else {
-                return Some(C::Other(format!("{key} {op} {value}")));
+        _ => {
+            let as_it_is = C::Other(format!("{key} {op} {value}"));
+            // A roll of this state, `f1(0)`.
+            let slot = key
+                .strip_prefix("f1(")
+                .and_then(|key| key.strip_suffix(')'));
+            let Some(&(lo, hi)) = slot.and_then(|slot| rolls.get(slot)) else {
+                return Some(as_it_is);
             };
-            if hi <= lo {
-                return None;
-            }
+            let (true, Ok(number)) = (lo < hi, value.parse::<f64>()) else {
+                return Some(as_it_is);
+            };
             // The state-machine evaluator splits a continuous interval.
-            let fraction =
-                ((value.parse::<f64>().ok()? - lo as f64) / (hi as f64 - lo as f64)).clamp(0., 1.);
+            let fraction = ((number - lo as f64) / (hi as f64 - lo as f64)).clamp(0., 1.);
             let chance = match bin {
                 Less | AtMost => fraction,
                 Greater | AtLeast => 1. - fraction,
-                _ => return None,
+                _ => return Some(as_it_is),
             };
             Some(C::Random {
                 roll: key,
@@ -159,6 +166,5 @@ fn combine(a: C, bin: Binary, b: C, rolls: &Rolls) -> Option<C> {
                 percent: chance * 100.,
             })
         }
-        _ => Some(C::Other(format!("{key} {op} {value}"))),
     }
 }
