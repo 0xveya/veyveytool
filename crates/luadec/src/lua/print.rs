@@ -362,10 +362,7 @@ impl<'a> Printer<'a> {
 
     fn block(&mut self, block: &Block, depth: usize) {
         for (at, stat) in block.iter().enumerate() {
-            // Room around every function of a script.
-            let spaced =
-                |stat: &Stat| !self.stubs && matches!(stat.kind, StatKind::Function { .. });
-            if at > 0 && (spaced(stat) || spaced(&block[at - 1])) {
+            if at > 0 && self.is_apart(&block[at - 1], stat, depth) {
                 self.newline(self.index);
             }
             self.indent(depth);
@@ -376,6 +373,30 @@ impl<'a> Printer<'a> {
                 StatKind::Function { function, .. } if !self.stubs => function,
                 _ => self.index,
             });
+        }
+    }
+
+    /// Whether there is an empty line between these two.
+    fn is_apart(&self, one: &Stat, next: &Stat, depth: usize) -> bool {
+        let is_function = |stat: &Stat| matches!(stat.kind, StatKind::Function { .. });
+        if !self.stubs && (is_function(one) || is_function(next)) {
+            return true;
+        }
+        let is_local = |stat: &Stat| matches!(stat.kind, StatKind::Local { .. });
+        match depth {
+            // What the whole file shares.
+            0 => is_local(one) != is_local(next),
+            // The parts of a function, not those of a part.
+            1 => matches!(
+                one.kind,
+                StatKind::If { .. }
+                    | StatKind::While { .. }
+                    | StatKind::Repeat { .. }
+                    | StatKind::NumericFor { .. }
+                    | StatKind::GenericFor { .. }
+                    | StatKind::Do(_)
+            ),
+            _ => false,
         }
     }
 

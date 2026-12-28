@@ -10,10 +10,12 @@ function pick(arg0, arg1)
     if arg0 then
         result3 = result3 + 30
     end
+
     local result4
     if arg1 then
         result4 = 1
     end
+
     return v1 .. v2 .. "text", result, result2, result3, result4
 end
 
@@ -72,9 +74,11 @@ function shared(ai)
         result2 = 3030
         result2 = result2 + ai
     end
+
     if ai:IsReady() and (result2 == 10) == true then
         return 1
     end
+
     call(1, {[1] = 5})
     local result3 = random(1, 2)
     if result3 == 1 then
@@ -82,16 +86,19 @@ function shared(ai)
     else
         result3 = 703
     end
+
     local result4 = false
     result4 = result4 or ai.a or ai.b
     if result3 == 5 then
         result2 = 1
     end
+
     if false then
         result2 = 2
     else
         result2 = 3
     end
+
     return result, result2, result3, result4
 end
 
@@ -104,5 +111,6 @@ function chosen(arg0)
     else
         result = arg0.f or 5
     end
+
     return result
 end

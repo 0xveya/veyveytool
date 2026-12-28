@@ -33,6 +33,10 @@ fn reads_like_what_was_compiled() {
             include_str!("tests/long.lua"),
             include_bytes!("tests/long.luac"),
         ),
+        (
+            include_str!("tests/layout.lua"),
+            include_bytes!("tests/layout.luac"),
+        ),
     ] {
         let text = read(compiled).unwrap().whole().text;
         for (line, (read, written)) in text.lines().zip(source.lines()).enumerate() {
@@ -178,7 +182,7 @@ fn lines_know_their_function_and_blocks() {
             assert_eq!(line.function, index);
             let words = text.text[line.span.clone()].trim();
             let blocks = view.graph.blocks_at(&line.code);
-            let code = !matches!(words, "end" | "else") && !words.starts_with("function ");
+            let code = !matches!(words, "" | "end" | "else") && !words.starts_with("function ");
             assert!(!code || !blocks.is_empty(), "{words}");
             blocks.into_iter().for_each(|block| seen[block] = true);
         }

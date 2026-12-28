@@ -5,6 +5,7 @@ function Test_Activate(ai, goal)
     if ai:IsFinishTimer(1) then
         act01Odds = 40
     end
+
     local random = ai:GetRandam_Int(1, act01Odds + act02Odds + odds)
     if random <= act01Odds then
         Test_Act01(ai, goal)
@@ -51,5 +52,6 @@ function count(arg0)
             unused = key
         end
     end
+
     return result
 end

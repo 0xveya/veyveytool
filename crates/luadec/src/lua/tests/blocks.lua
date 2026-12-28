@@ -12,13 +12,16 @@ function Test_Activate(ai, goal)
     else
         other(distance, random)
     end
+
     if a and b then
     else
         neither()
     end
+
     if a or b and (c or d) then
         return true
     end
+
     return distance + random
 end
 
@@ -26,9 +29,11 @@ function Test_Update(ai, goal)
     if (a or b) and c ~= 3 then
         both()
     end
+
     if not a and not b then
         none()
     end
+
     if a then
         first()
         if b then
@@ -37,6 +42,7 @@ function Test_Update(ai, goal)
             third()
         end
     end
+
     if a then
         return 1
     else
@@ -51,15 +57,19 @@ function loops(arg0)
         end
         print(i)
     end
+
     for i = 10, 1, -1 do
         print(i)
     end
+
     for key, value in pairs(arg0) do
         print(key, value)
     end
+
     while more(arg0) do
         next(arg0)
     end
+
     repeat
         local _ = step(arg0)
     until count > 3 or arg0.done
@@ -71,12 +81,14 @@ function empty(arg0)
     else
         print(arg0)
     end
+
     local v1 = random(0, 1)
     if v1 == 1 then
         v1 = 702
     else
         v1 = 703
     end
+
     print(arg0)
 end
 

@@ -18,7 +18,8 @@ since your build.
 - Lua names shared distances, act weights and random thresholds after how the
   enemy uses them, and what the game's own functions are given: `act01Odds`,
   `responseDist` or `backstepOdds`, where it said `v5` or `arg4`.
-- Lua breaks long lines, with every condition of an `if` on its own.
+- Lua breaks long lines, with every condition of an `if` on its own, and has an
+  empty line between the parts of a function.
 
 ## 0.7.2 — 2026-12-30
 

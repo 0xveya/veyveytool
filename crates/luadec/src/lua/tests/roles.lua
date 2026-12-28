@@ -11,6 +11,7 @@ function choose(ai, goal)
     if random <= threshold then
         weightScale = 2
     end
+
     probabilities[1] = 10 * weightScale
     local afterAct = REGIST_FUNC(ai, goal, finish)
     Common_Battle_Activate(ai, goal, probabilities, acts, afterAct, paramTbls)
