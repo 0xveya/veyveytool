@@ -122,6 +122,8 @@ impl Desktop {
     pub(super) fn begin_views(&mut self, window: &Window, cx: &mut Context<Self>) {
         let id = window.window_handle().window_id();
         self.panes.views.begin_frame(id);
+        #[cfg(feature = "inspector")]
+        self.inspector.begin_frame(id);
         let this = cx.entity().downgrade();
         cx.defer(move |cx| {
             let open: HashSet<_> = cx.windows().iter().map(|w| w.window_id()).collect();

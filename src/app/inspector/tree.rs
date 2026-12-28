@@ -4,7 +4,7 @@
 mod combos;
 pub(super) mod detail;
 mod geometry;
-mod position;
+pub(super) mod position;
 use super::fight::percent;
 use super::*;
 use geometry::{Geometry, Level, Node, Shape, What, connectors};
@@ -52,6 +52,8 @@ pub(super) struct State {
     /// Where the list of what can follow starts on screen.
     pub combos_at: Rc<Cell<Pixels>>,
     pub circle: position::Shown,
+    /// How wide the pane of the selected attack is.
+    pub beside: Rc<Cell<Pixels>>,
     /// You are being dragged around the circle.
     pub standing: bool,
     /// Bring the row for the player's place into view.
@@ -660,8 +662,9 @@ impl Desktop {
         });
         let shows_circle = part != Part::Specials
             && self.inspector.encounters[title].tree.circle != position::Shown::Hidden;
+        let floats = shows_circle && !self.attack_is_beside(title, window);
         // The last rows can be moved out from under what lies over the chart.
-        let over = match shows_circle {
+        let over = match floats {
             true => self.inspector.encounters[title].tree.circle.size(width),
             false => LEGEND,
         };
@@ -686,7 +689,7 @@ impl Desktop {
             }
         }
         let chart = self.tree_chart(&view, &geometry, (camera, size), cx);
-        let circle = shows_circle.then(|| self.position_circle(&view, width, cx));
+        let circle = floats.then(|| self.position_circle(&view, width, cx));
         column()
             .size_full()
             .when(tree.incomplete, |c| {

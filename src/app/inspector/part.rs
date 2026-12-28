@@ -56,6 +56,18 @@ fn shown(view: Entity<PartView>) -> AnyElement {
 }
 
 impl Desktop {
+    /// Whether `window` shows the chart of the fight with the selected attack
+    /// beside it.
+    pub(super) fn attack_is_beside(&self, title: Title, window: &Window) -> bool {
+        let id = window.window_handle().window_id();
+        let shows = |wanted: fn(&Part) -> bool| {
+            let mut drawn = self.inspector.drawn.iter();
+            drawn.any(|(part, of, window)| wanted(part) && *of == title && *window == id)
+        };
+        shows(|part| matches!(part, Part::Fight(..)))
+            && shows(|part| matches!(part, Part::Attack(_)))
+    }
+
     /// `part` in this window, the same view as long as the pane is open.
     pub(super) fn part(
         &mut self,
@@ -65,6 +77,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = window.window_handle().window_id();
+        self.inspector.drawn.push((part, title, id));
         let known = (self.inspector.parts.iter())
             .find(|(view, _)| *view == (part, title, id))
             .map(|(_, view)| view.clone());

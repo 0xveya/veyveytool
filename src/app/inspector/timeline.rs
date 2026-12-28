@@ -113,10 +113,13 @@ impl Desktop {
             Some((anim, tae.flavor))
         });
         let focus = self.inspector.encounters[title].tree.focus;
+        let circle = self.circle_beside(context, title, window, cx);
         if anim.is_none() && focus.is_none() {
+            let nothing = circle.is_none() && data.tae.is_some();
             return column()
                 .p_4()
-                .children(data.tae.is_some().then(|| muted("Pick an attack")))
+                .children(nothing.then(|| muted("Pick an attack")))
+                .children(circle)
                 .into_any_element();
         }
         let clip = anim.map(|(anim, flavor)| {
@@ -139,7 +142,7 @@ impl Desktop {
             .entry(format!("inspector-timeline-{title:?}"))
             .or_default()
             .clone();
-        let mut body = column().gap_4().p_3();
+        let mut body = column().gap_4().p_3().children(circle);
         body = body.child(self.attack_heading(context, title, &data, selected, window, cx));
         if let Some(clip) = &clip {
             body = body

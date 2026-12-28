@@ -185,6 +185,64 @@ impl Desktop {
         phases.iter().find(|phase| phase.contains(hp)).cloned()
     }
 
+    /// The circle in the pane of the selected attack, where it covers nothing:
+    /// as big as there is room for until an attack is picked.
+    pub(in crate::app::inspector) fn circle_beside(
+        &mut self,
+        context: FeatureContext,
+        title: Title,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let encounter = &self.inspector.encounters[title];
+        let is_picked = encounter.playback.animation.is_some() || encounter.tree.focus.is_some();
+        if !self.inspector.look.is_by_place()
+            || encounter.ai.mode != AiMode::Fight
+            || encounter.tree.circle == Shown::Hidden
+            || encounter.tree.part == Part::Specials
+            || !self.attack_is_beside(title, window)
+        {
+            return None;
+        }
+        let data = self.current(title)?;
+        let index = encounter.ai.script.min(data.scripts.len().checked_sub(1)?);
+        let measured = encounter.tree.beside.clone();
+        let script = ScriptRef {
+            title,
+            data: &data,
+            index,
+        };
+        let script = self.script_with_acts(script)?;
+        let (tree, key) = self.fight_tree(context, script, cx)?;
+        self.shown_phase(title)?;
+        let view = TreeView::new(script, &tree, key, None, self.inspector.pictures);
+        let room = f32::from(measured.get()) / 2. - MARGIN;
+        let (shown, radius) = match is_picked {
+            true => (Shown::Small, 56.),
+            false => (Shown::Big, room.clamp(80., 160.)),
+        };
+        let circle = self.circle(&view, shown, radius, cx);
+        let view = cx.entity().downgrade();
+        Some(
+            row()
+                .w_full()
+                .flex_shrink_0()
+                .justify_center()
+                .on_prepaint(move |area, _, cx| {
+                    if measured.replace(area.size.width) != area.size.width {
+                        // Drawn again once this frame is done.
+                        let view = view.clone();
+                        cx.defer(move |cx| {
+                            let _ = view.update(cx, |_, cx| cx.notify());
+                        });
+                    }
+                })
+                .child(circle)
+                .into_any_element(),
+        )
+    }
+
+    /// The circle over a chart that is `width` wide.
     pub(super) fn position_circle(
         &self,
         view: &TreeView<'_>,
@@ -192,12 +250,54 @@ impl Desktop {
         cx: &Context<Self>,
     ) -> AnyElement {
         let title = view.script.title;
-        let encounter = &self.inspector.encounters[title];
-        let player = &encounter.player;
+        let shown = self.inspector.encounters[title].tree.circle;
+        let big = shown == Shown::Big;
+        let resize = Button::new("circle-size")
+            .icon(icon(if big { "fullscreen-exit" } else { "fullscreen" }).size(dp(14.)))
+            .tooltip(if big {
+                "Smaller"
+            } else {
+                "Bigger, with attacks"
+            })
+            .xsmall()
+            .ghost()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let circle = &mut this.inspector.encounters[title].tree.circle;
+                *circle = if big { Shown::Small } else { Shown::Big };
+                cx.notify();
+            }));
+        div()
+            .absolute()
+            .right_3()
+            .bottom_3()
+            .rounded_lg()
+            .shadow_lg()
+            .bg(SURFACE.rgb())
+            .occlude()
+            .child(self.circle(view, shown, shown.radius(width), cx))
+            .child(
+                div()
+                    .absolute()
+                    .top_1()
+                    .right_1()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(resize),
+            )
+            .into_any_element()
+    }
+
+    fn circle(
+        &self,
+        view: &TreeView<'_>,
+        shown: Shown,
+        radius: f32,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let title = view.script.title;
+        let player = &self.inspector.encounters[title].player;
         let phase = self.shown_phase(title);
-        let big = encounter.tree.circle == Shown::Big;
-        let radius = encounter.tree.circle.radius(width);
-        let size = encounter.tree.circle.size(width);
+        let big = shown == Shown::Big;
+        let size = 2. * (radius + MARGIN);
         let scale = Scale::new(phase.as_ref());
         let pictures = (phase.iter().filter(|_| big))
             .flat_map(|phase| places(phase, &scale, radius, |act| !view.preview(act).is_empty()))
@@ -207,7 +307,16 @@ impl Desktop {
             let [x, y] = offset(player.angle, scale.radius(player.distance) * radius);
             self.standing_mark([size / 2. + x, size / 2. + y])
         };
-        let cuts = scale.cuts[1..scale.cuts.len() - 1].iter().filter(|_| big);
+        // Only those with room for their number.
+        let mut last = 0.;
+        let cuts = scale.cuts[1..scale.cuts.len() - 1].iter().filter(|cut| {
+            let at = scale.radius(**cut) * radius;
+            let fits = big && at - last >= 34.;
+            if fits {
+                last = at;
+            }
+            fits
+        });
         let meters: Vec<Div> = (cuts)
             .map(|cut| {
                 muted(format!("{} m", (cut * 10.).round() / 10.))
@@ -237,91 +346,58 @@ impl Desktop {
                 .text_size(dp(11.))
                 .line_height(dp(14.))
         };
-        let resize = Button::new("circle-size")
-            .icon(icon(if big { "fullscreen-exit" } else { "fullscreen" }).size(dp(14.)))
-            .tooltip(if big {
-                "Smaller"
-            } else {
-                "Bigger, with attacks"
-            })
-            .xsmall()
-            .ghost()
-            .on_click(cx.listener(move |this, _, _, cx| {
-                let circle = &mut this.inspector.encounters[title].tree.circle;
-                *circle = if big { Shown::Small } else { Shown::Big };
-                cx.notify();
-            }));
         div()
-            .absolute()
-            .right_3()
-            .bottom_3()
-            .rounded_lg()
-            .shadow_lg()
-            .bg(SURFACE.rgb())
-            .occlude()
+            .id(SharedString::from(format!("position-{title:?}")))
+            .relative()
+            .size(dp(size))
+            .cursor_pointer()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    this.inspector.encounters[title].tree.standing = true;
+                    this.stand_at(title, e.position, pressed.get());
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+            .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
+                // Not when the chart is dragged past the circle.
+                let standing = &mut this.inspector.encounters[title].tree.standing;
+                *standing &= e.pressed_button == Some(MouseButton::Left);
+                if *standing {
+                    this.stand_at(title, e.position, moved.get());
+                    cx.notify();
+                }
+            }))
             .child(
-                div()
-                    .id(SharedString::from(format!("position-{title:?}")))
-                    .relative()
-                    .size(dp(size))
-                    .cursor_pointer()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                            this.inspector.encounters[title].tree.standing = true;
-                            this.stand_at(title, e.position, pressed.get());
-                            cx.stop_propagation();
-                            cx.notify();
-                        }),
-                    )
-                    .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
-                        // Not when the chart is dragged past the circle.
-                        let standing = &mut this.inspector.encounters[title].tree.standing;
-                        *standing &= e.pressed_button == Some(MouseButton::Left);
-                        if *standing {
-                            this.stand_at(title, e.position, moved.get());
-                            cx.notify();
-                        }
-                    }))
-                    .child(
-                        canvas(
-                            move |bounds, _, _| painted.set(bounds),
-                            move |bounds, (), window, _| {
-                                picture.paint(bounds.center(), f32::from(dp(radius)), window);
-                            },
-                        )
-                        .absolute()
-                        .inset_0(),
-                    )
-                    .children(pictures)
-                    .children(meters)
-                    .child(you)
-                    .child(name("Front").top(dp(2.)).left_0().w_full().text_center())
-                    .child(
-                        name("Behind")
-                            .bottom(dp(2.))
-                            .left_0()
-                            .w_full()
-                            .text_center(),
-                    )
-                    .child(
-                        label(format!("{distance:.1} m"))
-                            .absolute()
-                            .right_2()
-                            .bottom(dp(2.))
-                            .text_size(dp(11.))
-                            .line_height(dp(14.)),
-                    ),
+                canvas(
+                    move |bounds, _, _| painted.set(bounds),
+                    move |bounds, (), window, _| {
+                        picture.paint(bounds.center(), f32::from(dp(radius)), window);
+                    },
+                )
+                .absolute()
+                .inset_0(),
+            )
+            .children(pictures)
+            .children(meters)
+            .child(you)
+            .child(name("Front").top(dp(2.)).left_0().w_full().text_center())
+            .child(
+                name("Behind")
+                    .bottom(dp(2.))
+                    .left_0()
+                    .w_full()
+                    .text_center(),
             )
             .child(
-                div()
+                label(format!("{distance:.1} m"))
                     .absolute()
-                    .top_1()
-                    .right_1()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(resize),
+                    .right_2()
+                    .bottom(dp(2.))
+                    .text_size(dp(11.))
+                    .line_height(dp(14.)),
             )
-            .into_any_element()
     }
 
     /// You, on top of the pictures.
@@ -404,7 +480,10 @@ fn places(phase: &Phase, scale: &Scale, radius: f32, pictured: impl Fn(u32) -> b
                 let angle = if turn >= 359. { 0. } else { from + turn / 2. };
                 // What fits between the edges of the zone.
                 let wide = 2. * out_at * (turn.min(120.) / 2.).to_radians().sin();
-                let room = ((wide / spot) as usize).min(3);
+                // Beside the boss, that is from one ring to the next.
+                let (sin, cos) = angle.to_radians().sin_cos();
+                let wide = wide * cos.abs() + (far - near) * sin.abs();
+                let room = ((wide / spot + 0.01) as usize).min(3);
                 let acts: Vec<u32> = acts.iter().take(room).map(|(act, _)| *act).collect();
                 if !acts.is_empty() {
                     let at = offset(angle, out_at);

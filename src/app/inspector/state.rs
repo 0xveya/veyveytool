@@ -36,6 +36,8 @@ pub(in crate::app) struct InspectorState {
     #[cfg(feature = "viewer3d")]
     pub(super) view3d: model3d::View3d,
     pub(super) parts: super::part::Parts,
+    /// The parts each window shows in this frame.
+    pub(super) drawn: Vec<(super::part::Part, Title, gpui::WindowId)>,
     /// Outlives `view3d`, which is replaced when the game folder changes.
     #[cfg(feature = "viewer3d")]
     pub(super) viewer_settings: model3d::SettingsSave,
@@ -237,6 +239,11 @@ impl EnemyState {
 }
 
 impl InspectorState {
+    /// Before `window` draws its panes.
+    pub(in crate::app) fn begin_frame(&mut self, window: gpui::WindowId) {
+        self.drawn.retain(|(_, _, other)| *other != window);
+    }
+
     #[cfg(feature = "viewer3d")]
     pub(in crate::app) fn cancel_3d_drag(&mut self) {
         self.view3d.cancel_drag();

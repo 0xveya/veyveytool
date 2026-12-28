@@ -4,6 +4,14 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.7.3 — 2026-12-30
+
+### Changed
+
+- The circle with you around the boss is beside the flowchart, above the selected
+  attack, and no longer covers any. It is big, with the likeliest attacks in
+  it, until you pick one.
+
 ## 0.7.2 — 2026-12-30
 
 Everything in this version is by [sarowish](https://github.com/sarowish), who
