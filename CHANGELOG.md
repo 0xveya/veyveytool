@@ -18,6 +18,8 @@ since your build.
 - On Windows, Settings → Global hotkeys can limit hotkeys to the time the
   attached game has the focus, and let the game have their keys too. An
   AutoHitCounter import takes both over, and leaves hotkeys that are off there.
+- Right-click a split in Hits to clear its hits or to set or clear the
+  farthest split without a hit.
 
 ### Changed
 

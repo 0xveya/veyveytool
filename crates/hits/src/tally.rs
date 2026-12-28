@@ -267,6 +267,13 @@ impl Tally {
                     self.hit(&split.key, kind, by);
                 }
             }
+            Step::Clear(split) => {
+                let mark =
+                    (run.splits.get(split)).and_then(|split| self.now.marks.get_mut(&split.key));
+                if let Some(mark) = mark {
+                    (mark.hits, mark.way) = (0, 0);
+                }
+            }
             Step::Next => self.go(run, self.after(run, self.position(run))),
             Step::Previous => {
                 let before = (run.splits.iter().take(self.position(run)))
@@ -293,6 +300,11 @@ impl Tally {
                 self.best = None;
                 self.gold.clear();
                 self.farthest.clear();
+                return;
+            }
+            Step::Farthest(split) => {
+                let split = split.and_then(|split| run.splits.get(split));
+                self.farthest = split.map(|split| split.key.clone()).unwrap_or_default();
                 return;
             }
             Step::Attempts(attempts) => self.attempts = attempts,
@@ -566,6 +578,21 @@ mod tests {
         };
         assert_eq!(tally.past, [expected]);
         assert_eq!(tally.farthest(&run), Some(1));
+    }
+
+    #[test]
+    fn the_hits_of_one_split_and_the_farthest_can_be_corrected() {
+        let run = run();
+        let way = Step::HitIn(1, Hit::OnTheWay, 2);
+        let mut tally = after(&run, &[HIT, Step::Next, HIT, way]);
+        tally.apply(&run, Step::Clear(1), 0);
+        assert_eq!((tally.hits(&run), tally.position(&run)), (1, 1));
+        assert_eq!(tally.mark(&run.splits[0].key).hits, 1);
+
+        tally.apply(&run, Step::Farthest(Some(2)), 0);
+        assert_eq!(tally.farthest(&run), Some(2));
+        tally.apply(&run, Step::Farthest(None), 0);
+        assert_eq!(tally.farthest(&run), None);
     }
 
     #[test]

@@ -10,6 +10,8 @@ pub enum Step {
     HitIn(usize, Hit, i32),
     Next,
     Previous,
+    /// Takes back every hit in a split.
+    Clear(usize),
     /// Makes another split the current one.
     Go(usize),
     /// A split is over: the current one, or a later one done early, which is
@@ -23,6 +25,8 @@ pub enum Step {
     Best(usize, i32),
     /// Compares with nothing: no best attempt, best times or farthest split.
     ForgetBest,
+    /// The farthest split reached without a hit.
+    Farthest(Option<usize>),
     /// The number of attempts before this one.
     Attempts(u32),
 }

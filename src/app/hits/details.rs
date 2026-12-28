@@ -304,7 +304,18 @@ impl Desktop {
         let is_shown = this.hit_run().is_some_and(|own| own.key == run_key);
         if is_shown && this.hits.board.get(run_key).position(run) != at {
             let go = Action::Hits(HitsAction::Step(Step::Go(at)));
-            menu = menu.item(item("Make current".into(), go)).separator();
+            menu = menu.item(item("Make current".into(), go));
+        }
+        if is_shown {
+            let tally = this.hits.board.get(run_key);
+            let step = |step| Action::Hits(HitsAction::Step(step));
+            let is_farthest = tally.farthest(run) == Some(at);
+            let farthest = Step::Farthest((!is_farthest).then_some(at));
+            let clear = item("Clear hits".into(), step(Step::Clear(at)));
+            menu = menu
+                .item(clear.disabled(tally.mark(split_key).total() == 0))
+                .item(item("Farthest without a hit".into(), step(farthest)).checked(is_farthest))
+                .separator();
         }
         let boss = match split.flag {
             Some(_) => "Another boss that ends it",
