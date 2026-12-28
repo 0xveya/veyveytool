@@ -20,7 +20,7 @@ bundled-keys = ["veyveytool-unpacker?/bundled-keys"]
 # Compressed, LRU-bounded BHD5 + Catalog cache stored in session.sqlite.
 sqlite-cache = ["dep:veyveytool-storage", "dep:serde_json"]
 # 3D models posed by their Havok (FLVER + HKX) or morpheme (Dark Souls II) animations.
-viewer3d = ["dep:veyveytool-viewport", "dep:veyveytool-havok", "dep:veyveytool-textures", "dep:veyveytool-morpheme", "dep:veyveytool-fxr", "dep:veyveytool-sfx", "dep:flate2"]
+viewer3d = ["dep:veyveytool-viewport", "dep:veyveytool-havok", "dep:veyveytool-textures", "dep:veyveytool-morpheme", "dep:veyveytool-fxr", "dep:veyveytool-sfx", "dep:veyveytool-simulation", "dep:flate2"]
 
 [dependencies]
 veyveytool-names = { path = "../names" }
@@ -48,6 +48,7 @@ veyveytool-textures = { path = "../textures", optional = true }
 veyveytool-fxr = { path = "../fxr", optional = true }
 veyveytool-sfx = { path = "../sfx", optional = true }
 veyveytool-params = { path = "../params", default-features = false }
+veyveytool-simulation = { path = "../simulation", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

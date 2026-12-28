@@ -2,6 +2,7 @@
 use crate::{
     Ticks,
     contact::PLAYER,
+    gaps::{self, Near, Stroke},
     player::{Did, History},
     record::{Event, Timed},
     track::Track,
@@ -47,6 +48,8 @@ pub struct Window {
     /// second after `from`. What is shot flies on after `until`. Empty when it
     /// isn't known.
     pub reach: Vec<f32>,
+    /// Whether all of it is the body or the weapon of the boss, not something it shot.
+    pub is_melee: bool,
 }
 
 impl Window {
@@ -74,6 +77,7 @@ impl Window {
         }
         self.until = self.until.max(other.until);
         self.attacks.extend(other.attacks);
+        self.is_melee &= other.is_melee;
     }
 }
 
@@ -198,6 +202,8 @@ pub struct Threat {
     pub until: Ticks,
     pub hit: Option<Hit>,
     pub came: Came,
+    /// How close it came, as far as that was worked out.
+    pub near: Option<Near>,
     /// What the player did about it. `None` when that isn't known.
     pub answer: Option<Did>,
 }
@@ -347,6 +353,8 @@ pub struct Fight<'a> {
     pub uses: &'a [Use],
     pub player: &'a History,
     pub distances: &'a Track,
+    /// How close the boss came with each stroke. Empty when that wasn't worked out.
+    pub strokes: &'a [Stroke],
 }
 
 /// What came of each use of a fight. `moves` has the animations of each boss, by
@@ -357,6 +365,7 @@ pub fn tried<'a>(fight: Fight, moves: impl Fn(u32) -> Option<&'a Moves>) -> Vec<
         uses,
         player,
         distances,
+        strokes,
     } = fight;
     let mut tried: Vec<Tried> = uses
         .iter()
@@ -369,10 +378,10 @@ pub fn tried<'a>(fight: Fight, moves: impl Fn(u32) -> Option<&'a Moves>) -> Vec<
             }
         })
         .collect();
-    let attacks = |one: usize, threat: &Threat| -> Option<&'a [u32]> {
-        let played = uses[one].attacks().nth(threat.attack)?;
-        let parts = moves(uses[one].thing)?.parts(played.id)?;
-        Some(&parts[threat.part].attacks)
+    let window = |one: &Use, threat: &Threat| -> Option<(i32, &'a Window)> {
+        let played = one.attacks().nth(threat.attack)?;
+        let parts = moves(one.thing)?.parts(played.id)?;
+        Some((played.id, &parts[threat.part]))
     };
     let hits = events.iter().filter_map(|timed| match &timed.event {
         Event::Contact(contact) if contact.hits_player() => Some((&timed.at, contact)),
@@ -393,8 +402,8 @@ pub fn tried<'a>(fight: Fight, moves: impl Fn(u32) -> Option<&'a Moves>) -> Vec<
             .find_map(|one| {
                 let place = tried[one].threats.iter().rposition(|threat| {
                     threat.from <= *at + EARLY
-                        && attacks(one, threat)
-                            .is_some_and(|attacks| attacks.contains(&contact.attack))
+                        && window(&uses[one], threat)
+                            .is_some_and(|(_, window)| window.attacks.contains(&contact.attack))
                 })?;
                 Some((one, place))
             });
@@ -421,6 +430,10 @@ pub fn tried<'a>(fight: Fight, moves: impl Fn(u32) -> Option<&'a Moves>) -> Vec<
     }
     for (one, tried) in uses.iter().zip(&mut tried) {
         for threat in &mut tried.threats {
+            let window = window(one, threat).filter(|(_, window)| window.is_melee);
+            threat.near = window.and_then(|(animation, window)| {
+                gaps::near(strokes, (one.thing, animation), threat, &window.attacks)
+            });
             let Some(hit) = threat.hit else {
                 threat.answer = threat.answered(player);
                 continue;
@@ -495,6 +508,7 @@ fn threats(one: &Use, moves: Option<&Moves>, distances: &Track) -> (Vec<Threat>,
                                 from,
                                 until: begins(window.until).min(ends),
                                 hit: None,
+                                near: None,
                                 came: comes(window, one.thing, from, ends, distances),
                                 answer: None,
                             }
@@ -508,6 +522,7 @@ fn threats(one: &Use, moves: Option<&Moves>, distances: &Track) -> (Vec<Threat>,
                 from: played.at,
                 until: ends,
                 hit: None,
+                near: None,
                 came: Came::Unknown,
                 answer: None,
             }),
@@ -535,6 +550,7 @@ mod tests {
             until,
             attacks: vec![attack],
             reach: Vec::new(),
+            is_melee: true,
         }
     }
 
@@ -556,6 +572,7 @@ mod tests {
             uses,
             player: &NOTHING.0,
             distances: &NOTHING.1,
+            strokes: &[],
         }
     }
 
@@ -688,6 +705,7 @@ mod tests {
         // The second of two shots can come before the first one lands.
         let shots = [0.1, 0.4].map(|from| Window {
             reach: vec![9.; 60],
+            is_melee: true,
             ..window(from, from, 30)
         });
         let moves = Moves::new([
@@ -776,6 +794,7 @@ mod tests {
             uses: &uses,
             player: &player,
             distances: &distances,
+            strokes: &[],
         };
         let threat = &tried(fight, |_| Some(&moves))[0].threats[0];
         (threat.came, threat.answer.map(|did| did.doing))
@@ -828,6 +847,7 @@ mod tests {
     fn an_attack_reaches_as_far_as_it_ever_hit() {
         let short = Window {
             reach: vec![2.; 5],
+            is_melee: true,
             ..window(1.9, 2., 10)
         };
         let moves = Moves::new([(3000, vec![short])]);
@@ -838,6 +858,7 @@ mod tests {
             uses: &uses,
             player: &player,
             distances: &distances,
+            strokes: &[],
         };
         let mut tried = tried(fight, |_| Some(&moves));
         let threat = &mut tried[0].threats[0];

@@ -645,6 +645,10 @@ impl<'a> Tagfile<'a> {
     pub fn f32(&self, obj: Obj, name: &str) -> Option<f32> {
         self.f32_at(self.field(obj, name)?.1)
     }
+    pub fn i16(&self, obj: Obj, name: &str) -> Option<i16> {
+        let bytes = self.bytes(self.field(obj, name)?.1, 2)?;
+        Some(i16::from_le_bytes([bytes[0], bytes[1]]))
+    }
 
     #[inline]
     fn item_ref(&self, pos: usize) -> Option<Item> {
@@ -669,6 +673,31 @@ impl<'a> Tagfile<'a> {
             .unwrap_or(0)
     }
 
+    /// The elements of an array field.
+    pub fn elements(&self, obj: Obj, name: &str) -> impl Iterator<Item = Obj> + use<'_, 'a> {
+        let array = self.array(obj, name);
+        let array = array.and_then(|item| Some((item, item.ty?, self.size(item.ty?))));
+        array.into_iter().flat_map(|(item, ty, size)| {
+            let count = item.count.min(self.room(item.pos, size));
+            (0..count).map(move |nth| Obj {
+                ty,
+                pos: item.pos + nth * size,
+            })
+        })
+    }
+
+    /// What the elements of an array field point to.
+    pub fn pointers(&self, obj: Obj, name: &str) -> impl Iterator<Item = Obj> + use<'_, 'a> {
+        let pointers = self.elements(obj, name);
+        pointers.filter_map(|pointer| {
+            let item = self.item_ref(pointer.pos)?;
+            Some(Obj {
+                ty: item.ty?,
+                pos: item.pos,
+            })
+        })
+    }
+
     pub fn ptr(&self, obj: Obj, name: &str) -> Option<Obj> {
         let item = self.array(obj, name)?;
         Some(Obj {
@@ -688,6 +717,14 @@ impl<'a> Tagfile<'a> {
 
     pub fn string(&self, obj: Obj, name: &str) -> Option<String> {
         self.string_at(self.field(obj, name)?.1)
+    }
+
+    /// Every object of exactly this type.
+    pub fn objects(&self, name: &str) -> impl Iterator<Item = Obj> {
+        self.items.iter().filter_map(move |item| {
+            let ty = item.ty.filter(|_| item.count > 0)?;
+            (self.ty(ty).name == name).then_some(Obj { ty, pos: item.pos })
+        })
     }
 
     /// First object whose type (or an ancestor) is `name`, without allocating.

@@ -2,6 +2,7 @@
 pub mod attacks;
 pub mod attempt;
 pub mod contact;
+pub mod gaps;
 pub mod health;
 pub mod lengths;
 pub mod movement;

@@ -1065,6 +1065,8 @@ mod tests {
             blame: Blame::default(),
             hits: 0,
             story: Arc::new(Story::default()),
+            strokes: Arc::default(),
+            is_unmeasured: false,
             movement: None,
         }
     }

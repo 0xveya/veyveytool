@@ -22,6 +22,8 @@ pub mod movement;
 mod msb;
 mod params;
 mod signals;
+#[cfg(feature = "viewer3d")]
+pub mod simulation;
 pub mod source;
 mod states;
 mod title;

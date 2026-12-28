@@ -17,6 +17,8 @@ pub struct HitWindow {
     /// [`REACH_RATE`]th of a second after `from`. What is shot flies on after
     /// `until`. Empty when it isn't known.
     pub reach: Vec<f32>,
+    /// Whether it is the body or the weapon of the enemy, not something it shot.
+    pub is_melee: bool,
 }
 
 /// Entries of [`HitWindow::reach`] in a second.
@@ -64,6 +66,7 @@ impl Catalog {
                 (long && !attacks.is_empty()).then(|| HitWindow {
                     from: event.start,
                     until: event.end,
+                    is_melee: is_melee(&params, variation, event),
                     attacks,
                     #[cfg(feature = "viewer3d")]
                     reach: motion.as_ref().map_or(Vec::new(), |(model, motion)| {
@@ -128,6 +131,13 @@ fn reach(
         reach.clear();
     }
     reach
+}
+
+/// Whether an animation event hits with the enemy's own body or weapon.
+fn is_melee(params: &GameParams, variation: i32, event: &Event) -> bool {
+    let judge = event.param_i32(2).filter(|_| matches!(event.kind, 1 | 2));
+    let behavior = judge.and_then(|judge| params.behavior(variation, judge));
+    matches!(behavior, Some(Behavior::Attack { .. }))
 }
 
 /// What an animation event can hit the player with.

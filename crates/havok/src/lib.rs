@@ -7,12 +7,14 @@
 //! Animations are spline-compressed or interleaved tracks bound to skeleton
 //! bones, plus optional root motion (`hkaDefaultAnimatedReferenceFrame`).
 #![allow(clippy::needless_range_loop, clippy::chunks_exact_to_as_chunks)]
+mod look;
 mod packfile;
 mod spline;
 mod tagfile;
 
 use anyhow::{Context, Result, bail};
 pub use glam::{Mat4, Quat, Vec3, Vec4};
+pub use look::{LookAt, LookChain, look_ats};
 use packfile::Packfile;
 pub use spline::SplineAnimation;
 pub use tagfile::Compendium;

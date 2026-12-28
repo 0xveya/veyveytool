@@ -236,6 +236,7 @@ mod tests {
             until: 0.6,
             attacks: Vec::new(),
             reach: Vec::new(),
+            is_melee: true,
         };
         let form = Arc::new(Form {
             moves: Some(Moves::new([(3000, vec![window])])),
@@ -305,6 +306,7 @@ mod tests {
             until: 0.6,
             attacks: Vec::new(),
             reach: Vec::new(),
+            is_melee: true,
         };
         let form = Form {
             moves: Some(Moves::new([(3000, vec![window])])),
@@ -347,6 +349,7 @@ mod tests {
             until: 1.2,
             attacks: vec![1],
             reach: vec![4.; 6],
+            is_melee: true,
         };
         let form = Form {
             moves: Some(Moves::new([(3000, vec![window])])),

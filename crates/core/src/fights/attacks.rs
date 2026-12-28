@@ -1,4 +1,6 @@
 //! What each attack of a boss did in the fights that count.
+pub(super) mod doubts;
+
 use super::{
     behavior::{Next, Spot},
     book::{Book, Entry, Story},
@@ -13,6 +15,7 @@ use std::{
 use veyveytool_fights::{
     Ticks,
     attacks::{Came, Fight, Hit, Moves, Swing, Threat, Tried, tried},
+    gaps::{Near, Stroke},
     lengths::{Lengths, Usual},
     openings::{self, Kind, Opening},
     player::{Did, Doing},
@@ -256,6 +259,8 @@ pub struct Try {
     pub lead: f32,
     /// Between them and the boss, in metres.
     pub distance: Option<f32>,
+    /// How close it came if it didn't hit, as far as that is known.
+    pub near: Option<Near>,
 }
 
 /// Everything the player did about a part in the same way.
@@ -369,6 +374,7 @@ impl Attack {
                         did,
                         lead,
                         distance,
+                        near: threat.near,
                     });
                 }
             }
@@ -583,7 +589,7 @@ pub(super) fn outcome(
 /// Which use hit the player each time that they were hit, by its place in the story.
 pub(super) fn hits_by(story: &Story, forms: &HashMap<u32, Arc<Form>>) -> Vec<Option<usize>> {
     let mut by = vec![None; story.taken().count()];
-    let (_, tried) = tried_in(story, forms, &HashMap::new());
+    let (_, tried) = tried_in((story, &[]), forms, &HashMap::new());
     for (place, one) in tried.iter().enumerate() {
         for &nth in &one.struck {
             by[nth] = Some(place);
@@ -595,7 +601,7 @@ pub(super) fn hits_by(story: &Story, forms: &HashMap<u32, Arc<Form>>) -> Vec<Opt
 /// What came of each use of a fight, with the NPC parameter of each boss by its
 /// number: that of the one that stands for it in `same`.
 fn tried_in(
-    story: &Story,
+    (story, strokes): (&Story, &[Stroke]),
     forms: &HashMap<u32, Arc<Form>>,
     same: &HashMap<u32, u32>,
 ) -> (HashMap<u32, u32>, Vec<Tried>) {
@@ -609,6 +615,7 @@ fn tried_in(
         uses: &story.uses,
         player: &story.player,
         distances: &story.distances,
+        strokes,
     };
     let tried = tried(fight, moves);
     (bosses, tried)
@@ -620,7 +627,7 @@ fn fought<'a>(book: &'a Book, forms: &HashMap<u32, Arc<Form>>) -> Vec<Fought<'a>
     let entries = book.entries.iter().enumerate();
     let mut fights: Vec<Fought> = entries
         .map(|(place, entry)| {
-            let (bosses, tried) = tried_in(&entry.story, forms, &same);
+            let (bosses, tried) = tried_in((&entry.story, &entry.strokes), forms, &same);
             Fought {
                 place,
                 entry,
@@ -630,6 +637,7 @@ fn fought<'a>(book: &'a Book, forms: &HashMap<u32, Arc<Form>>) -> Vec<Fought<'a>
         })
         .collect();
     learn(&mut fights);
+    doubts::leave_out(&mut fights);
     fights
 }
 
@@ -1553,6 +1561,7 @@ pub(super) mod tests {
             until: 1.2,
             attacks: vec![1],
             reach: vec![4.; 6],
+            is_melee: true,
         };
         let attack = attack_with(&book, window);
         // 5.2 and 9 m are too far.
@@ -1592,6 +1601,7 @@ pub(super) mod tests {
             until: 0.1,
             attacks: vec![1],
             reach: vec![2.; 3],
+            is_melee: true,
         };
         let attack = attack_with(&book, window);
         let (parts, _) = attack.threats(Which::All);
@@ -1609,6 +1619,7 @@ pub(super) mod tests {
             until: 0.1,
             attacks: vec![attack],
             reach: Vec::new(),
+            is_melee: true,
         };
         let moves = Moves::new([(3000, vec![window(1)]), (3001, vec![window(2)])]);
         let form = Form {
@@ -1668,6 +1679,7 @@ pub(super) mod tests {
             until: 0.7,
             attacks: vec![1],
             reach: vec![9.; 3],
+            is_melee: true,
         }
     }
 

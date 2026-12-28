@@ -1,13 +1,21 @@
 //! Recorded fights as JSON, for `veyveytool agent`.
-use super::{State, Status, cast, summary};
+use super::{
+    State, Status,
+    attacks::doubts,
+    book::{self, Book},
+    cast, summary,
+};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashMap};
 use veyveytool_fights::{
     Ticks,
     attempt::{self, Cause, Verdict},
     record::{Event, Mode, Timed, for_judging},
+    share::Share,
 };
 use veyveytool_games::Game;
+use veyveytool_storage::FoughtBoss;
 
 fn mode(mode: Mode) -> &'static str {
     match mode {
@@ -55,10 +63,7 @@ pub(crate) fn list(game: Game, boss: Option<&str>) -> Result<Value> {
             .collect();
         return Ok(json!({ "bosses": bosses }));
     };
-    let boss = bosses
-        .iter()
-        .find(|boss| boss.key == wanted || boss.name.eq_ignore_ascii_case(wanted))
-        .with_context(|| format!("No recorded fights against {wanted:?}"))?;
+    let boss = find(&bosses, wanted)?;
     let categories = fights.categories()?;
     let cast = cast::of(game, &boss.key);
     let names = cast.phases();
@@ -109,6 +114,67 @@ pub(crate) fn list(game: Game, boss: Option<&str>) -> Result<Value> {
         })
         .collect::<Result<Vec<_>>>()?;
     Ok(json!({ "boss": boss.key, "name": boss.name, "attempts": attempts }))
+}
+
+fn find<'a>(bosses: &'a [FoughtBoss], wanted: &str) -> Result<&'a FoughtBoss> {
+    let mut bosses = bosses.iter();
+    bosses
+        .find(|boss| boss.key == wanted || boss.name.eq_ignore_ascii_case(wanted))
+        .with_context(|| format!("No recorded fights against {wanted:?}"))
+}
+
+/// Where the calculated distances of a boss's swings and the recorded hits disagree.
+pub(crate) fn gaps(game: Game, boss: &str) -> Result<Value> {
+    let game = crate::route::game_id(game);
+    let fights = veyveytool_storage::fights_if_any()?.context("No fights were recorded")?;
+    let bosses = fights.bosses(game)?;
+    let boss = find(&bosses, boss)?;
+    let book = book::load(fights, game, Some(&boss.key), None, None)?;
+    Ok(disagreements(&book))
+}
+
+fn disagreements(book: &Book) -> Value {
+    let doubtful = doubts::doubtful(book.entries.iter());
+    let mut unclear = Vec::new();
+    // How many swings each animation of each form has, and how many of them are unclear.
+    let mut attacks: BTreeMap<(u32, u32), Share> = BTreeMap::new();
+    for entry in &book.entries {
+        let params: HashMap<u32, u32> = entry.story.bosses().collect();
+        for stroke in entry.strokes.iter() {
+            let param = params.get(&stroke.thing).copied().unwrap_or_default();
+            let share = attacks.entry((param, stroke.animation)).or_default();
+            share.add(!stroke.is_clear());
+            if !stroke.is_clear() {
+                unclear.push(json!({
+                    "fight": entry.id,
+                    "at": seconds(stroke.from),
+                    "param": param,
+                    "animation": stroke.animation,
+                    "attacks": stroke.attacks,
+                    "hit": stroke.hit,
+                    "gap": stroke.gap,
+                    "gap_to_all": stroke.gap_to_all,
+                }));
+            }
+        }
+    }
+    let attacks = attacks.into_iter().filter(|(_, share)| share.some > 0);
+    let attacks = attacks.map(|(of, share)| {
+        json!({
+            "param": of.0,
+            "animation": of.1,
+            "swings": share.all,
+            "unclear": share.some,
+            "left_out": doubtful.contains(&of),
+        })
+    });
+    json!({
+        "boss": book.boss.as_ref().map(|boss| &boss.name),
+        "swings": book.entries.iter().map(|entry| entry.strokes.len()).sum::<usize>(),
+        "unmeasured_fights": book.entries.iter().filter(|entry| entry.is_unmeasured).count(),
+        "attacks": attacks.collect::<Vec<_>>(),
+        "unclear": unclear,
+    })
 }
 
 /// Everything noted in one attempt, in order.

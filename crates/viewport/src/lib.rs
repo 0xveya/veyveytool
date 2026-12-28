@@ -17,7 +17,7 @@ pub use veyveytool_sfx::{Blend, Sprite};
 pub use veyveytool_textures::Texture;
 
 mod rig;
-pub use rig::{Rig, root_motion};
+pub use rig::{BoneTurn, Posing, Rig, root_motion};
 mod camera;
 pub use camera::{Camera, View};
 #[derive(Clone, Debug, PartialEq)]

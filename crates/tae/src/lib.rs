@@ -21,13 +21,18 @@ pub enum Flavor {
     Sekiro,
 }
 
+/// The kind of the event that lets a character turn its body towards its target, on top
+/// of the animation.
+pub const TURN: i32 = 700;
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Event {
     pub kind: i32,
     /// Seconds from the start of the animation.
     pub start: f32,
     pub end: f32,
-    /// The first parameter bytes (enough for flag types and attack ids).
+    /// The first parameter bytes: enough for flag types and attack ids, and all of an
+    /// event that lets a character [turn](TURN).
     pub params: SmallVec<[u8; 16]>,
 }
 
@@ -37,6 +42,10 @@ impl Event {
         self.params
             .get(at..at + 4)
             .map(|b| i32::from_le_bytes(b.try_into().expect("4 bytes")))
+    }
+
+    pub fn param_f32(&self, index: usize) -> Option<f32> {
+        Some(f32::from_bits(self.param_i32(index)? as u32))
     }
 }
 
@@ -295,7 +304,8 @@ fn read_events(
         let params = if params_at == 0 {
             SmallVec::new()
         } else {
-            let len = 16.min(r.len().saturating_sub(params_at));
+            let len = if kind == TURN { 40 } else { 16 };
+            let len = len.min(r.len().saturating_sub(params_at));
             SmallVec::from_slice(r.slice(params_at, len)?)
         };
         events.push(Event {

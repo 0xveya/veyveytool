@@ -17,6 +17,7 @@ use veyveytool_fights::{
     Ticks,
     attempt::{self, Cause, Mark, Noted, Outcome, Phase},
     contact::{Contact, PLAYER},
+    gaps::{self, Stroke},
     player::History,
     record::{self, Category, Event, Kind, Mode, Timed, Tool, Value},
     rules::{self, Broken, FLASK, PHYSICK, Rule},
@@ -420,6 +421,10 @@ pub struct Entry {
     pub hits: usize,
     pub blame: Blame,
     pub story: Arc<Story>,
+    /// How close the swings of the bosses came. Empty when that wasn't worked out.
+    pub strokes: Arc<Vec<Stroke>>,
+    /// Whether that can still be worked out, or better than it was.
+    pub is_unmeasured: bool,
     /// Bytes of its movement file, `None` when it is gone.
     pub movement: Option<u64>,
 }
@@ -639,6 +644,9 @@ pub fn load(
                     by: Vec::new(),
                     failed,
                 },
+                strokes: Arc::new(Stroke::all(&attempt.passed, &story.events)),
+                is_unmeasured: attempt.movement.is_some()
+                    && attempt.passed_by != Some(gaps::VERSION),
                 story,
                 movement: attempt.movement,
             };
@@ -1171,6 +1179,7 @@ mod tests {
             until: 0.7,
             attacks: Vec::new(),
             reach: Vec::new(),
+            is_melee: true,
         };
         let form = Form {
             moves: Some(Moves::new([(3000, vec![window])]).with_ends([(3000, 4.)])),

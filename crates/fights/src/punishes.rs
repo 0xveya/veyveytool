@@ -253,6 +253,7 @@ mod tests {
             until: from + 0.2,
             attacks: vec![attack],
             reach: Vec::new(),
+            is_melee: true,
         };
         let flames = Window {
             until: 3.,
@@ -272,6 +273,7 @@ mod tests {
                 uses: &uses,
                 player: &player,
                 distances: &distances,
+                strokes: &[],
             },
             |_| Some(&moves),
         );

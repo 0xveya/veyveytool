@@ -1,0 +1,14 @@
+[package]
+name = "veyveytool-simulation"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Whether the attacks of a boss reach the player, by the rules of Elden Ring"
+
+[lints]
+workspace = true
+
+[dependencies]
+glam = "0.33"
+veyveytool-fights = { path = "../fights" }

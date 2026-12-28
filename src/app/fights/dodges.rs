@@ -3,7 +3,7 @@ use super::*;
 use gpui::component::ElementExt as _;
 use strats::{Moment, Spot};
 use veyveytool_core::fights::attacks::{Attack, Part, Try, Way};
-use veyveytool_fights::{attacks::Swing, player::Doing};
+use veyveytool_fights::{attacks::Swing, gaps::Near, player::Doing};
 
 /// The columns: what the player did, then one for each part.
 const NAMES: f32 = 92.;
@@ -229,6 +229,21 @@ fn swing_name(swing: Swing) -> String {
 
 fn result_name(hit: bool) -> &'static str {
     if hit { "Hit you" } else { "Missed you" }
+}
+
+/// The same with how close it came: "Missed you by 12 cm".
+fn result_of(one: &Try) -> String {
+    let result = result_name(one.hit);
+    match one.near {
+        Some(Near::Missed(metres)) if metres < 0.995 => {
+            // No distance is known better than that, and none is nothing.
+            format!("{result} by {:.0} cm", (metres * 100.).max(1.))
+        }
+        Some(Near::Missed(metres)) => format!("{result} by {metres:.1} m"),
+        Some(Near::WentThrough) => "Went through you".into(),
+        Some(Near::Unclear) => format!("{result}, distance unclear"),
+        None => result.into(),
+    }
 }
 
 impl FightsState {
@@ -621,7 +636,7 @@ impl Desktop {
         let entries = self.fights.book.as_ref().map(|book| &book.entries);
         let entry = entries.and_then(|entries| entries.get(used.entry));
         let choose = entry.map(|entry| Edit::Try(entry.id, used.place));
-        let mut about = vec![result_name(one.hit).to_owned()];
+        let mut about = vec![result_of(one)];
         about.extend(one.swing.map(swing_name));
         about.extend(value_name(one, along));
         about.extend(one.did.name.map(str::to_owned));
@@ -711,7 +726,7 @@ impl Desktop {
                     row()
                         .gap(dp(4.))
                         .child(mark(one.hit))
-                        .child(label(result_name(one.hit)).text_color(rgb(color))),
+                        .child(label(result_of(one)).text_color(rgb(color))),
                 )
                 .children(one.swing.map(swing_name).map(label))
                 .children(value_name(one, along).map(muted))
@@ -791,9 +806,12 @@ fn spots(tries: &[Try], axis: Axis, room: f32) -> Vec<Option<(f32, f32)>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Along, Axis, Cell, Table};
+    use super::{Along, Axis, Cell, Table, result_of};
     use veyveytool_core::fights::attacks::{Part, PartId, Try};
-    use veyveytool_fights::player::{Did, Doing};
+    use veyveytool_fights::{
+        gaps::Near,
+        player::{Did, Doing},
+    };
 
     fn attempt(doing: Doing, hit: bool, lead: f32) -> Try {
         Try {
@@ -808,6 +826,7 @@ mod tests {
             },
             lead,
             distance: Some(lead.abs()),
+            near: None,
         }
     }
 
@@ -844,6 +863,20 @@ mod tests {
         assert_eq!(table.step(first, "down"), None);
         let jumped = cell(Doing::Jumping, 1);
         assert_eq!(table.step(jumped, "down"), Some(cell(Doing::Walking, 1)));
+    }
+
+    #[test]
+    fn a_miss_says_how_close_it_was() {
+        let missed = |near| {
+            let missed = attempt(Doing::Walking, false, 0.);
+            result_of(&Try { near, ..missed })
+        };
+        let by = |metres| missed(Some(Near::Missed(metres)));
+        assert_eq!(by(0.123), "Missed you by 12 cm");
+        assert_eq!(by(0.002), "Missed you by 1 cm");
+        assert_eq!(by(0.997), "Missed you by 1.0 m");
+        assert_eq!(missed(Some(Near::WentThrough)), "Went through you");
+        assert_eq!(missed(None), "Missed you");
     }
 
     #[test]

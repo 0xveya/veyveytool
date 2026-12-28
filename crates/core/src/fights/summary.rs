@@ -127,6 +127,8 @@ mod tests {
                     changes: vec![(30_000_000, max), (60_000_000, last)],
                 })
                 .to_vec(),
+            passed: Vec::new(),
+            passed_by: None,
             movement: None,
         }
     }

@@ -17,6 +17,10 @@ mod pictures;
 mod fight;
 mod forms;
 pub(super) use forms::Wanted;
+#[cfg(feature = "viewer3d")]
+mod gaps;
+#[cfg(feature = "viewer3d")]
+pub(super) use gaps::Bodies;
 mod home;
 pub(super) use home::Bosses;
 mod installations;

@@ -582,6 +582,25 @@ impl GameParams {
             || i16_at(row, THROW_TYPE).is_some_and(|kind| kind != 0)
     }
 
+    /// Whether an AtkParam_Npc row also hits whoever is dodging. False when the layout is
+    /// unknown.
+    pub fn ignores_dodges(&self, atk: i32) -> bool {
+        self.atk_flag(atk, 0x7E, 7)
+    }
+
+    /// Whether an AtkParam_Npc row goes through whoever is in the air. False when the
+    /// layout is unknown.
+    pub fn spares_jumps(&self, atk: i32) -> bool {
+        self.atk_flag(atk, 0x18A, 3)
+    }
+
+    fn atk_flag(&self, atk: i32, byte: usize, bit: u8) -> bool {
+        let row = self.atk.row(atk);
+        row.is_some_and(|row| {
+            self.layout == Layout::Er && row.len() == 456 && row[byte] >> bit & 1 != 0
+        })
+    }
+
     /// A BulletParam row's raw bytes, for diagnostics.
     pub fn bullet_row(&self, bullet: i32) -> Option<&[u8]> {
         self.bullet.as_ref().and_then(|b| b.row(bullet))

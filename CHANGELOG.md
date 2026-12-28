@@ -17,6 +17,10 @@ since your build.
 - Boss stats tells the openings of an attack apart: after it, between two of its
   parts, through a part where an attack of yours has worked, and while the boss's
   stance is broken. An opened fight shows how long you had after each attack.
+- Boss stats tells how close an attack came when it didn't hit you: "Missed you
+  by 12 cm", or "Went through you" when only a roll or a jump saved you. It is
+  worked out from the recorded positions and the game's own hitboxes when you
+  open a boss, also for older fights, and stays when you delete their positions.
 
 ### Changed
 

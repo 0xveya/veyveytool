@@ -387,3 +387,36 @@ fn a_category_changes_for_all_of_its_fights_and_goes_only_without_any() {
     let categories: Vec<i64> = categories.iter().map(|one| one.header.category).collect();
     assert_eq!(categories, [1, 1]);
 }
+
+#[test]
+fn what_was_worked_out_replaces_what_was_before_and_outlives_the_movement() {
+    let dir = tempfile::tempdir().unwrap();
+    let fights = Fights::open(dir.path()).unwrap();
+    let (id, _) = fights.begin(&a_fight("1", 1)).unwrap();
+    let (other, _) = fights.begin(&a_fight("1", 2)).unwrap();
+    let swing = |from, gap| Passed {
+        thing: 1,
+        from,
+        until: from + SECOND,
+        animation: 1_003_028,
+        attack: 2_130_050,
+        gap,
+        gap_to_all: 0.25,
+    };
+    let kept = || {
+        let attempts = fights.attempts("er", "1").unwrap().into_iter();
+        let kept = attempts.map(|one| (one.passed_by, one.passed));
+        kept.collect::<Vec<_>>()
+    };
+    let never = (None, Vec::new());
+    assert_eq!(kept(), [never.clone(), never.clone()]);
+    let first = vec![swing(0, None), swing(SECOND, Some(-0.5))];
+    fights.save_passed(id, 1, first).unwrap();
+    let better = vec![swing(3, Some(1.5))];
+    fights.save_passed(id, 2, better.clone()).unwrap();
+    fights.delete_movement(&[id]).unwrap();
+    assert_eq!(kept(), [(Some(2), better), never.clone()]);
+    fights.delete(&[id, other]).unwrap();
+    fights.save_passed(other, 2, vec![swing(0, None)]).unwrap();
+    assert_eq!(kept(), []);
+}

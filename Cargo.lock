@@ -8361,6 +8361,7 @@ dependencies = [
  "veyveytool-practice-tools",
  "veyveytool-runs",
  "veyveytool-saves",
+ "veyveytool-simulation",
  "veyveytool-storage",
  "veyveytool-stream",
  "veyveytool-theme",
@@ -8780,6 +8781,7 @@ dependencies = [
  "veyveytool-names",
  "veyveytool-params",
  "veyveytool-sfx",
+ "veyveytool-simulation",
  "veyveytool-statefight",
  "veyveytool-storage",
  "veyveytool-tae",
@@ -9021,6 +9023,14 @@ dependencies = [
  "flate2",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "veyveytool-simulation"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "veyveytool-fights",
 ]
 
 [[package]]

@@ -20,7 +20,7 @@ pub(in crate::app) struct Wanted<'a> {
     pub seen: bool,
 }
 
-fn enemy<'a>(catalog: &'a Catalog, wanted: Wanted, param: u32) -> Option<&'a Enemy> {
+pub(super) fn enemy<'a>(catalog: &'a Catalog, wanted: Wanted, param: u32) -> Option<&'a Enemy> {
     let has_param = |enemy: &&Enemy| enemy.npc_param == i32::try_from(param).ok();
     let has_name = |enemy: &&Enemy| enemy.names.iter().any(|name| name == wanted.name);
     let find = |fits: &dyn Fn(&&Enemy) -> bool| catalog.enemies.iter().find(fits);
@@ -47,6 +47,7 @@ fn form(catalog: &Catalog, data: &EnemyData) -> Form {
                     .filter_map(|attack| u32::try_from(*attack).ok())
                     .collect(),
                 reach: window.reach,
+                is_melee: window.is_melee,
             });
             Some((i32::try_from(id).ok()?, windows.collect()))
         }))

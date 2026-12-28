@@ -12,6 +12,8 @@ mod dodges;
 mod fight;
 mod filters;
 mod forms;
+#[cfg(feature = "viewer3d")]
+mod gaps;
 mod punishes;
 mod record;
 #[cfg(feature = "inspector")]
@@ -216,6 +218,9 @@ pub(super) struct FightsState {
     opening: Option<Kind<PartId>>,
     /// The chosen punish, or the first of the list.
     punish: Option<veyveytool_core::fights::punishes::Key>,
+    /// Where distances are being worked out.
+    #[cfg(feature = "viewer3d")]
+    measured: gaps::Measured,
     /// How the punishes are sorted in each category.
     orders: HashMap<i64, punishes::Order>,
     /// Whether to list the punishes that were never tried.
@@ -782,6 +787,8 @@ impl Desktop {
         self.load_strats(cx);
         self.refresh_fights(context, cx);
         self.refresh_attacks(context, cx);
+        #[cfg(feature = "viewer3d")]
+        self.measure_gaps(context, cx);
         let problem = match pane {
             FightsPane::Attacks if self.fights.opened.is_some() => {
                 self.fights.fight_problem.as_ref()
@@ -925,6 +932,9 @@ impl Desktop {
                     all.children(switches).into_any_element()
                 })
             }
+            #[cfg(feature = "viewer3d")]
+            FightsPane::Details => Some(self.measuring()?.into_any_element()),
+            #[cfg(not(feature = "viewer3d"))]
             FightsPane::Details => None,
         }
     }

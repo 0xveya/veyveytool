@@ -91,6 +91,12 @@ pub enum Step {
     Fight {
         id: i64,
     },
+    /// Where the calculated distances of a boss's swings disagree with the hits that
+    /// were recorded.
+    Gaps {
+        game: Game,
+        boss: String,
+    },
     /// Map places, optionally filtered.
     Places {
         game: Game,
@@ -155,6 +161,7 @@ Batch steps, one per line (# starts a comment):
                                     `agent serve` stays attached, as attempts or practice
   fights <game> [boss]              bosses with recorded fights, or the attempts at one
   fight <number>                    everything noted in one attempt
+  gaps <game> <boss>                where calculated distances and recorded hits disagree
   places <game> [--kind K] [--query Q] [--limit N]
   wait <game> attached|loaded [seconds]
   focus <game>
@@ -311,6 +318,14 @@ pub fn parse_words(words: &[String]) -> Result<Step> {
         "fight" => Step::Fight {
             id: arg(1, "the number of an attempt")?.parse()?,
         },
+        "gaps" => {
+            let game = game()?;
+            arg(2, "a boss")?;
+            Step::Gaps {
+                game,
+                boss: words[2..].join(" "),
+            }
+        }
         "places" => {
             let game = game()?;
             let mut kind = None;
@@ -598,6 +613,7 @@ impl Session {
             }
             Step::Fights { game, boss } => crate::fights::report::list(*game, boss.as_deref())?,
             Step::Fight { id } => crate::fights::report::timeline(*id)?,
+            Step::Gaps { game, boss } => crate::fights::report::gaps(*game, boss)?,
             Step::Places {
                 game,
                 kind,
