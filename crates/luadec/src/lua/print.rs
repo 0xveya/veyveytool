@@ -77,6 +77,73 @@ impl Script {
     }
 }
 
+/// Lines are broken to stay this short, if they can be.
+const WIDTH: usize = 120;
+/// A list that is only a bit longer reads better in one line.
+const LIST_WIDTH: usize = 140;
+/// How far the rest of a broken line is moved in, past what it opens.
+const HANG: usize = 8;
+
+/// A space where a line can be broken.
+#[derive(Clone, Copy)]
+struct Break {
+    at: usize,
+    /// How loose it is: [`Self::OR`] and the others, further in the more
+    /// expressions are around it.
+    level: usize,
+}
+
+impl Break {
+    const OR: usize = 0;
+    const AND: usize = 1;
+    const COMMA: usize = 2;
+    const TERM: usize = 3;
+    const LEVELS: usize = 4;
+
+    fn is_logic(self) -> bool {
+        self.level % Self::LEVELS <= Self::AND
+    }
+}
+
+/// Which of the `breaks` inside of `line` to use, into `chosen` and in order.
+/// Its first part starts `moved` to the right.
+fn split(text: &str, line: Range<usize>, moved: usize, breaks: &[Break], chosen: &mut Vec<usize>) {
+    let Some(loosest) = breaks.iter().map(|at| at.level).min() else {
+        return;
+    };
+    let same = || breaks.iter().filter(|at| at.level == loosest);
+    let is_logic = same().all(|at| at.is_logic());
+    let width = moved + text[line.clone()].chars().count();
+    if width <= if is_logic { WIDTH } else { LIST_WIDTH } {
+        return;
+    }
+    let first = chosen.len();
+    if is_logic {
+        // Each condition stands on its own.
+        chosen.extend(same().map(|at| at.at));
+    } else {
+        // Fill the line, but not by leaving most of it empty.
+        let used = |at: &Break| moved + at.at - line.start;
+        let filling = breaks
+            .iter()
+            .filter(|at| (WIDTH / 2..=WIDTH).contains(&used(at)));
+        let best = filling.rev().min_by_key(|at| at.level);
+        let fitting = same().take_while(|at| used(at) <= WIDTH).last();
+        chosen.extend(best.or(fitting).or(same().next()).map(|at| at.at));
+    }
+    let parts: Vec<usize> = chosen.drain(first..).collect();
+    let (mut start, mut moved, mut breaks) = (line.start, moved, breaks);
+    for end in parts.into_iter().chain([line.end]) {
+        let (inside, rest) = breaks.split_at(breaks.partition_point(|at| at.at < end));
+        split(text, start..end, moved, inside, chosen);
+        if end < line.end {
+            chosen.push(end);
+            breaks = &rest[1..];
+        }
+        (start, moved) = (end + 1, HANG);
+    }
+}
+
 const UNARY: u8 = 7;
 const ATOM: u8 = 9;
 
@@ -153,6 +220,10 @@ struct Printer<'a> {
     out: &'a mut Text,
     /// Write functions as their first line only.
     stubs: bool,
+    /// Where the line being written can be broken.
+    breaks: Vec<Break>,
+    /// How many expressions are around what is being written.
+    inside: usize,
 }
 
 impl<'a> Printer<'a> {
@@ -167,6 +238,8 @@ impl<'a> Printer<'a> {
             code: 0..0,
             out,
             stubs: false,
+            breaks: Vec::new(),
+            inside: 0,
         }
     }
 
@@ -176,13 +249,95 @@ impl<'a> Printer<'a> {
 
     /// End the line, which belongs to `function`.
     fn newline(&mut self, function: usize) {
-        let start = (self.out.lines.last()).map_or(0, |line| line.span.end + 1);
+        let mut start = (self.out.lines.last()).map_or(0, |line| line.span.end + 1);
+        let code = std::mem::replace(&mut self.code, 0..0);
+        if !self.breaks.is_empty() {
+            if self.out.text.len() - start > WIDTH {
+                self.break_up(&mut start, function, &code);
+            }
+            self.breaks.clear();
+        }
         self.out.lines.push(Line {
             span: start..self.out.text.len(),
             function,
-            code: std::mem::replace(&mut self.code, 0..0),
+            code,
         });
         self.out.text.push('\n');
+    }
+
+    /// Break the line from `start` on if it is too long. The last part is
+    /// left for the caller, starting at the new `start`.
+    fn break_up(&mut self, start: &mut usize, function: usize, code: &Range<usize>) {
+        let Text { text, marks, lines } = &mut *self.out;
+        let line = *start..text.len();
+        let marks = &mut marks[..];
+        let first = marks.partition_point(|mark| mark.span.start < line.start);
+        let marks = &mut marks[first..];
+        // What has a meaning stays in one piece.
+        self.breaks.retain(|at| {
+            at.at > line.start && !(marks.iter()).any(|mark| mark.span.contains(&at.at))
+        });
+        let mut chosen = Vec::new();
+        split(text, line.clone(), 0, &self.breaks, &mut chosen);
+        if chosen.is_empty() {
+            return;
+        }
+        let whole = text.split_off(line.start);
+        let indent = whole.len() - whole.trim_start_matches(' ').len() + HANG;
+        let mut from = 0;
+        for at in &chosen {
+            let at = at - line.start;
+            text.push_str(&whole[from..at]);
+            lines.push(Line {
+                span: *start..text.len(),
+                function,
+                code: code.clone(),
+            });
+            text.push('\n');
+            *start = text.len();
+            text.extend(std::iter::repeat_n(' ', indent));
+            from = at + 1;
+        }
+        text.push_str(&whole[from..]);
+        for mark in marks {
+            let moved = chosen.partition_point(|at| *at < mark.span.start) * indent;
+            mark.span.start += moved;
+            mark.span.end += moved;
+        }
+    }
+
+    /// Between two parts of a list.
+    fn comma(&mut self) {
+        self.put(",");
+        self.breakable(Break::COMMA);
+        self.put(" ");
+    }
+
+    fn operator(&mut self, op: Binary) {
+        match op {
+            Binary::Or => self.breakable(Break::OR),
+            Binary::And => self.breakable(Break::AND),
+            Binary::Add | Binary::Concat => self.breakable(Break::TERM),
+            _ => {}
+        }
+        self.put(op.symbol());
+    }
+
+    /// The line can be broken here, instead of the space that comes next.
+    fn breakable(&mut self, kind: usize) {
+        self.breaks.push(Break {
+            at: self.out.text.len(),
+            level: self.inside * Break::LEVELS + kind,
+        });
+    }
+
+    /// Write what is inside of brackets.
+    fn bracketed(&mut self, open: &str, write: impl FnOnce(&mut Self), close: &str) {
+        self.put(open);
+        self.inside += 1;
+        write(self);
+        self.inside -= 1;
+        self.put(close);
     }
 
     /// Write something that has a meaning.
@@ -232,7 +387,7 @@ impl<'a> Printer<'a> {
     fn locals(&mut self, locals: &[usize]) {
         for (at, local) in locals.iter().enumerate() {
             if at > 0 {
-                self.put(", ");
+                self.comma();
             }
             self.local(*local);
         }
@@ -244,7 +399,11 @@ impl<'a> Printer<'a> {
                 self.put("local ");
                 self.locals(locals);
                 for (at, value) in values.iter().enumerate() {
-                    self.put(if at == 0 { " = " } else { ", " });
+                    if at == 0 {
+                        self.put(" = ");
+                    } else {
+                        self.comma();
+                    }
                     let role = locals.get(at).and_then(|local| self.facts.role_of(*local));
                     self.given(value, role, depth);
                 }
@@ -435,12 +594,10 @@ impl<'a> Printer<'a> {
                 // Either one may be it.
                 for (at, side) in [&sides.0, &sides.1].into_iter().enumerate() {
                     if at > 0 {
-                        self.put(op.symbol());
+                        self.operator(*op);
                     }
                     if precedence(side) < op.precedence() {
-                        self.put("(");
-                        self.valued(side, role, call, depth);
-                        self.put(")");
+                        self.bracketed("(", |out| out.valued(side, role, call, depth), ")");
                     } else {
                         self.valued(side, role, call, depth);
                     }
@@ -507,7 +664,7 @@ impl<'a> Printer<'a> {
     fn list(&mut self, values: &[Expr], depth: usize) {
         for (at, value) in values.iter().enumerate() {
             if at > 0 {
-                self.put(", ");
+                self.comma();
             }
             self.expr(value, 0, depth);
         }
@@ -516,10 +673,7 @@ impl<'a> Printer<'a> {
     /// Write `expr`, in parentheses if it binds less than `least`.
     fn expr(&mut self, expr: &Expr, least: u8, depth: usize) {
         if precedence(expr) < least {
-            self.put("(");
-            self.expr(expr, 0, depth);
-            self.put(")");
-            return;
+            return self.bracketed("(", |out| out.expr(expr, 0, depth), ")");
         }
         match expr {
             Expr::Nil => self.put("nil"),
@@ -540,22 +694,19 @@ impl<'a> Printer<'a> {
                         self.put(name);
                     }
                     key => {
-                        self.put("[");
                         let act = (self.facts.is_act_table(&index.0))
                             .then(|| self.facts.number(key))
                             .flatten()
                             .filter(|act| *act >= 0.0)
                             .map(|act| Kind::Act(act as u32));
-                        self.marked(act, |out| out.expr(key, 0, depth));
-                        self.put("]");
+                        let key = |out: &mut Self| out.marked(act, |out| out.expr(key, 0, depth));
+                        self.bracketed("[", key, "]");
                     }
                 }
             }
             Expr::Call(call) => self.call(call, depth),
             Expr::Paren(value) => {
-                self.put("(");
-                self.expr(value, 0, depth);
-                self.put(")");
+                self.bracketed("(", |out| out.expr(value, 0, depth), ")");
             }
             Expr::Function(index) => {
                 if let Some(inner) = self.script.functions.get(*index) {
@@ -564,28 +715,7 @@ impl<'a> Printer<'a> {
                 }
             }
             Expr::Table(fields) => {
-                self.put("{");
-                for (at, field) in fields.iter().enumerate() {
-                    if at > 0 {
-                        self.put(", ");
-                    }
-                    match field {
-                        Field::Item(value) => self.expr(value, 0, depth),
-                        Field::Keyed(key, value) => {
-                            match key {
-                                Expr::String(name) if is_name(name) => self.put(name),
-                                key => {
-                                    self.put("[");
-                                    self.expr(key, 0, depth);
-                                    self.put("]");
-                                }
-                            }
-                            self.put(" = ");
-                            self.expr(value, 0, depth);
-                        }
-                    }
-                }
-                self.put("}");
+                self.bracketed("{", |out| out.fields(fields, depth), "}");
             }
             Expr::Unary(op, value) => {
                 self.put(match op {
@@ -611,8 +741,27 @@ impl<'a> Printer<'a> {
                     }
                 };
                 effect(self, &sides.0, &sides.1, left);
-                self.put(op.symbol());
+                self.operator(*op);
                 effect(self, &sides.1, &sides.0, right);
+            }
+        }
+    }
+
+    fn fields(&mut self, fields: &[Field], depth: usize) {
+        for (at, field) in fields.iter().enumerate() {
+            if at > 0 {
+                self.comma();
+            }
+            match field {
+                Field::Item(value) => self.expr(value, 0, depth),
+                Field::Keyed(key, value) => {
+                    match key {
+                        Expr::String(name) if is_name(name) => self.put(name),
+                        key => self.bracketed("[", |out| out.expr(key, 0, depth), "]"),
+                    }
+                    self.put(" = ");
+                    self.expr(value, 0, depth);
+                }
             }
         }
     }
@@ -638,17 +787,19 @@ impl<'a> Printer<'a> {
             self.put(":");
             self.put(method);
         }
-        self.put("(");
+        self.bracketed("(", |out| out.arguments(call, depth), ")");
+    }
+
+    fn arguments(&mut self, call: &Call, depth: usize) {
         for (at, arg) in call.args.iter().enumerate() {
             if at > 0 {
-                self.put(", ");
+                self.comma();
             }
             match marks::role(call, at) {
                 Some(role) => self.valued(arg, role, Some(call), depth),
                 None => self.expr(arg, 0, depth),
             }
         }
-        self.put(")");
     }
 
     fn number(&mut self, value: f64) {
