@@ -78,6 +78,10 @@ since your build.
 - Undoing a load brings back the settings of the save that was there before,
   also after a restart.
 - Importing a broken or malicious file of splits can't freeze the app any more.
+- Elden Ring overworld tiles in the 3D map (such as Castle Sol) now load the
+  walls, towers and buildings stored in their covering medium and large tiles,
+  leave out plain shadow-only and reflection-only stand-in boxes, and draw one
+  level of detail per model instead of stacking LOD meshes.
 
 ## 0.6.7 — 2026-12-26
 

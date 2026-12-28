@@ -3,7 +3,7 @@
 use super::assets::{
     ds2_map_pieces, load_map_textures, resolve_model_path, texture_stem, unit_box_mesh, with_flver,
 };
-use super::msb::{MsbPart, parse_msb};
+use super::msb::{MsbPart, ParsedMsb, parse_msb};
 use super::{
     MapDetail, MapEnemy, MapFootprint, MapInfo, MapInstance, MapLayers, MapLoadStats, MapMesh,
     MapScene, msb_transform, transform_aabb,
@@ -68,11 +68,7 @@ impl Catalog {
             .find(|m| m.id == target_id)
             .cloned()
             .with_context(|| format!("map {map_id} not found in {}", self.title.label()))?;
-        let msb_raw = self.source().read(&map_info.path)?;
-        let parsed = scratch_streaming(|arena| {
-            let dec = dcx::decompress_in(&msb_raw, arena)?;
-            parse_msb(&dec, self.title)
-        })?;
+        let parsed = self.read_map_msb(&map_info)?;
         let enemy_names = EnemyNames::new(self.title, &self.enemies);
         let mut points = Vec::with_capacity(parsed.parts.len());
         let mut enemies = Vec::new();
@@ -127,11 +123,7 @@ impl Catalog {
         let mut stats = MapLoadStats::default();
 
         let msb_t0 = Instant::now();
-        let msb_raw = self.source().read(&map_info.path)?;
-        let parsed = scratch_streaming(|arena| {
-            let dec = dcx::decompress_in(&msb_raw, arena)?;
-            parse_msb(&dec, self.title)
-        })?;
+        let parsed = self.read_map_msb(&map_info)?;
         stats.msb_ms = ms_since(msb_t0);
 
         let mut models = ModelList::default();
@@ -207,6 +199,102 @@ impl Catalog {
         scene.drop_backdrops();
         Ok(scene)
     }
+
+    /// Parses `map_info`'s MSB and, for Elden Ring small overworld tiles
+    /// (`m60_*_V0` / `m61_*_V0`), merges the child-prefixed assets and enemies
+    /// stored in its covering medium (`_V1`) and large (`_V2`) tiles.
+    fn read_map_msb(&self, map_info: &MapInfo) -> Result<ParsedMsb> {
+        let msb_raw = self.source().read(&map_info.path)?;
+        let mut parsed = scratch_streaming(|arena| {
+            let dec = dcx::decompress_in(&msb_raw, arena)?;
+            parse_msb(&dec, self.title)
+        })?;
+        if self.title != Title::EldenRing {
+            return Ok(parsed);
+        }
+        let parents = covering_overworld_tiles(&map_info.id);
+        if parents.is_empty() {
+            return Ok(parsed);
+        }
+        let maps = self.maps();
+        let prefix = format!("{}-", map_info.id);
+        for (parent_id, delta) in parents {
+            let Some(parent_info) = maps.iter().find(|m| m.id == parent_id) else {
+                continue;
+            };
+            let Ok(parent_raw) = self.source().read(&parent_info.path) else {
+                continue;
+            };
+            let Ok(parent_msb) = scratch_streaming(|arena| {
+                let dec = dcx::decompress_in(&parent_raw, arena)?;
+                parse_msb(&dec, self.title)
+            }) else {
+                continue;
+            };
+            // Keep only assets and enemies that belong to this child tile.
+            // Parent MapPieces are lower-detail terrain LODs duplicating the
+            // child tile's own terrain.
+            for mut part in parent_msb.parts {
+                if !matches!(part.layer, MapLayers::OBJECTS | MapLayers::ENEMIES) {
+                    continue;
+                }
+                if part
+                    .name
+                    .get(..prefix.len())
+                    .is_some_and(|head| head.eq_ignore_ascii_case(&prefix))
+                {
+                    part.position += delta;
+                    parsed.parts.push(part);
+                }
+            }
+        }
+        Ok(parsed)
+    }
+}
+
+/// For an Elden Ring small overworld tile (`m60_XX_YY_V0` or `m61_XX_YY_V0`),
+/// returns the covering medium (`_V1`, 512 m) and large (`_V2`, 1024 m) tile
+/// IDs together with the translation offset that moves a part from that parent
+/// tile's local origin into the child tile's coordinate frame.
+fn covering_overworld_tiles(map_id: &str) -> Vec<(String, Vec3)> {
+    let Some((area, x, z, version)) = parse_overworld_tile(map_id) else {
+        return Vec::new();
+    };
+    if version % 10 != 0 {
+        return Vec::new();
+    }
+    let child_origin = tile_world_origin(x, z, 0);
+    [1u8, 2u8]
+        .into_iter()
+        .map(|level| {
+            let px = x >> level;
+            let pz = z >> level;
+            let parent_id = format!("m{area:02}_{px:02}_{pz:02}_{:02}", version + level);
+            let delta = tile_world_origin(px, pz, level) - child_origin;
+            (parent_id, delta)
+        })
+        .collect()
+}
+
+fn parse_overworld_tile(map_id: &str) -> Option<(u8, u8, u8, u8)> {
+    let rest = map_id
+        .strip_prefix('m')
+        .or_else(|| map_id.strip_prefix('M'))?;
+    let mut parts = rest.split('_');
+    let area: u8 = parts.next()?.parse().ok()?;
+    let x: u8 = parts.next()?.parse().ok()?;
+    let z: u8 = parts.next()?.parse().ok()?;
+    let version: u8 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() || !matches!(area, 60 | 61) {
+        return None;
+    }
+    Some((area, x, z, version))
+}
+
+fn tile_world_origin(x: u8, z: u8, level: u8) -> Vec3 {
+    let scale = (1u32 << level) as f32;
+    let coord = |c: u8| ((c as f32 + 0.5) * scale - 0.5) * 256.0;
+    Vec3::new(coord(x), 0.0, coord(z))
 }
 
 fn ms_since(start: Instant) -> f64 {
@@ -645,8 +733,9 @@ fn layer_color(layer: u32) -> [f32; 4] {
 #[cfg(test)]
 mod tests {
     use super::{
-        EnemyNames, LoadedMesh, ModelFile, ModelList, MsbPart, Placed, any_color, flatten,
-        full_mesh, is_opaque, map_mesh, named_albedo, piece_files,
+        EnemyNames, LoadedMesh, ModelFile, ModelList, MsbPart, Placed, any_color,
+        covering_overworld_tiles, flatten, full_mesh, is_opaque, map_mesh, named_albedo,
+        piece_files,
     };
     use crate::map3d::{MapLayers, MapMesh};
     use crate::{Enemy, Source, Title};
@@ -902,5 +991,130 @@ mod tests {
         assert_eq!(object, (Vec3::X * 4.0, Vec3::new(6.0, 2.0, 0.0)));
         let nothing = bounds(Vec::new());
         assert_eq!(nothing, (Vec3::splat(-10.0), Vec3::splat(10.0)));
+    }
+
+    #[test]
+    fn covering_overworld_tiles_shift_parent_frames_into_child_tiles() {
+        // Castle Sol (m60_51_57_00) sits inside m60_25_28_01 (-128, 0, -128)
+        // and m60_12_14_02 (-384, 0, +128).
+        assert_eq!(
+            covering_overworld_tiles("m60_51_57_00"),
+            vec![
+                ("m60_25_28_01".to_owned(), Vec3::new(-128.0, 0.0, -128.0)),
+                ("m60_12_14_02".to_owned(), Vec3::new(-384.0, 0.0, 128.0)),
+            ]
+        );
+        // Alternate-state tiles (_10) map to _11 and _12; DLC (m61) works too.
+        assert_eq!(
+            covering_overworld_tiles("m60_45_36_10"),
+            vec![
+                ("m60_22_18_11".to_owned(), Vec3::new(-128.0, 0.0, 128.0)),
+                ("m60_11_09_12".to_owned(), Vec3::new(128.0, 0.0, 384.0)),
+            ]
+        );
+        assert_eq!(
+            covering_overworld_tiles("m61_44_40_00"),
+            vec![
+                ("m61_22_20_01".to_owned(), Vec3::new(128.0, 0.0, 128.0)),
+                ("m61_11_10_02".to_owned(), Vec3::new(384.0, 0.0, 384.0)),
+            ]
+        );
+        // Medium/large tiles and legacy dungeons have no covering parents.
+        assert!(covering_overworld_tiles("m60_25_28_01").is_empty());
+        assert!(covering_overworld_tiles("m60_12_14_02").is_empty());
+        assert!(covering_overworld_tiles("m10_00_00_00").is_empty());
+    }
+
+    #[test]
+    #[ignore = "scans installed game archives"]
+    fn audit_installed_maps() {
+        use crate::Catalog;
+        use crate::map3d::MapDetail;
+        use rustc_hash::FxHashSet;
+        use std::time::Instant;
+
+        let layers = MapLayers(MapLayers::MAP_PIECES | MapLayers::OBJECTS | MapLayers::ENEMIES);
+        for (title, dir) in Title::installed() {
+            if !matches!(
+                title,
+                Title::DarkSoulsRemastered
+                    | Title::DarkSouls2Scholar
+                    | Title::DarkSouls3
+                    | Title::EldenRing
+            ) {
+                continue;
+            }
+            let cat = Catalog::open_as(title, &dir).unwrap();
+            let mut drawn_parts = 0usize;
+            let mut small_tile_parts = 0usize;
+            let mut small_tile_parent_parts = 0usize;
+            let mut instances = 0usize;
+            let mut triangles = 0usize;
+            for map in cat.maps().iter() {
+                let Ok(scene) = cat.load_map_scene(&map.id, MapDetail::Simplified, layers) else {
+                    continue;
+                };
+                let names: FxHashSet<&str> = scene
+                    .instances
+                    .iter()
+                    .filter(|i| i.layer != MapLayers::ENEMIES)
+                    .map(|i| i.name.as_str())
+                    .collect();
+                drawn_parts += names.len();
+                instances += scene.instances.len();
+                triangles += scene.stats.triangles;
+                if title == Title::EldenRing && !covering_overworld_tiles(&map.id).is_empty() {
+                    let prefix = format!("{}-", map.id);
+                    small_tile_parts += names.len();
+                    small_tile_parent_parts += names
+                        .iter()
+                        .filter(|n| {
+                            n.get(..prefix.len())
+                                .is_some_and(|head| head.eq_ignore_ascii_case(&prefix))
+                        })
+                        .count();
+                }
+            }
+            println!(
+                "{}: maps={} drawn_parts={drawn_parts} instances={instances} tris={triangles}",
+                title.label(),
+                cat.maps().len()
+            );
+            if title == Title::EldenRing {
+                println!(
+                    "  ER small overworld tiles: drawn_parts={small_tile_parts} (from_covering_tiles={small_tile_parent_parts})"
+                );
+                let t0 = Instant::now();
+                let scene = cat
+                    .load_map_scene(
+                        "m60_51_57_00",
+                        MapDetail::FullRes { max_texture: 512 },
+                        layers,
+                    )
+                    .unwrap();
+                let names: FxHashSet<&str> = scene
+                    .instances
+                    .iter()
+                    .filter(|i| i.layer != MapLayers::ENEMIES)
+                    .map(|i| i.name.as_str())
+                    .collect();
+                assert!(
+                    !scene.instances.iter().any(|i| i.name.contains("m515704")),
+                    "shadow-only stand-in m515704 must not be drawn"
+                );
+                assert!(
+                    names.iter().any(|n| n.starts_with("m60_51_57_00-AEG030_")),
+                    "Castle Sol architecture from covering tiles must be present"
+                );
+                println!(
+                    "  Castle Sol (m60_51_57_00) FullRes: {:.1}ms meshes={} inst={} parts={} tris={}",
+                    t0.elapsed().as_secs_f64() * 1000.0,
+                    scene.meshes.len(),
+                    scene.instances.len(),
+                    names.len(),
+                    scene.stats.triangles
+                );
+            }
+        }
     }
 }
