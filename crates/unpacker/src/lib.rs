@@ -1239,7 +1239,10 @@ pub struct GameFiles {
     pub game: GameKind,
     pub dir: PathBuf,
     pub archives: Vec<Archive>,
-    loose: std::sync::OnceLock<FxHashMap<String, PathBuf>>,
+    /// Top-level entries of `dir` (lowercase name -> `(path, is_dir)`), used by
+    /// `locate` to skip recursive loose scans when no matching top folder exists.
+    top_entries: OnceLock<FxHashMap<String, (PathBuf, bool)>>,
+    loose: OnceLock<FxHashMap<String, PathBuf>>,
     /// Archives that exist but could not be opened (for example DS3's
     /// Data0, whose key is not public).
     pub skipped: Vec<String>,
@@ -1258,7 +1261,8 @@ impl GameFiles {
             game,
             dir: dir.to_path_buf(),
             archives,
-            loose: std::sync::OnceLock::new(),
+            top_entries: OnceLock::new(),
+            loose: OnceLock::new(),
             skipped: Vec::new(),
         }
     }
@@ -1322,22 +1326,55 @@ impl GameFiles {
         })
     }
 
-    pub fn locate(&self, path: &str) -> Option<Location> {
-        let loose = self.loose();
-        let hash = if loose.is_empty() {
-            bhd5::hash(path, self.game.format())
-        } else {
-            let found = veyveytool_arena::scratch_small(|arena| {
-                let norm = bhd5::normalize_in(path, arena);
-                if let Some(real) = loose.get(norm.as_str()) {
-                    return Ok(Location::Loose(real.clone()));
-                }
-                Err(bhd5::hash_normalized(norm.as_str(), self.game.format()))
-            });
-            match found {
-                Ok(loc) => return Some(loc),
-                Err(h) => h,
+    fn top_entries(&self) -> &FxHashMap<String, (PathBuf, bool)> {
+        self.top_entries.get_or_init(|| {
+            let mut map = FxHashMap::default();
+            let Ok(entries) = std::fs::read_dir(&self.dir) else {
+                return map;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Ok(name) = entry.file_name().into_string() else {
+                    continue;
+                };
+                let is_dir = !entry.file_type().is_ok_and(|t| t.is_file()) && path.is_dir();
+                map.insert(name.to_lowercase(), (path, is_dir));
             }
+            map
+        })
+    }
+
+    fn locate_loose(&self, norm: &str) -> Option<PathBuf> {
+        if let Some(loose) = self.loose.get() {
+            return loose.get(norm).cloned();
+        }
+        let rel = norm.strip_prefix('/').unwrap_or(norm);
+        if rel.is_empty() {
+            return None;
+        }
+        let (first, rest) = match rel.split_once('/') {
+            Some((head, tail)) => (head, Some(tail)),
+            None => (rel, None),
+        };
+        let (top_path, is_dir) = self.top_entries().get(first)?;
+        match (rest, *is_dir) {
+            (None, false) => Some(top_path.clone()),
+            (Some(tail), true) => resolve_ci(top_path, tail).filter(|p| p.is_file()),
+            _ => None,
+        }
+    }
+
+    pub fn locate(&self, path: &str) -> Option<Location> {
+        let found = veyveytool_arena::scratch_small(|arena| {
+            let norm = bhd5::normalize_in(path, arena);
+            if let Some(real) = self.locate_loose(norm.as_str()) {
+                return Ok(Location::Loose(real));
+            }
+            Err(bhd5::hash_normalized(norm.as_str(), self.game.format()))
+        });
+        let hash = match found {
+            Ok(loc) => return Some(loc),
+            Err(h) => h,
         };
         // Later archives override earlier ones.
         for (a, archive) in self.archives.iter().enumerate().rev() {

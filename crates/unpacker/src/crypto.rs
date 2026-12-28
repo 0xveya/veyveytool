@@ -7,6 +7,8 @@ use aes::cipher::{BlockDecrypt, KeyInit, generic_array::GenericArray};
 use anyhow::{Context, Result, bail, ensure};
 use base64::Engine as _;
 use num_bigint::BigUint;
+#[cfg(target_arch = "x86_64")]
+use std::sync::OnceLock;
 use veyveytool_arena::{Arena, ArenaVec};
 
 /// Maximum modulus width supported by the zero-alloc stack Montgomery path (64 * 64 = 4096 bits).
@@ -33,10 +35,10 @@ struct MontKey {
     exp_bits: usize,
     /// Optional radix-2^52 precomputed key for 8-way AVX-512IFMA (1024-bit: 20 limbs, 2048-bit: 40 limbs).
     #[cfg(target_arch = "x86_64")]
-    ifma: Option<Box<IfmaKey>>,
+    ifma: OnceLock<Option<Box<IfmaKey>>>,
     /// Optional radix-2^28 precomputed key for 4-way AVX2 (1024-bit: 37 limbs, 2048-bit: 74 limbs).
     #[cfg(target_arch = "x86_64")]
-    avx2: Option<Box<Avx2Key>>,
+    avx2: OnceLock<Option<Box<Avx2Key>>>,
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -153,9 +155,9 @@ impl RsaKey {
 
         #[cfg(target_arch = "x86_64")]
         if let Some(mont) = &self.mont
-            && let Some(ifma) = &mont.ifma
             && blocks >= 8
             && has_avx512ifma()
+            && let Some(ifma) = mont.ifma_key(&self.modulus)
         {
             let full_groups = blocks / 8;
             let enc_prefix = &encrypted[..full_groups * 8 * size];
@@ -191,9 +193,9 @@ impl RsaKey {
 
         #[cfg(target_arch = "x86_64")]
         if let Some(mont) = &self.mont
-            && let Some(avx2) = &mont.avx2
             && blocks >= 4
             && has_avx2()
+            && let Some(avx2) = mont.avx2_key(&self.modulus)
         {
             let full_groups = blocks / 4;
             let enc_prefix = &encrypted[..full_groups * 4 * size];
@@ -345,10 +347,6 @@ impl MontKey {
         let r2 = copy_digits_to_limbs(&r2_big.to_u64_digits());
         let exp_limbs = exponent.to_u64_digits();
         let exp_bits = exponent.bits() as usize;
-        #[cfg(target_arch = "x86_64")]
-        let ifma = IfmaKey::new(modulus, k).map(Box::new);
-        #[cfg(target_arch = "x86_64")]
-        let avx2 = Avx2Key::new(modulus, k).map(Box::new);
         Some(Self {
             n,
             r,
@@ -358,10 +356,24 @@ impl MontKey {
             exp_limbs,
             exp_bits,
             #[cfg(target_arch = "x86_64")]
-            ifma,
+            ifma: OnceLock::new(),
             #[cfg(target_arch = "x86_64")]
-            avx2,
+            avx2: OnceLock::new(),
         })
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    fn ifma_key(&self, modulus: &BigUint) -> Option<&IfmaKey> {
+        self.ifma
+            .get_or_init(|| IfmaKey::new(modulus, self.k).map(Box::new))
+            .as_deref()
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    fn avx2_key(&self, modulus: &BigUint) -> Option<&Avx2Key> {
+        self.avx2
+            .get_or_init(|| Avx2Key::new(modulus, self.k).map(Box::new))
+            .as_deref()
     }
 
     #[cfg(target_arch = "x86_64")]
@@ -895,31 +907,22 @@ pub(crate) fn aes128_cipher(key: &[u8; 16]) -> aes::Aes128 {
     aes::Aes128::new(GenericArray::from_slice(key))
 }
 
-/// Decrypt a block-aligned slice in-place using 8-way pipelined AES-NI `decrypt_blocks`.
+/// Decrypt a block-aligned slice in-place using AES-NI pipelined `decrypt_blocks`.
 #[inline]
 fn decrypt_ecb_blocks(cipher: &aes::Aes128, slice: &mut [u8]) {
-    let mut blocks = [aes::Block::default(); 8];
-    let (chunks8, rem) = slice.as_chunks_mut::<128>();
-    for chunk in chunks8 {
-        for (dst, src) in blocks.iter_mut().zip(chunk.as_chunks::<16>().0) {
-            dst.copy_from_slice(src);
-        }
-        cipher.decrypt_blocks(&mut blocks);
-        for (dst, src) in chunk.as_chunks_mut::<16>().0.iter_mut().zip(&blocks) {
-            dst.copy_from_slice(src);
-        }
+    const {
+        assert!(std::mem::size_of::<aes::Block>() == 16);
+        assert!(std::mem::align_of::<aes::Block>() == 1);
     }
-    let rem_blocks = rem.as_chunks_mut::<16>().0;
-    if !rem_blocks.is_empty() {
-        let n = rem_blocks.len();
-        for (dst, src) in blocks[..n].iter_mut().zip(rem_blocks.iter()) {
-            dst.copy_from_slice(src);
-        }
-        cipher.decrypt_blocks(&mut blocks[..n]);
-        for (dst, src) in rem_blocks.iter_mut().zip(&blocks[..n]) {
-            dst.copy_from_slice(src);
-        }
+    let blocks_raw = slice.as_chunks_mut::<16>().0;
+    if blocks_raw.is_empty() {
+        return;
     }
+    // SAFETY: `aes::Block` has size 16 and alignment 1, identical to `[u8; 16]`,
+    // and `blocks_raw` is a valid uniquely-borrowed slice of `[u8; 16]`.
+    let blocks: &mut [aes::Block] =
+        unsafe { std::slice::from_raw_parts_mut(blocks_raw.as_mut_ptr().cast(), blocks_raw.len()) };
+    cipher.decrypt_blocks(blocks);
 }
 
 /// Decrypt AES-128-ECB `ranges` (start inclusive, end exclusive) in place.
