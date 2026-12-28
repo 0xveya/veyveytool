@@ -1,9 +1,11 @@
 //! The scrolling code list, its selection, copying and symbol menus.
 use super::super::*;
+use super::meaning::{Meaning, Tip};
 use super::{CachedRow, Document, build_document};
 use gpui::component::ActiveTheme as _;
 use gpui::component::menu::PopupMenu;
 use std::ops::Range;
+use veyveytool_inspector::fight::chart::Chart;
 
 /// Fixed visual height of one source line inside the virtualized list.
 const CODE_LINE_HEIGHT: f32 = 20.;
@@ -14,6 +16,8 @@ struct CodeRows {
     title: Title,
     data: Arc<EnemyData>,
     script: usize,
+    /// What the lines do, unless the script is a state machine.
+    chart: Option<Arc<Chart>>,
     desktop: Entity<Desktop>,
     font: SharedString,
     font_size: Pixels,
@@ -95,6 +99,10 @@ impl CodeRows {
         let hovered = self.document.hovered_symbol.clone();
         let hover_symbols = row.symbols.clone();
         let symbols = row.symbols;
+        let (title, data, desktop) = (self.title, self.data.clone(), self.desktop.clone());
+        let page = self.document.lines.get(index).map(|(_, page)| *page);
+        let chart = self.chart.clone();
+        let line = row.text.clone();
         InteractiveText::new(
             ("lua-code", index),
             StyledText::new(row.text).with_highlights(row.highlights),
@@ -108,6 +116,11 @@ impl CodeRows {
             });
         })
         .tooltip(move |offset, window, cx| {
+            let page = (chart.as_ref()).and_then(|chart| chart.pages.get(page?));
+            let meaning = Meaning::of(&line, offset, page, chart.as_deref(), &data);
+            if let Some(meaning) = meaning {
+                return Some(Tip::show(meaning, title, &data, &desktop, cx));
+            }
             let symbol = symbols.iter().find(|s| s.span.contains(&offset))?;
             Some(crate::app::widgets::tip(
                 format!("{:?} · {}", symbol.key.kind, symbol.key.raw),
@@ -178,6 +191,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let key = format!("{}/{function:?}", self.inspector.source_key(source));
+        let chart = (!source.is_state_machine()).then(|| self.chart_of(source));
         let inspector = &mut self.inspector;
         let document = inspector
             .lua
@@ -189,6 +203,7 @@ impl Desktop {
             title: source.title,
             data: source.data.clone(),
             script: source.index,
+            chart,
             desktop: cx.entity(),
             font: cx.theme().mono_font_family.clone(),
             font_size: cx.theme().mono_font_size,

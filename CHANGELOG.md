@@ -21,6 +21,8 @@ since your build.
 - Four ways to look at a fight, switched above it: Places, by where you stand;
   Blocks and List, every question of the script in its own order; and Lua, the
   script beside its blocks. The last one used is kept.
+- Point at an act, an attack or a special effect in the Lua and its animation
+  plays beside the mouse.
 
 ### Fixed
 

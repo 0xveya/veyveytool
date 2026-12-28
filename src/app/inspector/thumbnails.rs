@@ -24,14 +24,32 @@ struct Playing {
 
 type Hover = Rc<RefCell<Option<Playing>>>;
 
-/// Whether the mouse is on this preview, which starts it over when it just
-/// got there.
-fn is_hovered(hover: &Hover, key: &Key, bounds: Bounds<Pixels>, window: &mut Window) -> bool {
+/// When a picture moves.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Plays {
+    Never,
+    UnderMouse,
+    Always,
+}
+
+/// Whether this preview plays, which starts it over when it just began to.
+fn is_playing(
+    hover: &Hover,
+    key: &Key,
+    (plays, bounds): (Plays, Bounds<Pixels>),
+    window: &mut Window,
+) -> bool {
     let mut hover = hover.borrow_mut();
     let at = window.mouse_position();
-    let inside = window.is_window_hovered()
-        && bounds.contains(&at)
-        && window.content_mask().bounds.contains(&at);
+    let inside = match plays {
+        Plays::Never => return false,
+        Plays::Always => true,
+        Plays::UnderMouse => {
+            window.is_window_hovered()
+                && bounds.contains(&at)
+                && window.content_mask().bounds.contains(&at)
+        }
+    };
     let same = (hover.as_ref()).is_some_and(|p| p.key == *key && p.bounds == bounds);
     if inside == same {
         return inside;
@@ -199,7 +217,7 @@ impl Desktop {
         let moments = animations
             .iter()
             .map(|id| (*id, moment.unwrap_or_else(|| representative(data, *id))));
-        self.posed(title, data, moments, "◇")
+        self.posed(title, data, moments, Plays::UnderMouse, "◇")
     }
 
     fn thumbnail(
@@ -210,7 +228,18 @@ impl Desktop {
         fallback: &str,
     ) -> Stateful<Div> {
         let moments = animations.iter().map(|id| (*id, representative(data, *id)));
-        self.posed(title, data, moments, fallback)
+        self.posed(title, data, moments, Plays::UnderMouse, fallback)
+    }
+
+    /// The first of `animations` that the game has, playing all the time.
+    pub(super) fn playing(
+        &self,
+        title: Title,
+        data: &EnemyData,
+        animations: &[u64],
+    ) -> Stateful<Div> {
+        let moments = animations.iter().map(|id| (*id, representative(data, *id)));
+        self.posed(title, data, moments, Plays::Always, "◇")
     }
 
     fn posed(
@@ -218,6 +247,7 @@ impl Desktop {
         title: Title,
         data: &EnemyData,
         moments: impl Iterator<Item = (u64, Moment)>,
+        plays: Plays,
         fallback: &str,
     ) -> Stateful<Div> {
         let worker = self.inspector.thumbnails.worker.clone();
@@ -234,13 +264,13 @@ impl Desktop {
                         .is_none_or(|worker| !matches!(worker.status(key), Status::Failed))
                 })
         });
-        self.picture(catalog, key, true, fallback)
+        self.picture(catalog, key, plays, fallback)
     }
 
     /// An enemy as it stands there.
     pub(super) fn portrait(&self, catalog: &Arc<Catalog>, enemy: &Enemy) -> Stateful<Div> {
         let key = Key::portrait(catalog, enemy);
-        self.picture(Some(catalog.clone()), Some(key), false, "No picture")
+        self.picture(Some(catalog.clone()), Some(key), Plays::Never, "No picture")
     }
 
     /// A picture that is drawn once it is in view, and `plays` under the mouse.
@@ -248,7 +278,7 @@ impl Desktop {
         &self,
         catalog: Option<Arc<Catalog>>,
         key: Option<Key>,
-        plays: bool,
+        plays: Plays,
         fallback: &str,
     ) -> Stateful<Div> {
         let worker = self.inspector.thumbnails.worker.clone();
@@ -283,7 +313,7 @@ impl Desktop {
                         else {
                             return;
                         };
-                        let playing = plays && is_hovered(&hover, &key, bounds, window);
+                        let playing = is_playing(&hover, &key, (plays, bounds), window);
                         let still =
                             cached_image(&mut images.borrow_mut(), &key, &worker, &catalog, window);
                         let mut shown = still;

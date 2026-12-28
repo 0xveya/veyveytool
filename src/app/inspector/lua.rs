@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 
+mod meaning;
 mod syntax;
 mod view;
 pub(super) use syntax::{Line, highlight};
