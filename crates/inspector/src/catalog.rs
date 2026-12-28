@@ -120,6 +120,9 @@ impl Script {
 pub struct EnemyData {
     pub enemy: Enemy,
     pub scripts: Vec<Script>,
+    /// Which of the `scripts` a `GOAL_*` constant goes on in.
+    #[serde(skip)]
+    pub goal_scripts: BTreeMap<String, usize>,
     pub tae: Option<Tae>,
     /// Game path the animations came from.
     pub animations_from: Option<String>,
@@ -491,7 +494,7 @@ impl Catalog {
                 .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
             (scripts, animations)
         });
-        let scripts = scripts?;
+        let (scripts, goal_scripts) = scripts?;
         if enemy.battle_ids.is_empty() && scripts.is_empty() {
             notes.push("No battle script found for this encounter binding.".into());
         }
@@ -524,6 +527,7 @@ impl Catalog {
             parts,
             effects,
             scripts,
+            goal_scripts,
             tae,
             animations_from,
             notes,
@@ -551,8 +555,13 @@ impl Catalog {
         (!own.is_empty() && Some(&own) != usual.as_ref()).then_some(own)
     }
 
-    /// The AI scripts of an encounter, with the ones they use.
-    fn scripts_of(&self, enemy: &Enemy, notes: &mut Vec<String>) -> Result<Vec<Script>> {
+    /// The AI scripts of an encounter with the ones they use, and which of them
+    /// a `GOAL_*` constant goes on in.
+    fn scripts_of(
+        &self,
+        enemy: &Enemy,
+        notes: &mut Vec<String>,
+    ) -> Result<(Vec<Script>, BTreeMap<String, usize>)> {
         let mut scripts = Vec::with_capacity(enemy.battle_ids.len());
         let mut binders: BTreeMap<String, Vec<veyveytool_formats::bnd::BinderFile>> =
             BTreeMap::new();
@@ -580,6 +589,7 @@ impl Catalog {
         }
         // Follow sub-goals registered in other files (DS3/ER split battle
         // logic into name-based scripts such as Gunda_battle.lua).
+        let mut goal_scripts = BTreeMap::new();
         let mut index = 0;
         while index < scripts.len() && scripts.len() < 12 {
             let battle_id = scripts[index].battle_id;
@@ -589,7 +599,11 @@ impl Catalog {
                 let Some((binder, file)) = self.goals.get(&goal).cloned() else {
                     continue;
                 };
-                if scripts.iter().any(|s| s.binder == binder && s.file == file) {
+                let mut known = scripts.iter();
+                if let Some(at) = known.position(|s| s.binder == binder && s.file == file) {
+                    if at + 1 != index {
+                        goal_scripts.insert(goal, at);
+                    }
                     continue;
                 }
                 if !binders.contains_key(&binder) {
@@ -609,6 +623,7 @@ impl Catalog {
                 else {
                     continue;
                 };
+                goal_scripts.insert(goal, scripts.len());
                 scripts.push(decompile(battle_id, binder, file, &data));
             }
         }
@@ -653,7 +668,7 @@ impl Catalog {
                 });
             }
         }
-        Ok(scripts)
+        Ok((scripts, goal_scripts))
     }
 
     /// A model's animations, with its base model's for what a variant lacks,

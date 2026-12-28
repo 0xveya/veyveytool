@@ -301,6 +301,7 @@ mod tests {
     fn documents_and_geometry_distinguish_encounters_scripts_and_installations() {
         let mut state = InspectorState::default();
         let mut data = EnemyData {
+            goal_scripts: Default::default(),
             enemy: veyveytool_inspector::Enemy {
                 id: 1,
                 chr: 2130,

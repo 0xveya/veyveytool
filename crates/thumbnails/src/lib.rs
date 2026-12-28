@@ -937,6 +937,7 @@ mod tests {
             params: Default::default(),
         };
         let mut data = EnemyData {
+            goal_scripts: Default::default(),
             enemy: Enemy {
                 id: 1,
                 npc_param: None,

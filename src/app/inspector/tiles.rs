@@ -532,6 +532,7 @@ mod tests {
             kind: Kind::Grab,
         };
         let data = EnemyData {
+            goal_scripts: Default::default(),
             enemy: veyveytool_inspector::Enemy {
                 id: 1,
                 chr: 1,

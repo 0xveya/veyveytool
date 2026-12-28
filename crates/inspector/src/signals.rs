@@ -181,6 +181,7 @@ mod tests {
                 goal: String::new(),
             };
             let mut data = EnemyData {
+                goal_scripts: Default::default(),
                 blows: Default::default(),
                 enemy: crate::Enemy {
                     id: 1,

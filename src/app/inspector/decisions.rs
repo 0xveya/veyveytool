@@ -147,20 +147,12 @@ fn with_attacks(text: &str, starts: &BTreeMap<i64, Vec<u32>>) -> String {
     out + rest
 }
 
-/// The script a goal goes on in, like the forms of Soul of Cinder:
-/// `GOAL_LastBoss_Gwyn_Battle` is in `LastBoss_Gwyn_battle.lua`.
+/// The script a goal goes on in, like the forms of Soul of Cinder.
 fn script_of(data: &EnemyData, action: &chart::Action) -> Option<usize> {
-    let chart::Action::Goal { goal, .. } = action else {
-        return None;
-    };
-    let goal = goal.strip_prefix("GOAL_").unwrap_or(goal);
-    let mut scripts = data.scripts.iter();
-    scripts.position(|script| is_file_of(&script.file, goal))
-}
-
-fn is_file_of(file: &str, goal: &str) -> bool {
-    let name = file.strip_suffix(".lua");
-    name.is_some_and(|name| name.eq_ignore_ascii_case(goal))
+    match action {
+        chart::Action::Goal { goal, .. } => data.goal_scripts.get(goal).copied(),
+        _ => None,
+    }
 }
 
 /// Lines that start with an effect without a name get their capital letter
@@ -731,19 +723,6 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::{capitals, with_attacks};
-
-    #[test]
-    fn a_goal_is_found_in_the_file_of_its_name() {
-        assert!(super::is_file_of(
-            "LastBoss_Gwyn_battle.lua",
-            "LastBoss_Gwyn_Battle"
-        ));
-        assert!(!super::is_file_of(
-            "528000_battle.lua",
-            "LastBoss_Gwyn_Battle"
-        ));
-        assert!(!super::is_file_of("ai_c5300.esd", "ai_c5300"));
-    }
 
     #[test]
     fn effects_say_which_attacks_start_them() {

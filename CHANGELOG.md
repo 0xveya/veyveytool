@@ -73,6 +73,8 @@ since your build.
   effect check that stood there as `?(150)`.
 - Soul of Cinder: the flowchart says which of its five forms it shows, and a
   click on a form opens it.
+- A click on the script a fight goes on in opens it for every boss: the Dancer of
+  the Boreal Valley's did nothing.
 - AI charts keep the source move when a cooldown copies its weight to a
   different move, and show choices passed directly to the move picker.
 - The hit counter only changes the game's code once every part of the game is
