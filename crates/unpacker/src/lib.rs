@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 /// Pluggable compressed cache backend (e.g. `veyveytool-storage`'s `session.sqlite`).
 pub trait CacheBackend: Send + Sync {
@@ -179,6 +179,219 @@ impl KeySource {
     }
 }
 
+/// Backing store for lazy on-demand AES metadata reads from a BHD5 header.
+///
+/// Only the header, bucket table, and entry records are decrypted when opening
+/// an archive; SHA tables are never read and AES key/range blocks are decrypted
+/// only for entries whose payloads are actually accessed.
+enum AesSource {
+    PlainFile {
+        file: File,
+        len: usize,
+    },
+    Encrypted {
+        file: File,
+        file_len: usize,
+        pem: Option<Cow<'static, str>>,
+        key: OnceLock<Arc<crypto::RsaKey>>,
+        blocks: RwLock<FxHashMap<u32, Box<[u8]>>>,
+    },
+}
+
+impl AesSource {
+    fn rsa_key<'a>(
+        pem: &Option<Cow<'static, str>>,
+        slot: &'a OnceLock<Arc<crypto::RsaKey>>,
+    ) -> Result<&'a Arc<crypto::RsaKey>> {
+        if let Some(key) = slot.get() {
+            return Ok(key);
+        }
+        let pem = pem
+            .as_deref()
+            .context("missing RSA key for lazy AES resolution")?;
+        let parsed = Arc::new(crypto::RsaKey::from_pem(pem)?);
+        let _ = slot.set(parsed);
+        Ok(slot.get().expect("just initialized"))
+    }
+
+    fn read_plain_bytes(&self, offset: usize, dst: &mut [u8]) -> Result<()> {
+        if dst.is_empty() {
+            return Ok(());
+        }
+        match self {
+            Self::PlainFile { file, len } => {
+                ensure!(
+                    offset.checked_add(dst.len()).is_some_and(|end| end <= *len),
+                    "AES metadata at {offset:#x}+{} is out of bounds",
+                    dst.len()
+                );
+                read_exact_positional(file, offset as u64, dst)?;
+                Ok(())
+            }
+            Self::Encrypted {
+                file,
+                file_len,
+                pem,
+                key,
+                blocks,
+            } => {
+                let key = Self::rsa_key(pem, key)?;
+                let key_size = key.key_size();
+                let plain_size = key.plain_block_size();
+                let plain_len = (*file_len / key_size) * plain_size;
+                ensure!(
+                    offset
+                        .checked_add(dst.len())
+                        .is_some_and(|end| end <= plain_len),
+                    "AES metadata at {offset:#x}+{} is out of bounds ({plain_len:#x})",
+                    dst.len()
+                );
+                let first_block = (offset / plain_size) as u32;
+                let last_block = ((offset + dst.len() - 1) / plain_size) as u32;
+
+                // Fast path: every needed block is already cached.
+                {
+                    let guard = blocks.read().expect("blocks lock");
+                    if (first_block..=last_block).all(|b| guard.contains_key(&b)) {
+                        copy_from_blocks(&guard, plain_size, offset, dst);
+                        return Ok(());
+                    }
+                }
+
+                // Slow path: decrypt missing block(s) outside the write lock.
+                let mut missing = Vec::new();
+                {
+                    let guard = blocks.read().expect("blocks lock");
+                    for b in first_block..=last_block {
+                        if !guard.contains_key(&b) {
+                            missing.push(b);
+                        }
+                    }
+                }
+                if !missing.is_empty() {
+                    let mut enc_buf = vec![0u8; missing.len() * key_size];
+                    for (i, &b) in missing.iter().enumerate() {
+                        read_exact_positional(
+                            file,
+                            u64::from(b) * key_size as u64,
+                            &mut enc_buf[i * key_size..(i + 1) * key_size],
+                        )?;
+                    }
+                    let mut plain_buf = vec![0u8; missing.len() * plain_size];
+                    key.decrypt_blocks_into(&enc_buf, &mut plain_buf)?;
+                    let mut guard = blocks.write().expect("blocks lock");
+                    for (i, &b) in missing.iter().enumerate() {
+                        let slice = &plain_buf[i * plain_size..(i + 1) * plain_size];
+                        guard.entry(b).or_insert_with(|| slice.into());
+                    }
+                }
+                let guard = blocks.read().expect("blocks lock");
+                copy_from_blocks(&guard, plain_size, offset, dst);
+                Ok(())
+            }
+        }
+    }
+
+    /// Decrypt the RSA blocks covering every non-zero offset in `offsets` in
+    /// one batched parallel pass (used before bulk extraction / batch reads).
+    fn prefetch(&self, offsets: &[u64]) -> Result<()> {
+        let Self::Encrypted {
+            file,
+            file_len,
+            pem,
+            key,
+            blocks,
+        } = self
+        else {
+            return Ok(());
+        };
+        if offsets.is_empty() {
+            return Ok(());
+        }
+        let key = Self::rsa_key(pem, key)?;
+        let key_size = key.key_size();
+        let plain_size = key.plain_block_size();
+        let total_blocks = *file_len / key_size;
+        let plain_len = total_blocks * plain_size;
+        if plain_len == 0 {
+            return Ok(());
+        }
+        // Standard AES record with 2 ranges is 20 + 32 = 52 bytes; cover up to 52 bytes
+        // upfront (rarer longer records fall back to on-demand reads for extra blocks).
+        let mut needed: Vec<u32> = Vec::with_capacity(offsets.len());
+        {
+            let guard = blocks.read().expect("blocks lock");
+            for &off in offsets {
+                let Ok(off) = usize::try_from(off) else {
+                    continue;
+                };
+                if off == 0 || off >= plain_len {
+                    continue;
+                }
+                let end = (off + 52).min(plain_len) - 1;
+                let first = (off / plain_size) as u32;
+                let last = (end / plain_size) as u32;
+                for b in first..=last {
+                    if !guard.contains_key(&b) {
+                        needed.push(b);
+                    }
+                }
+            }
+        }
+        if needed.is_empty() {
+            return Ok(());
+        }
+        needed.sort_unstable();
+        needed.dedup();
+
+        // Read contiguous runs of encrypted blocks into one flat buffer, then
+        // decrypt the whole batch in parallel (using 4-way AVX2 / 8-way IFMA).
+        let mut enc_buf = vec![0u8; needed.len() * key_size];
+        let mut run_start = 0usize;
+        while run_start < needed.len() {
+            let mut run_end = run_start + 1;
+            while run_end < needed.len() && needed[run_end] == needed[run_end - 1] + 1 {
+                run_end += 1;
+            }
+            let file_off = u64::from(needed[run_start]) * key_size as u64;
+            read_exact_positional(
+                file,
+                file_off,
+                &mut enc_buf[run_start * key_size..run_end * key_size],
+            )?;
+            run_start = run_end;
+        }
+        let mut plain_buf = vec![0u8; needed.len() * plain_size];
+        key.decrypt_blocks_into(&enc_buf, &mut plain_buf)?;
+
+        let mut guard = blocks.write().expect("blocks lock");
+        guard.reserve(needed.len());
+        for (i, &b) in needed.iter().enumerate() {
+            let slice = &plain_buf[i * plain_size..(i + 1) * plain_size];
+            guard.entry(b).or_insert_with(|| slice.into());
+        }
+        Ok(())
+    }
+}
+
+fn copy_from_blocks(
+    blocks: &FxHashMap<u32, Box<[u8]>>,
+    plain_size: usize,
+    offset: usize,
+    mut dst: &mut [u8],
+) {
+    let mut cur = offset;
+    while !dst.is_empty() {
+        let b = (cur / plain_size) as u32;
+        let in_block = cur % plain_size;
+        let take = dst.len().min(plain_size - in_block);
+        let block = &blocks[&b];
+        dst[..take].copy_from_slice(&block[in_block..in_block + take]);
+        cur += take;
+        dst = &mut dst[take..];
+    }
+}
+
 /// One opened BHD/BDT pair.
 pub struct Archive {
     pub name: String,
@@ -191,6 +404,8 @@ pub struct Archive {
     /// Pre-opened BDT file handle + length for lock-free positional `pread` reads.
     data_file: File,
     data_len: u64,
+    /// Backing store for lazy on-demand AES metadata resolution.
+    aes_source: Option<AesSource>,
 }
 
 fn bhd_cache_dir() -> Option<PathBuf> {
@@ -204,7 +419,7 @@ fn bhd_cache_dir() -> Option<PathBuf> {
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))?;
-    Some(base.join("veyveytool").join("bhd-v2"))
+    Some(base.join("veyveytool").join("bhd-v3"))
 }
 
 fn bhd_cache_key(header_path: &Path, pem: &str) -> Option<(String, String)> {
@@ -239,7 +454,7 @@ fn read_bhd_cache<'a>(
     arena: &'a veyveytool_arena::Arena,
 ) -> Option<veyveytool_arena::ArenaVec<'a, u8>> {
     if let Some(backend) = cache_backend() {
-        let raw = backend.get("bhd5", key)?;
+        let raw = backend.get("bhd5-tree", key)?;
         let mut out = veyveytool_arena::ArenaVec::with_capacity_in(raw.len(), arena);
         out.extend_from_slice(&raw);
         return Some(out);
@@ -261,7 +476,7 @@ fn read_bhd_cache<'a>(
 
 fn write_bhd_cache(key: &str, source: &str, data: &[u8]) {
     if let Some(backend) = cache_backend() {
-        backend.put("bhd5", key, source, data);
+        backend.put("bhd5-tree", key, source, data);
         return;
     }
     let Some(dir) = bhd_cache_dir() else { return };
@@ -362,40 +577,138 @@ impl Archive {
             .and_then(|n| n.to_str())
             .unwrap_or_default()
             .to_owned();
-        let (header, encrypted_header) =
-            veyveytool_arena::scratch_streaming(|arena| -> Result<_> {
-                let raw = read_file_into_arena(header_path, arena)?;
-                let encrypted_header = !raw.starts_with(b"BHD5");
-                let decrypted;
-                let plain: &[u8] = if encrypted_header {
-                    let pem = keys
-                        .key_cow(game, game_dir, &name)
-                        .with_context(|| format!("no RSA key for {name}"))?;
-                    let cache_info = bhd_cache_key(header_path, &pem);
-                    if let Some((ref key, _)) = cache_info
-                        && let Some(cached) = read_bhd_cache(key, arena)
-                        && cached.starts_with(b"BHD5")
-                    {
-                        decrypted = cached;
-                    } else {
-                        decrypted = crypto::RsaKey::from_pem(&pem)?.decrypt_in(&raw, arena)?;
-                        if let Some((ref key, ref source)) = cache_info
-                            && decrypted.starts_with(b"BHD5")
-                        {
-                            write_bhd_cache(key, source, &decrypted);
-                        }
-                    }
-                    &decrypted
-                } else {
-                    &raw
-                };
-                let mut header =
-                    bhd5::parse(plain, game.format()).with_context(|| format!("parse {name}"))?;
-                if game.format() == Format::EldenRing {
-                    fix_elden_ring_aes(plain, &mut header);
+        let format = game.format();
+        let header_file =
+            File::open(header_path).with_context(|| format!("read {}", header_path.display()))?;
+        let enc_len = usize::try_from(
+            header_file
+                .metadata()
+                .with_context(|| format!("stat {}", header_path.display()))?
+                .len(),
+        )?;
+        let mut magic = [0u8; 4];
+        if enc_len >= 4 {
+            read_exact_positional(&header_file, 0, &mut magic)
+                .with_context(|| format!("read {}", header_path.display()))?;
+        }
+        let encrypted_header = enc_len >= 4 && &magic != b"BHD5";
+
+        let (header, aes_source) = veyveytool_arena::scratch_streaming(|arena| -> Result<_> {
+            if !encrypted_header {
+                let prefix_len = enc_len.min(bhd5::HEADER_PREFIX_LEN);
+                let mut prefix = veyveytool_arena::ArenaVec::with_capacity_in(prefix_len, arena);
+                prefix.resize(prefix_len, 0);
+                read_exact_positional(&header_file, 0, &mut prefix)
+                    .with_context(|| format!("read {}", header_path.display()))?;
+                let meta = bhd5::parse_header_meta(&prefix, format, enc_len)
+                    .with_context(|| format!("parse {name}"))?;
+                let mut buf = veyveytool_arena::ArenaVec::with_capacity_in(meta.buckets_end, arena);
+                buf.resize(meta.buckets_end, 0);
+                read_exact_positional(&header_file, 0, &mut buf)
+                    .with_context(|| format!("read {}", header_path.display()))?;
+                let tree_end = bhd5::scan_entries_end(&buf, &meta, format, enc_len)
+                    .with_context(|| format!("parse {name}"))?;
+                if tree_end > buf.len() {
+                    let old = buf.len();
+                    buf.resize(tree_end, 0);
+                    read_exact_positional(&header_file, old as u64, &mut buf[old..tree_end])
+                        .with_context(|| format!("read {}", header_path.display()))?;
                 }
-                Ok((header, encrypted_header))
-            })?;
+                let header = bhd5::parse_tree(&buf, format, enc_len)
+                    .with_context(|| format!("parse {name}"))?;
+                return Ok((
+                    header,
+                    AesSource::PlainFile {
+                        file: header_file,
+                        len: enc_len,
+                    },
+                ));
+            }
+
+            let pem = keys
+                .key_cow(game, game_dir, &name)
+                .with_context(|| format!("no RSA key for {name}"))?;
+            let cache_info = bhd_cache_key(header_path, &pem);
+            if let Some((ref cache_key, _)) = cache_info
+                && let Some(cached) = read_bhd_cache(cache_key, arena)
+                && cached.starts_with(b"BHD5")
+            {
+                let header = bhd5::parse_tree(&cached, format, enc_len)
+                    .with_context(|| format!("parse {name}"))?;
+                return Ok((
+                    header,
+                    AesSource::Encrypted {
+                        file: header_file,
+                        file_len: enc_len,
+                        pem: Some(pem),
+                        key: OnceLock::new(),
+                        blocks: RwLock::new(FxHashMap::default()),
+                    },
+                ));
+            }
+
+            let rsa = Arc::new(crypto::RsaKey::from_pem(&pem)?);
+            let key_size = rsa.key_size();
+            let plain_size = rsa.plain_block_size();
+            ensure!(
+                enc_len > 0 && enc_len.is_multiple_of(key_size),
+                "header length {enc_len} is not a multiple of the {key_size}-byte key"
+            );
+            let total_blocks = enc_len / key_size;
+            let plain_len = total_blocks * plain_size;
+
+            // Decrypt only the contiguous prefix covering header + buckets +
+            // entry records, leaving SHA tables unread and AES blocks lazy.
+            let mut decrypted = veyveytool_arena::ArenaVec::new_in(arena);
+            let mut enc_scratch = veyveytool_arena::ArenaVec::new_in(arena);
+            let mut ensure_plain = |decrypted: &mut veyveytool_arena::ArenaVec<'_, u8>,
+                                    needed: usize|
+             -> Result<()> {
+                let blocks_needed = needed.div_ceil(plain_size).min(total_blocks);
+                let already = decrypted.len() / plain_size;
+                if blocks_needed <= already {
+                    return Ok(());
+                }
+                let add_blocks = blocks_needed - already;
+                let enc_bytes = add_blocks * key_size;
+                enc_scratch.resize(enc_bytes, 0);
+                read_exact_positional(
+                    &header_file,
+                    (already * key_size) as u64,
+                    &mut enc_scratch[..enc_bytes],
+                )
+                .with_context(|| format!("read {}", header_path.display()))?;
+                let old_plain = decrypted.len();
+                decrypted.resize(blocks_needed * plain_size, 0);
+                rsa.decrypt_blocks_into(&enc_scratch[..enc_bytes], &mut decrypted[old_plain..])?;
+                Ok(())
+            };
+
+            ensure_plain(&mut decrypted, bhd5::HEADER_PREFIX_LEN)?;
+            let meta = bhd5::parse_header_meta(&decrypted, format, plain_len)
+                .with_context(|| format!("parse {name}"))?;
+            ensure_plain(&mut decrypted, meta.buckets_end)?;
+            let tree_end = bhd5::scan_entries_end(&decrypted, &meta, format, plain_len)
+                .with_context(|| format!("parse {name}"))?;
+            ensure_plain(&mut decrypted, tree_end)?;
+            let header = bhd5::parse_tree(&decrypted, format, plain_len)
+                .with_context(|| format!("parse {name}"))?;
+            if let Some((ref cache_key, ref source)) = cache_info
+                && decrypted.starts_with(b"BHD5")
+            {
+                write_bhd_cache(cache_key, source, &decrypted[..tree_end]);
+            }
+            Ok((
+                header,
+                AesSource::Encrypted {
+                    file: header_file,
+                    file_len: enc_len,
+                    pem: None,
+                    key: OnceLock::from(rsa),
+                    blocks: RwLock::new(FxHashMap::default()),
+                },
+            ))
+        })?;
         let ext_len = if name.len() >= 5 && name[name.len() - 5..].eq_ignore_ascii_case(".bhd5") {
             5
         } else {
@@ -419,11 +732,83 @@ impl Archive {
             names,
             data_file,
             data_len,
+            aes_source: Some(aes_source),
         })
     }
 
     pub fn name_of(&self, entry: &Entry) -> Option<&str> {
         self.names.get(&entry.hash).map(String::as_str)
+    }
+
+    /// Resolve an entry's AES key and ranges, lazily decrypting only the header
+    /// RSA block(s) at `entry.aes_offset` when needed.
+    pub fn resolve_aes<'a>(&'a self, entry: &'a Entry) -> Result<Option<Cow<'a, bhd5::AesInfo>>> {
+        if let Some(aes) = &entry.aes {
+            return Ok(Some(Cow::Borrowed(aes)));
+        }
+        if entry.aes_offset == 0 {
+            return Ok(None);
+        }
+        let offset = usize::try_from(entry.aes_offset)?;
+        let source = self
+            .aes_source
+            .as_ref()
+            .with_context(|| format!("no header backing store for AES offset {offset:#x}"))?;
+        let mut head = [0u8; 20];
+        source.read_plain_bytes(offset, &mut head)?;
+        let key: [u8; 16] = head[..16].try_into().expect("16 bytes");
+        let count_bytes: [u8; 4] = head[16..20].try_into().expect("4 bytes");
+        let range_count = if self.header.big_endian {
+            u32::from_be_bytes(count_bytes)
+        } else {
+            u32::from_le_bytes(count_bytes)
+        } as usize;
+        ensure!(range_count < 10_000, "bad AES range count");
+        let byte_len = range_count * 16;
+        let mut stack = [0u8; 64];
+        let mut heap = Vec::new();
+        let range_bytes: &mut [u8] = if byte_len <= stack.len() {
+            &mut stack[..byte_len]
+        } else {
+            heap.resize(byte_len, 0);
+            &mut heap
+        };
+        if byte_len > 0 {
+            source.read_plain_bytes(offset + 20, range_bytes)?;
+        }
+        let parsed = bhd5::parse_aes_ranges(
+            key,
+            range_bytes,
+            range_count,
+            self.header.big_endian,
+            self.header.format,
+            entry.padded_size,
+        )?;
+        Ok(parsed.map(Cow::Owned))
+    }
+
+    /// Whether `entry` has any AES-encrypted ranges (resolves lazily if needed).
+    pub fn is_encrypted(&self, entry: &Entry) -> bool {
+        self.resolve_aes(entry)
+            .ok()
+            .flatten()
+            .is_some_and(|aes| !aes.ranges.is_empty())
+    }
+
+    /// Batch-decrypt the RSA header blocks needed for the AES metadata of
+    /// `entry_indices` in one parallel pass.
+    pub(crate) fn prefetch_aes_blocks(&self, entry_indices: &[usize]) -> Result<()> {
+        let Some(source) = &self.aes_source else {
+            return Ok(());
+        };
+        let offsets: Vec<u64> = entry_indices
+            .iter()
+            .filter_map(|&idx| {
+                let entry = self.header.entries.get(idx)?;
+                (entry.aes.is_none() && entry.aes_offset != 0).then_some(entry.aes_offset)
+            })
+            .collect();
+        source.prefetch(&offsets)
     }
 
     /// Stream one entry into `out` through `buffer` (kept between calls, so a
@@ -451,7 +836,8 @@ impl Archive {
             entry.offset,
             self.name
         );
-        let ranges: &[(i64, i64)] = entry.aes.as_ref().map_or(&[], |a| &a.ranges);
+        let aes = self.resolve_aes(entry)?;
+        let ranges: &[(i64, i64)] = aes.as_ref().map_or(&[], |a| &a.ranges);
         for &(start, end) in ranges {
             if start < 0 || end < 0 || start == end {
                 continue;
@@ -462,8 +848,7 @@ impl Archive {
             );
         }
         // Expand the AES key schedule once for the whole entry.
-        let cipher = entry
-            .aes
+        let cipher = aes
             .as_ref()
             .filter(|a| !a.ranges.is_empty())
             .map(|a| crypto::aes128_cipher(&a.key));
@@ -555,7 +940,7 @@ impl Archive {
                 entry.padded_size, entry.offset, self.name
             )
         })?;
-        if let Some(aes) = &entry.aes {
+        if let Some(aes) = self.resolve_aes(entry)? {
             crypto::aes_decrypt(data, &aes.key, &aes.ranges)?;
         }
         if let Some(size) = entry.size
@@ -587,7 +972,7 @@ impl Archive {
                 entry.padded_size, entry.offset, self.name
             )
         })?;
-        if let Some(aes) = &entry.aes {
+        if let Some(aes) = self.resolve_aes(entry)? {
             crypto::aes_decrypt(&mut data, &aes.key, &aes.ranges)?;
         }
         if let Some(size) = entry.size
@@ -617,21 +1002,6 @@ impl std::fmt::Display for Cancelled {
 }
 
 impl std::error::Error for Cancelled {}
-
-/// SoulsFormats and its writer disagree on the order of Elden Ring's SHA and
-/// AES offsets; keep whichever block parses as plausible AES ranges.
-fn fix_elden_ring_aes(_plain: &[u8], header: &mut Header) {
-    for entry in &mut header.entries {
-        if let Some(aes) = &entry.aes {
-            let plausible = aes.ranges.iter().all(|&(s, e)| {
-                (s == -1 && e == -1) || (0 <= s && s <= e && e as u64 <= entry.padded_size)
-            });
-            if !plausible {
-                entry.aes = None;
-            }
-        }
-    }
-}
 
 /// Where a game file lives.
 #[derive(Clone, Debug)]
@@ -824,6 +1194,18 @@ impl GameFiles {
             Job::Loose(_) => (1u8, 0, 0),
             Job::Missing(_) => (2u8, 0, 0),
         });
+
+        // Prefetch any lazy AES header blocks needed by this batch in parallel.
+        let mut by_archive: Vec<Vec<usize>> = vec![Vec::new(); self.archives.len()];
+        for (_, job) in &jobs {
+            if let Job::Archive { archive, entry, .. } = *job {
+                by_archive[archive].push(entry);
+            }
+        }
+        let _ = by_archive
+            .par_iter()
+            .enumerate()
+            .try_for_each(|(a, entries)| self.archives[a].prefetch_aes_blocks(entries));
 
         let results: Vec<(usize, Result<Vec<u8>>)> = jobs
             .into_par_iter()

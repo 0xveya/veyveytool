@@ -244,6 +244,16 @@ pub fn run(
         return Ok(report);
     }
     let root = output_root(files, output)?;
+    // Decrypt only the RSA header blocks covering AES records of planned jobs.
+    let mut by_archive: Vec<Vec<usize>> = vec![Vec::new(); files.archives.len()];
+    for job in jobs {
+        by_archive[job.archive].push(job.entry);
+    }
+    for (archive, entries) in files.archives.iter().zip(&by_archive) {
+        if !entries.is_empty() {
+            archive.prefetch_aes_blocks(entries)?;
+        }
+    }
     let cancelled = || {
         options
             .cancel

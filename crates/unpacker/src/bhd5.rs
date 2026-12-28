@@ -21,6 +21,9 @@ pub struct Entry {
     /// Exact size after decryption when the header records it (DS3+).
     pub size: Option<u64>,
     pub offset: u64,
+    /// Byte offset of this entry's AES block in the plaintext BHD5 header (0 if none).
+    #[serde(skip)]
+    pub aes_offset: u64,
     #[serde(skip)]
     pub aes: Option<AesInfo>,
 }
@@ -54,7 +57,138 @@ pub struct Header {
 /// others have, and buckets their entries.
 const UNFOLD: usize = 4;
 
+/// Fixed header metadata parsed from the start of a BHD5 file before reading
+/// bucket and entry tables.
+#[derive(Clone, Debug)]
+pub(crate) struct HeaderMeta {
+    pub big_endian: bool,
+    pub bucket_count: u32,
+    pub buckets_offset: usize,
+    pub buckets_end: usize,
+}
+
+/// Minimum plaintext bytes needed to parse the fixed header prefix before `salt`.
+pub(crate) const HEADER_PREFIX_LEN: usize = 28;
+
+/// Parse the fixed header fields and validate the bucket table bounds against `plain_len`.
+pub(crate) fn parse_header_meta(
+    data: &[u8],
+    format: Format,
+    plain_len: usize,
+) -> Result<HeaderMeta> {
+    let mut r = Reader::new(data);
+    r.magic(b"BHD5")?;
+    let big_endian = r.u8()? == 0;
+    r.big_endian = big_endian;
+    r.skip(3)?;
+    ensure!(r.i32()? == 1, "unexpected BHD5 version");
+    r.i32()?; // file size
+    let bucket_count = r.u32()?;
+    let buckets_offset = r.u32()? as usize;
+    let salt_end = if format >= Format::DarkSouls2 {
+        let len = r.u32()? as usize;
+        r.pos()
+            .checked_add(len)
+            .filter(|&end| end <= plain_len)
+            .ok_or_else(|| anyhow::anyhow!("BHD5 salt length {len} is out of bounds"))?
+    } else {
+        r.pos()
+    };
+    ensure!(bucket_count < 10_000_000, "bad bucket count {bucket_count}");
+    let table_bytes = (bucket_count as usize)
+        .checked_mul(8)
+        .ok_or_else(|| anyhow::anyhow!("BHD5 bucket table size overflow"))?;
+    let buckets_end = buckets_offset
+        .checked_add(table_bytes)
+        .filter(|&end| end <= plain_len)
+        .ok_or_else(|| anyhow::anyhow!("BHD5 bucket table is out of bounds"))?
+        .max(salt_end);
+    Ok(HeaderMeta {
+        big_endian,
+        bucket_count,
+        buckets_offset,
+        buckets_end,
+    })
+}
+
+/// Scan the decrypted bucket table and return the highest plaintext byte offset
+/// required to parse every entry record (excluding trailing SHA/AES tables).
+pub(crate) fn scan_entries_end(
+    data: &[u8],
+    meta: &HeaderMeta,
+    format: Format,
+    plain_len: usize,
+) -> Result<usize> {
+    let mut r = Reader::new(data);
+    r.big_endian = meta.big_endian;
+    let entry_size = match format {
+        Format::DarkSouls1 => 16usize,
+        Format::DarkSouls2 => 32,
+        Format::DarkSouls3 | Format::EldenRing => 40,
+    };
+    let budget = Budget::new(plain_len.saturating_mul(UNFOLD));
+    let mut max_end = meta.buckets_end;
+    for bucket in 0..meta.bucket_count as usize {
+        let at = meta.buckets_offset + bucket * 8;
+        let count = r.u32_at(at)? as usize;
+        let cursor = r.u32_at(at + 4)? as usize;
+        if count == 0 {
+            continue;
+        }
+        let bytes = count
+            .checked_mul(entry_size)
+            .ok_or_else(|| anyhow::anyhow!("BHD5 bucket entry size overflow"))?;
+        budget.take(bytes)?;
+        let end = cursor
+            .checked_add(bytes)
+            .filter(|&end| end <= plain_len)
+            .ok_or_else(|| anyhow::anyhow!("BHD5 bucket {bucket} entries out of bounds"))?;
+        if end > max_end {
+            max_end = end;
+        }
+    }
+    Ok(max_end)
+}
+
+/// Parse only the header, buckets, and entry records (leaving `Entry::aes` as
+/// `None` and recording `Entry::aes_offset` for lazy on-demand resolution).
+pub(crate) fn parse_tree(data: &[u8], format: Format, plain_len: usize) -> Result<Header> {
+    parse_inner(data, format, plain_len, false)
+}
+
+/// Parse a single AES struct from `bytes` (starting at `aes_offset` in the header).
+pub(crate) fn parse_aes_ranges(
+    key: [u8; 16],
+    range_bytes: &[u8],
+    range_count: usize,
+    big_endian: bool,
+    format: Format,
+    padded_size: u64,
+) -> Result<Option<AesInfo>> {
+    let mut r = Reader::new(range_bytes);
+    r.big_endian = big_endian;
+    let mut ranges = SmallVec::with_capacity(range_count);
+    for _ in 0..range_count {
+        ranges.push((r.i64()?, r.i64()?));
+    }
+    if format == Format::EldenRing {
+        // SoulsFormats and its writer disagree on Elden Ring's SHA/AES order;
+        // ignore implausible range tables just like eager parsing does.
+        let plausible = ranges
+            .iter()
+            .all(|&(s, e)| (s == -1 && e == -1) || (0 <= s && s <= e && e as u64 <= padded_size));
+        if !plausible {
+            return Ok(None);
+        }
+    }
+    Ok(Some(AesInfo { key, ranges }))
+}
+
 pub fn parse(data: &[u8], format: Format) -> Result<Header> {
+    parse_inner(data, format, data.len(), true)
+}
+
+fn parse_inner(data: &[u8], format: Format, plain_len: usize, parse_aes: bool) -> Result<Header> {
     let mut r = Reader::new(data);
     r.magic(b"BHD5")?;
     let big_endian = r.u8()? == 0;
@@ -82,9 +216,9 @@ pub fn parse(data: &[u8], format: Format) -> Result<Header> {
         Format::DarkSouls2 => 32,
         Format::DarkSouls3 | Format::EldenRing => 40,
     };
-    let budget = Budget::new(data.len().saturating_mul(UNFOLD));
+    let budget = Budget::new(plain_len.saturating_mul(UNFOLD));
     // Each entry is at least 16 bytes; cap pre-allocation on corrupt headers.
-    let mut entries = Vec::with_capacity(total_entries.min(r.len() / 16));
+    let mut entries = Vec::with_capacity(total_entries.min(plain_len / 16));
     let mut e = r.clone();
     let mut k = r.clone();
     for bucket in 0..bucket_count {
@@ -97,23 +231,23 @@ pub fn parse(data: &[u8], format: Format) -> Result<Header> {
         e.seek(cursor)?;
         budget.take((count as usize).saturating_mul(entry_size))?;
         for index in 0..count {
-            let (hash, padded, size, offset, _sha, aes);
+            let (hash, padded, size, offset, _sha, aes_offset);
             if format >= Format::EldenRing {
                 hash = e.u64()?;
                 padded = padded_size(e.i32()?)?;
                 size = Some(u64::from(e.u32()?)).filter(|s| *s != 0);
                 offset = e.u64()?;
                 _sha = e.u64()?;
-                aes = e.u64()?;
+                aes_offset = e.u64()?;
             } else {
                 hash = u64::from(e.u32()?);
                 padded = padded_size(e.i32()?)?;
                 offset = e.u64()?;
                 if format >= Format::DarkSouls2 {
                     _sha = e.u64()?;
-                    aes = e.u64()?;
+                    aes_offset = e.u64()?;
                 } else {
-                    (_sha, aes) = (0, 0);
+                    (_sha, aes_offset) = (0, 0);
                 }
                 size = if format >= Format::DarkSouls3 {
                     Some(e.u64()?).filter(|s| *s != u64::MAX && *s != 0)
@@ -121,8 +255,8 @@ pub fn parse(data: &[u8], format: Format) -> Result<Header> {
                     None
                 };
             }
-            let aes = if aes != 0 {
-                k.seek(aes as usize)?;
+            let aes = if parse_aes && aes_offset != 0 {
+                k.seek(aes_offset as usize)?;
                 let key: [u8; 16] = k.bytes(16)?.try_into().expect("16 bytes");
                 let range_count = k.u32()?;
                 ensure!(range_count < 10_000, "bad AES range count");
@@ -142,6 +276,7 @@ pub fn parse(data: &[u8], format: Format) -> Result<Header> {
                 padded_size: padded,
                 size,
                 offset,
+                aes_offset,
                 aes,
             });
         }

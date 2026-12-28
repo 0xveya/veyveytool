@@ -117,7 +117,7 @@ pub fn run(command: Command) -> Result<()> {
                         "buckets": a.header.buckets,
                         "entries": a.header.entries.len(),
                         "named": named,
-                        "encrypted_entries": a.header.entries.iter().filter(|e| e.encrypted()).count(),
+                        "encrypted_entries": a.header.entries.iter().filter(|e| a.is_encrypted(e)).count(),
                         "bytes": a.header.entries.iter().map(|e| e.len()).sum::<u64>(),
                     })
                 })

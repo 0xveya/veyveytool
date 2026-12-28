@@ -21,6 +21,7 @@ fn archive_with(data: &[u8], entries: Vec<bhd5::Entry>) -> (tempfile::TempDir, A
         names: HashMap::new(),
         data_file,
         data_len,
+        aes_source: None,
     };
     (dir, archive)
 }
@@ -34,6 +35,7 @@ fn list_merges_loose_and_overridden_paths_in_order() {
         padded_size: 0,
         size: None,
         offset: 0,
+        aes_offset: 0,
         aes: None,
     });
     let (dir, mut first) = archive_with(&[], entries.to_vec());
@@ -68,6 +70,7 @@ fn streamed_copy_matches_whole_read_across_chunks() {
             padded_size: padded,
             size,
             offset,
+            aes_offset: 0,
             aes: Some(bhd5::AesInfo {
                 key: *b"0123456789abcdef",
                 ranges: smallvec::SmallVec::from_vec(ranges),
@@ -127,6 +130,141 @@ fn globs() {
     assert!(glob_match("*テスト*", "/path/テスト_file.bin"));
     assert!(glob_match("*", ""));
     assert!(glob_match("***", ""));
+}
+
+#[test]
+fn lazy_bhd5_skips_trailing_blocks_and_resolves_aes_on_demand() {
+    use aes::cipher::{BlockEncrypt, KeyInit, generic_array::GenericArray};
+    use base64::Engine as _;
+    use num_bigint::BigUint;
+
+    // Use two 128-bit primes so key size is 32 bytes (plain block = 31 bytes),
+    // forcing AES records to span multiple RSA blocks.
+    let p = BigUint::from(340_282_366_920_938_463_463_374_607_431_768_211_297u128); // 2^128 - 159
+    let q = BigUint::from(340_282_366_920_938_463_463_374_607_431_768_211_283u128); // 2^128 - 173
+    let n = &p * &q;
+    let phi = (&p - 1u32) * (&q - 1u32);
+    let e = BigUint::from(65537u32);
+    let d = e.modinv(&phi).expect("e coprime to phi");
+    let key_size = n.bits().div_ceil(8) as usize;
+    let plain_size = key_size - 1;
+
+    // Encode PKCS#1 RSAPublicKey DER -> PEM.
+    fn der_int(v: &BigUint) -> Vec<u8> {
+        let mut b = v.to_bytes_be();
+        if b.first().is_some_and(|x| x & 0x80 != 0) {
+            b.insert(0, 0);
+        }
+        let mut out = vec![0x02];
+        if b.len() < 128 {
+            out.push(b.len() as u8);
+        } else {
+            out.push(0x81);
+            out.push(b.len() as u8);
+        }
+        out.extend(b);
+        out
+    }
+    let body = [der_int(&n), der_int(&e)].concat();
+    let mut seq = vec![0x30];
+    if body.len() < 128 {
+        seq.push(body.len() as u8);
+    } else {
+        seq.push(0x81);
+        seq.push(body.len() as u8);
+    }
+    seq.extend(body);
+    let pem = format!(
+        "-----BEGIN RSA PUBLIC KEY-----\n{}\n-----END RSA PUBLIC KEY-----\n",
+        base64::engine::general_purpose::STANDARD.encode(&seq)
+    );
+
+    // Build a DS3 BHD5 with 1 bucket, 1 encrypted entry, a large padding gap
+    // (simulating SHA tables), and an AES record spanning 2 RSA blocks.
+    let aes_key = *b"lazy-aes-testkey";
+    let payload_plain: Vec<u8> = (0..64u8)
+        .map(|i| i.wrapping_mul(13).wrapping_add(7))
+        .collect();
+    let mut payload_enc = payload_plain.clone();
+    let cipher = aes::Aes128::new(GenericArray::from_slice(&aes_key));
+    for chunk in payload_enc[16..48].as_chunks_mut::<16>().0 {
+        cipher.encrypt_block(GenericArray::from_mut_slice(chunk));
+    }
+
+    let buckets_offset = 28u32;
+    let entries_offset = buckets_offset + 8;
+    let aes_offset = 200u64; // well past the entry table and crossing a 31-byte block edge
+    let mut plain_bhd = Vec::new();
+    plain_bhd.extend_from_slice(b"BHD5\x01\0\0\0");
+    plain_bhd.extend_from_slice(&1i32.to_le_bytes()); // version
+    plain_bhd.extend_from_slice(&0i32.to_le_bytes()); // file size
+    plain_bhd.extend_from_slice(&1u32.to_le_bytes()); // bucket count
+    plain_bhd.extend_from_slice(&buckets_offset.to_le_bytes());
+    plain_bhd.extend_from_slice(&0u32.to_le_bytes()); // empty salt
+    // Bucket 0: 1 entry at entries_offset
+    plain_bhd.extend_from_slice(&1u32.to_le_bytes());
+    plain_bhd.extend_from_slice(&entries_offset.to_le_bytes());
+    // Entry 0 (DS3 = 40 bytes): hash(4), padded(4), offset(8), sha(8), aes(8), size(8)
+    let hash = bhd5::hash("/chr/test.bin", bhd5::Format::DarkSouls3) as u32;
+    plain_bhd.extend_from_slice(&hash.to_le_bytes());
+    plain_bhd.extend_from_slice(&(payload_enc.len() as i32).to_le_bytes());
+    plain_bhd.extend_from_slice(&0u64.to_le_bytes()); // offset in BDT
+    plain_bhd.extend_from_slice(&120u64.to_le_bytes()); // dummy SHA offset
+    plain_bhd.extend_from_slice(&aes_offset.to_le_bytes());
+    plain_bhd.extend_from_slice(&60u64.to_le_bytes()); // exact unpadded size
+    // Pad out to aes_offset with garbage (never decrypted during open!)
+    plain_bhd.resize(aes_offset as usize, 0xAA);
+    // AES record: 16-byte key, range_count=1, range=(16, 48)
+    plain_bhd.extend_from_slice(&aes_key);
+    plain_bhd.extend_from_slice(&1u32.to_le_bytes());
+    plain_bhd.extend_from_slice(&16i64.to_le_bytes());
+    plain_bhd.extend_from_slice(&48i64.to_le_bytes());
+    let rem = plain_bhd.len() % plain_size;
+    if rem != 0 {
+        plain_bhd.resize(plain_bhd.len() + plain_size - rem, 0);
+    }
+
+    // Encrypt block-by-block with private exponent `d`.
+    let mut enc_bhd = Vec::with_capacity((plain_bhd.len() / plain_size) * key_size);
+    for chunk in plain_bhd.chunks_exact(plain_size) {
+        let c = BigUint::from_bytes_be(chunk).modpow(&d, &n).to_bytes_be();
+        let pad = key_size - c.len();
+        enc_bhd.extend(std::iter::repeat_n(0u8, pad));
+        enc_bhd.extend_from_slice(&c);
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let keys_dir = dir.path().join("keys/DarkSouls3_PC/Key");
+    std::fs::create_dir_all(&keys_dir).unwrap();
+    std::fs::write(keys_dir.join("Data1.pem"), &pem).unwrap();
+    let game_dir = dir.path().join("game");
+    std::fs::create_dir_all(&game_dir).unwrap();
+    std::fs::write(game_dir.join("Data1.bhd"), &enc_bhd).unwrap();
+    std::fs::write(game_dir.join("Data1.bdt"), &payload_enc).unwrap();
+
+    let keys = KeySource {
+        dir: Some(dir.path().join("keys")),
+    };
+    let archive = Archive::open(GameKind::DarkSouls3, &game_dir, "Data1.bhd", &keys).unwrap();
+    assert!(archive.encrypted_header);
+    assert_eq!(archive.header.entries.len(), 1);
+    assert!(archive.header.entries[0].aes.is_none());
+    assert_eq!(archive.header.entries[0].aes_offset, aes_offset);
+
+    // Lazy single-entry read resolves AES across RSA blocks and matches plaintext.
+    let got = archive.read_entry_fast(&archive.header.entries[0]).unwrap();
+    assert_eq!(got, &payload_plain[..60]);
+    assert!(archive.is_encrypted(&archive.header.entries[0]));
+
+    // Prefetch + read on a freshly opened archive produces the same bytes.
+    let archive2 = Archive::open(GameKind::DarkSouls3, &game_dir, "Data1.bhd", &keys).unwrap();
+    archive2.prefetch_aes_blocks(&[0]).unwrap();
+    assert_eq!(
+        archive2
+            .read_entry_fast(&archive2.header.entries[0])
+            .unwrap(),
+        &payload_plain[..60]
+    );
 }
 
 #[test]

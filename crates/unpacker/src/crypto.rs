@@ -98,6 +98,16 @@ impl RsaKey {
     }
 
     #[inline]
+    pub fn key_size(&self) -> usize {
+        self.size
+    }
+
+    #[inline]
+    pub fn plain_block_size(&self) -> usize {
+        self.size - 1
+    }
+
+    #[inline]
     fn decrypted_len(&self, encrypted_len: usize) -> Result<usize> {
         let size = self.size;
         ensure!(
@@ -105,6 +115,18 @@ impl RsaKey {
             "header length {encrypted_len} is not a multiple of the {size}-byte key"
         );
         Ok((encrypted_len / size) * (size - 1))
+    }
+
+    /// Decrypt `encrypted` (a whole number of key-sized blocks) directly into `out`.
+    pub fn decrypt_blocks_into(&self, encrypted: &[u8], out: &mut [u8]) -> Result<()> {
+        let expected = self.decrypted_len(encrypted.len())?;
+        ensure!(
+            out.len() == expected,
+            "output slice length {} does not match expected {expected}",
+            out.len()
+        );
+        self.decrypt_into_slice(encrypted, out);
+        Ok(())
     }
 
     /// Decrypt a whole header. Blocks are processed in parallel when large.
