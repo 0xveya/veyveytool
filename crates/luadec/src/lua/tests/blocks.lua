@@ -45,17 +45,17 @@ function Test_Update(ai, goal)
 end
 
 function loops(arg0)
-    for v1 = 1, 10 do
-        if v1 == arg0 then
+    for i = 1, 10 do
+        if i == arg0 then
             break
         end
-        print(v1)
+        print(i)
     end
-    for v2 = 10, 1, -1 do
-        print(v2)
+    for i = 10, 1, -1 do
+        print(i)
     end
-    for v3, v4 in pairs(arg0) do
-        print(v3, v4)
+    for key, value in pairs(arg0) do
+        print(key, value)
     end
     while more(arg0) do
         next(arg0)

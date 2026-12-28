@@ -25,6 +25,10 @@ fn reads_like_what_was_compiled() {
             include_str!("tests/loops.lua"),
             include_bytes!("tests/loops.luac"),
         ),
+        (
+            include_str!("tests/chances.lua"),
+            include_bytes!("tests/chances.luac"),
+        ),
     ] {
         let text = read(compiled).unwrap().whole().text;
         for (line, (read, written)) in text.lines().zip(source.lines()).enumerate() {

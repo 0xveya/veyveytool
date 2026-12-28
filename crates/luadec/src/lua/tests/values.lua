@@ -4,17 +4,17 @@ names = {"a", "b", key = 1, [3] = true}
 function pick(arg0, arg1)
     local v1 = arg0 or 5
     local v2 = arg0 and arg1 or 0
-    local v3 = arg0 == arg1
-    local v4 = not arg0
-    local v5 = 30
+    local result = arg0 == arg1
+    local result2 = not arg0
+    local result3 = 30
     if arg0 then
-        v5 = v5 + 30
+        result3 = result3 + 30
     end
-    local v6
+    local result4
     if arg1 then
-        v6 = 1
+        result4 = 1
     end
-    return v1 .. v2 .. "text", v3, v4, v5, v6
+    return v1 .. v2 .. "text", result, result2, result3, result4
 end
 
 function sums(arg0, ...)
@@ -48,45 +48,45 @@ function late(arg0)
 end
 
 function shared(ai)
-    local v1 = {}
-    local v2 = 1
-    v2, other = both(ai)
-    v1[1], v1[2] = both(v2)
+    local result = {}
+    local result2 = 1
+    result2, other = both(ai)
+    result[1], result[2] = both(result2)
     if 3 < ai:GetDist() then
-        v2 = 3030
-        v2 = v2 + ai
+        result2 = 3030
+        result2 = result2 + ai
     end
-    if ai:IsReady() and (v2 == 10) == true then
+    if ai:IsReady() and (result2 == 10) == true then
         return 1
     end
     call(1, {[1] = 5})
-    local v3 = random(1, 2)
-    if v3 == 1 then
-        v3 = 702
+    local result3 = random(1, 2)
+    if result3 == 1 then
+        result3 = 702
     else
-        v3 = 703
+        result3 = 703
     end
-    local v4 = false
-    v4 = v4 or ai.a or ai.b
-    if v3 == 5 then
-        v2 = 1
+    local result4 = false
+    result4 = result4 or ai.a or ai.b
+    if result3 == 5 then
+        result2 = 1
     end
     if false then
-        v2 = 2
+        result2 = 2
     else
-        v2 = 3
+        result2 = 3
     end
-    return v1, v2, v3, v4
+    return result, result2, result3, result4
 end
 
 function chosen(arg0)
-    local v1
+    local result
     if arg0.a then
-        v1 = arg0.b and (not (arg0.c > 0) or not v1)
+        result = arg0.b and (not (arg0.c > 0) or not result)
     elseif arg0.d then
-        v1 = arg0.e == 1
+        result = arg0.e == 1
     else
-        v1 = arg0.f or 5
+        result = arg0.f or 5
     end
-    return v1
+    return result
 end
