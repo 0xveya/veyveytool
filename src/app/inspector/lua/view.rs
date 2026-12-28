@@ -290,7 +290,7 @@ impl Desktop {
         column()
             .size_full()
             .when(function.is_none(), |c| {
-                c.child(self.raw_lua_toolbar(key, source.get().battle_id, cx))
+                c.child(self.raw_lua_toolbar(key, source.get(), cx))
             })
             .child(
                 div()
@@ -332,7 +332,13 @@ impl Desktop {
             .into_any_element()
     }
 
-    fn raw_lua_toolbar(&self, key: String, battle: u32, cx: &Context<Self>) -> Div {
+    fn raw_lua_toolbar(
+        &self,
+        key: String,
+        script: &veyveytool_inspector::Script,
+        cx: &Context<Self>,
+    ) -> Div {
+        let battle = script.battle_id;
         let desktop = cx.entity();
         row()
             .gap_1()
@@ -378,5 +384,30 @@ impl Desktop {
                         ))
                     }),
             )
+            .child(names_menu(cx))
+            .child(div().flex_1())
+            .child(muted(script.file.clone()).text_size(dp(11.)))
     }
+}
+
+/// The names given to what is in the scripts.
+fn names_menu(cx: &Context<Desktop>) -> impl IntoElement {
+    let desktop = cx.entity();
+    Button::new("symbol-names-menu")
+        .ghost()
+        .xsmall()
+        .label("Names")
+        .dropdown_caret(true)
+        .dropdown_menu(move |menu, _, _| {
+            menu.item(Desktop::menu_action(
+                &desktop,
+                "Export names",
+                Action::Inspector(InspectorAction::Label(labels::Edit::Export)),
+            ))
+            .item(Desktop::menu_action(
+                &desktop,
+                "Import names",
+                Action::Inspector(InspectorAction::Label(labels::Edit::Import)),
+            ))
+        })
 }

@@ -1,35 +1,18 @@
 //! The shared pan/zoom camera of the flowchart and the fight tree.
 use super::*;
 
-mod flow;
-#[cfg(feature = "viewer3d")]
-pub(super) use flow::act_number;
-pub(super) use flow::{Edge, FlowGeometry, GAP_Y, LINE_H};
-
 gpui::actions!(behavior_graph, [FitGraph]);
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(in crate::app) struct Key {
-    pub source: String,
-    pub title: Title,
-    pub enemy: u32,
-    pub script: usize,
-    pub function: usize,
-    pub mode: AiMode,
-}
-
-/// Laid-out flowcharts and the camera of every graph on screen.
+/// The camera of every graph on screen.
 #[derive(Default)]
 pub(super) struct State {
     pub views: HashMap<String, View>,
-    pub flows: HashMap<Key, Arc<FlowGeometry>>,
     keys_bound: bool,
 }
 
 impl State {
     pub fn clear(&mut self) {
         self.views.clear();
-        self.flows.clear();
     }
 }
 

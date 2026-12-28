@@ -63,6 +63,9 @@ since your build.
   an attack the script's own word for it, and either shows the name you gave it.
 - The questions in a flowchart are short facts now: "Max distance: 5.5",
   "Angle start: 0", "HP ≤ 80%", instead of "How far away?" and "Where are you?".
+- Script shows the whole script with its names to copy, save and share. Its
+  "Plain words" and "Lua flowchart" are gone: they left questions out that Blocks
+  has, and Lua has every function on its own.
 
 ### Fixed
 

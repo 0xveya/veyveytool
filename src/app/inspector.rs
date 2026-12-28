@@ -1,5 +1,5 @@
 //! "Bosses & AI": pick a boss or enemy of an installed game and read its AI
-//! as a flowchart or pseudo-Lua, its attacks as event timelines, and keep
+//! as a flowchart or Lua, its attacks as event timelines, and keep
 //! strategy notes on the boss, its acts and attacks. Acts link to the act
 //! names and the act-repeat practice of the Target view.
 mod actions;
@@ -12,7 +12,6 @@ mod notes;
 mod part;
 
 mod fight;
-mod flowchart;
 mod forms;
 pub(super) use forms::Wanted;
 mod home;
@@ -46,7 +45,6 @@ pub(super) use state::InspectorState;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use veyveytool_core::workspace::InspectorPane;
-use veyveytool_inspector::luadec::{Exit, FunctionView};
 use veyveytool_inspector::{Catalog, Category, EnemyData, Flavor, Title};
 use veyveytool_notes::{Media, NoteBook, ReferenceKind, Target as NoteTarget};
 
@@ -83,10 +81,8 @@ pub(super) enum AiMode {
     Fight,
     /// A picture of every attack.
     Attacks,
-    Flow,
-    Raw,
-    Source,
-    Lua,
+    /// The whole script.
+    Script,
 }
 
 #[derive(Clone, Debug)]
@@ -98,7 +94,6 @@ pub(super) enum InspectorAction {
     CopyLua(String, bool),
     SaveLua(String, u32, bool),
     FitGraph(String),
-    ExpandNode(graph::Key, usize),
     #[cfg(feature = "viewer3d")]
     View3d(View3dAction),
     OpenNote(u64),
@@ -125,7 +120,6 @@ pub(super) enum EncounterAction {
     TogglePin(String),
     Reload,
     Script(usize),
-    Function(usize),
     AiMode(AiMode),
     Look(decisions::Look),
     /// A function of the script, in the look that is on screen.

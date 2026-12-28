@@ -28,7 +28,7 @@ pub use tree::{
 use eval::{Interp, Program, Val};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use veyveytool_luadec::{Block, Exit, FunctionView, Graph, Stmt as LuaStmt};
+use veyveytool_luadec::{Exit, FunctionView};
 
 /// Where the player is and what the AI can see.
 #[derive(Clone, Debug, PartialEq)]
@@ -241,7 +241,6 @@ pub struct Fight {
     programs: Vec<Program>,
     globals: HashMap<String, Val>,
     activate: Option<usize>,
-    weights: Option<String>,
     act_funcs: BTreeMap<u32, String>,
     defaults: BTreeMap<u32, Vec<Val>>,
     after: Option<String>,
@@ -329,34 +328,11 @@ impl Fight {
                     .iter()
                     .position(|f| is_activate(f) && picks_inline(f))
             });
-        let weights = activate.and_then(|a| {
-            functions[a]
-                .graph
-                .blocks
-                .iter()
-                .flat_map(|b| &b.stmts)
-                .find_map(|s| {
-                    let at = s.text.find("Battle_Activate(")?;
-                    let e = expr::expr(
-                        &s.text[s.text[..at]
-                            .rfind(|c: char| !c.is_alphanumeric() && c != '_')
-                            .map_or(0, |i| i + 1)..],
-                    );
-                    match e {
-                        expr::Expr::Call(_, args) => match args.get(2) {
-                            Some(expr::Expr::Name(n)) => Some(n.clone()),
-                            _ => None,
-                        },
-                        _ => None,
-                    }
-                })
-        });
         let mut fight = Self {
             functions,
             programs,
             globals,
             activate,
-            weights,
             act_funcs: BTreeMap::new(),
             defaults: BTreeMap::new(),
             after: None,
@@ -721,139 +697,6 @@ impl Fight {
             }
         }
         out
-    }
-
-    /// A function's flowchart in plain English: conditions as questions,
-    /// act weights, approaches and attacks; bookkeeping lines dropped and
-    /// empty pass-through boxes removed.
-    pub fn flowchart(&self, function: &FunctionView) -> FunctionView {
-        let b = human::bindings(
-            function
-                .graph
-                .blocks
-                .iter()
-                .flat_map(|b| b.stmts.iter().map(|s| s.text.clone())),
-        );
-        let weights = self.weights.as_deref();
-        let n = function.graph.blocks.len();
-        let pos: HashMap<usize, usize> = function
-            .graph
-            .blocks
-            .iter()
-            .enumerate()
-            .map(|(i, b)| (b.id, i))
-            .collect();
-        let mut stmts: Vec<Vec<LuaStmt>> = Vec::with_capacity(n);
-        for block in &function.graph.blocks {
-            stmts.push(
-                block
-                    .stmts
-                    .iter()
-                    .filter_map(|s| {
-                        human::statement(&s.text, weights, &b).map(|text| LuaStmt {
-                            text,
-                            attacks: s.attacks.clone(),
-                        })
-                    })
-                    .collect(),
-            );
-        }
-        // Follow empty boxes that only jump on, or branch to one place.
-        let mut next: HashMap<usize, usize> = HashMap::new();
-        for _ in 0..4 {
-            for (i, block) in function.graph.blocks.iter().enumerate() {
-                if !stmts[i].is_empty() {
-                    continue;
-                }
-                let resolve = |id: usize, next: &HashMap<usize, usize>| {
-                    let mut id = id;
-                    for _ in 0..n {
-                        match next.get(&id) {
-                            Some(t) if *t != id => id = *t,
-                            _ => break,
-                        }
-                    }
-                    id
-                };
-                let target = match &block.exit {
-                    Exit::Goto(t) => Some(resolve(*t, &next)),
-                    Exit::Branch { yes, no, .. } if resolve(*yes, &next) == resolve(*no, &next) => {
-                        Some(resolve(*yes, &next))
-                    }
-                    _ => None,
-                };
-                if let Some(t) = target.filter(|t| *t != block.id) {
-                    next.insert(block.id, t);
-                }
-            }
-        }
-        let forward = |mut id: usize| {
-            for _ in 0..n {
-                match next.get(&id) {
-                    Some(t) if *t != id => id = *t,
-                    _ => break,
-                }
-            }
-            id
-        };
-        let entry = function
-            .graph
-            .blocks
-            .first()
-            .map(|b| forward(b.id))
-            .unwrap_or(0);
-        // Keep blocks reachable from the entry, renumbered densely.
-        let mut keep: Vec<usize> = Vec::new();
-        let mut stack = vec![entry];
-        while let Some(id) = stack.pop() {
-            if keep.contains(&id) {
-                continue;
-            }
-            let Some(&i) = pos.get(&id) else { continue };
-            keep.push(id);
-            match &function.graph.blocks[i].exit {
-                Exit::Goto(t) => stack.push(forward(*t)),
-                Exit::Branch { yes, no, .. } => {
-                    stack.push(forward(*no));
-                    stack.push(forward(*yes));
-                }
-                Exit::Return => {}
-            }
-        }
-        keep.sort_by_key(|id| if *id == entry { 0 } else { id + 1 });
-        let renum: HashMap<usize, usize> =
-            keep.iter().enumerate().map(|(k, id)| (*id, k)).collect();
-        let blocks = keep
-            .iter()
-            .map(|id| {
-                let i = pos[id];
-                let src = &function.graph.blocks[i];
-                let exit = match &src.exit {
-                    Exit::Return => Exit::Return,
-                    Exit::Goto(t) => Exit::Goto(renum.get(&forward(*t)).copied().unwrap_or(0)),
-                    Exit::Branch { cond, yes, no } => Exit::Branch {
-                        cond: format!("{}?", human::condition(&expr::expr(cond), &b)),
-                        yes: renum.get(&forward(*yes)).copied().unwrap_or(0),
-                        no: renum.get(&forward(*no)).copied().unwrap_or(0),
-                    },
-                };
-                Block {
-                    id: renum[id],
-                    start: src.start,
-                    end: src.end,
-                    stmts: stmts[i].clone(),
-                    exit,
-                }
-            })
-            .collect();
-        FunctionView {
-            name: function.name.clone(),
-            params: function.params.clone(),
-            line: function.line,
-            depth: function.depth,
-            graph: Graph { blocks },
-            attacks: function.attacks.clone(),
-        }
     }
 }
 

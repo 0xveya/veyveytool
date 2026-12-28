@@ -11,11 +11,6 @@ fn script_label(file: &str) -> String {
     name.trim_end_matches("_battle").to_owned()
 }
 
-/// A helper's own name: the part after its module or goal prefix.
-fn short_function_name(name: &str) -> &str {
-    name.rsplit(['_', '.']).next().unwrap_or(name)
-}
-
 /// Whether what is known of it are its attacks, not when it picks them: a
 /// state machine that leaves that to the game.
 fn fightless(data: &EnemyData) -> bool {
@@ -73,7 +68,6 @@ impl Desktop {
         };
         let mode = self.inspector.encounters[title].ai.mode;
         let shown = self.shown_script(title, &data);
-        let states = shown.is_some_and(ScriptRef::is_state_machine);
         if mode == AiMode::Attacks || (mode == AiMode::Fight && fightless(&data)) {
             return self.attacks_grid(title, &data, cx);
         }
@@ -93,52 +87,15 @@ impl Desktop {
                 .child(muted(reason.to_owned()))
                 .into_any_element();
         }
-        let function = self.inspector.encounters[title]
-            .ai
-            .function
-            .filter(|f| *f < script.functions.len())
-            .or_else(|| script.activate())
-            .unwrap_or(0);
-        if mode == AiMode::Fight {
-            let look = self.inspector.look;
-            return if look == Look::Places {
-                self.tree_view(context, source, window, cx)
-            } else {
-                self.decisions_view(context, source, look, window, cx)
-            };
+        if mode == AiMode::Script {
+            return self.lua_view(source, None, cx);
         }
-        let functions = if states {
-            self.state_group_bar(source, function, cx)
+        let look = self.inspector.look;
+        if look == Look::Places {
+            self.tree_view(context, source, window, cx)
         } else {
-            self.function_bar(source, function, cx)
-        };
-        let body = match mode {
-            AiMode::Source => self.lua_view(source, Some(function), cx),
-            AiMode::Lua => self.lua_view(source, None, cx),
-            _ => self.flowchart(source, function, window, cx),
-        };
-        let acts = (!states && mode != AiMode::Lua)
-            .then(|| self.acts_view(context, source, function, window, cx));
-        column()
-            .size_full()
-            .child(self.script_bar(source, cx))
-            .when(mode != AiMode::Lua, |c| c.child(functions))
-            .child(
-                row()
-                    .flex_1()
-                    .min_h_0()
-                    .child(div().flex_1().min_w_0().h_full().child(body))
-                    .children(acts.map(|acts| {
-                        div()
-                            .w(dp(260.))
-                            .h_full()
-                            .flex_shrink_0()
-                            .border_l_1()
-                            .border_color(DIVIDER.rgb())
-                            .child(acts)
-                    })),
-            )
-            .into_any_element()
+            self.decisions_view(context, source, look, window, cx)
+        }
     }
 
     /// The boss, the phase of the fight and what to look at: the tab's toolbar
@@ -174,16 +131,8 @@ impl Desktop {
         let fightless = fightless(&data);
         let states = script.is_some_and(ScriptRef::is_state_machine);
         let stats = self.met_acts(title, &data, cx).map(|met| {
-            let ai = &self.inspector.encounters[title].ai;
-            let act = match mode {
-                AiMode::Fight => self.inspector.encounters[title].tree.focus,
-                AiMode::Attacks => None,
-                _ => script.and_then(|script| {
-                    let mut acts = script.get().acts.iter();
-                    let chosen = acts.find(|act| Some(act.function) == ai.function)?;
-                    Some(chosen.number)
-                }),
-            };
+            let focus = self.inspector.encounters[title].tree.focus;
+            let act = focus.filter(|_| mode == AiMode::Fight);
             let link = Self::stats_link(&met, &data, act);
             self.icon_button("boss-stats", "bars", "Show in Boss stats", link, true, cx)
         });
@@ -215,7 +164,7 @@ impl Desktop {
                 [
                     (AiMode::Fight, "Fight"),
                     (AiMode::Attacks, "All attacks"),
-                    (AiMode::Flow, "Script"),
+                    (AiMode::Script, "Script"),
                 ]
                 .into_iter()
                 .filter(|(shows, _)| !(fightless && *shows == AiMode::Fight))
@@ -224,7 +173,6 @@ impl Desktop {
                         AiMode::Attacks if fightless => {
                             matches!(mode, AiMode::Fight | AiMode::Attacks)
                         }
-                        AiMode::Flow => !matches!(mode, AiMode::Fight | AiMode::Attacks),
                         shows => mode == shows,
                     };
                     let action = EncounterAction::AiMode(shows).of(title);
@@ -307,91 +255,6 @@ impl Desktop {
         })
     }
 
-    /// The ways to read the script, and the names given to what is in it.
-    fn script_bar(&self, source: ScriptRef<'_>, cx: &Context<Self>) -> Div {
-        const RAW_LUA: &str = "Whole script reconstructed from bytecode. Original comments and local names are unavailable; output may contain pseudo-Lua.";
-        let title = source.title;
-        let current = self.inspector.encounters[title].ai.mode;
-        row()
-            .flex_shrink_0()
-            .gap_1()
-            .px_2()
-            .py_1()
-            .children(
-                [
-                    (
-                        AiMode::Flow,
-                        "Plain words",
-                        "The selected function in plain English",
-                    ),
-                    (AiMode::Raw, "Lua flowchart", "Decompiled function"),
-                    (AiMode::Source, "Pseudo-Lua", "Decompiled function"),
-                    (AiMode::Lua, "Raw Lua", RAW_LUA),
-                ]
-                .map(|(mode, text, tip)| {
-                    let action = EncounterAction::AiMode(mode).of(title);
-                    self.chip(
-                        format!("code-mode-{mode:?}"),
-                        text,
-                        action,
-                        current == mode,
-                        cx,
-                    )
-                    .xsmall()
-                    .tooltip(tip)
-                }),
-            )
-            .child(div().flex_1())
-            .child(muted(source.get().file.clone()).text_size(dp(11.)))
-            .child(names_menu(cx))
-    }
-
-    /// The script's helper functions; its acts are in the list beside.
-    fn function_bar(&self, source: ScriptRef<'_>, selected: usize, cx: &Context<Self>) -> Div {
-        let script = source.get();
-        let mut bar = row()
-            .flex_shrink_0()
-            .gap_1()
-            .px_2()
-            .py_1()
-            .flex_wrap()
-            .border_b_1()
-            .border_color(DIVIDER.rgb());
-        for (i, function) in script.functions.iter().enumerate() {
-            if function.depth == 0 || script.acts.iter().any(|act| act.function == i) {
-                continue;
-            }
-            let scope = source.scope(Some(i));
-            let name = self
-                .inspector
-                .labels
-                .book
-                .name(&scope.key(veyveytool_labels::Kind::Function, &function.name))
-                .unwrap_or_else(|| short_function_name(&function.name));
-            let text = if function.attacks.is_empty() {
-                name.to_owned()
-            } else {
-                format!("{name} · {}", function.attacks.len())
-            };
-            bar = bar.child(
-                self.chip(
-                    format!("fn-{i}"),
-                    text,
-                    EncounterAction::Function(i).of(source.title),
-                    i == selected,
-                    cx,
-                )
-                .tooltip(function.name.clone())
-                .context_menu(self.symbol_menu(
-                    scope,
-                    format!("{}()", function.name),
-                    cx,
-                )),
-            );
-        }
-        bar
-    }
-
     /// What a state group is called: its own name or its number.
     pub(super) fn state_group(&self, source: ScriptRef<'_>, index: usize, group: &str) -> String {
         let scope = source.scope(Some(index));
@@ -403,37 +266,8 @@ impl Desktop {
             ),
         }
     }
-
-    /// The state groups of a Dark Souls II script.
-    fn state_group_bar(&self, source: ScriptRef<'_>, selected: usize, cx: &Context<Self>) -> Div {
-        let choices: Vec<String> = source
-            .get()
-            .functions
-            .iter()
-            .enumerate()
-            .map(|(i, function)| {
-                let name = self.state_group(source, i, &function.name);
-                format!("State group {name}")
-            })
-            .collect();
-        row()
-            .px_2()
-            .py_1()
-            .border_b_1()
-            .border_color(DIVIDER.rgb())
-            .child(choice_menu(
-                Button::new("state-group-picker").label(choices[selected].clone()),
-                (choices.into_iter().enumerate())
-                    .map(|(index, name)| (name, EncounterAction::Function(index)))
-                    .collect(),
-                selected,
-                source.title,
-                cx,
-            ))
-    }
 }
 
-/// Chips that belong together, one of them selected.
 /// Their names, with the script for those that share one: Ornstein and what
 /// he turns into are both called "Dragon Slayer Ornstein".
 fn fight_names(fight: &[&veyveytool_inspector::Enemy]) -> Vec<String> {
@@ -455,6 +289,7 @@ fn fight_names(fight: &[&veyveytool_inspector::Enemy]) -> Vec<String> {
     named.collect()
 }
 
+/// Chips that belong together, one of them selected.
 fn segments() -> Div {
     row()
         .flex_shrink_0()
@@ -496,30 +331,9 @@ fn choice_menu(
     Desktop::choose_with(button.small().ghost(), Anchor::TopLeft, choices, cx)
 }
 
-fn names_menu(cx: &Context<Desktop>) -> impl IntoElement {
-    let desktop = cx.entity();
-    Button::new("symbol-names-menu")
-        .ghost()
-        .xsmall()
-        .label("Names")
-        .dropdown_caret(true)
-        .dropdown_menu(move |menu, _, _| {
-            menu.item(Desktop::menu_action(
-                &desktop,
-                "Export names",
-                Action::Inspector(InspectorAction::Label(labels::Edit::Export)),
-            ))
-            .item(Desktop::menu_action(
-                &desktop,
-                "Import names",
-                Action::Inspector(InspectorAction::Label(labels::Edit::Import)),
-            ))
-        })
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{fight_names, script_label, short_function_name};
+    use super::{fight_names, script_label};
 
     #[test]
     fn those_that_share_a_name_in_a_fight_are_told_apart() {
@@ -554,12 +368,5 @@ mod tests {
         assert_eq!(script_label("LastBoss_Gwyn_battle.lua"), "LastBoss_Gwyn");
         assert_eq!(script_label("Gunda.lua"), "Gunda");
         assert_eq!(script_label("ai_c5300.esd"), "State script");
-    }
-
-    #[test]
-    fn function_names_lose_their_prefix() {
-        assert_eq!(short_function_name("OnIf_224000"), "224000");
-        assert_eq!(short_function_name("Goal.Update"), "Update");
-        assert_eq!(short_function_name("Update"), "Update");
     }
 }

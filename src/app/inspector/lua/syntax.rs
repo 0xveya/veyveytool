@@ -2,18 +2,6 @@
 use super::super::*;
 use std::ops::Range;
 
-/// Highlighted text of one flowchart line.
-pub(in crate::app::inspector) struct Line {
-    text: SharedString,
-    highlights: Vec<(Range<usize>, HighlightStyle)>,
-}
-
-impl Line {
-    pub fn element(&self) -> StyledText {
-        StyledText::new(self.text.clone()).with_highlights(self.highlights.clone())
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
     Keyword,
@@ -153,27 +141,6 @@ pub(super) fn spans_for_range(
         out.push((end..range.end, HighlightStyle::default()));
     }
     out
-}
-
-/// Tokenize a function's node text once, retaining spans for each rendered line.
-pub(in crate::app::inspector) fn highlight(lines: &[String]) -> Vec<Line> {
-    let source = lines.join("\n");
-    let toks = tokens(&source);
-    let mut offset = 0;
-    lines
-        .iter()
-        .map(|text| {
-            let highlights = spans_for_range(&toks, &(offset..offset + text.len()))
-                .into_iter()
-                .map(|(r, style)| (r.start - offset..r.end - offset, style))
-                .collect();
-            offset += text.len() + 1;
-            Line {
-                text: text.clone().into(),
-                highlights,
-            }
-        })
-        .collect()
 }
 
 #[cfg(test)]

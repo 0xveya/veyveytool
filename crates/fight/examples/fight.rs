@@ -95,8 +95,7 @@ fn main() {
             );
         }
         if let Some(a) = fight.activate() {
-            let h = fight.flowchart(a);
-            println!("{}", h.source());
+            println!("{}", a.source());
         }
     }
 }

@@ -14,7 +14,6 @@ use veyveytool_labels::Symbol;
 mod meaning;
 mod syntax;
 mod view;
-pub(super) use syntax::{Line, highlight};
 use syntax::{spans_for_range, tokens};
 
 #[derive(Clone)]

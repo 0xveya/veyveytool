@@ -59,11 +59,6 @@ impl Desktop {
                     view.fit();
                 }
             }
-            A::ExpandNode(key, node) => {
-                if let Some(geometry) = self.inspector.graphs.flows.get_mut(&key) {
-                    *geometry = Arc::new(geometry.toggle(node));
-                }
-            }
             #[cfg(feature = "viewer3d")]
             A::View3d(action) => self.view3d_action(action, cx),
             A::OpenNote(id) => self.inspector.notes.open = Some(id),
@@ -140,12 +135,6 @@ impl Desktop {
             A::Script(index) => {
                 ai.script = index;
                 ai.function = None;
-            }
-            A::Function(index) => {
-                ai.function = Some(index);
-                if matches!(ai.mode, AiMode::Fight | AiMode::Attacks) {
-                    ai.mode = AiMode::Flow;
-                }
             }
             A::AiMode(mode) => ai.mode = mode,
             A::Look(look) => {
@@ -686,7 +675,6 @@ impl Desktop {
                 self.save_now(super::super::saver::SaveTarget::StrategyNotes, cx);
                 self.save_labels(cx);
                 self.inspector.lua.clear();
-                self.inspector.graphs.flows.clear();
                 self.feedback.status = format!(
                     "Imported {changed} notes · {} names · {} conflicts kept local",
                     labels.added,

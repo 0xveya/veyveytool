@@ -995,8 +995,8 @@ mod tests {
         ] {
             let taken = all_hold(&[cond]);
             assert!((taken - chance).abs() < 1e-9, "{cond}: {taken}");
-            let bound = human::bindings([ROLL.to_owned()].into_iter());
-            assert_eq!(human::condition(&expr::expr(cond), &bound), text);
+            let asked = cond.replace("roll", "ai:GetRandam_Int(1, 100)");
+            assert_eq!(human::condition(&expr::expr(&asked)), text);
         }
     }
 
@@ -1022,7 +1022,7 @@ mod tests {
     #[test]
     fn a_roll_written_backwards_is_no_problem() {
         let cond = expr::expr("ai:GetRandam_Int(100, 1) <= 20");
-        let text = human::condition(&cond, &human::Bindings::new());
+        let text = human::condition(&cond);
         assert_eq!(text, "20% chance");
         // Only one number to roll, which a comparison holds for or doesn't.
         use Bin::*;
