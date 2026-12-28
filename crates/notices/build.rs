@@ -1,4 +1,4 @@
-//! Puts the file that `VEYVEYTOOL_NOTICES` names where `lib.rs` includes it.
+//! Compresses the file that `VEYVEYTOOL_NOTICES` names for `lib.rs`.
 use std::path::Path;
 
 const DEVELOPMENT: &str = "This is a development build. `mise run notices` writes the licences.\n";
@@ -13,6 +13,10 @@ fn main() {
         }
         _ => DEVELOPMENT.to_owned(),
     };
+    let compressed = miniz_oxide::deflate::compress_to_vec(text.as_bytes(), 9);
     let out = std::env::var_os("OUT_DIR").unwrap();
-    std::fs::write(Path::new(&out).join("notices.txt"), text).unwrap();
+    let out = Path::new(&out);
+    std::fs::write(out.join("notices.deflate"), compressed).unwrap();
+    // Only the test includes this one.
+    std::fs::write(out.join("notices.txt"), text).unwrap();
 }
