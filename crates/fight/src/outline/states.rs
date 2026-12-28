@@ -17,16 +17,16 @@ impl Page {
 
 /// Questions that are always answered yes: one that isn't any, and whether the
 /// state has begun.
-const ALWAYS: [&str; 2] = ["1", "f3() > 0"];
+const ALWAYS: [&str; 3] = ["1", "f3() > 0", "(f3() > 0) != 0"];
 
 /// What the game answers with yes or no. `{}` is what it is asked with.
-const FACTS: [(u32, &str, &str); 57] = [
+const FACTS: [(u32, &str, &str); 56] = [
     (5000, "Ready to attack", "Not ready to attack"),
-    (5001, "Under attack", "Not under attack"),
+    // Every attack is asked for and then waited for until this is over.
+    (5001, "Attacking", "Not attacking"),
     (5003, "Dodging", "Not dodging"),
     (5004, "Defending", "Not defending"),
     (5005, "Taking damage", "Not taking damage"),
-    (5006, "Attacking", "Not attacking"),
     (5010, "Attack failed", "Attack not failed"),
     (5011, "Waiting", "Not waiting"),
     (5013, "In a dash", "Not in a dash"),
@@ -89,7 +89,7 @@ const FACTS: [(u32, &str, &str); 57] = [
 ];
 
 /// What the game answers with a number.
-const VALUES: [(u32, &str); 35] = [
+const VALUES: [(u32, &str); 37] = [
     (1, "Roll #{}"),
     (2, "Timer #{}"),
     (3, "Time in this state"),
@@ -101,6 +101,7 @@ const VALUES: [(u32, &str); 35] = [
     (5077, "First state"),
     (5100, "Weapon"),
     (5201, "Damage taken {}"),
+    (5209, "Hit points"),
     (5212, "Damage to objects"),
     (5213, "Damage to the map"),
     (5600, "Path search"),
@@ -125,14 +126,17 @@ const VALUES: [(u32, &str); 35] = [
     (7007, "Height difference"),
     (7008, "Target HP"),
     (7010, "Distance to its place"),
+    // To the right of it, up and ahead.
+    (7016, "Distance to the spot {}"),
 ];
 
 /// Commands that make the enemy do something.
-const COMMANDS: [(u32, &str); 22] = [
+const COMMANDS: [(u32, &str); 23] = [
     (5205, "Shoot"),
     (5206, "Defend"),
     (5207, "Cancel the attack"),
     (5208, "Cancel the combo"),
+    (5210, "Change weapon"),
     (5221, "Dodge"),
     (5251, "Leave the object"),
     (5253, "Use the object"),
@@ -143,7 +147,8 @@ const COMMANDS: [(u32, &str); 22] = [
     (5536, "Dash the path, facing the target"),
     (5565, "Strafe, facing the target"),
     (5800, "Look for a path"),
-    (5903, "No fast turns"),
+    // Asked for until the angle to the target is small.
+    (5903, "Turn to the target"),
     (5904, "Turn to the path"),
     (7009, "Forget the target"),
     (7010, "Remember the target"),
@@ -603,5 +608,31 @@ mod tests {
             [Item::Do { block: 3, .. }, Item::Go { state: 8 }]
         ));
         assert!(matches!(no.as_slice(), [Item::Do { block: 4, .. }, ..]));
+    }
+
+    #[test]
+    fn what_always_holds_is_no_question() {
+        let exit = Exit::Branch {
+            condition: Condition::Other("(f3() > 0) != 0".into()),
+            yes: 1,
+            no: 2,
+            tests: Vec::new(),
+        };
+        let page = Page {
+            function: format!("{GROUP}10"),
+            line: 0,
+            entry: 0,
+            blocks: [
+                block(0, 3, exit),
+                block(1, 8, Exit::Return),
+                block(2, 3, Exit::Return),
+            ]
+            .into(),
+        };
+        let items = outline(&page);
+        assert!(
+            !items.iter().any(|item| matches!(item, Item::Ask { .. })),
+            "{items:?}"
+        );
     }
 }

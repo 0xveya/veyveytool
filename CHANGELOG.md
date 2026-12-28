@@ -51,6 +51,8 @@ since your build.
   Pursuer and Scorpioness Najka do was missing.
 - Dark Souls II: attacks at a spot beside a boss, like the feet of the Ancient
   Dragon, are where they belong.
+- Dark Souls II: "Under attack" in a flowchart is "Attacking": it is the boss
+  that does.
 
 ## 0.7.2 — 2026-12-30
 
