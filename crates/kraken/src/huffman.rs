@@ -167,20 +167,25 @@ pub fn ranges(
         [width] => gap(bits, *width)?,
         _ => 0,
     };
-    let mut found = Vec::with_capacity(pairs.len() / 2 + 1);
+    let mut found = [(0usize, 0usize); 256];
+    let mut found_len = 0usize;
     let mut left = count;
     for &[there, not] in pairs.as_chunks().0 {
         ensure(there < 9, "a range is too long")?;
         bits.refill();
         let length = bits.read(there) as usize + (1 << there);
         ensure(length < left, "a range is too long")?;
-        found.push((byte, length));
+        ensure(found_len < found.len(), "a range is too long")?;
+        found[found_len] = (byte, length);
+        found_len += 1;
         left -= length;
         byte += length + gap(bits, not)?;
     }
-    found.push((byte, left));
+    ensure(found_len < found.len(), "a range is too long")?;
+    found[found_len] = (byte, left);
+    found_len += 1;
     ensure(byte + left <= 256, "a range is too long")?;
-    for (byte, length) in found {
+    for &(byte, length) in &found[..found_len] {
         (byte..byte + length).try_for_each(&mut each)?;
     }
     Ok(())
@@ -192,16 +197,36 @@ type Table = [u16; CODES];
 
 fn table(codes: &Lengths) -> Result<Table> {
     let codes = &codes.bytes[..codes.len];
-    let mut out = [0; CODES];
-    let mut at = 0;
+    let mut counts = [0u16; LONGEST + 1];
+    for &(_, len) in codes {
+        counts[usize::from(len)] += 1;
+    }
+    let mut offsets = [0u16; LONGEST + 2];
+    for len in 1..=LONGEST {
+        offsets[len + 1] = offsets[len] + counts[len];
+    }
+    let mut by_len = [0u8; 256];
+    let mut cursor = offsets;
+    for &(byte, len) in codes {
+        let slot = usize::from(cursor[usize::from(len)]);
+        by_len[slot] = byte;
+        cursor[usize::from(len)] += 1;
+    }
+    let mut out = [0u16; CODES];
+    let mut at = 0usize;
     for length in 1..=LONGEST {
         let step = CODES >> length;
-        for &(byte, _) in codes.iter().filter(|code| usize::from(code.1) == length) {
+        let inc = 1usize << length;
+        let start = usize::from(offsets[length]);
+        let end = usize::from(offsets[length + 1]);
+        let len_hi = (length as u16) << 8;
+        for &byte in &by_len[start..end] {
             // The code's first bit is the lowest of what's read.
-            let code = (at as u32).reverse_bits() >> (32 - LONGEST);
-            let entry = (length as u16) << 8 | u16::from(byte);
-            for slot in out.iter_mut().skip(code as usize).step_by(1 << length) {
-                *slot = entry;
+            let mut idx = ((at as u32).reverse_bits() >> (32 - LONGEST)) as usize;
+            let entry = len_hi | u16::from(byte);
+            while idx < CODES {
+                out[idx] = entry;
+                idx += inc;
             }
             at += step;
             ensure(at <= CODES, "too many codes")?;

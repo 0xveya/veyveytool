@@ -21,6 +21,7 @@ pub struct Streams {
     /// What doesn't fit into a command.
     lengths: Vec<u32>,
     packed: Vec<u8>,
+    rests: Vec<u8>,
 }
 
 /// Unpacks a stream into `out`, which grows to `most` and never shrinks.
@@ -64,13 +65,15 @@ impl Streams {
         self.offsets.clear();
         self.offsets
             .extend(packed[..count].iter().copied().map(u32::from));
-        let rests = match times {
+        let has_rests = match times {
             Some(times) if times > 1 => {
                 let rests = stream(&mut src, packed, count)?;
                 ensure(rests == count, "an offset has no rest")?;
-                Some(packed[..count].to_vec())
+                self.rests.clear();
+                self.rests.extend_from_slice(&packed[..count]);
+                true
             }
-            _ => None,
+            _ => false,
         };
         let long = stream(&mut src, packed, size / 4)?;
         self.lengths.clear();
@@ -92,8 +95,10 @@ impl Streams {
                 *second = offset(&mut back, *second, times)?;
             }
         }
-        if let Some((times, rests)) = times.zip(rests) {
-            for (offset, rest) in self.offsets.iter_mut().zip(rests) {
+        if let Some(times) = times
+            && has_rests
+        {
+            for (offset, &rest) in self.offsets.iter_mut().zip(&self.rests) {
                 *offset = offset.wrapping_mul(times).wrapping_add(rest.into());
             }
         }
@@ -151,12 +156,14 @@ impl Streams {
             let command = usize::from(command);
             // Bytes that aren't copied.
             let mut count = command & 3;
-            if count == 3 {
-                count = length()?;
+            if count != 0 {
+                if count == 3 {
+                    count = length()?;
+                }
+                put::<ADDED>(out, at, fresh, fresh_at, count, a).ok_or(FAR)?;
+                at += count;
+                fresh_at += count;
             }
-            put::<ADDED>(out, at, fresh, fresh_at, count, a).ok_or(FAR)?;
-            at += count;
-            fresh_at += count;
             // One of the last offsets, or a new one.
             let which = command >> 6;
             let offset = [a, b, c, next][which];
@@ -217,18 +224,6 @@ fn longer_length<const BACK: bool>(bits: &mut High<BACK>) -> Result<u32> {
     Ok(bits.read(zeros + 7) - 64)
 }
 
-#[inline(always)]
-fn eight(src: &[u8], at: usize) -> Option<u64> {
-    let bytes = src.get(at..)?.first_chunk()?;
-    Some(u64::from_le_bytes(*bytes))
-}
-
-#[inline(always)]
-fn set_eight(out: &mut [u8], at: usize, bytes: u64) -> Option<()> {
-    *out.get_mut(at..)?.first_chunk_mut()? = bytes.to_le_bytes();
-    Some(())
-}
-
 /// Adds each of eight bytes for itself.
 #[inline(always)]
 fn add(a: u64, b: u64) -> u64 {
@@ -246,19 +241,48 @@ fn put<const ADDED: bool>(
     count: usize,
     back: usize,
 ) -> Option<()> {
-    if at + count + SPARE <= out.len() && from + count + SPARE <= fresh.len() {
-        let before = if ADDED { at.checked_sub(back)? } else { 0 };
-        let mut done = 0;
-        loop {
-            let mut bytes = eight(fresh, from + done)?;
-            if ADDED {
-                bytes = add(bytes, eight(out, before + done)?);
+    if count == 0 {
+        return Some(());
+    }
+    if !ADDED {
+        if count <= 8 && at + 8 <= out.len() && from + 8 <= fresh.len() {
+            out[at..at + 8].copy_from_slice(&fresh[from..from + 8]);
+            return Some(());
+        }
+        if at + count <= out.len() && from + count <= fresh.len() {
+            out[at..at + count].copy_from_slice(&fresh[from..from + count]);
+            return Some(());
+        }
+        return None;
+    }
+    let before = at.checked_sub(back)?;
+    if count <= 8 && at + 8 <= out.len() && from + 8 <= fresh.len() {
+        let f = u64::from_le_bytes(fresh[from..from + 8].try_into().ok()?);
+        let p = u64::from_le_bytes(out[before..before + 8].try_into().ok()?);
+        out[at..at + 8].copy_from_slice(&add(f, p).to_le_bytes());
+        return Some(());
+    }
+    if at + count <= out.len() && from + count <= fresh.len() {
+        if back >= count {
+            let (prev, cur) = out.split_at_mut(at);
+            for ((d, &f), &p) in cur[..count]
+                .iter_mut()
+                .zip(&fresh[from..from + count])
+                .zip(&prev[before..before + count])
+            {
+                *d = f.wrapping_add(p);
             }
-            set_eight(out, at + done, bytes)?;
-            done += 8;
-            if done >= count {
-                return Some(());
+            return Some(());
+        }
+        if at + count + SPARE <= out.len() && from + count + SPARE <= fresh.len() {
+            let mut done = 0;
+            while done < count {
+                let f = u64::from_le_bytes(fresh[from + done..from + done + 8].try_into().ok()?);
+                let p = u64::from_le_bytes(out[before + done..before + done + 8].try_into().ok()?);
+                out[at + done..at + done + 8].copy_from_slice(&add(f, p).to_le_bytes());
+                done += 8;
             }
+            return Some(());
         }
     }
     put_exactly::<ADDED>(out, at, fresh, from, count, back)
@@ -286,22 +310,36 @@ fn put_exactly<const ADDED: bool>(
 #[inline(always)]
 fn repeat(out: &mut [u8], at: usize, back: usize, count: usize) -> Option<()> {
     let from = at.checked_sub(back)?;
-    if back < NEAREST {
+    if back < NEAREST || at + count > out.len() {
         return None;
+    }
+    if back >= count {
+        let (prev, cur) = out.split_at_mut(at);
+        if count <= 8 && cur.len() >= 8 {
+            cur[..8].copy_from_slice(&prev[from..from + 8]);
+        } else if count <= 16 && back >= 16 && cur.len() >= 16 {
+            cur[..16].copy_from_slice(&prev[from..from + 16]);
+        } else {
+            cur[..count].copy_from_slice(&prev[from..from + count]);
+        }
+        return Some(());
     }
     if at + count + SPARE <= out.len() {
         let mut done = 0;
-        loop {
-            // One after another: the second may copy what the first wrote.
-            let bytes = eight(out, from + done)?;
-            set_eight(out, at + done, bytes)?;
-            let bytes = eight(out, from + done + 8)?;
-            set_eight(out, at + done + 8, bytes)?;
-            done += 16;
-            if done >= count {
-                return Some(());
+        if back >= 16 {
+            while done < count {
+                let (prev, cur) = out.split_at_mut(at + done);
+                cur[..16].copy_from_slice(&prev[from + done..from + done + 16]);
+                done += 16;
+            }
+        } else {
+            while done < count {
+                let (prev, cur) = out.split_at_mut(at + done);
+                cur[..8].copy_from_slice(&prev[from + done..from + done + 8]);
+                done += 8;
             }
         }
+        return Some(());
     }
     repeat_exactly(out, at, from, count)
 }

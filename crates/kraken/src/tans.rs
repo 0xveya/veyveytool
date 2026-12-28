@@ -13,22 +13,32 @@ const STATES: usize = 5;
 /// How often each byte is in the table. All together fill it.
 struct Shares {
     /// The bytes that are in it once.
-    once: Vec<u8>,
-    more: Vec<(u8, u32)>,
+    once: [u8; 256],
+    once_len: usize,
+    more: [(u8, u32); 256],
+    more_len: usize,
 }
 
 impl Shares {
     fn push(&mut self, byte: usize, share: u32) {
         match share {
-            1 => self.once.push(byte as u8),
-            _ => self.more.push((byte as u8, share)),
+            1 => {
+                self.once[self.once_len] = byte as u8;
+                self.once_len += 1;
+            }
+            _ => {
+                self.more[self.more_len] = (byte as u8, share);
+                self.more_len += 1;
+            }
         }
     }
 
     fn read(bits: &mut High<false>, log: u32) -> Result<Self> {
         let mut out = Self {
-            once: Vec::with_capacity(256),
-            more: Vec::with_capacity(256),
+            once: [0; 256],
+            once_len: 0,
+            more: [(0, 0); 256],
+            more_len: 0,
         };
         bits.refill();
         if bits.read(1) == 1 {
@@ -50,13 +60,15 @@ impl Shares {
             *value = bits.unary().ok_or(Damaged("codes end too soon"))?;
         }
         let (widths, extra) = values.split_at(count);
-        let mut bytes = Vec::with_capacity(count);
+        let mut bytes = [0u8; 256];
+        let mut bytes_len = 0usize;
         ranges(bits, count, extra, |byte| {
-            bytes.push(byte);
+            bytes[bytes_len] = byte as u8;
+            bytes_len += 1;
             Ok(())
         })?;
         let (mut average, mut sum) = (6, 0);
-        for (byte, width) in bytes.into_iter().zip(widths) {
+        for (&byte, width) in bytes[..bytes_len].iter().zip(widths) {
             let width = width + fixed;
             ensure(width <= 15, "a share is too large")?;
             bits.refill();
@@ -69,7 +81,7 @@ impl Shares {
             limit = limit.min(value);
             average += limit - usual;
             ensure(value >= 0, "a share is too small")?;
-            self.push(byte, value as u32 + 1);
+            self.push(usize::from(byte), value as u32 + 1);
             sum += value + 1;
         }
         ensure(sum == 1 << log, "the shares aren't all")
@@ -101,8 +113,8 @@ impl Shares {
         let rest = (1u32 << log).checked_sub(sum);
         let rest = rest.filter(|rest| *rest >= share && *rest > 1);
         self.push(byte as usize, rest.ok_or(Damaged("a share is too large"))?);
-        self.once.sort_unstable();
-        self.more.sort_unstable();
+        self.once[..self.once_len].sort_unstable();
+        self.more[..self.more_len].sort_unstable();
         Ok(())
     }
 }
@@ -120,9 +132,12 @@ type Table = [Entry; LARGEST];
 fn table(shares: &Shares, log: u32) -> Result<Table> {
     let mut out = [Entry::default(); LARGEST];
     let size = 1usize << log;
-    let spread = size.checked_sub(shares.once.len());
+    let spread = size.checked_sub(shares.once_len);
     let spread = spread.ok_or(Damaged("the shares are too many"))?;
-    for (entry, byte) in out[spread..size].iter_mut().zip(&shares.once) {
+    for (entry, byte) in out[spread..size]
+        .iter_mut()
+        .zip(&shares.once[..shares.once_len])
+    {
         *entry = Entry {
             next: 0,
             bits: log as u8,
@@ -135,7 +150,7 @@ fn table(shares: &Shares, log: u32) -> Result<Table> {
         parts[part] = parts[part - 1] + (spread + 4 - part) / 4;
     }
     let mut dealt = 0;
-    for &(byte, share) in &shares.more {
+    for &(byte, share) in &shares.more[..shares.more_len] {
         // Of the states with this byte the first ones take one bit more.
         let mut state = share;
         let mut deal = |part: &mut usize| {
