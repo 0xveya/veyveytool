@@ -11,7 +11,7 @@ Lua 5.0 bytecode decompiler for FromSoftware AI scripts (Demon's Souls, Dark Sou
 
 Names are the script's own where it still has them, and otherwise `v1`, `v2`, …; only the parameters of functions the game itself calls have the names all scripts share.
 
-Examples: `luadec <script.lua>`, `lua <folder or -> <script.lua>…`, `luabnd <luabnd>`, `structure <script.lua> <source.lua>…`.
+Examples: `luadec <script.lua>`, `lua <folder or -> <script.lua>…`, `luabnd [--extract <folder>] <luabnd>…`, `structure <script.lua> <source.lua>…`.
 
 ## Credits
 
