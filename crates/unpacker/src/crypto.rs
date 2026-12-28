@@ -557,52 +557,47 @@ fn modpow_fixed<const K: usize>(
 ) -> [u64; K] {
     let base_m = mont_mul_fixed(base, r2, n, n0_inv);
     let mut acc = *r;
-    if exp_bits <= 64 {
-        let exp = exp_limbs.first().copied().unwrap_or(0);
-        for bit in (0..exp_bits).rev() {
-            acc = mont_sqr_fixed(&acc, n, n0_inv);
-            if (exp >> bit) & 1 != 0 {
-                acc = mont_mul_fixed(&acc, &base_m, n, n0_inv);
-            }
-        }
-    } else {
-        // 5-bit sliding window exponentiation with precomputed odd powers g^1, g^3, ..., g^31.
-        let mut odd = [[0u64; K]; 16];
+    // The game keys have short public exponents. A smaller window saves
+    // building powers we rarely use. Sparse exponents need only the base.
+    let window = match exp_limbs {
+        [] => 1,
+        [exp] if exp.count_ones() <= 4 => 1,
+        [_] => 3,
+        _ => 5,
+    };
+    let mut odd = [[0u64; K]; 16];
+    odd[0] = base_m;
+    if window > 1 {
         let g2 = mont_sqr_fixed(&base_m, n, n0_inv);
-        odd[0] = base_m;
-        for i in 1..16 {
+        for i in 1..(1 << (window - 1)) {
             odd[i] = mont_mul_fixed(&odd[i - 1], &g2, n, n0_inv);
         }
-        let mut i = exp_bits;
-        let mut started = false;
-        while i > 0 {
-            if !exp_bit(exp_limbs, i - 1) {
-                if started {
+    }
+    let mut i = exp_bits;
+    while i > 0 {
+        if !exp_bit(exp_limbs, i - 1) {
+            acc = mont_sqr_fixed(&acc, n, n0_inv);
+            i -= 1;
+        } else {
+            // Trim trailing zeros to select an odd power.
+            let mut w_len = i.min(window);
+            let mut val = 0usize;
+            for k in 0..w_len {
+                val = (val << 1) | usize::from(exp_bit(exp_limbs, i - 1 - k));
+            }
+            while val & 1 == 0 {
+                val >>= 1;
+                w_len -= 1;
+            }
+            if i == exp_bits {
+                acc = odd[val >> 1];
+            } else {
+                for _ in 0..w_len {
                     acc = mont_sqr_fixed(&acc, n, n0_inv);
                 }
-                i -= 1;
-            } else {
-                // Consume up to 5 bits, trimming trailing zeros so window value is odd.
-                let mut w_len = i.min(5);
-                let mut val = 0usize;
-                for k in 0..w_len {
-                    val = (val << 1) | usize::from(exp_bit(exp_limbs, i - 1 - k));
-                }
-                while val & 1 == 0 {
-                    val >>= 1;
-                    w_len -= 1;
-                }
-                if started {
-                    for _ in 0..w_len {
-                        acc = mont_sqr_fixed(&acc, n, n0_inv);
-                    }
-                    acc = mont_mul_fixed(&acc, &odd[val >> 1], n, n0_inv);
-                } else {
-                    acc = odd[val >> 1];
-                    started = true;
-                }
-                i -= w_len;
+                acc = mont_mul_fixed(&acc, &odd[val >> 1], n, n0_inv);
             }
+            i -= w_len;
         }
     }
     mont_reduce_fixed(&acc, n, n0_inv)

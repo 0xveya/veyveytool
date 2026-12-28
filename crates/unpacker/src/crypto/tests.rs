@@ -69,13 +69,16 @@ fn montgomery_matches_bigint_across_widths_and_exponents() {
     let cases = [
         // (modulus_bits, exp_bits_or_small, block_count)
         (1024, Some(65537u64), 140), // K=16, small exp, parallel (>=128 blocks)
-        (1024, None, 16),            // K=16, large 1024-bit exp (4-bit window)
+        (1024, None, 16),            // K=16, large 1024-bit exp
         (2048, Some(65537u64), 132), // K=32, small exp, parallel (>=128 blocks)
-        (2048, None, 8),             // K=32, large 2048-bit exp (4-bit window)
-        (1536, Some(65537u64), 12),  // K=24, dynamic path, small exp
-        (1536, None, 6),             // K=24, dynamic path, large exp
-        (4096, Some(65537u64), 4),   // K=64, max stack limbs
-        (16, Some(17u64), 32),       // K=1, tiny modulus with values >= n
+        (2048, Some(0), 4),
+        (2048, Some(0x8123_4567), 8),
+        (2048, Some(u64::MAX - 1), 4),
+        (2048, None, 8),            // K=32, large 2048-bit exp
+        (1536, Some(65537u64), 12), // K=24, dynamic path, small exp
+        (1536, None, 6),            // K=24, dynamic path, large exp
+        (4096, Some(65537u64), 4),  // K=64, max stack limbs
+        (16, Some(17u64), 32),      // K=1, tiny modulus with values >= n
     ];
     let mut seed = 0x9E37_79B9_7F4A_7C15u64;
     for (bits, small_exp, blocks) in cases {

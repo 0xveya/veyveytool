@@ -22,6 +22,8 @@ since your build.
   empty line between the parts of a function.
 - Unpacking a game is five to fifty times faster, most of all with lots of small
   files.
+- The first time you open a game, reading its archives is up to nine times
+  faster: a tenth of a second for Elden Ring, not a whole one.
 
 ## 0.7.2 — 2026-12-30
 
