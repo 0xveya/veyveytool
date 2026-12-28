@@ -589,16 +589,14 @@ impl Desktop {
             }));
         }
         for (i, effect) in effects.iter().enumerate().filter(|_| attached) {
+            // Keeps its row when the effects above it end.
+            let same = effects[..i].iter().filter(|other| other.id == effect.id);
+            let row_id = format!("effect-{}-{}", effect.id, same.count());
             view = view.child(
                 row()
                     .min_h(dp(36.))
                     .gap_2()
-                    .child(self.effect_name(
-                        context.game,
-                        i64::from(effect.id),
-                        format!("effect-{i}-{}", effect.id),
-                        cx,
-                    ))
+                    .child(self.effect_name(context.game, i64::from(effect.id), row_id, cx))
                     .child(muted(format_effect_time(effect.time_left)))
                     .child(
                         self.icon_button(

@@ -145,7 +145,8 @@ impl Desktop {
             body = body
                 .child(self.transport(title, &data, clip, cx))
                 .child(self.timeline_lanes(title, clip, cx))
-                .child(self.attack_facts(title, clip));
+                .child(self.attack_facts(title, clip))
+                .children(self.attack_effects(context.game, &data, clip, cx));
         }
         let detail = self.act_detail(context, title, &data, cx);
         body = body.children(detail);
@@ -537,6 +538,24 @@ impl Desktop {
                 let distance = veyveytool_inspector::fight::expr::num(distance);
                 fact("Closes in to", format!("{distance} m"))
             }))
+    }
+
+    /// The special effects the attack starts, to name them.
+    fn attack_effects(
+        &self,
+        game: Game,
+        data: &EnemyData,
+        clip: &Clip<'_>,
+        cx: &Context<Self>,
+    ) -> Option<Div> {
+        let effects = data.effects_of(clip.anim);
+        (!effects.is_empty()).then(|| {
+            let rows = effects.into_iter().map(|id| {
+                self.effect_name(game, id, format!("attack-effect-{id}"), cx)
+                    .text_size(dp(12.))
+            });
+            tree::detail::section("Special effects").children(rows)
+        })
     }
 
     /// The acts that use an animation the chart has no act selected for.

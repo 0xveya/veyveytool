@@ -558,10 +558,16 @@ pub fn symbols(scope: &Scope, text: &str) -> Vec<Symbol> {
                 _ => continue,
             },
             TokenKind::Number if i >= 1 && raw(i - 1).eq_ignore_ascii_case("state") => Kind::State,
-            TokenKind::Number if i >= 2 && raw(i - 1) == "effect" && raw(i - 2) == "special" => {
+            TokenKind::Number
+                if i >= 2
+                    && raw(i - 1) == "effect"
+                    && raw(i - 2).eq_ignore_ascii_case("special") =>
+            {
                 Kind::Effect
             }
-            TokenKind::Number if i >= 1 && raw(i - 1) == "region" => Kind::Region,
+            TokenKind::Number if i >= 1 && raw(i - 1).eq_ignore_ascii_case("region") => {
+                Kind::Region
+            }
             TokenKind::Number if i >= 1 && raw(i - 1) == "#" => {
                 if i >= 2 && raw(i - 2).eq_ignore_ascii_case("timer") {
                     Kind::Timer
@@ -618,7 +624,7 @@ pub fn symbols(scope: &Scope, text: &str) -> Vec<Symbol> {
         let words = match kind {
             _ if i > 0 && raw(i - 1) == "#" => 1,
             Kind::Effect if i > 1 && raw(i - 1) == "effect" => 2,
-            Kind::Region if i > 0 && raw(i - 1) == "region" => 1,
+            Kind::Region if i > 0 && raw(i - 1).eq_ignore_ascii_case("region") => 1,
             _ => 0,
         };
         let start = tokens[i - words].span.start;
@@ -677,6 +683,12 @@ mod tests {
         assert_eq!(
             book.render(&scope, words).text,
             "When it has Enraged and you are in the tower"
+        );
+        // At the start of a line, too.
+        assert_eq!(
+            book.render(&scope, "Special effect 18000 OR Region 12")
+                .text,
+            "Enraged OR the tower"
         );
         let code = "ai:HasSpecialEffectId(TARGET_SELF, 18000) and ai:IsInsideTargetRegion(TARGET_SELF, 12)";
         assert_eq!(

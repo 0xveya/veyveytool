@@ -14,12 +14,23 @@ pub(super) struct State {
     writable: bool,
     saving: bool,
     save_again: bool,
-    pub edit: Option<(Key, Entity<InputState>)>,
+    pub edit: Option<Editing>,
+}
+
+/// The name that is being typed.
+pub(super) struct Editing {
+    pub key: Key,
+    input: Entity<InputState>,
+    /// The row it is typed in, else the bar above the page. One of them only:
+    /// an input can't be in two places.
+    row: Option<String>,
 }
 
 #[derive(Clone, Debug)]
 pub(in crate::app) enum Edit {
     Rename(Key),
+    /// In the row with this name.
+    RenameIn(Key, String),
     Reset(Key),
     Save,
     Cancel,
@@ -167,7 +178,12 @@ impl Desktop {
 
     pub(super) fn label_edit(&mut self, edit: Edit, window: &mut Window, cx: &mut Context<Self>) {
         match edit {
-            Edit::Rename(key) => {
+            Edit::Rename(_) | Edit::RenameIn(..) => {
+                let (key, row) = match edit {
+                    Edit::RenameIn(key, row) => (key, Some(row)),
+                    Edit::Rename(key) => (key, None),
+                    _ => return,
+                };
                 if !self.inspector.labels.writable {
                     self.set_status(
                         "Symbol names are unavailable; check the configuration file and restart"
@@ -184,17 +200,20 @@ impl Desktop {
                     .unwrap_or_default()
                     .to_owned();
                 let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
-                input.update(cx, |input, cx| input.focus(window, cx));
+                input.update(cx, |input, cx| {
+                    input.focus(window, cx);
+                    input.select_all(window, cx);
+                });
                 cx.subscribe_in(&input, window, |this, _, event, window, cx| {
                     if matches!(event, InputEvent::PressEnter { .. }) {
                         this.label_edit(Edit::Save, window, cx);
                     }
                 })
                 .detach();
-                self.inspector.labels.edit = Some((key, input));
+                self.inspector.labels.edit = Some(Editing { key, input, row });
             }
             Edit::Save => {
-                let Some((key, input)) = &self.inspector.labels.edit else {
+                let Some(Editing { key, input, .. }) = &self.inspector.labels.edit else {
                     return;
                 };
                 let name = input.read(cx).value();
@@ -307,7 +326,8 @@ impl Desktop {
     }
 
     pub(super) fn label_editor(&self, cx: &Context<Self>) -> Option<AnyElement> {
-        let (key, input) = self.inspector.labels.edit.as_ref()?;
+        let edit = self.inspector.labels.edit.as_ref();
+        let Editing { key, input, .. } = edit.filter(|edit| edit.row.is_none())?;
         Some(
             row()
                 .gap_2()
@@ -365,8 +385,9 @@ impl Desktop {
         };
         let key = Key::effect(title.short(), id);
         let labels = &self.inspector.labels;
-        let edited = labels.edit.as_ref().filter(|(edited, _)| *edited == key);
-        if let Some((_, input)) = edited {
+        let edited = labels.edit.as_ref();
+        let here = |edit: &&Editing| edit.key == key && edit.row.as_ref() == Some(&row_id);
+        if let Some(Editing { input, .. }) = edited.filter(here) {
             return row()
                 .flex_1()
                 .gap_1()
@@ -394,7 +415,7 @@ impl Desktop {
                     format!("name-{row_id}"),
                     "edit",
                     "Rename",
-                    Action::Inspector(InspectorAction::Label(Edit::Rename(key))),
+                    Action::Inspector(InspectorAction::Label(Edit::RenameIn(key, row_id))),
                     true,
                     cx,
                 )
@@ -408,6 +429,8 @@ impl Desktop {
         text: String,
         cx: &Context<Self>,
     ) -> MenuBuilder {
+        /// So many names have an entry each, more a menu of their own.
+        const DIRECT: usize = 4;
         let desktop = cx.entity();
         // Parsed when the menu opens: rows build menus on every frame.
         Box::new(move |mut menu, window, cx| {
@@ -417,8 +440,10 @@ impl Desktop {
                 .filter(|key| {
                     key.kind != Kind::Global
                         || key.raw.contains('_')
-                        // Not the word a sentence begins with.
-                        || key.raw.bytes().skip(1).any(|b| b.is_ascii_uppercase())
+                        // Not the word a sentence begins with, nor one that
+                        // joins two of them.
+                        || (key.raw.bytes().skip(1).any(|b| b.is_ascii_uppercase())
+                            && !matches!(key.raw.as_str(), "OR" | "AND" | "NOT"))
                 })
                 .collect();
             if let Some(raw) = text
@@ -437,20 +462,22 @@ impl Desktop {
                     .cloned()
                     .collect()
             };
-            if keys.len() == 1 {
-                menu = menu.item(Self::menu_action(
-                    &desktop,
-                    format!("Rename {}", keys[0].describe()),
-                    Action::Inspector(InspectorAction::Label(Edit::Rename(keys[0].clone()))),
-                ));
-            } else if !keys.is_empty() {
+            if keys.len() <= DIRECT {
+                for key in &keys {
+                    menu = menu.item(Self::menu_action(
+                        &desktop,
+                        format!("Rename {}", key.describe()),
+                        Action::Inspector(InspectorAction::Label(Edit::Rename(key.clone()))),
+                    ));
+                }
+            } else {
                 let desktop = desktop.clone();
                 let keys = keys.clone();
                 menu = menu.submenu("Rename", window, cx, move |mut menu, _, _| {
                     for key in &keys {
                         menu = menu.item(Self::menu_action(
                             &desktop,
-                            format!("{:?} {}", key.kind, key.raw),
+                            key.describe(),
                             Action::Inspector(InspectorAction::Label(Edit::Rename(key.clone()))),
                         ));
                     }

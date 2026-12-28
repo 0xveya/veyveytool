@@ -2,7 +2,7 @@
 //! what it does there with which odds. It shows the phase of the chosen HP; a
 //! circle over it puts you somewhere and lights up the row for that place.
 mod combos;
-mod detail;
+pub(super) mod detail;
 mod geometry;
 mod position;
 use super::fight::percent;

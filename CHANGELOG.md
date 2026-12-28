@@ -20,6 +20,8 @@ since your build.
 - Import a list of special effect names (CSV or text, `ID,Name`) for each game,
   in Settings → General or the menu of the Lua. The names show in the
   flowcharts, the Lua and the effect lists, under the ones you gave yourself.
+- Name special effects by hand like acts: a selected attack lists the ones it
+  starts, each with a pencil.
 
 ### Changed
 
@@ -30,6 +32,8 @@ since your build.
 
 - A text left in "Find a boss" no longer hides things on the other pages of
   Home.
+- A right click on a condition offers its special effects to rename, not "OR".
+- Naming a special effect that is on screen twice no longer closes the app.
 
 ## 0.7.0 — 2026-12-28
 

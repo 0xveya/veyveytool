@@ -34,7 +34,7 @@ fn cooldown_text(text: &str, own: &[u64]) -> String {
     }
 }
 
-pub(super) fn section(name: &'static str) -> Div {
+pub(in crate::app::inspector) fn section(name: &'static str) -> Div {
     column().gap_1p5().child(muted(name).text_size(dp(12.)))
 }
 

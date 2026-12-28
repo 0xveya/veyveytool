@@ -58,25 +58,33 @@ impl EnemyData {
     }
 
     pub fn started_effects(&self) -> Started {
+        let animations = self.tae.iter().flat_map(|tae| &tae.animations);
         let mut out = Started::new();
-        let Some(tae) = &self.tae else {
-            return out;
-        };
+        for animation in animations {
+            let known = out.entry(animation.id).or_default();
+            for effect in self.effects_of(animation) {
+                if !known.contains(&effect) {
+                    known.push(effect);
+                }
+            }
+        }
+        out.retain(|_, effects| !effects.is_empty());
+        out
+    }
+
+    /// The special effects one animation starts, each once.
+    pub fn effects_of(&self, animation: &veyveytool_tae::Animation) -> Vec<i64> {
         // Dark Souls' scripts have no such follow-ups, and its events other
         // numbers.
-        if !matches!(tae.flavor, Flavor::Ds3 | Flavor::Sekiro) {
-            return out;
-        }
-        for animation in &tae.animations {
-            for event in &animation.events {
-                if matches!(event.kind, 66 | 67 | 302 | 401)
-                    && let Some(effect) = event.param_i32(0)
-                {
-                    let effects = out.entry(animation.id).or_default();
-                    if !effects.contains(&i64::from(effect)) {
-                        effects.push(effect.into());
-                    }
-                }
+        let known = (self.tae.as_ref())
+            .is_some_and(|tae| matches!(tae.flavor, Flavor::Ds3 | Flavor::Sekiro));
+        let mut out = Vec::new();
+        for event in animation.events.iter().filter(|_| known) {
+            if matches!(event.kind, 66 | 67 | 302 | 401)
+                && let Some(effect) = event.param_i32(0).map(i64::from)
+                && !out.contains(&effect)
+            {
+                out.push(effect);
             }
         }
         out
