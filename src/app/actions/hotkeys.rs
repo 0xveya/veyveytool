@@ -1,6 +1,6 @@
 //! Actions on global hotkeys and the DS1 tool's shortcuts.
 use super::*;
-use veyveytool_core::desktop_hotkeys::Taken;
+use veyveytool_core::desktop_hotkeys::{Desktop as HotkeyDesktop, Taken};
 
 /// Toggles `game_id` in a hotkey's target-game list, refusing to remove the
 /// last remaining game.
@@ -104,7 +104,7 @@ impl Desktop {
                 self.save_now(saver::SaveTarget::Hotkeys, cx);
                 self.restart_hotkey_listener(cx);
             }
-            Action::ApplyHotkeys(remove) => return self.apply_global_hotkeys(remove, cx),
+            Action::ApplyHotkeys(remove) => return self.apply_global_hotkeys(remove, false, cx),
             Action::OpenShortcutSettings => {
                 if let Err(error) =
                     veyveytool_core::desktop_hotkeys::open_settings(self.hotkeys.desktop_kind)
@@ -152,7 +152,21 @@ impl Desktop {
         true
     }
 
-    fn apply_global_hotkeys(&mut self, remove: bool, cx: &mut Context<Self>) -> bool {
+    /// Gives the desktop the hotkeys that came with something else. Only a
+    /// failure or a clash is told, after the message the rest has.
+    pub(in crate::app) fn hand_over_hotkeys(&mut self, cx: &mut Context<Self>) {
+        let desktop = self.hotkeys.desktop_kind;
+        if self.hotkeys.active && !desktop.in_process() && desktop != HotkeyDesktop::Other {
+            self.apply_global_hotkeys(false, true, cx);
+        }
+    }
+
+    fn apply_global_hotkeys(
+        &mut self,
+        remove: bool,
+        is_quiet: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
         // Writing desktop configs and running gsettings/KDE tools can take a
         // while: do it in the background, one at a time, and only change the
         // active state when it worked.
@@ -161,11 +175,10 @@ impl Desktop {
             return false;
         }
         self.hotkeys.applying = true;
-        self.feedback.status = if remove {
-            "Removing hotkeys…".into()
-        } else {
-            "Applying hotkeys…".into()
-        };
+        if !is_quiet {
+            let status = if remove { "Removing" } else { "Applying" };
+            self.feedback.status = format!("{status} hotkeys…");
+        }
         let hotkeys = self.hotkeys.config.clone();
         let desktop = self.hotkeys.desktop_kind;
         cx.spawn(async move |this, cx| {
@@ -184,8 +197,15 @@ impl Desktop {
                         this.hotkeys.active = !remove;
                         let clash = clash(&taken).filter(|_| !remove);
                         this.set_taken(taken);
-                        let is_clash = clash.is_some();
-                        this.set_status(clash.unwrap_or(message), is_clash);
+                        let said = this.feedback.status.clone();
+                        match clash {
+                            Some(clash) if is_quiet && !said.is_empty() => {
+                                this.set_status(format!("{said}; {clash}"), true);
+                            }
+                            Some(clash) => this.set_status(clash, true),
+                            None if is_quiet => {}
+                            None => this.set_status(message, false),
+                        }
                     }
                     Err(error) => this.set_status(
                         format!(

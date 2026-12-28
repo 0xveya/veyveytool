@@ -209,6 +209,7 @@ impl Desktop {
             }
         }
         self.hits.kept = here.kept;
+        let has_new_keys = here.hotkeys.entries != self.hotkeys.config.entries;
         self.hotkeys.config = here.hotkeys;
         if here.preferences != self.hits.preferences {
             self.set_hit_preferences(here.preferences, cx);
@@ -226,6 +227,9 @@ impl Desktop {
             self.save_now(target, cx);
         }
         self.restart_hotkey_listener(cx);
+        if has_new_keys {
+            self.hand_over_hotkeys(cx);
+        }
         if let Some(run) = shown {
             self.count_run(&run, cx);
         }
