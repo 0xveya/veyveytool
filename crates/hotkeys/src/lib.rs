@@ -21,6 +21,7 @@ use std::{
 const NIRI_BEGIN: &str = "// veyveytool hotkeys begin\n";
 const NIRI_END: &str = "// veyveytool hotkeys end\n";
 const HYPR_MARK: &str = "# managed by veyveytool";
+const GNOME_SCHEMA: &str = "org.gnome.settings-daemon.plugins.media-keys";
 const GNOME_PREFIX: &str =
     "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/veyveytool";
 
@@ -475,11 +476,16 @@ pub fn apply(desktop: Desktop, bindings: &[Binding], remove: bool, state: &Path)
     }
 }
 
-fn apply_niri(bindings: &[Binding], state: &Path, remove: bool) -> Result<String> {
+fn niri_config() -> Result<PathBuf> {
+    if let Some(path) = std::env::var_os("NIRI_CONFIG") {
+        return Ok(path.into());
+    }
     let root = dirs::config_dir().context("Missing configuration directory")?;
-    let main = std::env::var_os("NIRI_CONFIG")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| root.join("niri/config.kdl"));
+    Ok(root.join("niri/config.kdl"))
+}
+
+fn apply_niri(bindings: &[Binding], state: &Path, remove: bool) -> Result<String> {
+    let main = niri_config()?;
     let managed = state.join("hotkeys-niri.kdl");
     let original = fs::read_to_string(&main).with_context(|| format!("Read {}", main.display()))?;
     let base = match (original.find(NIRI_BEGIN), original.find(NIRI_END)) {
@@ -548,10 +554,7 @@ fn apply_niri(bindings: &[Binding], state: &Path, remove: bool) -> Result<String
     Ok(if remove {
         "Removed veyveytool hotkeys from niri".into()
     } else {
-        format!(
-            "Added {} to niri (your own binds win on conflicts)",
-            count(bindings.len(), "hotkey")
-        )
+        format!("Added {} to niri", count(bindings.len(), "hotkey"))
     })
 }
 
@@ -605,10 +608,10 @@ fn apply_hyprland(bindings: &[Binding], remove: bool, state: &Path) -> Result<St
     })
 }
 
-fn apply_gnome(bindings: &[Binding], remove: bool) -> Result<String> {
-    let schema = "org.gnome.settings-daemon.plugins.media-keys";
+/// Where GNOME keeps the user's own shortcuts, without those we made.
+fn gnome_paths() -> Result<Vec<String>> {
     let output = Command::new("gsettings")
-        .args(["get", schema, "custom-keybindings"])
+        .args(["get", GNOME_SCHEMA, "custom-keybindings"])
         .output()
         .context("Run gsettings")?;
     ensure!(
@@ -616,7 +619,7 @@ fn apply_gnome(bindings: &[Binding], remove: bool) -> Result<String> {
         "gsettings could not read custom shortcuts"
     );
     let current = String::from_utf8_lossy(&output.stdout);
-    let mut paths: Vec<String> = current
+    Ok(current
         .trim()
         .trim_start_matches("@as")
         .trim()
@@ -624,7 +627,12 @@ fn apply_gnome(bindings: &[Binding], remove: bool) -> Result<String> {
         .split(',')
         .map(|p| p.trim().trim_matches('\'').to_owned())
         .filter(|p| !p.is_empty() && !p.starts_with(GNOME_PREFIX))
-        .collect();
+        .collect())
+}
+
+fn apply_gnome(bindings: &[Binding], remove: bool) -> Result<String> {
+    let schema = GNOME_SCHEMA;
+    let mut paths = gnome_paths()?;
     if !remove {
         for (index, hotkey) in bindings.iter().enumerate() {
             let path = format!("{GNOME_PREFIX}{index}/");
@@ -799,6 +807,24 @@ pub fn open_settings(desktop: Desktop) -> Result<()> {
     Ok(())
 }
 
+/// The virtual key of a combination and the modifiers for it.
+#[cfg(windows)]
+fn windows_key(combo: &str) -> Result<(u32, u8)> {
+    let rendered = render_combo(combo, Desktop::Windows)?;
+    let mut names: Vec<&str> = rendered.split('+').collect();
+    let key = names.pop().context("Empty combination")?;
+    let mods = names.iter().fold(0u8, |mods, name| {
+        mods | match *name {
+            "CTRL" => win::CTRL,
+            "ALT" => win::ALT,
+            "SHIFT" => win::SHIFT,
+            _ => win::WIN,
+        }
+    });
+    let vk = win::vk(key).with_context(|| format!("No Windows key code for {key}"))?;
+    Ok((vk, mods))
+}
+
 /// Process-wide hotkeys captured with a low-level keyboard hook
 /// (`WH_KEYBOARD_LL`). Unlike `RegisterHotKey`, the hook sees keys before games
 /// that read raw input, so bindings keep working in borderless or exclusive
@@ -813,19 +839,7 @@ pub fn open_settings(desktop: Desktop) -> Result<()> {
 pub fn listen(combos: &[String]) -> Result<(Listener, std::sync::mpsc::Receiver<usize>)> {
     let mut table = Vec::with_capacity(combos.len());
     for (index, combo) in combos.iter().enumerate() {
-        let rendered = render_combo(combo, Desktop::Windows)?;
-        let mut names: Vec<&str> = rendered.split('+').collect();
-        let key = names.pop().context("Empty combination")?;
-        let mut mods = 0u8;
-        for name in names {
-            mods |= match name {
-                "CTRL" => win::CTRL,
-                "ALT" => win::ALT,
-                "SHIFT" => win::SHIFT,
-                _ => win::WIN,
-            };
-        }
-        let vk = win::vk(key).with_context(|| format!("No Windows key code for {key}"))?;
+        let (vk, mods) = windows_key(combo)?;
         table.push(win::Entry { vk, mods, index });
     }
     let (sender, receiver) = std::sync::mpsc::channel();
@@ -855,6 +869,8 @@ pub use win::recording as set_recording;
 pub use win::start_recording;
 
 pub mod matcher;
+mod taken;
+pub use taken::{Taken, taken};
 
 #[cfg(windows)]
 mod win;

@@ -200,6 +200,7 @@ impl Launch {
                 #[cfg(feature = "lua")]
                 this.read_note_keys(cx);
                 this.read_themes(cx);
+                this.find_taken_hotkeys(cx);
                 cx.notify();
             } else {
                 this.forget_modifiers(cx);

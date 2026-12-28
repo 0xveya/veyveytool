@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 pub use veyveytool_controller::{Gesture, Recorder, Timing as PadTiming};
 use veyveytool_games::{Command, Game};
-pub use veyveytool_hotkeys::{Binding, Desktop, combination, from_keystroke, open_settings};
+pub use veyveytool_hotkeys::{Binding, Desktop, Taken, combination, from_keystroke, open_settings};
 #[cfg(windows)]
 pub use veyveytool_hotkeys::{Listener, listen, set_recording, start_recording};
 
@@ -249,6 +249,12 @@ impl Hotkeys {
     pub fn apply(&self, desktop: Desktop, remove: bool) -> Result<String> {
         let program = std::env::current_exe()?;
         veyveytool_hotkeys::apply(desktop, &self.bindings(&program), remove, &config::dir()?)
+    }
+
+    /// The hotkeys that `desktop` or another program has as well.
+    pub fn taken(&self, desktop: Desktop) -> Result<Vec<Taken>> {
+        let program = std::env::current_exe()?;
+        veyveytool_hotkeys::taken(desktop, &self.bindings(&program), &config::dir()?)
     }
 }
 

@@ -7,7 +7,7 @@ use windows_sys::Win32::{
     UI::{
         Input::KeyboardAndMouse::{
             GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
-            SendInput,
+            RegisterHotKey, SendInput, UnregisterHotKey,
         },
         WindowsAndMessaging::{
             CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW,
@@ -192,6 +192,34 @@ fn ensure_hook_thread() -> Result<()> {
         bail!("{error}");
     }
     Ok(())
+}
+
+/// Whether another program registered these keys with Windows. Ours still get
+/// them first, so it doesn't any more.
+pub fn is_registered(vk: u32, held: u8) -> bool {
+    use windows_sys::Win32::{
+        Foundation::{ERROR_HOTKEY_ALREADY_REGISTERED, GetLastError},
+        UI::Input::KeyboardAndMouse::{MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN},
+    };
+    const ID: i32 = 0x5645;
+    let flags = [
+        (ALT, MOD_ALT),
+        (CTRL, MOD_CONTROL),
+        (SHIFT, MOD_SHIFT),
+        (WIN, MOD_WIN),
+    ];
+    let flags = (flags.into_iter())
+        .filter(|(key, _)| held & key != 0)
+        .fold(0, |flags, (_, flag)| flags | flag);
+    // SAFETY: without a window the registration belongs to this thread, which
+    // takes it back at once.
+    unsafe {
+        if RegisterHotKey(std::ptr::null_mut(), ID, flags, vk) == 0 {
+            return GetLastError() == ERROR_HOTKEY_ALREADY_REGISTERED;
+        }
+        UnregisterHotKey(std::ptr::null_mut(), ID);
+    }
+    false
 }
 
 pub fn recording(active: bool) {

@@ -1,5 +1,6 @@
 //! Actions on global hotkeys and the DS1 tool's shortcuts.
 use super::*;
+use veyveytool_core::desktop_hotkeys::Taken;
 
 /// Toggles `game_id` in a hotkey's target-game list, refusing to remove the
 /// last remaining game.
@@ -14,7 +15,41 @@ fn toggle_hotkey_game_targets(mut games: Vec<String>, game_id: &str) -> Vec<Stri
     games
 }
 
+/// Which hotkeys do something else as well, for the status line.
+fn clash(taken: &[Taken]) -> Option<String> {
+    match taken {
+        [] => None,
+        [one] => Some(format!("{} is already used by {}", one.combo, one.by)),
+        [some @ .., last] => {
+            let some: Vec<_> = some.iter().map(|taken| taken.combo.as_str()).collect();
+            let some = some.join(", ");
+            Some(format!("{some} and {} are already used", last.combo))
+        }
+    }
+}
+
 impl Desktop {
+    fn set_taken(&mut self, taken: Vec<Taken>) {
+        let by = |taken: Taken| (taken.combo, taken.by);
+        self.hotkeys.taken = taken.into_iter().map(by).collect();
+    }
+
+    /// Finds out which hotkeys something else uses since the last time.
+    pub(in crate::app) fn find_taken_hotkeys(&mut self, cx: &mut Context<Self>) {
+        let hotkeys = self.hotkeys.config.clone();
+        let desktop = self.hotkeys.desktop_kind;
+        let search = cx.background_spawn(async move { hotkeys.taken(desktop) });
+        // Only the newest search counts.
+        self.hotkeys.taken_search = Some(cx.spawn(async move |this, cx| {
+            if let Ok(taken) = search.await {
+                let _ = this.update(cx, |this, cx| {
+                    this.set_taken(taken);
+                    cx.notify();
+                });
+            }
+        }));
+    }
+
     /// Handles global hotkey actions. Returns `false` when an apply request was
     /// queued behind an in-flight apply and the caller should return early.
     pub(super) fn global_hotkey_action(
@@ -124,9 +159,12 @@ impl Desktop {
         let hotkeys = self.hotkeys.config.clone();
         let desktop = self.hotkeys.desktop_kind;
         cx.spawn(async move |this, cx| {
-            let result = cx
+            let (result, taken) = cx
                 .background_executor()
-                .spawn(async move { hotkeys.apply(desktop, remove) })
+                .spawn(async move {
+                    let result = hotkeys.apply(desktop, remove);
+                    (result, hotkeys.taken(desktop).unwrap_or_default())
+                })
                 .await;
             let window = this.update(cx, |this, _| this.ui.main_window);
             let again = this.update(cx, |this, cx| {
@@ -134,7 +172,10 @@ impl Desktop {
                 match result {
                     Ok(message) => {
                         this.hotkeys.active = !remove;
-                        this.set_status(message, false);
+                        let clash = clash(&taken).filter(|_| !remove);
+                        this.set_taken(taken);
+                        let is_clash = clash.is_some();
+                        this.set_status(clash.unwrap_or(message), is_clash);
                     }
                     Err(error) => this.set_status(
                         format!(
@@ -197,7 +238,24 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::toggle_hotkey_game_targets;
+    use super::{Taken, clash, toggle_hotkey_game_targets};
+
+    #[test]
+    fn a_clash_names_the_keys() {
+        let taken = |combo: &str| Taken {
+            combo: combo.into(),
+            by: "niri: close-window".into(),
+        };
+        let told = |combos: &[&str]| {
+            let taken: Vec<_> = combos.iter().map(|combo| taken(combo)).collect();
+            clash(&taken)
+        };
+        assert_eq!(told(&[]), None);
+        let one = told(&["F9"]).unwrap();
+        assert_eq!(one, "F9 is already used by niri: close-window");
+        let more = told(&["F7", "F8", "F9"]).unwrap();
+        assert_eq!(more, "F7, F8 and F9 are already used");
+    }
 
     #[test]
     fn toggle_hotkey_game_targets_keeps_at_least_one_game() {

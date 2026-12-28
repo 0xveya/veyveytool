@@ -27,6 +27,9 @@ Edited configs get a one-time backup in `state_dir`; `apply(.., true, ..)`
 removes everything again. `combination` validates and normalizes
 combinations, and `render_combo` converts them to each desktop's syntax.
 
+`taken` tells which combinations already do something else on niri, Hyprland and
+GNOME, or belong to another program on Windows. niri then never runs ours.
+
 On Windows, `listen(&combos)` installs one process-wide `WH_KEYBOARD_LL` hook
 (it keeps working over fullscreen games) and returns a channel of fired
 binding indices; calling it again swaps the table, and dropping the returned

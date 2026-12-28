@@ -186,6 +186,9 @@ pub(super) struct HotkeyState {
     pub(super) capture: Option<capture::Capture>,
     pub(super) capture_fields: HashMap<capture::Capture, FocusHandle>,
     pub(super) capture_error: Option<(capture::Capture, String)>,
+    /// Who else uses a combination, by the combination.
+    pub(super) taken: HashMap<String, String>,
+    pub(super) taken_search: Option<Task<()>>,
     /// Reads controllers for controller hotkeys while the window is open.
     pub(super) pad_listener: Option<veyveytool_controller::Listener>,
     /// Bumped on every listener restart so stale signals are dropped.
@@ -219,6 +222,8 @@ impl Default for HotkeyState {
             capture: None,
             capture_fields: HashMap::new(),
             capture_error: None,
+            taken: HashMap::new(),
+            taken_search: None,
             pad_listener: None,
             pad_generation: 0,
             pad_recorder: None,

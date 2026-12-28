@@ -57,6 +57,8 @@ fn global_shortcuts_survive_rebinding_and_swallow_repeats() {
     // SAFETY: a null handle associates the registration with this thread.
     let registered = unsafe { RegisterHotKey(null_mut(), 17, 0, VK_F23.into()) };
     assert_ne!(registered, 0);
+    assert!(super::is_registered(VK_F23.into(), 0));
+    assert!(!super::is_registered(VK_F23.into(), super::CTRL));
     for key in [0x61, 0x62, 0x6B, 0x6D] {
         send(&[(key, true), (key, true), (key, false)]);
     }

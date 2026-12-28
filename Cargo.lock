@@ -8745,6 +8745,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
+ "serde_json",
  "tempfile",
  "veyveytool-desktop-entry",
  "windows-sys 0.61.2",

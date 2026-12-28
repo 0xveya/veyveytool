@@ -119,6 +119,15 @@ impl Desktop {
         } else {
             current.to_string()
         };
+        let is_hotkey = matches!(target, Capture::Global(_) | Capture::Own(.., false));
+        let taken = (is_hotkey && !recording && error.is_none())
+            .then(|| {
+                self.hotkeys
+                    .taken
+                    .get(current)
+                    .map(|by| format!("Used by {by}"))
+            })
+            .flatten();
         let id: SharedString = id.into();
         let field = Button::new(id)
             .track_focus(&focus)
@@ -180,6 +189,7 @@ impl Desktop {
                     .text_size(dp(11.))
                     .text_color(Theme::global(cx).danger)
             }))
+            .children(taken.map(|text| label(text).text_size(dp(11.)).text_color(WARNING.rgb())))
             .into_any_element()
     }
 
@@ -715,6 +725,8 @@ impl Desktop {
     pub(super) fn restart_hotkey_listener(&mut self, cx: &mut Context<Self>) {
         // Controller gestures follow the same rows (indices shift on edits).
         self.restart_pad_listener(cx);
+        // And what else uses their keys is another question now.
+        self.find_taken_hotkeys(cx);
         #[cfg(windows)]
         {
             #[derive(Clone)]
