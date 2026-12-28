@@ -1,4 +1,5 @@
 //! Home: one of a few screens, chosen in its header.
+mod recent;
 mod runs;
 mod status;
 mod workspace;
@@ -6,7 +7,7 @@ mod workspace;
 pub(in crate::app) use status::processes_of;
 
 use super::*;
-use crate::app::home::HomeAction;
+use crate::app::home::{self as state, HomeAction};
 use veyveytool_core::home::Screen;
 
 /// From this width on, two columns fit beside each other.
@@ -15,6 +16,7 @@ const WIDE: f32 = 820.;
 fn screen_icon(screen: Screen) -> &'static str {
     match screen {
         Screen::Runs => "hits",
+        Screen::Recent => "play",
         Screen::Workspace => "dashboard",
     }
 }
@@ -41,10 +43,13 @@ fn nothing(text: &'static str, actions: impl IntoIterator<Item = Button>) -> Div
 impl Desktop {
     pub(super) fn home_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.start_saves(cx);
+        #[cfg(feature = "inspector")]
+        self.ensure_notes(cx);
         let screen = self.home.settings.screen;
         let room = scale::units(window.viewport_size().width) - self.sidebar_width(window);
         let body = match screen {
             Screen::Runs => self.home_runs(room, cx),
+            Screen::Recent => self.home_recent(room, cx),
             Screen::Workspace => self.home_panes(window, cx),
         };
         let header = page_header()

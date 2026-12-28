@@ -1,17 +1,19 @@
 //! What Home does: its screens are in `views/home`.
 use super::*;
 use veyveytool_core::{
-    custom::Slot,
-    home::{Home, Screen},
+    custom::{Slot, game_label},
+    home::{Home, Note, Recent, SavePlace, Screen, Thing},
     layout::Layout,
     route::game_id,
     workspace::{BrowserPane, ControlPane, MapPane, TargetPanel},
 };
 use veyveytool_runs::Run;
+use veyveytool_saves::EntryId;
 
 #[derive(Default)]
 pub(super) struct HomeState {
     pub(super) settings: Home,
+    pub(super) recent: Recent,
     /// The run that's looked at, if it isn't the one that's counted.
     pub(super) run: Option<String>,
     /// A save to load as soon as the saves of its game are open.
@@ -39,12 +41,14 @@ enum Wanted {
         run: String,
         split: String,
     },
+    Place(SavePlace),
 }
 
 impl Wanted {
     fn game(&self) -> &str {
         match self {
             Self::Library(game) | Self::Split { game, .. } => game,
+            Self::Place(place) => &place.game,
         }
     }
 }
@@ -61,13 +65,29 @@ pub(super) enum HomeAction {
     AddRun {
         ready: bool,
     },
+    /// Open what was used last, all of it.
+    CarryOn,
+    Open(Thing),
     /// This workspace is Home from now on, or a new one.
     UseWorkspace(Option<u64>),
     PickWorkspace,
 }
 
+pub(super) fn now_ms() -> u64 {
+    u64::try_from(jiff::Timestamp::now().as_millisecond()).unwrap_or(0)
+}
+
 pub(super) fn game_by_id(id: &str) -> Option<Game> {
     GAMES.into_iter().find(|game| game_id(*game) == id)
+}
+
+pub(super) fn thing_icon(thing: &Thing) -> &'static str {
+    match thing {
+        Thing::Run(_) => "hits",
+        Thing::Workspace(_) => "dashboard",
+        Thing::Save(_) => "saves",
+        Thing::Note(_) => "edit",
+    }
 }
 
 /// The panes that are of use in any run of `game`, side by side: its splits,
@@ -155,6 +175,10 @@ impl Desktop {
                 };
                 self.action(Action::Hits(add), window, cx);
             }
+            HomeAction::CarryOn => self.carry_on(window, cx),
+            HomeAction::Open(thing) => {
+                self.open_thing(&thing, window, cx);
+            }
             HomeAction::UseWorkspace(id) => {
                 let id = id.unwrap_or_else(|| self.make_home_workspace(cx));
                 self.use_as_home(id, cx);
@@ -176,6 +200,39 @@ impl Desktop {
             }
         }
         cx.notify();
+    }
+
+    /// Remembers that something was used, to go on with it another time.
+    pub(super) fn used(&mut self, thing: Thing, cx: &mut Context<Self>) {
+        // What's stored would be replaced by nothing but this.
+        if !self.persistence.stores_loaded {
+            return;
+        }
+        if self.home.recent.add(thing, now_ms()) {
+            self.schedule_save(saver::SaveTarget::Session, cx);
+        }
+    }
+
+    /// Where a save is, for [`Thing::Save`].
+    pub(super) fn save_place(&self, entry: EntryId) -> Option<SavePlace> {
+        let view = &self.saves.view;
+        let (path, profile) = view.finder_entry(entry)?;
+        Some(SavePlace {
+            game: view.known?.game?.to_owned(),
+            profile: profile.to_owned(),
+            path: path.to_owned(),
+        })
+    }
+
+    /// The save that is there now, if the saves of its game are open.
+    pub(super) fn save_at(&self, place: &SavePlace) -> Option<EntryId> {
+        let known = self.saves.view.known?;
+        if known.game != Some(place.game.as_str()) {
+            return None;
+        }
+        (self.saves.every_save())
+            .find(|(_, path, profile)| *path == place.path && *profile == place.profile)
+            .map(|(entry, ..)| *entry)
     }
 
     /// Switches to `game`, unless another one is attached.
@@ -235,6 +292,7 @@ impl Desktop {
             Wanted::Split { run, split, .. } => (self.saves.saves_of(run, split).into_iter())
                 .find(|save| save.is_here)
                 .map(|save| save.entry),
+            Wanted::Place(place) => self.save_at(place),
         };
         match (save, self.saves.has_file()) {
             (Some(save), true) => self.saves.send(Request::Load {
@@ -419,5 +477,168 @@ impl Desktop {
         let saves = self.saves.saves_of(run, split);
         let are_open = self.has_saves_of(game);
         saves.iter().any(|save| save.is_here || !are_open)
+    }
+
+    /// What [`HomeAction::CarryOn`] opens: the last thing of each kind that is
+    /// still there, in the game that is attached or else the last one played.
+    pub(super) fn to_carry_on(&self) -> Vec<Thing> {
+        let things = || {
+            let things = self.home.recent.iter().map(|used| &used.thing);
+            things.filter(|thing| self.name_of(thing).is_some())
+        };
+        let is_attached = self.snapshot.connection.is_some();
+        let attached = is_attached.then(|| self.context().game);
+        let mut games = things().filter_map(|thing| self.game_of(thing));
+        let last = games.next();
+        let game = attached
+            .filter(|game| last == Some(*game) || games.any(|other| other == *game))
+            .or(last);
+        let mut found: Vec<Thing> = Vec::new();
+        for thing in things() {
+            let fits = self.game_of(thing).is_none_or(|own| Some(own) == game);
+            let kind = std::mem::discriminant(thing);
+            if fits && !(found.iter()).any(|one| std::mem::discriminant(one) == kind) {
+                found.push(thing.clone());
+            }
+        }
+        found
+    }
+
+    fn carry_on(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let things = self.to_carry_on();
+        let game = things.iter().find_map(|thing| self.game_of(thing));
+        if let Some(game) = game
+            && !self.go_to_game(game, window, cx)
+        {
+            return;
+        }
+        let of = |kind: fn(&Thing) -> bool| things.iter().find(|thing| kind(thing)).cloned();
+        if let Some(Thing::Run(key)) = of(|thing| matches!(thing, Thing::Run(_))) {
+            self.count_run(&key, cx);
+        }
+        if let Some(Thing::Save(place)) = of(|thing| matches!(thing, Thing::Save(_))) {
+            self.want_save(Wanted::Place(place), cx);
+        }
+        let page = of(|thing| matches!(thing, Thing::Workspace(_)))
+            .or_else(|| of(|thing| matches!(thing, Thing::Run(_))))
+            .or_else(|| of(|thing| matches!(thing, Thing::Note(_))));
+        if let Some(page) = page {
+            self.open_thing(&page, window, cx);
+        }
+    }
+
+    /// Opens something that was used before.
+    pub(super) fn open_thing(
+        &mut self,
+        thing: &Thing,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(game) = self.game_of(thing)
+            && !matches!(thing, Thing::Workspace(_))
+            && !self.go_to_game(game, window, cx)
+        {
+            return;
+        }
+        match thing {
+            Thing::Run(key) => self.action(Action::OpenRun(key.clone()), window, cx),
+            Thing::Workspace(id) => self.action(Action::OpenCustom(*id), window, cx),
+            Thing::Save(place) => self.want_save(Wanted::Place(place.clone()), cx),
+            Thing::Note(note) => {
+                if let Some(key) = self.note_key(note) {
+                    self.action(Action::OpenNote(key, None), window, cx);
+                }
+            }
+        }
+    }
+
+    pub(super) fn game_of(&self, thing: &Thing) -> Option<Game> {
+        match thing {
+            Thing::Run(key) => self.split_now(self.saves.runs.get(key)?).1,
+            Thing::Workspace(id) => self.workspaces.store.get(*id)?.game(),
+            Thing::Save(place) | Thing::Note(Note::Save(place)) => game_by_id(&place.game),
+            Thing::Note(Note::Workspace(id)) => self.workspaces.store.get(*id)?.game(),
+            Thing::Note(Note::Place(edition, ..)) => Some(edition.backend()),
+            Thing::Note(Note::Split { run, .. }) => self.game_of(&Thing::Run(run.clone())),
+            #[cfg(feature = "inspector")]
+            Thing::Note(Note::Strategy(title, _)) => {
+                inspector::game_of(veyveytool_inspector::Title::from_short(title)?)
+            }
+            #[cfg(not(feature = "inspector"))]
+            Thing::Note(Note::Strategy(..)) => None,
+        }
+    }
+
+    /// What something is called, and `None` if it's gone.
+    pub(super) fn name_of(&self, thing: &Thing) -> Option<String> {
+        let last_part = |path: &str| {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            name.strip_suffix(".sl2").unwrap_or(name).to_owned()
+        };
+        match thing {
+            Thing::Run(key) => Some(self.saves.runs.get(key)?.name.clone()),
+            Thing::Workspace(id) => Some(self.workspaces.store.get(*id)?.name.clone()),
+            Thing::Save(place) | Thing::Note(Note::Save(place)) => {
+                let is_open = (self.saves.view.known)
+                    .is_some_and(|known| known.game == Some(place.game.as_str()));
+                (!is_open || self.save_at(place).is_some()).then(|| last_part(&place.path))
+            }
+            Thing::Note(note) => {
+                let key = self.note_key(note)?;
+                self.note_title(&key)
+            }
+        }
+    }
+
+    /// What's said about something beside its name: its game, and what it's in.
+    pub(super) fn detail_of(&self, thing: &Thing) -> String {
+        let game = self.game_of(thing).map(game_label);
+        let more = match thing {
+            Thing::Run(key) => (self.saves.runs.get(key)).map(|run| self.splits_done(run)),
+            Thing::Save(place) => Some(match place.path.rsplit_once('/') {
+                Some((folder, _)) => format!("{} · {folder}", place.profile),
+                None => place.profile.clone(),
+            }),
+            _ => None,
+        };
+        let parts: Vec<_> = (game.map(str::to_owned).into_iter()).chain(more).collect();
+        parts.join(" · ")
+    }
+
+    fn note_key(&self, note: &Note) -> Option<NoteKey> {
+        Some(match note {
+            Note::Workspace(id) => NoteKey::Workspace(*id),
+            #[cfg(feature = "inspector")]
+            Note::Strategy(game, id) => {
+                NoteKey::Strategy(veyveytool_inspector::Title::from_short(game)?, *id)
+            }
+            #[cfg(not(feature = "inspector"))]
+            Note::Strategy(..) => return None,
+            Note::Place(edition, notes, place) => NoteKey::Place(*edition, *notes, place.clone()),
+            Note::Save(place) => NoteKey::Save(self.save_at(place)?),
+            Note::Split { run, split } => NoteKey::Split {
+                run: run.clone(),
+                split: split.clone(),
+            },
+        })
+    }
+
+    /// Remembers the note that is being written.
+    pub(super) fn note_used(&mut self, key: &NoteKey, cx: &mut Context<Self>) {
+        let note = match key {
+            NoteKey::Workspace(id) => Note::Workspace(*id),
+            #[cfg(feature = "inspector")]
+            NoteKey::Strategy(title, id) => Note::Strategy(title.short().to_owned(), *id),
+            NoteKey::Place(edition, notes, place) => Note::Place(*edition, *notes, place.clone()),
+            NoteKey::Save(entry) => match self.save_place(*entry) {
+                Some(place) => Note::Save(place),
+                None => return,
+            },
+            NoteKey::Split { run, split } => Note::Split {
+                run: run.clone(),
+                split: split.clone(),
+            },
+        };
+        self.used(Thing::Note(note), cx);
     }
 }

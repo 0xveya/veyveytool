@@ -572,6 +572,9 @@ impl Desktop {
             Event::Used(entry) => {
                 self.saves.used = Some((entry, std::time::Instant::now()));
                 self.saves.game_file.loaded = Some(SystemTime::now());
+                if let Some(place) = self.save_place(entry) {
+                    self.used(veyveytool_core::home::Thing::Save(place), cx);
+                }
             }
             Event::Loaded(loaded) => self.follow_loaded(loaded, cx),
             Event::Error(error) => {

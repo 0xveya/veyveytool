@@ -72,6 +72,8 @@ struct SessionItems {
     /// Other organizers' saves that were imported or dismissed.
     imported: std::collections::BTreeSet<String>,
     hits: veyveytool_core::hits::Kept,
+    /// What was used last.
+    recent: veyveytool_core::home::Recent,
     #[cfg(feature = "inspector")]
     /// How fights are shown.
     look: super::inspector::Look,
@@ -85,9 +87,14 @@ impl SessionItems {
             run: session.load("saves-run")?,
             imported: session.load("saves-imported")?.unwrap_or_default(),
             hits: session.load("hits")?.unwrap_or_default(),
+            // Ones of a newer version are no reason to lose the rest.
+            recent: session.load("recent").ok().flatten().unwrap_or_default(),
             #[cfg(feature = "inspector")]
-            // One of a newer version is no reason to lose the rest.
-            look: session.load("fight-look").ok().flatten().unwrap_or_default(),
+            look: session
+                .load("fight-look")
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
         })
     }
 
@@ -97,6 +104,7 @@ impl SessionItems {
         session.set("saves-run", &self.run)?;
         session.set("saves-imported", &self.imported)?;
         session.set("hits", &self.hits)?;
+        session.set("recent", &self.recent)?;
         #[cfg(feature = "inspector")]
         session.set("fight-look", &self.look)?;
         Ok(())
@@ -367,6 +375,7 @@ impl Desktop {
                     run: (self.saves.run.clone()).or_else(|| self.persistence.unread_run.clone()),
                     imported: self.saves.sources.handled.clone(),
                     hits: self.hits.kept.clone(),
+                    recent: self.home.recent.clone(),
                     #[cfg(feature = "inspector")]
                     look: self.inspector.look,
                 };
@@ -553,6 +562,7 @@ impl Desktop {
         // Still there when the runs weren't read, for the next start.
         self.persistence.unread_run = session.run;
         self.hits.kept = session.hits;
+        self.home.recent = session.recent;
         #[cfg(feature = "inspector")]
         {
             self.inspector.look = session.look;
@@ -770,9 +780,12 @@ mod tests {
     fn a_session_reads_back_what_it_wrote() {
         let dir = tempfile::tempdir().unwrap();
         let session = veyveytool_storage::Session::open(dir.path(), None).unwrap();
+        let mut recent = veyveytool_core::home::Recent::default();
+        recent.add(veyveytool_core::home::Thing::Run("any%".into()), 5);
         for run in [None, Some("any%".to_owned()), None] {
             let items = super::SessionItems {
                 run,
+                recent: recent.clone(),
                 cameras: [(3, [1.5, -2.0])].into(),
                 imported: ["organizer".to_owned()].into(),
                 hits: veyveytool_core::hits::Kept {
@@ -786,6 +799,7 @@ mod tests {
             items.save(&session).unwrap();
             let read = super::SessionItems::load(&session).unwrap();
             assert_eq!(read.run, items.run);
+            assert_eq!(read.recent, items.recent);
             assert_eq!(read.cameras, items.cameras);
             assert_eq!(read.imported, items.imported);
             assert_eq!(read.hits, items.hits);

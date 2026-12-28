@@ -190,6 +190,41 @@ impl Desktop {
         found
     }
 
+    /// What a note is called, if it's still there.
+    pub(in crate::app) fn note_title(&self, key: &NoteKey) -> Option<String> {
+        match key {
+            NoteKey::Workspace(id) => Some(self.workspaces.store.get(*id)?.name.clone()),
+            #[cfg(feature = "inspector")]
+            NoteKey::Strategy(title, id) => {
+                let mut notes = self.strategy_notes();
+                let found = notes.find(|(own, note)| own == title && note.id == *id);
+                found.map(|(_, note)| note.title.clone())
+            }
+            NoteKey::Place(edition, notes, target) => {
+                let mut maps = self.maps.instances.entries.iter();
+                let map = maps.find(|map| map.game == *edition && map.id == *notes)?;
+                let note = map.notes.iter().find(|note| note.target == *target)?;
+                let pack = library::pack(*edition).ok();
+                let place = pack.and_then(|pack| {
+                    let mut places = pack.places.iter();
+                    places.find(|place| pack.annotation_target(place) == *target)
+                });
+                Some(match place {
+                    Some(place) => place.name.clone(),
+                    None if note.label.is_empty() => "Somewhere".into(),
+                    None => note.label.clone(),
+                })
+            }
+            NoteKey::Save(entry) => {
+                let mut notes = self.saves.every_note().iter();
+                Some(notes.find(|note| note.entry == *entry)?.name.clone())
+            }
+            NoteKey::Split { run, split } => {
+                Some(self.saves.runs.get(run)?.split(split)?.name.clone())
+            }
+        }
+    }
+
     /// Opens the palette for notes, by their names or by what's in them.
     pub(in crate::app) fn find_note(
         &mut self,

@@ -214,6 +214,7 @@ impl Desktop {
         kept.recent.insert(0, key.to_owned());
         kept.recent.truncate(RECENT);
         self.hits.selected = None;
+        self.used(veyveytool_core::home::Thing::Run(key.to_owned()), cx);
         self.save_now(saver::SaveTarget::Session, cx);
         self.ask_to_count();
         self.show_split(ScrollStrategy::Center);

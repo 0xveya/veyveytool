@@ -45,6 +45,7 @@ impl Desktop {
                 self.workspaces.open = Some(id);
                 self.workspaces.confirm_delete = None;
                 self.workspaces.image_edit = None;
+                self.used(veyveytool_core::home::Thing::Workspace(id), cx);
                 if self.has_saves_pane(id) {
                     self.saves.has_keys = true;
                     window.focus(&self.ui.focus, cx);

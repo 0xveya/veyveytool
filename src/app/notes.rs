@@ -33,6 +33,8 @@ type Token = (Range<usize>, InlineToken);
 struct Editor {
     state: WeakEntity<TextareaState>,
     about: About,
+    /// The text as it was when its links were read.
+    text: SharedString,
     vim: Vim,
     cursor: usize,
     /// What the text box said was selected after the last key: when that's
@@ -55,10 +57,12 @@ struct Editor {
 
 impl Editor {
     fn new(state: &Entity<TextareaState>, about: About, mut vim: Vim, cx: &App) -> Self {
-        vim.open(&state.read(cx).value());
+        let text = state.read(cx).value();
+        vim.open(&text);
         Self {
             state: state.downgrade(),
             about,
+            text,
             vim,
             cursor: 0,
             left: 0..0,
@@ -393,6 +397,9 @@ impl Desktop {
         editors.retain(|_, editor| editor.state.upgrade().is_some());
         let editor = (editors.entry(state.entity_id()))
             .or_insert_with(|| Editor::new(state, about.clone(), keys.vim(), cx));
+        let text = state.read(cx).value();
+        let is_edited = editor.about == about && editor.text != text;
+        editor.text = text;
         editor.about = about;
         editor.linkable = linkable;
         editor.tokens = tokens;
@@ -402,6 +409,10 @@ impl Desktop {
             editor.raw = Some(line_of(&state.value(), editor.cursor(state)));
         }
         editor.show_tokens(state, cx);
+        if is_edited {
+            let note = editor.about.key.clone();
+            self.note_used(&note, cx);
+        }
     }
 
     /// Finds the links to what wasn't there yet when the note was read.
