@@ -30,6 +30,11 @@ their act functions directly (Dark Souls' Gwyn) and the oldest, which pick
 acts inline (`if fate <= Act01Per + Act02Per then <attacks>`, Sif). Examples:
 `fight <script.lua>`, `tree <luabnd> [file filter]`.
 
+The `check_chart` example expands every grouped branch and verifies the original
+statements and both edges before emitting JSON lines. Pass Lua chunks or binders.
+Set `ALL_LUA=1` to include support scripts, `SAMPLES=32` for deterministic
+`Fight::odds` comparisons and `STARTED` to an animation-effects JSON file.
+
 ## Credits
 
 Written with AI as part of [veyveytool](../../README.md#credits). Move-tree

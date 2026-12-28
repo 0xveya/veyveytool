@@ -2,8 +2,76 @@
 //! Pass raw Lua chunks or binders. STARTED is an optional animation → effects JSON file.
 use std::collections::BTreeMap;
 use std::io::{BufWriter, Write};
+use veyveytool_fight::chart::{Condition, Exit};
 use veyveytool_fight::{Fight, Situation, chart::Chart};
-use veyveytool_luadec::decompile_chunk;
+use veyveytool_luadec::{Exit as LuaExit, FunctionView, decompile_chunk};
+
+// Expand grouped short-circuit conditions against the original graph. Check
+// both targets even on branches never taken by the random situations.
+fn verify(functions: &[FunctionView], chart: &Chart) {
+    assert_eq!(functions.len(), chart.pages.len());
+    for (f, p) in functions.iter().zip(&chart.pages) {
+        assert_eq!(f.name, p.function);
+        let source: BTreeMap<_, _> = f.graph.blocks.iter().map(|b| (b.id, b)).collect();
+        let mut count = 0;
+        for (&id, b) in &p.blocks {
+            let mut original = source[&id];
+            count += 1;
+            let mut steps = b.steps.iter();
+            for s in &original.stmts {
+                assert!(
+                    steps.any(|step| step.text == s.text),
+                    "{} block {id}: {}",
+                    f.name,
+                    s.text
+                );
+            }
+            match &b.exit {
+                Exit::Branch {
+                    condition,
+                    tests,
+                    yes,
+                    no,
+                } => {
+                    let mut part = condition;
+                    for (i, (pc, test)) in tests.iter().enumerate() {
+                        let LuaExit::Branch {
+                            cond,
+                            yes: a,
+                            no: b,
+                        } = &original.exit
+                        else {
+                            panic!("{} block {id}", f.name)
+                        };
+                        assert_eq!(*pc, original.start);
+                        assert_eq!(test, cond);
+                        if i + 1 == tests.len() {
+                            assert_eq!((yes, no), (a, b));
+                        } else {
+                            part = match part {
+                                Condition::All(cs) => {
+                                    assert_eq!(b, no);
+                                    &cs[1]
+                                }
+                                Condition::Any(cs) => {
+                                    assert_eq!(b, yes);
+                                    &cs[1]
+                                }
+                                _ => panic!("{} block {id}", f.name),
+                            };
+                            original = source[a];
+                            assert!(original.stmts.is_empty());
+                            count += 1;
+                        }
+                    }
+                }
+                Exit::Return => assert!(matches!(original.exit, LuaExit::Return)),
+                Exit::Goto(next) => assert!(matches!(original.exit,LuaExit::Goto(n) if n==*next)),
+            }
+        }
+        assert_eq!(count, source.len());
+    }
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let started: BTreeMap<u64, Vec<i64>> = std::env::var_os("STARTED")
@@ -16,6 +84,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut emit = |name: &str, data: &[u8]| -> Result<(), Box<dyn std::error::Error>> {
         let functions = decompile_chunk(data).map_err(|e| format!("{name}: {e}"))?;
         let mut chart = Chart::from_lua(&functions);
+        verify(&functions, &chart);
         chart.tie_signals(&started);
         let samples = std::env::var("SAMPLES")
             .ok()
@@ -39,7 +108,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         ..Default::default()
                     };
                     if i % 2 == 1 {
-                        sit.numbers = (0..10).map(|k| (k, (next() % 8) as f64)).collect();
+                        sit.numbers = (0..10).map(|k| (k, ((next() >> 16) % 8) as f64)).collect();
+                        if name.starts_with("LastBoss_") {
+                            sit.numbers
+                                .insert(2, [49., 50., 75., 100., 150.][(i as usize / 2) % 5]);
+                        }
                     }
                     let odds = fight.odds(&sit);
                     results.push((
@@ -63,7 +136,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             continue;
         }
         for file in veyveytool_formats::bnd::read(&data)? {
-            if file.name.to_ascii_lowercase().ends_with("battle.lua") {
+            let suffix = if std::env::var_os("ALL_LUA").is_some() {
+                ".lua"
+            } else {
+                "battle.lua"
+            };
+            if file.name.to_ascii_lowercase().ends_with(suffix) && file.data.starts_with(b"\x1bLua")
+            {
                 emit(file.file_name(), &file.data)?;
             }
         }
