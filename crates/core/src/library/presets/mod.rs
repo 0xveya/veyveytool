@@ -587,6 +587,11 @@ pub fn update(game: Game, edit: Edit) -> Result<(Presets, String)> {
     Ok((presets, message))
 }
 
+/// Writes the presets of a game that were loaded and changed.
+pub fn save(game: Game, presets: &Presets) -> Result<()> {
+    config::save(file(game)?, presets)
+}
+
 /// The presets of every game.
 #[derive(Clone, Debug, Default)]
 pub struct Shelves(HashMap<Game, Presets>);

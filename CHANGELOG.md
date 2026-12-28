@@ -13,6 +13,8 @@ since your build.
 - Positions with a name, in Travel: save where you stand, and go back there from
   anywhere, in all four games. ERTool's saved positions and the custom warps of
   TarnishedTool, SilkySouls 2 and 3 open there too.
+- Import from other practice tools, in the app and in setup, brings their
+  loadouts, grace presets and positions along.
 
 ### Changed
 

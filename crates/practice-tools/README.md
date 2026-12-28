@@ -2,8 +2,9 @@
 
 Finds what other practice tools for the Souls games saved on this computer and
 reads their hotkeys and what they switch on from the start. It names the
-veyveytool command or attach option for each, and lists what has none. It only
-ever reads.
+veyveytool command or attach option for each, and lists what has none. Their
+loadouts, sets of graces and positions come as they are, for the app's presets to read. It
+only ever reads.
 
 | Tool | Game | Where |
 | --- | --- | --- |
@@ -12,6 +13,11 @@ ever reads.
 | ERTool, DS3Tool | Elden Ring, Dark Souls III | `ertool_hotkeys.txt` and `ds3tool_hotkeys.txt` in `%APPDATA%` or beside the tool |
 | johndisandonato's practice tools | Elden Ring, Dark Souls III | `jdsd_er_practice_tool.toml` and `jdsd_dsiii_practice_tool.toml` beside the tool |
 | DS2S META, DSR-Gadget | Dark Souls II, Remastered | `user.config` in `%LOCALAPPDATA%` |
+
+Presets are beside the settings in `%APPDATA%`: `CustomLoadouts.json` and
+`GracePresets.json` of TarnishedTool, `CustomLoadouts.csv` of SilkySouls2 and
+SilkySouls3, `CustomWarps.json` of all three, and `builds.txt`,
+`grace_profiles.txt` and `saved_positions.txt` of ERTool.
 
 `find` looks in the folders it's given, so the same works for Windows and for
 every Proton and Wine prefix. `read` takes a file or folder someone chose.

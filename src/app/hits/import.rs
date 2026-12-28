@@ -230,6 +230,9 @@ impl Desktop {
         if let Err(error) = here.save_options() {
             imported.errors.push(format!("Attach options: {error:#}"));
         }
+        if let Err(error) = here.save_presets() {
+            imported.errors.push(format!("Presets: {error:#}"));
+        }
         if here.shortcuts != self.snapshot.ds1_settings.hotkeys {
             // Not `request`, which drops it while another one is on its way.
             let change = veyveytool_core::ds1_practice::Action::Shortcuts(here.shortcuts);

@@ -332,3 +332,46 @@ fn names_are_words() {
         assert_eq!(words(name), all);
     }
 }
+
+#[test]
+fn presets_belong_to_the_tool_they_are_beside() {
+    let folder = folder();
+    let ertool = write(folder.path(), "ERTool/ertool_hotkeys.txt", "F6 QUITOUT\n");
+    write(
+        folder.path(),
+        "ERTool/builds.txt",
+        "Bleed|Uchigatana|Blood|Default|0|1\n",
+    );
+    write(folder.path(), "ERTool/grace_profiles.txt", "Start:76100\n");
+    let csv = write(
+        folder.path(),
+        "SilkySouls3/CustomLoadouts.csv",
+        "LOADOUT,SL1\nEND\n",
+    );
+    write(folder.path(), "SilkySouls2/CustomLoadouts.csv", "");
+    write(folder.path(), "TarnishedTool/GracePresets.json", "[]");
+    let kinds = |found: &Found| {
+        let kinds: Vec<_> = found.presets.iter().map(|presets| presets.kind).collect();
+        (found.tool, found.bindings.len(), kinds)
+    };
+    let all = [
+        (Tool::SilkySouls3, 0, vec![Kind::Loadouts]),
+        (Tool::ErTool, 1, vec![Kind::Loadouts, Kind::Graces]),
+    ];
+    let places = Places {
+        roaming: vec![folder.path().into()],
+        ..Places::default()
+    };
+    let found = find(&places);
+    assert_eq!(found.iter().map(kinds).collect::<Vec<_>>(), all);
+    assert_eq!(found[1].at, ertool);
+    // Chosen: all of them, one tool's folder, or a file.
+    let read = |path: &Path| read(path).unwrap().iter().map(kinds).collect::<Vec<_>>();
+    assert_eq!(read(folder.path()), all);
+    assert_eq!(read(ertool.parent().unwrap()), all[1..]);
+    assert_eq!(read(csv.parent().unwrap()), all[..1]);
+    assert_eq!(read(&csv), all[..1]);
+    // Two tools have one of this name.
+    let anywhere = write(folder.path(), "x/CustomLoadouts.csv", "LOADOUT,SL1\nEND\n");
+    assert_eq!(read(&anywhere), []);
+}

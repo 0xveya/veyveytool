@@ -17,6 +17,7 @@ fn found(tool: Tool, bindings: Vec<Binding>) -> Found {
         at: "settings.txt".into(),
         bindings,
         starts: Vec::new(),
+        presets: Vec::new(),
         left: Vec::new(),
     }
 }
@@ -25,6 +26,7 @@ fn found(tool: Tool, bindings: Vec<Binding>) -> Found {
 fn here() -> Here {
     Here {
         options: options().map(|(name, _)| (name, OFF.into())).collect(),
+        presets: GAMES.map(|game| (game_id(game), Presets::default())).into(),
         ..Here::default()
     }
 }
@@ -283,4 +285,44 @@ fn the_apps_own_keys_stay_free() {
     // What someone chose is what they get.
     assert_eq!(to("Alt+1"), ["Alt+1"]);
     assert_eq!(to("F1"), ["F1"]);
+}
+
+#[test]
+fn presets_come_along_once() {
+    let mut found = found(Tool::ErTool, Vec::new());
+    let presets = |kind, text: &str| practice_tools::Presets {
+        kind,
+        text: text.into(),
+    };
+    found.presets = vec![
+        presets(
+            Kind::Loadouts,
+            "Bleed|Uchigatana|Blood|Default|3|1;Nothing|Normal|Default|0|1",
+        ),
+        presets(Kind::Graces, "Start:76100,76101\n"),
+    ];
+    let offer = offer(&found, here());
+    assert_eq!(offer.detail, "Elden Ring, 1 grace preset, 1 loadout");
+    let brings = [
+        "The loadout \"Bleed\", 1 item",
+        "The grace preset \"Start\", 2 graces",
+    ];
+    assert_eq!(offer.brings, brings);
+    assert_eq!(offer.left, ["Unknown item: Nothing"]);
+
+    let (mut here, mut imported) = (here(), Imported::default());
+    take(&mut here, &found, false, &mut imported);
+    take(&mut here, &found, true, &mut imported);
+    let messages = [
+        "ERTool: imported 1 grace preset, 1 loadout",
+        "ERTool: everything was here already",
+    ];
+    assert_eq!(imported.messages, messages);
+
+    found.presets = vec![presets(Kind::Loadouts, "not one")];
+    let left = here.take(&found, false).left;
+    assert_eq!(
+        left,
+        ["Not a list of presets: expected ident at line 1 column 2"]
+    );
 }

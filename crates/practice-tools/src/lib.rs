@@ -1,5 +1,5 @@
-//! The hotkeys and starting options that other practice tools for the Souls
-//! games saved on this computer. Their files are only ever read.
+//! The hotkeys, starting options, loadouts, sets of graces and positions that
+//! other practice tools for the Souls games saved on this computer. Their files are only ever read.
 mod actions;
 mod dotnet;
 mod game_overlay;
@@ -106,6 +106,44 @@ impl Tool {
         }
     }
 
+    /// The files beside its settings that have presets.
+    fn preset_files(self) -> &'static [(&'static str, Kind)] {
+        match self {
+            Self::TarnishedTool => &[
+                ("CustomLoadouts.json", Kind::Loadouts),
+                ("GracePresets.json", Kind::Graces),
+                ("CustomWarps.json", Kind::Positions),
+            ],
+            Self::SilkySouls2 | Self::SilkySouls3 => &[
+                ("CustomLoadouts.csv", Kind::Loadouts),
+                ("CustomWarps.json", Kind::Positions),
+            ],
+            Self::ErTool => &[
+                ("builds.txt", Kind::Loadouts),
+                ("grace_profiles.txt", Kind::Graces),
+                ("saved_positions.txt", Kind::Positions),
+            ],
+            _ => &[],
+        }
+    }
+
+    /// The tool that has presets in a file of this name. Some share it.
+    fn of_presets(path: &Path) -> Option<(Self, Kind)> {
+        let name = path.file_name()?.to_str()?;
+        let known = Self::ALL.into_iter().filter_map(|tool| {
+            let mut files = tool.preset_files().iter();
+            let (_, kind) = files.find(|(file, _)| file.eq_ignore_ascii_case(name))?;
+            Some((tool, *kind))
+        });
+        let known: Vec<_> = known.collect();
+        if let [one] = known[..] {
+            return Some(one);
+        }
+        let folder = path.parent()?.file_name()?.to_str()?;
+        let is_its = |(tool, _): &(Self, Kind)| tool.file().0.eq_ignore_ascii_case(folder);
+        known.into_iter().find(is_its)
+    }
+
     fn is_dotnet(self) -> bool {
         matches!(self, Self::Meta | Self::Gadget)
     }
@@ -148,6 +186,23 @@ pub struct Start {
     pub value: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Items that are spawned together.
+    Loadouts,
+    /// Graces that are unlocked together.
+    Graces,
+    /// Positions to come back to.
+    Positions,
+}
+
+/// A file of presets, in the tool's own format.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Presets {
+    pub kind: Kind,
+    pub text: String,
+}
+
 /// What a tool has that veyveytool can take over.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
@@ -156,6 +211,7 @@ pub struct Found {
     pub at: PathBuf,
     pub bindings: Vec<Binding>,
     pub starts: Vec<Start>,
+    pub presets: Vec<Presets>,
     /// What there's no counterpart for, in words.
     pub left: Vec<String>,
 }
@@ -167,12 +223,22 @@ impl Found {
             at: at.into(),
             bindings: Vec::new(),
             starts: Vec::new(),
+            presets: Vec::new(),
             left: Vec::new(),
         }
     }
 
     fn is_empty(&self) -> bool {
-        self.bindings.is_empty() && self.starts.is_empty()
+        self.bindings.is_empty() && self.starts.is_empty() && self.presets.is_empty()
+    }
+
+    /// Reads a file of presets, unless there are none in it.
+    fn add_presets(&mut self, path: &Path, kind: Kind) -> Result<()> {
+        let text = read_text(path)?;
+        if !matches!(text.trim(), "" | "[]" | "{}") {
+            self.presets.push(Presets { kind, text });
+        }
+        Ok(())
     }
 
     /// `action` in the tool's own words. `key` is how it wrote the key, which
@@ -268,9 +334,10 @@ pub struct Places {
 /// reason to hide the others.
 pub fn find(places: &Places) -> Vec<Found> {
     let in_app_data = places.roaming.iter().flat_map(|folder| {
-        let tools = Tool::ALL.into_iter().map(Tool::file);
-        let tools = tools.filter(|(own, _)| !own.is_empty());
-        tools.map(move |(own, file)| folder.join(own).join(file))
+        let tools = Tool::ALL
+            .into_iter()
+            .filter(|tool| !tool.file().0.is_empty());
+        tools.flat_map(move |tool| files_in(&folder.join(tool.file().0), tool))
     });
     let dotnet = places.local.iter().flat_map(|folder| dotnet::files(folder));
     let beside = (places.likely.iter()).flat_map(|folder| beside(folder, 2));
@@ -279,7 +346,32 @@ pub fn find(places: &Places) -> Vec<Found> {
         .filter(|path| path.is_file())
         .filter(|path| seen.insert(path.canonicalize().unwrap_or_else(|_| path.clone())))
         .filter_map(|path| read_file(&path).ok().flatten())
-        .collect()
+        .fold(Vec::new(), |mut all, found| {
+            join(&mut all, found);
+            all
+        })
+}
+
+/// The files a tool may have in its folder, its settings first.
+fn files_in(folder: &Path, tool: Tool) -> impl Iterator<Item = PathBuf> + use<> {
+    let presets = tool.preset_files().iter().map(|(file, _)| *file);
+    let folder = folder.to_path_buf();
+    std::iter::once(tool.file().1)
+        .chain(presets)
+        .map(move |file| folder.join(file))
+}
+
+/// What one tool has in one folder is one thing.
+fn join(all: &mut Vec<Found>, found: Found) {
+    let is_same =
+        |other: &&mut Found| other.tool == found.tool && other.at.parent() == found.at.parent();
+    let Some(other) = all.iter_mut().find(is_same) else {
+        return all.push(found);
+    };
+    other.bindings.extend(found.bindings);
+    other.starts.extend(found.starts);
+    other.presets.extend(found.presets);
+    other.left.extend(found.left);
 }
 
 /// What is in a file or folder someone chose: a tool's settings, its folder,
@@ -295,10 +387,16 @@ pub fn read(path: &Path) -> Result<Vec<Found>> {
     };
     let mut found = find(&app_data);
     // The tool's own folder in the app data.
-    for (_, file) in Tool::ALL.map(Tool::file) {
-        let path = path.join(file);
-        if path.is_file() && !found.iter().any(|found| found.at == path) {
-            found.extend(read_file(&path)?);
+    let is_known = |at: &Path| found.iter().any(|found| found.at == at);
+    let mut own: Vec<_> = (Tool::ALL.into_iter())
+        .flat_map(|tool| files_in(path, tool))
+        .filter(|path| path.is_file() && !is_known(path))
+        .collect();
+    let mut seen = BTreeSet::new();
+    own.retain(|path| seen.insert(path.clone()));
+    for path in own {
+        if let Some(own) = read_file(&path)? {
+            join(&mut found, own);
         }
     }
     Ok(found)
@@ -346,7 +444,12 @@ fn beside(folder: &Path, deep: usize) -> Vec<PathBuf> {
 
 /// `None` if it's no tool's, or has nothing for us.
 fn read_file(path: &Path) -> Result<Option<Found>> {
-    let text = text(path).with_context(|| format!("Couldn't read {}", path.display()))?;
+    if let Some((tool, kind)) = Tool::of_presets(path) {
+        let mut found = Found::new(tool, path);
+        found.add_presets(path, kind)?;
+        return Ok((!found.is_empty()).then_some(found));
+    }
+    let text = read_text(path)?;
     let Some(tool) = Tool::of(path, &text) else {
         return Ok(None);
     };
@@ -361,6 +464,10 @@ fn read_file(path: &Path) -> Result<Option<Found>> {
         Tool::Meta | Tool::Gadget => dotnet::read(&text, &mut found),
     }
     Ok((!found.is_empty()).then_some(found))
+}
+
+fn read_text(path: &Path) -> Result<String> {
+    text(path).with_context(|| format!("Couldn't read {}", path.display()))
 }
 
 fn text(path: &Path) -> Result<String> {

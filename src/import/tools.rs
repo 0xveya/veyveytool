@@ -1,6 +1,7 @@
-//! Hotkeys and options of other practice tools.
+//! Hotkeys, options, loadouts, sets of graces and positions of other practice
+//! tools.
 use super::{Folders, Imported, Offer, counted};
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use std::collections::BTreeMap;
 use veyveytool_core::game::{Command, Game};
 use veyveytool_core::{
@@ -11,10 +12,11 @@ use veyveytool_core::{
     desktop_hotkeys::{Hotkey, Hotkeys, combination, display_name},
     ds1_practice,
     hotkey::SHORTCUTS,
+    library::presets::{self, Presets, Shelf},
     route::game_id,
 };
 pub use veyveytool_practice_tools::Found;
-use veyveytool_practice_tools::{self as practice_tools, Binding, Key, Places, Start};
+use veyveytool_practice_tools::{self as practice_tools, Binding, Key, Kind, Places, Start};
 
 /// What an import changes.
 #[derive(Clone, Default)]
@@ -24,6 +26,8 @@ pub struct Here {
     pub shortcuts: BTreeMap<String, String>,
     /// The attach options with their values, by game and name.
     options: BTreeMap<(&'static str, String), String>,
+    /// The presets of each game that got some.
+    presets: BTreeMap<&'static str, Presets>,
 }
 
 /// An attach option that isn't set.
@@ -49,6 +53,7 @@ impl Here {
             hotkeys,
             shortcuts,
             options: options().map(|(name, at)| (name, value(at))).collect(),
+            presets: BTreeMap::new(),
         }
     }
 
@@ -59,7 +64,15 @@ impl Here {
             practice.hotkeys.clone_from(&self.shortcuts);
             practice.save()?;
         }
+        self.save_presets()?;
         self.save_options()
+    }
+
+    /// The open app notices by itself.
+    pub fn save_presets(&self) -> Result<()> {
+        (self.presets.iter())
+            .filter_map(|(id, presets)| Some((game(id)?, presets)))
+            .try_for_each(|(game, presets)| presets::save(game, presets))
     }
 
     /// Sets what is another than it was.
@@ -183,6 +196,27 @@ pub struct Taken {
     pub left: Vec<String>,
     hotkeys: usize,
     options: usize,
+    /// How many presets came along, by what they are called.
+    presets: BTreeMap<&'static str, usize>,
+    /// How many there are, with those that were here already.
+    found_presets: BTreeMap<&'static str, usize>,
+}
+
+impl Taken {
+    fn counts(&self) -> impl Iterator<Item = (usize, &'static str)> {
+        let presets = self.presets.iter().map(|(name, count)| (*count, *name));
+        [(self.hotkeys, "hotkey"), (self.options, "option")]
+            .into_iter()
+            .chain(presets)
+    }
+}
+
+/// `3 hotkeys, 1 option`, without what there is none of.
+fn counts(counts: impl Iterator<Item = (usize, &'static str)>) -> Vec<String> {
+    counts
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, name)| counted(count, name))
+        .collect()
 }
 
 impl Here {
@@ -200,7 +234,48 @@ impl Here {
         for start in &found.starts {
             self.take_option(found.tool.game(), start, may_replace, &mut taken);
         }
+        for presets in &found.presets {
+            if let Err(error) = self.take_presets(found.tool.game(), presets, &mut taken) {
+                taken.left.push(format!("{error:#}"));
+            }
+        }
         taken
+    }
+
+    /// They never replace any here.
+    fn take_presets(
+        &mut self,
+        id: &'static str,
+        found: &practice_tools::Presets,
+        taken: &mut Taken,
+    ) -> Result<()> {
+        let game = game(id).context("no such game")?;
+        let kind = match found.kind {
+            Kind::Loadouts => presets::Kind::Loadout,
+            Kind::Graces => presets::Kind::Graces,
+            Kind::Positions => presets::Kind::Positions,
+        };
+        let shelf = Shelf { game, kind };
+        let mut here = match self.presets.get(id) {
+            Some(here) => here.clone(),
+            None => Presets::load(game)?,
+        };
+        let merged = here.merge(shelf, &found.text)?;
+        let noun = shelf.noun();
+        for (name, count) in &merged.added {
+            let entries = match shelf.kind {
+                presets::Kind::Positions => String::new(),
+                _ => format!(", {}", counted(*count, shelf.entry())),
+            };
+            (taken.brings).push(format!("The {noun} \"{name}\"{entries}"));
+        }
+        taken.left.extend(merged.skipped);
+        *taken.presets.entry(noun).or_default() += merged.added.len();
+        *taken.found_presets.entry(noun).or_default() += merged.added.len() + merged.same;
+        if !merged.added.is_empty() {
+            self.presets.insert(id, here);
+        }
+        Ok(())
     }
 
     fn take_key(
@@ -362,15 +437,15 @@ pub fn offer(found: &Found, mut here: Here) -> Offer {
     let taken = here.take(found, false);
     let game = game(found.tool.game()).map(|game| game.to_string());
     let mut detail = vec![game.unwrap_or_default().to_owned()];
-    let counts = [
+    let own = [
         (found.bindings.len(), "hotkey"),
         (found.starts.len(), "option"),
     ];
-    detail.extend(
-        (counts.into_iter())
-            .filter(|(count, _)| *count > 0)
-            .map(|(count, name)| counted(count, name)),
-    );
+    let presets = taken
+        .found_presets
+        .iter()
+        .map(|(name, count)| (*count, *name));
+    detail.extend(counts(own.into_iter().chain(presets)));
     if taken.brings.is_empty() && taken.replaces.is_empty() {
         detail.push("all here already".into());
     }
@@ -387,11 +462,7 @@ pub fn offer(found: &Found, mut here: Here) -> Offer {
 /// Takes all of it over, and says so. It still has to be saved.
 pub fn take(here: &mut Here, found: &Found, may_replace: bool, imported: &mut Imported) {
     let taken = here.take(found, may_replace);
-    let parts: Vec<_> = [(taken.hotkeys, "hotkey"), (taken.options, "option")]
-        .into_iter()
-        .filter(|(count, _)| *count > 0)
-        .map(|(count, name)| counted(count, name))
-        .collect();
+    let parts = counts(taken.counts());
     let name = found.tool.name();
     let mut message = match parts.is_empty() {
         true if taken.replaces.is_empty() => format!("{name}: everything was here already"),
