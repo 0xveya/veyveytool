@@ -3,8 +3,8 @@ use super::{
     attacks::{self, Form},
     behavior::{self, Spot},
     cast,
+    course::Course,
     punishes::{Hands, Move, Once, Samples},
-    spent::Spent,
     summary::{self, Summary},
 };
 use crate::route::game_id;
@@ -875,8 +875,7 @@ pub struct Moment {
 pub struct Fight {
     pub id: i64,
     pub setup: Setup,
-    /// `None` when it isn't known what the player did.
-    pub spent: Option<Spent>,
+    pub course: Course,
     pub moments: Vec<Moment>,
 }
 
@@ -885,7 +884,7 @@ pub fn open(fights: &Fights, entry: &Entry) -> Result<Fight> {
     Ok(Fight {
         id: entry.id,
         setup: setup(&events),
-        spent: entry.spent(),
+        course: entry.course(),
         moments: moments(&events, entry),
     })
 }
@@ -971,6 +970,11 @@ fn hands(events: &[Timed]) -> Vec<(Ticks, Hands)> {
     held
 }
 
+/// Whether the player hit one of `bosses`.
+pub(super) fn lands(contact: &Contact, bosses: &HashSet<u32>) -> bool {
+    contact.attacker == Some(PLAYER) && bosses.contains(&contact.victim) && contact.damage > 0
+}
+
 /// `events` in the lines that a reader follows.
 pub(super) fn moments(events: &[Timed], entry: &Entry) -> Vec<Moment> {
     let bosses: HashSet<u32> = entry.story.bosses().map(|(thing, _)| thing).collect();
@@ -999,9 +1003,7 @@ pub(super) fn moments(events: &[Timed], entry: &Entry) -> Vec<Moment> {
             continue;
         };
         let taken = contact.hits_player();
-        let landed = contact.attacker == Some(PLAYER)
-            && bosses.contains(&contact.victim)
-            && contact.damage > 0;
+        let landed = lands(contact, &bosses);
         if !taken && !landed {
             continue;
         }

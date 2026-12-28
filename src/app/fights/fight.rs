@@ -3,8 +3,8 @@ use super::*;
 use gpui::component::menu::DropdownMenu as _;
 use strats::Spot;
 use veyveytool_core::fights::{
-    behavior::RINGS,
     book::{Moment, What},
+    course,
 };
 use veyveytool_fights::{lengths::Usual, openings::Opening};
 
@@ -191,12 +191,13 @@ impl Desktop {
             .entry(format!("fight-{}", entry.id))
             .or_default()
             .clone();
-        let asked = self.fights.opened_at;
-        if asked.is_some()
-            && std::mem::take(&mut self.fights.reveal_use)
-            && let Some(row) = fight.moments.iter().position(|one| one.used == asked)
+        let used = self.fights.opened_at;
+        let asked = used.and_then(|_| fight.moments.iter().position(|one| one.used == used));
+        let asked = asked.or(self.fights.opened_line);
+        if let Some(line) = asked
+            && std::mem::take(&mut self.fights.reveal_line)
         {
-            scroll.scroll_to_item(row, ScrollStrategy::Center);
+            scroll.scroll_to_item(line, ScrollStrategy::Center);
         }
         let names = ["Opening", "Hit you", "You hit"];
         let names = names.map(|name| muted(name).text_size(dp(12.)).into_any_element());
@@ -217,6 +218,7 @@ impl Desktop {
         let phases = book.map_or(Vec::new(), |book| book.phases.clone());
         let broken = broken.unwrap_or_default();
         let summary = fight_summary(&entry, &fight, (&phases, broken), back);
+        let strip = self.course_strip(&fight, &phases, cx);
         let chosen = self.fights.attack;
         let accent = ACCENT.get();
         let saved = self.saved();
@@ -271,9 +273,7 @@ impl Desktop {
                             .h(dp(28.))
                             .when(place % 2 == 1, |s| s.bg(SURFACE.rgb()))
                             .when(is_chosen, |s| s.bg(rgba((accent << 8) | 0x1c)))
-                            .when(asked.is_some() && moment.used == asked, |s| {
-                                s.bg(rgba((accent << 8) | 0x40))
-                            })
+                            .when(asked == Some(place), |s| s.bg(rgba((accent << 8) | 0x40)))
                             .when_some(act, |s, act| {
                                 s.cursor_pointer().hover(|s| s.bg(HOVER.rgb())).on_click(
                                     cx.listener(move |this, _, window, cx| {
@@ -294,10 +294,107 @@ impl Desktop {
         column()
             .flex_1()
             .child(summary)
+            .child(strip)
             .child(header)
             .child(list)
             .into_any_element()
     }
+
+    /// The whole fight, with a mark for each hit on a boss. The times between them lead
+    /// to where they begin.
+    fn course_strip(&self, fight: &Fight, phases: &[String], cx: &Context<Self>) -> Div {
+        const HEIGHT: f32 = 20.;
+        let course = &fight.course;
+        let whole = course.length.max(1) as f32;
+        let share = |at: Ticks| relative(at as f32 / whole);
+        let longest = course.longest_gap();
+        let opens = |gap: &std::ops::Range<Ticks>| {
+            let line = line_at(&fight.moments, gap.start);
+            cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.action(Action::Fights(Edit::Line(line)), window, cx);
+            })
+        };
+        let gaps = course.gaps().enumerate().map(|(place, gap)| {
+            let phase = course.phases.partition_point(|(at, _)| *at <= gap.start);
+            let phase = phase.checked_sub(1).map(|place| course.phases[place].1);
+            let phase = phase.filter(|_| course.phases.len() > 1);
+            let phase = phase.and_then(|phase| phases.get(phase));
+            let about = format!("{} without a hit", clock(course::length(&gap)));
+            let about = match phase {
+                Some(phase) => format!("{about} · {phase}"),
+                None => about,
+            };
+            let about = SharedString::from(about);
+            let is_longest = longest.as_ref() == Some(&gap);
+            div()
+                .id(("gap", place))
+                .role(Role::Button)
+                .aria_label(about.clone())
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(share(gap.start))
+                .w(share(course::length(&gap)))
+                .cursor_pointer()
+                .when(is_longest, |s| s.bg(WARNING.alpha(0x40)))
+                .hover(|s| s.bg(POPUP_HOVER.rgb()))
+                .tooltip(move |window, cx| {
+                    gpui::component::tooltip::Tooltip::new(about.clone()).build(window, cx)
+                })
+                .on_click(opens(&gap))
+        });
+        let mark = |at: Ticks, color: u32| {
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(share(at))
+                .w(px(1.))
+                .bg(rgb(color))
+        };
+        let hits = course.hits.iter().map(|at| mark(*at, YOU.get()));
+        let begins = course.phases.iter().skip(1);
+        let begins = begins.map(|(at, _)| mark(*at, TEXT.get()).w(px(2.)));
+        let strip = div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h(dp(HEIGHT))
+            .rounded(dp(3.))
+            .overflow_hidden()
+            .bg(HOVER.rgb())
+            .children(gaps.collect::<Vec<_>>())
+            .children(hits)
+            .children(begins);
+        let longest = longest.map(|gap| {
+            row()
+                .id("longest-gap")
+                .role(Role::Button)
+                .flex_shrink_0()
+                .gap(dp(6.))
+                .cursor_pointer()
+                .on_click(opens(&gap))
+                .child(muted("Longest gap"))
+                .child(
+                    label(clock(course::length(&gap)))
+                        .text_size(dp(13.))
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+        });
+        row()
+            .flex_shrink_0()
+            .px_3()
+            .pb_2()
+            .gap_3()
+            .child(strip)
+            .children(longest)
+    }
+}
+
+/// The line of a fight in which something at this time is.
+fn line_at(moments: &[Moment], at: Ticks) -> usize {
+    let begun = moments.partition_point(|moment| moment.at <= at);
+    begun.saturating_sub(1)
 }
 
 /// How long it took, how it went and what the player fought with.
@@ -325,37 +422,6 @@ fn fight_summary(
         facts.push(fact("Boss left".into(), attempts::percent(left)));
     }
     facts.push(fact("Hits taken".into(), entry.hits.to_string()));
-    let mut facts: Vec<AnyElement> = facts
-        .into_iter()
-        .map(IntoElement::into_any_element)
-        .collect();
-    if let Some(spent) = fight.spent {
-        let spent = [
-            (
-                "Hitting",
-                spent.hitting,
-                "Attacking, whether it landed or not".to_owned(),
-            ),
-            (
-                "Chasing",
-                spent.chasing,
-                format!("Walking up to a boss more than {} m away", RINGS[0]),
-            ),
-            (
-                "Waiting",
-                spent.waiting,
-                "Everything else, such as dodging".into(),
-            ),
-        ];
-        facts.extend(spent.map(|(name, ticks, about)| {
-            fact(name.into(), clock(ticks))
-                .id(name)
-                .tooltip(move |window, cx| {
-                    gpui::component::tooltip::Tooltip::new(about.clone()).build(window, cx)
-                })
-                .into_any_element()
-        }));
-    }
     let setup = &fight.setup;
     let mut with = Vec::new();
     if setup.level > 0 {

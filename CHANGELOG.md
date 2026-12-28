@@ -20,6 +20,9 @@ since your build.
 
 ### Changed
 
+- An opened fight in Boss stats is shown as one strip with a mark for each of
+  your hits, the phases and the longest gap without one, instead of how long you
+  spent hitting, chasing and waiting. A click on a gap goes to that moment.
 - An opening in Boss stats begins once you can act. While you are still knocked
   down it is shown in the fight, but doesn't count for how long openings usually
   are or for those you missed.

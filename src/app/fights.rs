@@ -62,6 +62,8 @@ pub(super) enum Edit {
     Open(i64),
     /// Shows a fight at one of the uses of its bosses.
     OpenAt(i64, usize),
+    /// Goes to a line of the shown fight.
+    Line(usize),
     /// Goes from a fight or, where only one pane fits, from the details back to
     /// the attacks.
     Back,
@@ -169,9 +171,12 @@ pub(super) struct FightsState {
     foldable: bool,
     /// The fight that is shown instead of the attacks.
     opened: Option<i64>,
-    /// The use in it that was asked for, and whether to scroll there.
+    /// The use in it that was asked for.
     opened_at: Option<usize>,
-    reveal_use: bool,
+    /// The line of the fight that was chosen in its strip.
+    opened_line: Option<usize>,
+    /// Whether to scroll to either of those.
+    reveal_line: bool,
     fight: Option<Arc<Fight>>,
     /// Why it can't be shown.
     fight_problem: Option<String>,
@@ -456,11 +461,17 @@ impl Desktop {
                 }
                 self.fights.opened = Some(id);
                 self.fights.opened_at = None;
+                self.fights.opened_line = None;
+            }
+            Edit::Line(line) => {
+                self.fights.opened_at = None;
+                self.fights.opened_line = Some(line);
+                self.fights.reveal_line = true;
             }
             Edit::OpenAt(id, place) => {
                 self.action(Action::Fights(Edit::Open(id)), window, cx);
                 self.fights.opened_at = Some(place);
-                self.fights.reveal_use = true;
+                self.fights.reveal_line = true;
                 self.fights.reveal = true;
             }
             Edit::Back => {
@@ -866,6 +877,7 @@ impl Desktop {
             if let Some(next) = next {
                 state.opened = Some(book.entries[places[next]].id);
                 state.opened_at = None;
+                state.opened_line = None;
                 state.reveal = true;
                 // It takes the place of the details too.
                 if state.one_pane {
