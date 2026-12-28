@@ -44,6 +44,8 @@ since your build.
 
 - Dark Souls II: limits like "under 5 m" were read the wrong way round.
 - Dark Souls II: the odds of the attacks add up.
+- Dark Souls II: Places and Tree follow a boss that changes its weapon to the
+  attack that comes then.
 
 ## 0.7.2 — 2026-12-30
 

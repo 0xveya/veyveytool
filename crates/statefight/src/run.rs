@@ -154,6 +154,8 @@ pub(crate) struct Path<'a> {
     /// The attack it began with.
     pub first: Option<u32>,
     pub steps: Vec<Step>,
+    /// The weapon it has changed to.
+    weapon: Option<f64>,
     frames: Vec<Frame>,
     /// Commands left to run, the next one last.
     orders: Vec<&'a Order>,
@@ -343,6 +345,7 @@ impl<'a> Path<'a> {
             (flag, value.to_bits()).hash(&mut hash);
         }
         ago(self.still).hash(&mut hash);
+        self.weapon.map(f64::to_bits).hash(&mut hash);
         (
             &self.been,
             self.walked,
@@ -377,6 +380,7 @@ impl<'a> Path<'a> {
             chance: 1.,
             first: None,
             steps: Vec::new(),
+            weapon: None,
             frames: vec![Frame::new(mode, state, Vec::new())],
             orders: Vec::new(),
             rolls: BTreeMap::new(),
@@ -752,6 +756,7 @@ impl<'a> Run<'a> {
             What::Plain(5405 | 5406 | 5505 | 5506 | 5535 | 5536 | 5565 | 5566) => {
                 path.frames[index].walks = true;
             }
+            What::Plain(5210) => path.weapon = Some(number(0)),
             What::Plain(_) => {}
         }
         Ok(())
@@ -1006,21 +1011,25 @@ impl<'a> Run<'a> {
             }
             3 => Value::Since(path.frames[frame].since, f64::INFINITY),
             4 => Value::Number((arg(0) + arg(1)) / 2.),
-            5000 => truth(path.attack.is_none() && path.dodge.is_none()),
+            5000 | 5011 => truth(path.attack.is_none() && path.dodge.is_none()),
             5001 => truth(path.attack.is_some()),
             5003 => truth(path.dodge.is_some()),
-            5008 => Value::Number(path.attack.as_ref().map_or(-1., |attack| attack.hit as f64)),
+            // The hits of the attack so far, with the one that is on.
+            5008 => {
+                let hits = path.attack.as_ref().map_or(0, |attack| attack.hit + 1);
+                Value::Number(hits as f64)
+            }
             // The effect an opener gives it.
             5072 => truth(path.acted),
-            5100 => {
+            5100 => Value::Number(path.weapon.unwrap_or_else(|| {
                 self.limits.borrow_mut().stance = true;
-                Value::Number(self.stance)
-            }
+                self.stance
+            })),
             // Whether an attack is ready again.
             5091 => Value::Number(1.),
             5200 => Value::Hp,
-            // Those that fight alongside it.
-            5209 => Value::Number(1.),
+            // Its HP in points. Those that can be revived lie down with 1.
+            5209 => Value::Number(1000.),
             5600 => Value::Number(0.),
             5602 | 5605 | 5621 | 5643 | 5646 | 7093 | 7300 | 7303 => truth(true),
             5603 => Value::Number(99.),

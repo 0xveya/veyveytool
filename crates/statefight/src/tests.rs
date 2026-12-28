@@ -185,6 +185,40 @@ fn a_side_only_has_its_own_attack_there() {
     assert_eq!(at(270.), [(11, 100.)]);
 }
 
+/// Where a range ends, and its odds.
+type Ends = (Option<f32>, Vec<(u32, f64)>);
+
+/// The ranges in the direction of `angle`.
+fn towards(tree: &Tree, angle: f32) -> Vec<Ends> {
+    let mut sides = tree.states[0].phases[0].sides.iter();
+    let side = sides.find(|side| side.contains(angle)).expect("a side");
+    let ranges = side.ranges.iter();
+    ranges.map(|range| (range.to, odds(range))).collect()
+}
+
+#[test]
+fn a_weapon_it_changes_to_is_the_one_it_has() {
+    let has = compare(ask(5100, &[]), EQUAL, 1);
+    let part = vec![
+        state(vec![command(1, 5210, &[1])], vec![way(has, 1)]),
+        attack(10),
+    ];
+    let tree = tree(&machine(part), &moves()).expect("a fight");
+    assert_eq!(towards(&tree, 0.), [(None, vec![(10, 100.)])]);
+}
+
+#[test]
+fn one_that_lies_down_with_one_hp_still_fights() {
+    let lies = compare(ask(5209, &[]), AT_MOST, 1);
+    let part = vec![
+        state(Vec::new(), vec![way(lies, 2), way(number(1), 1)]),
+        attack(10),
+        state(Vec::new(), Vec::new()),
+    ];
+    let tree = tree(&machine(part), &moves()).expect("a fight");
+    assert_eq!(towards(&tree, 0.), [(None, vec![(10, 100.)])]);
+}
+
 #[test]
 fn nothing_to_pick_is_no_fight() {
     let esd = machine(vec![state(Vec::new(), vec![over()])]);
