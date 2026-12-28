@@ -8,8 +8,32 @@ use rav1d::{Decoder, Picture, PlanarImageComponent as Plane, Rav1dError, Setting
 use std::{
     ops::Range,
     panic::{AssertUnwindSafe, catch_unwind},
+    sync::Mutex,
     time::Duration,
 };
+
+/// Pooled single-threaded decoders reused across `still`, `check`, and newly
+/// started animations so we don't repeatedly allocate and zero ~1 MB contexts.
+const POOL_LIMIT: usize = 2;
+static DECODER_POOL: Mutex<Vec<Decoder>> = Mutex::new(Vec::new());
+
+fn take_decoder() -> Result<Decoder> {
+    if let Ok(mut pool) = DECODER_POOL.lock()
+        && let Some(decoder) = pool.pop()
+    {
+        return Ok(decoder);
+    }
+    decoder()
+}
+
+fn return_decoder(mut decoder: Decoder) {
+    decoder.flush();
+    if let Ok(mut pool) = DECODER_POOL.lock()
+        && pool.len() < POOL_LIMIT
+    {
+        pool.push(decoder);
+    }
+}
 
 /// Size and timing of a frame decoded into a caller-supplied pixel buffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +59,15 @@ pub struct Frame {
 struct Decoders {
     color: Decoder,
     alpha: Option<Decoder>,
+}
+
+impl Decoders {
+    fn recycle(self) {
+        return_decoder(self.color);
+        if let Some(alpha) = self.alpha {
+            return_decoder(alpha);
+        }
+    }
 }
 
 /// Tracks whether an animation's alpha track is identical across every frame of
@@ -139,8 +172,8 @@ impl Frames {
                 AlphaTrack::Normal
             },
             decoders: Some(Decoders {
-                color: decoder()?,
-                alpha: separate_alpha.then(decoder).transpose()?,
+                color: take_decoder()?,
+                alpha: separate_alpha.then(take_decoder).transpose()?,
             }),
         })
     }
@@ -153,11 +186,66 @@ impl Frames {
             scaler: None,
             alpha_track: AlphaTrack::Normal,
             decoders: Some(Decoders {
-                color: decoder()?,
+                color: take_decoder()?,
                 alpha: None,
             }),
         };
         frames.next()
+    }
+
+    /// Decodes every frame once without scaling, to reject damaged files.
+    pub(crate) fn check(avif: Avif) -> Result<()> {
+        let mut frames = Self::new(avif, 1)?;
+        let count = frames.avif.samples.len();
+        let mut expected = None;
+        for _ in 0..count {
+            let mut decoders = frames.decoders.take().context("This AVIF is damaged")?;
+            let step = catch_unwind(AssertUnwindSafe(|| {
+                let sample = &frames.avif.samples[frames.next];
+                let bytes = |range: &Range<usize>| &frames.avif.file[range.clone()];
+                let color = decode(&mut decoders.color, bytes(&sample.color))?;
+                let size = (color.width(), color.height());
+                ensure!(size.0 > 0 && size.1 > 0, "It has no pixels");
+                match expected {
+                    None => {
+                        let all = u64::from(size.0) * u64::from(size.1) * count as u64;
+                        ensure!(all <= MAX_PIXELS, "This animation is too long");
+                        expected = Some(size);
+                    }
+                    Some(prev) => ensure!(size == prev, "Its frames differ in size"),
+                }
+                let colors = frames.avif.colors.unwrap_or_else(|| Colors::of(&color));
+                colors.validate()?;
+                if let Some(range) = &sample.alpha {
+                    let alpha = match &mut decoders.alpha {
+                        Some(decoder) => decode(decoder, bytes(range))?,
+                        None => {
+                            decoders.color.flush();
+                            let picture = decode(&mut decoders.color, bytes(range))?;
+                            decoders.color.flush();
+                            picture
+                        }
+                    };
+                    ensure!(
+                        (alpha.width(), alpha.height()) == size,
+                        "Its frames differ in size"
+                    );
+                }
+                Ok(())
+            }));
+            match step {
+                Ok(Ok(())) => {
+                    frames.decoders = Some(decoders);
+                    frames.next += 1;
+                }
+                Ok(Err(error)) => return Err(error),
+                Err(_) => {
+                    let _ = catch_unwind(AssertUnwindSafe(|| drop(decoders)));
+                    bail!("This AVIF is damaged");
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The next frame, and the first one again after the last. After an error
@@ -266,15 +354,27 @@ impl Frames {
         if self.next + 1 == self.avif.samples.len() {
             match std::mem::replace(&mut self.alpha_track, AlphaTrack::Normal) {
                 AlphaTrack::TrackingOpaque => {
-                    decoders.alpha = None;
+                    if let Some(alpha) = decoders.alpha.take() {
+                        return_decoder(alpha);
+                    }
                     self.alpha_track = AlphaTrack::FixedOpaque;
                 }
                 AlphaTrack::TrackingConstant(saved) => {
-                    decoders.alpha = None;
+                    if let Some(alpha) = decoders.alpha.take() {
+                        return_decoder(alpha);
+                    }
                     self.alpha_track = AlphaTrack::FixedConstant(saved);
                 }
                 other => self.alpha_track = other,
             }
+        }
+    }
+}
+
+impl Drop for Frames {
+    fn drop(&mut self) {
+        if let Some(decoders) = self.decoders.take() {
+            decoders.recycle();
         }
     }
 }

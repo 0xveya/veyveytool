@@ -41,6 +41,14 @@ impl Colors {
         }
     }
 
+    pub(crate) fn validate(self) -> Result<()> {
+        if self.matrix == RGB {
+            Ok(())
+        } else {
+            self.to_rgb().map(|_| ())
+        }
+    }
+
     fn to_rgb(self) -> Result<Matrix> {
         // The shares red and blue have in the brightness.
         let (red, blue) = match self.matrix {
