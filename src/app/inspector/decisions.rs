@@ -69,7 +69,7 @@ impl State {
 /// A page on screen.
 struct PageView<'a> {
     tree: &'a TreeView<'a>,
-    chart: &'a Chart,
+    chart: &'a Arc<Chart>,
     page: usize,
 }
 
@@ -152,6 +152,32 @@ fn script_of(data: &EnemyData, action: &chart::Action) -> Option<usize> {
     match action {
         chart::Action::Goal { goal, .. } => data.goal_scripts.get(goal).copied(),
         _ => None,
+    }
+}
+
+/// The question of a block as the script has it.
+fn as_written(
+    data: &EnemyData,
+    chart: &Chart,
+    (script, page, block): (usize, usize, usize),
+) -> String {
+    let Some(block) = chart.pages[page].blocks.get(&block) else {
+        return String::new();
+    };
+    if !chart.pages[page].has_states() {
+        let lua = data.scripts[script].text(Some(page));
+        let mut lines = lua.lines.iter().rev();
+        let asks = lines.find(|l| l.code.start < block.end && block.start < l.code.end);
+        if let Some(line) = asks {
+            return lua.text[line.span.clone()].trim().to_owned();
+        }
+    }
+    match &block.exit {
+        chart::Exit::Branch { tests, .. } => {
+            let tests = tests.iter().map(|(_, test)| test.as_str());
+            tests.collect::<Vec<_>>().join("\n")
+        }
+        _ => String::new(),
     }
 }
 
@@ -429,7 +455,9 @@ impl Desktop {
                 .children(self.page_tile(view, (index, node), scale, cx))
                 .into_any_element(),
             Kind::Ask { text, raw, word } => {
-                let tooltip = self.lua_condition(view, node.block);
+                let data = view.tree.script.data.clone();
+                let question = (view.tree.script.index, page, node.block);
+                let chart = view.chart.clone();
                 base.id(SharedString::from(format!("page-ask-{index}")))
                     .when_some(link, |d, link| d.cursor_pointer().on_click(link))
                     .flex()
@@ -450,7 +478,7 @@ impl Desktop {
                             .child(text.clone()),
                     )
                     .tooltip(move |window, cx| {
-                        crate::app::widgets::tip(tooltip.clone(), window, cx)
+                        crate::app::widgets::tip(as_written(&data, &chart, question), window, cx)
                     })
                     .context_menu(raw_menu(raw))
                     .into_any_element()
@@ -508,19 +536,6 @@ impl Desktop {
                 .rounded(px(2. * scale))
                 .bg(BORDER_STRONG.rgb())
                 .into_any_element(),
-        }
-    }
-
-    /// The question of a block as the script has it.
-    fn lua_condition(&self, view: &PageView<'_>, block: usize) -> String {
-        use veyveytool_inspector::fight::chart::Exit;
-        let block = view.chart.pages[view.page].blocks.get(&block);
-        match block.map(|block| &block.exit) {
-            Some(Exit::Branch { tests, .. }) => {
-                let tests = tests.iter().map(|(_, test)| test.as_str());
-                tests.collect::<Vec<_>>().join("\n")
-            }
-            _ => String::new(),
         }
     }
 
