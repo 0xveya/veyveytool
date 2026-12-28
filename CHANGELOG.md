@@ -48,6 +48,8 @@ since your build.
 - Dark Souls II: Blocks and List show a state right where it is reached, and
   "Back to State 2" where it starts over. States that only go on to the next one
   are left out.
+- Dark Souls II: the groups of states that choose between the most attacks come
+  first; point at one to see how many.
 
 ### Fixed
 

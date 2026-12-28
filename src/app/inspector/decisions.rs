@@ -102,22 +102,33 @@ impl PageView<'_> {
     }
 }
 
-/// How many attacks a page of states chooses from.
-fn attacks_of(page: &chart::Page) -> usize {
+/// How many different attacks a page of states chooses from.
+fn attacks_of(chart: &Chart, page: &chart::Page) -> usize {
     let steps = page.blocks.values().flat_map(|block| &block.steps);
-    let attacks = steps.filter(|step| match &step.action {
-        chart::Action::Goal { animation, .. } => animation.is_some(),
-        action => matches!(action, chart::Action::Act(_)),
+    let attacks = steps.filter_map(|step| match &step.action {
+        chart::Action::Goal { animation, .. } => *animation,
+        chart::Action::Act(act) => chart.acts.get(act)?.animations.first().copied(),
+        _ => None,
     });
-    attacks.count()
+    attacks.collect::<HashSet<_>>().len()
+}
+
+/// The groups of states that choose attacks with how many, the ones with the
+/// most first.
+fn choosing(chart: &Chart) -> Vec<(usize, usize)> {
+    let pages = chart.pages.iter().enumerate();
+    let states = pages.filter(|(_, page)| page.has_states());
+    let mut pages: Vec<(usize, usize)> = states
+        .map(|(index, page)| (index, attacks_of(chart, page)))
+        .filter(|(_, attacks)| *attacks > 0)
+        .collect();
+    pages.sort_by_key(|(_, attacks)| std::cmp::Reverse(*attacks));
+    pages
 }
 
 /// The page to start with: where the enemy decides what it does.
 fn first_page(chart: &Chart) -> usize {
-    let pages = chart.pages.iter().enumerate();
-    let states = pages.filter(|(_, page)| page.has_states());
-    let most = states.min_by_key(|(_, page)| std::cmp::Reverse(attacks_of(page)));
-    let most = most.map(|(index, _)| index);
+    let most = choosing(chart).first().map(|(page, _)| *page);
     most.or(chart.neutral).unwrap_or_default()
 }
 
@@ -702,11 +713,9 @@ impl Desktop {
             }
         };
         let mut tabs: Vec<(usize, String)> = Vec::new();
+        let choosing = if states { choosing(chart) } else { Vec::new() };
         if states {
-            // Those that choose attacks.
-            let pages = chart.pages.iter().enumerate();
-            let pages = pages.filter(|(_, page)| attacks_of(page) > 0);
-            tabs.extend(pages.map(|(index, _)| (index, name(index))));
+            tabs.extend(choosing.iter().map(|(page, _)| (*page, name(*page))));
         } else {
             tabs.extend(chart.neutral.map(|page| (page, "Activate".to_owned())));
             tabs.extend(chart.interrupt.map(|page| (page, "Interrupt".to_owned())));
@@ -734,6 +743,7 @@ impl Desktop {
             .py_1()
             .children(tabs.into_iter().map(|(page, text)| {
                 let action = EncounterAction::Page(page).of(title);
+                let attacks = choosing.iter().find(|(chooses, _)| *chooses == page);
                 self.chip(
                     format!("page-tab-{page}"),
                     text,
@@ -741,6 +751,12 @@ impl Desktop {
                     !whole && page == view.page,
                     cx,
                 )
+                .when_some(attacks, |chip, (_, attacks)| {
+                    chip.tooltip(match attacks {
+                        1 => "1 attack".to_owned(),
+                        attacks => format!("{attacks} attacks"),
+                    })
+                })
             }))
             .child(Self::choose_with(
                 button.small().ghost(),
@@ -828,7 +844,48 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{capitals, with_attacks};
+    use super::{capitals, choosing, with_attacks};
+    use veyveytool_inspector::fight::chart::{Action, Block, Chart, Exit, Id, Page, Step};
+
+    #[test]
+    fn groups_with_the_most_attacks_come_first() {
+        let page = |index: usize, attacks: &[u32]| {
+            let step = |attack: &u32| Step {
+                text: String::new(),
+                action: Action::Goal {
+                    goal: "StateGroup_2147483620".into(),
+                    animation: Some(*attack),
+                    args: Vec::new(),
+                },
+            };
+            let block = Block {
+                id: Id {
+                    page: index,
+                    block: 0,
+                },
+                start: 0,
+                end: 1,
+                steps: attacks.iter().map(step).collect(),
+                exit: Exit::Return,
+            };
+            Page {
+                function: format!("StateGroup_{index}"),
+                line: 0,
+                entry: 0,
+                blocks: [(0, block)].into(),
+            }
+        };
+        let chart = Chart {
+            pages: vec![
+                page(0, &[]),
+                page(1, &[10, 10, 10]),
+                page(2, &[10, 11]),
+                page(3, &[12]),
+            ],
+            ..Chart::default()
+        };
+        assert_eq!(choosing(&chart), [(2, 2), (1, 1), (3, 1)]);
+    }
 
     #[test]
     fn effects_say_which_attacks_start_them() {
