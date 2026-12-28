@@ -34,6 +34,7 @@ since your build.
   boss has to be your target.
 - The target's overview has a button for each phase of a boss, with the one it is
   in marked. So has the fight in Bosses & AI while it follows the game.
+- Soul of Cinder’s form changes keep the roll and move weights for each branch.
 
 ### Changed
 

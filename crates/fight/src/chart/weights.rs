@@ -1,5 +1,6 @@
-use super::{Action, Block, Id};
-use crate::expr::{self, Bin, Expr};
+use super::condition::Bindings;
+use super::{Action, Block, Condition, Id};
+use crate::expr::{self, Bin, Expr, Stmt};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -7,6 +8,8 @@ use std::collections::BTreeMap;
 /// stays unknown until the script overwrites it.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Weights {
+    #[serde(skip)]
+    locals: Bindings,
     pub values: BTreeMap<u32, Option<f64>>,
     pub sources: BTreeMap<u32, Id>,
     pub functions: BTreeMap<u32, String>,
@@ -32,8 +35,31 @@ impl Weights {
         mut value: impl FnMut(&str) -> Option<f64>,
     ) {
         for step in &block.steps {
+            let previous = match &step.action {
+                Action::Weight { value, .. } => self.read(value),
+                _ => None,
+            };
+            if matches!(step.action, Action::Other | Action::Weight { .. })
+                && step.text.contains(" = ")
+                && let Stmt::Assign(lhs, rhs) = expr::stmt(&step.text)
+            {
+                let updates: Vec<_> = lhs
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, e)| {
+                        let Expr::Name(name) = e else { return None };
+                        Some((name.clone(), rhs.get(i).and_then(|v| self.binding(v))))
+                    })
+                    .collect();
+                for (name, v) in updates {
+                    self.locals.remove(&name);
+                    if let Some(v) = v {
+                        self.locals.insert(name, v);
+                    }
+                }
+            }
             let (act, weight) = match &step.action {
-                Action::Weight { act, value: s } => (*act, self.read(s).or_else(|| value(s))),
+                Action::Weight { act, value: s } => (*act, previous.or_else(|| value(s))),
                 Action::Cooldown {
                     act,
                     animation,
@@ -77,32 +103,80 @@ impl Weights {
         }
     }
 
-    fn read(&self, value: &str) -> Option<f64> {
-        fn calc(e: &Expr, weights: &Weights) -> Option<f64> {
-            match e {
-                Expr::Num(n) => Some(*n),
-                Expr::Neg(v) => Some(-calc(v, weights)?),
-                Expr::Bin(op, a, b) => {
-                    let (a, b) = (calc(a, weights)?, calc(b, weights)?);
-                    Some(match op {
-                        Bin::Add => a + b,
-                        Bin::Sub => a - b,
-                        Bin::Mul => a * b,
-                        Bin::Div => a / b,
-                        _ => return None,
-                    })
-                }
-                Expr::Index(_, index) => {
-                    let act = super::condition::id(index)?;
-                    weights.values.get(&act).copied().flatten()
-                }
-                _ => None,
-            }
+    fn binding(&self, e: &Expr) -> Option<Expr> {
+        if let Expr::Method(obj, method, args) = e
+            && matches!(method.as_str(), "GetRandam_Int" | "GetRandam_Float")
+        {
+            let bounds = args
+                .iter()
+                .map(|a| Self::calc(a, self).map(Expr::Num))
+                .collect::<Option<_>>()?;
+            return Some(Expr::Method(obj.clone(), method.clone(), bounds));
         }
+        Self::calc(e, self).filter(|n| n.is_finite()).map(Expr::Num)
+    }
+
+    /// Resolve a roll whose bounds were assigned on different incoming paths.
+    /// Apply the block's steps first. Neither branch is selected here.
+    pub fn condition(&self, c: &Condition) -> Condition {
+        match c {
+            Condition::Other(raw) => {
+                let mut e = expr::expr(raw);
+                if let Expr::Bin(_, a, b) = &mut e {
+                    for side in [a, b] {
+                        if let Some(Expr::Num(n)) = self.binding(side) {
+                            **side = Expr::Num(n);
+                        }
+                    }
+                }
+                let resolved = Condition::parse(&e, &self.locals);
+                if matches!(resolved, Condition::Other(_)) {
+                    c.clone()
+                } else {
+                    resolved
+                }
+            }
+            Condition::All(items) => {
+                Condition::All(items.iter().map(|x| self.condition(x)).collect())
+            }
+            Condition::Any(items) => {
+                Condition::Any(items.iter().map(|x| self.condition(x)).collect())
+            }
+            Condition::Not(x) => Condition::Not(Box::new(self.condition(x))),
+            _ => c.clone(),
+        }
+    }
+
+    fn calc(e: &Expr, weights: &Weights) -> Option<f64> {
+        match e {
+            Expr::Num(n) => Some(*n),
+            Expr::Name(n) => match weights.locals.get(n)? {
+                Expr::Num(v) => Some(*v),
+                _ => None,
+            },
+            Expr::Neg(v) => Some(-Self::calc(v, weights)?),
+            Expr::Bin(op, a, b) => {
+                let (a, b) = (Self::calc(a, weights)?, Self::calc(b, weights)?);
+                Some(match op {
+                    Bin::Add => a + b,
+                    Bin::Sub => a - b,
+                    Bin::Mul => a * b,
+                    Bin::Div => a / b,
+                    _ => return None,
+                })
+            }
+            Expr::Index(_, index) => {
+                let act = super::condition::id(index)?;
+                weights.values.get(&act).copied().flatten()
+            }
+            _ => None,
+        }
+    }
+    fn read(&self, value: &str) -> Option<f64> {
         value
             .parse()
             .ok()
-            .or_else(|| calc(&expr::expr(value), self))
+            .or_else(|| Self::calc(&expr::expr(value), self))
     }
 
     /// None when an unresolved weight could change the odds.

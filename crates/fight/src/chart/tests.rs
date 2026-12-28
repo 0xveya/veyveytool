@@ -207,3 +207,81 @@ fn a_second_question_about_a_roll_knows_the_first() {
     };
     assert_eq!([0, 2, 3, 4].map(percent), [30., 50., 0., 65.]);
 }
+
+#[test]
+fn form_roll_and_multipliers_follow_the_path_to_the_join() {
+    let chart = Chart::from_lua(&[
+        page(
+            "Goal.Activate",
+            vec![
+                block(0, &[], branch("100 <= ai:GetNumber(2)", 1, 2)),
+                block(
+                    1,
+                    &["r = ai:GetRandam_Int(90, 120)", "scale = 4"],
+                    Jump::Goto(3),
+                ),
+                block(
+                    2,
+                    &["r = ai:GetRandam_Int(1, 10)", "scale = 1"],
+                    Jump::Goto(3),
+                ),
+                block(3, &[], branch("100 <= r", 4, 5)),
+                block(
+                    4,
+                    &[
+                        "w[31] = 100 * scale",
+                        "w[32] = 100",
+                        "Common_Battle_Activate(ai, goal, w, f)",
+                    ],
+                    Jump::Return,
+                ),
+                block(5, &[], Jump::Return),
+            ],
+        ),
+        page(
+            "Boss_Act31",
+            vec![block(0, &["ai:SetNumber(2, 0)"], Jump::Return)],
+        ),
+        page(
+            "Boss_Act01",
+            vec![block(
+                0,
+                &["ai:SetNumber(2, ai:GetNumber(2) + 10)"],
+                Jump::Return,
+            )],
+        ),
+    ]);
+    let p = &chart.pages[0];
+    assert_eq!(chart.phases, [p.blocks[&0].id]);
+    let Exit::Branch { condition, .. } = &p.blocks[&3].exit else {
+        panic!()
+    };
+    for (path, chance) in [(1, 21. / 31.), (2, 0.)] {
+        let mut w = Weights::default();
+        w.apply(&p.blocks[&path], |_, _| None, |_| None);
+        let Condition::Random { percent, .. } = w.condition(condition) else {
+            panic!()
+        };
+        assert!((percent - 100. * chance).abs() < 1e-7);
+        if path == 1 {
+            w.apply(&p.blocks[&4], |_, _| None, |_| None);
+            assert_eq!(w.odds().unwrap()[0].chance, 0.8);
+        }
+    }
+}
+
+#[test]
+fn unknown_values_keep_explicit_boolean_comparisons() {
+    let chart = Chart::from_lua(&[page(
+        "Goal.Activate",
+        vec![
+            block(0, &[], branch("U7 == false", 1, 2)),
+            block(1, &[], Jump::Return),
+            block(2, &[], Jump::Return),
+        ],
+    )]);
+    let Exit::Branch { condition, .. } = &chart.pages[0].blocks[&0].exit else {
+        panic!()
+    };
+    assert_eq!(condition.label(), "U7 == false");
+}

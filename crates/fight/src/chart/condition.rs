@@ -74,6 +74,10 @@ impl Condition {
             Expr::Bin(Bin::Or, a, b) => Self::Any(vec![read(a), read(b)]),
             Expr::Bin(op @ (Bin::Eq | Bin::Ne), x, y) if matches!(**y, Expr::Bool(_)) => {
                 let c = read(x);
+                // nil and zero make "x == false" different from "not x".
+                if matches!(c, Self::Other(_)) {
+                    return Self::Other(text(e));
+                }
                 if matches!(**y, Expr::Bool(true)) == (*op == Bin::Eq) {
                     c
                 } else {

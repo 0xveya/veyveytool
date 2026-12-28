@@ -21,6 +21,8 @@ impl Chart {
         let mut watched = BTreeSet::new();
         let mut set = BTreeSet::new();
         let mut reset = BTreeSet::new();
+        let mut increased = BTreeSet::new();
+        let mut cleared = BTreeSet::new();
         for (i, p) in self.pages.iter().enumerate() {
             if p.function.ends_with("_Activate") || p.function.ends_with(".Activate") {
                 self.neutral.get_or_insert(i);
@@ -43,6 +45,14 @@ impl Chart {
                         if value == "0" && Some(i) == self.neutral =>
                     {
                         reset.insert(key.clone());
+                    }
+                    Action::SetCounter { key, value } if value == "0" => {
+                        cleared.insert(key.clone());
+                    }
+                    Action::SetCounter { key, value }
+                        if value.contains(&format!("GetNumber({key}) + ")) =>
+                    {
+                        increased.insert(key.clone());
                     }
                     Action::Register { act, function } => {
                         if let Some(page) = self.pages.iter().position(|p| p.function == *function)
@@ -109,6 +119,11 @@ impl Chart {
                         match c {
                             HpShare { .. } => phase = true,
                             HasEffect { who, .. } if who == "TARGET_SELF" => phase = true,
+                            Counter { key, .. }
+                                if increased.contains(key) && cleared.contains(key) =>
+                            {
+                                phase = true
+                            }
                             Counter { key, op, value }
                                 if op == "=="
                                     && value == "0"

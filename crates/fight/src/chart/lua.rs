@@ -235,7 +235,8 @@ fn action(stmt: &Stmt, t: &Tables, names: &Bindings) -> Option<Action> {
                     return default_act(act, r, names);
                 }
             }
-            if let Expr::Name(n) = lhs.first()?
+            if t.weights.is_empty()
+                && let Expr::Name(n) = lhs.first()?
                 && let Some(n) = n.strip_suffix("Per")
                 && let Some(act) = act_number(n)
             {
