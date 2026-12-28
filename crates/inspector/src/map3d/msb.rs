@@ -50,6 +50,9 @@ struct Layout {
     part_type: usize,
     part_model: usize,
     part_position: usize,
+    /// Offset of the part's `EntityData` relative offset (MSBE: +0x60), where
+    /// shadow-only (`+0x14`) and reflection-only (`+0x15`) proxy flags live.
+    part_entity_data: Option<usize>,
     /// Offsets in a region; the rotation follows the position.
     region_shape: usize,
     region_position: usize,
@@ -68,6 +71,7 @@ impl Layout {
             part_type: 4,
             part_model: 12,
             part_position: 0x14,
+            part_entity_data: None,
             region_shape: 12,
             region_position: 16,
             region_shape_data: 0x30,
@@ -89,6 +93,7 @@ impl Layout {
             Title::EldenRing => Self {
                 part_type: 12,
                 part_model: 20,
+                part_entity_data: Some(0x60),
                 ..ds3
             },
             // MSB2 shares DS3's 64-bit offsets and UTF-16 names, with
@@ -200,6 +205,11 @@ impl<'a> Msb<'a> {
             5 | 11 => MapLayers::COLLISIONS,
             _ => return Ok(None),
         };
+        if matches!(layer, MapLayers::MAP_PIECES | MapLayers::OBJECTS)
+            && self.is_non_main_camera_proxy(base)
+        {
+            return Ok(None);
+        }
         let model = u32_at(self.data, base + self.layout.part_model)? as usize;
         let Some(model_name) = models.get(model).filter(|name| !name.is_empty()) else {
             return Ok(None);
@@ -214,6 +224,38 @@ impl<'a> Msb<'a> {
             layer,
             model_name: model_name.clone(),
         }))
+    }
+
+    /// Elden Ring marks shadow-only (`isShadowOnly`, +0x14) and
+    /// reflection-camera-only (`drawOnlyReflectCam`, +0x15) stand-in meshes in
+    /// each part's `EntityData` block. Those are plain low-poly proxy boxes
+    /// (such as Castle Sol's `m515704`) and must not be drawn in the main view.
+    fn is_non_main_camera_proxy(&self, base: usize) -> bool {
+        let Some(at) = self.layout.part_entity_data else {
+            return false;
+        };
+        let Ok(rel) = self.offset(base + at) else {
+            return false;
+        };
+        if rel == 0 {
+            return false;
+        }
+        let Some(ent) = base.checked_add(rel) else {
+            return false;
+        };
+        let shadow_only = ent
+            .checked_add(0x14)
+            .and_then(|p| self.data.get(p))
+            .copied()
+            .unwrap_or(0)
+            != 0;
+        let reflect_only = ent
+            .checked_add(0x15)
+            .and_then(|p| self.data.get(p))
+            .copied()
+            .unwrap_or(0)
+            != 0;
+        shadow_only || reflect_only
     }
 
     /// The region at `base`, the map's `number`th; `None` for cut short or
@@ -515,6 +557,36 @@ mod tests {
             ("collision", MapLayers::COLLISIONS),
         ];
         assert_eq!(kept, expected);
+    }
+
+    #[test]
+    fn elden_ring_shadow_and_reflection_proxies_are_skipped() {
+        let mut builder = Builder::new(Title::EldenRing).models(&["m515700", "m515704", "AEG220"]);
+        let make_part = |name: &str, kind: u32, model: u32, shadow: u8, reflect: u8| {
+            let mut bytes = builder.entry(name);
+            builder.put_kind(&mut bytes, builder.layout.part_type, kind);
+            let at = builder.layout.part_model;
+            bytes[at..at + 4].copy_from_slice(&model.to_le_bytes());
+            // Put EntityData at relative offset 0x80 inside the 0x100-byte entry.
+            builder.put_offset(&mut bytes, 0x60, 0x80);
+            bytes[0x80 + 0x14] = shadow;
+            bytes[0x80 + 0x15] = reflect;
+            bytes
+        };
+        builder.tables.push((
+            "PARTS_PARAM_ST",
+            vec![
+                make_part("m515700_0000", 0, 0, 0, 0),
+                make_part("m515704_0000", 0, 1, 1, 1),
+                make_part("m515704_shadow", 0, 1, 1, 0),
+                make_part("m515704_reflect", 0, 1, 0, 1),
+                make_part("AEG220_515_shadow", 13, 2, 1, 0),
+                make_part("AEG220_real", 13, 2, 0, 0),
+            ],
+        ));
+        let msb = builder.parse();
+        let kept: Vec<_> = msb.parts.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(kept, ["m515700_0000", "AEG220_real"]);
     }
 
     #[test]
