@@ -122,6 +122,17 @@ pub(super) fn brief(label: &str) -> String {
         return label.to_owned();
     };
     let has = ["it has special ", "it has ", "it is in "];
+    let one = |text: &&str| !text.contains([')', '(']);
+    let lacks = rest
+        .strip_prefix("not (")
+        .and_then(|rest| rest.strip_suffix(')'));
+    if let Some(lacks) = lacks.filter(one) {
+        let what = has[..2].iter().find_map(|has| lacks.strip_prefix(has));
+        return match what.filter(|what| !what.contains(" and ") && !what.contains(" or ")) {
+            Some(what) => format!("No {what}"),
+            None => format!("Not ({lacks})"),
+        };
+    }
     let rest = (has.iter().find_map(|has| rest.strip_prefix(has))).unwrap_or(rest);
     let mut chars = rest.chars();
     let first = chars.next().map(|c| c.to_uppercase().to_string());
@@ -945,6 +956,13 @@ mod tests {
         assert_eq!(brief("When it is in mode 20"), "Mode 20");
         assert_eq!(brief("When it has special effect 18000"), "Effect 18000");
         assert_eq!(brief("When it has Scarlet bloom"), "Scarlet bloom");
+        let without = brief("When not (it has special effect 20011410)");
+        assert_eq!(without, "No effect 20011410");
+        let both = "it has special effect 1 or you are guarding";
+        assert_eq!(
+            brief(&format!("When not ({both})")),
+            format!("Not ({both})")
+        );
         assert_eq!(brief("When you are guarding"), "You are guarding");
         assert_eq!(brief("After 3024"), "After 3024");
     }
