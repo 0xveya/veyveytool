@@ -404,7 +404,7 @@ fn a_recorded_no_death_attempt_fails_when_it_should_have_killed() {
     assert!(!frame(180, 1, 0, false, false, vec![]));
     assert!(frame(190, 1, 0, false, true, vec![]));
     let (marks, contacts) = crate::record::for_judging(&events);
-    let verdict = attempt::judge(&marks, &contacts, Some(FailsOn::Death), false);
+    let verdict = attempt::judge(&marks, &contacts, Some(FailsOn::Death));
     assert_eq!(verdict.outcome(), attempt::Outcome::KilledAfterFailing);
     assert_eq!(verdict.kill_time, Some(2 * SECOND));
 }

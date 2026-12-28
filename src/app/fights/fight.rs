@@ -12,6 +12,7 @@ use veyveytool_core::fights::{
 /// `boss` names who did it, in a fight against several. `star` saves it.
 fn moment_view(
     moment: &Moment,
+    phases: &[String],
     act_name: &impl Fn(BossAct) -> String,
     boss: Option<&str>,
     star: Option<Div>,
@@ -20,7 +21,10 @@ fn moment_view(
         What::Act(act) => (act_name(act), TEXT.get()),
         What::Stagger => ("Staggered".into(), MUTED.get()),
         What::Pause => ("No attack".into(), MUTED.get()),
-        What::Phase(phase) => (format!("Phase {phase}"), MUTED.get()),
+        What::Phase(phase) => {
+            let name = phases.get(phase).cloned();
+            (name.unwrap_or_default(), MUTED.get())
+        }
         What::Failed(fatal) => (
             format!("Failed · {}", fatal_name(fatal, act_name)),
             BAD.get(),
@@ -160,7 +164,9 @@ impl Desktop {
         );
         let book = self.fights.book.as_deref();
         let broken = book.map(|book| categories::broken_names(book, &entry));
-        let summary = fight_summary(&entry, &fight, broken.unwrap_or_default(), back);
+        let phases = book.map_or(Vec::new(), |book| book.phases.clone());
+        let broken = broken.unwrap_or_default();
+        let summary = fight_summary(&entry, &fight, (&phases, broken), back);
         let chosen = self.fights.attack;
         let accent = ACCENT.get();
         let saved = self.saved();
@@ -197,7 +203,7 @@ impl Desktop {
                             let star = star.id("star").on_click(|_, _, cx| cx.stop_propagation());
                             Some(div().child(star))
                         });
-                        moment_view(moment, &act_name, boss.as_deref(), star)
+                        moment_view(moment, &phases, &act_name, boss.as_deref(), star)
                             .group("fight-moment")
                             .id(place)
                             .h(dp(28.))
@@ -233,7 +239,12 @@ impl Desktop {
 }
 
 /// How long it took, how it went and what the player fought with.
-fn fight_summary(entry: &Entry, fight: &Fight, broken: Vec<String>, back: impl IntoElement) -> Div {
+fn fight_summary(
+    entry: &Entry,
+    fight: &Fight,
+    (phases, broken): (&[String], Vec<String>),
+    back: impl IntoElement,
+) -> Div {
     let fact = |name: String, value: String| {
         row().flex_shrink_0().gap(dp(6.)).child(muted(name)).child(
             label(value)
@@ -242,15 +253,11 @@ fn fight_summary(entry: &Entry, fight: &Fight, broken: Vec<String>, back: impl I
         )
     };
     let summary = &entry.summary;
-    let phases = &summary.verdict.phases;
     let mut facts = vec![fact("Total".into(), clock(entry.time()))];
-    if phases.len() > 1 {
-        facts.extend(
-            phases
-                .iter()
-                .enumerate()
-                .map(|(place, phase)| fact(format!("Phase {}", place + 1), clock(phase.length))),
-        );
+    if entry.phases.len() > 1 {
+        let named = (entry.phases.iter())
+            .filter_map(|phase| Some((phases.get(phase.place)?.clone(), clock(phase.length))));
+        facts.extend(named.map(|(name, length)| fact(name, length)));
     }
     if let Some(left) = summary.boss_left.filter(|left| *left > 0.) {
         facts.push(fact("Boss left".into(), attempts::percent(left)));

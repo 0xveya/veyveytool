@@ -17,6 +17,8 @@ const SECOND: f64 = 10_000_000.;
 const DAY: i64 = 86_400_000;
 const BOSS: u32 = 1;
 const BOSS_HP: i64 = 18_242;
+/// The effect that Morgott has from his second phase on.
+const CHANGED: i64 = 16_208;
 const PLAYER_HP: i64 = 455;
 
 struct Move {
@@ -518,6 +520,15 @@ fn fight(dice: &mut Dice, player: &Player, wants: &End) -> Vec<Timed> {
         if phase == 0 && boss_hp < BOSS_HP / 2 {
             phase = 1;
             script.mark(at, bar(902_130_003));
+            script.note(
+                at,
+                Event::Changed {
+                    thing: BOSS,
+                    value: Value::Effect,
+                    detail: CHANGED,
+                    now: 1,
+                },
+            );
         }
         if hp < PLAYER_HP / 2 {
             hp = PLAYER_HP;

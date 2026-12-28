@@ -9,8 +9,6 @@ const SECOND: Ticks = 10_000_000;
 /// The game marks a boss as defeated a moment after the fight ends: 0.14 s for
 /// Morgott. Until this has passed, the attempt isn't over.
 const MARKED_WITHIN: Ticks = 3 * SECOND;
-/// Bars that appear together belong to the same phase.
-const TOGETHER: Ticks = SECOND;
 /// When the player goes away, the game stops the fight right before: 0.12 s when they
 /// quit against Maliketh. After a kill nobody is that quick.
 const LEAVING: Ticks = SECOND;
@@ -276,10 +274,10 @@ pub enum Outcome {
     Abandoned,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Phase {
-    /// The name on the bar it began with.
-    pub name: i32,
+    /// Its place among all phases of the boss, of which a fight can leave some out.
+    pub place: usize,
     pub began: Ticks,
     /// Without cutscenes.
     pub length: Ticks,
@@ -295,7 +293,6 @@ pub struct Verdict {
     pub kill_time: Option<Ticks>,
     /// When the last boss fell or the player died, else when it ended.
     pub over: Ticks,
-    pub phases: Vec<Phase>,
 }
 
 impl Verdict {
@@ -311,14 +308,8 @@ impl Verdict {
 
 /// Works out how an attempt went. `marks` and `contacts` are in order.
 ///
-/// `fails_on` is `None` for practice. `split` says whether a new bar or name
-/// starts a phase, which has to be known to be right for the boss.
-pub fn judge(
-    marks: &[Noted],
-    contacts: &[(Ticks, Contact)],
-    fails_on: Option<FailsOn>,
-    split: bool,
-) -> Verdict {
+/// `fails_on` is `None` for practice.
+pub fn judge(marks: &[Noted], contacts: &[(Ticks, Contact)], fails_on: Option<FailsOn>) -> Verdict {
     let has = |wanted: Mark| marks.iter().any(|noted| noted.mark == wanted);
     let last = |wanted: Mark| {
         let last = marks.iter().rfind(|noted| noted.mark == wanted);
@@ -367,42 +358,44 @@ pub fn judge(
             (_, death) => death,
         }
     });
-    let bars: Vec<(Ticks, i32)> = marks
-        .iter()
-        .filter_map(|noted| match noted.mark {
-            Mark::Bar { name, .. } => Some((noted.at, name)),
-            _ => None,
-        })
-        .collect();
-    let mut starts: Vec<(Ticks, i32)> = Vec::new();
-    for bar in bars {
-        let new = starts
-            .last()
-            .is_none_or(|last| split && bar.0 - last.0 > TOGETHER);
-        if new {
-            starts.push(bar);
-        }
-    }
-    let phases: Vec<Phase> = starts
-        .iter()
-        .enumerate()
-        .map(|(i, &(began, name))| {
-            let ends = starts.get(i + 1).map_or(over, |next| next.0).max(began);
-            Phase {
-                name,
-                began,
-                length: played(marks, began, ends),
-            }
-        })
-        .collect();
+    let start = first_bar(marks).filter(|_| !has(Mark::JoinedLate));
+    let timed = start.filter(|_| killed && last_down.is_some());
     Verdict {
         killed,
         failed,
-        kill_time: (killed && last_down.is_some() && !phases.is_empty() && !has(Mark::JoinedLate))
-            .then(|| phases.iter().map(|phase| phase.length).sum()),
+        kill_time: timed.map(|start| played(marks, start, over.max(start))),
         over,
-        phases,
     }
+}
+
+/// When the first health bar appeared.
+pub fn first_bar(marks: &[Noted]) -> Option<Ticks> {
+    let mut marks = marks.iter();
+    let first = marks.find(|noted| matches!(noted.mark, Mark::Bar { .. }));
+    first.map(|noted| noted.at)
+}
+
+/// The phases of an attempt that was `over` at some moment. `begins` has when each of
+/// them was first noticed, by its place. The first one goes on from the first health
+/// bar, and is all there is when nothing is known about phases.
+pub fn phases(marks: &[Noted], begins: &[(usize, Ticks)], over: Ticks) -> Vec<Phase> {
+    let Some(start) = first_bar(marks) else {
+        return Vec::new();
+    };
+    let first = begins.first().map_or(0, |(place, _)| *place);
+    let later = begins.iter().skip(1).copied();
+    let later = later.filter(|(_, at)| *at <= over);
+    let begins: Vec<(usize, Ticks)> = [(first, start)].into_iter().chain(later).collect();
+    let ends = begins.iter().skip(1).map(|(_, at)| *at).chain([over]);
+    begins
+        .iter()
+        .zip(ends)
+        .map(|(&(place, began), ends)| Phase {
+            place,
+            began,
+            length: played(marks, began, ends.max(began)),
+        })
+        .collect()
 }
 
 /// Whether nobody that the player fought still stands at the end, when the last one fell

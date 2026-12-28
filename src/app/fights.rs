@@ -358,7 +358,7 @@ impl FightsState {
                 self.forget_boss();
             }
         }
-        self.phase = self.phase.filter(|phase| *phase < book.phases);
+        self.phase = self.phase.filter(|phase| *phase < book.phases.len());
         if book.together < 2 {
             self.company = Company::Any;
         }
@@ -368,6 +368,13 @@ impl FightsState {
         self.book = Some(Arc::new(book));
         self.days = days;
         self.problem = None;
+    }
+
+    /// Whether a form of the boss attacked in one of its phases.
+    fn attacked_in(&self, phase: usize, param: u32) -> bool {
+        let book = self.book.as_ref();
+        let forms = book.and_then(|book| book.forms_in.get(phase));
+        forms.is_some_and(|forms| forms.contains(&param))
     }
 
     fn shown(&self) -> Option<&Entry> {
@@ -459,12 +466,24 @@ impl Desktop {
             }
             Edit::Form(param) => {
                 self.fights.form = Some(param);
+                self.fights.phase =
+                    (self.fights.phase).filter(|phase| self.fights.attacked_in(*phase, param));
                 self.fights.attack = None;
                 self.fights.forget_choices();
             }
             Edit::Phase(phase) => {
-                self.fights.phase = phase;
-                self.fights.tried = None;
+                let state = &mut self.fights;
+                state.phase = phase;
+                state.tried = None;
+                // Someone who isn't there in that phase has nothing to show.
+                let shown = state.form().map(|list| list.param);
+                if let (Some(phase), Some(shown)) = (phase, shown)
+                    && !state.attacked_in(phase, shown)
+                {
+                    state.form = None;
+                    state.attack = None;
+                    state.forget_choices();
+                }
             }
             Edit::Company(company) => {
                 self.fights.company = company;
@@ -482,6 +501,8 @@ impl Desktop {
                 let list = list.map_or(param, |list| list.param);
                 if shown != Some(list) {
                     self.fights.form = Some(list);
+                    self.fights.phase =
+                        (self.fights.phase).filter(|phase| self.fights.attacked_in(*phase, param));
                     self.fights.forget_choices();
                 }
                 self.action(Action::Fights(Edit::Attack(act)), window, cx);
@@ -873,7 +894,7 @@ impl Desktop {
                     true => [None, None, None],
                     false => [
                         self.form_switch(cx),
-                        self.phase_switch(cx).map(IntoElement::into_any_element),
+                        self.phase_switch(cx),
                         self.company_menu(cx),
                     ],
                 };
@@ -1036,7 +1057,6 @@ mod tests {
                 attempts: 0,
                 last: 0,
             }),
-            phases: 1,
             ..Book::default()
         }
     }

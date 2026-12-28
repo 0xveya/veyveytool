@@ -7,6 +7,7 @@
 pub mod attacks;
 pub mod behavior;
 pub mod book;
+pub mod cast;
 pub mod hotkey;
 pub mod punishes;
 pub(crate) mod report;

@@ -30,7 +30,7 @@ impl Script {
         self
     }
     fn judge(&self, fails_on: Option<FailsOn>) -> Verdict {
-        judge(&self.marks, &[], fails_on, true)
+        judge(&self.marks, &[], fails_on)
     }
 }
 
@@ -70,18 +70,17 @@ fn a_kill_is_timed_from_the_bar_to_the_last_health() {
     let verdict = script.judge(Some(FailsOn::Death));
     assert_eq!(verdict.outcome(), Outcome::Killed);
     assert_eq!(verdict.kill_time, Some(at(134007 - 78984)));
-    let phases: Vec<_> = verdict.phases.iter().map(|p| (p.name, p.length)).collect();
+    // He first does something a moment after his health bar appears.
+    let begins = [(0, at(79000)), (1, at(94764))];
+    let phases = phases(&script.marks, &begins, verdict.over);
     assert_eq!(
         phases,
-        [
-            (902130002, at(94764 - 78984)),
-            (902130003, at(134007 - 94764))
-        ]
+        [(0, 78984, 94764), (1, 94764, 134007)].map(|(place, began, ends)| Phase {
+            place,
+            began: at(began),
+            length: at(ends - began),
+        })
     );
-    // For a boss whose phases aren't known, they are one.
-    let combined = judge(&script.marks, &[], None, false);
-    assert_eq!(combined.phases.len(), 1);
-    assert_eq!(combined.kill_time, verdict.kill_time);
 }
 
 /// Beast Clergyman and Maliketh, left at 2,220 HP, as recorded on 2026-12-24.
@@ -106,8 +105,10 @@ fn leaving_abandons_and_a_cutscene_between_phases_is_left_out() {
     let verdict = script.judge(Some(FailsOn::Death));
     assert_eq!(verdict.outcome(), Outcome::Abandoned);
     assert_eq!(verdict.kill_time, None);
-    assert_eq!(verdict.phases[0].length, at(37311 - 1798));
-    assert_eq!(verdict.phases[1].length, at(76228 - 37491));
+    let begins = [(0, at(1798)), (1, at(37475))];
+    let phases = phases(&script.marks, &begins, verdict.over);
+    assert_eq!(phases[0].length, at(37311 - 1798));
+    assert_eq!(phases[1].length, at(76228 - 37491));
 }
 
 #[test]
@@ -248,7 +249,7 @@ fn hits_fail_only_where_they_are_against_the_rules() {
     let hit = (at(90000), contact(Some(1), PLAYER, 10));
     let deadly = (at(95000), contact(Some(1), PLAYER, 1000));
     let contacts = [hit, deadly.clone()];
-    let judge = |contacts: &[_], rule| judge(&marks, contacts, rule, true);
+    let judge = |contacts: &[_], rule| judge(&marks, contacts, rule);
     let no_hit = judge(&contacts, Some(FailsOn::Hit));
     assert_eq!(no_hit.failed, Some((at(90000), Cause::Contact(0))));
     assert_eq!(no_hit.outcome(), Outcome::KilledAfterFailing);
@@ -342,7 +343,7 @@ fn a_fall_fails_without_blaming_an_attack() {
     assert_eq!(verdict.failed, Some((at(300), Cause::Death)));
     assert_eq!(verdict.outcome(), Outcome::Failed);
     // Lying dead until the game loads isn't part of the fight.
-    assert_eq!(verdict.phases[0].length, at(100));
+    assert_eq!(phases(&script.marks, &[], verdict.over)[0].length, at(100));
 }
 
 #[test]
@@ -356,7 +357,7 @@ fn stopping_the_recording_leaves_what_already_failed_as_failed() {
     assert!(!script.watcher.ongoing());
     assert_eq!(script.judge(None).outcome(), Outcome::Abandoned);
     let hit = [(at(300), contact(Some(1), PLAYER, 10))];
-    let failed = judge(&script.marks, &hit, Some(FailsOn::Hit), true);
+    let failed = judge(&script.marks, &hit, Some(FailsOn::Hit));
     assert_eq!(failed.outcome(), Outcome::Failed);
 }
 

@@ -306,10 +306,7 @@ fn bar(entry: &Entry, measure: Measure, top: Ticks) -> Bar {
         Measure::Time => {
             if summary.outcome == Outcome::Killed {
                 return Bar {
-                    solid: summary
-                        .verdict
-                        .phases
-                        .iter()
+                    solid: (entry.phases.iter())
                         .map(|phase| share(phase.length))
                         .collect(),
                     after: 0.,
@@ -716,20 +713,18 @@ impl Desktop {
         book: &Arc<Book>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let phases = book
-            .entries
-            .iter()
-            .map(|entry| entry.summary.verdict.phases.len())
-            .max()
-            .unwrap_or(0);
         // One phase is the whole fight, which has a column of its own.
-        let phases = if phases > 1 { phases } else { 0 };
+        let phases = match &book.phases[..] {
+            [] | [_] => &[],
+            phases => phases,
+        };
         let rules = self.fights.shown_categories();
         let rules = rules.iter().any(|id| !book.rules(&[*id]).is_empty());
         let mut names = vec!["".to_owned(), "Result".into(), "Failed to".into()];
         names.extend(rules.then(|| "Broke".into()));
         names.extend(["Failed at".into()]);
-        names.extend((1..=phases).map(|phase| format!("Phase {phase}")));
+        names.extend(phases.iter().cloned());
+        let phases = phases.len();
         names.extend(["Total".into(), "Boss left".into(), "Hits".into()]);
         let header = list_row(names.into_iter().map(|name| muted(name).text_size(dp(12.))))
             .h(dp(24.))
@@ -787,7 +782,9 @@ impl Desktop {
                         }));
                         cells.push(time(summary.failed_after));
                         cells.extend((0..phases).map(|phase| {
-                            time(summary.verdict.phases.get(phase).map(|phase| phase.length))
+                            let mut reached = entry.phases.iter();
+                            let phase = reached.find(|one| one.place == phase);
+                            time(phase.map(|phase| phase.length))
                         }));
                         cells.push(time(Some(entry.time())));
                         cells.push(label(match summary.boss_left {
@@ -1036,8 +1033,8 @@ mod tests {
     const SECOND: Ticks = 10_000_000;
 
     fn entry(mode: Mode, killed: bool, failed: Option<Ticks>) -> Entry {
-        let phase = |began, length| Phase {
-            name: 0,
+        let phase = |place, began, length| Phase {
+            place,
             began: began * SECOND,
             length: length * SECOND,
         };
@@ -1046,7 +1043,6 @@ mod tests {
             failed: failed.map(|at| (at * SECOND, Cause::Death)),
             kill_time: killed.then_some(90 * SECOND),
             over: 110 * SECOND,
-            phases: vec![phase(10, 60), phase(75, 30)],
         };
         Entry {
             id: 1,
@@ -1054,6 +1050,7 @@ mod tests {
             mode,
             category: 1,
             began_at: 0,
+            phases: vec![phase(0, 10, 60), phase(1, 75, 30)],
             summary: Summary {
                 outcome: verdict.outcome(),
                 verdict,

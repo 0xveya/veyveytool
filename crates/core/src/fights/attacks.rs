@@ -412,7 +412,7 @@ pub fn list(
         .map(|(param, mut met)| {
             let mut others = others.remove(&param).unwrap_or_default();
             others.values_mut().for_each(finish);
-            let phases = only_phases(book.phases, [&met, &others]);
+            let phases = only_phases(book.forms_in.len(), [&met, &others]);
             let hands = scope.filters.hands;
             let held = |one: &Move| hands.is_none_or(|hands| hands == one.hands);
             let usable = measured.iter().filter(|(one, _)| held(one));
@@ -464,7 +464,7 @@ pub fn list(
 /// of that one.
 fn same_attacks(book: &Book, forms: &HashMap<u32, Arc<Form>>) -> HashMap<u32, u32> {
     // Phases are told apart by their form.
-    if book.phase_forms.is_some() {
+    if book.phase_forms().is_some() {
         return HashMap::new();
     }
     let sorted: BTreeMap<u32, &Arc<Form>> = forms.iter().map(|(id, form)| (*id, form)).collect();
@@ -891,8 +891,10 @@ pub(super) mod tests {
         Stamina(i64),
         /// Hits that weren't read.
         Loses(u32),
-        /// The name on someone's health bar changes.
-        Renames(u32),
+        /// Someone gets an effect.
+        Gets(u32, i64),
+        /// Someone never has a health bar.
+        Hides(u32),
         /// Someone's health bar appears, which otherwise is there from the start.
         Comes(u32),
         /// Someone's health reaches 0.
@@ -912,10 +914,11 @@ pub(super) mod tests {
     }
 
     pub fn book_of(fights: &[&[(Ticks, Does)]]) -> Book {
-        book_against("1", fights)
+        book_against("1", [ONE, OTHER], fights)
     }
 
-    fn book_against(boss: &str, fights: &[&[(Ticks, Does)]]) -> Book {
+    /// `params` are those of the first and the second one.
+    fn book_against(boss: &str, params: [u32; 2], fights: &[&[(Ticks, Does)]]) -> Book {
         let folder = tempfile::tempdir().unwrap();
         let store = Fights::open(folder.path()).unwrap();
         for (turn, fight) in (0..).zip(fights) {
@@ -929,15 +932,20 @@ pub(super) mod tests {
                 game_version: String::new(),
             };
             let mut events = vec![(0, Event::Mark(Mark::Began))];
-            for (number, param) in [(1, ONE), (2, OTHER)] {
+            for (number, param) in (1..).zip(params) {
+                let hides = |does: &Does| matches!(does, Does::Hides(thing) if *thing == number);
+                let hidden = fight.iter().any(|(_, does)| hides(does));
                 let thing = Thing {
                     number,
-                    kind: Kind::Boss,
+                    kind: if hidden { Kind::Other } else { Kind::Boss },
                     model: 0,
                     param,
                     owner: None,
                 };
                 events.push((0, Event::Thing(thing)));
+                if hidden {
+                    continue;
+                }
                 let bar = Mark::Bar {
                     thing: number,
                     name: 1,
@@ -971,7 +979,7 @@ pub(super) mod tests {
             };
             for &(at, does) in *fight {
                 let event = match does {
-                    Does::Comes(_) => continue,
+                    Does::Comes(_) | Does::Hides(_) => continue,
                     Pick(thing, act) => Event::Act {
                         thing,
                         act,
@@ -1002,7 +1010,7 @@ pub(super) mod tests {
                     Lands(thing, damage) => hit(PLAYER, thing, damage, 9000),
                     Does::Loses(hits) => Event::Missed { hits, frames: 1 },
                     Does::Cheats => changed(PLAYER, Value::Tool, Tool::NoDeath as i64, 1),
-                    Does::Renames(thing) => Event::Mark(Mark::Bar { thing, name: 2 }),
+                    Does::Gets(thing, effect) => changed(thing, Value::Effect, effect, 1),
                     Does::Falls(thing) => Event::Mark(Mark::Down { thing, down: true }),
                     Dies => Event::Mark(Mark::PlayerDied),
                 };
@@ -1315,13 +1323,14 @@ pub(super) mod tests {
 
     #[test]
     fn phases_have_their_own_attacks() {
-        // The game's flag of Morgott, whose name changes when the second phase begins.
-        const MORGOTT: &str = "11000800";
+        // Morgott, and the effect that he gets when the second phase begins.
+        const MORGOTT: (&str, [u32; 2]) = ("11000800", [21_300_534, OTHER]);
+        const CHANGED: i64 = 16_208;
         let fight = |phases: [&[u8]; 2]| {
             let mut fight = Vec::new();
             for (at, act) in (1..).map(|turn| turn * 20).zip(phases.concat()) {
                 if at == 20 * (phases[0].len() as Ticks + 1) {
-                    fight.push((at, Does::Renames(1)));
+                    fight.push((at, Does::Gets(1, CHANGED)));
                 }
                 fight.extend([
                     (at, Pick(1, act)),
@@ -1333,11 +1342,12 @@ pub(super) mod tests {
         };
         // An act that came only twice says nothing, however long the first phase was.
         let twice = fight([&[7; 20], &[7, 9, 9]]);
-        let rare = lists(&book_against(MORGOTT, &[&twice])).remove(0);
+        let rare = lists(&book_against(MORGOTT.0, MORGOTT.1, &[&twice])).remove(0);
         assert_eq!(rare.met[1].phase, None);
         let fight = fight([&[7, 7, 7, 7, 7, 7, 7, 7, 9], &[7, 7, 8, 8, 8, 8, 8, 8]]);
-        let book = book_against(MORGOTT, &[&fight]);
-        assert_eq!((book.phases, &book.phase_forms), (2, &None));
+        let book = book_against(MORGOTT.0, MORGOTT.1, &[&fight]);
+        assert_eq!(book.phases, ["Phase 1", "Phase 2"]);
+        assert_eq!(book.phase_forms(), None);
         let met = |phase| {
             let scope = Scope {
                 phase,
@@ -1359,18 +1369,51 @@ pub(super) mod tests {
 
     #[test]
     fn a_form_belongs_to_a_phase_when_it_is_alone_in_it() {
-        const MALIKETH: &str = "13000800";
+        // Beast Clergyman, and Maliketh.
+        const FORMS: [u32; 2] = [21_100_072, 21_101_072];
         let use_ = |at, thing| [(at, Pick(thing, 7)), (at, Plays(thing, 3000))];
-        let forms = |fight: &[(Ticks, Does)]| book_against(MALIKETH, &[fight]).phase_forms;
+        let forms =
+            |fight: &[(Ticks, Does)]| book_against("13000800", FORMS, &[fight]).phase_forms();
         let mut fight = [use_(20, 1), use_(100, 2)].concat();
-        fight.push((60, Does::Renames(2)));
-        assert_eq!(forms(&fight), Some(vec![ONE, OTHER]));
+        assert_eq!(forms(&fight), Some(FORMS.to_vec()));
         fight.extend(use_(140, 1));
         assert_eq!(
             forms(&fight),
             None,
             "both of them are there in the second one"
         );
+    }
+
+    /// The first form of the Fire Giant has no health bar. It belongs to the second one,
+    /// which waits under the ground.
+    #[test]
+    fn a_form_without_a_health_bar_is_the_boss_while_it_fights() {
+        const FORMS: [u32; 2] = [47_601_050, 47_600_050];
+        let use_ = |at, thing| {
+            [
+                (at, Pick(thing, 7)),
+                (at, Plays(thing, 3000)),
+                (at + 9, Plays(thing, 0)),
+            ]
+        };
+        let fight = [
+            vec![(0, Does::Hides(2))],
+            use_(20, 2).to_vec(),
+            vec![(60, Does::Gets(2, 12_705))],
+            use_(80, 2).to_vec(),
+            use_(200, 1).to_vec(),
+        ];
+        let book = book_against("1252520800", FORMS, &[&fight.concat()]);
+        assert_eq!(book.phases, ["Phase 1", "Phase 1.5", "Phase 2"]);
+        let entry = &book.entries[0];
+        let began: Vec<Ticks> = entry.phases.iter().map(|one| one.began / TENTH).collect();
+        assert_eq!(began, [0, 60, 200]);
+        let uses = entry.story.uses.iter();
+        let uses: Vec<_> = uses
+            .map(|one| (one.thing, entry.phase(one.at), entry.story.has_company(one)))
+            .collect();
+        assert_eq!(uses, [(2, 0, false), (2, 1, false), (1, 2, false)]);
+        assert_eq!(book.together, 1);
     }
 
     #[test]

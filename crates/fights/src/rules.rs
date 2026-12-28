@@ -109,7 +109,7 @@ pub fn broken(events: &[Timed], player: &History) -> Broken {
     let Some(start) = marks.iter().find(bar).map(|noted| noted.at) else {
         return Broken::new();
     };
-    let over = attempt::judge(&marks, &[], None, false).over;
+    let over = attempt::judge(&marks, &[], None).over;
     let mut broken = Broken::new();
     let mut add = |rule: Rule, times: Vec<Ticks>| {
         if !times.is_empty() {

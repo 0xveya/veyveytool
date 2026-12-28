@@ -91,6 +91,12 @@ fn an_attempt_comes_back_as_it_was_added() {
         detail,
         now,
     };
+    let on_boss = |detail| Event::Changed {
+        thing: 1,
+        value: Value::Effect,
+        detail,
+        now: 1,
+    };
     // One that could be a buff, and one that comes and goes with every step.
     let effects = [effect(7, 1), effect(7, 0)].into_iter();
     let effects = effects.chain((0..50).map(|turn| effect(8, 1 - turn % 2)));
@@ -126,6 +132,11 @@ fn an_attempt_comes_back_as_it_was_added() {
             detail: 3,
             now: -7,
         },
+        hp(1, Value::Hp, 900),
+        hp(PLAYER, Value::Hp, 400),
+        // One that is asked for, and one that isn't.
+        on_boss(16_208),
+        on_boss(5025),
         hp(1, Value::Distance, 350),
         hp(PLAYER, Value::Stamina, 90),
         hp(1, Value::Stance, 8000),
@@ -177,8 +188,8 @@ fn an_attempt_comes_back_as_it_was_added() {
                     ..
                 } => match value {
                     Value::Distance | Value::Stamina | Value::Equipment => {}
-                    Value::Stance | Value::Buildup if *thing != PLAYER => {}
-                    Value::Effect if *detail == 7 => {}
+                    Value::Hp | Value::Stance | Value::Buildup if *thing != PLAYER => {}
+                    Value::Effect if [7, 16_208].contains(detail) => {}
                     Value::Setup if [13, 17, 18].contains(detail) => {}
                     Value::Tool if [1, 12].contains(detail) => {}
                     _ => return None,
@@ -189,7 +200,7 @@ fn an_attempt_comes_back_as_it_was_added() {
             Some(timed)
         })
         .collect();
-    assert_eq!(fights.outline(id).unwrap(), outline);
+    assert_eq!(fights.outline(id, &[16_208]).unwrap(), outline);
     let listed = fights.attempts("er", "11000800").unwrap();
     assert_eq!(listed[0].header, a_fight("11000800", 5));
     assert!(!listed[0].complete, "it was never finished");

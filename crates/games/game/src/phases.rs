@@ -211,10 +211,20 @@ impl Boss {
         bosses.iter().find(|boss| boss.bodies.contains(&body))
     }
 
-    fn now(&self, seen: &Seen) -> usize {
+    /// The place of the phase that it is in.
+    pub fn now(&self, seen: &Seen) -> usize {
         (self.phases.iter())
             .rposition(|phase| phase.is_on(seen))
             .unwrap_or_default()
+    }
+
+    /// The effects that mark its phases.
+    pub fn effects(&self) -> impl Iterator<Item = u32> + use<> {
+        let all = self.phases.iter().flat_map(|phase| match phase.sign {
+            Sign::Effects(any) => any,
+            Sign::Always | Sign::Health(_) => &[],
+        });
+        all.copied()
     }
 
     fn can_force(&self, seen: &Seen, wanted: usize) -> bool {

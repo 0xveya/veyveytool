@@ -1,5 +1,6 @@
 pub mod aow;
 pub mod bosses;
+pub(crate) mod casts;
 pub mod chr_names;
 pub(crate) mod entity_ids;
 pub mod graces;

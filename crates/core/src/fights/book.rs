@@ -2,6 +2,7 @@
 use super::{
     attacks::{self, Form},
     behavior::{self, Spot},
+    cast,
     punishes::{Hands, Move, Once, Samples},
     spent::Spent,
     summary::{self, Summary},
@@ -9,12 +10,12 @@ use super::{
 use crate::route::game_id;
 use anyhow::Result;
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::Arc,
 };
 use veyveytool_fights::{
     Ticks,
-    attempt::{self, Cause, Mark, Noted, Outcome},
+    attempt::{self, Cause, Mark, Noted, Outcome, Phase},
     contact::{Contact, PLAYER},
     player::History,
     record::{self, Category, Event, Kind, Mode, Timed, Tool, Value},
@@ -24,7 +25,7 @@ use veyveytool_fights::{
 };
 use veyveytool_games::{
     Game,
-    eldenring::{self, motion::PHYSICK},
+    eldenring::{self, casts::Cast, motion::PHYSICK},
 };
 use veyveytool_storage::{Fights, FoughtBoss};
 
@@ -73,6 +74,8 @@ pub struct Story {
     pub(super) broken: Broken,
     /// Each boss with a time from when until when it was alive, in order.
     alive: Vec<(u32, Ticks, Ticks)>,
+    /// When each phase was first noticed, see [`cast::begins`].
+    begins: Vec<(usize, Ticks)>,
     /// Whether the player had No Death on at any time.
     pub no_death: bool,
     /// Whether hits happened that weren't read.
@@ -91,7 +94,11 @@ const NOTED: Ticks = 2_000_000;
 const OTHERS: usize = 20;
 
 impl Story {
-    fn new(mut events: Vec<Timed>) -> Self {
+    /// `cast` is who can belong to the boss.
+    fn new(mut events: Vec<Timed>, cast: &Cast) -> Self {
+        cast::join(cast, &mut events);
+        let begins = cast::begins(cast, &events);
+        let alive = alive(&events, cast);
         let [distances, stance, stamina] = [Value::Distance, Value::Stance, Value::Stamina]
             .map(|value| Track::new(&events, value));
         let hands = hands(&events);
@@ -136,7 +143,8 @@ impl Story {
             forced,
             samples: HashMap::new(),
             broken,
-            alive: alive(&events, &marks),
+            alive,
+            begins,
             no_death,
             missing,
             marks,
@@ -319,30 +327,53 @@ fn bosses(events: &[Timed]) -> impl Iterator<Item = (u32, u32)> {
 
 /// When each boss was alive. A form can go away with health left when the next one
 /// comes, and then it does nothing anymore.
-fn alive(events: &[Timed], marks: &[Noted]) -> Vec<(u32, Ticks, Ticks)> {
+///
+/// A boss comes when its health bar does. Where somebody fights without having one, the
+/// bars don't tell who is there, and it comes when it first does something.
+fn alive(events: &[Timed], cast: &Cast) -> Vec<(u32, Ticks, Ticks)> {
     let mut acted: HashMap<u32, Ticks> = HashMap::new();
+    let mut barred: HashSet<u32> = HashSet::new();
     for timed in events {
-        if let Event::Act { thing, .. } | Event::Animation { thing, .. } = timed.event {
-            acted.insert(thing, timed.at);
-        }
-    }
-    let mut came: Vec<(u32, Ticks)> = Vec::new();
-    let mut alive: Vec<(u32, Ticks, Ticks)> = Vec::new();
-    for noted in marks {
-        match noted.mark {
-            Mark::Bar { thing, .. } if came.iter().all(|(other, _)| *other != thing) => {
-                came.push((thing, noted.at));
-                alive.push((thing, noted.at, Ticks::MAX));
+        match timed.event {
+            Event::Act { thing, .. } | Event::Animation { thing, .. } => {
+                acted.insert(thing, timed.at);
             }
-            Mark::Down { thing, down } => {
-                let last = alive.iter_mut().rfind(|(other, ..)| *other == thing);
-                match last {
-                    Some((_, _, until)) if down => *until = noted.at.min(*until),
-                    Some(_) if !down => alive.push((thing, noted.at, Ticks::MAX)),
-                    _ => {}
-                }
+            Event::Mark(Mark::Bar { thing, .. }) => {
+                barred.insert(thing);
             }
             _ => {}
+        }
+    }
+    let bodies = bosses(events).filter(|(_, param)| cast.is_body(*param));
+    let bodies: HashSet<u32> = bodies.map(|(thing, _)| thing).collect();
+    let by_acts = !bodies.is_subset(&barred);
+    let mut came: Vec<(u32, Ticks)> = Vec::new();
+    let mut alive: Vec<(u32, Ticks, Ticks)> = Vec::new();
+    for timed in events {
+        let (thing, down) = match timed.event {
+            Event::Mark(Mark::Bar { thing, .. }) if !by_acts => (thing, None),
+            Event::Act { thing, .. } if by_acts && bodies.contains(&thing) => (thing, None),
+            Event::Mark(Mark::Down { thing, down }) => (thing, Some(down)),
+            Event::Changed {
+                thing,
+                value: Value::Hp,
+                now,
+                ..
+            } if bodies.contains(&thing) && !barred.contains(&thing) => (thing, Some(now <= 0)),
+            _ => continue,
+        };
+        let Some(down) = down else {
+            if came.iter().all(|(other, _)| *other != thing) {
+                came.push((thing, timed.at));
+                alive.push((thing, timed.at, Ticks::MAX));
+            }
+            continue;
+        };
+        let last = alive.iter_mut().rfind(|(other, ..)| *other == thing);
+        match last {
+            Some((_, _, until)) if down => *until = timed.at.min(*until),
+            Some((_, _, Ticks::MAX)) | None => {}
+            Some(_) => alive.push((thing, timed.at, Ticks::MAX)),
         }
     }
     for (thing, from, until) in &mut alive {
@@ -382,6 +413,8 @@ pub struct Entry {
     /// Unix time in milliseconds.
     pub began_at: i64,
     pub summary: Summary,
+    /// The phases it got to. One when they aren't known.
+    pub phases: Vec<Phase>,
     pub fatal: Option<Fatal>,
     /// How often the player was hit, several hits of one attack counted once.
     pub hits: usize,
@@ -430,10 +463,11 @@ impl Entry {
         attempt::played(&self.story.marks, self.summary.start, at)
     }
 
-    /// Which phase was going on at some moment, the first one is 0.
+    /// The place of the phase that was going on at some moment, see [`Book::phases`].
     pub fn phase(&self, at: Ticks) -> usize {
-        let phases = &self.summary.verdict.phases;
-        phases.partition_point(|phase| phase.began <= at).max(1) - 1
+        let begun = self.phases.partition_point(|phase| phase.began <= at);
+        let phase = self.phases.get(begun.max(1) - 1);
+        phase.map_or(0, |phase| phase.place)
     }
 
     /// Every time that one of `rules` was broken, in order.
@@ -463,12 +497,11 @@ pub struct Book {
     pub category_sizes: HashMap<i64, i64>,
     /// Oldest first.
     pub entries: Vec<Entry>,
-    /// How many phases the boss has, as far as anyone got. 1 when they can't be told
-    /// apart.
-    pub phases: usize,
-    /// The NPC parameter of the form it has in each of them, when that is another one
-    /// every time.
-    pub phase_forms: Option<Vec<u32>>,
+    /// What the phases of the boss are called, as far as anyone got. Fewer than two when
+    /// they can't be told apart.
+    pub phases: Vec<String>,
+    /// The NPC parameters of the forms that attacked in each of them.
+    pub forms_in: Vec<BTreeSet<u32>>,
     /// How many bosses were alive at the same time in any of the fights, at most.
     pub together: usize,
     /// What the game's files say about each form, see [`Self::learn`].
@@ -504,12 +537,20 @@ impl Book {
         }
         rules
     }
+
+    /// The one form that attacked in each phase, when there is one and no other phase
+    /// has it too.
+    pub fn phase_forms(&self) -> Option<Vec<u32>> {
+        let only = |forms: &BTreeSet<u32>| forms.first().copied().filter(|_| forms.len() == 1);
+        let forms: Vec<u32> = self.forms_in.iter().map(only).collect::<Option<_>>()?;
+        let different: HashSet<&u32> = forms.iter().collect();
+        (forms.len() > 1 && different.len() == forms.len()).then_some(forms)
+    }
 }
 
-/// The one form that attacked in each phase, when there is one and no other phase has
-/// it too.
-fn phase_forms(entries: &[Entry], phases: usize) -> Option<Vec<u32>> {
-    let mut forms = vec![HashSet::new(); phases];
+/// The forms that attacked in each phase.
+fn forms_in(entries: &[Entry], phases: usize) -> Vec<BTreeSet<u32>> {
+    let mut forms = vec![BTreeSet::new(); phases];
     for entry in entries {
         let bosses: HashMap<u32, u32> = entry.story.bosses().collect();
         for one in &entry.story.uses {
@@ -518,13 +559,7 @@ fn phase_forms(entries: &[Entry], phases: usize) -> Option<Vec<u32>> {
             }
         }
     }
-    let only = |forms: &HashSet<u32>| {
-        let one = forms.iter().next().copied();
-        one.filter(|_| forms.len() == 1)
-    };
-    let forms: Vec<u32> = forms.iter().map(only).collect::<Option<_>>()?;
-    let different: HashSet<&u32> = forms.iter().collect();
-    (phases > 1 && different.len() == phases).then_some(forms)
+    forms
 }
 
 /// Reads the fights against `boss`, or against the last boss that was fought.
@@ -571,6 +606,8 @@ pub fn load(
         key(&before.boss) == key(&boss)
     });
     let forms = same.map_or(HashMap::new(), |before| before.forms.clone());
+    let cast = (boss.as_ref()).map_or_else(Cast::default, |boss| cast::of(game, &boss.key));
+    let signs = cast.effects();
     let entries = attempts
         .into_iter()
         .zip(summaries)
@@ -578,7 +615,7 @@ pub fn load(
             // One that isn't complete can still grow, in another window.
             let story = match known.get(&attempt.id) {
                 Some(story) if attempt.complete => Arc::clone(story),
-                _ => Arc::new(Story::new(fights.outline(attempt.id)?)),
+                _ => Arc::new(Story::new(fights.outline(attempt.id, &signs)?, &cast)),
             };
             let failed = match summary.verdict.failed {
                 Some((_, Cause::Contact(place))) => {
@@ -594,6 +631,7 @@ pub fn load(
                 mode: attempt.header.mode,
                 category: attempt.header.category,
                 began_at: attempt.header.began_at,
+                phases: attempt::phases(&attempt.marks, &story.begins, summary.verdict.over),
                 summary,
                 fatal: None,
                 hits: 0,
@@ -622,8 +660,11 @@ pub fn load(
         Some(before) => Arc::clone(&before.others),
         None => Arc::new(others(fights, game, &bosses, boss.as_ref(), current)?),
     };
-    let phases = entries.iter().map(|one| one.summary.verdict.phases.len());
-    let phases = phases.max().unwrap_or(1).max(1);
+    let reached = entries.iter().flat_map(|one| &one.phases);
+    let reached = reached.map(|phase| phase.place + 1).max().unwrap_or(0);
+    let mut phases = cast.phases();
+    phases.truncate(reached);
+    let forms_in = forms_in(&entries, reached.max(1));
     let (database, movement) = fights.size()?;
     Ok(Book {
         bosses,
@@ -632,7 +673,7 @@ pub fn load(
         categories,
         category_sizes: fights.category_sizes()?,
         phases,
-        phase_forms: phase_forms(&entries, phases),
+        forms_in,
         together: (entries.iter().map(|entry| entry.story.most_alive()))
             .max()
             .unwrap_or(0),
@@ -657,12 +698,15 @@ fn others(
         .iter()
         .filter(|other| Some(&other.key) != boss.map(|boss| &boss.key));
     for other in others {
+        let cast = cast::of(game, &other.key);
+        let signs = cast.effects();
         let attempts = fights.attempts(game, &other.key)?;
         let attempts = attempts.iter().rev().filter(|one| Some(one.id) != current);
         let mut against: HashMap<Move, Samples> = HashMap::new();
         for attempt in attempts.take(left) {
             left -= 1;
-            for (one, samples) in Story::new(fights.outline(attempt.id)?).samples {
+            let story = Story::new(fights.outline(attempt.id, &signs)?, &cast);
+            for (one, samples) in story.samples {
                 against.entry(one).or_default().join(&samples);
             }
         }
@@ -707,11 +751,15 @@ pub fn met(
     let entries = book.iter().flat_map(|book| &book.entries);
     let read: HashMap<i64, &Arc<Story>> = entries.map(|one| (one.id, &one.story)).collect();
     let boss = boss.key();
+    let cast = cast::of(game, &boss);
+    let signs = cast.effects();
     let mut acts = HashMap::new();
     for attempt in fights.attempts(game, &boss)? {
         match read.get(&attempt.id) {
             Some(story) if attempt.complete => story.count_acts(param, &mut acts),
-            _ => Story::new(fights.outline(attempt.id)?).count_acts(param, &mut acts),
+            _ => {
+                Story::new(fights.outline(attempt.id, &signs)?, &cast).count_acts(param, &mut acts)
+            }
         }
     }
     Ok(Some(Met { boss, acts }))
@@ -797,7 +845,7 @@ pub enum What {
     Stagger,
     /// The boss didn't attack.
     Pause,
-    /// A phase began, counted from 1.
+    /// A phase began, by its place in [`Book::phases`].
     Phase(usize),
     Failed(Fatal),
     Died,
@@ -924,13 +972,7 @@ fn hands(events: &[Timed]) -> Vec<(Ticks, Hands)> {
 
 /// `events` in the lines that a reader follows.
 pub(super) fn moments(events: &[Timed], entry: &Entry) -> Vec<Moment> {
-    let bosses: HashSet<u32> = events
-        .iter()
-        .filter_map(|timed| match &timed.event {
-            Event::Thing(thing) if thing.kind == Kind::Boss => Some(thing.number),
-            _ => None,
-        })
-        .collect();
+    let bosses: HashSet<u32> = entry.story.bosses().map(|(thing, _)| thing).collect();
     let line = |at, what| Moment {
         at,
         what,
@@ -1000,12 +1042,7 @@ pub(super) fn moments(events: &[Timed], entry: &Entry) -> Vec<Moment> {
     moments.extend(between.into_values());
     let verdict = &entry.summary.verdict;
     moments.extend(
-        verdict
-            .phases
-            .iter()
-            .enumerate()
-            .skip(1)
-            .map(|(place, phase)| line(phase.began, What::Phase(place + 1))),
+        (entry.phases.iter().skip(1)).map(|phase| line(phase.began, What::Phase(phase.place))),
     );
     if let (Some((at, _)), Some(fatal)) = (verdict.failed, entry.fatal) {
         moments.push(line(at, What::Failed(fatal)));

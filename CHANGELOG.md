@@ -6,8 +6,18 @@ since your build.
 
 ## Unreleased
 
+### Added
+
+- Boss stats knows the phases of over 30 bosses, which so far was only Morgott
+  and Maliketh: their times, and what the boss does in each, like Malenia's
+  second phase or Fire Giant's 1.5. Fights that were recorded before have them
+  too.
+
 ### Fixed
 
+- Boss stats counts the attacks of the first form of the Fire Giant. The same
+  goes for other bosses whose health bar belongs to someone else, like the
+  Godskin Duo, and for the serpents of Messmer.
 - The flowcharts leave out no more values that a script works out once and uses
   in several places, such as the odds behind some of Malenia's follow-ups.
 - The flowcharts of Dark Souls III and Elden Ring know how big a boss is, so

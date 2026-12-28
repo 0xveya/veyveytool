@@ -1,11 +1,11 @@
 //! Recorded fights as JSON, for `veyveytool agent`.
-use super::{State, Status, summary};
+use super::{State, Status, cast, summary};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use veyveytool_fights::{
     Ticks,
-    attempt::Cause,
-    record::{Event, Mode, Timed},
+    attempt::{self, Cause, Verdict},
+    record::{Event, Mode, Timed, for_judging},
 };
 use veyveytool_games::Game;
 
@@ -60,6 +60,21 @@ pub(crate) fn list(game: Game, boss: Option<&str>) -> Result<Value> {
         .find(|boss| boss.key == wanted || boss.name.eq_ignore_ascii_case(wanted))
         .with_context(|| format!("No recorded fights against {wanted:?}"))?;
     let categories = fights.categories()?;
+    let cast = cast::of(game, &boss.key);
+    let names = cast.phases();
+    let signs = cast.effects();
+    let phases = |id, verdict: &Verdict| -> Result<Vec<Value>> {
+        if names.is_empty() {
+            return Ok(Vec::new());
+        }
+        let events = fights.outline(id, &signs)?;
+        let begins = cast::begins(&cast, &events);
+        let phases = attempt::phases(&for_judging(&events).0, &begins, verdict.over);
+        let named = phases
+            .iter()
+            .map(|phase| json!({ "name": names[phase.place], "length": seconds(phase.length) }));
+        Ok(named.collect())
+    };
     let attempts = fights.attempts(game, &boss.key)?;
     let attempts = attempts
         .iter()
@@ -87,7 +102,7 @@ pub(crate) fn list(game: Game, boss: Option<&str>) -> Result<Value> {
                 "boss_left": summary.boss_left,
                 "boss_left_failed": summary.boss_left_failed,
                 "hits": summary.hits,
-                "phases": verdict.phases.len(),
+                "phases": phases(attempt.id, verdict)?,
                 "complete": attempt.complete,
                 "movement_bytes": attempt.movement,
             }))

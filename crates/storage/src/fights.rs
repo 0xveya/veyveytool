@@ -487,28 +487,32 @@ impl Fights {
 
     /// Everything that happened in an attempt, by time.
     pub fn events(&self, attempt: i64) -> Result<Vec<Timed>> {
-        self.read_events(attempt, TABLES)
+        self.read_events(attempt, TABLES, &[])
     }
 
     /// What everyone did to each other in an attempt, by time: who took part, its
     /// marks, animations, contacts and acts, without the game's own records and what
     /// the AI remembered, and what is looked at to tell why things went as they did.
+    /// Of the effects on everyone but the player, it only has `effects`.
     /// Far quicker than all [`events`](Self::events).
-    pub fn outline(&self, attempt: i64) -> Result<Vec<Timed>> {
-        self.read_events(attempt, OUTLINE)
+    pub fn outline(&self, attempt: i64, effects: &[u32]) -> Result<Vec<Timed>> {
+        self.read_events(attempt, OUTLINE, effects)
     }
 
     fn read_events(
         &self,
         attempt: i64,
         tables: &'static [(&'static str, ReadEvent)],
+        effects: &[u32],
     ) -> Result<Vec<Timed>> {
         let pool = self.pool.clone();
+        let effects = format!("{effects:?}");
         self.runtime.run(async move {
             let mut tx = pool.begin().await?;
             let mut events: Vec<(i64, Timed)> = Vec::new();
             for (sql, read) in tables {
-                for row in sqlx::query(*sql).bind(attempt).fetch_all(&mut *tx).await? {
+                let query = sqlx::query(*sql).bind(attempt).bind(&effects);
+                for row in query.fetch_all(&mut *tx).await? {
                     events.push((
                         row.try_get("seq")?,
                         Timed {
@@ -759,13 +763,13 @@ const OUTLINE: &[(&str, ReadEvent)] = &[
         act,
     ),
     MISSED,
-    // Equipment, stamina and distance, the stance of everyone else, which weapon is
-    // in each hand, whether a Great Rune is active, No Death, the act that a boss is
+    // Equipment, stamina and distance, the health and stance of everyone else, which
+    // weapon is in each hand, whether a Great Rune is active, No Death, the act that a boss is
     // made to pick, and the status effects that build up on bosses. See [`Value`],
     // [`veyveytool_fights::record::Setup`] and [`veyveytool_fights::record::Tool`].
     (
         "SELECT * FROM changed WHERE attempt = ? AND (value IN (9, 17, 18) \
-         OR value IN (4, 20) AND thing <> 0 OR value = 14 AND detail IN (13, 17, 18) \
+         OR value IN (1, 2, 4, 20) AND thing <> 0 OR value = 14 AND detail IN (13, 17, 18) \
          OR value = 12 AND detail IN (1, 12))",
         changed,
     ),
@@ -775,6 +779,12 @@ const OUTLINE: &[(&str, ReadEvent)] = &[
         "SELECT * FROM changed WHERE attempt = ?1 AND value = 5 AND thing = 0 \
          AND detail IN (SELECT detail FROM changed WHERE attempt = ?1 AND value = 5 \
          AND thing = 0 GROUP BY detail HAVING count(*) <= 40)",
+        changed,
+    ),
+    // The effects on bosses that were asked for, as JSON.
+    (
+        "SELECT * FROM changed WHERE attempt = ?1 AND value = 5 AND thing <> 0 \
+         AND detail IN (SELECT value FROM json_each(?2))",
         changed,
     ),
 ];

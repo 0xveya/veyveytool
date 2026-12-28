@@ -518,7 +518,9 @@ impl Desktop {
                 .map(|(fewest, most)| parts_name(fewest, most)),
         );
         let phase = attack.phase.filter(|_| self.fights.phase.is_none());
-        about.extend(phase.map(|phase| format!("phase {}", phase + 1)));
+        let phases = self.fights.book.iter().flat_map(|book| &book.phases);
+        let phase = phase.and_then(|phase| phases.into_iter().nth(phase));
+        about.extend(phase.map(|phase| phase.replacen("Phase", "phase", 1)));
         // The last part of a combo tells it from others that begin the same.
         let last = match attack.versions.first() {
             Some(version) => version.attacks.last(),
