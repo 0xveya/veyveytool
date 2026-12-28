@@ -36,6 +36,7 @@ since your build.
   in marked. So has the fight in Bosses & AI while it follows the game.
 - Soul of Cinder’s form changes keep the roll and move weights for each branch.
 - Dark Souls II charts show state transitions, guarded commands and attack numbers.
+- Dark Souls Remastered charts link acts written inside the move picker to their attacks.
 
 ### Changed
 

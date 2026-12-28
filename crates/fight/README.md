@@ -8,6 +8,7 @@ The fight as a player sees it, from a decompiled battle script:
   applying a block to see the random roll for that path. Unresolved weights stay
   unknown. `tie_signals` takes the inspector’s animation effects. The opener
   and phase indices point to candidate gates, not inferred game state.
+  `Chart::inline_acts` links acts written inside Activate to their entry blocks.
 - `Fight::odds`: act odds for a `Situation` (distance, angle, boss HP, AI
   memory, assumed flags), by running `Activate` over its control-flow graph
   with probabilities; random rolls narrow per branch, so chained roll checks

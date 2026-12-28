@@ -309,3 +309,39 @@ fn an_excluded_effect_does_not_start_the_combo() {
         }
     ));
 }
+
+#[test]
+fn inline_acts_stop_before_the_common_tail() {
+    let chart = Chart::from_lua(&[page(
+        "Wolf_Activate",
+        vec![
+            block(
+                0,
+                &[
+                    "local Act01Per = 30",
+                    "local Act02Per = 70",
+                    "local roll = ai:GetRandam_Int(1, Act01Per + Act02Per)",
+                ],
+                branch("roll <= Act01Per", 1, 2),
+            ),
+            block(
+                1,
+                &["goal:AddSubGoal(GOAL_COMMON_Attack, 10, 3000)"],
+                Jump::Goto(3),
+            ),
+            block(
+                2,
+                &["goal:AddSubGoal(GOAL_COMMON_Attack, 10, 3001)"],
+                Jump::Goto(3),
+            ),
+            block(
+                3,
+                &["goal:AddSubGoal(GOAL_COMMON_SpinStep, 10, 6000)"],
+                Jump::Return,
+            ),
+        ],
+    )]);
+    assert_eq!(chart.inline_acts()[&2], Id { page: 0, block: 2 });
+    assert_eq!(chart.acts[&1].animations, [3000]);
+    assert_eq!(chart.acts[&2].animations, [3001]);
+}

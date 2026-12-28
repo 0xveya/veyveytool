@@ -310,7 +310,7 @@ impl<'a> Interp<'a> {
 
     /// `fate2 <= Act01Per + Act02Per` -> 2: the act an inline pick chain
     /// selects when this condition holds.
-    fn inline_act(cond: &str) -> Option<u32> {
+    pub(crate) fn inline_act(cond: &str) -> Option<u32> {
         let c = cond.trim().trim_end_matches(')').trim_end();
         if !c.contains("<=") && !c.contains('<') {
             return None;

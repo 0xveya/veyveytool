@@ -1,4 +1,4 @@
-use super::{Action, Chart, Condition, Exit, Signal};
+use super::{Action, Chart, Condition, Exit, Id, Page, Signal};
 use crate::act_number;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,7 +16,64 @@ impl Condition {
     }
 }
 
+impl Page {
+    fn reachable(&self, entry: usize) -> BTreeSet<usize> {
+        let mut todo = vec![entry];
+        let mut seen = BTreeSet::new();
+        while let Some(at) = todo.pop() {
+            if !seen.insert(at) {
+                continue;
+            }
+            if let Some(b) = self.blocks.get(&at) {
+                match b.exit {
+                    Exit::Branch { yes, no, .. } => todo.extend([yes, no]),
+                    Exit::Goto(next) => todo.push(next),
+                    Exit::Return => {}
+                }
+            }
+        }
+        seen
+    }
+
+    fn inline_pick(&self, at: usize) -> Option<(u32, usize, usize)> {
+        let Exit::Branch { tests, yes, no, .. } = &self.blocks.get(&at)?.exit else {
+            return None;
+        };
+        let [(_, test)] = tests.as_slice() else {
+            return None;
+        };
+        Some((crate::eval::Interp::inline_act(test)?, *yes, *no))
+    }
+
+    // Only the part exclusive to this choice belongs to the act. The joined
+    // tail often contains another roll for movement after any attack.
+    fn inline_paths(&self) -> impl Iterator<Item = (u32, usize, usize)> + '_ {
+        self.blocks
+            .keys()
+            .filter_map(|&at| self.inline_pick(at))
+            .flat_map(|(act, yes, no)| {
+                let last =
+                    self.inline_pick(no)
+                        .is_none()
+                        .then_some((act.saturating_add(1), no, yes));
+                std::iter::once((act, yes, no)).chain(last)
+            })
+    }
+}
+
 impl Chart {
+    /// Entry blocks for older scripts whose acts are written inside Activate.
+    pub fn inline_acts(&self) -> BTreeMap<u32, Id> {
+        let Some(page) = self.neutral else {
+            return BTreeMap::new();
+        };
+        self.pages[page]
+            .inline_paths()
+            .filter(|(act, ..)| self.acts.get(act).is_some_and(|a| a.page.is_none()))
+            .map(|(act, block, _)| (act, Id { page, block }))
+            .collect()
+    }
+
     pub(super) fn index(&mut self) {
         let mut watched = BTreeSet::new();
         let mut set = BTreeSet::new();
@@ -84,6 +141,28 @@ impl Chart {
                     && !act.animations.contains(&id)
                 {
                     act.animations.push(id);
+                }
+            }
+        }
+        if let Some(page) = self.neutral {
+            let p = &self.pages[page];
+            for (id, entry, other) in p.inline_paths() {
+                let Some(act) = self.acts.get_mut(&id).filter(|a| a.page.is_none()) else {
+                    continue;
+                };
+                for at in p.reachable(entry).difference(&p.reachable(other)) {
+                    if let Some(b) = p.blocks.get(at) {
+                        for step in &b.steps {
+                            if let Action::Goal {
+                                animation: Some(id),
+                                ..
+                            } = step.action
+                                && !act.animations.contains(&id)
+                            {
+                                act.animations.push(id);
+                            }
+                        }
+                    }
                 }
             }
         }
