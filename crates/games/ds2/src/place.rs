@@ -7,6 +7,7 @@ use {
         travel, utility,
     },
     anyhow::{Result, ensure},
+    veyveytool_game::position::Position,
     veyveytool_memory::sys::{read, write},
 };
 
@@ -35,6 +36,34 @@ impl Place {
             "Position unavailable"
         );
         Ok(place)
+    }
+
+    /// The same as a position to keep. Characters stand upright, so the way
+    /// they face is all of their turn.
+    pub fn position(&self) -> Position {
+        let [x, y, z, _] = self.warp_to;
+        let [_, turned, _, w] = self.turned;
+        Position {
+            block: self.map,
+            at: [x, y, z],
+            angle: 2. * turned.atan2(w),
+        }
+    }
+
+    /// Where a kept position is, seen from here.
+    pub fn of_position(&self, to: Position) -> Self {
+        let [x, y, z] = to.at;
+        let (sin, cos) = (to.angle / 2.).sin_cos();
+        let warp_to = [x, y, z, 1.];
+        // Both are the same directions, only from another origin.
+        let at = [0, 1, 2].map(|axis| self.at[axis] + warp_to[axis] - self.warp_to[axis]);
+        Self {
+            map: to.block,
+            at: [at[0], at[1], at[2], self.at[3]],
+            forward: [to.angle.sin(), 0., to.angle.cos(), 0.],
+            warp_to,
+            turned: [0., sin, 0., cos],
+        }
     }
 
     /// Bring the player there, with a warp when it's another area.

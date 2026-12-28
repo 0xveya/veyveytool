@@ -10,6 +10,9 @@ since your build.
 
 - ERTool's builds and grace profiles open in Items and Travel, like the files of
   TarnishedTool and SilkySouls. What is here already doesn't come twice.
+- Positions with a name, in Travel: save where you stand, and go back there from
+  anywhere, in all four games. ERTool's saved positions and the custom warps of
+  TarnishedTool, SilkySouls 2 and 3 open there too.
 
 ### Changed
 
@@ -32,6 +35,7 @@ since your build.
 - Large folders of game files list faster.
 - Loadouts in Elden Ring can have a weapon with an affinity and its own skill,
   without an Ash of War.
+- Dark Souls III: a saved position works from another area too, with a warp.
 
 ## 0.7.2 — 2026-12-30
 

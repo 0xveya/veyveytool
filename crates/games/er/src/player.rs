@@ -23,7 +23,8 @@ use {
     anyhow::Context,
     strum::Display,
     veyveytool_game::{
-        command::StatCommand, toggle_command, unit_command, value_command, value_command_set,
+        command::StatCommand, position::Position, toggle_command, unit_command, value_command,
+        value_command_set,
     },
     veyveytool_memory::asm::{BYTE, DWORD},
     veyveytool_memory::{
@@ -662,14 +663,7 @@ toggle_command!(NoRuneArcLoss {
     set(state): { crate::scanned::NO_RUNE_ARC_LOSS.set(state) }
 });
 
-#[derive(Clone, Copy)]
-struct SavedPosition {
-    block: u32,
-    map: [f32; 3],
-    angle: f32,
-}
-
-static POSITIONS: std::sync::Mutex<[Option<SavedPosition>; 2]> = std::sync::Mutex::new([None; 2]);
+static POSITIONS: std::sync::Mutex<[Option<Position>; 2]> = std::sync::Mutex::new([None; 2]);
 
 /// Whether positions in two map blocks can be compared through [`absolute`]:
 /// the tiles of one overworld can, any other block only with itself.
@@ -691,29 +685,29 @@ fn absolute(map: [f32; 3], block: u32) -> [f32; 3] {
     }
 }
 
-fn save_position(slot: usize) -> anyhow::Result<()> {
+/// Where the player stands.
+pub fn here() -> anyhow::Result<Position> {
     crate::utils::player_loaded_check()?;
-    let block = player()?.block_id()?;
-    let saved = SavedPosition {
-        block,
-        map: map_coords()?,
-        angle: map_angle()?,
-    };
-    POSITIONS.lock().unwrap_or_else(|e| e.into_inner())[slot] = Some(saved);
+    let (block, at) = position()?;
+    let angle = map_angle()?;
+    Position { block, at, angle }.check()
+}
+
+fn save_position(slot: usize) -> anyhow::Result<()> {
+    POSITIONS.lock().unwrap_or_else(|e| e.into_inner())[slot] = Some(here()?);
     Ok(())
 }
 
 /// Moves the player within the same area; anywhere else warps there, which
 /// takes a loading screen.
-fn restore_position(slot: usize) -> anyhow::Result<()> {
+pub fn go_to(saved: Position) -> anyhow::Result<()> {
     crate::utils::player_loaded_check()?;
-    let saved = POSITIONS.lock().unwrap_or_else(|e| e.into_inner())[slot]
-        .ok_or_else(|| anyhow::anyhow!("No saved position"))?;
+    let saved = saved.check()?;
     let block = player()?.block_id()?;
     if !share_space(block, saved.block) {
-        return crate::travel::warp_and_wait(saved.block as i32, saved.map, saved.angle);
+        return crate::travel::warp_and_wait(saved.block as i32, saved.at, saved.angle);
     }
-    let to = absolute(saved.map, saved.block);
+    let to = absolute(saved.at, saved.block);
     let from = absolute(map_coords()?, block);
     let delta = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
     let coords = body_coords()?;
@@ -727,6 +721,11 @@ fn restore_position(slot: usize) -> anyhow::Result<()> {
         saved.angle,
     )?;
     Ok(())
+}
+
+fn restore_position(slot: usize) -> anyhow::Result<()> {
+    let saved = POSITIONS.lock().unwrap_or_else(|e| e.into_inner())[slot];
+    go_to(saved.context("No saved position")?)
 }
 
 unit_command!(SavePosition { save_position(0) });

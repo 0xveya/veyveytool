@@ -1,4 +1,4 @@
-//! Item loadouts (Items) and grace or bonfire presets (Travel).
+//! Item loadouts (Items), and grace or bonfire presets and positions (Travel).
 use super::*;
 use gpui::component::menu::DropdownMenu as _;
 use veyveytool_core::library::presets::{Command, Edit, Kind, Presets, Shelf};
@@ -13,6 +13,9 @@ pub(in crate::app) enum PresetAction {
     Remove(Shelf, usize),
     Run(Shelf),
     Delete(Shelf),
+    GoTo(Shelf, String),
+    /// Deletes one the second time.
+    Forget(Shelf, String),
     ImportFile(Shelf),
     Paste(Shelf),
     ExportFile(Shelf),
@@ -24,6 +27,7 @@ fn file_name(shelf: Shelf) -> &'static str {
         // What TarnishedTool calls them.
         (Game::EldenRing, Kind::Loadout) => "CustomLoadouts.json",
         (Game::EldenRing, Kind::Graces) => "GracePresets.json",
+        (_, Kind::Positions) => "CustomWarps.json",
         (_, Kind::Loadout) => "Loadouts.json",
         (_, Kind::Graces) => "BonfirePresets.json",
     }
@@ -65,6 +69,11 @@ impl Desktop {
         self.preset_edit(shelf.game, Edit::Import(shelf.kind, text));
     }
 
+    /// Whether the next click deletes it.
+    fn is_deleting(&self, shelf: Shelf, name: &str) -> bool {
+        (self.presets.deleting.as_ref()).is_some_and(|(of, asked)| *of == shelf && asked == name)
+    }
+
     fn preset_edit(&mut self, game: Game, edit: Edit) {
         self.request(Request::Preset(game, Command::Edit(edit)));
     }
@@ -95,6 +104,10 @@ impl Desktop {
                     .take()
                     .map(|(_, name)| name.trim().to_owned())
                     .unwrap_or_default();
+                if shelf.kind == Kind::Positions {
+                    let command = Command::SavePosition(name);
+                    return self.request(Request::Preset(shelf.game, command));
+                }
                 self.choose_preset(shelf, name.clone());
                 self.preset_edit(shelf.game, Edit::Create(shelf.kind, name));
             }
@@ -121,6 +134,7 @@ impl Desktop {
                         }),
                     ),
                     Kind::Graces => Edit::AddGrace(name, index),
+                    Kind::Positions => return,
                 };
                 self.preset_edit(shelf.game, edit);
             }
@@ -138,7 +152,7 @@ impl Desktop {
                 let Some(name) = current(self, shelf) else {
                     return;
                 };
-                if self.presets.deleting.as_ref() != Some(&(shelf, name.clone())) {
+                if !self.is_deleting(shelf, &name) {
                     self.presets.deleting = Some((shelf, name));
                     cx.notify();
                     return;
@@ -146,6 +160,17 @@ impl Desktop {
                 self.presets.deleting = None;
                 self.presets.chosen.remove(&shelf);
                 self.presets.importing = None;
+                self.preset_edit(shelf.game, Edit::Delete(shelf.kind, name));
+            }
+            PresetAction::GoTo(shelf, name) => {
+                self.request(Request::Preset(shelf.game, Command::Run(shelf.kind, name)));
+            }
+            PresetAction::Forget(shelf, name) => {
+                if !self.is_deleting(shelf, &name) {
+                    self.presets.deleting = Some((shelf, name));
+                    return cx.notify();
+                }
+                self.presets.deleting = None;
                 self.preset_edit(shelf.game, Edit::Delete(shelf.kind, name));
             }
             PresetAction::Paste(shelf) => {
@@ -273,6 +298,125 @@ impl Desktop {
             .into_any_element()
     }
 
+    /// The positions of the game by area, each with a way there.
+    pub(super) fn positions_view(
+        &mut self,
+        context: FeatureContext,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let shelf = Shelf {
+            game: context.game,
+            kind: Kind::Positions,
+        };
+        let mut places: Vec<_> = (self.stored(shelf).positions.iter())
+            .map(|place| (place.main_area.clone(), place.name.clone()))
+            .collect();
+        // The areas in alphabetical order, and what is in one as it was added.
+        places.sort_by(|(a, _), (b, _)| a.cmp(b));
+        let is_attached =
+            self.snapshot.connection.is_some() && self.snapshot.game == Some(shelf.game);
+        let is_ready = is_attached && !self.is_working();
+        let header = row()
+            .gap_1()
+            .child(match places.len() {
+                0 => muted("No positions yet.").flex_1(),
+                1 => muted("1 position").flex_1(),
+                count => muted(format!("{count} positions")).flex_1(),
+            })
+            .child(self.icon_button(
+                format!("position-new-{:?}", shelf.game),
+                "add",
+                match is_attached {
+                    true => "Save where you stand".into(),
+                    false => format!("Attach to {} first", shelf.game),
+                },
+                Action::Preset(PresetAction::New(shelf)),
+                is_ready,
+                cx,
+            ))
+            .child(preset_menu(shelf, cx));
+        let draft = (self.presets.draft.clone())
+            .filter(|(of, _)| *of == shelf)
+            .map(|(_, draft)| self.preset_draft_row(context, shelf, draft, window, cx));
+        let mut list = column();
+        let mut area = None;
+        for (index, (of, name)) in places.into_iter().enumerate() {
+            if area.as_ref() != Some(&of) {
+                list = list.child(muted(of.clone()).pt_1().truncate());
+                area = Some(of);
+            }
+            list = list.child(self.position_row(shelf, index, name, is_ready, cx));
+        }
+        let id = format!("positions-{:?}", shelf.game);
+        let scroll = self.ui.scrolls.entry(id.clone()).or_default().clone();
+        let list = div()
+            .id(SharedString::from(id))
+            .h_full()
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .child(list);
+        column()
+            .size_full()
+            .gap_2()
+            .px_3()
+            .py_1()
+            .child(header)
+            .children(draft)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(list)
+                    .vertical_scrollbar(&scroll),
+            )
+            .into_any_element()
+    }
+
+    fn position_row(
+        &self,
+        shelf: Shelf,
+        index: usize,
+        name: String,
+        is_ready: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let is_deleting = self.is_deleting(shelf, &name);
+        let (look, tip) = match is_deleting {
+            true => ("check", format!("Click again to delete {name}")),
+            false => ("delete", format!("Delete {name}")),
+        };
+        let go = Action::Preset(PresetAction::GoTo(shelf, name.clone()));
+        let forget = Action::Preset(PresetAction::Forget(shelf, name.clone()));
+        row()
+            .min_h(dp(ROW_HEIGHT))
+            .gap_1()
+            .child(label(name.clone()).truncate().flex_1().min_w_0())
+            .child(
+                self.icon_button(
+                    format!("position-go-{index}"),
+                    "travel",
+                    format!("Go to {name}"),
+                    go,
+                    is_ready,
+                    cx,
+                )
+                .xsmall(),
+            )
+            .child(
+                self.icon_button(
+                    format!("position-delete-{index}"),
+                    look,
+                    tip,
+                    forget,
+                    !self.is_working(),
+                    cx,
+                )
+                .xsmall(),
+            )
+    }
+
     /// The choice of preset, with the buttons to make, delete and share one.
     fn preset_header(
         &mut self,
@@ -295,7 +439,7 @@ impl Desktop {
                 selected,
                 match shelf.kind {
                     Kind::Loadout => "Choose a loadout",
-                    Kind::Graces => "Choose a preset",
+                    Kind::Graces | Kind::Positions => "Choose a preset",
                 },
                 window,
                 cx,
@@ -311,8 +455,7 @@ impl Desktop {
                 cx,
             ))
             .when_some(current, |header, name| {
-                let confirming = (self.presets.deleting.as_ref())
-                    .is_some_and(|(of, asked)| *of == shelf && asked == name);
+                let confirming = self.is_deleting(shelf, name);
                 header.child(self.icon_button(
                     format!("preset-delete-{shelf:?}"),
                     if confirming { "check" } else { "delete" },
@@ -355,7 +498,10 @@ impl Desktop {
             .child(
                 self.button(
                     format!("preset-save-{shelf:?}"),
-                    "Create",
+                    match shelf.kind {
+                        Kind::Positions => "Save",
+                        Kind::Loadout | Kind::Graces => "Create",
+                    },
                     Action::Preset(PresetAction::Confirm(shelf)),
                     true,
                     cx,
@@ -440,6 +586,7 @@ impl Desktop {
             && match shelf.kind {
                 Kind::Loadout => feature.library == Library::Items,
                 Kind::Graces => feature.library == Library::Checkpoints,
+                Kind::Positions => false,
             };
         let attached = self.snapshot.connection.is_some() && self.snapshot.game == Some(shelf.game);
         let idle = !self.is_working();
@@ -456,7 +603,7 @@ impl Desktop {
                 .small()
                 .tooltip(match shelf.kind {
                     Kind::Loadout => "Add the selected item with its options".into(),
-                    Kind::Graces => format!("Add the selected {}", shelf.entry()),
+                    Kind::Graces | Kind::Positions => format!("Add the selected {}", shelf.entry()),
                 }),
             )
             .child(div().flex_1())
@@ -467,6 +614,7 @@ impl Desktop {
                         Kind::Loadout => "Spawn",
                         Kind::Graces if shelf.game == Game::DarkSouls2 => "Light",
                         Kind::Graces => "Unlock",
+                        Kind::Positions => "Go there",
                     },
                     Action::Preset(PresetAction::Run(shelf)),
                     attached && idle && has_entries,
@@ -493,7 +641,7 @@ fn preset_menu(shelf: Shelf, cx: &Context<Desktop>) -> impl IntoElement + use<> 
                 &desktop,
                 match (shelf.game, shelf.kind) {
                     (Game::EldenRing, _) => "Import TarnishedTool or ERTool file",
-                    (Game::DarkSouls2 | Game::DarkSouls3, Kind::Loadout) => {
+                    (Game::DarkSouls2 | Game::DarkSouls3, Kind::Loadout | Kind::Positions) => {
                         "Import SilkySouls file"
                     }
                     _ => "Import from file",

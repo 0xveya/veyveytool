@@ -569,7 +569,7 @@ fn stats_take_the_level_along() {
 }
 
 #[test]
-fn a_position_is_only_restored_in_its_own_area() {
+fn a_position_is_restored_in_its_own_area() {
     play(Version1_15_2, || {
         load();
         assert!(player::RestorePosition2.execute().is_err());
@@ -583,8 +583,10 @@ fn a_position_is_only_restored_in_its_own_area() {
             (0x1e01_0000, [1., 2., 3.], 0.5)
         );
         write::<u32>(at(PLAYER_CHR + 0x27_0000 + 0x4e8), 0x1f00_0000).unwrap();
-        let error = player::RestorePosition.execute().unwrap_err();
-        assert_eq!(error.to_string(), "This position is in another area");
+        // Elsewhere it takes a warp, which a made-up game can't do.
+        write(at(physics + 0x80), [50f32, 60., 70.]).unwrap();
+        assert!(player::RestorePosition.execute().is_err());
+        assert_eq!(player::position().unwrap().1, [50., 60., 70.]);
     });
 }
 

@@ -28,7 +28,8 @@ use {
     },
     strum::Display,
     veyveytool_game::{
-        command::StatCommand, toggle_command, unit_command, value_command, value_command_set,
+        command::StatCommand, position::Position, toggle_command, unit_command, value_command,
+        value_command_set,
     },
     veyveytool_memory::{
         address::{Address, ChainReadExt, Offset, POINTER},
@@ -411,6 +412,20 @@ fn save_position(slot: usize) -> anyhow::Result<()> {
     let place = Place::of(&mut *player()?)?;
     POSITIONS.lock().unwrap_or_else(PoisonError::into_inner)[slot] = Some(place);
     Ok(())
+}
+
+/// Where the player stands.
+pub fn here() -> anyhow::Result<Position> {
+    player_loaded_check()?;
+    Place::of(&mut *player()?)?.position().check()
+}
+
+/// Brings the player to a position, with a warp when it's in another area.
+pub fn go_to(saved: Position) -> anyhow::Result<()> {
+    player_loaded_check()?;
+    let saved = saved.check()?;
+    let here = Place::of(&mut *player()?)?;
+    here.of_position(saved).go()
 }
 
 fn restore_position(slot: usize) -> anyhow::Result<()> {

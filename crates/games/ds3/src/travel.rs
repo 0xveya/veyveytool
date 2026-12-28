@@ -6,10 +6,18 @@ use {
             code_cave::CaveAddr,
             module_offsets::{Function, Hook},
         },
-        resources::{ASM, bonfires::Bonfire, bosses::Boss},
+        resources::{
+            ASM,
+            bonfires::{BONFIRES, Bonfire},
+            bosses::Boss,
+        },
         utils::{dlc_check, player_loaded_check},
     },
-    veyveytool_game::warp::{TemporaryHook, wait_until},
+    anyhow::Context as _,
+    veyveytool_game::{
+        position::Position,
+        warp::{TemporaryHook, wait_until},
+    },
     veyveytool_memory::asm::DWORD,
     veyveytool_memory::{
         address::{POINTER, Pointer},
@@ -99,6 +107,55 @@ async fn bonfire_warp_with_coords(
     coords_hook.remove()?;
     angle_hook.remove()?;
     Ok(())
+}
+
+/// The bonfire a warp into each map block comes from (from SilkySouls3).
+const BLOCK_BONFIRES: &[(u32, u32)] = &[
+    (0x2800_0000, 4001951),
+    (0x1e00_0000, 3001950),
+    (0x1e01_0000, 3011950),
+    (0x2201_0000, 3411951),
+    (0x1f00_0000, 3101954),
+    (0x2100_0000, 3301956),
+    (0x2300_0000, 3501953),
+    (0x2600_0000, 3801956),
+    (0x2500_0000, 3701957),
+    (0x2700_0000, 3901950),
+    (0x2000_0000, 3201950),
+    (0x2900_0000, 4101950),
+    (0x2d00_0000, 4501951),
+    (0x3200_0000, 5001951),
+    (0x3300_0000, 5101952),
+    (0x3301_0000, 5111951),
+];
+
+fn bonfire_of(block: u32) -> Option<&'static Bonfire> {
+    let (_, id) = BLOCK_BONFIRES.iter().find(|(known, _)| *known == block)?;
+    BONFIRES.iter().find(|bonfire| bonfire.bonfire_id == *id)
+}
+
+/// What the bonfires call the area of a map block.
+pub fn area(block: u32) -> Option<&'static str> {
+    bonfire_of(block).map(|bonfire| bonfire.main_area)
+}
+
+/// Warps to a position in any area and returns when the warp is over. The
+/// caller may be on a runtime of its own, which can't wait inside itself.
+pub(crate) fn warp_and_wait(to: Position) -> anyhow::Result<()> {
+    let bonfire = bonfire_of(to.block).context("There is no way into this area")?;
+    dlc_check(bonfire.dlc)?;
+    let warp = || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()?
+            .block_on(bonfire_warp_with_coords(
+                bonfire.bonfire_id,
+                to.at,
+                to.angle,
+            ))
+    };
+    std::thread::scope(|scope| scope.spawn(warp).join())
+        .map_err(|_| anyhow::anyhow!("The warp panicked"))?
 }
 
 impl Bonfire {

@@ -342,8 +342,16 @@ impl State {
         Ok(())
     }
 
+    fn ensure_attached_to(&self, game: Game) -> Result<()> {
+        ensure!(
+            self.snapshot.connection.is_some() && self.game == game,
+            "Attach to {game} first"
+        );
+        self.ensure_ready()
+    }
+
     fn preset(&mut self, game: Game, command: library::presets::Command) -> Result<String> {
-        use library::presets::{Command, Presets, Shelf, Shelves};
+        use library::presets::{Command, Edit, Presets, Shelf, Shelves};
         match command {
             Command::Edit(edit) => {
                 let (presets, message) = library::presets::update(game, edit)?;
@@ -351,12 +359,13 @@ impl State {
                 self.presets_modified = Shelves::modified();
                 Ok(message)
             }
+            Command::SavePosition(name) => {
+                self.ensure_attached_to(game)?;
+                let edit = Edit::AddPosition(name, library::presets::here(game)?);
+                self.preset(game, Command::Edit(edit))
+            }
             Command::Run(kind, name) => {
-                ensure!(
-                    self.snapshot.connection.is_some() && self.game == game,
-                    "Attach to {game} first"
-                );
-                self.ensure_ready()?;
+                self.ensure_attached_to(game)?;
                 let presets = Presets::load(game)?;
                 let message = presets.run(Shelf { game, kind }, &name)?;
                 self.snapshot.presets.set(game, presets);

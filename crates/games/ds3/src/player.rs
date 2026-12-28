@@ -13,8 +13,8 @@ use {
     std::sync::{Mutex, PoisonError},
     strum::Display,
     veyveytool_game::{
-        code_switch::NumberSwitch, command::StatCommand, obj_ref::ObjGuard, toggle_command,
-        unit_command, value_command, value_command_set,
+        code_switch::NumberSwitch, command::StatCommand, obj_ref::ObjGuard, position::Position,
+        toggle_command, unit_command, value_command, value_command_set,
     },
     veyveytool_memory::{
         address::{Address, ChainReadExt},
@@ -288,26 +288,36 @@ pub fn position() -> anyhow::Result<(u32, [f32; 3], f32)> {
     Ok((block, at, angle))
 }
 
-type SavedPosition = (u32, [f32; 3], f32);
-static POSITIONS: Mutex<[Option<SavedPosition>; 2]> = Mutex::new([None; 2]);
+static POSITIONS: Mutex<[Option<Position>; 2]> = Mutex::new([None; 2]);
+
+/// Where the player stands.
+pub fn here() -> anyhow::Result<Position> {
+    player_loaded_check()?;
+    let (block, at, angle) = position()?;
+    Position { block, at, angle }.check()
+}
+
+/// Moves the player within the same area; anywhere else warps there, which
+/// takes a loading screen.
+pub fn go_to(saved: Position) -> anyhow::Result<()> {
+    player_loaded_check()?;
+    let saved = saved.check()?;
+    if player()?.block_id()? != saved.block {
+        return crate::travel::warp_and_wait(saved);
+    }
+    camera::move_player(saved.at)?;
+    camera::turn_player(saved.angle)
+}
 
 fn save_position(slot: usize) -> anyhow::Result<()> {
-    player_loaded_check()?;
-    let saved = position()?;
-    POSITIONS.lock().unwrap_or_else(PoisonError::into_inner)[slot] = Some(saved);
+    let here = here()?;
+    POSITIONS.lock().unwrap_or_else(PoisonError::into_inner)[slot] = Some(here);
     Ok(())
 }
 
 fn restore_position(slot: usize) -> anyhow::Result<()> {
-    player_loaded_check()?;
     let saved = POSITIONS.lock().unwrap_or_else(PoisonError::into_inner)[slot];
-    let (block, at, angle) = saved.context("No saved position")?;
-    ensure!(
-        player()?.block_id()? == block,
-        "This position is in another area"
-    );
-    camera::move_player(at)?;
-    camera::turn_player(angle)
+    go_to(saved.context("No saved position")?)
 }
 
 unit_command!(SavePosition { save_position(0) });

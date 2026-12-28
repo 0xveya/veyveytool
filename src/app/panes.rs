@@ -272,6 +272,7 @@ impl Desktop {
             Pane::Browser(BrowserPane::List) => self.browser_list(context, window, cx),
             Pane::Browser(BrowserPane::Detail) => self.browser_detail(context, window, cx),
             Pane::Browser(BrowserPane::Presets) => self.presets_view(context, window, cx),
+            Pane::Browser(BrowserPane::Positions) => self.positions_view(context, window, cx),
             Pane::Control(ControlPane::Target(panel)) => {
                 self.target_view(context, panel, window, cx)
             }

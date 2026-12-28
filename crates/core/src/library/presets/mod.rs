@@ -1,4 +1,4 @@
-//! Named item loadouts, and sets of graces or bonfires, of each game.
+//! Named item loadouts, sets of graces or bonfires, and positions of each game.
 //!
 //! Entries are stored by catalog name and flag, never by list index, and use
 //! TarnishedTool's JSON field names so its exported files import as they are.
@@ -6,6 +6,7 @@
 //! windows or the CLI never overwrite each other with stale copies.
 mod ertool;
 mod item;
+mod place;
 mod silky;
 mod site;
 #[cfg(test)]
@@ -15,12 +16,14 @@ use super::Action;
 use crate::{config, domain::Section, workspace::Context};
 use anyhow::{Context as _, Result, bail, ensure};
 pub use item::Item;
+pub use place::Place;
 use serde::{Deserialize, Serialize};
 pub use site::Site;
 use std::{
     collections::{HashMap, HashSet},
     time::SystemTime,
 };
+use veyveytool_game::position::Position;
 use veyveytool_games::{Game, eldenring as er};
 
 /// The file of every game that has presets.
@@ -47,6 +50,8 @@ pub enum Kind {
     /// Graces unlocked together (TarnishedTool's grace presets), or bonfires
     /// lit together.
     Graces,
+    /// Single positions to come back to (TarnishedTool's custom warps).
+    Positions,
 }
 
 /// The presets of one kind of one game.
@@ -75,7 +80,7 @@ impl Shelf {
     /// way to unlock them from outside.
     pub fn exists(self) -> bool {
         match self.kind {
-            Kind::Loadout => file(self.game).is_ok(),
+            Kind::Loadout | Kind::Positions => file(self.game).is_ok(),
             Kind::Graces => matches!(
                 self.game,
                 Game::DarkSouls2 | Game::DarkSouls3 | Game::EldenRing
@@ -88,6 +93,7 @@ impl Shelf {
             Kind::Loadout => "loadout",
             Kind::Graces if self.game != Game::EldenRing => "bonfire preset",
             Kind::Graces => "grace preset",
+            Kind::Positions => "position",
         }
     }
 
@@ -97,6 +103,7 @@ impl Shelf {
             Kind::Loadout => "item",
             Kind::Graces if self.game != Game::EldenRing => "bonfire",
             Kind::Graces => "grace",
+            Kind::Positions => "position",
         }
     }
 }
@@ -126,17 +133,21 @@ pub enum Edit {
     AddItem(String, Box<Action>),
     /// Add the grace or bonfire at this catalog index to a preset.
     AddGrace(String, usize),
+    /// Keep a position under this name.
+    AddPosition(String, Position),
     /// Merge a JSON export of this tool or TarnishedTool, SilkySouls'
-    /// `CustomLoadouts.csv`, or ERTool's `builds.txt` and `grace_profiles.txt`.
+    /// `CustomLoadouts.csv`, ERTool's `builds.txt` and `grace_profiles.txt`, or
+    /// the positions of any of them.
     Import(Kind, String),
 }
 
 /// The presets of one game.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Presets {
     pub loadouts: Vec<Loadout>,
     pub graces: Vec<Route>,
+    pub positions: Vec<Place>,
 }
 
 fn check_name(name: &str) -> Result<()> {
@@ -272,6 +283,7 @@ impl Presets {
         match kind {
             Kind::Loadout => self.loadouts.iter().map(|p| p.name.clone()).collect(),
             Kind::Graces => self.graces.iter().map(|p| p.name.clone()).collect(),
+            Kind::Positions => self.positions.iter().map(|p| p.name.clone()).collect(),
         }
     }
 
@@ -288,6 +300,7 @@ impl Presets {
                 .iter()
                 .find(|p| p.name == name)
                 .map(|p| p.graces.iter().map(Site::label).collect()),
+            Kind::Positions => None,
         }
     }
 
@@ -297,6 +310,7 @@ impl Presets {
         Ok(match kind {
             Kind::Loadout => serde_json::to_string_pretty(&self.loadouts)?,
             Kind::Graces => serde_json::to_string_pretty(&self.graces)?,
+            Kind::Positions => place::export(&self.positions)?,
         })
     }
 
@@ -316,6 +330,7 @@ impl Presets {
                         name: name.clone(),
                         graces: Vec::new(),
                     }),
+                    Kind::Positions => bail!("Save where you stand"),
                 }
                 Ok(format!("Created {name}"))
             }
@@ -324,6 +339,7 @@ impl Presets {
                 match kind {
                     Kind::Loadout => self.loadouts.retain(|p| p.name != name),
                     Kind::Graces => self.graces.retain(|p| p.name != name),
+                    Kind::Positions => self.positions.retain(|p| p.name != name),
                 }
                 ensure!(
                     self.names(kind).len() < before,
@@ -344,6 +360,7 @@ impl Presets {
                         ensure!(index < preset.graces.len(), "Choose an entry");
                         preset.graces.remove(index).name
                     }
+                    Kind::Positions => bail!("A position has no entries"),
                 };
                 Ok(format!("Removed {removed} from {name}"))
             }
@@ -366,8 +383,20 @@ impl Presets {
                 preset.graces.push(site);
                 Ok(message)
             }
+            Edit::AddPosition(name, position) => {
+                let name = name.trim();
+                check_name(name)?;
+                let name = unique(name, &self.position_names());
+                let message = format!("Saved {name}");
+                self.positions.push(Place::new(game, name, position));
+                Ok(message)
+            }
             Edit::Import(kind, json) => self.import(Shelf { game, kind }, &json),
         }
+    }
+
+    fn position_names(&self) -> Vec<&str> {
+        self.positions.iter().map(|p| &*p.name).collect()
     }
 
     fn loadout(&mut self, name: &str) -> Result<&mut Loadout> {
@@ -440,17 +469,43 @@ impl Presets {
                     merge_into(&mut self.graces, &name, sites, &mut merged);
                 }
             }
+            Kind::Positions => {
+                let places = merged.known(place::parse(game, text)?, |place| place.known(game));
+                for mut place in places.into_iter().flatten() {
+                    place.name = place.name.trim().into();
+                    if let Err(error) = check_name(&place.name) {
+                        merged.skipped.push(format!("{error:#}"));
+                        continue;
+                    }
+                    if self.positions.iter().any(|p| p.position == place.position) {
+                        merged.same += 1;
+                        continue;
+                    }
+                    place.name = unique(&place.name, &self.position_names());
+                    merged.added.push((place.name.clone(), 1));
+                    self.positions.push(place);
+                }
+            }
         }
         Ok(merged)
     }
 
-    /// Spawn a loadout or unlock a preset's graces in the attached game.
+    /// Spawn a loadout, unlock a preset's graces or go to a position in the
+    /// attached game.
     pub fn run(&self, shelf: Shelf, name: &str) -> Result<String> {
         let Shelf { game, kind } = shelf;
         if game == Game::EldenRing {
             er::utils::player_loaded_check()?;
         }
         match kind {
+            Kind::Positions => {
+                let mut positions = self.positions.iter();
+                let place = positions
+                    .find(|p| p.name == name)
+                    .with_context(|| format!("No position named {name}"))?;
+                place.go(game)?;
+                Ok(format!("At {name}"))
+            }
             Kind::Loadout => {
                 let preset = self
                     .loadouts
@@ -513,8 +568,15 @@ impl Presets {
 pub enum Command {
     /// Change the saved presets. No attachment needed.
     Edit(Edit),
-    /// Spawn a loadout or unlock a grace preset.
+    /// Spawn a loadout, unlock a grace preset or go to a position.
     Run(Kind, String),
+    /// Keep where the player stands under a name.
+    SavePosition(String),
+}
+
+/// Where the player stands in the attached game.
+pub fn here(game: Game) -> Result<Position> {
+    Place::here(game)
 }
 
 /// Load, apply `edit`, save; the file stays the one source of truth.
@@ -546,6 +608,7 @@ impl Shelves {
         static NONE: Presets = Presets {
             loadouts: Vec::new(),
             graces: Vec::new(),
+            positions: Vec::new(),
         };
         self.0.get(&game).unwrap_or(&NONE)
     }

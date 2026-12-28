@@ -352,3 +352,86 @@ fn ertools_other_names_are_items() {
         assert!(item.is_some_and(|item| item.name != *name), "{name}");
     }
 }
+
+fn position(block: u32) -> Position {
+    Position {
+        block,
+        at: [1.5, -2., 3.],
+        angle: 0.5,
+    }
+}
+
+#[test]
+fn positions_are_kept_by_name() {
+    let game = Game::EldenRing;
+    let mut presets = Presets::default();
+    let mut keep =
+        |name: &str| presets.apply(game, Edit::AddPosition(name.into(), position(0x0a00_0000)));
+    assert_eq!(keep(" Margit ").unwrap(), "Saved Margit");
+    assert_eq!(keep("Margit").unwrap(), "Saved Margit (2)");
+    assert!(keep(" ").is_err());
+    assert_eq!(presets.positions[0].main_area, "Stormveil Castle");
+    // The file, and an export that comes back.
+    let toml = toml::to_string_pretty(&presets).unwrap();
+    assert_eq!(toml::from_str::<Presets>(&toml).unwrap(), presets);
+    let kind = Kind::Positions;
+    let json = presets.export(kind).unwrap();
+    assert!(json.contains("\"BlockId\": 167772160"), "{json}");
+    presets
+        .apply(game, Edit::Delete(kind, "Margit (2)".into()))
+        .unwrap();
+    let mut copy = Presets::default();
+    let merged = copy.merge(Shelf { game, kind }, &json).unwrap();
+    assert_eq!((merged.added.len(), merged.same), (1, 1));
+    assert_eq!(copy, presets);
+}
+
+#[test]
+fn custom_warps_of_every_tool_import() {
+    let kind = Kind::Positions;
+    let names = |game, text: &str| {
+        let mut presets = Presets::default();
+        let merged = presets.merge(Shelf { game, kind }, text).unwrap();
+        let places: Vec<_> = (presets.positions.iter())
+            .map(|place| format!("{}: {}", place.main_area, place.name))
+            .collect();
+        (places, merged.skipped, presets.positions)
+    };
+    let tarnished = r#"{"My bosses": [{"IsDlc": false, "MainArea": "My bosses", "Name": "Fog",
+        "Position": {"BlockId": 167772160, "Coords": {"X": 1.5, "Y": -2, "Z": 3}, "Angle": 0.5}}]}"#;
+    let (places, _, kept) = names(Game::EldenRing, tarnished);
+    assert_eq!(places, ["My bosses: Fog"]);
+    assert_eq!(kept[0].position, position(0x0a00_0000).into());
+
+    let silky3 = r#"{"A": [
+        {"DlcRequirement": 0, "MainArea": "A", "Name": "Fog", "BonfireId": 4001951, "Position":
+         {"BlockId": 671088640, "CeremonyId": -1, "Coords": {"X": 1, "Y": 2, "Z": 3}, "Angle": 0}},
+        {"DlcRequirement": 0, "MainArea": "A", "Name": "Champion", "BonfireId": 4001953, "Position":
+         {"BlockId": 671088640, "CeremonyId": 40000010, "Coords": {"X": 1, "Y": 2, "Z": 3}, "Angle": 0}}]}"#;
+    let (places, skipped, _) = names(Game::DarkSouls3, silky3);
+    assert_eq!(places, ["A: Fog"]);
+    assert_eq!(skipped, ["Champion is in the Untended Graves"]);
+
+    let place = Place::new(Game::DarkSouls3, "Fog".into(), position(0x2800_0000));
+    assert_eq!(place.main_area, "Cemetery of Ash");
+
+    let silky2 = r#"[{"kind": "Direct", "area": "Majula", "name": "Pit", "mapId": 168034304,
+        "pos": [1, 2, 3, 1], "quat": [0, 0.70710677, 0, 0.70710677]},
+        {"kind": "Bonfire", "area": "Majula", "name": "Bonfire", "bonfireId": 4650}]"#;
+    let (places, skipped, kept) = names(Game::DarkSouls2, silky2);
+    assert_eq!(places, ["Majula: Pit"]);
+    assert_eq!(skipped, ["Bonfire has no position: Position unavailable"]);
+    let turned = kept[0].position().unwrap().angle;
+    assert!((turned - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
+
+    let ertool = "1.5,-2,3,0.5,167772160,Fog, left\r\nnonsense\r\n";
+    let (places, _, kept) = names(Game::EldenRing, ertool);
+    assert_eq!(places, ["Stormveil Castle: Fog, left"]);
+    assert_eq!(kept[0].position, position(0x0a00_0000).into());
+
+    let mut presets = Presets::default();
+    let mut read = |game, text| presets.merge(Shelf { game, kind }, text);
+    assert!(read(Game::EldenRing, "nonsense").is_err());
+    assert!(read(Game::DarkSouls3, ertool).is_err());
+    assert!(read(Game::EldenRing, LOADOUT).is_err());
+}

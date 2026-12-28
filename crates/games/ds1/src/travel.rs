@@ -5,7 +5,7 @@ use {
         player,
     },
     std::sync::Mutex,
-    veyveytool_game::{unit_command, value_command, warp::is_stopping},
+    veyveytool_game::{position, unit_command, value_command, warp::is_stopping},
     veyveytool_memory::{
         address::ChainReadExt,
         sys::{self, call::Arg, sys_error::SysResult},
@@ -116,6 +116,12 @@ pub fn restore_position(slot: usize) -> anyhow::Result<()> {
     );
     let position = saved.position;
     drop(guard);
+    go_to_position(position)
+}
+
+/// Moves the player within the same map; anywhere else warps there, which
+/// takes a loading screen.
+fn go_to_position(position: Position) -> anyhow::Result<()> {
     if block()? == position.block {
         return set_position(position);
     }
@@ -124,6 +130,29 @@ pub fn restore_position(slot: usize) -> anyhow::Result<()> {
         position.coords,
         position.angle,
     )
+}
+
+/// Where the player stands, to keep it.
+pub fn here() -> anyhow::Result<position::Position> {
+    ensure_character()?;
+    let Position {
+        coords,
+        angle,
+        block,
+    } = position()?;
+    let at = coords;
+    position::Position { block, at, angle }.check()
+}
+
+/// Brings the player to a position that was kept.
+pub fn go_to(saved: position::Position) -> anyhow::Result<()> {
+    ensure_character()?;
+    let saved = saved.check()?;
+    go_to_position(Position {
+        coords: saved.at,
+        angle: saved.angle,
+        block: saved.block,
+    })
 }
 
 /// Warps need a loaded character; say so instead of a null pointer.

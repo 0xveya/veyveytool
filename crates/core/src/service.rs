@@ -218,9 +218,13 @@ impl Request {
             Self::StartupSpawn(..) => "Startup spawn updated".into(),
             Self::Preset(game, library::presets::Command::Run(kind, name)) => match kind {
                 library::presets::Kind::Loadout => format!("Spawned {name}"),
+                library::presets::Kind::Positions => format!("At {name}"),
                 _ if *game == Game::DarkSouls2 => format!("Lit {name}"),
                 library::presets::Kind::Graces => format!("Unlocked {name}"),
             },
+            Self::Preset(_, library::presets::Command::SavePosition(name)) => {
+                format!("Saved {name}")
+            }
             Self::Preset(_, library::presets::Command::Edit(_)) => "Presets saved".into(),
             Self::CancelSpawn => "Cancelled spawning".into(),
             Self::Fights(action) => action.acknowledgement().into(),

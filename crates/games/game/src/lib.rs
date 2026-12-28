@@ -14,6 +14,7 @@ pub mod map_flags;
 pub mod obj_ref;
 pub mod phases;
 pub mod pointer_cache;
+pub mod position;
 pub mod restore;
 pub mod title_case;
 pub mod warp;

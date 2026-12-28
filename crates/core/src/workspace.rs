@@ -62,6 +62,8 @@ pub enum BrowserPane {
     Detail,
     /// Elden Ring loadouts (Items) or grace presets (Travel).
     Presets,
+    /// Positions with a name (Travel).
+    Positions,
 }
 /// The two halves of the Map feature; both also work in custom workspaces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
@@ -123,6 +125,7 @@ impl Pane {
             Self::Browser(BrowserPane::List) => "List",
             Self::Browser(BrowserPane::Detail) => "Details",
             Self::Browser(BrowserPane::Presets) => "Presets",
+            Self::Browser(BrowserPane::Positions) => "Positions",
             Self::Camera(CameraPane::Controls) => "Camera",
             Self::Camera(CameraPane::Paths) => "Keyframes",
             Self::Camera(CameraPane::Bindings) => "Bindings",
@@ -322,23 +325,38 @@ impl Feature {
             };
         }
         if matches!(self.context.section, Section::Travel | Section::Items) {
-            let detail = pane(Pane::Browser(BrowserPane::Detail));
-            return Layout::Split {
-                horizontal: false,
-                ratio: 0.6,
-                a: Box::new(pane(Pane::Browser(BrowserPane::List))),
-                b: Box::new(
-                    if crate::library::presets::Shelf::of(self.context).is_some() {
-                        Layout::Split {
-                            horizontal: true,
-                            ratio: 0.55,
-                            a: Box::new(detail),
-                            b: Box::new(pane(Pane::Browser(BrowserPane::Presets))),
-                        }
-                    } else {
-                        detail
-                    },
-                ),
+            use crate::library::presets::{Kind, Shelf};
+            let positions = Shelf {
+                game: self.context.game,
+                kind: Kind::Positions,
+            };
+            let has_positions = self.context.section == Section::Travel && positions.exists();
+            let below = [
+                Some(BrowserPane::Detail),
+                Shelf::of(self.context).map(|_| BrowserPane::Presets),
+                has_positions.then_some(BrowserPane::Positions),
+            ];
+            // Side by side, all as wide but the details.
+            let below = below.into_iter().flatten().map(Pane::Browser).rev();
+            let below = below.map(pane).reduce(|beside, one| Layout::Split {
+                horizontal: true,
+                ratio: if matches!(beside, Layout::Split { .. }) {
+                    0.3
+                } else {
+                    0.55
+                },
+                a: Box::new(one),
+                b: Box::new(beside),
+            });
+            let list = pane(Pane::Browser(BrowserPane::List));
+            return match below {
+                Some(below) => Layout::Split {
+                    horizontal: false,
+                    ratio: 0.6,
+                    a: Box::new(list),
+                    b: Box::new(below),
+                },
+                None => list,
             };
         }
         self.control_layout()

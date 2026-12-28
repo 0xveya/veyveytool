@@ -673,6 +673,7 @@ fn a_place_is_kept_with_its_area() {
         play(version, || {
             assert!(player::SavePosition.execute().is_err(), "no save");
             load();
+            write::<u32>(Data::MapId, MapId::Majula as u32).unwrap();
             assert!(player::RestorePosition2.execute().is_err(), "nothing yet");
             point(at(PLAYER) + chr::POSITION_CTRL, NODES);
             write(at(PLAYER) + chr::COORDS, [1f32, 2., 3., 1.]).unwrap();
@@ -683,6 +684,21 @@ fn a_place_is_kept_with_its_area() {
             assert_eq!(put, [1., 2., 3., 1., 0., 0., -1., 0.], "{version}");
             let flags = at(NODES) + chr::position_ctrl_offsets::FLAGS;
             assert_eq!(read::<u8>(flags).unwrap(), 3);
+            // Under a name it's kept as a warp has it, from another origin.
+            write(at(PLAYER) + chr::WARP_COORDS, [11f32, 12., 13., 1.]).unwrap();
+            write(
+                at(PLAYER) + chr::ROTATION,
+                [-1f32, 0., 0., 0., 0., 1., 0., 0.],
+            )
+            .unwrap();
+            let mut here = player::here().unwrap();
+            assert_eq!(here.at, [11., 12., 13.], "{version}");
+            here.at[0] += 5.;
+            here.angle = std::f32::consts::FRAC_PI_2;
+            player::go_to(here).unwrap();
+            let put = read::<[f32; 7]>(at(NODES)).unwrap();
+            assert_eq!(put[..5], [6., 2., 3., 1., 1.], "{version}");
+            assert!(put[6].abs() < 1e-6, "{version}");
             // Elsewhere it takes a warp, which a made-up game can't do.
             write::<u32>(Data::MapId, MapId::DarkChasmOfOld as u32).unwrap();
             write::<u8>(flags, 0).unwrap();
