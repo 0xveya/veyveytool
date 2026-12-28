@@ -22,8 +22,8 @@ mod places;
 mod tree;
 
 pub use tree::{
-    ActNode, Cause, Combo, ComboRange, ComboSide, First, Follow, Phase, Place, Plan, Range, Side,
-    Special, State, Tree, Zone, same_ranges,
+    ActNode, Cause, Combo, ComboRange, ComboSide, First, Follow, Idle, Phase, Place, Plan, Range,
+    Side, Special, State, Tree, Zone, same_ranges,
 };
 
 use eval::{Interp, Program, Val};

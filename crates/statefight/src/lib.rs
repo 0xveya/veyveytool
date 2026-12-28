@@ -22,7 +22,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use veyveytool_esd::Esd;
 use veyveytool_fight::{
-    ActNode, First, Outcome, Phase, Range, Side, State, Step, Tree, same_ranges,
+    ActNode, First, Idle, Outcome, Phase, Range, Side, State, Step, Tree, same_ranges,
 };
 
 /// Degrees between the directions looked at. Scripts ask for multiples of it.
@@ -189,6 +189,7 @@ struct Survey<'a> {
 struct Pick {
     acts: Vec<(u32, f64)>,
     none: f64,
+    idle: Option<Idle>,
 }
 
 impl<'a> Survey<'a> {
@@ -537,6 +538,7 @@ impl<'a> Survey<'a> {
                 to: (to < FAR).then_some(ends as f32),
                 acts: pick.acts,
                 none: pick.none,
+                idle: pick.idle,
             };
             match out.last_mut() {
                 Some(last) if same_picks(last, &range) => last.to = range.to,
@@ -572,7 +574,11 @@ impl<'a> Survey<'a> {
         // What counts: a round that led to nothing is followed by another.
         let mut all = 0.;
         let mut late = 0.;
+        let mut idle: BTreeMap<Idle, f64> = BTreeMap::new();
         for path in &outcomes {
+            if path.first.is_none() {
+                *idle.entry(path.idle()).or_default() += path.chance;
+            }
             match path.first {
                 Some(act) => *picks.entry(act).or_default() += path.chance,
                 None if path.late() => {
@@ -589,6 +595,8 @@ impl<'a> Survey<'a> {
             pick.none += late;
             all += late;
         }
+        let most = idle.into_iter().max_by(|a, b| a.1.total_cmp(&b.1));
+        pick.idle = most.map(|(idle, _)| idle);
         if all < RARE {
             pick.none = 1.;
             return pick;

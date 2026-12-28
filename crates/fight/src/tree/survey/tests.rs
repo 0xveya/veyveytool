@@ -761,6 +761,7 @@ fn a_place_is_in_one_side_one_range_and_one_phase() {
         to,
         acts: vec![],
         none: 0.,
+        idle: None,
     };
     assert!(range(0., Some(5.)).contains(4.9) && !range(0., Some(5.)).contains(5.));
     assert!(range(5., None).contains(5.));

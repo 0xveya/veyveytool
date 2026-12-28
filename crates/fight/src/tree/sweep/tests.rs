@@ -114,6 +114,7 @@ fn ranges_read_the_same_when_only_the_odds_wiggle() {
         to,
         acts: vec![(1, chance), (2, 1.0 - chance)],
         none: 0.0,
+        idle: None,
     };
     assert!(same_ranges(&[range(None, 0.5)], &[range(None, 0.53)]));
     assert!(!same_ranges(&[range(None, 0.5)], &[range(None, 0.7)]));

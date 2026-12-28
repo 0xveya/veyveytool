@@ -5,7 +5,7 @@ use super::super::*;
 
 use tiles::{CHIP, HEIGHT, Look, WIDTH};
 use veyveytool_inspector::fight::{
-    Cause, First, Follow, Phase, Place as Where, Plan, Range, Side, State, Step, Tree,
+    Cause, First, Follow, Idle, Phase, Place as Where, Plan, Range, Side, State, Step, Tree,
 };
 
 /// The states something follows in.
@@ -105,8 +105,8 @@ pub(super) struct Pick {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum What {
     Act(u32),
-    /// It picks no act.
-    Nothing,
+    /// It picks no act, but may do something else.
+    Nothing(Option<Idle>),
     /// What follows an attack, or that attack.
     Steps(Arc<[Step]>),
 }
@@ -331,7 +331,7 @@ fn picked(kind: Kind<'_>, range: &Range) -> Vec<(What, Option<f64>)> {
     let waits = kind.chains.is_none() && (range.acts.is_empty() || range.none > 0.01);
     (range.acts.iter())
         .filter_map(|(act, chance)| Some((what(*act)?, Some(*chance))))
-        .chain(waits.then_some((What::Nothing, Some(range.none))))
+        .chain(waits.then_some((What::Nothing(range.idle), Some(range.none))))
         .collect()
 }
 
@@ -478,7 +478,11 @@ impl Geometry {
         let mut end = y;
         for (index, (what, chance)) in picks.into_iter().enumerate() {
             let (column, line) = (index % columns, index / columns);
-            let height = if what == What::Nothing { CHIP } else { HEIGHT };
+            let height = if matches!(what, What::Nothing(_)) {
+                CHIP
+            } else {
+                HEIGHT
+            };
             let left = x + column as f32 * (WIDTH + GAP);
             let top = y + line as f32 * (HEIGHT + GAP);
             self.picks.push(Pick {
@@ -1006,6 +1010,7 @@ mod tests {
             to,
             acts: acts.iter().map(|act| (*act, 0.25)).collect(),
             none: 0.,
+            idle: None,
         }
     }
 

@@ -578,6 +578,7 @@ impl Survey<'_> {
                         .map(|a| (a.act, a.chance))
                         .collect(),
                     none: band.value.none,
+                    idle: None,
                 };
                 (range, band.key)
             })

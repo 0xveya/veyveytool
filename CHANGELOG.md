@@ -16,6 +16,8 @@ since your build.
 - Import from other practice tools, in the app and in setup, brings their
   loadouts, grace presets and positions along.
 - Setup offers saves it can't tell the game of, once for each it could be.
+- Dark Souls II: Places and Tree say what a boss does where it doesn't attack:
+  wait, turn, walk around or walk up to you.
 
 ### Changed
 

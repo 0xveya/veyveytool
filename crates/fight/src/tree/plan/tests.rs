@@ -15,6 +15,7 @@ fn side(from: f32, to: f32, ranges: &[(f32, &[u32])]) -> Side {
                     .map(|act| (*act, 1. / acts.len() as f64))
                     .collect(),
                 none: 0.,
+                idle: None,
             })
             .collect(),
     }

@@ -526,6 +526,7 @@ mod tests {
             to,
             acts: vec![(1, 0.1), (2, 0.5), (3, 0.2), (4, 0.2)],
             none: 0.,
+            idle: None,
         };
         let phase = Phase {
             hp_from: 0.,

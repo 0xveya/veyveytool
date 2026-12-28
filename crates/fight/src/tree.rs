@@ -311,6 +311,32 @@ pub struct Range {
     pub acts: Vec<(u32, f64)>,
     /// Chance that no act is picked.
     pub none: f64,
+    /// What it does then, where that is known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub idle: Option<Idle>,
+}
+
+/// What an enemy does while it doesn't attack.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub enum Idle {
+    Waits,
+    Turns,
+    WalksAround,
+    /// Towards you, without an attack at the end of it.
+    WalksUp,
+    Dodges,
+}
+
+impl Idle {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Waits => "Waits",
+            Self::Turns => "Turns to you",
+            Self::WalksAround => "Walks around",
+            Self::WalksUp => "Walks up to you",
+            Self::Dodges => "Dodges",
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -380,6 +406,7 @@ impl ComboRange {
             to: self.to,
             acts: Vec::new(),
             none: 0.0,
+            idle: None,
         }
         .label()
     }

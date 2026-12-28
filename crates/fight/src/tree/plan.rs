@@ -91,6 +91,7 @@ fn follow_plan(sides: &[ComboSide]) -> Option<Told> {
                         to: range.to,
                         acts,
                         none,
+                        idle: None,
                     }
                 })
                 .collect(),
@@ -377,6 +378,7 @@ impl<'a> Grid<'a> {
                 to: self.cuts.get(to).copied(),
                 acts,
                 none,
+                idle: range.and_then(|range| range.idle),
             });
         }
         let by_side = self.solve(region, Question::Side, further);

@@ -314,7 +314,12 @@ fn print_tree(file: &str, tree: &Tree, took: std::time::Duration) {
             for side in &phase.sides {
                 println!("  {} ({})", side.label(), side.degrees());
                 for range in &side.ranges {
-                    println!("    {:<22} {}", range.label(), act_odds(&range.acts));
+                    let mut odds = act_odds(&range.acts);
+                    if let Some(idle) = range.idle.filter(|_| range.none > 0.01) {
+                        odds += if odds.is_empty() { "" } else { " · " };
+                        odds += &format!("{} {:.0}%", idle.label(), range.none * 100.);
+                    }
+                    println!("    {:<22} {odds}", range.label());
                 }
             }
         }

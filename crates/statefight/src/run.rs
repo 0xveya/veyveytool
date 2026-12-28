@@ -8,7 +8,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use veyveytool_esd::{Binary, Op};
-use veyveytool_fight::Step;
+use veyveytool_fight::{Idle, Step};
 
 /// How long one hit takes. Scripts wait for less than that to look at the
 /// next one, and for more than that to give up on it.
@@ -220,6 +220,8 @@ pub(crate) struct Path<'a> {
     /// The attack it began with.
     pub first: Option<u32>,
     pub steps: Vec<Step>,
+    /// What it did so far that says the most.
+    idles: Idle,
     /// How far away you are by now.
     distance: f64,
     /// The direction you are in by now.
@@ -466,6 +468,7 @@ impl<'a> Path<'a> {
             chance: 1.,
             first: None,
             steps: Vec::new(),
+            idles: Idle::Waits,
             distance: 0.,
             angle: 0.,
             weapon: None,
@@ -502,6 +505,14 @@ impl<'a> Path<'a> {
         self.first.is_none() && (self.clock - self.begun > SOON || self.looks > MAX_LOOKS)
     }
 
+    /// What it does instead of an attack.
+    pub fn idle(&self) -> Idle {
+        match self.steps.is_empty() {
+            false => Idle::Dodges,
+            true => self.idles,
+        }
+    }
+
     /// Whether it goes through its mode again from somewhere else. Scripts let
     /// a boss take a step towards you, look what it can do, and take another.
     fn next_round(&mut self) -> bool {
@@ -522,6 +533,7 @@ impl<'a> Path<'a> {
         self.still = self.clock;
         self.distance = (limit - 1e-3).max(NEAR);
         self.asked = 0.;
+        self.idles = self.idles.max(Idle::WalksUp);
     }
 
     /// The mode it goes on to.
@@ -549,6 +561,7 @@ impl<'a> Path<'a> {
         }
         self.been.clear();
         self.walked = false;
+        self.idles = Idle::Waits;
         self.looks = 0;
         self
     }
@@ -791,6 +804,9 @@ impl<'a> Run<'a> {
             return true;
         }
         path.walked |= walks && path.clock - path.still > 1.;
+        if path.walked {
+            path.idles = path.idles.max(Idle::WalksAround);
+        }
         path.clock - path.still < patience
     }
 
@@ -900,7 +916,11 @@ impl<'a> Run<'a> {
                 path.frames[index].walks = Walks::Closer;
                 path.closer = true;
             }
-            What::Plain(5903) => path.frames[index].turns = true,
+            What::Plain(5903) => {
+                path.idles = path.idles.max(Idle::Turns);
+                path.frames[index].turns = true;
+            }
+            What::Plain(5904) => path.idles = path.idles.max(Idle::Turns),
             What::Plain(5210) => path.weapon = Some(number(0)),
             What::Plain(5565 | 5566) => path.frames[index].walks = Walks::About,
             What::Plain(_) => {}

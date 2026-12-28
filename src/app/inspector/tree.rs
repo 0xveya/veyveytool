@@ -12,7 +12,7 @@ pub(super) use geometry::{LINE_HEIGHT, Part, chip_width, node_height, text_width
 use gpui::component::menu::ContextMenuExt as _;
 use std::{cell::Cell, rc::Rc};
 use veyveytool_inspector::Situation;
-use veyveytool_inspector::fight::{Outcome, Phase, Step, Tree};
+use veyveytool_inspector::fight::{Idle, Outcome, Phase, Step, Tree};
 
 /// What it does where it picks no act.
 const NO_ACT: &str = "No act";
@@ -452,7 +452,7 @@ impl Desktop {
     }
 
     /// Where it picks no act.
-    fn tree_wait_tile(chance: f64, scale: f32) -> Div {
+    fn tree_wait_tile(does: &'static str, chance: f64, scale: f32) -> Div {
         row()
             .size_full()
             .px(px(8. * scale))
@@ -461,7 +461,7 @@ impl Desktop {
             .bg(SURFACE.rgb())
             .text_size(px(12. * scale))
             .text_color(MUTED.rgb())
-            .child(div().flex_1().child(NO_ACT))
+            .child(div().flex_1().child(does))
             .child(percent(chance))
     }
 
@@ -478,7 +478,7 @@ impl Desktop {
                 let name = format!("A{act} {name}{since}");
                 (name, !view.preview(*act).is_empty())
             }
-            What::Nothing => (NO_ACT.into(), false),
+            What::Nothing(idle) => (idle.map_or(NO_ACT, Idle::label).into(), false),
             What::Steps(steps) => {
                 let outcome = Outcome {
                     chance: 1.,
@@ -547,9 +547,10 @@ impl Desktop {
                     let id = format!("pick-{i}");
                     self.tree_act_tile(view, id, (*act, pick.chance), None, (look, scale), cx)
                 }
-                What::Nothing => {
+                What::Nothing(idle) => {
                     let chance = pick.chance.unwrap_or(1.);
-                    Self::tree_wait_tile(chance, scale).into_any_element()
+                    let does = idle.map_or(NO_ACT, Idle::label);
+                    Self::tree_wait_tile(does, chance, scale).into_any_element()
                 }
                 What::Steps(steps) => {
                     let id = format!("follow-{i}");

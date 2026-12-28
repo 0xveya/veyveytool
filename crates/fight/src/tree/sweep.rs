@@ -155,9 +155,10 @@ pub fn same_ranges(a: &[Range], b: &[Range]) -> bool {
             .collect()
     };
     a.len() == b.len()
-        && a.iter()
-            .zip(b)
-            .all(|(x, y)| x.from == y.from && x.to == y.to && close(&picks(x), &picks(y)))
+        && a.iter().zip(b).all(|(x, y)| {
+            let idle = !x.acts.is_empty() || x.idle == y.idle;
+            x.from == y.from && x.to == y.to && idle && close(&picks(x), &picks(y))
+        })
 }
 
 pub(super) fn percent(chance: f64) -> u32 {
