@@ -855,24 +855,26 @@ impl GameFiles {
     /// Known paths starting with `prefix` (loose files and dictionary names
     /// of present entries), sorted.
     pub fn list(&self, prefix: &str) -> Vec<String> {
+        use rayon::prelude::*;
+
         let prefix = bhd5::normalize(prefix);
+        let prefix = prefix.as_str();
         let mut out: Vec<String> = self
             .loose()
             .keys()
-            .filter(|p| p.starts_with(&prefix))
+            .filter(|p| p.starts_with(prefix))
             .cloned()
             .collect();
-        for archive in &self.archives {
-            for entry in &archive.header.entries {
-                if let Some(name) = archive.name_of(entry)
-                    && name.starts_with(&prefix)
-                    && self.index.contains_key(&entry.hash)
-                {
-                    out.push(name.to_owned());
-                }
-            }
-        }
-        out.sort();
+        // Every header entry is indexed, including those overridden by a later archive.
+        out.par_extend(self.archives.par_iter().flat_map(|archive| {
+            archive.header.entries.par_iter().filter_map(move |entry| {
+                archive
+                    .name_of(entry)
+                    .filter(|n| n.starts_with(prefix))
+                    .map(str::to_owned)
+            })
+        }));
+        out.par_sort_unstable();
         out.dedup();
         out
     }

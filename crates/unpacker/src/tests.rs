@@ -26,6 +26,29 @@ fn archive_with(data: &[u8], entries: Vec<bhd5::Entry>) -> (tempfile::TempDir, A
 }
 
 #[test]
+fn list_merges_loose_and_overridden_paths_in_order() {
+    let entries = [1, 2, 3].map(|hash| bhd5::Entry {
+        hash,
+        bucket: 0,
+        index: 0,
+        padded_size: 0,
+        size: None,
+        offset: 0,
+        aes: None,
+    });
+    let (dir, mut first) = archive_with(&[], entries.to_vec());
+    let (_other, mut second) = archive_with(&[], entries.to_vec());
+    first.names.insert(2, "/chr/b".into());
+    second.names.insert(2, "/chr/b".into());
+    second.names.insert(1, "/chr/a".into());
+    std::fs::create_dir(dir.path().join("Chr")).unwrap();
+    std::fs::write(dir.path().join("Chr/C"), []).unwrap();
+    std::fs::write(dir.path().join("Chr/B"), []).unwrap();
+    let files = GameFiles::from_archives(GameKind::DarkSouls3, dir.path(), vec![first, second]);
+    assert_eq!(files.list("CHR/"), ["/chr/a", "/chr/b", "/chr/c"]);
+}
+
+#[test]
 fn streamed_copy_matches_whole_read_across_chunks() {
     // Pseudo-random bytes so wrong decryption or offsets can't match.
     let mut state = 0x2545_f491_4f6c_dd1du64;

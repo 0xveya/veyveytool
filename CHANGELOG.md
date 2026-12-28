@@ -24,6 +24,7 @@ since your build.
   files.
 - The first time you open a game, reading its archives is up to nine times
   faster: a tenth of a second for Elden Ring, not a whole one.
+- Large folders of game files list faster.
 
 ## 0.7.2 — 2026-12-30
 
