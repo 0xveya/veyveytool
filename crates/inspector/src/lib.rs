@@ -26,6 +26,7 @@ mod signals;
 #[cfg(feature = "viewer3d")]
 pub mod simulation;
 pub mod source;
+mod state_ai;
 mod states;
 mod title;
 mod windows;

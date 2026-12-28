@@ -206,6 +206,8 @@ mod tests {
                     battle_id: 1,
                     binder: String::new(),
                     file: String::new(),
+                    logic: false,
+                    variant: None,
                     functions: Vec::new(),
                     lua: None,
                     acts: vec![crate::Act {

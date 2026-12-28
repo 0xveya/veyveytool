@@ -52,6 +52,8 @@ since your build.
   first; point at one to see how many.
 - Dark Souls II: attacks have short numbers beside their act, `A12 1010`. The
   whole number is in the tooltip.
+- Dark Souls II: a boss only lists the scripts it uses, the one for the fight
+  first. "logic" is the one that only decides which mode of the fight is on.
 
 ### Fixed
 
@@ -64,6 +66,8 @@ since your build.
   Dragon, are where they belong.
 - Dark Souls II: "Under attack" in a flowchart is "Attacking": it is the boss
   that does.
+- Dark Souls II: the second Duke's Dear Freja has her AI, and the blue Smelter
+  Demon's is named as such.
 
 ## 0.7.2 — 2026-12-30
 

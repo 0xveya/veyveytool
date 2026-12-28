@@ -333,6 +333,8 @@ mod tests {
                 battle_id: 213000,
                 binder: "ai.luabnd".into(),
                 file: "213000_battle.lua".into(),
+                logic: false,
+                variant: None,
                 functions: vec![],
                 lua: None,
                 acts: vec![],

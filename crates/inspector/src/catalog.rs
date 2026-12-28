@@ -1,5 +1,5 @@
 //! The enemy list of one game and per-enemy AI/animation loading.
-use crate::{Source, Title, source};
+use crate::{Source, Title, source, state_ai};
 use anyhow::{Context, Result};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -75,6 +75,10 @@ pub struct Script {
     /// Game path of the binder and the script's name inside it.
     pub binder: String,
     pub file: String,
+    /// Whether it only says which mode of the fight is on.
+    pub logic: bool,
+    /// Who runs on it, if it is another one with the same animations.
+    pub variant: Option<&'static str>,
     pub functions: Vec<FunctionView>,
     /// The same functions as they were written, unless they are states.
     #[serde(skip)]
@@ -204,6 +208,8 @@ pub struct Catalog {
     /// `GOAL_*` constant -> the file that registers it (sub-goals).
     goals: BTreeMap<String, (String, String)>,
     esd_models: BTreeSet<u32>,
+    /// The state machines of each model of Dark Souls II.
+    state_ai: state_ai::Models,
     /// Attack/behavior params, read once when a model first needs them.
     pub(crate) params: std::sync::OnceLock<
         std::result::Result<std::sync::Arc<veyveytool_params::GameParams>, String>,
@@ -229,10 +235,11 @@ struct CachedCatalog {
     scripts: BTreeMap<u32, (String, String)>,
     goals: BTreeMap<String, (String, String)>,
     esd_models: BTreeSet<u32>,
+    state_ai: state_ai::Models,
 }
 
 #[cfg(any(feature = "sqlite-cache", feature = "viewer3d"))]
-const CATALOG_CACHE_VERSION: u32 = 2;
+const CATALOG_CACHE_VERSION: u32 = 3;
 
 /// What a cache of the game in `dir` is valid for, and that folder.
 #[cfg(any(feature = "sqlite-cache", feature = "viewer3d"))]
@@ -316,6 +323,7 @@ impl Catalog {
                 scripts: cached.scripts,
                 goals: cached.goals,
                 esd_models: cached.esd_models,
+                state_ai: cached.state_ai,
                 params: Default::default(),
                 #[cfg(feature = "viewer3d")]
                 matbins: Default::default(),
@@ -359,6 +367,10 @@ impl Catalog {
                 },
             );
         let _ = params_cell.set(loaded_params);
+        let state_ai = match title {
+            Title::DarkSouls2Scholar => state_ai::read(&*source),
+            _ => Default::default(),
+        };
         let mut catalog = Self {
             title,
             dir: dir.to_path_buf(),
@@ -369,6 +381,7 @@ impl Catalog {
             scripts,
             goals,
             esd_models,
+            state_ai,
             params: params_cell,
             #[cfg(feature = "viewer3d")]
             matbins: Default::default(),
@@ -415,6 +428,7 @@ impl Catalog {
                 scripts: catalog.scripts.clone(),
                 goals: catalog.goals.clone(),
                 esd_models: catalog.esd_models.clone(),
+                state_ai: catalog.state_ai.clone(),
             };
             if let Ok(bytes) = serde_json::to_vec(&payload) {
                 let _ = session.cache_put("catalog", key, src, &bytes);
@@ -445,7 +459,8 @@ impl Catalog {
     /// Whether this encounter has a readable AI source in the installation index.
     pub fn has_ai(&self, enemy: &Enemy) -> bool {
         if self.title == Title::DarkSouls2Scholar {
-            self.esd_models.contains(&enemy.chr)
+            let known = self.state_ai.get(&enemy.chr);
+            known.is_some_and(|ai| !ai.battle.is_empty()) || self.esd_models.contains(&enemy.chr)
         } else {
             enemy
                 .battle_ids
@@ -626,57 +641,65 @@ impl Catalog {
                 scripts.push(decompile(battle_id, binder, file, &data));
             }
         }
-        // Dark Souls II: ezstate AI per model (`/ezstate/ai333000.esd`, variants
-        // `ai333010.esd`), one flowchart per state group.
         if self.title == Title::DarkSouls2Scholar {
-            for path in self.source.list(&format!("/ezstate/ai{:04}", enemy.chr)) {
-                if !path.ends_with(".esd") {
-                    continue;
-                }
-                let file = path.rsplit('/').next().unwrap_or(&path).to_owned();
-                let id = file
-                    .trim_start_matches("ai")
-                    .trim_end_matches(".esd")
-                    .parse()
-                    .unwrap_or(0);
-                let parsed = self
-                    .source
-                    .read(&path)
-                    .and_then(|d| veyveytool_esd::parse(&d));
-                scripts.push(match parsed {
-                    Ok(esd) => {
-                        let code = Code::new(&esd);
-                        let mut functions = veyveytool_esd::functions(&esd, &|_| false);
-                        for (view, function) in functions.iter_mut().zip(&code.functions) {
-                            view.params.clone_from(&function.params);
-                        }
-                        Script {
-                            battle_id: id,
-                            binder: path.clone(),
-                            file,
-                            functions,
-                            lua: None,
-                            acts: Vec::new(),
-                            states: Some(Arc::new(esd)),
-                            code: Some(Arc::new(code)),
-                            error: None,
-                        }
-                    }
-                    Err(e) => Script {
-                        battle_id: id,
-                        binder: path.clone(),
-                        file,
-                        functions: Vec::new(),
-                        lua: None,
-                        acts: Vec::new(),
-                        states: None,
-                        code: None,
-                        error: Some(format!("{e:#}")),
-                    },
-                });
-            }
+            scripts.extend(self.state_scripts(enemy.chr));
         }
         Ok((scripts, goal_scripts))
+    }
+
+    /// The state machines of a Dark Souls II model, `/ezstate/ai333000.esd`:
+    /// those it runs on, or all with its number if the game doesn't say.
+    fn state_scripts(&self, chr: u32) -> Vec<Script> {
+        let ai = self.state_ai.get(&chr).cloned().unwrap_or_default();
+        let mut ids: Vec<(u32, bool)> = (ai.battle.iter().map(|id| (*id, false)))
+            .chain(ai.logic.iter().map(|id| (*id, true)))
+            .collect();
+        if ids.is_empty() {
+            let paths = self.source.list(&format!("/ezstate/ai{chr:04}"));
+            let ids_of = paths.iter().filter_map(|path| {
+                let id = path.strip_prefix("/ezstate/ai")?.strip_suffix(".esd")?;
+                Some((id.parse().ok()?, false))
+            });
+            ids.extend(ids_of);
+        }
+        let mut scripts = Vec::with_capacity(ids.len());
+        for (id, logic) in ids {
+            let file = format!("ai{id:06}.esd");
+            let path = format!("/ezstate/{file}");
+            // One is named though it was never made.
+            let Ok(data) = self.source.read(&path) else {
+                continue;
+            };
+            let variant = ai.variants.get(&id);
+            let variant = variant.and_then(|model| self.title.character_name(*model));
+            let mut script = Script {
+                battle_id: id,
+                binder: path,
+                file,
+                logic,
+                variant: variant.filter(|name| self.title.character_name(chr) != Some(*name)),
+                functions: Vec::new(),
+                lua: None,
+                acts: Vec::new(),
+                states: None,
+                code: None,
+                error: None,
+            };
+            match veyveytool_esd::parse(&data) {
+                Ok(esd) => {
+                    let code = Code::new(&esd);
+                    script.functions = veyveytool_esd::functions(&esd, &|_| false);
+                    for (view, function) in script.functions.iter_mut().zip(&code.functions) {
+                        view.params.clone_from(&function.params);
+                    }
+                    script.states = Some(Arc::new(esd));
+                    script.code = Some(Arc::new(code));
+                }
+                Err(e) => script.error = Some(format!("{e:#}")),
+            }
+            scripts.push(script);
+        }
+        scripts
     }
 
     /// A model's animations, with its base model's for what a variant lacks,
@@ -760,6 +783,8 @@ fn decompile(battle_id: u32, binder: String, file: String, data: &[u8]) -> Scrip
                 battle_id,
                 binder,
                 file,
+                logic: false,
+                variant: None,
                 functions,
                 lua: lua::read(data).ok().map(Arc::new),
                 acts,
@@ -772,6 +797,8 @@ fn decompile(battle_id: u32, binder: String, file: String, data: &[u8]) -> Scrip
             battle_id,
             binder,
             file,
+            logic: false,
+            variant: None,
             functions: Vec::new(),
             lua: None,
             acts: Vec::new(),

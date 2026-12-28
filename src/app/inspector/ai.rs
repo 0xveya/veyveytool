@@ -12,6 +12,18 @@ fn script_label(file: &str) -> String {
     name.trim_end_matches("_Battle").to_owned()
 }
 
+/// Its label, whose it is, and whether it only picks the mode of the fight.
+fn script_name(script: &Script) -> String {
+    let mut label = script_label(&script.file);
+    if script.logic {
+        label.push_str(" logic");
+    }
+    if let Some(variant) = script.variant {
+        label.push_str(&format!(" · {variant}"));
+    }
+    label
+}
+
 /// The scripts a boss goes through, in the order they come: one for each
 /// phase of Champion Gundyr, one for each weapon of Soul of Cinder.
 struct Forms {
@@ -398,10 +410,10 @@ fn script_menu(source: ScriptRef<'_>, cx: &Context<Desktop>) -> AnyElement {
     let choices = scripts
         .iter()
         .enumerate()
-        .map(|(index, script)| (script_label(&script.file), EncounterAction::Script(index)))
+        .map(|(index, script)| (script_name(script), EncounterAction::Script(index)))
         .collect();
     choice_menu(
-        Button::new("script-picker").label(script_label(&source.get().file)),
+        Button::new("script-picker").label(script_name(source.get())),
         choices,
         source.index,
         source.title,
