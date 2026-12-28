@@ -17,6 +17,9 @@ since your build.
 - Settings → General: what Home shows.
 - The Lua names its variables after what they are for: `successDist` or
   `odds`, where it only said `v12`.
+- Import a list of special effect names (CSV or text, `ID,Name`) for each game,
+  in Settings → General or the menu of the Lua. The names show in the
+  flowcharts, the Lua and the effect lists, under the ones you gave yourself.
 
 ### Changed
 

@@ -279,8 +279,10 @@ impl Desktop {
 
     /// Text of the chart with the names of this script's numbers.
     pub(super) fn chart_text(&self, view: &TreeView<'_>, text: &str) -> String {
-        let named = self.named_text(&view.scope, text);
-        after_attack(&named, view.tree).unwrap_or(named)
+        let book = &self.inspector.labels.book;
+        let named = book.render_own(&view.scope, text).text;
+        let told = after_attack(&named, view.tree).unwrap_or(named);
+        book.render_listed(&view.scope, &told).text
     }
 
     fn tree_node(

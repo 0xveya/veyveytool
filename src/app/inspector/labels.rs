@@ -25,6 +25,9 @@ pub(in crate::app) enum Edit {
     Cancel,
     Export,
     Import,
+    /// Names for the special effects of a game, from a file.
+    ImportList(Title),
+    RemoveList(Title),
 }
 
 pub(super) fn scope(
@@ -99,16 +102,24 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { veyveytool_storage::global()?.labels() })
+                .spawn(async move {
+                    let mut book = veyveytool_storage::global()?.labels()?;
+                    let (lists, problem) = effects::load()?;
+                    book.effects = lists.into();
+                    anyhow::Ok((book, problem))
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 let state = &mut this.inspector.labels;
                 state.loaded = true;
                 state.loading = false;
                 match result {
-                    Ok(book) => {
+                    Ok((book, problem)) => {
                         state.book = book;
                         state.writable = true;
+                        if let Some(error) = problem {
+                            this.set_status(format!("Load special effect names: {error:#}"), true);
+                        }
                     }
                     Err(error) => this.set_status(format!("Load symbol names: {error:#}"), true),
                 }
@@ -119,7 +130,7 @@ impl Desktop {
         .detach();
     }
 
-    fn labels_changed(&mut self) {
+    pub(super) fn labels_changed(&mut self) {
         self.acts.changes += 1;
         self.inspector.lua.clear();
     }
@@ -211,6 +222,8 @@ impl Desktop {
                 }
             }
             Edit::Cancel => self.inspector.labels.edit = None,
+            Edit::ImportList(title) => self.import_effects(title, cx),
+            Edit::RemoveList(title) => self.remove_effects(title, cx),
             Edit::Export => {
                 let book = self.inspector.labels.book.clone();
                 cx.spawn(async move |this, cx| {
@@ -420,7 +433,7 @@ impl Desktop {
             let named: Vec<_> = {
                 let book = &desktop.read(cx).inspector.labels.book;
                 keys.iter()
-                    .filter(|key| book.name(key).is_some())
+                    .filter(|key| book.own_name(key).is_some())
                     .cloned()
                     .collect()
             };

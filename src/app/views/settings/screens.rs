@@ -29,7 +29,7 @@ impl Desktop {
             self.setting_switch(id, name, on, Action::FightLook(setting), cx)
         };
         let (moves, play) = ("Turns, strafes and steps", "Play pictures under the mouse");
-        SettingsSection::new("Bosses & AI")
+        let section = SettingsSection::new("Bosses & AI")
             .setting("Flowchart", look)
             .setting(
                 moves,
@@ -48,8 +48,7 @@ impl Desktop {
                     pictures.play,
                     Setting::Play(!pictures.play),
                 ),
-            )
-            .view()
-            .into_any_element()
+            );
+        self.effect_settings(section, cx).view().into_any_element()
     }
 }

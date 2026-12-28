@@ -104,13 +104,17 @@ impl Desktop {
             .or_default()
             .clone();
         let sections: Vec<AnyElement> = match page {
-            SettingsPage::General => vec![
-                self.home_settings(cx),
+            SettingsPage::General => {
                 #[cfg(feature = "inspector")]
-                self.fight_settings(cx),
-                self.notes_settings(cx),
-                self.setup_settings(cx),
-            ],
+                self.ensure_labels(cx);
+                vec![
+                    self.home_settings(cx),
+                    #[cfg(feature = "inspector")]
+                    self.fight_settings(cx),
+                    self.notes_settings(cx),
+                    self.setup_settings(cx),
+                ]
+            }
             SettingsPage::Appearance => vec![
                 self.themes_view(cx),
                 self.theme_colors_view(window, cx),

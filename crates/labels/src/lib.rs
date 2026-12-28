@@ -1,7 +1,9 @@
 //! Portable, script-scoped AI symbol names, independent of presentation and installation paths.
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeSet, io::Write as _, ops::Range, path::Path};
+use std::{collections::BTreeSet, io::Write as _, ops::Range, path::Path, sync::Arc};
+
+pub mod effects;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -101,6 +103,10 @@ pub struct Book {
     pub version: u32,
     #[serde(default)]
     pub entries: Vec<Entry>,
+    /// What is called something without having been named by hand. It isn't
+    /// shared with the names.
+    #[serde(skip)]
+    pub effects: Arc<effects::Lists>,
 }
 
 impl Default for Book {
@@ -108,6 +114,7 @@ impl Default for Book {
         Self {
             version: 1,
             entries: Vec::new(),
+            effects: Arc::default(),
         }
     }
 }
@@ -129,12 +136,21 @@ impl Book {
     /// True if any rename applies to `(game, script)` — lets callers skip
     /// full-document rewriting when a script has no custom labels.
     pub fn has_script_entries(&self, game: &str, script: &str) -> bool {
-        self.entries
-            .iter()
-            .any(|e| e.key.game == game && [script, WHOLE_GAME].contains(&e.key.script.as_str()))
+        self.effects.get(game).is_some()
+            || self.entries.iter().any(|e| {
+                e.key.game == game && [script, WHOLE_GAME].contains(&e.key.script.as_str())
+            })
     }
 
     pub fn name(&self, key: &Key) -> Option<&str> {
+        self.own_name(key).or_else(|| {
+            let list = (key.kind == Kind::Effect).then(|| self.effects.get(&key.game))??;
+            Some(list.get(&key.raw.parse().ok()?)?.as_str())
+        })
+    }
+
+    /// The name given by hand.
+    pub fn own_name(&self, key: &Key) -> Option<&str> {
         self.entries
             .iter()
             .find(|e| e.key == *key)
@@ -144,8 +160,8 @@ impl Book {
     pub fn set(&mut self, key: Key, name: &str) -> Result<()> {
         let name = name.trim();
         ensure!(
-            name.chars().count() <= 64 && !name.chars().any(char::is_control),
-            "Use up to 64 characters without control characters"
+            name.chars().count() <= 128 && !name.chars().any(char::is_control),
+            "Use up to 128 characters without control characters"
         );
         if matches!(
             key.kind,
@@ -204,7 +220,7 @@ impl Book {
         incoming.validate()?;
         let mut report = Merge::default();
         for entry in &incoming.entries {
-            match self.name(&entry.key) {
+            match self.own_name(&entry.key) {
                 Some(existing) if existing != entry.name => report.conflicts.push(Conflict {
                     key: entry.key.clone(),
                     existing: existing.into(),
@@ -252,43 +268,69 @@ impl Book {
     }
 
     pub fn render(&self, scope: &Scope, text: &str) -> Rendered {
-        self.render_symbols(text, symbols(scope, text), false)
+        let own = self.render_own(scope, text);
+        match self.effects.get(&scope.game) {
+            Some(_) => self.render_listed(scope, &own.text),
+            None => own,
+        }
+    }
+
+    /// Puts the names given by hand in the place of what they stand for.
+    pub fn render_own(&self, scope: &Scope, text: &str) -> Rendered {
+        let name = |key: &Key| self.own_name(key).map(str::to_owned);
+        render_symbols(text, symbols(scope, text), |key, _| name(key))
+    }
+
+    /// Puts the names from the list behind the numbers of the effects.
+    pub fn render_listed(&self, scope: &Scope, text: &str) -> Rendered {
+        render_symbols(text, symbols(scope, text), |key, _| {
+            if key.kind != Kind::Effect || self.own_name(key).is_some() {
+                return None;
+            }
+            Some(format!("{} {}", key.raw, self.name(key)?))
+        })
     }
 
     /// Identifiers are substituted; numeric API arguments retain their value with a label annotation.
     pub fn render_lua(&self, scope: &Scope, text: &str) -> Rendered {
-        self.render_symbols(text, symbols(scope, text), true)
+        render_symbols(text, symbols(scope, text), |key, raw| {
+            let name = self.name(key)?;
+            Some(if raw.starts_with(|c: char| c.is_ascii_digit()) {
+                format!("{raw} --[=[{}]=]", name.replace("]=]", "] = ]"))
+            } else {
+                lua_identifier(name)
+            })
+        })
     }
+}
 
-    fn render_symbols(&self, text: &str, symbols: Vec<Symbol>, lua: bool) -> Rendered {
-        let mut rendered = Rendered {
-            text: String::new(),
-            symbols: Vec::new(),
-        };
-        let mut end = 0;
-        for symbol in symbols {
-            rendered.text.push_str(&text[end..symbol.span.start]);
-            let start = rendered.text.len();
-            let raw = &text[symbol.span.clone()];
-            match self.name(&symbol.key) {
-                Some(name) if lua && raw.bytes().next().is_some_and(|b| b.is_ascii_digit()) => {
-                    rendered.text.push_str(raw);
-                    rendered
-                        .text
-                        .push_str(&format!(" --[=[{}]=]", name.replace("]=]", "] = ]")));
-                }
-                Some(name) if lua => rendered.text.push_str(&lua_identifier(name)),
-                name => rendered.text.push_str(name.unwrap_or(raw)),
-            }
-            rendered.symbols.push(Symbol {
-                key: symbol.key,
-                span: start..rendered.text.len(),
-            });
-            end = symbol.span.end;
+/// `text` with what `name` gives for each symbol and how it is written.
+fn render_symbols(
+    text: &str,
+    symbols: Vec<Symbol>,
+    name: impl Fn(&Key, &str) -> Option<String>,
+) -> Rendered {
+    let mut rendered = Rendered {
+        text: String::new(),
+        symbols: Vec::new(),
+    };
+    let mut end = 0;
+    for symbol in symbols {
+        rendered.text.push_str(&text[end..symbol.span.start]);
+        let start = rendered.text.len();
+        let raw = &text[symbol.span.clone()];
+        match name(&symbol.key, raw) {
+            Some(name) => rendered.text.push_str(&name),
+            None => rendered.text.push_str(raw),
         }
-        rendered.text.push_str(&text[end..]);
-        rendered
+        rendered.symbols.push(Symbol {
+            key: symbol.key,
+            span: start..rendered.text.len(),
+        });
+        end = symbol.span.end;
     }
+    rendered.text.push_str(&text[end..]);
+    rendered
 }
 
 #[derive(Clone, Debug)]
@@ -642,6 +684,39 @@ mod tests {
             "ai:HasSpecialEffectId(TARGET_SELF, 18000 --[=[Enraged]=]) and ai:IsInsideTargetRegion(TARGET_SELF, 12 --[=[the tower]=])"
         );
         assert_eq!(Key::effect("er", 5).describe(), "special effect 5");
+    }
+
+    #[test]
+    fn a_list_names_what_has_no_name_of_its_own() {
+        let mut book = Book::default();
+        let mut lists = effects::Lists::default();
+        lists.put("er", effects::read("12,Bleeding\n13,Frozen").ok());
+        book.effects = lists.into();
+        let (bleeding, frozen) = (Key::effect("er", 12), Key::effect("er", 13));
+        book.set(frozen.clone(), "Cold").unwrap();
+        assert_eq!(book.name(&bleeding), Some("Bleeding"));
+        assert_eq!(book.own_name(&bleeding), None);
+        assert_eq!(book.name(&frozen), Some("Cold"));
+        assert_eq!(book.name(&Key::effect("ds3", 12)), None);
+        assert!(book.has_script_entries("er", "any.lua"));
+        // The number stays, to look it up.
+        let words = "it has special effect 12 and no special effect 13";
+        assert_eq!(
+            book.render(&scope("Activate"), words).text,
+            "it has 12 Bleeding and no Cold"
+        );
+        assert_eq!(
+            book.render_own(&scope("Activate"), words).text,
+            "it has special effect 12 and no Cold"
+        );
+        assert!(!book.to_json().unwrap().contains("Bleeding"));
+        // A name from someone else isn't in conflict with the list.
+        let mut other = Book::default();
+        other.set(bleeding.clone(), "Hemorrhage").unwrap();
+        assert_eq!(book.merge(&other).unwrap().conflicts, []);
+        assert_eq!(book.name(&bleeding), Some("Hemorrhage"));
+        book.set(frozen.clone(), "").unwrap();
+        assert_eq!(book.name(&frozen), Some("Frozen"));
     }
 
     #[test]

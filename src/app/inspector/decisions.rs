@@ -325,8 +325,10 @@ impl Desktop {
     fn facts_text(&self, view: &PageView<'_>, text: &str) -> String {
         // Names stand for "special effect 12" as it is within a sentence.
         let text = text.replace("Special effect", "special effect");
-        let named = self.named_text(&view.tree.scope, &text);
-        capitals(&with_attacks(&named, &view.tree.tree.starts))
+        let (book, scope) = (&self.inspector.labels.book, &view.tree.scope);
+        let named = book.render_own(scope, &text).text;
+        let told = with_attacks(&named, &view.tree.tree.starts);
+        capitals(&book.render_listed(scope, &told).text)
     }
 
     fn page_layout(&mut self, view: &PageView<'_>, style: Style, width: f32) -> Rc<Layout> {

@@ -7,6 +7,7 @@ mod ai;
 mod attacks;
 mod catalog;
 mod decisions;
+mod effects;
 pub(super) use decisions::Look;
 pub(super) use pictures::{Pictures, Setting};
 mod notes;

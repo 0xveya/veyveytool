@@ -290,7 +290,7 @@ impl Desktop {
         column()
             .size_full()
             .when(function.is_none(), |c| {
-                c.child(self.raw_lua_toolbar(key, source.get(), cx))
+                c.child(self.raw_lua_toolbar(key, source, cx))
             })
             .child(
                 div()
@@ -332,12 +332,8 @@ impl Desktop {
             .into_any_element()
     }
 
-    fn raw_lua_toolbar(
-        &self,
-        key: String,
-        script: &veyveytool_inspector::Script,
-        cx: &Context<Self>,
-    ) -> Div {
+    fn raw_lua_toolbar(&self, key: String, source: ScriptRef<'_>, cx: &Context<Self>) -> Div {
+        let script = source.get();
         let battle = script.battle_id;
         let desktop = cx.entity();
         row()
@@ -384,14 +380,14 @@ impl Desktop {
                         ))
                     }),
             )
-            .child(names_menu(cx))
+            .child(names_menu(source.title, cx))
             .child(div().flex_1())
             .child(muted(script.file.clone()).text_size(dp(11.)))
     }
 }
 
 /// The names given to what is in the scripts.
-fn names_menu(cx: &Context<Desktop>) -> impl IntoElement {
+fn names_menu(title: Title, cx: &Context<Desktop>) -> impl IntoElement {
     let desktop = cx.entity();
     Button::new("symbol-names-menu")
         .ghost()
@@ -408,6 +404,12 @@ fn names_menu(cx: &Context<Desktop>) -> impl IntoElement {
                 &desktop,
                 "Import names",
                 Action::Inspector(InspectorAction::Label(labels::Edit::Import)),
+            ))
+            .separator()
+            .item(Desktop::menu_action(
+                &desktop,
+                "Import special effect names",
+                effects::import(title),
             ))
         })
 }
