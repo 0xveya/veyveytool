@@ -156,6 +156,9 @@ impl Desktop {
                 };
                 button
                     .small()
+                    .when(phase.on_hit, |button| {
+                        button.tooltip("Begins with your next hit")
+                    })
                     .when(phase.assumed, |button| button.tooltip("Not tested yet"))
             }));
         (!phases.is_empty()).then_some(buttons)

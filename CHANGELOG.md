@@ -27,6 +27,7 @@ since your build.
   those with several bodies like Godfrey, the Fire Giant or the Scadutree Avatar.
 - Dark Souls III: Force Phase and Next Phase. Choose the form of the Soul of
   Cinder (Sword, Lance, Curved sword, Staff, Gwyn), or a phase of 20 other bosses.
+  Gwyn begins with your next hit, as the game wants it.
 - Dark Souls Remastered: Force Phase and Next Phase for the Bell Gargoyles,
   Pinwheel, Sif, the Gaping Dragon, the Centipede Demon, Manus, and Ornstein and
   Smough.

@@ -92,6 +92,7 @@ impl State {
                                 "name": phase.name,
                                 "now": phase.now,
                                 "can_force": phase.can_force,
+                                "on_hit": phase.on_hit,
                                 "assumed": phase.assumed,
                             })
                         })

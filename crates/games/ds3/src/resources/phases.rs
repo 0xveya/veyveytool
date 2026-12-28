@@ -68,7 +68,8 @@ pub static BOSSES: &[Boss] = &[
                 .by(&[Play(20004), Number(FORM_COUNT, 0.)]),
             Phase::new("Gwyn")
                 .effects(&[5408])
-                .by(&[Health(Share(0.05))]),
+                .by(&[Health(Share(0.05))])
+                .on_hit(),
         ],
     },
     Boss {

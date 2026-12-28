@@ -152,6 +152,7 @@ fn phases(game: Game, forced: Option<&str>) -> Vec<Choice> {
             name,
             now: index == now,
             can_force: index > now || (index != now && now < forms),
+            on_hit: *name == "Gwyn",
             assumed: game == Game::DarkSouls2,
         })
         .collect()

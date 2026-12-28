@@ -88,6 +88,8 @@ pub struct Phase {
     sign: Sign,
     ways: [Option<Way>; WAYS],
     form: bool,
+    /// It only begins once you hit the boss.
+    on_hit: bool,
     /// Nobody has seen this one work in the game yet.
     pub assumed: bool,
 }
@@ -107,6 +109,7 @@ impl Phase {
             sign: Sign::Always,
             ways: [None; WAYS],
             form: false,
+            on_hit: false,
             assumed: false,
         }
     }
@@ -144,6 +147,12 @@ impl Phase {
     /// One of several forms it changes between, back and forth.
     pub const fn form(mut self) -> Self {
         self.form = true;
+        self
+    }
+
+    /// The game waits for your next hit before it begins.
+    pub const fn on_hit(mut self) -> Self {
+        self.on_hit = true;
         self
     }
 
@@ -192,6 +201,8 @@ pub struct Choice {
     /// Whether it is in this phase now.
     pub now: bool,
     pub can_force: bool,
+    /// Whether it only begins once you hit the boss.
+    pub on_hit: bool,
     pub assumed: bool,
 }
 
@@ -222,6 +233,7 @@ impl Boss {
                 name: phase.name,
                 now: index == now,
                 can_force: self.can_force(seen, index),
+                on_hit: phase.on_hit,
                 assumed: phase.assumed,
             })
             .collect()
