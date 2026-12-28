@@ -5,6 +5,8 @@
 //! Its AI is an ezstate state machine: states ask for distances and random
 //! rolls, and attacks are commands with the number of the attack. [`tree`]
 //! plays the machine through for every situation it tells apart.
+mod chart;
+pub use chart::chart;
 mod moves;
 mod program;
 mod run;

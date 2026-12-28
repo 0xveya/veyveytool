@@ -35,6 +35,7 @@ since your build.
 - The target's overview has a button for each phase of a boss, with the one it is
   in marked. So has the fight in Bosses & AI while it follows the game.
 - Soul of Cinder’s form changes keep the roll and move weights for each branch.
+- Dark Souls II charts show state transitions, guarded commands and attack numbers.
 
 ### Changed
 

@@ -160,3 +160,81 @@ fn nothing_to_pick_is_no_fight() {
     assert!(!picks_attacks(&esd));
     assert!(tree(&esd, &moves()).is_none());
 }
+
+#[test]
+fn chart_keeps_guarded_commands_and_the_next_transition() {
+    use veyveytool_fight::chart::{Action, Condition as Test, Exit};
+    let mut guarded = command(5, 5204, &[0, 10, 0]);
+    guarded.args[0] = ask(7018, &[1, 5]);
+    let part = machine(vec![
+        state(
+            vec![command(1, 1, &[0, 0, 100]), guarded],
+            vec![
+                way(compare(ask(1, &[0]), LESS, 30), 1),
+                way(compare(ask(5200, &[]), LESS, 50), 2),
+            ],
+        ),
+        attack(11),
+        attack(12),
+    ]);
+    let chart = chart(&part, &moves());
+    let p = &chart.pages[1];
+    let Exit::Branch {
+        condition: Test::All(bounds),
+        yes,
+        no,
+        ..
+    } = &p.blocks[&0].exit
+    else {
+        panic!()
+    };
+    assert_eq!(bounds.len(), 2);
+    assert!(matches!(p.blocks[yes].steps[0].action, Action::Act(10)));
+    assert_eq!(chart.acts[&10].animations, [65_101_010, 65_101_020]);
+    let Exit::Goto(during) = p.blocks[no].exit else {
+        panic!()
+    };
+    let Exit::Goto(first) = p.blocks[&during].exit else {
+        panic!()
+    };
+    let Exit::Branch {
+        condition: Test::Random { percent: 30., .. },
+        no,
+        ..
+    } = &p.blocks[&first].exit
+    else {
+        panic!()
+    };
+    assert_eq!(chart.phases, [p.blocks[no].id]);
+    let Exit::Branch {
+        condition: Test::HpShare { value, .. },
+        no,
+        ..
+    } = &p.blocks[no].exit
+    else {
+        panic!()
+    };
+    assert_eq!(value, "0.5");
+    assert!(matches!(p.blocks[no].exit,Exit::Goto(n) if n==during));
+}
+
+#[test]
+fn chart_follows_an_attack_argument_across_groups() {
+    let mut esd = machine(vec![attack(0)]);
+    let id = vec![0x40, 0xb8];
+    let wrapper = PART + 1;
+    let mut call = command(6, PART, &[]);
+    call.args.push(id.clone());
+    esd.groups
+        .insert(wrapper.into(), [(0, state(vec![call], vec![]))].into());
+    esd.groups
+        .get_mut(&i64::from(PART))
+        .unwrap()
+        .get_mut(&0)
+        .unwrap()
+        .entry[0]
+        .args[0] = id;
+    esd.groups.get_mut(&10).unwrap().get_mut(&0).unwrap().entry[0] = command(6, wrapper, &[10]);
+    let chart = chart(&esd, &moves());
+    assert_eq!(chart.acts[&10].animations, [65_101_010, 65_101_020]);
+}
