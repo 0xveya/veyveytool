@@ -48,6 +48,11 @@ const FIGHTS_MIGRATIONS: &[(i64, &str, &str)] = &[
         "undodged",
         include_str!("../migrations/fights/0004_undodged.sql"),
     ),
+    (
+        5,
+        "angle",
+        include_str!("../migrations/fights/0005_angle.sql"),
+    ),
 ];
 
 pub struct Fights {
@@ -365,7 +370,7 @@ impl Fights {
             for (seq, one) in (0_i64..).zip(&swings) {
                 sqlx::query(
                     "INSERT INTO passed (attempt, seq, thing, starts, ends, animation, attack, \
-                     gap, gap_to_all, gap_undodged) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     gap, gap_to_all, gap_undodged, angle) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 )
                 .bind(attempt)
                 .bind(seq)
@@ -377,6 +382,7 @@ impl Fights {
                 .bind(one.gap)
                 .bind(one.gap_to_all)
                 .bind(one.gap_undodged)
+                .bind(one.angle)
                 .execute(&mut *tx)
                 .await?;
             }
@@ -1018,6 +1024,7 @@ fn passed(row: &SqliteRow) -> Result<Passed> {
         gap: row.try_get("gap")?,
         gap_to_all: row.try_get("gap_to_all")?,
         gap_undodged: row.try_get("gap_undodged")?,
+        angle: row.try_get("angle")?,
     })
 }
 

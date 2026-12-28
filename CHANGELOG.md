@@ -17,6 +17,9 @@ since your build.
 - Boss stats tells the openings of an attack apart: after it, between two of its
   parts, through a part where an attack of yours has worked, and while the boss's
   stance is broken. An opened fight shows how long you had after each attack.
+- Boss stats finds blind spots: while you stay close to a boss and its attacks
+  miss you without a dodge, that is one opening, with the side you were on. How
+  far they have to miss you is up to "Smallest gap" under Punishes.
 - Boss stats tells how close an attack came when it didn't hit you: "Missed you
   by 12 cm", or "Went through you" when only a roll or a jump saved you. It is
   worked out from the recorded positions and the game's own hitboxes when you

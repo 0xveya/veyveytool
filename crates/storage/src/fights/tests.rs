@@ -403,6 +403,7 @@ fn what_was_worked_out_replaces_what_was_before_and_outlives_the_movement() {
         gap,
         gap_to_all: 0.25,
         gap_undodged: 0.5,
+        angle: -1.5,
     };
     let kept = || {
         let attempts = fights.attempts("er", "1").unwrap().into_iter();

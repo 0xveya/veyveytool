@@ -45,6 +45,16 @@ impl Track {
         Some(now + (then - now) * part.max(0.))
     }
 
+    /// When it was over `most` for the last time until `at`, and for the first time after
+    /// that.
+    pub fn over(&self, thing: u32, most: f32, at: Ticks) -> (Option<Ticks>, Option<Ticks>) {
+        let seen = self.0.get(&thing).map_or(&[][..], |seen| seen);
+        let (before, after) = seen.split_at(seen.partition_point(|(time, _)| *time <= at));
+        let is_over = |(_, value): &&(Ticks, f32)| *value > most;
+        let last = before.iter().rfind(is_over).map(|(time, _)| *time);
+        (last, after.iter().find(is_over).map(|(time, _)| *time))
+    }
+
     /// How much it went down between two moments, leaving out how much it went up.
     pub fn lost(&self, thing: u32, from: Ticks, until: Ticks) -> f32 {
         let Some(seen) = self.0.get(&thing) else {

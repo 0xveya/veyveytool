@@ -52,6 +52,8 @@ pub(super) struct Kept {
     #[serde(default)]
     pub orders: HashMap<i64, punishes::Order>,
     #[serde(default)]
+    pub smallest_gap: punishes::Gap,
+    #[serde(default)]
     pub categories: Vec<i64>,
 }
 
@@ -122,6 +124,7 @@ impl FightsState {
             filters: self.filters,
             phase: self.phase,
             company: self.company,
+            smallest_gap: self.smallest_gap.0,
         }
     }
 

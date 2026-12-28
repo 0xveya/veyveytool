@@ -2,7 +2,7 @@
 use crate::{
     Ticks,
     contact::PLAYER,
-    gaps::{self, Near, Stroke},
+    gaps::{self, Near, Passing, Stroke},
     player::{Did, History},
     record::{Event, Timed},
     track::Track,
@@ -202,11 +202,8 @@ pub struct Threat {
     pub until: Ticks,
     pub hit: Option<Hit>,
     pub came: Came,
-    /// How close it came, as far as that was worked out.
-    pub near: Option<Near>,
-    /// How close it would have come if the player hadn't dodged, in metres. `None` when
-    /// `near` doesn't tell.
-    pub undodged: Option<f32>,
+    /// How it passed the player, as far as that was worked out.
+    pub passing: Option<Passing>,
     /// What the player did about it. `None` when that isn't known.
     pub answer: Option<Did>,
 }
@@ -260,7 +257,8 @@ impl Threat {
         /// Someone who is that close to being hit can't tell that they aren't, in metres.
         const CLOSE: f32 = 0.2;
         let dodged = self.answer.is_some_and(|did| did.doing.is_dodge());
-        let far = self.undodged.is_some_and(|gap| gap > CLOSE);
+        let clear = self.passing.filter(|one| one.near != Near::Unclear);
+        let far = clear.is_some_and(|one| one.undodged > CLOSE);
         self.hit.is_none() && dodged && far
     }
 
@@ -444,12 +442,9 @@ pub fn tried<'a>(fight: Fight, moves: impl Fn(u32) -> Option<&'a Moves>) -> Vec<
     for (one, tried) in uses.iter().zip(&mut tried) {
         for threat in &mut tried.threats {
             let window = window(one, threat).filter(|(_, window)| window.is_melee);
-            let near = window.and_then(|(animation, window)| {
-                gaps::near(strokes, (one.thing, animation), threat, &window.attacks)
+            threat.passing = window.and_then(|(animation, window)| {
+                gaps::passing(strokes, (one.thing, animation), threat, &window.attacks)
             });
-            threat.near = near.map(|(near, _)| near);
-            let clear = near.filter(|(near, _)| *near != Near::Unclear);
-            threat.undodged = clear.map(|(_, undodged)| undodged);
             let Some(hit) = threat.hit else {
                 threat.answer = threat.answered(player);
                 continue;
@@ -524,8 +519,7 @@ fn threats(one: &Use, moves: Option<&Moves>, distances: &Track) -> (Vec<Threat>,
                                 from,
                                 until: begins(window.until).min(ends),
                                 hit: None,
-                                near: None,
-                                undodged: None,
+                                passing: None,
                                 came: comes(window, one.thing, from, ends, distances),
                                 answer: None,
                             }
@@ -539,8 +533,7 @@ fn threats(one: &Use, moves: Option<&Moves>, distances: &Track) -> (Vec<Threat>,
                 from: played.at,
                 until: ends,
                 hit: None,
-                near: None,
-                undodged: None,
+                passing: None,
                 came: Came::Unknown,
                 answer: None,
             }),

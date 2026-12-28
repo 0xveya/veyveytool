@@ -469,7 +469,7 @@ impl Attack {
     }
 
     /// Every kind of opening that the uses in question left, in the order in which they
-    /// come: once the attack is over, at its `parts`, and with the boss's stance broken.
+    /// come: once the attack is over, at its `parts`, in blind spots, and with the boss's stance broken.
     /// Between two parts there is only one when the `fastest` attack usually fits, and
     /// through a part when one has worked before.
     pub fn kinds(&self, which: Which, parts: &[Part], fastest: Ticks) -> Vec<Openings> {
@@ -483,7 +483,8 @@ impl Attack {
             Kind::After => (0, None, None),
             Kind::Through(first, last) => (1, place(first), place(last)),
             Kind::Between(before, after) => (1, place(before), place(after)),
-            Kind::StanceBreak => (2, None, None),
+            Kind::BlindSpot(_) => (2, None, None),
+            Kind::StanceBreak => (3, None, None),
         };
         let kinds: HashSet<Kind<PartId>> = all().map(|left| left.kind).collect();
         let mut kinds: Vec<_> = kinds.intersection(&worked).copied().collect();

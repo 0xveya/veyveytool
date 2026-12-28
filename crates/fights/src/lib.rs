@@ -13,6 +13,7 @@ pub mod record;
 pub mod recorder;
 pub mod rules;
 pub mod share;
+pub mod side;
 pub mod track;
 pub mod uses;
 

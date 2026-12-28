@@ -4,9 +4,12 @@ use crate::{
     attacks::{Came, Threat, Tried},
     attempt::Mark,
     contact::PLAYER,
+    gaps::Near,
     player::{Doing, History},
     punishes::{Place, Punish},
     record::{Event, Timed},
+    side::Side,
+    track::Track,
     uses::{Next, Use, is_helpless},
 };
 
@@ -20,6 +23,8 @@ pub enum Kind<Part = usize> {
     /// While these parts could hit, from the first to the last that came. An attack of
     /// the player's own goes through them.
     Through(Part, Part),
+    /// The player stands on this side of the boss, where its attacks miss them.
+    BlindSpot(Side),
     /// The boss can't do anything.
     StanceBreak,
 }
@@ -31,6 +36,7 @@ impl<Part> Kind<Part> {
             Self::After => Kind::After,
             Self::Between(before, after) => Kind::Between(name(before), name(after)),
             Self::Through(first, last) => Kind::Through(name(first), name(last)),
+            Self::BlindSpot(side) => Kind::BlindSpot(side),
             Self::StanceBreak => Kind::StanceBreak,
         }
     }
@@ -82,6 +88,8 @@ struct Danger {
     of: usize,
     /// Whether it was out of reach.
     far: bool,
+    /// Its place among the threats of the use.
+    part: usize,
 }
 
 /// When any boss can hit, by when that begins.
@@ -91,7 +99,8 @@ fn dangers(uses: &[Use], tried: &[Tried]) -> Vec<Danger> {
         .zip(tried)
         .enumerate()
         .flat_map(|(of, (one, tried))| {
-            tried.threats.iter().map(move |threat| {
+            let threats = tried.threats.iter().enumerate();
+            threats.map(move |(part, threat)| {
                 let (from, until) = span(one, threat);
                 let far = !threat.could_hit();
                 Danger {
@@ -99,6 +108,7 @@ fn dangers(uses: &[Use], tried: &[Tried]) -> Vec<Danger> {
                     until,
                     of,
                     far,
+                    part,
                 }
             })
         })
@@ -114,6 +124,14 @@ fn span(one: &Use, threat: &Threat) -> (Ticks, Ticks) {
     let lands = from > threat.until;
     let until = if lands { until } else { until.min(one.until) };
     (from, until)
+}
+
+/// When something other than an attack followed the use at a place or a later one of the same
+/// boss.
+fn stops(uses: &[Use], place: usize) -> Ticks {
+    let mut later = uses[place..].iter();
+    let last = later.find(|one| one.thing == uses[place].thing && one.next != Next::Attack);
+    last.map_or(Ticks::MAX, |last| last.until)
 }
 
 /// Whether it is known when all parts of an attack can hit.
@@ -154,9 +172,7 @@ pub fn after(uses: &[Use], tried: &[Tried], player: &History) -> Vec<Option<Open
             // Another boss is still attacking.
             from = from.max(danger.until);
         }
-        let mut later = uses[place..].iter().filter(|use_| use_.thing == one.thing);
-        let end = later.find(|use_| use_.next != Next::Attack);
-        let end = end.map_or(Ticks::MAX, |last| last.until);
+        let end = stops(uses, place);
         let until = next.map_or(end, |next| next.from.min(end));
         let cut = next.is_none_or(|next| next.from > end);
         (from < until && until < Ticks::MAX).then_some(Opening {
@@ -222,6 +238,125 @@ pub fn between(
     };
     let uses = uses.iter().zip(tried).enumerate();
     uses.map(openings).collect()
+}
+
+/// What makes an attack miss a player who doesn't dodge.
+#[derive(Clone, Copy, Debug)]
+pub struct BlindSpot {
+    /// How far from the boss the player can still hit it, in metres.
+    pub close: f32,
+    /// How much room there has to be between them and the attack, in metres.
+    pub gap: f32,
+}
+
+/// The openings in which the player stood close to the boss while its attacks missed them, for
+/// the first use of each act that did, with the side they were on. One begins
+/// with that use, or later when they had to do something about another attack until then or
+/// weren't close yet. It goes on through all attacks that miss them, until one doesn't or they
+/// go away.
+pub fn blind_spots(
+    uses: &[Use],
+    tried: &[Tried],
+    player: &History,
+    distances: &Track,
+    spot: BlindSpot,
+) -> Vec<Vec<(Side, Opening)>> {
+    /// One that goes on.
+    struct Open {
+        side: Side,
+        /// Since when nothing else kept them from attacking.
+        from: Ticks,
+        /// When they go away from the boss.
+        leaves: Ticks,
+        /// The first use of each act that missed, by their places, and the last of all.
+        of: Vec<usize>,
+        last: usize,
+    }
+    const BUSY: [Doing; 4] = [
+        Doing::Rolling,
+        Doing::Backstepping,
+        Doing::Jumping,
+        Doing::Reeling,
+    ];
+    let mut found = vec![Vec::new(); uses.len()];
+    // When they go away or the boss stops attacking.
+    let ends = |open: &Open| {
+        let stops = stops(uses, open.last);
+        open.leaves.min(stops)
+    };
+    let mut close = |open: Open, next: Option<&Danger>| {
+        let end = ends(&open);
+        let until = next.map_or(end, |next| next.from.min(end));
+        let cut = next.is_none_or(|next| next.from > end);
+        for place in open.of {
+            let from = open.from.max(uses[place].at);
+            if from < until && until < Ticks::MAX {
+                let opening = Opening {
+                    from,
+                    until,
+                    cut,
+                    down: false,
+                    far: !cut && next.is_some_and(|next| next.far),
+                };
+                found[place].push((open.side, opening.once_up(player)));
+            }
+        }
+    };
+    let dangers = dangers(uses, tried);
+    // On which side of the boss it missed them, with the time of the last look that they were
+    // too far away before it, and the first one after it.
+    let missed = |danger: &Danger| {
+        let passing = tried[danger.of].threats[danger.part].passing?;
+        let room = match passing.near {
+            Near::Missed(metres) => metres,
+            Near::WentThrough | Near::Unclear => return None,
+        };
+        let during = danger.until.max(danger.from + 1);
+        let busy = |doing| player.did(doing, danger.from, during);
+        if room < spot.gap || BUSY.into_iter().any(busy) {
+            return None;
+        }
+        let (before, after) = distances.over(uses[danger.of].thing, spot.close, danger.from);
+        let is_close = distances.at(uses[danger.of].thing, danger.from)? <= spot.close;
+        is_close.then_some((passing.side, before, after))
+    };
+    let mut open: Option<Open> = None;
+    // When the last attack that they had to do something about was over.
+    let mut over = 0;
+    for danger in &dangers {
+        let Some((side, before, after)) = missed(danger) else {
+            if let Some(open) = open.take() {
+                close(open, Some(danger));
+            }
+            over = over.max(danger.until);
+            continue;
+        };
+        if let Some(gone) = open.take_if(|open| ends(open) <= danger.from) {
+            over = over.max(ends(&gone));
+            close(gone, None);
+        }
+        // Until then there was something else to avoid.
+        if danger.from < over {
+            continue;
+        }
+        let leaves = after.unwrap_or(Ticks::MAX);
+        let open = open.get_or_insert_with(|| Open {
+            side,
+            from: over.max(before.unwrap_or(0)),
+            leaves,
+            of: Vec::new(),
+            last: danger.of,
+        });
+        (open.leaves, open.last) = (leaves, danger.of);
+        let act = |place: usize| (uses[place].thing, uses[place].act);
+        if open.of.iter().all(|place| act(*place) != act(danger.of)) {
+            open.of.push(danger.of);
+        }
+    }
+    if let Some(open) = open {
+        close(open, None);
+    }
+    found
 }
 
 /// The openings during which the boss of each use couldn't do anything after it, until

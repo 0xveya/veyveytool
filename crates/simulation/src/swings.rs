@@ -112,6 +112,9 @@ pub struct Swing {
     pub gap_to_all: f32,
     /// The same if the player hadn't dodged, but stayed as they were.
     pub gap_undodged: f32,
+    /// Where the player was when it began, in radians from where the boss faces, positive to
+    /// its right.
+    pub angle: f32,
 }
 
 /// Frames that are further apart don't follow each other: 0.1 s.
@@ -208,6 +211,7 @@ pub fn swings(frames: &[Frame], files: &impl Files, mut turning: Turning) -> Vec
                         gap: None,
                         gap_to_all: f32::INFINITY,
                         gap_undodged: f32::INFINITY,
+                        angle: -boss.angles_to(frame.player.place)[1].to_radians(),
                     });
                     open.push(swings.len() - 1);
                     swings.len() - 1
@@ -341,6 +345,8 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].from, found[0].until), (0, 2 * FRAME));
         near(found[0].gap, 0.5);
+        // 3 m to the right and 2 m ahead when it began.
+        near(Some(found[0].angle), 1.5f32.atan());
     }
 
     #[test]

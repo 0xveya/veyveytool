@@ -49,7 +49,7 @@ pub(super) fn leave_out(fights: &mut [Fought]) {
                 let animation = played.and_then(|played| u32::try_from(played.id).ok());
                 let animation = params.get(&one.thing).copied().zip(animation);
                 if animation.is_some_and(|animation| doubtful.contains(&animation)) {
-                    (threat.near, threat.undodged) = (None, None);
+                    threat.passing = None;
                 }
             }
         }
@@ -93,6 +93,7 @@ mod tests {
             gap: Some(*gap),
             gap_to_all: *gap,
             gap_undodged: *gap,
+            angle: 0.,
         });
         let entry = &mut book.entries[0];
         let strokes = Stroke::all(&passed.collect::<Vec<_>>(), &entry.story.events);
@@ -115,7 +116,8 @@ mod tests {
         };
         let (lists, _) = attacks::list(&book, &scope, &forms, &[]);
         let uses = lists[0].met[0].uses.iter();
-        uses.map(|one| one.tried.threats[0].near).collect()
+        let passing = uses.map(|one| one.tried.threats[0].passing);
+        passing.map(|one| Some(one?.near)).collect()
     }
 
     #[test]

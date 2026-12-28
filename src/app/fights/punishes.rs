@@ -145,6 +145,9 @@ fn kind_name(kind: Kind<PartId>, parts: &[Part]) -> Option<String> {
                 (first, last) => format!("Through {first}–{last}"),
             }
         }
+        Kind::BlindSpot(side) => {
+            format!("Blind spot {}", behavior::side_name(side).to_lowercase())
+        }
         Kind::StanceBreak => "Stance break".into(),
     })
 }
@@ -343,6 +346,30 @@ impl FightsState {
     }
 }
 
+/// How many centimetres an attack has to miss by to count as harmless.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(in crate::app) struct Gap(pub u8);
+
+impl Default for Gap {
+    fn default() -> Self {
+        Self(20)
+    }
+}
+
+impl Gap {
+    const STEP: u8 = 5;
+    const MOST: u8 = 100;
+
+    fn less(self) -> Option<Self> {
+        self.0.checked_sub(Self::STEP).map(Self)
+    }
+
+    fn more(self) -> Option<Self> {
+        let more = self.0 + Self::STEP;
+        (more <= Self::MOST).then_some(Self(more))
+    }
+}
+
 impl Desktop {
     pub(super) fn punishes_view(
         &mut self,
@@ -478,7 +505,11 @@ impl Desktop {
             .into_iter()
             .skip(usize::from(attack.uses.is_empty()))
             .map(|(name, count, on, edit)| (name, Some(count), on, edit));
-        let choice = row().child(self.counted_segments("fights-fits", choices, cx));
+        let choice = row()
+            .gap_3()
+            .child(self.counted_segments("fights-fits", choices, cx))
+            .child(div().flex_1())
+            .children(attack.has_distances().then(|| self.gap_setting(cx)));
         let table = match (listed.shown().next(), listed.fits) {
             (Some(_), _) => self
                 .punish_table(&listed, chosen.as_ref(), parts, which, cx)
@@ -509,6 +540,36 @@ impl Desktop {
                     .child(table),
             )
             .into_any_element()
+    }
+
+    /// How much room an attack has to leave.
+    fn gap_setting(&self, cx: &Context<Self>) -> Div {
+        let now = self.fights.smallest_gap;
+        let step = |id: &'static str, name: &'static str, tip: &'static str, to: Option<Gap>| {
+            Button::new(id)
+                .ghost()
+                .xsmall()
+                .icon(icon(name).size(dp(14.)))
+                .accessibility_label(tip)
+                .disabled(to.is_none())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if let Some(to) = to {
+                        this.action(Action::Fights(Edit::SmallestGap(to)), window, cx);
+                    }
+                }))
+        };
+        row()
+            .flex_shrink_0()
+            .gap(dp(4.))
+            .child(muted("Smallest gap").text_size(dp(12.)))
+            .child(step("gap-less", "remove", "Smaller gap", now.less()))
+            .child(
+                label(format!("{} cm", now.0))
+                    .text_size(dp(13.))
+                    .w(dp(48.))
+                    .text_center(),
+            )
+            .child(step("gap-more", "add", "Larger gap", now.more()))
     }
 
     /// How long openings of one kind are, and what came of them.
@@ -552,6 +613,11 @@ impl Desktop {
         if openings.damage > 0. && !is_waited {
             let value = text(format!("{:.0}", openings.damage));
             facts.push(fact("Average damage".into(), value));
+        }
+        if let Kind::BlindSpot(side) = openings.kind {
+            let side = behavior::side_name(side);
+            let place = format!("{side}, {}", behavior::ring_name(0));
+            facts.push(fact("Where".into(), text(place)));
         }
         if openings.kind == Kind::After && !openings.all.is_empty() {
             let missed = attack.missed(which);

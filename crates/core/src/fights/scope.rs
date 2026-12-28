@@ -29,6 +29,8 @@ pub struct Scope {
     /// Only what happened in this phase, the first one is 0.
     pub phase: Option<usize>,
     pub company: Company,
+    /// How many centimetres an attack has to miss by to leave room for one of the player's.
+    pub smallest_gap: u8,
 }
 
 /// Which attacks count of a boss that fights together with others.

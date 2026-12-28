@@ -64,6 +64,7 @@ pub fn passed(
         gap: swing.gap,
         gap_to_all: swing.gap_to_all,
         gap_undodged: swing.gap_undodged,
+        angle: swing.angle,
     });
     passed.collect()
 }

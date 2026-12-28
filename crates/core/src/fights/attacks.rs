@@ -2,7 +2,7 @@
 pub(super) mod doubts;
 
 use super::{
-    behavior::{Next, Spot},
+    behavior::{Next, RINGS, Spot},
     book::{Book, Entry, Story},
     punishes::{self, Done, Measured, Move},
     scope::Scope,
@@ -17,7 +17,7 @@ use veyveytool_fights::{
     attacks::{Came, Fight, Hit, Moves, Swing, Threat, Tried, tried},
     gaps::{Near, Stroke},
     lengths::{Lengths, Usual},
-    openings::{self, Kind, Opening},
+    openings::{self, BlindSpot, Kind, Opening},
     player::{Did, Doing},
     rules::Rule,
     share::{FEWEST, Share},
@@ -308,6 +308,12 @@ impl Attack {
         tried.any(|tried| tried.hit() || !tried.threats.is_empty())
     }
 
+    /// Whether it is known how close any part of it came.
+    pub fn has_distances(&self) -> bool {
+        let mut threats = self.uses.iter().flat_map(|one| &one.tried.threats);
+        threats.any(|threat| threat.passing.is_some())
+    }
+
     /// The fewest and the most parts it has when nothing cuts it short.
     pub fn parts(&self) -> Option<(usize, usize)> {
         let parts = || self.versions.iter().map(|version| version.parts);
@@ -383,7 +389,7 @@ impl Attack {
                         did,
                         lead,
                         distance,
-                        near: threat.near,
+                        near: threat.passing.map(|passing| passing.near),
                         for_nothing: threat.was_dodged_for_nothing(),
                     });
                 }
@@ -675,6 +681,12 @@ impl Fought<'_> {
         let after = openings::after(&story.uses, &self.tried, &story.player);
         let between = openings::between(&story.uses, &self.tried, &story.player);
         let breaks = openings::stance_breaks(&story.uses, &story.events, &story.player);
+        let spot = BlindSpot {
+            close: RINGS[0],
+            gap: f32::from(scope.smallest_gap) / 100.,
+        };
+        let (player, distances) = (&story.player, &story.distances);
+        let blind = openings::blind_spots(&story.uses, &self.tried, player, distances, spot);
         let fight = veyveytool_fights::punishes::Fight {
             events: &story.events,
             uses: &story.uses,
@@ -690,9 +702,9 @@ impl Fought<'_> {
             stance_breaks,
         });
         let rest: Vec<Rest> = rest.collect();
-        let found = self.tried.into_iter().zip(between).zip(punishes);
-        for ((place, one), ((tried, between), punishes)) in story.uses.iter().enumerate().zip(found)
-        {
+        let found = self.tried.into_iter().zip(between).zip(blind).zip(punishes);
+        let uses = story.uses.iter().enumerate().zip(found);
+        for ((place, one), (((tried, between), blind), punishes)) in uses {
             let Some(&param) = self.bosses.get(&one.thing) else {
                 continue;
             };
@@ -729,9 +741,12 @@ impl Fought<'_> {
             let after = rest[place].after.map(|one| left(Kind::After, one, true));
             let breaks = rest[place].stance_breaks.iter();
             let breaks = breaks.map(|one| left(Kind::StanceBreak, *one, true));
+            let blind = blind.into_iter();
+            let blind = blind.map(|(side, opening)| left(Kind::BlindSpot(side), opening, true));
             let openings: Vec<Left> = (after.into_iter())
                 .chain(between)
                 .chain(through)
+                .chain(blind)
                 .chain(breaks)
                 .collect();
             attack.uses.push(Used {
@@ -987,6 +1002,7 @@ pub(super) mod tests {
         gaps::Passed,
         punishes::Place,
         record::{Event, Header, Kind, Mode, Thing, Timed, Tool, Value},
+        side::Side,
     };
     use veyveytool_storage::Fights;
 
@@ -1631,6 +1647,7 @@ pub(super) mod tests {
                 gap,
                 gap_to_all: gap.unwrap_or(-0.1),
                 gap_undodged,
+                angle: 0.,
             };
             entry.strokes = Arc::new(Stroke::all(&[passed], &entry.story.events));
         }
@@ -1654,6 +1671,82 @@ pub(super) mod tests {
                 (Doing::Walking, (0, 1), 0, 1)
             ]
         );
+    }
+
+    #[test]
+    fn a_blind_spot_lasts_until_an_attack_there_needs_a_dodge() {
+        const ROLL: i32 = 27_100;
+        // It attacks every 3 s and can hit from 0.5 to 0.7 s after that. The player walks
+        // 2 m behind it, and it misses them by 10, 50, 30 and 10 cm.
+        let begins = [10, 40, 70, 100];
+        let openings = |smallest_gap, extra: &[(Ticks, Does)]| {
+            let mut fight = vec![(0, Away(1, 200)), (0, Does::Moves(20_100))];
+            for (at, act) in begins.into_iter().zip([7, 7, 7, 8]) {
+                fight.extend([(at, Pick(1, act)), (at, Plays(1, 3000))]);
+            }
+            fight.push((130, Plays(1, 0)));
+            fight.extend_from_slice(extra);
+            fight.sort_by_key(|(at, _)| *at);
+            let mut book = book_of(&[&fight]);
+            let passed = begins.into_iter().zip([0.1, 0.5, 0.3, 0.1]);
+            let passed = passed.map(|(at, gap)| Passed {
+                thing: 1,
+                from: (at + 5) * TENTH,
+                until: (at + 7) * TENTH,
+                animation: 3000,
+                attack: 1,
+                gap: Some(gap),
+                gap_to_all: gap,
+                gap_undodged: gap,
+                angle: 3.,
+            });
+            let entry = &mut book.entries[0];
+            let passed: Vec<_> = passed.collect();
+            entry.strokes = Arc::new(Stroke::all(&passed, &entry.story.events));
+            let window = Window {
+                from: 0.5,
+                until: 0.7,
+                attacks: vec![1],
+                reach: vec![4.; 6],
+                is_melee: true,
+            };
+            let form = Form {
+                moves: Some(Moves::new([(3000, vec![window])])),
+                ..Form::default()
+            };
+            let scope = Scope {
+                smallest_gap,
+                ..all_of(&[true])
+            };
+            let forms = HashMap::from([(ONE, Arc::new(form))]);
+            let list = list(&book, &scope, &forms, &[]).0.remove(0);
+            let uses = list.met.iter().flat_map(|attack| &attack.uses);
+            let openings = uses.flat_map(|one| {
+                let openings = one.openings.iter();
+                let blind =
+                    openings.filter(|left| left.kind == openings::Kind::BlindSpot(Side::Behind));
+                blind.map(|left| {
+                    let Opening {
+                        from, until, cut, ..
+                    } = left.opening;
+                    (one.at / TENTH, from / TENTH, until / TENTH, cut)
+                })
+            });
+            openings.collect::<Vec<_>>()
+        };
+        // From when the second attack begins until the last one can hit. The third one is
+        // the same act, so that it counts once.
+        assert_eq!(openings(20, &[]), [(40, 40, 105, false)]);
+        assert_eq!(openings(40, &[]), [(40, 40, 75, false)]);
+        assert_eq!(openings(60, &[]), []);
+        let rolls = [(73, Does::Moves(ROLL)), (80, Does::Moves(20_100))];
+        assert_eq!(openings(20, &rolls), [(40, 40, 75, false)]);
+        // They go away after the second attack and come back after the third.
+        let leaves = [(60, Away(1, 900)), (90, Away(1, 200))];
+        assert_eq!(openings(20, &leaves), [(40, 40, 60, true)]);
+        // They only come close during the third.
+        let comes = [(1, Away(1, 900)), (72, Away(1, 900)), (73, Away(1, 200))];
+        assert_eq!(openings(20, &comes), [(70, 72, 105, false)]);
     }
 
     #[test]

@@ -1,7 +1,10 @@
 //! What a boss does after an attack, and from where it picks one.
 use super::attacks::{Attack, Attacks, Which};
-use std::{cmp::Reverse, collections::BTreeMap, f32::consts::FRAC_PI_4};
-use veyveytool_fights::share::Share;
+use std::{cmp::Reverse, collections::BTreeMap};
+use veyveytool_fights::{
+    share::Share,
+    side::{SIDES, Side},
+};
 
 /// Where a ring around the boss ends and the next one begins, in metres.
 pub const RINGS: [f32; 2] = [3., 6.];
@@ -9,17 +12,6 @@ pub const RINGS: [f32; 2] = [3., 6.];
 /// What makes an act more likely is only worth knowing when the boss then uses it
 /// this often.
 const OFTEN: f32 = 0.3;
-
-/// A quarter of the ground around a boss, by where it faces.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Side {
-    Front,
-    Right,
-    Behind,
-    Left,
-}
-
-pub const SIDES: [Side; 4] = [Side::Front, Side::Right, Side::Behind, Side::Left];
 
 /// Where the player was when a boss picked an act.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,14 +25,8 @@ impl Spot {
     /// `distance` in metres, `angle` in radians from where the boss faces, positive
     /// to its right.
     pub fn new(distance: f32, angle: f32) -> Self {
-        let side = match angle.abs() {
-            angle if angle <= FRAC_PI_4 => Side::Front,
-            angle if angle >= 3. * FRAC_PI_4 => Side::Behind,
-            _ if angle > 0. => Side::Right,
-            _ => Side::Left,
-        };
         Self {
-            side,
+            side: Side::at(angle),
             ring: RINGS.iter().filter(|ring| distance > **ring).count(),
         }
     }

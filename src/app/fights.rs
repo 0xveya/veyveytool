@@ -92,6 +92,7 @@ pub(super) enum Edit {
     Opening(Kind<PartId>),
     Punish(veyveytool_core::fights::punishes::Key),
     Order(punishes::Order),
+    SmallestGap(punishes::Gap),
     /// Lists what should fit but was never tried, or what was.
     Fits(bool),
     /// Lists the punishes that were only tried a few times, or hides them.
@@ -223,6 +224,7 @@ pub(super) struct FightsState {
     measured: gaps::Measured,
     /// How the punishes are sorted in each category.
     orders: HashMap<i64, punishes::Order>,
+    smallest_gap: punishes::Gap,
     /// Whether to list the punishes that were never tried.
     fits: bool,
     few: bool,
@@ -548,6 +550,10 @@ impl Desktop {
                 self.fights.orders.insert(category, order);
                 self.keep_fights_view(cx);
             }
+            Edit::SmallestGap(gap) => {
+                self.fights.smallest_gap = gap;
+                self.keep_fights_view(cx);
+            }
             Edit::Fits(fits) => self.fights.fits = fits,
             Edit::Few => self.fights.few = !self.fights.few,
             Edit::Sort(sort) => {
@@ -621,6 +627,7 @@ impl Desktop {
             folded: self.fights.folded,
             sort: self.fights.sort,
             orders: self.fights.orders.clone(),
+            smallest_gap: self.fights.smallest_gap,
         };
         let invented = self.mock.is_some();
         cx.background_executor()
@@ -697,6 +704,7 @@ impl Desktop {
                             state.folded = kept.folded;
                             state.sort = kept.sort;
                             state.orders = kept.orders;
+                            state.smallest_gap = kept.smallest_gap;
                             state.categories = kept.categories;
                         }
                         this.show_made_category(cx);

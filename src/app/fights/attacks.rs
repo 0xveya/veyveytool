@@ -80,6 +80,7 @@ pub(super) struct ListedFor {
     filters: Filters,
     phase: Option<usize>,
     company: Company,
+    smallest_gap: punishes::Gap,
     /// The day it is, when only its fights count.
     today: Option<jiff::civil::Date>,
     /// The NPC parameters that the game's files were found for.
@@ -316,6 +317,7 @@ impl Desktop {
             filters: self.fights.filters,
             phase: self.fights.phase,
             company: self.fights.company,
+            smallest_gap: self.fights.smallest_gap,
             today: (self.fights.period == Period::Today).then(|| jiff::ZonedDateTime::now().date()),
             forms: found,
         };

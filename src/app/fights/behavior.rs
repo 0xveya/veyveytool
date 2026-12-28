@@ -4,9 +4,12 @@ use gpui::{PathBuilder, canvas, component::ElementExt as _};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 use veyveytool_core::fights::{
     attacks::{Attack, Attacks},
-    behavior::{Followed, RINGS, SIDES, Side, Why},
+    behavior::{Followed, RINGS, Why},
 };
-use veyveytool_fights::share::{FEWEST, Share};
+use veyveytool_fights::{
+    share::{FEWEST, Share},
+    side::{SIDES, Side},
+};
 
 /// How many of the acts that come next are listed. The rest are added up.
 const LISTED: usize = 5;
@@ -24,7 +27,7 @@ fn why_name(why: Why) -> String {
     }
 }
 
-fn ring_name(ring: usize) -> String {
+pub(super) fn ring_name(ring: usize) -> String {
     match (ring.checked_sub(1).map(|ring| RINGS[ring]), RINGS.get(ring)) {
         (None, Some(end)) => format!("closer than {end} m"),
         (Some(begin), Some(end)) => format!("{begin} to {end} m"),
@@ -33,7 +36,7 @@ fn ring_name(ring: usize) -> String {
     }
 }
 
-fn side_name(side: Side) -> &'static str {
+pub(super) fn side_name(side: Side) -> &'static str {
     match side {
         Side::Front => "In front",
         Side::Right => "To the right",
