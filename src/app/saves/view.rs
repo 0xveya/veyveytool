@@ -164,7 +164,7 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let config = self.saves.config.clone();
-        let in_workspace = self.workspaces.open.is_some();
+        let in_workspace = self.workspaces.open.is_some() || self.shown_home_workspace().is_some();
         let narrow = self.saves.room.get().width < dp(760.);
         let mut header = if in_workspace {
             row()

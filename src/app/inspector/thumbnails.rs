@@ -269,7 +269,10 @@ impl Desktop {
 
     /// An enemy as it stands there.
     pub(super) fn portrait(&self, catalog: &Arc<Catalog>, enemy: &Enemy) -> Stateful<Div> {
-        let key = Key::portrait(catalog, enemy);
+        self.portrait_of(catalog, Key::portrait(catalog, enemy))
+    }
+
+    pub(super) fn portrait_of(&self, catalog: &Arc<Catalog>, key: Key) -> Stateful<Div> {
         self.picture(Some(catalog.clone()), Some(key), Plays::Never, "No picture")
     }
 

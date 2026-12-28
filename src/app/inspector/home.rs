@@ -1,5 +1,52 @@
 //! What Home shows of the bosses: their list, pictures, pins and notes.
 use super::*;
+use std::cell::RefCell;
+use std::sync::Weak;
+use veyveytool_inspector::Enemy;
+
+/// The enemies of a catalog by their key, which takes a while to put together
+/// for all of them. Home asks for many of them on every frame.
+struct Index {
+    of: Weak<Catalog>,
+    /// Their places in the catalog.
+    places: HashMap<String, usize>,
+    #[cfg(feature = "viewer3d")]
+    portraits: HashMap<usize, veyveytool_thumbnails::Key>,
+}
+
+impl Index {
+    fn new(catalog: &Arc<Catalog>) -> Self {
+        let mut places = HashMap::with_capacity(catalog.enemies.len());
+        for (at, enemy) in catalog.enemies.iter().enumerate() {
+            places.entry(enemy.key()).or_insert(at);
+        }
+        Self {
+            of: Arc::downgrade(catalog),
+            places,
+            #[cfg(feature = "viewer3d")]
+            portraits: HashMap::new(),
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Indices(RefCell<HashMap<Title, Index>>);
+
+impl Indices {
+    fn with<T>(
+        &self,
+        title: Title,
+        catalog: &Arc<Catalog>,
+        use_it: impl FnOnce(&mut Index) -> T,
+    ) -> T {
+        let mut indices = self.0.borrow_mut();
+        let index = indices.entry(title).or_insert_with(|| Index::new(catalog));
+        if !std::ptr::eq(index.of.as_ptr(), Arc::as_ptr(catalog)) {
+            *index = Index::new(catalog);
+        }
+        use_it(index)
+    }
+}
 
 /// A boss of a game whose files could be read.
 pub(in crate::app) struct Boss {
@@ -24,12 +71,33 @@ impl Desktop {
         })
     }
 
-    fn home_enemy(&self, title: Title, key: &str) -> Option<(&Arc<Catalog>, u32)> {
-        let Some(Load::Ready(catalog)) = self.inspector.enemies.catalogs.get(&title) else {
-            return None;
+    fn home_catalog(&self, title: Title) -> Option<&Arc<Catalog>> {
+        match self.inspector.enemies.catalogs.get(&title) {
+            Some(Load::Ready(catalog)) => Some(catalog),
+            _ => None,
+        }
+    }
+
+    fn home_enemy(&self, title: Title, key: &str) -> Option<&Enemy> {
+        let catalog = self.home_catalog(title)?;
+        let indices = &self.inspector.indices;
+        let at = indices.with(title, catalog, |index| index.places.get(key).copied())?;
+        catalog.enemies.get(at)
+    }
+
+    /// What the list of bosses is made of: another one when it changed.
+    pub(in crate::app) fn bosses_stamp(&self, game: Game, into: &mut impl std::hash::Hasher) {
+        use std::hash::Hash as _;
+        let title = self.home_title(game);
+        let enemies = &self.inspector.enemies;
+        let loaded = title.and_then(|title| enemies.catalogs.get(&title));
+        let state = match loaded {
+            Some(Load::Ready(catalog)) => Arc::as_ptr(catalog) as usize,
+            Some(Load::Failed(_)) => 1,
+            Some(Load::Loading) | None => 0,
         };
-        let enemy = catalog.enemies.iter().find(|enemy| enemy.key() == key)?;
-        Some((catalog, enemy.id))
+        let pinned = title.and_then(|title| enemies.pinned.get(&title));
+        (title, state, self.inspector.generation, pinned).hash(into);
     }
 
     /// Reads what the list of bosses needs, in the background.
@@ -80,11 +148,17 @@ impl Desktop {
     pub(in crate::app) fn boss_portrait(&self, game: Game, key: &str) -> Option<Stateful<Div>> {
         #[cfg(feature = "viewer3d")]
         {
-            let (catalog, id) = self.home_enemy(self.home_title(game)?, key)?;
+            let title = self.home_title(game)?;
+            let catalog = self.home_catalog(title)?;
+            let key = self.inspector.indices.with(title, catalog, |index| {
+                let at = *index.places.get(key)?;
+                let make = || veyveytool_thumbnails::Key::portrait(catalog, &catalog.enemies[at]);
+                Some(index.portraits.entry(at).or_insert_with(make).clone())
+            })?;
             // The pictures have a background of their own, which goes on
             // beside them.
             let [r, g, b] = veyveytool_thumbnails::BACKGROUND.map(u32::from);
-            let picture = self.portrait(catalog, catalog.encounter(id)?);
+            let picture = self.portrait_of(catalog, key);
             Some(picture.bg(rgb((r << 16) | (g << 8) | b)))
         }
         #[cfg(not(feature = "viewer3d"))]
@@ -102,10 +176,8 @@ impl Desktop {
 
     /// The notes on a boss, with their titles.
     pub(in crate::app) fn boss_notes(&self, game: Game, key: &str) -> Vec<(NoteKey, String)> {
-        let found = (self.home_title(game)).and_then(|title| {
-            let (catalog, id) = self.home_enemy(title, key)?;
-            Some((title, catalog.encounter(id)?.chr))
-        });
+        let found = (self.home_title(game))
+            .and_then(|title| Some((title, self.home_enemy(title, key)?.chr)));
         let Some((title, chr)) = found else {
             return Vec::new();
         };
@@ -128,7 +200,7 @@ impl Desktop {
             return;
         };
         self.show_page(title, window, cx);
-        match self.home_enemy(title, key).map(|(_, id)| id) {
+        match self.home_enemy(title, key).map(|enemy| enemy.id) {
             Some(id) if self.inspector.enemies.selected.get(&title) != Some(&id) => {
                 self.select_enemy(title, id, cx);
             }

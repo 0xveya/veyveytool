@@ -38,7 +38,9 @@ impl Desktop {
         let is_wide = room >= WIDE;
         let hero = self.home_carry_on(&things, room, cx);
         let now = state::now_ms();
-        let used: Vec<Used> = self.home.recent.iter().cloned().collect();
+        // What's above isn't listed again.
+        let is_other = |used: &&Used| !things.contains(&used.thing);
+        let used: Vec<Used> = self.home.recent.iter().filter(is_other).cloned().collect();
         let mut lists = Vec::new();
         for (name, _, is_kind) in KINDS {
             let rows: Vec<_> = (used.iter())
@@ -151,7 +153,7 @@ impl Desktop {
                         .rounded_l_lg()
                         .w(dp((room * 0.4).min(400.)))
                         .h_auto()
-                        .min_h(dp(300.))
+                        .min_h(dp(240.))
                 } else {
                     picture.rounded_t_lg().w_full().h(dp(200.))
                 }

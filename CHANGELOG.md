@@ -18,6 +18,16 @@ since your build.
 - The Lua names its variables after what they are for: `successDist` or
   `odds`, where it only said `v12`.
 
+### Changed
+
+- Home is tidier: nothing is listed twice, and its pages open and scroll
+  faster, most of all the bosses.
+
+### Fixed
+
+- A text left in "Find a boss" no longer hides things on the other pages of
+  Home.
+
 ## 0.7.0 — 2026-12-28
 
 ### Added

@@ -231,7 +231,7 @@ impl Desktop {
     /// The run, how it's going and what can be done, all in one line if
     /// there's room.
     fn hits_header(&self, cx: &Context<Self>) -> AnyElement {
-        let is_pane = self.workspaces.open.is_some();
+        let is_pane = self.workspaces.open.is_some() || self.shown_home_workspace().is_some();
         let run = (self.hit_run()).filter(|run| !run.splits.is_empty() && !self.hits.editing);
         let tools = row()
             .gap_1()

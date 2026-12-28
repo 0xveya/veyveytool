@@ -104,7 +104,7 @@ impl Desktop {
 
     /// Makes the rows anew if anything they show changed.
     pub(in crate::app) fn refresh_launcher(&mut self) {
-        let bosses = self.listed_bosses(self.context().game).unwrap_or_default();
+        let bosses = self.known_bosses(self.context().game).unwrap_or_default();
         let stamp = self.launcher_stamp(bosses.len());
         if self.home.launcher.stamp.as_ref() == Some(&stamp) {
             return;
@@ -163,7 +163,7 @@ impl Desktop {
     }
 
     /// Where to start something new.
-    fn launcher_starts() -> [Row; 5] {
+    fn launcher_starts() -> [Row; 4] {
         let show = |screen| Action::Home(HomeAction::Show(screen));
         let row =
             |icon, title: &str, action| Row::of("Start", icon, title.into(), String::new(), action);
@@ -173,11 +173,6 @@ impl Desktop {
             row("hits", "Choose a ready-made run", ready),
             row("saves", "Saves", Action::Go(Destination::Tab(Tab::Saves))),
             row("dashboard", "New workspace", Action::NewCustom),
-            row(
-                "search",
-                "Every page and setting",
-                Action::Palette(String::new()),
-            ),
         ]
     }
 

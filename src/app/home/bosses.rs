@@ -1,7 +1,7 @@
 //! Everything there is for a boss: where it is, saves before it, notes, and
 //! how it went.
 use super::*;
-use std::{cell::RefCell, collections::HashSet};
+use std::{cell::RefCell, collections::HashSet, hash::Hasher as _, rc::Rc};
 use veyveytool_core::{fights::summary, ready};
 use veyveytool_fights::attempt::Outcome;
 use veyveytool_saves::meta::Link;
@@ -44,10 +44,14 @@ impl Record {
 }
 
 type Key = (Game, String);
+/// The bosses of a game, and what they were made of.
+type Kept = (u64, Rc<[Listed]>);
 
 #[derive(Default)]
 pub(in crate::app) struct Known {
     spots: RefCell<HashMap<Key, Option<Spot>>>,
+    /// The bosses in the order they are listed.
+    listed: RefCell<HashMap<Game, Kept>>,
     /// What was read of the fights, and after how many changes.
     records: HashMap<Key, (u64, Option<Record>)>,
 }
@@ -89,19 +93,19 @@ fn distance(own: &str, boss: &str) -> Option<usize> {
     is_it.then(|| 1 + own.len().saturating_sub(boss.len()))
 }
 
-/// Pinned ones first, then by their place, and those without one last. With something typed, only those
-/// that match, the best ones first.
-fn listed(
-    mut bosses: Vec<Listed>,
-    filter: &str,
-    place: impl Fn(&str) -> Option<(bool, usize)>,
-) -> Vec<Listed> {
+/// Pinned ones first, then by their place, and those without one last.
+fn sorted(mut bosses: Vec<Listed>, place: impl Fn(&str) -> Option<(bool, usize)>) -> Rc<[Listed]> {
     bosses.sort_by_cached_key(|boss| {
         (
             !boss.is_pinned,
             place(&boss.name).unwrap_or((true, usize::MAX)),
         )
     });
+    bosses.into()
+}
+
+/// Those that match what was typed, the best ones first.
+fn matching(bosses: Rc<[Listed]>, filter: &str) -> Rc<[Listed]> {
     if filter.trim().is_empty() {
         return bosses;
     }
@@ -114,13 +118,42 @@ fn listed(
 impl Desktop {
     /// The bosses of a game that match what was typed. `None` while they are
     /// being read.
-    pub(in crate::app) fn listed_bosses(&self, game: Game) -> Option<Vec<Listed>> {
-        // Those in the runs before the others.
+    pub(in crate::app) fn listed_bosses(&self, game: Game) -> Option<Rc<[Listed]>> {
+        Some(matching(self.known_bosses(game)?, &self.home.boss_filter))
+    }
+
+    /// The names of the splits in the runs of a game.
+    fn split_names(&self, game: Game) -> impl Iterator<Item = &str> {
         let runs = self.saves.runs.entries.iter();
-        let runs = runs.filter(|run| run.is_in(game_id(game)));
-        let splits: HashSet<&str> = runs
+        runs.filter(move |run| run.is_in(game_id(game)))
             .flat_map(|run| run.splits.iter().map(|split| split.name.as_str()))
-            .collect();
+    }
+
+    /// All bosses of a game, made anew if something they come from changed.
+    /// `None` while they are being read.
+    pub(in crate::app) fn known_bosses(&self, game: Game) -> Option<Rc<[Listed]>> {
+        let mut stamp = std::hash::DefaultHasher::new();
+        for name in self.split_names(game) {
+            stamp.write(name.as_bytes());
+            stamp.write_u8(0);
+        }
+        #[cfg(feature = "inspector")]
+        self.bosses_stamp(game, &mut stamp);
+        let stamp = stamp.finish();
+        if let Some((made_of, bosses)) = self.home.known.listed.borrow().get(&game)
+            && *made_of == stamp
+        {
+            return Some(bosses.clone());
+        }
+        let bosses = self.sorted_bosses(game)?;
+        let mut kept = self.home.known.listed.borrow_mut();
+        kept.insert(game, (stamp, bosses.clone()));
+        Some(bosses)
+    }
+
+    fn sorted_bosses(&self, game: Game) -> Option<Rc<[Listed]>> {
+        // Those in the runs before the others.
+        let splits: HashSet<&str> = self.split_names(game).collect();
         let place = |name: &str| {
             let spot = self.boss_spot(game, name)?;
             Some((!splits.contains(spot.name.as_str()), spot.index))
@@ -138,7 +171,7 @@ impl Desktop {
                     key: Some(boss.key),
                     is_pinned: boss.is_pinned,
                 });
-                return Some(listed(bosses.collect(), &self.home.boss_filter, place));
+                return Some(sorted(bosses.collect(), place));
             }
         }
         let names = veyveytool_core::facts::boss_names(game).into_iter();
@@ -147,7 +180,7 @@ impl Desktop {
             key: None,
             is_pinned: false,
         });
-        Some(listed(bosses.collect(), &self.home.boss_filter, place))
+        Some(sorted(bosses.collect(), place))
     }
 
     /// The boss that's looked at: the one chosen, or the first.
@@ -221,10 +254,10 @@ impl Desktop {
 
     /// The boss of a split, by its name.
     pub(in crate::app) fn boss_of_split(&self, game: Game, split: &str) -> Option<Listed> {
-        (self.listed_bosses(game)?.into_iter())
+        (self.known_bosses(game)?.iter())
             .filter_map(|boss| Some((distance(split, &boss.name)?, boss)))
             .min_by_key(|(distance, _)| *distance)
-            .map(|(_, boss)| boss)
+            .map(|(_, boss)| boss.clone())
     }
 
     /// The recorded fights against a boss, once they are read.
@@ -288,8 +321,9 @@ impl Desktop {
                 cx,
             );
         }
-        let bosses = self.listed_bosses(game).unwrap_or_default();
-        let key = (bosses.into_iter().find(|boss| boss.name == name)).and_then(|boss| boss.key);
+        let bosses = self.known_bosses(game);
+        let boss = (bosses.iter().flat_map(|bosses| bosses.iter())).find(|boss| boss.name == name);
+        let key = boss.and_then(|boss| boss.key.clone());
         self.open_boss(game, &key.unwrap_or_default(), name, window, cx);
     }
 
@@ -357,7 +391,7 @@ fn record(game: Game, name: &str, invented: bool) -> anyhow::Result<Option<Recor
 
 #[cfg(test)]
 mod tests {
-    use super::{Game, Listed, Record, distance, fights, game_id, listed, record};
+    use super::{Game, Listed, Record, distance, fights, game_id, matching, record, sorted};
 
     fn boss(name: &str, is_pinned: bool) -> Listed {
         Listed {
@@ -379,8 +413,8 @@ mod tests {
                 let at = ["Rennala", "Margit"].iter().position(|own| *own == name);
                 at.map(|at| (false, at))
             };
-            let found = listed(bosses.clone(), filter, place);
-            found.into_iter().map(|boss| boss.name).collect()
+            let found = matching(sorted(bosses.clone(), place), filter);
+            found.iter().map(|boss| boss.name.clone()).collect()
         };
         assert_eq!(names(""), ["Godrick", "Rennala", "Margit"]);
         assert_eq!(names(" "), ["Godrick", "Rennala", "Margit"]);

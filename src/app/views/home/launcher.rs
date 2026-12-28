@@ -58,6 +58,7 @@ impl Desktop {
             .flex_1()
             .items_center()
             .px_4()
+            .pt_4()
             .pb_4()
             .child(
                 column()
@@ -65,36 +66,11 @@ impl Desktop {
                     .w_full()
                     .max_w(dp(720.))
                     .gap_2()
-                    .child(self.launcher_state())
                     .child(search)
                     .when(is_empty, |page| page.child(muted("No matches").p_2()))
                     .child(list),
             )
             .into_any_element()
-    }
-
-    /// The character and the save file of the game that is open.
-    fn launcher_state(&self) -> Div {
-        let is_open = self.has_saves_of(self.context().game);
-        let file = is_open.then(|| self.saves.save_file_name()).flatten();
-        let level = self.snapshot.player_loaded && self.snapshot.connection.is_some();
-        let state = match (&self.snapshot.connection, level) {
-            (None, _) => "Not attached",
-            (Some(_), false) => "No character loaded",
-            (Some(_), true) => "In the game",
-        };
-        row()
-            .gap_4()
-            .px_2()
-            .pt_2()
-            .child(muted(state))
-            .child(div().flex_1())
-            .children(file.map(|file| {
-                row()
-                    .gap_2()
-                    .child(icon("saves").size(dp(14.)).text_color(MUTED.rgb()))
-                    .child(muted(file).truncate())
-            }))
     }
 
     /// Shown for what is pinned, and where the pointer or the selection is. The

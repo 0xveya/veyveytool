@@ -29,6 +29,7 @@ pub(in crate::app) struct InspectorState {
     pub(in crate::app) pictures: super::Pictures,
     pub(super) lua: HashMap<String, lua::Document>,
     pub(super) labels: labels::State,
+    pub(super) indices: super::home::Indices,
     pub(in crate::app) notes: notes::State,
     /// Whether the page follows the enemy you target in the game.
     pub(super) live: bool,

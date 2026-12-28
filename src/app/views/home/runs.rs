@@ -215,13 +215,13 @@ impl Desktop {
                 ),
             )
             .child(div().flex_shrink_0().child(set_up));
-        let best = (tally.best_hits(run)).map_or_else(|| "–".to_owned(), |best| best.to_string());
+        let best = tally.best_hits(run);
         let facts = row()
             .flex_wrap()
             .gap_x_8()
             .gap_y_3()
             .child(fact(tally.hits(run).to_string(), "Hits"))
-            .child(fact(best, "Best"))
+            .children(best.map(|best| fact(best.to_string(), "Best")))
             .child(fact(
                 format!("{}/{count}", tally.position(run)),
                 "Splits done",
@@ -265,7 +265,6 @@ impl Desktop {
             self.button(id, text, action, true, cx).ghost().small()
         };
         let game = game.unwrap_or(self.context().game);
-        let game_line = line("gamepad", game.to_string(), true);
         let workspace_line = match workspace {
             Some(workspace) => line("dashboard", workspace.name.clone(), true).child(small(
                 "home-open-workspace",
@@ -308,7 +307,7 @@ impl Desktop {
                 )
             }
         };
-        let lines = [game_line, workspace_line, save_line];
+        let lines = [workspace_line, save_line];
         column()
             .px_4()
             .py_1()
@@ -408,7 +407,8 @@ impl Desktop {
             .children(rows.collect::<Vec<_>>())
             .when(!all, |list| {
                 list.child(
-                    row().px_1().pt_1().child(
+                    // Under the names.
+                    row().pl(dp(34.)).pt_1().child(
                         self.button(
                             "home-all-splits",
                             format!("All {} splits", run.splits.len()),

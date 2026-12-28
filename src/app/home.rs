@@ -400,7 +400,13 @@ impl Desktop {
     /// A workspace for Home in the game that is open.
     fn make_home_workspace(&mut self, cx: &mut Context<Self>) -> u64 {
         let game = self.context().game;
-        self.make_workspace(game, ("Main".into(), "home"), None, home_layout(game), cx)
+        self.make_workspace(
+            game,
+            ("Main".into(), "dashboard"),
+            None,
+            home_layout(game),
+            cx,
+        )
     }
 
     fn use_as_home(&mut self, id: u64, cx: &mut Context<Self>) {
