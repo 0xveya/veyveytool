@@ -96,11 +96,34 @@ impl Fight {
         };
         ActNode {
             observes: observed(&plan),
+            elsewhere: self.elsewhere(act, sit, &plan),
             plan,
             cooldown,
             sets,
             next,
         }
+    }
+
+    /// What `act` starts with on the sides where it doesn't start like `plan`.
+    fn elsewhere(&self, act: u32, sit: &Situation, plan: &[Outcome]) -> Vec<Outcome> {
+        let start = |outcome: &Outcome| outcome.steps.iter().find_map(Step::animation);
+        let mut known: Vec<u32> = plan.iter().filter_map(start).collect();
+        let mut out = Vec::new();
+        for angle in [45., 135., 225., 315.] {
+            let there = Situation {
+                angle,
+                ..sit.clone()
+            };
+            for outcome in self.plan(act, &there) {
+                if let Some(first) = start(&outcome)
+                    && !known.contains(&first)
+                {
+                    known.push(first);
+                    out.push(outcome);
+                }
+            }
+        }
+        out
     }
 
     /// Effects `Activate` watches for, whatever it picks then.

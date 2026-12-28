@@ -82,7 +82,7 @@ fn collect_preview_animations(
 
 /// What an act can play, each way once: the attacks and steps that its goals
 /// name.
-fn ways_of(plans: &[Outcome]) -> Vec<Vec<u64>> {
+fn ways_of<'a>(plans: impl IntoIterator<Item = &'a Outcome>) -> Vec<Vec<u64>> {
     let mut ways: Vec<Vec<u64>> = Vec::new();
     for plan in plans {
         let named = plan.steps.iter().filter_map(Step::animation);
@@ -218,7 +218,8 @@ impl Desktop {
         }
         let node = tree.acts.get(&act);
         let plans = node.map(|node| node.plan.as_slice()).unwrap_or_default();
-        let mut ways = ways_of(plans);
+        let elsewhere = node.map(|node| node.elsewhere.as_slice());
+        let mut ways = ways_of(plans.iter().chain(elsewhere.unwrap_or_default()));
         if plans.is_empty() {
             let act = script.get().acts.iter().find(|source| source.number == act);
             let used = act.into_iter().flat_map(|act| &act.attacks);

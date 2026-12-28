@@ -161,6 +161,7 @@ fn attacks_that_go_on_alike_are_told_once() {
     let outcome = |steps| Outcome { chance: 1., steps };
     let act = |anim| ActNode {
         plan: vec![outcome(vec![attack(anim)])],
+        elsewhere: vec![],
         cooldown: vec![],
         sets: Default::default(),
         next: vec![],

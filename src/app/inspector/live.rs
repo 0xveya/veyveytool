@@ -368,6 +368,7 @@ mod tests {
     #[test]
     fn an_act_runs_while_its_animation_does() {
         let act = |anim| ActNode {
+            elsewhere: vec![],
             plan: vec![Outcome {
                 chance: 1.,
                 steps: vec![Step::Attack {
@@ -392,6 +393,7 @@ mod tests {
     #[test]
     fn the_animation_tells_the_act_where_the_game_does_not() {
         let attacks = |anims: &[u32]| ActNode {
+            elsewhere: vec![],
             plan: vec![Outcome {
                 chance: 1.,
                 steps: (anims.iter())

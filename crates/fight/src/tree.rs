@@ -316,6 +316,9 @@ pub struct Range {
 #[derive(Clone, Debug, Serialize)]
 pub struct ActNode {
     pub plan: Vec<Outcome>,
+    /// What it starts with instead when you stand on another side, like a step
+    /// that goes left or right.
+    pub elsewhere: Vec<Outcome>,
     pub cooldown: Vec<String>,
     /// AI memory the act sets, and the acts picked next because of it.
     pub sets: BTreeMap<i64, f64>,

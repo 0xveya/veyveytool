@@ -155,6 +155,38 @@ fn sides_group_the_directions_that_pick_the_same() {
 }
 
 #[test]
+fn an_act_that_steps_left_or_right_knows_both() {
+    let step = |anim| {
+        let step = format!("goal:AddSubGoal(GOAL_COMMON_SpinStep, 5, {anim}, TARGET_ENE_0, 0)");
+        [step]
+    };
+    let (left, right) = (step(6002), step(6003));
+    let sides = Exit::Branch {
+        cond: "ai:IsInsideTarget(TARGET_ENE_0, AI_DIR_TYPE_R, 180)".into(),
+        yes: 1,
+        no: 2,
+    };
+    let tree = tree(&[
+        activate("ai:GetNumber(5) == 0", "w[1] = 100", "w[1] = 100"),
+        function(
+            "Boss_Act01",
+            &[
+                (&[], sides),
+                (&[&left[0]], Exit::Return),
+                (&[&right[0]], Exit::Return),
+            ],
+        ),
+    ]);
+    let act = &tree.acts[&1];
+    let steps = act.plan.iter().chain(&act.elsewhere);
+    let mut steps: Vec<_> = steps
+        .filter_map(|outcome| outcome.steps[0].animation())
+        .collect();
+    steps.sort_unstable();
+    assert_eq!(steps, [6002, 6003]);
+}
+
+#[test]
 fn an_opener_is_picked_once_and_left_out_of_the_tree() {
     let tree = tree(&[
         activate("ai:GetNumber(5) == 0", "w[1] = 100", "w[2] = 100"),

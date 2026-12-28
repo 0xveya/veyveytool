@@ -79,6 +79,7 @@ pub fn tree(esd: &Esd, moves: &Moves) -> Option<Tree> {
     let states = states.collect();
     let node = |plan| ActNode {
         plan,
+        elsewhere: Vec::new(),
         cooldown: Vec::new(),
         sets: BTreeMap::new(),
         next: Vec::new(),
