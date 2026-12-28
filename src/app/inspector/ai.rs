@@ -6,13 +6,8 @@ fn script_label(file: &str) -> String {
     if file.ends_with(".esd") {
         return "State script".to_owned();
     }
-    format!(
-        "{} script",
-        file.trim_end_matches(".lua")
-            .split_once('_')
-            .map(|(_, kind)| kind)
-            .unwrap_or("battle")
-    )
+    let name = file.trim_end_matches(".lua");
+    name.trim_end_matches("_battle").to_owned()
 }
 
 /// A helper's own name: the part after its module or goal prefix.
@@ -318,14 +313,7 @@ impl Desktop {
                 }),
             )
             .child(div().flex_1())
-            .child(
-                muted(format!(
-                    "{} {}",
-                    script_label(&source.get().file),
-                    source.get().battle_id
-                ))
-                .text_size(dp(11.)),
-            )
+            .child(muted(source.get().file.clone()).text_size(dp(11.)))
             .child(names_menu(cx))
     }
 
@@ -448,10 +436,7 @@ fn script_menu(source: ScriptRef<'_>, cx: &Context<Desktop>) -> AnyElement {
     let choices = scripts
         .iter()
         .enumerate()
-        .map(|(index, script)| {
-            let name = format!("{} · {}", script_label(&script.file), script.file);
-            (name, EncounterAction::Script(index))
-        })
+        .map(|(index, script)| (script_label(&script.file), EncounterAction::Script(index)))
         .collect();
     choice_menu(
         Button::new("script-picker").label(script_label(&source.get().file)),
@@ -531,9 +516,10 @@ mod tests {
 
     #[test]
     fn scripts_are_labelled_by_kind() {
-        assert_eq!(script_label("224000_battle.lua"), "battle script");
-        assert_eq!(script_label("224000_logic.lua"), "logic script");
-        assert_eq!(script_label("Gunda.lua"), "battle script");
+        assert_eq!(script_label("224000_battle.lua"), "224000");
+        assert_eq!(script_label("224000_logic.lua"), "224000_logic");
+        assert_eq!(script_label("LastBoss_Gwyn_battle.lua"), "LastBoss_Gwyn");
+        assert_eq!(script_label("Gunda.lua"), "Gunda");
         assert_eq!(script_label("ai_c5300.esd"), "State script");
     }
 
