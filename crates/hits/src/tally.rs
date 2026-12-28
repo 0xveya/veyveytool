@@ -173,6 +173,11 @@ impl Tally {
         run.position(&self.now.at).unwrap_or(0)
     }
 
+    /// The split a manual hit would change, including after the finish.
+    pub fn hit_split(&self, run: &Run) -> Option<usize> {
+        Some(self.position(run).min(run.splits.len().checked_sub(1)?))
+    }
+
     pub fn mark(&self, split: &str) -> Mark {
         self.now.marks.get(split).copied().unwrap_or_default()
     }
@@ -253,9 +258,9 @@ impl Tally {
         }
         match step {
             Step::Hit(kind, by) => {
-                // After the last split it was in that one.
-                let at = self.position(run).min(run.splits.len() - 1);
-                self.hit(&run.splits[at].key, kind, by);
+                if let Some(at) = self.hit_split(run) {
+                    self.hit(&run.splits[at].key, kind, by);
+                }
             }
             Step::HitIn(split, kind, by) => {
                 if let Some(split) = run.splits.get(split) {
@@ -590,6 +595,22 @@ mod tests {
         // Back from the end goes to the last split.
         tally.apply(&run, Step::Previous, 0);
         assert_eq!((tally.position(&run), tally.now.is_done), (2, false));
+    }
+
+    #[test]
+    fn manual_corrections_only_affect_the_current_or_final_split() {
+        let run = run();
+        let mut tally = after(&run, &[HIT, Step::Next]);
+        let current = |tally: &Tally| tally.mark(&run.splits[tally.hit_split(&run).unwrap()].key);
+        assert_eq!(current(&tally).hits, 0);
+        tally.apply(&run, Step::Previous, 0);
+        assert_eq!(current(&tally).hits, 1);
+        for step in [Step::Next, Step::Next, HIT, Step::Next] {
+            tally.apply(&run, step, 0);
+        }
+        assert_eq!(current(&tally).hits, 1);
+        tally.apply(&run, Step::Hit(Hit::Any, -1), 0);
+        assert_eq!((current(&tally).hits, tally.hits(&run)), (0, 1));
     }
 
     #[test]

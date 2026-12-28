@@ -236,7 +236,8 @@ impl Desktop {
         let tools = row()
             .gap_1()
             .ml_auto()
-            .flex_shrink_0()
+            .flex_wrap()
+            .justify_end()
             .when(self.hit_run().is_some(), |tools| {
                 tools.child(self.counting_menu(cx))
             })
@@ -299,6 +300,9 @@ impl Desktop {
         let is_wanted = rules.hits || rules.splits || rules.new_game;
         let (text, color, about) = match &feed.counting {
             _ if !is_attached => ("Not attached", MUTED.get(), None),
+            _ if self.hit_run().is_some_and(|run| !self.attached_run(run)) => {
+                ("Manual", MUTED.get(), None)
+            }
             _ if !is_wanted => ("Counting off", MUTED.get(), None),
             _ if rules.paused => ("Paused", WARNING.get(), None),
             Counting::Off => ("Not counting", MUTED.get(), None),
@@ -313,6 +317,9 @@ impl Desktop {
             .ghost()
             .accessibility_label(text)
             .child(div().size(dp(8.)).rounded_full().bg(rgb(color)))
+            .when(self.hits.room.get().width >= dp(780.), |button| {
+                button.child(label(text))
+            })
             .tooltip(about.unwrap_or_else(|| format!("{text} · Choose what is counted")))
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
                 let item = |text: &'static str, is_on: bool, change: fn(&mut Preferences)| {
@@ -333,6 +340,9 @@ impl Desktop {
                     to.new_game = !to.new_game;
                 }))
                 .separator()
+                .item(item("Split and hits in the corner", rules.in_game, |to| {
+                    to.in_game = !to.in_game;
+                }))
                 .item(item("Show hotkeys over the game", rules.on_screen, |to| {
                     to.on_screen = !to.on_screen;
                 }))
@@ -351,12 +361,10 @@ impl Desktop {
         let desktop = cx.entity();
         let run = self.hit_run().map(|run| {
             let is_counted = self.hits.board.tallies().contains_key(&run.key);
-            let has_time = !run.splits.is_empty() && !self.has_game_time(run);
             let has_areas = run.splits.iter().any(|split| !split.group.is_empty());
             (
                 is_counted,
                 self.hits.board.get(&run.key).best.is_some(),
-                has_time.then(|| self.is_timing(&run.key)),
                 has_areas && self.hits.look.areas == Areas::Headings,
                 (!run.splits.is_empty()).then(|| (run.key.clone(), picker::has_notes(run))),
             )
@@ -391,7 +399,7 @@ impl Desktop {
                     let text = "Name sent with the hits…";
                     menu = menu.item(item(text.into(), HitsAction::AskUser));
                 }
-                if let Some((is_counted, has_best, is_timing, has_areas, shared)) = &run {
+                if let Some((is_counted, has_best, has_areas, shared)) = &run {
                     menu = menu
                         .separator()
                         .item(item("Edit splits".into(), HitsAction::EditSplits(true)))
@@ -413,14 +421,6 @@ impl Desktop {
                             "Number of this attempt…".into(),
                             HitsAction::AskAttempts,
                         ));
-                    if let Some(is_timing) = is_timing {
-                        let text = if *is_timing {
-                            "Stop the time"
-                        } else {
-                            "Start the time"
-                        };
-                        menu = menu.item(item(text.into(), HitsAction::Do(Quick::Timer)));
-                    }
                     if let Some((key, has_notes)) = shared {
                         let share = |notes| HitsAction::Share(key.clone(), notes);
                         menu = menu.item(item("Share".into(), share(false)));
@@ -587,8 +587,25 @@ impl Desktop {
         let tally = self.hits.board.get(&run.key);
         let step = |step| Action::Hits(HitsAction::Step(step));
         let tip = |form: &str| self.hit_hotkey_tip(form);
+        let running = self.is_timing(&run.key);
+        let can_remove = tally
+            .hit_split(run)
+            .is_some_and(|at| tally.mark(&run.splits[at].key).hits > 0);
         row()
             .gap_1()
+            .when(!self.has_game_time(run), |buttons| {
+                buttons.child(
+                    self.icon_button(
+                        "hits-timer",
+                        if running { "pause" } else { "play" },
+                        tip("timer"),
+                        Action::Hits(HitsAction::Do(Quick::Timer)),
+                        !tally.now.is_done,
+                        cx,
+                    )
+                    .selected(running),
+                )
+            })
             .child(self.icon_button(
                 "hits-undo",
                 "undo",
@@ -602,7 +619,7 @@ impl Desktop {
                 "remove",
                 tip("remove"),
                 step(Step::Hit(Hit::Any, -1)),
-                tally.hits(run) > 0,
+                can_remove,
                 cx,
             ))
             .child(
@@ -611,10 +628,24 @@ impl Desktop {
                     .icon(icon("add"))
                     .tooltip(tip("add")),
             )
+            .child(self.icon_button(
+                "hits-previous",
+                "back",
+                tip("previous"),
+                step(Step::Previous),
+                tally.position(run) > 0,
+                cx,
+            ))
             .child(
                 self.button(
                     "hits-next",
-                    "Split",
+                    if tally.now.is_done {
+                        "Done"
+                    } else if tally.position(run) + 1 == run.splits.len() {
+                        "Finish"
+                    } else {
+                        "Split"
+                    },
                     step(Step::Next),
                     !tally.now.is_done,
                     cx,

@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.7.5 — 2026-12-30
+
+### Changed
+
+- Hits shows which run counts automatically, with Previous split and the
+  manual timer beside Split. You can turn on the in-game counter there too.
+
 ## 0.7.4 — 2026-12-30
 
 ### Added

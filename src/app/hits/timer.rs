@@ -17,13 +17,18 @@ impl Desktop {
         (self.hits.timer.as_ref()).is_some_and(|timer| timer.run == run)
     }
 
-    /// Whether a run's time comes from the game it's played in.
-    pub(super) fn has_game_time(&self, run: &Run) -> bool {
-        let game = self.snapshot.game.filter(|_| {
-            self.snapshot.connection.is_some() && self.snapshot.hits.counting != Counting::Off
-        });
+    pub(super) fn attached_run(&self, run: &Run) -> bool {
+        let game = self
+            .snapshot
+            .game
+            .filter(|_| self.snapshot.connection.is_some());
         game.and_then(|game| self.run_of(game_id(game)))
             .is_some_and(|own| own.key == run.key)
+    }
+
+    /// Whether a run's time comes from the game it's played in.
+    pub(super) fn has_game_time(&self, run: &Run) -> bool {
+        self.attached_run(run) && self.snapshot.hits.counting != Counting::Off
     }
 
     /// Start a run's time, or stop it.
@@ -35,6 +40,9 @@ impl Desktop {
         if self.is_timing(&run.key) {
             self.stop_timer(cx);
             return Ok("Time stopped");
+        }
+        if self.hits.board.get(&run.key).now.is_done {
+            return Err("The attempt is over");
         }
         if self.has_game_time(run) {
             return Err("The game's own time counts");
