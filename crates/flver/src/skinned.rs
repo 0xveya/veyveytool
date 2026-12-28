@@ -1,5 +1,5 @@
 //! Full parsing: skeleton, dummy polys, materials and skinned meshes.
-use super::tables::{Buffer, FaceSet, Header, IndexList, full_detail};
+use super::tables::{Buffer, FaceSet, Header, IndexList, LodSelection};
 use super::{
     Bone, Budget, Dummy, Flver, MAX_VERTICES, Member, Mesh, Strings, Vertex, decode_vertex_buffer,
     place_in, read_i32_le, read_u32_le, vec3,
@@ -36,6 +36,17 @@ impl Flver {
             header.check_indices(&r, &face_sets)?;
             let textures = tables.textures()?;
 
+            let lod = LodSelection::plan(
+                entries.iter().map(|entry| {
+                    entry
+                        .face_sets
+                        .iter(data)
+                        .filter_map(|index| face_sets.get(index))
+                        .filter(|f| f.is_drawable())
+                }),
+                false,
+            );
+
             let mut decoder = Decoder {
                 data,
                 header: &header,
@@ -47,6 +58,7 @@ impl Flver {
                 buffers: &buffers,
                 layouts,
                 bones: bones.len(),
+                lod,
                 streams: arena.vec(),
                 decoded_vertices: 0,
             };
@@ -274,6 +286,7 @@ struct Decoder<'d, 'a> {
     layouts: Layouts<'a>,
     /// Bones in the skeleton.
     bones: usize,
+    lod: LodSelection,
     streams: ArenaVec<'a, Stream<'a>>,
     decoded_vertices: usize,
 }
@@ -387,7 +400,7 @@ impl Decoder<'_, '_> {
             .iter(self.data)
             .filter_map(|index| self.face_sets.get(index))
             .filter(|f| f.is_drawable());
-        let Some(face_set) = full_detail(decodable) else {
+        let Some(face_set) = self.lod.pick(decodable) else {
             return Ok(Vec::new());
         };
         self.budget.take(face_set.count)?;

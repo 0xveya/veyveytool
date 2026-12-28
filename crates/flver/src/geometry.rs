@@ -1,5 +1,5 @@
 //! Geometry-only parsing for 3D map and environment rendering.
-use super::tables::{Buffer, FaceSet, Header, IndexList, full_detail, lowest_detail};
+use super::tables::{Buffer, FaceSet, Header, IndexList, LodSelection};
 use super::{
     Budget, Flver, MAX_DECODED_ITEMS, MAX_VERTICES, StaticFlver, StaticMesh, member_size,
     read_f32_le, read_u32_le,
@@ -45,13 +45,24 @@ impl Flver {
             let position_offsets = read_position_offsets(&r, &budget, at, header.layouts, arena)?;
             header.check_indices(&r, &face_sets)?;
 
+            let lod = LodSelection::plan(
+                entries.iter().map(|entry| {
+                    entry
+                        .face_sets
+                        .iter(data)
+                        .filter_map(|index| face_sets.get(index))
+                        .filter(|f| f.is_drawable())
+                }),
+                lowest_lod,
+            );
+
             let mut decoder = Decoder {
                 data,
                 data_offset: header.data_offset,
                 face_sets: &face_sets,
                 buffers: &buffers,
                 position_offsets: &position_offsets,
-                lowest_lod,
+                lod,
                 budget,
                 decoded_vertices: 0,
             };
@@ -110,7 +121,7 @@ struct Decoder<'a> {
     face_sets: &'a [FaceSet],
     buffers: &'a [Buffer],
     position_offsets: &'a [Option<usize>],
-    lowest_lod: bool,
+    lod: LodSelection,
     budget: Budget,
     decoded_vertices: usize,
 }
@@ -118,6 +129,9 @@ struct Decoder<'a> {
 impl<'a> Decoder<'a> {
     /// Decodes one mesh, `None` when it has nothing to draw.
     fn mesh(&mut self, entry: &MeshEntry) -> Result<Option<StaticMesh>> {
+        let Some(face_set) = self.face_set(&entry.face_sets) else {
+            return Ok(None);
+        };
         let Some((buffer, position_offset)) = self.position_buffer(&entry.buffers) else {
             return Ok(None);
         };
@@ -131,10 +145,6 @@ impl<'a> Decoder<'a> {
             "meshes decode more than {MAX_VERTICES} vertices"
         );
         self.budget.take(count)?;
-
-        let Some(face_set) = self.face_set(&entry.face_sets) else {
-            return Ok(None);
-        };
         self.budget.take(face_set.count)?;
         let triangles = face_set.triangles(self.data, self.data_offset, count);
         if triangles.is_empty() {
@@ -163,11 +173,7 @@ impl<'a> Decoder<'a> {
             .iter(self.data)
             .filter_map(|index| self.face_sets.get(index))
             .filter(|f| f.is_drawable());
-        if self.lowest_lod {
-            lowest_detail(drawable)
-        } else {
-            full_detail(drawable)
-        }
+        self.lod.pick(drawable)
     }
 }
 

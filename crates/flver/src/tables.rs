@@ -181,9 +181,10 @@ impl FaceSet {
         self.count >= 3 && self.flags & (Self::EDGE_COMPRESSED | Self::MOTION_BLUR) == 0
     }
 
-    /// 0 is the most detailed level.
+    /// 0 is the most detailed level (bits 24..29, below `EDGE_COMPRESSED` and
+    /// `MOTION_BLUR`).
     fn lod(&self) -> u32 {
-        (self.flags >> 24) & 0x3
+        (self.flags >> 24) & 0x3F
     }
 
     /// Bytes per index, `None` for sizes the decoder doesn't know.
@@ -212,17 +213,74 @@ impl FaceSet {
     }
 }
 
-/// The first face set without any flag (the plain full-detail one), else the
-/// first of all.
-pub(super) fn full_detail<'f>(face_sets: impl Iterator<Item = &'f FaceSet>) -> Option<&'f FaceSet> {
-    let mut first = None;
-    for face_set in face_sets {
-        if face_set.flags == 0 {
-            return Some(face_set);
+/// How face sets are chosen across a FLVER's meshes.
+///
+/// Elden Ring (and some older) assets store LOD1..LOD4 as separate meshes whose
+/// only face sets carry a non-zero LOD flag (`0x0100_0000`..`0x0400_0000`).
+/// Selecting per mesh without inspecting the whole model falls back to those
+/// LOD meshes and stacks every level of detail on top of LOD0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LodSelection {
+    /// Draw only face sets at this exact LOD level, skipping meshes that don't
+    /// have one.
+    Exact(u32),
+    /// Every mesh belongs to the same base LOD; pick each mesh's coarsest
+    /// drawable face set so submeshes that only exist at LOD0 stay drawn.
+    CoarsestPerMesh,
+}
+
+impl LodSelection {
+    /// Computes the model-wide LOD selection from each mesh's drawable face sets.
+    pub(super) fn plan<'f, M, I>(meshes: M, lowest_lod: bool) -> Self
+    where
+        M: IntoIterator<Item = I>,
+        I: IntoIterator<Item = &'f FaceSet>,
+    {
+        let mut min_lod = u32::MAX;
+        let mut max_mesh_min_lod = 0u32;
+        for sets in meshes {
+            let mut mesh_min = u32::MAX;
+            for face_set in sets {
+                let lod = face_set.lod();
+                min_lod = min_lod.min(lod);
+                mesh_min = mesh_min.min(lod);
+            }
+            if mesh_min != u32::MAX {
+                max_mesh_min_lod = max_mesh_min_lod.max(mesh_min);
+            }
         }
-        first.get_or_insert(face_set);
+        if min_lod == u32::MAX {
+            return Self::Exact(0);
+        }
+        if !lowest_lod {
+            Self::Exact(min_lod)
+        } else if max_mesh_min_lod > min_lod {
+            Self::Exact(max_mesh_min_lod)
+        } else {
+            Self::CoarsestPerMesh
+        }
     }
-    first
+
+    pub(super) fn pick<'f>(
+        self,
+        face_sets: impl Iterator<Item = &'f FaceSet>,
+    ) -> Option<&'f FaceSet> {
+        match self {
+            Self::Exact(target) => {
+                let mut matched = None;
+                for face_set in face_sets {
+                    if face_set.lod() == target {
+                        if face_set.flags == 0 {
+                            return Some(face_set);
+                        }
+                        matched.get_or_insert(face_set);
+                    }
+                }
+                matched
+            }
+            Self::CoarsestPerMesh => lowest_detail(face_sets),
+        }
+    }
 }
 
 /// The first face set of the coarsest level of detail.
@@ -240,7 +298,7 @@ pub(super) fn lowest_detail<'f>(
 
 #[cfg(test)]
 mod tests {
-    use super::{FaceSet, full_detail, lowest_detail};
+    use super::{FaceSet, LodSelection, lowest_detail};
 
     fn sets(flags: &[u32]) -> Vec<FaceSet> {
         flags
@@ -263,13 +321,23 @@ mod tests {
     #[test]
     fn detail_level_picks_the_right_face_set() {
         let lods = sets(&[0x0100_0000, 0, 0x0200_0000, 0x0200_0000, 0]);
-        assert_eq!(picked(full_detail(lods.iter())), Some(1));
+        let full = LodSelection::plan([lods.iter()], false);
+        let low = LodSelection::plan([lods.iter()], true);
+        assert_eq!(picked(full.pick(lods.iter())), Some(1));
+        assert_eq!(picked(low.pick(lods.iter())), Some(2));
         assert_eq!(picked(lowest_detail(lods.iter())), Some(2));
 
-        // No plain set: the first one stands in for full detail.
+        // No plain set: the finest available LOD stands in for full detail.
         let flagged = sets(&[0x0200_0000, 0x0100_0000]);
-        assert_eq!(picked(full_detail(flagged.iter())), Some(0));
-        assert_eq!(picked(lowest_detail(flagged.iter())), Some(0));
+        let full = LodSelection::plan([flagged.iter()], false);
+        let low = LodSelection::plan([flagged.iter()], true);
+        assert_eq!(picked(full.pick(flagged.iter())), Some(1));
+        assert_eq!(picked(low.pick(flagged.iter())), Some(0));
+
+        // LOD 4 does not wrap back to LOD 0.
+        let high_lod = sets(&[0, 0x0400_0000]);
+        assert_eq!(high_lod[1].lod(), 4);
+        assert_eq!(picked(lowest_detail(high_lod.iter())), Some(1));
 
         // Motion blur and compressed sets aren't drawn.
         let mut mixed = sets(&[0x8000_0000, 0x4000_0000, 0x0100_0000, 0]);
@@ -277,7 +345,39 @@ mod tests {
         let drawable: Vec<bool> = mixed.iter().map(FaceSet::is_drawable).collect();
         assert_eq!(drawable, [false, false, true, false]);
 
-        assert_eq!(picked(full_detail([].iter())), None);
+        assert_eq!(picked(LodSelection::Exact(0).pick([].iter())), None);
         assert_eq!(picked(lowest_detail([].iter())), None);
+    }
+
+    #[test]
+    fn multi_mesh_lods_pick_one_level_without_stacking() {
+        // Like Elden Ring fort assets: LOD0/1 on mesh 0, LOD0-only on mesh 1,
+        // and a dedicated LOD2 replacement mesh on mesh 2 (plus LOD4 on mesh 3).
+        let m0 = sets(&[0, 0x0100_0000]);
+        let m1 = sets(&[0]);
+        let m2 = sets(&[0x0200_0000]);
+        let m3 = sets(&[0x0400_0000]);
+        let meshes = [&m0, &m1, &m2, &m3];
+
+        let full = LodSelection::plan(meshes.iter().map(|m| m.iter()), false);
+        assert_eq!(full, LodSelection::Exact(0));
+        let full_picks: Vec<_> = meshes.iter().map(|m| picked(full.pick(m.iter()))).collect();
+        assert_eq!(full_picks, [Some(0), Some(0), None, None]);
+
+        let low = LodSelection::plan(meshes.iter().map(|m| m.iter()), true);
+        assert_eq!(low, LodSelection::Exact(4));
+        let low_picks: Vec<_> = meshes.iter().map(|m| picked(low.pick(m.iter()))).collect();
+        assert_eq!(low_picks, [None, None, None, Some(0)]);
+
+        // Without dedicated higher-LOD meshes, lowest detail stays per-mesh so
+        // LOD0-only submeshes are kept alongside multi-LOD ones.
+        let base_meshes = [&m0, &m1];
+        let low_base = LodSelection::plan(base_meshes.iter().map(|m| m.iter()), true);
+        assert_eq!(low_base, LodSelection::CoarsestPerMesh);
+        let base_picks: Vec<_> = base_meshes
+            .iter()
+            .map(|m| picked(low_base.pick(m.iter())))
+            .collect();
+        assert_eq!(base_picks, [Some(1), Some(0)]);
     }
 }
