@@ -207,6 +207,9 @@ impl Boss {
     }
 
     fn can_force(&self, seen: &Seen, wanted: usize) -> bool {
+        if seen.health <= 0. {
+            return false;
+        }
         let now = self.now(seen);
         let forms = self.phases[now].form && self.phases[wanted].form;
         self.phases[wanted].steps(seen.body).is_some() && (wanted > now || (forms && wanted != now))
@@ -745,6 +748,11 @@ mod tests {
         assert_eq!(choices(BOSSES, &mut Fake::new(7, 100, 100)).unwrap(), []);
         let error = next(BOSSES, &mut Fake::new(7, 100, 100)).unwrap_err();
         assert_eq!(error.to_string(), NO_PHASES);
+    }
+
+    #[test]
+    fn a_dead_boss_has_nothing_to_choose() {
+        assert_eq!(forced(&mut Fake::new(1, 0, 1000)), Vec::<&str>::new());
     }
 
     #[test]
