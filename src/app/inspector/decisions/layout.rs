@@ -21,6 +21,10 @@ const INDENT: f32 = 22.;
 const NOTE_LINE: f32 = 17.;
 const NOTE_WIDTH: f32 = 420.;
 const MARGIN: f32 = 8.;
+/// So many steps in a row that make it do nothing are put together.
+const FOLDED: usize = 3;
+const FOLD_WIDTH: f32 = 96.;
+const FOLD_HEIGHT: f32 = 22.;
 const STATE_WIDTH: f32 = 96.;
 const STATE_HEIGHT: f32 = 26.;
 /// Room for "else if" in front of a question.
@@ -53,11 +57,22 @@ pub(super) enum Kind {
         text: String,
         raw: String,
     },
+    /// Steps that only remember something, put together.
+    Fold(Fold),
     /// What follows belongs to this state.
     State(usize),
     /// Goes on in another state.
     Go(usize),
     End,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Fold {
+    pub steps: usize,
+    /// The blocks they are in, the first one stands for all of them.
+    pub blocks: Vec<usize>,
+    pub text: String,
+    pub open: bool,
 }
 
 pub(super) struct Node {
@@ -86,6 +101,8 @@ pub(super) struct Words<'a> {
     /// Nothing for a step that only gets a line of text.
     pub does: &'a dyn Fn(&Step) -> Option<(String, bool)>,
     pub text: &'a dyn Fn(&str) -> String,
+    /// Whether the steps from this block on are shown one by one.
+    pub open: &'a dyn Fn(usize) -> bool,
 }
 
 /// The weight or cooldown as it stands beside an act.
@@ -129,6 +146,8 @@ struct Builder<'a> {
     words: Words<'a>,
     style: Style,
     width: f32,
+    /// Whether steps are put together here.
+    folds: bool,
     nodes: Vec<Node>,
     lines: Vec<Line>,
 }
@@ -143,6 +162,77 @@ struct Region {
 impl Builder<'_> {
     fn push(&mut self, rect: Rect, kind: Kind, block: usize) {
         self.nodes.push(Node { rect, kind, block });
+    }
+
+    fn is_chip(&self, step: &Step) -> bool {
+        value(&step.action).is_some() || (self.words.does)(step).is_some()
+    }
+
+    /// Adds the steps of an item that makes it do nothing. False if it does
+    /// something or goes somewhere else.
+    fn is_quiet(&self, item: &Item, depth: usize, fold: &mut Fold) -> bool {
+        let indent = "  ".repeat(depth);
+        match item {
+            Item::Do { block, steps } => {
+                let all = &self.page.blocks[block].steps;
+                if steps.iter().any(|step| self.is_chip(&all[*step])) {
+                    return false;
+                }
+                for step in steps {
+                    let text = (self.words.text)(&outline::says(&all[*step]));
+                    fold.text += &format!("{indent}{text}\n");
+                }
+                fold.steps += steps.len();
+                fold.blocks.push(*block);
+                true
+            }
+            Item::Ask { block, yes, no } => {
+                let Exit::Branch { condition, .. } = &self.page.blocks[block].exit else {
+                    return false;
+                };
+                let asks = (self.words.text)(&inline(condition));
+                fold.text += &format!("{indent}if {asks}\n");
+                fold.steps += 1;
+                fold.blocks.push(*block);
+                let mut answers = yes.iter();
+                if !answers.all(|item| self.is_quiet(item, depth + 1, fold)) {
+                    return false;
+                }
+                if !no.is_empty() {
+                    fold.text += &format!("{indent}else\n");
+                }
+                no.iter().all(|item| self.is_quiet(item, depth + 1, fold))
+            }
+            _ => false,
+        }
+    }
+
+    /// How many of the first items make it do nothing, if they are worth
+    /// putting together.
+    fn quiet(&self, items: &[Item]) -> Option<(usize, Fold)> {
+        if !self.folds {
+            return None;
+        }
+        let mut fold = Fold {
+            steps: 0,
+            blocks: Vec::new(),
+            text: String::new(),
+            open: false,
+        };
+        let mut count = 0;
+        for item in items {
+            let mut more = fold.clone();
+            if !self.is_quiet(item, 0, &mut more) {
+                break;
+            }
+            fold = more;
+            count += 1;
+        }
+        fold.blocks.dedup();
+        fold.text.truncate(fold.text.trim_end().len());
+        let first = *fold.blocks.first()?;
+        fold.open = (self.words.open)(first);
+        (fold.steps >= FOLDED).then_some((count, fold))
     }
 
     fn question(&self, block: usize) -> (String, String) {
@@ -196,11 +286,7 @@ impl Builder<'_> {
             };
             if let Some(chip) = chip {
                 chips.push(chip);
-                let more = rest.peek().is_some_and(|next| {
-                    let next = &all[*next];
-                    value(&next.action).is_some() || (self.words.does)(next).is_some()
-                });
-                if more {
+                if (rest.peek()).is_some_and(|next| self.is_chip(&all[*next])) {
                     continue;
                 }
                 let width = (chips.iter()).fold(0_f32, |most, (_, width)| most.max(*width));
@@ -234,10 +320,7 @@ impl Builder<'_> {
                 right = right.max(width);
                 top += NOTE_LINE;
                 // Not glued to pictures below it.
-                let is_chip = |next: &Step| {
-                    value(&next.action).is_some() || (self.words.does)(next).is_some()
-                };
-                if rest.peek().is_none_or(|next| is_chip(&all[*next])) {
+                if (rest.peek()).is_none_or(|next| self.is_chip(&all[*next])) {
                     top += GAP;
                 }
             }
@@ -304,11 +387,36 @@ impl Builder<'_> {
         let mut right = x;
         let spine = x + SPINE;
         let mut bottom = y;
+        // Up to here nothing is drawn, or everything one by one.
+        let (mut folded, mut plain) = (0, 0);
+        let folds = self.folds;
         for (index, item) in items.iter().enumerate() {
+            if index < folded {
+                continue;
+            }
             if index > 0 {
                 y = bottom + BELOW;
             }
             self.connect(std::mem::take(&mut open), [spine, y]);
+            self.folds = folds && index >= plain;
+            if let Some((count, fold)) = self.quiet(&items[index..]) {
+                right = right.max(x + FOLD_WIDTH);
+                bottom = y + FOLD_HEIGHT;
+                let is_open = fold.open;
+                self.fold((x, y), fold);
+                open = vec![Open {
+                    points: vec![[spine, bottom]],
+                    answer: None,
+                }];
+                if !is_open {
+                    folded = index + count;
+                    continue;
+                }
+                plain = index + count;
+                self.folds = false;
+                y = bottom + BELOW;
+                self.connect(std::mem::take(&mut open), [spine, y]);
+            }
             match item {
                 Item::Do { block, steps } => {
                     let [width, height] = self.steps((x, y), None, *block, steps);
@@ -320,6 +428,7 @@ impl Builder<'_> {
                     self.push((x, y, NOTE_WIDTH, NOTE_LINE), kind, *to);
                     right = right.max(x + NOTE_WIDTH);
                     bottom = y + NOTE_LINE;
+                    self.folds = folds;
                     return self.region(right, bottom, Vec::new());
                 }
                 Item::State { state } => {
@@ -329,10 +438,12 @@ impl Builder<'_> {
                 }
                 Item::Go { state } => {
                     let end = self.go((x, y), *state);
+                    self.folds = folds;
                     return self.region(right.max(end), y + CHIP, Vec::new());
                 }
                 Item::End => {
                     self.push((spine - 9., y, 18., 4.), Kind::End, 0);
+                    self.folds = folds;
                     return self.region(right.max(spine + 9.), y + 4., Vec::new());
                 }
                 Item::Ask { .. } => {
@@ -348,6 +459,7 @@ impl Builder<'_> {
                 answer: None,
             }];
         }
+        self.folds = folds;
         Region {
             right,
             bottom,
@@ -462,34 +574,61 @@ impl Builder<'_> {
         self.region(right, bottom, straight)
     }
 
+    fn fold(&mut self, (x, y): (f32, f32), fold: Fold) {
+        let block = fold.blocks[0];
+        self.push((x, y, FOLD_WIDTH, FOLD_HEIGHT), Kind::Fold(fold), block);
+    }
+
     /// `items` as lines of a list. Returns where they end.
     fn list(&mut self, items: &[Item], x: f32, mut y: f32) -> f32 {
-        for item in items {
-            match item {
-                Item::Do { block, steps } => {
-                    let room = self.width - x - MARGIN;
-                    let [_, height] = self.steps((x, y), Some(room), *block, steps);
-                    y += height + GAP + 2.;
+        let folds = self.folds;
+        let mut rest = items;
+        while !rest.is_empty() {
+            let Some((count, fold)) = self.quiet(rest) else {
+                y = self.list_item(&rest[0], x, y);
+                rest = &rest[1..];
+                continue;
+            };
+            let (quiet, after) = rest.split_at(count);
+            let is_open = fold.open;
+            self.fold((x, y), fold);
+            y += FOLD_HEIGHT + GAP;
+            if is_open {
+                self.folds = false;
+                for item in quiet {
+                    y = self.list_item(item, x, y);
                 }
-                Item::Jump { to } => {
-                    let kind = self.jump(*to);
-                    self.push((x, y, self.width - x, NOTE_LINE), kind, *to);
-                    y += NOTE_LINE + GAP;
-                }
-                Item::End => {}
-                Item::State { state } => {
-                    y += if y > MARGIN { BELOW } else { 0. };
-                    self.push((x, y, STATE_WIDTH, STATE_HEIGHT), Kind::State(*state), 0);
-                    y += STATE_HEIGHT + GAP;
-                }
-                Item::Go { state } => {
-                    self.go((x, y), *state);
-                    y += CHIP + GAP;
-                }
-                Item::Ask { .. } => y = self.list_question(item, x, y),
+                self.folds = folds;
             }
+            rest = after;
         }
         y
+    }
+
+    fn list_item(&mut self, item: &Item, x: f32, mut y: f32) -> f32 {
+        match item {
+            Item::Do { block, steps } => {
+                let room = self.width - x - MARGIN;
+                let [_, height] = self.steps((x, y), Some(room), *block, steps);
+                y + height + GAP + 2.
+            }
+            Item::Jump { to } => {
+                let kind = self.jump(*to);
+                self.push((x, y, self.width - x, NOTE_LINE), kind, *to);
+                y + NOTE_LINE + GAP
+            }
+            Item::End => y,
+            Item::State { state } => {
+                y += if y > MARGIN { BELOW } else { 0. };
+                self.push((x, y, STATE_WIDTH, STATE_HEIGHT), Kind::State(*state), 0);
+                y + STATE_HEIGHT + GAP
+            }
+            Item::Go { state } => {
+                self.go((x, y), *state);
+                y + CHIP + GAP
+            }
+            Item::Ask { .. } => self.list_question(item, x, y),
+        }
     }
 
     /// What an answer leads to, with a line down its side.
@@ -563,9 +702,13 @@ impl Layout {
             words,
             style,
             width,
+            folds: false,
             nodes: Vec::new(),
             lines: Vec::new(),
         };
+        // Functions that only count and remember are about just that.
+        let mut steps = page.blocks.values().flat_map(|block| &block.steps);
+        builder.folds = steps.any(|step| builder.is_chip(step));
         let size = match style {
             Style::Blocks => {
                 // Nothing leads into a state from the one above it.
@@ -636,6 +779,7 @@ mod tests {
             act: &|act| (act.to_string(), true),
             does: &|_| None,
             text: &str::to_owned,
+            open: &|_| false,
         };
         Layout::new(&page(exits), style, 600., words)
     }
@@ -695,5 +839,52 @@ mod tests {
         assert_eq!([at[&0].0, at[&2].0, at[&4].0], [0.; 3]);
         assert!(at[&1].0 > 0. && at[&3].0 > 0.);
         assert!(at[&0].1 < at[&1].1 && at[&3].1 < at[&4].1);
+    }
+
+    #[test]
+    fn steps_that_do_nothing_are_put_together() {
+        use Exit::{Goto, Return};
+        // Remembers something, asks and remembers again, then attacks twice.
+        let mut page = page(vec![
+            Goto(1),
+            ask(2, 3),
+            Goto(3),
+            ask(4, 5),
+            Goto(5),
+            Return,
+        ]);
+        for block in [0, 1, 2] {
+            let steps = &mut page.blocks.get_mut(&block).unwrap().steps;
+            steps[0].text = format!("Set r{block}");
+            steps[0].action = Action::Other;
+        }
+        for style in [Style::Blocks, Style::List] {
+            let shown = |open: bool| {
+                let words = Words {
+                    act: &|act| (act.to_string(), true),
+                    does: &|_| None,
+                    text: &str::to_owned,
+                    open: &|_| open,
+                };
+                Layout::new(&page, style, 600., words)
+            };
+            let count = |layout: &Layout, is: fn(&Kind) -> bool| {
+                layout.nodes.iter().filter(|node| is(&node.kind)).count()
+            };
+            let ask: fn(&Kind) -> bool = |kind| matches!(kind, Kind::Ask { .. });
+            let note: fn(&Kind) -> bool = |kind| matches!(kind, Kind::Note { .. });
+            let layout = shown(false);
+            no_overlap(&layout);
+            let folds = layout.nodes.iter().filter_map(|node| match &node.kind {
+                Kind::Fold(fold) => Some((fold.steps, fold.blocks.clone(), fold.open)),
+                _ => None,
+            });
+            assert_eq!(folds.collect::<Vec<_>>(), [(4, vec![0, 1, 2], false)]);
+            assert_eq!([count(&layout, ask), count(&layout, note)], [1, 0]);
+            let layout = shown(true);
+            no_overlap(&layout);
+            assert_eq!([count(&layout, ask), count(&layout, note)], [2, 3]);
+            assert_eq!(count(&layout, |kind| matches!(kind, Kind::Fold(_))), 1);
+        }
     }
 }

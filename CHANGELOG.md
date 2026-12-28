@@ -29,6 +29,8 @@ since your build.
 
 - Home is tidier: nothing is listed twice, and its pages open and scroll
   faster, most of all the bosses.
+- Blocks, List and Lua put steps that only remember something together, as "20
+  steps" that opens with a click, and weights no longer look like odds.
 
 ### Fixed
 

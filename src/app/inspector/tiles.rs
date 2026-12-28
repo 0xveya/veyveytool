@@ -265,13 +265,19 @@ fn chip_words(tile: &Tile, scale: f32) -> Div {
                 .text_color(WARNING.rgb())
                 .child(since)
         }))
+        // A weight only says something beside the others, so it doesn't look
+        // like odds.
+        .children((tile.value.clone()).map(|value| {
+            let color = MUTED.rgb();
+            div().flex_shrink_0().text_color(color).child(value)
+        }))
         .children(
-            (tile.value.clone().or(tile.chance.map(percent))).map(|odds| {
+            (tile.chance.filter(|_| tile.value.is_none())).map(|chance| {
                 div()
                     .flex_shrink_0()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(ATTACK.rgb())
-                    .child(odds)
+                    .child(percent(chance))
             }),
         )
 }

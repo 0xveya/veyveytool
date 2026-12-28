@@ -3,8 +3,8 @@
 mod layout;
 use super::*;
 use gpui::component::menu::ContextMenuExt as _;
-use layout::{Kind, Layout, Node, Style, Words};
-use std::collections::BTreeMap;
+use layout::{Fold, Kind, Layout, Node, Style, Words};
+use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 use tree::TreeView;
 use veyveytool_inspector::fight::Outcome;
@@ -46,6 +46,8 @@ impl Look {
 pub(super) struct State {
     charts: HashMap<String, Arc<Chart>>,
     layouts: HashMap<String, Rc<Layout>>,
+    /// Steps that are shown one by one: script, page and first block.
+    open: HashSet<(String, usize, usize)>,
     link: Option<Link>,
 }
 
@@ -341,11 +343,10 @@ impl Desktop {
 
     fn page_layout(&mut self, view: &PageView<'_>, style: Style, width: f32) -> Rc<Layout> {
         let script = view.tree.script;
+        let source = self.inspector.source_key(script);
         let key = format!(
-            "{}/{}/{style:?}/{width}/{}",
-            self.inspector.source_key(script),
-            view.page,
-            self.acts.changes
+            "{source}/{}/{style:?}/{width}/{}",
+            view.page, self.acts.changes
         );
         if let Some(layout) = self.inspector.decisions.layouts.get(&key) {
             return layout.clone();
@@ -360,6 +361,10 @@ impl Desktop {
                 Some((words, !plays.is_empty()))
             },
             text: &|text| self.facts_text(view, text),
+            open: &|block| {
+                let open = &self.inspector.decisions.open;
+                open.contains(&(source.clone(), view.page, block))
+            },
         };
         let page = &view.chart.pages[view.page];
         let layout = Rc::new(Layout::new(page, style, width, words));
@@ -418,6 +423,51 @@ impl Desktop {
             scale,
         };
         Some(self.act_tile(script.title, script.data, tile, cx))
+    }
+
+    /// Steps that only remember something, as one line that opens.
+    fn page_fold(
+        &self,
+        view: &PageView<'_>,
+        base: Stateful<Div>,
+        (fold, scale): (&Fold, f32),
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let text = fold.text.clone();
+        let at = (
+            self.inspector.source_key(view.tree.script),
+            view.page,
+            fold.blocks[0],
+        );
+        base.flex()
+            .items_center()
+            .gap(px(4. * scale))
+            .rounded(px(6. * scale))
+            .px(px(4. * scale))
+            .text_color(MUTED.rgb())
+            .cursor_pointer()
+            .hover(|s| s.bg(HOVER.rgb()).text_color(TEXT.rgb()))
+            .child(
+                icon(match fold.open {
+                    true => "expand",
+                    false => "chevron",
+                })
+                .size(px(14. * scale)),
+            )
+            .child(format!("{} steps", fold.steps))
+            .when(!fold.open, |d| {
+                d.tooltip(move |window, cx| crate::app::widgets::tip(text.clone(), window, cx))
+            })
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let decisions = &mut this.inspector.decisions;
+                if !decisions.open.remove(&at) {
+                    decisions.open.insert(at.clone());
+                }
+                decisions.layouts.clear();
+                cx.notify();
+            }))
+            .into_any_element()
     }
 
     fn page_node(
@@ -510,6 +560,10 @@ impl Desktop {
                 .child(div().truncate().child(text.clone()))
                 .context_menu(raw_menu(raw))
                 .into_any_element(),
+            Kind::Fold(fold) => {
+                let base = base.id(SharedString::from(format!("page-fold-{index}")));
+                self.page_fold(view, base, (fold, scale), cx)
+            }
             Kind::State(state) => base
                 .id(SharedString::from(format!("page-state-{index}")))
                 .text_size(px(15. * scale))
@@ -580,7 +634,11 @@ impl Desktop {
                 node.kind,
                 Kind::Answer(_) | Kind::Else | Kind::End | Kind::State(_) | Kind::Go(_)
             );
-            has_code && linked.is_some_and(|((_, block), _)| block == node.block)
+            let holds = |block| match &node.kind {
+                Kind::Fold(fold) => !fold.open && fold.blocks.contains(&block),
+                _ => block == node.block,
+            };
+            has_code && linked.is_some_and(|((_, block), _)| holds(block))
         };
         if let Some((_, true)) = linked
             && let Some(node) = layout.nodes.iter().find(lit)
