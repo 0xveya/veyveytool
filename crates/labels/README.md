@@ -10,7 +10,7 @@ or on how a view prints the symbol.
   overwritten).
 - Token-safe substitution: renaming `f5900` or a Lua local only replaces whole
   identifiers, never inside strings, comments or longer names, and
-  function-local names apply only inside that function (`render_lua_scoped`).
+  function-local names apply only inside that function (`render_lua` with its scope).
 
 The inspector uses it for "Rename…" on any AI symbol in the flowcharts and
 code views; names travel with exported notes.

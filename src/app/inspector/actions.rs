@@ -259,7 +259,7 @@ impl Desktop {
             cx.write_to_clipboard(ClipboardItem::new_string(if original {
                 document.original_text().to_string()
             } else {
-                document.text.to_string()
+                document.text().to_string()
             }));
             self.set_status("Copied the reconstructed Lua script".into(), false);
         }
@@ -272,7 +272,7 @@ impl Desktop {
         let text = if original {
             document.original_text().to_string()
         } else {
-            document.text.to_string()
+            document.text().to_string()
         };
         self.set_status("Saving Lua…".into(), false);
         cx.spawn(async move |this, cx| {

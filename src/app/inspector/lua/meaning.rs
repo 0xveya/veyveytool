@@ -1,7 +1,9 @@
 //! What a word of the script does in the game, played beside the mouse.
 use super::super::*;
+use std::ops::Range;
 use veyveytool_inspector::fight::chart::{Action as Does, Chart, Page};
 use veyveytool_inspector::fight::{Outcome, outline};
+use veyveytool_inspector::luadec::lua::Kind;
 
 /// What is under the mouse, and the animations that show it.
 #[derive(Debug, PartialEq)]
@@ -20,25 +22,6 @@ fn word_at(line: &str, offset: usize) -> Option<&str> {
     line.get(start..end).filter(|word| !word.is_empty())
 }
 
-/// The function a number is given to, `HasSpecialEffectId` in
-/// `x:HasSpecialEffectId(TARGET_SELF, 16200)`.
-fn call_around(line: &str, offset: usize) -> Option<&str> {
-    let before = line.get(..offset)?;
-    let mut depth = 0;
-    let open = before.char_indices().rev().find(|(_, c)| {
-        match c {
-            ')' => depth += 1,
-            '(' if depth > 0 => depth -= 1,
-            '(' => return true,
-            _ => {}
-        }
-        false
-    })?;
-    let name = &before[..open.0];
-    let start = name.rfind(|c: char| !c.is_ascii_alphanumeric() && c != '_');
-    Some(&name[start.map_or(0, |at| at + 1)..])
-}
-
 fn act(chart: &Chart, act: u32) -> Option<Meaning> {
     let animations = &chart.acts.get(&act)?.animations;
     (!animations.is_empty()).then(|| Meaning {
@@ -47,66 +30,96 @@ fn act(chart: &Chart, act: u32) -> Option<Meaning> {
     })
 }
 
+/// A place in the script.
+pub(super) struct Spot<'a> {
+    pub line: &'a str,
+    pub offset: usize,
+    /// What the script uses it for.
+    pub mark: Option<&'a Kind>,
+    /// The instructions of the line.
+    pub code: &'a Range<usize>,
+}
+
+fn effect(data: &EnemyData, effect: i32) -> Option<Meaning> {
+    let started = data.started_effects().into_iter();
+    let animations: Vec<u64> = started
+        .filter(|(_, effects)| effects.contains(&i64::from(effect)))
+        .map(|(id, _)| id)
+        .filter(|id| *id < 1_000_000)
+        .collect();
+    (!animations.is_empty()).then(|| Meaning {
+        name: format!("Special effect {effect}"),
+        animations,
+    })
+}
+
+/// What a line that queues a goal makes the enemy do. It is the step of the
+/// chart from the same code with the same goal and numbers.
+fn goal(data: &EnemyData, page: &Page, spot: &Spot<'_>) -> Option<Meaning> {
+    let blocks = page.blocks.values();
+    let blocks = blocks.filter(|b| b.start < spot.code.end && spot.code.start < b.end);
+    let steps = blocks.flat_map(|block| &block.steps);
+    let numbers = |args: &[String]| args.iter().filter(|arg| spot.line.contains(*arg)).count();
+    let alike = steps.filter_map(|step| match &step.action {
+        Does::Goal { goal, args, .. } if spot.line.contains(goal.as_str()) => {
+            Some((numbers(args), &step.action))
+        }
+        Does::Approach { function, .. } if spot.line.contains(function.as_str()) => {
+            Some((0, &step.action))
+        }
+        _ => None,
+    });
+    let (_, action) = alike.max_by_key(|(numbers, _)| *numbers)?;
+    let does = outline::does(action)?;
+    let name = does.describe();
+    let outcome = Outcome {
+        chance: 1.,
+        steps: vec![does],
+    };
+    let animations = data.plays(&outcome);
+    (!animations.is_empty()).then_some(Meaning { name, animations })
+}
+
 impl Meaning {
     pub(super) fn of(
-        line: &str,
-        offset: usize,
+        spot: &Spot<'_>,
         page: Option<&Page>,
         chart: Option<&Chart>,
         data: &EnemyData,
     ) -> Option<Self> {
-        let word = word_at(line, offset)?;
-        let has = |id: u64| {
-            let tae = data.tae.as_ref();
-            tae.is_some_and(|tae| tae.animations.iter().any(|animation| animation.id == id))
+        let animation = |id: u64| {
+            let tae = data.tae.as_ref()?;
+            let mut known = tae.animations.iter();
+            known.any(|animation| animation.id == id).then(|| Self {
+                name: id.to_string(),
+                animations: vec![id],
+            })
         };
-        if let Ok(number) = word.parse::<u64>() {
-            let call = call_around(line, offset).unwrap_or_default();
-            if call.contains("SpecialEffect") {
-                let effect = number as i64;
-                let started = data.started_effects().into_iter();
-                let animations: Vec<u64> = started
-                    .filter(|(_, effects)| effects.contains(&effect))
-                    .map(|(id, _)| id)
-                    .filter(|id| *id < 1_000_000)
-                    .collect();
-                return (!animations.is_empty()).then(|| Self {
-                    name: format!("Special effect {number}"),
-                    animations,
-                });
+        let named = |name: &str| {
+            let number = veyveytool_inspector::fight::act_number(name)?;
+            act(chart?, number)
+        };
+        match spot.mark {
+            Some(Kind::Act(number) | Kind::Weight { act: number, .. }) => {
+                return act(chart?, *number);
             }
-            // Small numbers are distances, times and weights.
-            if number >= 200 && has(number) {
-                return Some(Self {
-                    name: number.to_string(),
-                    animations: vec![number],
-                });
+            Some(Kind::Animation(id) | Kind::Cooldown { animation: id, .. }) => {
+                return animation(u64::from(*id));
             }
+            Some(Kind::SpEffect(id)) => return effect(data, *id),
+            Some(Kind::Function(index)) => {
+                return named(&chart?.pages.get(*index)?.function);
+            }
+            Some(Kind::Goal(_)) => return goal(data, page?, spot),
+            Some(_) => return None,
+            None => {}
         }
-        if let Some(number) = veyveytool_inspector::fight::act_number(word) {
-            return act(chart?, number);
-        }
-        let step = |page: &Page| {
-            let mut steps = page.blocks.values().flat_map(|block| &block.steps);
-            let step = steps.find(|step| step.text.trim() == line.trim());
-            step.map(|step| step.action.clone())
-        };
-        let action = step(page?)?;
-        if let Does::Weight { act: number, .. }
-        | Does::Cooldown { act: number, .. }
-        | Does::Register { act: number, .. }
-        | Does::Act(number) = action
-        {
-            return act(chart?, number);
-        }
-        let does = outline::does(&action)?;
-        let name = does.describe();
-        let outcome = Outcome {
-            chance: 1.,
-            steps: vec![does],
-        };
-        let animations = data.plays(&outcome);
-        (!animations.is_empty()).then_some(Self { name, animations })
+        let word = word_at(spot.line, spot.offset)?;
+        // Small numbers are distances, times and weights.
+        let number = word.parse().ok().filter(|number| *number >= 200);
+        (number.and_then(animation))
+            .or_else(|| named(word))
+            .or_else(|| goal(data, page?, spot))
     }
 }
 
@@ -196,7 +209,7 @@ impl Render for Tip {
 
 #[cfg(test)]
 mod tests {
-    use super::{call_around, word_at};
+    use super::word_at;
 
     #[test]
     fn the_word_under_the_mouse_is_found() {
@@ -207,14 +220,5 @@ mod tests {
         assert_eq!(word_at(line, 1), None);
         assert_eq!(word_at("Act13", 5), Some("Act13"));
         assert_eq!(word_at("é 1", 1), None);
-    }
-
-    #[test]
-    fn a_number_knows_the_call_it_is_in() {
-        let line = "if f(1) and x:HasSpecialEffectId(g(2), 16200) then";
-        let call = |part: &str| call_around(line, line.find(part).unwrap());
-        assert_eq!(call("16200"), Some("HasSpecialEffectId"));
-        assert_eq!(call("2)"), Some("g"));
-        assert_eq!(call("if"), None);
     }
 }

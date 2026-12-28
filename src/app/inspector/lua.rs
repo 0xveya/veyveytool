@@ -8,6 +8,8 @@ use super::*;
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
+use veyveytool_inspector::luadec::lua::{Line as Source, Mark};
+use veyveytool_labels::Symbol;
 
 mod meaning;
 mod syntax;
@@ -19,17 +21,27 @@ use syntax::{spans_for_range, tokens};
 struct CachedRow {
     text: SharedString,
     highlights: Vec<(Range<usize>, HighlightStyle)>,
-    symbols: Rc<[veyveytool_labels::Symbol]>,
+    symbols: Rc<[Symbol]>,
+}
+
+/// The script with the names its parts were given.
+struct Renamed {
+    text: SharedString,
+    /// The bytes of each line, and the names in it by their old name.
+    lines: Vec<(Range<usize>, Rc<[Symbol]>)>,
 }
 
 #[derive(Clone)]
 pub(super) struct Document {
-    pub text: SharedString,
-    /// Present only when custom labels rewrote `text`; otherwise `original_text()`
-    /// shares `text` with zero second allocation.
-    original: Option<SharedString>,
-    /// `(byte range in text, function index)` for every display line.
-    lines: Rc<[(Range<usize>, usize)]>,
+    original: SharedString,
+    /// Present only when names were given: most scripts have none.
+    renamed: Option<Rc<Renamed>>,
+    /// The lines of the original and the code they come from.
+    lines: Rc<[Source]>,
+    /// The line that decides how far the text scrolls sideways.
+    longest: usize,
+    /// What parts of the original stand for.
+    marks: Rc<[Mark]>,
     /// Per-function scopes computed lazily on demand when a line is painted.
     scopes: Rc<RefCell<HashMap<usize, veyveytool_labels::Scope>>>,
     /// Per-row syntax highlight + symbol cache (populated only for visible rows).
@@ -44,8 +56,46 @@ pub(super) struct Document {
 }
 
 impl Document {
+    pub(super) fn text(&self) -> &SharedString {
+        let renamed = self.renamed.as_ref().map(|renamed| &renamed.text);
+        renamed.unwrap_or(&self.original)
+    }
+
     pub(super) fn original_text(&self) -> &SharedString {
-        self.original.as_ref().unwrap_or(&self.text)
+        &self.original
+    }
+
+    /// The bytes of a line in the text on screen.
+    fn span(&self, index: usize) -> Range<usize> {
+        match &self.renamed {
+            Some(renamed) => renamed.lines.get(index).map(|(span, _)| span.clone()),
+            None => self.lines.get(index).map(|line| line.span.clone()),
+        }
+        .unwrap_or_default()
+    }
+
+    /// A line as the script has it.
+    fn original_line(&self, index: usize) -> &str {
+        let span = self.lines.get(index).map(|line| line.span.clone());
+        self.original.get(span.unwrap_or_default()).unwrap_or("")
+    }
+
+    /// What stands at byte `offset` of a line on screen.
+    fn mark_at(&self, index: usize, offset: usize, symbols: &[Symbol]) -> Option<&Mark> {
+        let line = self.lines.get(index)?;
+        let offset = match &self.renamed {
+            Some(_) => {
+                let scopes = self.scopes.borrow();
+                let raw = veyveytool_labels::symbols(
+                    scopes.get(&line.function)?,
+                    self.original_line(index),
+                );
+                original_offset(offset, symbols, &raw)
+            }
+            None => offset,
+        };
+        let at = line.span.start + offset;
+        self.marks.iter().find(|mark| mark.span.contains(&at))
     }
 
     fn selected_range(&self) -> Option<(usize, usize)> {
@@ -56,7 +106,13 @@ impl Document {
 
     /// The selected lines, or the whole document without a selection.
     fn selected_text(&self) -> String {
-        lines_text(&self.text, &self.lines, self.selected_range()).to_owned()
+        let text = self.text().as_ref();
+        let Some((first, last)) = self.selected_range() else {
+            return text.to_owned();
+        };
+        let last = last.min(self.lines.len().saturating_sub(1));
+        let part = text.get(self.span(first).start..self.span(last).end);
+        part.unwrap_or(text).to_owned()
     }
 
     fn select(&self, row: usize, extend: bool) {
@@ -91,18 +147,15 @@ impl Document {
     }
 
     fn line_text(&self, index: usize) -> &str {
-        self.lines
-            .get(index)
-            .and_then(|(r, _)| self.text.as_ref().get(r.clone()))
-            .unwrap_or("")
+        self.text().get(self.span(index)).unwrap_or("")
     }
 
     fn cached_row(&self, index: usize, script: ScriptRef<'_>) -> CachedRow {
         if let Some(row) = self.row_cache.borrow().get(&index) {
             return row.clone();
         }
-        let (range, fn_index) = self.lines.get(index).cloned().unwrap_or((0..0, 0));
-        let slice = self.text.as_ref().get(range).unwrap_or("");
+        let fn_index = self.lines.get(index).map_or(0, |line| line.function);
+        let slice = self.line_text(index);
         let line_tokens = tokens(slice);
         let highlights = spans_for_range(&line_tokens, &(0..slice.len()));
         let scope = {
@@ -112,8 +165,12 @@ impl Document {
                 .or_insert_with(|| script.scope(Some(fn_index)))
                 .clone()
         };
-        let symbols: Rc<[veyveytool_labels::Symbol]> =
-            veyveytool_labels::symbols(&scope, slice).into();
+        let symbols = match &self.renamed {
+            Some(renamed) => {
+                (renamed.lines.get(index)).map_or_else(|| [].into(), |(_, symbols)| symbols.clone())
+            }
+            None => veyveytool_labels::symbols(&scope, slice).into(),
+        };
         let row = CachedRow {
             text: SharedString::from(slice.to_owned()),
             highlights,
@@ -134,49 +191,20 @@ fn click_selection(selection: Option<(usize, usize)>, row: usize, extend: bool) 
     (anchor.unwrap_or(row), row)
 }
 
-/// `text` from the first to the last selected line, all of it without a
-/// selection or when the selection lies past the end.
-fn lines_text<'a>(
-    text: &'a str,
-    lines: &[(Range<usize>, usize)],
-    selected: Option<(usize, usize)>,
-) -> &'a str {
-    let Some((first, last)) = selected else {
-        return text;
-    };
-    let last = last.min(lines.len().saturating_sub(1));
-    if first > last || lines.is_empty() {
-        return text;
-    }
-    text.get(lines[first].0.start..lines[last].0.end)
-        .unwrap_or(text)
-}
-
-/// Record line byte ranges inside `text[from..text.len()]` tagged with `fn_index`.
-fn push_line_ranges(
-    text: &str,
-    from: usize,
-    fn_index: usize,
-    out: &mut Vec<(Range<usize>, usize)>,
-) {
-    let bytes = text.as_bytes();
-    let mut start = from;
-    let mut i = from;
-    while i < bytes.len() {
-        if bytes[i] == b'\n' {
-            let line_end = if i > start && bytes[i - 1] == b'\r' {
-                i - 1
-            } else {
-                i
-            };
-            out.push((start..line_end, fn_index));
-            start = i + 1;
+/// Where byte `offset` of a line was before its names were changed: `new` are
+/// the names in it now, `old` the same ones before.
+fn original_offset(offset: usize, new: &[Symbol], old: &[Symbol]) -> usize {
+    let mut end = (0, 0);
+    for (new, old) in new.iter().zip(old) {
+        if offset < new.span.start {
+            break;
         }
-        i += 1;
+        if offset < new.span.end {
+            return old.span.start;
+        }
+        end = (new.span.end, old.span.end);
     }
-    if start < bytes.len() {
-        out.push((start..bytes.len(), fn_index));
-    }
+    offset - end.0 + end.1
 }
 
 fn build_document(
@@ -192,74 +220,41 @@ fn build_document(
     } = source;
     let src = source.get();
     let script_id = format!("{}:{}", src.battle_id, src.file);
-    let has_renames = book.has_script_entries(title.short(), &script_id);
-
-    let est_blocks: usize = match function {
-        Some(idx) => src.functions.get(idx).map_or(1, |f| f.graph.blocks.len()),
-        None => src.functions.iter().map(|f| f.graph.blocks.len()).sum(),
-    };
-    let mut text = String::with_capacity(est_blocks * 64 + 128);
-    let mut lines: Vec<(Range<usize>, usize)> = Vec::with_capacity(est_blocks * 3 + 16);
-    let mut scopes_map: HashMap<usize, veyveytool_labels::Scope> = HashMap::new();
-    let original: Option<SharedString> = if !has_renames {
-        // Fast path (99% of scripts): write directly into one contiguous buffer
-        // with zero symbol-rewriting pass and zero second copy.
-        for (index, source) in src.functions.iter().enumerate() {
-            if function.is_some_and(|f| f != index) {
-                continue;
-            }
-            let from = text.len();
-            source.write_source_into(&mut text);
+    let written = src.text(function);
+    let mut scopes = HashMap::new();
+    let has_names = book.has_script_entries(title.short(), &script_id);
+    let renamed = has_names.then(|| {
+        let mut text = String::with_capacity(written.text.len());
+        let lines = written.lines.iter().map(|line| {
+            let scope = scopes
+                .entry(line.function)
+                .or_insert_with(|| labels::scope(title, data, script, Some(line.function)));
+            let original = &written.text[line.span.clone()];
+            let new = book.render_lua(scope, original);
+            let start = text.len();
+            text.push_str(&new.text);
+            let span = start..text.len();
             text.push('\n');
-            push_line_ranges(&text, from, index, &mut lines);
-        }
-        None
-    } else {
-        // Custom renames exist for this script: compute each function's source
-        // once, build scopes from that text, and rewrite symbols.
-        let mut raw_sources: Vec<Option<String>> = vec![None; src.functions.len()];
-        let mut scopes: Vec<veyveytool_labels::Scope> = Vec::with_capacity(src.functions.len());
-        for index in 0..src.functions.len() {
-            let need_text = function.is_none_or(|f| f == index);
-            if need_text {
-                let s = src.functions[index].source();
-                let scope = labels::scope_with_source(title, data, script, Some(index), Some(&s));
-                scopes.push(scope);
-                raw_sources[index] = Some(s);
-            } else {
-                scopes.push(labels::scope_with_source(
-                    title,
-                    data,
-                    script,
-                    Some(index),
-                    None,
-                ));
-            }
-        }
-        let mut raw = String::with_capacity(est_blocks * 64 + 128);
-        for index in 0..src.functions.len() {
-            let Some(source) = raw_sources[index].as_deref() else {
-                continue;
-            };
-            let rendered = book.render_lua_scoped(&scopes[index], source, &scopes);
-            raw.push_str(source);
-            raw.push('\n');
-            let from = text.len();
-            text.push_str(&rendered.text);
-            text.push('\n');
-            push_line_ranges(&text, from, index, &mut lines);
-        }
-        for (index, scope) in scopes.into_iter().enumerate() {
-            scopes_map.insert(index, scope);
-        }
-        Some(raw.into())
+            (span, new.symbols.into())
+        });
+        let lines: Vec<_> = lines.collect();
+        Rc::new(Renamed {
+            text: text.into(),
+            lines,
+        })
+    });
+    let width = |index: &usize| match &renamed {
+        Some(renamed) => renamed.lines[*index].0.len(),
+        None => written.lines[*index].span.len(),
     };
-
+    let longest = (0..written.lines.len()).max_by_key(width).unwrap_or(0);
     Document {
-        text: text.into(),
-        original,
-        lines: lines.into(),
-        scopes: Rc::new(RefCell::new(scopes_map)),
+        longest,
+        original: written.text.into(),
+        renamed,
+        lines: written.lines.into(),
+        marks: written.marks.into(),
+        scopes: Rc::new(RefCell::new(scopes)),
         row_cache: Rc::new(RefCell::new(HashMap::new())),
         selection: Rc::new(RefCell::new(None)),
         hovered_symbol: Rc::new(RefCell::new(None)),
@@ -271,41 +266,39 @@ fn build_document(
 
 #[cfg(test)]
 mod tests {
-    use super::{click_selection, lines_text, push_line_ranges};
+    use super::{click_selection, original_offset};
 
     #[test]
-    fn line_ranges_split_multiple_functions_without_allocating_lines() {
-        let mut text = String::new();
-        let mut ranges = Vec::new();
-        text.push_str("local a = 1\nreturn a\n");
-        push_line_ranges(&text, 0, 0, &mut ranges);
-        let from = text.len();
-        text.push_str("function foo()\n    return 2\nend\n");
-        push_line_ranges(&text, from, 1, &mut ranges);
-        let lines: Vec<(&str, usize)> =
-            ranges.iter().map(|(r, f)| (&text[r.clone()], *f)).collect();
-        assert_eq!(
-            lines,
-            vec![
-                ("local a = 1", 0),
-                ("return a", 0),
-                ("function foo()", 1),
-                ("    return 2", 1),
-                ("end", 1),
-            ]
-        );
-    }
-
-    #[test]
-    fn copying_takes_whole_lines_or_everything() {
-        let text = "one\ntwo\nthree\n";
-        let mut lines = Vec::new();
-        push_line_ranges(text, 0, 0, &mut lines);
-        assert_eq!(lines_text(text, &lines, None), text);
-        assert_eq!(lines_text(text, &lines, Some((1, 1))), "two");
-        assert_eq!(lines_text(text, &lines, Some((1, 9))), "two\nthree");
-        assert_eq!(lines_text(text, &lines, Some((5, 9))), text);
-        assert_eq!(lines_text("", &[], Some((0, 0))), "");
+    fn a_new_name_is_where_the_old_one_was() {
+        let scope = veyveytool_labels::Scope {
+            game: String::new(),
+            script: String::new(),
+            function: Some("Act01".into()),
+            functions: Default::default(),
+            locals: ["v1".to_owned(), "v2".to_owned()].into(),
+        };
+        let old = veyveytool_labels::symbols(&scope, "f(v1, 3000, v2)");
+        let new = |text: &str| {
+            let mut new = old.clone();
+            for symbol in &mut new {
+                let name = match symbol.key.raw.as_str() {
+                    "v1" => "distance",
+                    "v2" => "b",
+                    same => same,
+                };
+                let start = text.find(name).unwrap();
+                symbol.span = start..start + name.len();
+            }
+            new
+        };
+        let text = "f(distance, 3000, b)";
+        let at = |part: &str| original_offset(text.find(part).unwrap(), &new(text), &old);
+        assert_eq!(at("f("), 0);
+        assert_eq!(at("distance"), 2);
+        assert_eq!(at("stance"), 2);
+        assert_eq!(at("3000"), 6);
+        assert_eq!(at("b)"), 12);
+        assert_eq!(at(")"), 14);
     }
 
     #[test]

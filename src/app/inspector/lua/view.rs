@@ -1,9 +1,11 @@
 //! The scrolling code list, its selection, copying and symbol menus.
 use super::super::*;
-use super::meaning::{Meaning, Tip};
+use super::meaning::{Meaning, Spot, Tip};
 use super::{CachedRow, Document, build_document};
+use gpui::ListHorizontalSizingBehavior;
 use gpui::component::ActiveTheme as _;
 use gpui::component::menu::PopupMenu;
+use gpui::component::scroll::ScrollbarAxis;
 use std::ops::Range;
 use veyveytool_inspector::fight::chart::Chart;
 
@@ -81,10 +83,9 @@ impl CodeRows {
             )
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
+                    .flex_shrink_0()
+                    .pr_4()
                     .whitespace_nowrap()
-                    .overflow_x_hidden()
                     .text_color(TEXT.rgb())
                     .child(self.code(index, cached)),
             )
@@ -100,8 +101,8 @@ impl CodeRows {
         let hover_symbols = row.symbols.clone();
         let symbols = row.symbols;
         let (title, data, desktop) = (self.title, self.data.clone(), self.desktop.clone());
-        let page = self.document.lines.get(index).map(|(_, page)| *page);
         let chart = self.chart.clone();
+        let document = self.document.clone();
         let line = row.text.clone();
         InteractiveText::new(
             ("lua-code", index),
@@ -116,8 +117,15 @@ impl CodeRows {
             });
         })
         .tooltip(move |offset, window, cx| {
-            let page = (chart.as_ref()).and_then(|chart| chart.pages.get(page?));
-            let meaning = Meaning::of(&line, offset, page, chart.as_deref(), &data);
+            let source = document.lines.get(index)?;
+            let page = (chart.as_ref()).and_then(|chart| chart.pages.get(source.function));
+            let spot = Spot {
+                line: &line,
+                offset,
+                mark: (document.mark_at(index, offset, &symbols)).map(|mark| &mark.kind),
+                code: &source.code,
+            };
+            let meaning = Meaning::of(&spot, page, chart.as_deref(), &data);
             if let Some(meaning) = meaning {
                 return Some(Tip::show(meaning, title, &data, &desktop, cx));
             }
@@ -229,6 +237,8 @@ impl Desktop {
             ),
         )
         .track_scroll(&document.scroll)
+        .with_width_from_item(Some(document.longest))
+        .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
         .size_full();
         let keys = document.clone();
         let rename = document.clone();
@@ -273,7 +283,7 @@ impl Desktop {
                         }),
                     )
                     .child(list)
-                    .vertical_scrollbar(&document.scroll),
+                    .scrollbar(&document.scroll, ScrollbarAxis::Both),
             )
             .into_any_element()
     }

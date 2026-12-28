@@ -361,6 +361,7 @@ mod tests {
                     }],
                 },
             }],
+            lua: None,
             acts: vec![],
             states: None,
             error: None,

@@ -198,6 +198,7 @@ mod tests {
                     binder: String::new(),
                     file: String::new(),
                     functions: Vec::new(),
+                    lua: None,
                     acts: vec![crate::Act {
                         number: 1,
                         function: 0,

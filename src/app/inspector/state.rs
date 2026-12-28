@@ -317,6 +317,7 @@ mod tests {
                 binder: "ai.luabnd".into(),
                 file: "213000_battle.lua".into(),
                 functions: vec![],
+                lua: None,
                 acts: vec![],
                 states: None,
                 error: None,

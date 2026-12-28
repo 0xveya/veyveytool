@@ -15,6 +15,10 @@ since your build.
   script beside its blocks. The last one used is kept.
 - Point at an act, an attack or a special effect in the Lua and its animation
   plays beside the mouse.
+- The Lua reads like the script that was written: `if` and `elseif`, `and` and
+  `or`, loops and tables, no more `goto`. It is exact, too: compiled again it
+  gives the game's own file for every script of Dark Souls Remastered, Dark Souls
+  III and Elden Ring. `veyveytool inspect` prints it as well.
 - Elden Ring: put the boss you target into the phase you want with the command
   Force Phase, by its name or number, like `2` or `2.5`. Over 30 bosses, with the
   steps between two phases: Radahn's 1.5, Rennala's 2.5, Placidusax's four, and

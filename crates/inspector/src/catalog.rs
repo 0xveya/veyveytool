@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use veyveytool_esd::Esd;
-use veyveytool_luadec::{Attack, FunctionView};
+use veyveytool_luadec::{Attack, FunctionView, lua};
 use veyveytool_tae::Tae;
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -75,6 +75,9 @@ pub struct Script {
     pub binder: String,
     pub file: String,
     pub functions: Vec<FunctionView>,
+    /// The same functions as they were written, unless they are states.
+    #[serde(skip)]
+    pub lua: Option<Arc<lua::Script>>,
     pub acts: Vec<Act>,
     /// Dark Souls II's AI as the state machine it is.
     #[serde(skip)]
@@ -88,6 +91,28 @@ impl Script {
         self.functions
             .iter()
             .position(|f| f.name.ends_with("_Activate") || f.name.ends_with(".Activate"))
+    }
+
+    /// The code of one function, or of the whole script without one.
+    pub fn text(&self, function: Option<usize>) -> lua::Text {
+        if let Some(lua) = &self.lua {
+            return function.map_or_else(|| lua.whole(), |index| lua.text(index));
+        }
+        let mut out = lua::Text::default();
+        let all = self.functions.iter().enumerate();
+        for (index, view) in all.filter(|(index, _)| function.is_none_or(|f| f == *index)) {
+            for line in view.source().lines() {
+                let start = out.text.len();
+                out.text.push_str(line);
+                out.lines.push(lua::Line {
+                    span: start..out.text.len(),
+                    function: index,
+                    code: 0..0,
+                });
+                out.text.push('\n');
+            }
+        }
+        out
     }
 }
 
@@ -610,6 +635,7 @@ impl Catalog {
                         binder: path.clone(),
                         file,
                         functions: veyveytool_esd::functions(&esd, &|_| false),
+                        lua: None,
                         acts: Vec::new(),
                         states: Some(Arc::new(esd)),
                         error: None,
@@ -619,6 +645,7 @@ impl Catalog {
                         binder: path.clone(),
                         file,
                         functions: Vec::new(),
+                        lua: None,
                         acts: Vec::new(),
                         states: None,
                         error: Some(format!("{e:#}")),
@@ -711,6 +738,7 @@ fn decompile(battle_id: u32, binder: String, file: String, data: &[u8]) -> Scrip
                 binder,
                 file,
                 functions,
+                lua: lua::read(data).ok().map(Arc::new),
                 acts,
                 states: None,
                 error: None,
@@ -721,6 +749,7 @@ fn decompile(battle_id: u32, binder: String, file: String, data: &[u8]) -> Scrip
             binder,
             file,
             functions: Vec::new(),
+            lua: None,
             acts: Vec::new(),
             states: None,
             error: Some(format!("{error:#}")),

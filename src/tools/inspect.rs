@@ -18,7 +18,7 @@ pub struct Inspect {
     /// List every model, not only bosses.
     #[arg(long)]
     pub all: bool,
-    /// Print pseudo-Lua for every AI function.
+    /// Print the Lua of every AI function.
     #[arg(long)]
     pub source: bool,
     /// Print the events of one animation (e.g. 3000).
@@ -376,9 +376,7 @@ fn print_script(script: &Script, source: bool) {
         );
     }
     if source {
-        for function in &script.functions {
-            println!("\n{}", function.source());
-        }
+        println!("\n{}", script.text(None).text);
     }
 }
 
