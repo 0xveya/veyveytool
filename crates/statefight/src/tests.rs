@@ -3,8 +3,8 @@ use veyveytool_esd::{Command, Condition};
 
 const PART: i32 = 2_000_000_000;
 
-const AT_LEAST: u8 = 0x92;
-const LESS: u8 = 0x93;
+const AT_LEAST: u8 = 0x94;
+const LESS: u8 = 0x91;
 const NOT_EQUAL: u8 = 0x96;
 
 fn number(value: i32) -> Vec<u8> {

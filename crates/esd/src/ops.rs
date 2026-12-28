@@ -69,10 +69,12 @@ pub fn operations(code: &[u8]) -> Vec<Op> {
             0x8E => Op::Binary(Binary::Subtract),
             0x8F => Op::Binary(Binary::Multiply),
             0x90 => Op::Binary(Binary::Divide),
-            0x91 => Op::Binary(Binary::AtMost),
-            0x92 => Op::Binary(Binary::AtLeast),
-            0x93 => Op::Binary(Binary::Less),
-            0x94 => Op::Binary(Binary::Greater),
+            // Rolls are told apart by `1 <= roll <= 7`, `8 <= roll <= 20`, …:
+            // those two count the number itself, the two above don't.
+            0x91 => Op::Binary(Binary::Less),
+            0x92 => Op::Binary(Binary::Greater),
+            0x93 => Op::Binary(Binary::AtMost),
+            0x94 => Op::Binary(Binary::AtLeast),
             0x95 => Op::Binary(Binary::Equal),
             0x96 => Op::Binary(Binary::NotEqual),
             0x98 => Op::Binary(Binary::And),
@@ -104,7 +106,7 @@ mod tests {
 
     #[test]
     fn reads_numbers_calls_and_comparisons() {
-        // f7001() >= 4.5
+        // f7001() > 4.5
         let mut code = vec![0x82, 0x59, 0x1B, 0, 0, 0x84, 0x80];
         code.extend(4.5f32.to_le_bytes());
         code.extend([0x92, 0xA1, 0x41]);
@@ -112,9 +114,19 @@ mod tests {
             Op::Number(7001.),
             Op::Call(0),
             Op::Number(4.5),
-            Op::Binary(Binary::AtLeast),
+            Op::Binary(Binary::Greater),
         ];
         assert_eq!(operations(&code), expected);
+    }
+
+    #[test]
+    fn a_range_counts_both_its_ends() {
+        // f1(0) >= 8 && f1(0) <= 20
+        let roll = [0x41, 0x40, 0x85];
+        let code = [&roll[..], &[0x48, 0x94], &roll, &[0x54, 0x93, 0x98]].concat();
+        let ops = operations(&code);
+        assert_eq!(ops[4], Op::Binary(Binary::AtLeast));
+        assert_eq!(ops[9], Op::Binary(Binary::AtMost));
     }
 
     #[test]

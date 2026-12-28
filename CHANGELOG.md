@@ -40,6 +40,10 @@ since your build.
   without an Ash of War.
 - Dark Souls III: a saved position works from another area too, with a warp.
 
+### Fixed
+
+- Dark Souls II: limits like "under 5 m" were read the wrong way round.
+
 ## 0.7.2 — 2026-12-30
 
 Everything in this version is by [sarowish](https://github.com/sarowish), who

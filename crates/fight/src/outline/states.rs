@@ -17,7 +17,7 @@ impl Page {
 
 /// Questions that are always answered yes: one that isn't any, and whether the
 /// state has begun.
-const ALWAYS: [&str; 2] = ["1", "f3() >= 0"];
+const ALWAYS: [&str; 2] = ["1", "f3() > 0"];
 
 /// What the game answers with yes or no. `{}` is what it is asked with.
 const FACTS: [(u32, &str, &str); 57] = [

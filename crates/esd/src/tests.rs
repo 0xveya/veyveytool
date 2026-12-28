@@ -52,10 +52,10 @@ fn decompile_reference(code: &[u8]) -> String {
                     0x8E => "-",
                     0x8F => "*",
                     0x90 => "/",
-                    0x91 => "<=",
-                    0x92 => ">=",
-                    0x93 => "<",
-                    0x94 => ">",
+                    0x91 => "<",
+                    0x92 => ">",
+                    0x93 => "<=",
+                    0x94 => ">=",
                     0x95 => "==",
                     0x96 => "!=",
                     0x98 => "&&",
@@ -117,10 +117,10 @@ fn decompile_reference(code: &[u8]) -> String {
 
 #[test]
 fn expressions() {
-    // f(5)(3) >= 2 : push 5 (0x45), push 3 (0x43), call 1 arg, push 2, >=, end
+    // f(5)(3) >= 2 : push 5 (0x45), push 3 (0x43), call 1 arg, push 2, >, end
     assert_eq!(
         decompile(&[0x45, 0x43, 0x85, 0x42, 0x92, 0xA1]),
-        "f5(3) >= 2"
+        "f5(3) > 2"
     );
     assert_eq!(decompile(&[0x82, 0xB8, 0x0B, 0, 0, 0xA1]), "3000");
 }
@@ -248,7 +248,7 @@ fn functions_flattens_conditions_and_extracts_attacks() {
                             id: 99,
                             args: vec![vec![0x42, 0xA1]], // 2
                         }],
-                        evaluator: vec![0x43, 0x44, 0x93, 0xA1], // 3 < 4
+                        evaluator: vec![0x43, 0x44, 0x93, 0xA1], // 3 <= 4
                         subconditions: vec![],
                     },
                     Condition {
@@ -284,10 +284,10 @@ fn functions_flattens_conditions_and_extracts_attacks() {
     assert_eq!(fns[0].attacks[0].animation, 3000);
     assert_eq!(fns[0].attacks[0].goal, "cmd 1:16");
     assert_eq!(fns[0].graph.blocks[0].stmts[2].text, "cmd 1:16(3000)");
-    // First branch checks `f5() == 1 && 3 < 4`
+    // First branch checks `f5() == 1 && 3 <= 4`
     assert!(matches!(
         &fns[0].graph.blocks[3].exit,
-        Exit::Branch { cond, .. } if cond == "f5() == 1 && 3 < 4"
+        Exit::Branch { cond, .. } if cond == "f5() == 1 && 3 <= 4"
     ));
     // Second branch checks `f5() == 1` (backtracked cleanly!)
     assert!(matches!(
