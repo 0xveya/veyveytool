@@ -572,19 +572,23 @@ impl Desktop {
                 .child(self.named_text(&view.tree.scope, &format!("State {state}")))
                 .context_menu(raw_menu(&format!("State {state}")))
                 .into_any_element(),
-            Kind::Go(state) => {
+            Kind::Go { state, back } => {
                 let mut nodes = layout.nodes.iter();
                 let to = nodes.find(|to| matches!(to.kind, Kind::State(s) if s == *state));
                 let to = to.map(|to| to.rect);
                 let key = key.to_owned();
                 let name = self.named_text(&view.tree.scope, &format!("State {state}"));
+                let words = match back {
+                    true => format!("↑ Back to {name}"),
+                    false => format!("→ {name}"),
+                };
                 base.id(SharedString::from(format!("page-go-{index}")))
                     .flex()
                     .items_center()
                     .text_color(MUTED.rgb())
                     .cursor_pointer()
                     .hover(|s| s.text_color(TEXT.rgb()))
-                    .child(div().truncate().child(format!("→ {name}")))
+                    .child(div().truncate().child(words))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some((x, y, w, _)) = to {
@@ -632,7 +636,7 @@ impl Desktop {
         let lit = |node: &&Node| {
             let has_code = !matches!(
                 node.kind,
-                Kind::Answer(_) | Kind::Else | Kind::End | Kind::State(_) | Kind::Go(_)
+                Kind::Answer(_) | Kind::Else | Kind::End | Kind::State(_) | Kind::Go { .. }
             );
             let holds = |block| match &node.kind {
                 Kind::Fold(fold) => !fold.open && fold.blocks.contains(&block),

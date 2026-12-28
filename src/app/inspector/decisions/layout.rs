@@ -27,6 +27,7 @@ const FOLD_WIDTH: f32 = 96.;
 const FOLD_HEIGHT: f32 = 22.;
 const STATE_WIDTH: f32 = 96.;
 const STATE_HEIGHT: f32 = 26.;
+const BACK_WIDTH: f32 = 130.;
 /// Room for "else if" in front of a question.
 const WORD: f32 = 44.;
 
@@ -61,8 +62,11 @@ pub(super) enum Kind {
     Fold(Fold),
     /// What follows belongs to this state.
     State(usize),
-    /// Goes on in another state.
-    Go(usize),
+    /// Goes on in another state, or `back` in one from further up.
+    Go {
+        state: usize,
+        back: bool,
+    },
     End,
 }
 
@@ -330,12 +334,16 @@ impl Builder<'_> {
 
     /// The way to another state, with the attacks that wait there. Returns
     /// where it ends.
-    fn go(&mut self, (x, y): (f32, f32), state: usize) -> f32 {
+    fn go(&mut self, (x, y): (f32, f32), state: usize, back: bool) -> f32 {
         /// More attacks than these are seen in the state itself.
         const SHOWN: usize = 3;
         let page = self.page;
-        self.push((x, y, STATE_WIDTH, CHIP), Kind::Go(state), 0);
-        let mut left = x + STATE_WIDTH;
+        let width = if back { BACK_WIDTH } else { STATE_WIDTH };
+        self.push((x, y, width, CHIP), Kind::Go { state, back }, 0);
+        let mut left = x + width;
+        if back {
+            return left;
+        }
         let mut shown: Vec<String> = Vec::new();
         for (id, block) in page.blocks.iter().filter(|(_, block)| block.start == state) {
             for (index, step) in block.steps.iter().enumerate() {
@@ -431,13 +439,13 @@ impl Builder<'_> {
                     self.folds = folds;
                     return self.region(right, bottom, Vec::new());
                 }
-                Item::State { state } => {
+                Item::State { state, .. } => {
                     self.push((x, y, STATE_WIDTH, STATE_HEIGHT), Kind::State(*state), 0);
                     right = right.max(x + STATE_WIDTH);
                     bottom = y + STATE_HEIGHT;
                 }
-                Item::Go { state } => {
-                    let end = self.go((x, y), *state);
+                Item::Go { state, back } => {
+                    let end = self.go((x, y), *state, *back);
                     self.folds = folds;
                     return self.region(right.max(end), y + CHIP, Vec::new());
                 }
@@ -618,13 +626,13 @@ impl Builder<'_> {
                 y + NOTE_LINE + GAP
             }
             Item::End => y,
-            Item::State { state } => {
-                y += if y > MARGIN { BELOW } else { 0. };
+            Item::State { state, inner } => {
+                y += if y > MARGIN && !inner { BELOW } else { 0. };
                 self.push((x, y, STATE_WIDTH, STATE_HEIGHT), Kind::State(*state), 0);
                 y + STATE_HEIGHT + GAP
             }
-            Item::Go { state } => {
-                self.go((x, y), *state);
+            Item::Go { state, back } => {
+                self.go((x, y), *state, *back);
                 y + CHIP + GAP
             }
             Item::Ask { .. } => self.list_question(item, x, y),
@@ -712,7 +720,8 @@ impl Layout {
         let size = match style {
             Style::Blocks => {
                 // Nothing leads into a state from the one above it.
-                let parts = items.chunk_by(|_, next| !matches!(next, Item::State { .. }));
+                let parts =
+                    items.chunk_by(|_, next| !matches!(next, Item::State { inner: false, .. }));
                 let [mut right, mut bottom] = [0_f32, 0.];
                 for part in parts {
                     let y = if bottom > 0. { bottom + 2. * BELOW } else { 0. };

@@ -4,7 +4,7 @@ use super::{Builder, Item, Outline};
 use crate::chart::{Action, Block, Condition, Exit, Id, Page, Step};
 use crate::expr::{self, Bin, Expr};
 use crate::human;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) const GROUP: &str = "StateGroup_";
 
@@ -449,7 +449,7 @@ impl State<'_> {
                 Item::Do { block, .. } | Item::Jump { to: block } if *block >= count => {
                     let block = others[*block - count];
                     let state = self.page.blocks.get(&block).map_or(0, |block| block.start);
-                    *item = Item::Go { state };
+                    *item = Item::Go { state, back: false };
                 }
                 Item::Do { block, .. } | Item::Jump { to: block } => *block = self.order[*block],
                 Item::Ask { block, yes, no } => {
@@ -467,46 +467,244 @@ impl State<'_> {
     }
 }
 
-/// The states that `items` go on in.
-fn next_states(items: &[Item], out: &mut Vec<usize>) {
+/// Where `items` go on in another state, in order.
+fn ways(items: &[Item], out: &mut Vec<usize>) {
     for item in items {
         match item {
-            Item::Go { state } => out.push(*state),
+            Item::Go { state, .. } => out.push(*state),
             Item::Ask { yes, no, .. } => {
-                next_states(yes, out);
-                next_states(no, out);
+                ways(yes, out);
+                ways(no, out);
             }
             _ => {}
         }
     }
 }
 
-/// The states of a page: from the first one on in the order they are reached,
-/// then those that nothing leads to.
+/// Every way to another state changed by `to`.
+fn change(items: Outline, to: &mut impl FnMut(usize) -> Outline) -> Outline {
+    let mut out = Outline::with_capacity(items.len());
+    for item in items {
+        match item {
+            Item::Go { state, .. } => out.extend(to(state)),
+            Item::Ask { block, yes, no } => {
+                let (yes, no) = (change(yes, to), change(no, to));
+                // Whatever the answer is, the same comes next.
+                match yes == no {
+                    true => out.extend(yes),
+                    false => out.push(Item::Ask { block, yes, no }),
+                }
+            }
+            item => out.push(item),
+        }
+    }
+    out
+}
+
+/// What each state of a page does and where it goes on.
+struct States {
+    entry: usize,
+    parts: BTreeMap<usize, Outline>,
+}
+
+impl States {
+    fn go(state: usize) -> Outline {
+        vec![Item::Go { state, back: false }]
+    }
+
+    fn change(&mut self, mut to: impl FnMut(usize) -> Outline) {
+        for items in self.parts.values_mut() {
+            *items = change(std::mem::take(items), &mut to);
+        }
+    }
+
+    /// Goes past states that only go on to the next one, and ends where one
+    /// does nothing but end.
+    fn skip_idle(&mut self) {
+        let next = |parts: &BTreeMap<usize, Outline>, state: usize| {
+            let items = parts.get(&state).map(Vec::as_slice);
+            match items {
+                Some([Item::Go { state, .. }]) => Some(*state),
+                _ => None,
+            }
+        };
+        let last = |parts: &BTreeMap<usize, Outline>, mut state: usize| {
+            // Not around in circles.
+            for _ in 0..parts.len() {
+                match next(parts, state) {
+                    Some(to) => state = to,
+                    None => break,
+                }
+            }
+            state
+        };
+        loop {
+            let ends: BTreeMap<usize, usize> = (self.parts.keys())
+                .map(|state| (*state, last(&self.parts, *state)))
+                .collect();
+            let over: BTreeSet<usize> = (self.parts.iter())
+                .filter(|(_, items)| **items == [Item::End])
+                .map(|(state, _)| *state)
+                .collect();
+            let before = self.parts.clone();
+            self.entry = ends.get(&self.entry).copied().unwrap_or(self.entry);
+            self.change(|state| match ends.get(&state) {
+                Some(state) if over.contains(state) => vec![Item::End],
+                Some(state) => Self::go(*state),
+                None => Self::go(state),
+            });
+            // A question that doesn't matter now may have been all of a state.
+            if self.parts == before {
+                break;
+            }
+        }
+    }
+
+    /// The states that are reached without `except`, as they are run.
+    fn order(&self, except: Option<usize>) -> Vec<usize> {
+        let mut seen: BTreeSet<usize> = except.into_iter().collect();
+        let mut out = Vec::new();
+        let next = |state: usize| {
+            let mut to = Vec::new();
+            if let Some(items) = self.parts.get(&state) {
+                ways(items, &mut to);
+            }
+            to
+        };
+        // After everything it leads to; the first way is the last one looked
+        // at, so that it comes first when all of it is turned around.
+        let mut open = Vec::new();
+        if seen.insert(self.entry) {
+            open.push((self.entry, next(self.entry)));
+        }
+        while let Some((state, left)) = open.last_mut() {
+            match left.pop() {
+                Some(to) if seen.insert(to) => open.push((to, next(to))),
+                Some(_) => {}
+                None => {
+                    out.push(*state);
+                    open.pop();
+                }
+            }
+        }
+        out.reverse();
+        out
+    }
+
+    /// The states that are written where the only way into them is, and those
+    /// of them that go back to their start.
+    fn inner(&self) -> (BTreeSet<usize>, BTreeSet<usize>) {
+        let order = self.order(None);
+        let mut into: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for state in &order {
+            let mut to = Vec::new();
+            ways(&self.parts[state], &mut to);
+            for to in to {
+                into.entry(to).or_default().push(*state);
+            }
+        }
+        let (mut inner, mut loops) = (BTreeSet::new(), BTreeSet::new());
+        for (state, from) in into {
+            // Those that are only reached through it go back to it.
+            let others: BTreeSet<usize> = self.order(Some(state)).into_iter().collect();
+            let ahead = from.iter().filter(|from| others.contains(from)).count();
+            if ahead < from.len() {
+                loops.insert(state);
+            }
+            if ahead == 1 && state != self.entry {
+                inner.insert(state);
+            }
+        }
+        (inner, loops)
+    }
+
+    fn outline(mut self) -> Outline {
+        self.skip_idle();
+        let (inner, loops) = self.inner();
+        let order = self.order(None);
+        let mut writer = Writer {
+            parts: self.parts,
+            inner,
+            loops,
+            above: BTreeSet::new(),
+        };
+        let mut out = Outline::new();
+        for state in order {
+            if !writer.inner.contains(&state) {
+                writer.above.insert(state);
+                out.push(Item::State {
+                    state,
+                    inner: false,
+                });
+                let items = writer.parts.remove(&state).unwrap_or_default();
+                out.extend(writer.write(items));
+            }
+        }
+        out
+    }
+}
+
+/// Puts the states together, from the top down.
+struct Writer {
+    /// Those that are not written yet.
+    parts: BTreeMap<usize, Outline>,
+    inner: BTreeSet<usize>,
+    loops: BTreeSet<usize>,
+    /// Those with a heading further up.
+    above: BTreeSet<usize>,
+}
+
+impl Writer {
+    fn write(&mut self, items: Outline) -> Outline {
+        let mut out = Outline::with_capacity(items.len());
+        for item in items {
+            match item {
+                Item::Go { state, .. } => {
+                    let own = self.inner.contains(&state);
+                    let Some(items) = own.then(|| self.parts.remove(&state)).flatten() else {
+                        let back = self.above.contains(&state);
+                        out.push(Item::Go { state, back });
+                        continue;
+                    };
+                    if self.loops.contains(&state) {
+                        self.above.insert(state);
+                        out.push(Item::State { state, inner: true });
+                    }
+                    out.extend(self.write(items));
+                }
+                Item::Ask { block, yes, no } => {
+                    let yes = self.write(yes);
+                    let no = self.write(no);
+                    out.push(Item::Ask { block, yes, no });
+                }
+                item => out.push(item),
+            }
+        }
+        out
+    }
+}
+
+/// The states of a page from the first one on, in the order they are run. One
+/// with a single way into it stands right there, the others follow with a
+/// heading. What nothing leads to is left out.
 pub(super) fn outline(page: &Page) -> Outline {
     let mut entries: BTreeMap<usize, usize> = BTreeMap::new();
     for (id, block) in &page.blocks {
         entries.entry(block.start).or_insert(*id);
     }
-    let mut out = Outline::new();
-    let mut next = VecDeque::new();
-    while let Some(number) = next.pop_front().or(entries.keys().next().copied()) {
-        let Some(entry) = entries.remove(&number) else {
-            continue;
-        };
-        out.push(Item::State { state: number });
+    let Some(&entry) = entries.keys().next() else {
+        return Outline::new();
+    };
+    let part = |(number, entry): (&usize, &usize)| {
         let state = State {
             page,
-            number,
+            number: *number,
             order: Vec::new(),
         };
-        let items = state.outline(entry);
-        let mut after = Vec::new();
-        next_states(&items, &mut after);
-        next.extend(after);
-        out.extend(items);
-    }
-    out
+        (*number, state.outline(*entry))
+    };
+    let parts = entries.iter().map(part).collect();
+    States { entry, parts }.outline()
 }
 
 #[cfg(test)]
@@ -592,20 +790,21 @@ mod tests {
         };
         let items = outline(&page);
         let [
-            Item::State { state: 3 },
+            Item::State { state: 3, .. },
             Item::Do { block: 0, .. },
             Item::Do { block: 2, .. },
             Item::Ask { block: 2, yes, no },
-            Item::State { state: 8 },
-            Item::Do { block: 1, .. },
-            ..,
         ] = items.as_slice()
         else {
             panic!("{items:?}");
         };
         assert!(matches!(
             yes.as_slice(),
-            [Item::Do { block: 3, .. }, Item::Go { state: 8 }]
+            [
+                Item::Do { block: 3, .. },
+                Item::Do { block: 1, .. },
+                Item::End
+            ]
         ));
         assert!(matches!(no.as_slice(), [Item::Do { block: 4, .. }, ..]));
     }
@@ -634,5 +833,58 @@ mod tests {
             !items.iter().any(|item| matches!(item, Item::Ask { .. })),
             "{items:?}"
         );
+    }
+
+    /// The states with what they do by number: `2 [3 back 2]`.
+    fn told(items: &[Item]) -> String {
+        let words = items.iter().map(|item| match item {
+            Item::State { state, .. } => format!("#{state}"),
+            Item::Do { block, .. } => format!("do {block}"),
+            Item::Ask { yes, no, .. } => format!("[{} | {}]", told(yes), told(no)),
+            Item::Go { state, back: true } => format!("back {state}"),
+            Item::Go { state, .. } => format!("to {state}"),
+            Item::End => "end".into(),
+            Item::Jump { to } => format!("jump {to}"),
+        });
+        words.collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn a_state_stands_where_the_only_way_into_it_is() {
+        // Every state is one block that does something, but for 7, which only
+        // goes on, and 9, which only ends.
+        let quiet = |(id, mut block): (usize, Block)| {
+            block.steps.clear();
+            (id, block)
+        };
+        let page = |blocks: Vec<(usize, Block)>| Page {
+            function: format!("{GROUP}10"),
+            line: 0,
+            entry: 0,
+            blocks: blocks.into_iter().collect(),
+        };
+        let shown = outline(&page(vec![
+            block(0, 0, ask(1, 2)),
+            block(1, 1, Exit::Goto(7)),
+            block(2, 2, ask(4, 5)),
+            block(3, 3, Exit::Return),
+            block(4, 4, Exit::Goto(2)),
+            block(5, 5, ask(3, 9)),
+            block(6, 6, Exit::Goto(1)),
+            quiet(block(7, 7, Exit::Goto(3))),
+            quiet(block(9, 9, Exit::Return)),
+        ]));
+        assert_eq!(
+            told(&shown),
+            "#0 do 0 [do 1 to 3 | #2 do 2 [do 4 back 2 | do 5 [to 3 | end]]] #3 do 3 end"
+        );
+        // Two answers with the same end are no question.
+        let shown = outline(&page(vec![
+            block(0, 0, ask(1, 2)),
+            quiet(block(1, 1, Exit::Goto(3))),
+            quiet(block(2, 2, Exit::Goto(3))),
+            block(3, 3, Exit::Goto(0)),
+        ]));
+        assert_eq!(told(&shown), "#0 do 0 do 3 back 0");
     }
 }

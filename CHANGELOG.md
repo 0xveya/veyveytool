@@ -41,6 +41,9 @@ since your build.
 - Loadouts in Elden Ring can have a weapon with an affinity and its own skill,
   without an Ash of War.
 - Dark Souls III: a saved position works from another area too, with a warp.
+- Dark Souls II: Blocks and List show a state right where it is reached, and
+  "Back to State 2" where it starts over. States that only go on to the next one
+  are left out.
 
 ### Fixed
 

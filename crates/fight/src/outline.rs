@@ -28,13 +28,16 @@ pub enum Item {
         to: usize,
     },
     End,
-    /// What follows is done and asked in this state.
+    /// What follows is done and asked in this state. What is above goes on in
+    /// an `inner` one.
     State {
         state: usize,
+        inner: bool,
     },
-    /// Goes on in another state.
+    /// Goes on in another state, or back in one from further up.
     Go {
         state: usize,
+        back: bool,
     },
 }
 
@@ -687,8 +690,8 @@ mod tests {
             Item::Ask { yes, no, .. } => format!("?({} | {})", text(yes), text(no)),
             Item::Jump { to } => format!(">{to}"),
             Item::End => ".".into(),
-            Item::State { state } => format!("#{state}"),
-            Item::Go { state } => format!("->{state}"),
+            Item::State { state, .. } => format!("#{state}"),
+            Item::Go { state, .. } => format!("->{state}"),
         };
         items.iter().map(item).collect::<Vec<_>>().join(" ")
     }
