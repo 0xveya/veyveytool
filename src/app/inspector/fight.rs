@@ -47,6 +47,7 @@ impl Desktop {
     /// one with acts.
     pub(super) fn script_with_acts<'a>(&mut self, script: ScriptRef<'a>) -> Option<ScriptRef<'a>> {
         std::iter::once(script.index)
+            .chain(ai::first_form(script.data))
             .chain(0..script.data.scripts.len())
             .map(|index| script.at(index))
             .find(|script| script.get().picks_in_states() || self.fight_for(*script).has_activate())

@@ -2,13 +2,81 @@ use super::decisions::Look;
 use super::*;
 use veyveytool_inspector::Script;
 
-/// "battle script" for `224000_battle.lua`, "State script" for ezstate files.
+/// `224000_battle.lua` and `ai224000.esd` without what all of them have.
 fn script_label(file: &str) -> String {
-    if file.ends_with(".esd") {
-        return "State script".to_owned();
+    if let Some(name) = file.strip_suffix(".esd") {
+        return name.trim_start_matches("ai").to_owned();
     }
     let name = file.trim_end_matches(".lua");
-    name.trim_end_matches("_battle").to_owned()
+    let name = name.trim_end_matches("_battle");
+    name.trim_end_matches("_Battle").to_owned()
+}
+
+/// The scripts a boss goes through, in the order they come: one for each
+/// phase of Champion Gundyr, one for each weapon of Soul of Cinder.
+struct Forms {
+    word: &'static str,
+    scripts: Vec<(usize, String)>,
+}
+
+/// Nothing unless the boss's own script only picks one of several others.
+fn forms(data: &EnemyData) -> Option<Forms> {
+    let router = data.scripts.first()?;
+    if !router.acts.is_empty() {
+        return None;
+    }
+    let mut picked: Vec<usize> = (data.goal_scripts.values().copied())
+        .filter(|index| *index > 0 && !data.scripts[*index].acts.is_empty())
+        .collect();
+    picked.sort_unstable();
+    picked.dedup();
+    // It asks for the last one first, and starts with what is left.
+    picked.reverse();
+    let files = picked
+        .iter()
+        .map(|index| script_label(&data.scripts[*index].file));
+    let (word, names) = form_names(&files.collect::<Vec<_>>());
+    (picked.len() > 1).then(|| Forms {
+        word,
+        scripts: picked.into_iter().zip(names).collect(),
+    })
+}
+
+/// What tells the forms apart, and what they are.
+fn form_names(files: &[String]) -> (&'static str, Vec<String>) {
+    let heats_up = |name: &String| name.ends_with("_HU") || name.ends_with("HeatUp");
+    if let [first, second] = files
+        && !heats_up(first)
+        && heats_up(second)
+    {
+        return ("Phase", vec!["1".into(), "2".into()]);
+    }
+    let shared = |start: &str| files.iter().all(|name| name.starts_with(start));
+    let starts = files.first().into_iter().flat_map(|name| {
+        let ends = name.match_indices('_').map(|(at, _)| &name[..=at]);
+        ends.filter(|start| shared(start))
+    });
+    let start = starts.map(str::len).max().unwrap_or_default();
+    let words = |name: &String| {
+        let mut out = String::new();
+        let mut last = ' ';
+        for c in name[start..].chars() {
+            if c.is_ascii_uppercase() && last.is_ascii_lowercase() {
+                out.push(' ');
+                out.push(c.to_ascii_lowercase());
+            } else {
+                out.push(if c == '_' { ' ' } else { c });
+            }
+            last = c;
+        }
+        out
+    };
+    ("Form", files.iter().map(words).collect())
+}
+
+/// The form it starts in, if it has several.
+pub(super) fn first_form(data: &EnemyData) -> Option<usize> {
+    Some(forms(data)?.scripts.first()?.0)
 }
 
 /// Whether what is known of it are its attacks, not when it picks them: a
@@ -147,7 +215,9 @@ impl Desktop {
             .and(script)
             .and_then(|script| self.assume_menu(script, cx));
         let looks = (mode == AiMode::Fight).then(|| self.look_switch(title, states, cx));
-        let bar = bar.children(looks);
+        let picked = script.filter(|_| mode == AiMode::Fight);
+        let chips = picked.and_then(|script| self.form_chips(script, cx));
+        let bar = bar.children(looks).children(chips);
         bar.when(mode == AiMode::Fight && places, |bar| {
             bar.children(self.phase_chips(title, cx))
         })
@@ -156,6 +226,8 @@ impl Desktop {
         .children(stats)
         .children(
             script
+                // The forms are all there is to choose from then.
+                .filter(|_| mode != AiMode::Fight || !places || forms(&data).is_none())
                 .filter(|_| data.scripts.len() > 1)
                 .map(|script| script_menu(script, cx)),
         )
@@ -231,6 +303,18 @@ impl Desktop {
             self.chip(id, name, action.of(title), index == current, cx)
         });
         Some(segments().children(chips).into_any_element())
+    }
+
+    /// The forms of a boss with a script for each.
+    fn form_chips(&self, shown: ScriptRef<'_>, cx: &Context<Self>) -> Option<Div> {
+        let ScriptRef { title, data, index } = shown;
+        let Forms { word, scripts } = forms(data)?;
+        let chips = scripts.into_iter().map(|(script, name)| {
+            let action = EncounterAction::Script(script).of(title);
+            self.chip(format!("form-{script}"), name, action, script == index, cx)
+        });
+        let chips = segments().children(chips);
+        Some(row().gap_2().child(muted(word)).child(chips))
     }
 
     /// The HP ranges the fight differs in, if there is more than one.
@@ -333,7 +417,26 @@ fn choice_menu(
 
 #[cfg(test)]
 mod tests {
-    use super::{fight_names, script_label};
+    use super::{fight_names, form_names, script_label};
+
+    #[test]
+    fn forms_are_told_apart_by_what_they_do_not_share() {
+        let names = |files: &[&str]| {
+            let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
+            form_names(&files)
+        };
+        assert_eq!(names(&["Gunda", "Gunda_HU"]).1, ["1", "2"]);
+        let skeleton = ["SkeletonKingDefault", "SkeletonKingHeatUp"];
+        assert_eq!(names(&skeleton), ("Phase", vec!["1".into(), "2".into()]));
+        let cinder = [
+            "LastBoss_LargeSword",
+            "LastBoss_CurvedBlade",
+            "LastBoss_Gwyn",
+        ];
+        let (word, cinder) = names(&cinder);
+        assert_eq!(word, "Form");
+        assert_eq!(cinder, ["Large sword", "Curved blade", "Gwyn"]);
+    }
 
     #[test]
     fn those_that_share_a_name_in_a_fight_are_told_apart() {
@@ -367,6 +470,7 @@ mod tests {
         assert_eq!(script_label("224000_logic.lua"), "224000_logic");
         assert_eq!(script_label("LastBoss_Gwyn_battle.lua"), "LastBoss_Gwyn");
         assert_eq!(script_label("Gunda.lua"), "Gunda");
-        assert_eq!(script_label("ai_c5300.esd"), "State script");
+        assert_eq!(script_label("Skeleton_Battle.lua"), "Skeleton");
+        assert_eq!(script_label("ai651010.esd"), "651010");
     }
 }

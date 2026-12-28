@@ -24,6 +24,10 @@ since your build.
   starts, each with a pencil.
 - Another flowchart, Tree: the same questions as Places from top to bottom, with
   a picture of every attack.
+- Bosses with a script for each phase or weapon, like Soul of Cinder and the two
+  Gundyrs, have them side by side above the flowchart, first one first.
+- Where a boss fights differently after an animation, that animation is shown and
+  plays with a click.
 
 ### Changed
 

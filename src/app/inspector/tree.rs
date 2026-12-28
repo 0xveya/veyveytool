@@ -107,6 +107,17 @@ fn attacks_of(outcome: &Outcome) -> Vec<u64> {
     attacks.collect()
 }
 
+/// The one animation that makes a boss go on as it does in this state: with
+/// it, it gets the effect that the state is about.
+fn trigger(state: &veyveytool_inspector::fight::State, tree: &Tree) -> Option<u32> {
+    let label = state.label();
+    let effect = label.strip_prefix("When it has special effect ")?;
+    match tree.starts.get(&effect.parse().ok()?)?.as_slice() {
+        [animation] => Some(*animation),
+        _ => None,
+    }
+}
+
 /// `text` with the special effect it asks about told by the attack that gives
 /// it: a phase that starts when Morgott has effect 16200 starts after 3024.
 pub(super) fn after_attack(text: &str, tree: &Tree) -> Option<String> {
@@ -141,7 +152,12 @@ pub(super) fn after_attack(text: &str, tree: &Tree) -> Option<String> {
         told = true;
         rest = after;
         match before {
-            "When " if out.is_empty() => out = format!("After {attack}"),
+            "When " if out.is_empty() => {
+                // Those of a phase or an event are no attacks.
+                let is_attack = (3000..4000).contains(&(attack % 1_000_000));
+                let what = if is_attack { "" } else { "animation " };
+                out = format!("After {what}{attack}");
+            }
             "When not (" if out.is_empty() && after.starts_with(')') => {
                 out = format!("Before {attack}");
                 rest = &after[1..];
@@ -680,6 +696,7 @@ impl Desktop {
             .when(parts.len() > 1, |c| {
                 c.child(self.part_tabs(&view, &parts, part, cx))
             })
+            .children(self.trigger_tile(&view, part, cx))
             .child(
                 div()
                     .relative()
@@ -690,6 +707,46 @@ impl Desktop {
                     .children(circle),
             )
             .into_any_element()
+    }
+
+    /// What makes the boss go on like this, to see what it looks like.
+    fn trigger_tile(&self, view: &TreeView<'_>, part: Part, cx: &Context<Self>) -> Option<Div> {
+        let Part::State(index) = part else {
+            return None;
+        };
+        let animation = u64::from(trigger(view.tree.states.get(index)?, view.tree)?);
+        let ScriptRef { title, data, .. } = view.script;
+        let label = self.attack_words(title, data, &[animation]);
+        let width = chip_width(&(label.clone(), true), false);
+        let tile = tiles::Tile {
+            id: format!("trigger-{animation}"),
+            look: tiles::Look::Chip,
+            fallback: label.clone(),
+            label,
+            number: String::new(),
+            since: None,
+            chance: None,
+            value: None,
+            preview: vec![animation],
+            chain: vec![animation],
+            ambiguous: false,
+            selected: self.inspector.encounters[title].playback.animation == Some(animation),
+            follows: false,
+            select: EncounterAction::Attack(animation),
+            name: None,
+            scale: 1.,
+        };
+        let tile = self.act_tile(title, data, tile, cx);
+        let tile = div().w(px(width)).h(px(tiles::CHIP)).child(tile);
+        Some(
+            row()
+                .flex_shrink_0()
+                .gap_2()
+                .px_3()
+                .pb_1p5()
+                .child(muted("After"))
+                .child(tile),
+        )
     }
 
     /// The parts of the fight, kept as long as the tree and the HP are.
