@@ -34,7 +34,7 @@ const FAR: f64 = 40.0;
 const STANCES: u8 = 4;
 /// How many openers a mode may have.
 const OPENERS: usize = 3;
-/// Rarer picks are leftovers of a roll's ends.
+/// Rarer picks are not worth a line.
 const RARE: f64 = 0.004;
 /// So many times more often than not it does nothing for a long time where it
 /// is not said to attack.

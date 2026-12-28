@@ -43,6 +43,7 @@ since your build.
 ### Fixed
 
 - Dark Souls II: limits like "under 5 m" were read the wrong way round.
+- Dark Souls II: the odds of the attacks add up.
 
 ## 0.7.2 — 2026-12-30
 

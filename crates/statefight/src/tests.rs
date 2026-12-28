@@ -4,7 +4,9 @@ use veyveytool_esd::{Command, Condition};
 const PART: i32 = 2_000_000_000;
 
 const AT_LEAST: u8 = 0x94;
+const AT_MOST: u8 = 0x93;
 const LESS: u8 = 0x91;
+const EQUAL: u8 = 0x95;
 const NOT_EQUAL: u8 = 0x96;
 
 fn number(value: i32) -> Vec<u8> {
@@ -91,11 +93,11 @@ fn odds_by_hp_distance_and_roll() {
     let picks = vec![
         way(compare(ask(5200, &[]), LESS, 50), 4),
         way(compare(ask(7001, &[]), AT_LEAST, 5), 3),
-        way(compare(ask(1, &[0]), LESS, 25), 1),
+        way(compare(ask(1, &[0]), AT_MOST, 25), 1),
         way(number(1), 2),
     ];
     let part = vec![
-        state(vec![command(1, 1, &[0, 0, 100])], picks),
+        state(vec![command(1, 1, &[0, 1, 100])], picks),
         attack(10),
         attack(11),
         attack(12),
@@ -123,11 +125,40 @@ fn odds_by_hp_distance_and_roll() {
 }
 
 #[test]
+fn every_number_of_a_roll_belongs_to_an_attack() {
+    let between = |from, to| {
+        let from = compare(ask(1, &[0]), AT_LEAST, from);
+        let to = compare(ask(1, &[0]), AT_MOST, to);
+        [from, to, vec![0x98]].concat()
+    };
+    let one = compare(ask(1, &[0]), EQUAL, 10);
+    let picks = vec![
+        way(between(1, 7), 1),
+        way(between(8, 9), 2),
+        way(one, 3),
+        way(number(1), 4),
+    ];
+    let part = vec![
+        state(vec![command(1, 1, &[0, 1, 10])], picks),
+        attack(10),
+        attack(11),
+        attack(12),
+        attack(13),
+    ];
+    let tree = tree(&machine(part), &moves()).expect("a fight");
+    let picks = odds(&tree.states[0].phases[0].sides[0].ranges[0]);
+    assert_eq!(picks, [(10, 70.), (11, 20.), (12, 10.)]);
+}
+
+#[test]
 fn a_combo_may_stop_early() {
     // Attack 10 goes on to its second hit two times out of five.
     let hits = state(
-        vec![command(1, 5204, &[10, 0]), command(1, 1, &[0, 0, 100])],
-        vec![way(compare(ask(1, &[0]), LESS, 60), 1), way(number(1), 2)],
+        vec![command(1, 5204, &[10, 0]), command(1, 1, &[0, 1, 100])],
+        vec![
+            way(compare(ask(1, &[0]), AT_MOST, 60), 1),
+            way(number(1), 2),
+        ],
     );
     let stops = state(vec![command(1, 5208, &[])], vec![over()]);
     let goes_on = state(Vec::new(), vec![over()]);
@@ -168,9 +199,9 @@ fn chart_keeps_guarded_commands_and_the_next_transition() {
     guarded.args[0] = ask(7018, &[1, 5]);
     let part = machine(vec![
         state(
-            vec![command(1, 1, &[0, 0, 100]), guarded],
+            vec![command(1, 1, &[0, 1, 100]), guarded],
             vec![
-                way(compare(ask(1, &[0]), LESS, 30), 1),
+                way(compare(ask(1, &[0]), AT_MOST, 30), 1),
                 way(compare(ask(5200, &[]), LESS, 50), 2),
             ],
         ),

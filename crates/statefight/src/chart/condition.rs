@@ -152,8 +152,12 @@ fn combine(a: C, bin: Binary, b: C, rolls: &Rolls) -> Option<C> {
             let (true, Ok(number)) = (lo < hi, value.parse::<f64>()) else {
                 return Some(as_it_is);
             };
-            // The state-machine evaluator splits a continuous interval.
-            let fraction = ((number - lo as f64) / (hi as f64 - lo as f64)).clamp(0., 1.);
+            // Whole numbers from `lo` to `hi`, as many below it as above.
+            let below = match bin {
+                Less | AtLeast => number.ceil(),
+                _ => number.floor() + 1.,
+            };
+            let fraction = ((below - lo as f64) / (hi as f64 + 1. - lo as f64)).clamp(0., 1.);
             let chance = match bin {
                 Less | AtMost => fraction,
                 Greater | AtLeast => 1. - fraction,

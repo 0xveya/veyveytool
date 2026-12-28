@@ -157,7 +157,7 @@ pub(crate) struct Path<'a> {
     frames: Vec<Frame>,
     /// Commands left to run, the next one last.
     orders: Vec<&'a Order>,
-    rolls: BTreeMap<u8, (f64, f64)>,
+    rolls: BTreeMap<u8, Roll>,
     timers: BTreeMap<u32, f64>,
     flags: BTreeMap<u32, f64>,
     clock: f64,
@@ -216,6 +216,43 @@ impl Stack {
         let value = self.last()?;
         self.len -= 1;
         Some(value)
+    }
+}
+
+/// What is left of a roll: from here up to there, without the end itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Roll {
+    from: f64,
+    to: f64,
+    /// Between whole numbers only whole numbers are rolled.
+    whole: bool,
+}
+
+impl Roll {
+    fn new(from: f64, to: f64) -> Self {
+        let whole = from.fract() == 0. && to.fract() == 0. && from < to;
+        let to = if whole { to + 1. } else { to };
+        Self { from, to, whole }
+    }
+
+    /// Stands for all of it.
+    fn middle(self) -> f64 {
+        (self.from + self.to - f64::from(self.whole)) / 2.
+    }
+
+    /// Where it has to be told apart to compare it with `other`.
+    fn splits(self, op: Binary, other: f64) -> Option<f64> {
+        let (at, above) = match self.whole {
+            true => (other.ceil(), other.floor() + 1.),
+            false => (other, other),
+        };
+        let points = match op {
+            Binary::Less | Binary::AtLeast => [at, at],
+            Binary::AtMost | Binary::Greater => [above, above],
+            _ => [at, above],
+        };
+        let inside = |at: &f64| self.from < *at && *at < self.to;
+        points.into_iter().find(inside)
     }
 }
 
@@ -296,8 +333,8 @@ impl<'a> Path<'a> {
         for order in &self.orders {
             order.id.hash(&mut hash);
         }
-        for (roll, (from, to)) in &self.rolls {
-            (roll, from.to_bits(), to.to_bits()).hash(&mut hash);
+        for (slot, roll) in &self.rolls {
+            (slot, roll.from.to_bits(), roll.to.to_bits()).hash(&mut hash);
         }
         for (timer, time) in &self.timers {
             (timer, (self.clock - time).min(AGO).to_bits()).hash(&mut hash);
@@ -681,8 +718,8 @@ impl<'a> Run<'a> {
                 }
             }
             What::Plain(1) => {
-                let range = (number(1), number(2));
-                path.rolls.insert(number(0) as u8, range);
+                let roll = Roll::new(number(1), number(2));
+                path.rolls.insert(number(0) as u8, roll);
             }
             What::Plain(2) => {
                 path.timers.insert(number(0) as u32, path.clock);
@@ -787,10 +824,7 @@ impl<'a> Run<'a> {
             Value::Distance => self.spot.distance,
             Value::Front => front(self.spot.angle),
             Value::Hp => self.spot.hp,
-            Value::Roll(roll) => {
-                let (from, to) = path.rolls.get(&roll).copied().unwrap_or_default();
-                (from + to) / 2.
-            }
+            Value::Roll(roll) => path.rolls.get(&roll).copied().unwrap_or_default().middle(),
             Value::Ongoing => f64::NAN,
         }
     }
@@ -895,7 +929,15 @@ impl<'a> Run<'a> {
             return Ok((left == right) == (op == Binary::Equal));
         }
         let (a, b) = (self.number(path, left), self.number(path, right));
-        for (value, other) in [(left, b), (right, a)] {
+        // `5 < roll` asks the roll for more than 5.
+        let turned = match op {
+            Binary::Less => Binary::Greater,
+            Binary::AtMost => Binary::AtLeast,
+            Binary::Greater => Binary::Less,
+            Binary::AtLeast => Binary::AtMost,
+            op => op,
+        };
+        for (value, op, other) in [(left, op, b), (right, turned, a)] {
             match value {
                 Value::Distance => self.asked_distance(other),
                 Value::Front => {
@@ -919,9 +961,9 @@ impl<'a> Run<'a> {
                     }
                 }
                 Value::Roll(roll) if left != right => {
-                    let (from, to) = path.rolls.get(&roll).copied().unwrap_or_default();
-                    if from < other && other < to {
-                        return Err(Split { roll, at: other });
+                    let rolled = path.rolls.get(&roll).copied().unwrap_or_default();
+                    if let Some(at) = rolled.splits(op, other) {
+                        return Err(Split { roll, at });
                     }
                 }
                 _ => {}
@@ -1036,13 +1078,13 @@ fn tell(flags: &mut BTreeMap<u32, f64>, ways: &[Way]) -> bool {
 impl<'a> Path<'a> {
     fn split(self, split: Split) -> (Self, Self) {
         let Split { roll, at } = split;
-        let (from, to) = self.rolls.get(&roll).copied().unwrap_or_default();
-        let share = (at - from) / (to - from);
+        let rolled = self.rolls.get(&roll).copied().unwrap_or_default();
+        let share = (at - rolled.from) / (rolled.to - rolled.from);
         let (mut low, mut high) = (self.clone(), self);
         low.chance *= share;
         high.chance *= 1. - share;
-        low.rolls.insert(roll, (from, at));
-        high.rolls.insert(roll, (at, to));
+        low.rolls.insert(roll, Roll { to: at, ..rolled });
+        high.rolls.insert(roll, Roll { from: at, ..rolled });
         (low, high)
     }
 }
