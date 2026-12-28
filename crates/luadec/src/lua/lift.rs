@@ -231,6 +231,37 @@ struct Pending {
     upvalues: Vec<Name>,
 }
 
+fn constant(constant: &Constant) -> Expr {
+    match constant {
+        Constant::Nil => Expr::Nil,
+        Constant::Bool(value) => Expr::Bool(*value),
+        Constant::Number(value) => Expr::Number(*value),
+        Constant::String(text) => Expr::String(Arc::from(text.as_str())),
+    }
+}
+
+/// How many variables the debug info has at each instruction; empty without
+/// any.
+fn active(f: &chunk::Function) -> Vec<usize> {
+    if f.locals.is_empty() {
+        return Vec::new();
+    }
+    let mut change = vec![0isize; f.code.len() + 1];
+    for local in &f.locals {
+        let end = local.end.min(f.code.len());
+        if local.start < end {
+            change[local.start] += 1;
+            change[end] -= 1;
+        }
+    }
+    let mut count = 0;
+    let counts = change.into_iter().map(|change| {
+        count += change;
+        count as usize
+    });
+    counts.collect()
+}
+
 fn function(
     f: &chunk::Function,
     layout: &Layout,
@@ -253,10 +284,30 @@ fn function(
         depth,
         upvalues,
     } = pending;
+    let constants: Vec<Expr> = f.constants.iter().map(constant).collect();
+    let active = active(f);
+    let texts = constants.iter().filter_map(|constant| match constant {
+        Expr::String(text) => Some(text),
+        _ => None,
+    });
+    let numbered = |name: &&Name| {
+        (name.strip_prefix('v')).is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+    };
+    let taken: Vec<Name> = texts.chain(&upvalues).filter(numbered).cloned().collect();
     let mut hints = Hints::default();
     let mut rounds = 0;
     let (body, locals, mut inner) = loop {
-        let mut sim = Sim::new(&code, &live, &children, &name, &upvalues, &hints);
+        let known = Known {
+            code: &code,
+            live: &live,
+            children: &children,
+            constants: &constants,
+            active: &active,
+            taken: &taken,
+            upvalues: &upvalues,
+            hints: &hints,
+        };
+        let mut sim = Sim::new(known, &name);
         let body = sim.function_body();
         let (found, locals, inner) = (sim.found, sim.locals, sim.inner);
         rounds += 1;
@@ -370,12 +421,29 @@ impl From<Stop> for anyhow::Error {
 
 type Step<T> = std::result::Result<T, Stop>;
 
-struct Sim<'a> {
+/// What stays the same however often a function is read.
+#[derive(Clone, Copy)]
+struct Known<'a> {
     code: &'a Code<'a>,
     live: &'a Live,
     /// The script's index of each function inside this one.
     children: &'a [usize],
-    constants: Vec<Expr>,
+    constants: &'a [Expr],
+    /// See [`active`].
+    active: &'a [usize],
+    /// What looks like the name of a variable without one, but isn't.
+    taken: &'a [Name],
+    upvalues: &'a [Name],
+    hints: &'a Hints,
+}
+
+struct Sim<'a> {
+    code: &'a Code<'a>,
+    live: &'a Live,
+    children: &'a [usize],
+    constants: &'a [Expr],
+    active: &'a [usize],
+    taken: &'a [Name],
     slots: Vec<Slot>,
     /// Registers below this are variables.
     base: usize,
@@ -388,8 +456,6 @@ struct Sim<'a> {
     trying: Option<usize>,
     locals: Vec<Local>,
     upvalues: &'a [Name],
-    /// Names from the debug info, by the instruction they start at.
-    declared: Vec<Declared<'a>>,
     /// The next number for a variable without a name.
     unnamed: usize,
     /// Where the code of the next statement starts.
@@ -401,33 +467,26 @@ struct Sim<'a> {
     depth: usize,
 }
 
-struct Declared<'a> {
-    start: usize,
-    end: usize,
-    name: &'a str,
-}
-
 impl<'a> Sim<'a> {
-    fn new(
-        code: &'a Code<'a>,
-        live: &'a Live,
-        children: &'a [usize],
-        name: &str,
-        upvalues: &'a [Name],
-        hints: &'a Hints,
-    ) -> Self {
+    fn new(known: Known<'a>, name: &str) -> Self {
+        let Known {
+            code,
+            live,
+            children,
+            constants,
+            active,
+            taken,
+            upvalues,
+            hints,
+        } = known;
         let f = code.function;
-        let constants = f.constants.iter().map(|constant| match constant {
-            Constant::Nil => Expr::Nil,
-            Constant::Bool(value) => Expr::Bool(*value),
-            Constant::Number(value) => Expr::Number(*value),
-            Constant::String(text) => Expr::String(Arc::from(text.as_str())),
-        });
         let mut sim = Self {
             code,
             live,
             children,
-            constants: constants.collect(),
+            constants,
+            active,
+            taken,
             slots: Vec::with_capacity(usize::from(f.max_stack) + 2),
             base: 0,
             filled: Vec::new(),
@@ -436,15 +495,6 @@ impl<'a> Sim<'a> {
             trying: None,
             locals: Vec::new(),
             upvalues,
-            declared: f
-                .locals
-                .iter()
-                .map(|local| Declared {
-                    start: local.start,
-                    end: local.end,
-                    name: &local.name,
-                })
-                .collect(),
             unnamed: 1,
             since: 0,
             out: Vec::new(),
@@ -523,18 +573,16 @@ impl<'a> Sim<'a> {
 
     /// A new variable for `reg` from `pc` on.
     fn declare(&mut self, reg: usize, pc: usize) -> usize {
-        let named = (self.declared.iter())
+        let named = (self.code.function.locals.iter())
             .filter(|local| local.start <= pc && pc < local.end)
             .nth(reg)
-            .map(|local| Arc::from(local.name));
+            .map(|local| Arc::from(local.name.as_str()));
         let known = named.is_some();
         let name = named.unwrap_or_else(|| {
             loop {
                 let name: Name = format!("v{}", self.unnamed).into();
                 self.unnamed += 1;
-                let taken = self.upvalues.contains(&name)
-                    || (self.constants.iter())
-                        .any(|constant| matches!(constant, Expr::String(text) if *text == name));
+                let taken = self.taken.contains(&name);
                 if !taken {
                     return name;
                 }
@@ -546,11 +594,7 @@ impl<'a> Sim<'a> {
 
     /// How many variables the debug info has at `pc`, if there is any.
     fn declared_at(&self, pc: usize) -> Option<usize> {
-        (!self.declared.is_empty()).then(|| {
-            (self.declared.iter())
-                .filter(|local| local.start <= pc && pc < local.end)
-                .count()
-        })
+        (!self.active.is_empty()).then(|| self.active.get(pc).copied().unwrap_or(0))
     }
 
     /// Every register up to `reg` is a variable from here on.
