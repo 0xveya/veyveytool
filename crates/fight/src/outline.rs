@@ -335,6 +335,53 @@ fn opposite(condition: &Condition) -> Option<Condition> {
     Some(turn)
 }
 
+/// What has to be true together, or any of it, with both ends of one roll as
+/// one: more than 20 and less than 50 of 100 is a chance of 30 %.
+fn joined(parts: &[Condition], all: bool) -> Vec<Condition> {
+    use Condition::*;
+    let mut out: Vec<Condition> = Vec::new();
+    for part in parts {
+        let nested = match part {
+            All(parts) if all => joined(parts, all),
+            Any(parts) if !all => joined(parts, all),
+            part => vec![part.clone()],
+        };
+        for part in nested {
+            let Random {
+                roll, op, percent, ..
+            } = &part
+            else {
+                out.push(part);
+                continue;
+            };
+            // An end below for one above, or the other way around.
+            let other = match op.get(..1) {
+                Some("<") => ">",
+                Some(">") => "<",
+                _ => "none",
+            };
+            let end = |known: &&mut Condition| {
+                matches!(known, Random { roll: known, op, .. }
+                    if known == roll && op.starts_with(other))
+            };
+            match out.iter_mut().find(end) {
+                Some(Random {
+                    op, percent: known, ..
+                }) => {
+                    let both = *known + percent;
+                    *known = match all {
+                        true => (both - 100.).max(0.),
+                        false => both.min(100.),
+                    };
+                    *op = "in".into();
+                }
+                _ => out.push(part),
+            }
+        }
+    }
+    out
+}
+
 /// One fact per line, as charts of the bosses' moves are usually written:
 /// "Max distance: 5", "Angle start: 0", "Angle width: 120". `OR` stands on a
 /// line of its own.
@@ -360,9 +407,10 @@ pub fn lines(condition: &Condition) -> Vec<String> {
                 Any(_) => vec![inline(part)],
                 part => lines(part),
             };
-            return parts.iter().flat_map(part).collect();
+            return joined(parts, true).iter().flat_map(part).collect();
         }
         Any(parts) => {
+            let parts = joined(parts, false);
             let parts: Vec<Vec<String>> = parts.iter().map(lines).collect();
             return parts.join(&"OR".to_owned());
         }
@@ -561,6 +609,25 @@ mod tests {
             no,
             tests: vec![],
         }
+    }
+
+    #[test]
+    fn both_ends_of_a_roll_are_one_chance() {
+        let roll = |roll: &str, op: &str, percent| Condition::Random {
+            roll: roll.into(),
+            op: op.into(),
+            value: String::new(),
+            percent,
+        };
+        let from_20_to_50 = Condition::All(vec![
+            Condition::All(vec![Condition::Interrupt("X".into()), roll("a", ">", 80.)]),
+            roll("a", "<=", 50.),
+        ]);
+        assert_eq!(lines(&from_20_to_50), ["Interrupt: X", "Random: 30%"]);
+        let not = Condition::Not(Box::new(from_20_to_50));
+        assert_eq!(lines(&not), ["Not: Interrupt: X", "OR", "Random: 70%"]);
+        let two = Condition::All(vec![roll("a", ">", 80.), roll("b", "<=", 50.)]);
+        assert_eq!(lines(&two), ["Random: 80%", "Random: 50%"]);
     }
 
     /// `0 ?1{2} [3] .` for reading in a test.
