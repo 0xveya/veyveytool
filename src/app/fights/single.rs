@@ -1,0 +1,711 @@
+//! The single attacks of the boss, and what the player did about one of them.
+use super::*;
+use attacks::share_view;
+use gpui::component::{
+    ElementExt as _,
+    menu::{DropdownMenu as _, PopupMenuItem},
+    tooltip::Tooltip,
+};
+use veyveytool_core::fights::attacks::single::{
+    self, Blow, Fair, Row, Single, Singles, Sort, What,
+};
+use veyveytool_fights::share::Share;
+
+/// Every order with its name.
+const SORTS: [(Sort, &str); 4] = [
+    (Sort::Uses, "Most used"),
+    (Sort::TimesHit, "Times hit"),
+    (Sort::ShareHit, "Share hit"),
+    (Sort::Ended, "Failed attempts"),
+];
+/// The list is never wider than this beside the details, which have more use for the room:
+/// a third of both within these bounds.
+const LIST: std::ops::RangeInclusive<f32> = 300. ..=420.;
+/// Where the list is at least this wide, its pictures are larger and it has percentages.
+const ROOMY: f32 = 380.;
+/// The weapon has this color in the pictures.
+const BLOW: u32 = 0xff_963c;
+/// How wide the numbers of what the player did are.
+const TRIES: f32 = 44.;
+const HITS: f32 = 52.;
+
+/// "1st", "2nd" and so on, for the place of something.
+fn nth(place: usize) -> String {
+    let number = place + 1;
+    let ending = match (number % 10, number % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    format!("{number}{ending}")
+}
+
+/// What was chosen or is the most common at each blow of an attack, one after the other,
+/// with everything there is to choose from.
+struct Block {
+    blow: usize,
+    rows: Vec<Row>,
+    /// The place of the chosen row.
+    chosen: usize,
+}
+
+/// `way` is what was chosen at the first blows.
+fn blocks(attack: &Single, way: &[What]) -> Vec<Block> {
+    let mut blocks: Vec<Block> = Vec::new();
+    let mut before: Vec<What> = Vec::new();
+    let mut wanted = way.iter();
+    for blow in 0..attack.blows.len() {
+        let rows = attack.rows(&before);
+        // Once something isn't there anymore, what was chosen after it means nothing.
+        let chosen = wanted
+            .next()
+            .and_then(|what| rows.iter().position(|row| row.what == *what));
+        if chosen.is_none() {
+            wanted = [].iter();
+        }
+        let chosen = chosen.unwrap_or(0);
+        let Some(row) = rows.get(chosen) else {
+            break;
+        };
+        before.push(row.what);
+        blocks.push(Block { blow, rows, chosen });
+    }
+    blocks
+}
+
+/// The time that the tracks of an attack show, in seconds of its animation.
+#[derive(Clone, Copy)]
+struct Scale(f32);
+
+impl Scale {
+    /// Until its last blow is over, and some of what the player did after that.
+    fn new(blows: &[Blow]) -> Option<Self> {
+        const AFTER: f32 = 1.;
+        let ends = blows.iter().filter_map(|blow| Some(blow.when?.1));
+        ends.reduce(f32::max).map(|end| Self(end + AFTER))
+    }
+
+    /// From where to where something is, as shares of the track.
+    fn place(self, from: f32, until: f32) -> (f32, f32) {
+        let at = |time: f32| (time / self.0).clamp(0., 1.);
+        (at(from), at(until))
+    }
+}
+
+/// A stretch of a track.
+fn stretch((from, until): (f32, f32)) -> Div {
+    let width = (until - from).max(0.004);
+    div().absolute().left(relative(from)).w(relative(width))
+}
+
+/// Something the player did, or what those columns are called, with its track between.
+fn line(name: impl IntoElement, track: Option<Div>, tries: Div, hits: Div) -> Div {
+    row()
+        .w_full()
+        .h(dp(30.))
+        .px_3()
+        .gap_2()
+        .flex_shrink_0()
+        .text_size(dp(13.))
+        .child(
+            div()
+                .min_w_0()
+                .map(|s| match track.is_some() {
+                    true => s.w(dp(116.)).flex_shrink_0(),
+                    false => s.flex_1(),
+                })
+                .child(name),
+        )
+        .children(track.map(|track| track.flex_1().min_w_0().h_full().relative()))
+        .child(tries.w(dp(TRIES)).flex_shrink_0().text_right())
+        .child(hits.w(dp(HITS)).flex_shrink_0().text_right())
+}
+
+fn hits_name(hits: usize) -> Div {
+    match hits {
+        0 => muted("–"),
+        hits => label(hits.to_string()).text_color(BAD.rgb()),
+    }
+}
+
+impl FightsState {
+    pub(super) fn singles(&self) -> Option<&Singles> {
+        Some(&self.form()?.singles)
+    }
+
+    /// The attacks in the order in which they are listed: those that can be compared, those
+    /// that can't, and those that never came.
+    fn listed_singles(&self) -> [Vec<&Single>; 3] {
+        let Some(singles) = self.singles() else {
+            return Default::default();
+        };
+        let all = &singles.attacks;
+        let came = |place: &usize| !all[*place].tries.is_empty();
+        let named = |places: Vec<usize>| places.into_iter().map(|place| &all[place]).collect();
+        let (sorted, few) = single::sorted(all, self.single_sort);
+        let (sorted, never): (Vec<usize>, Vec<usize>) = sorted.into_iter().partition(came);
+        let (few, others): (Vec<usize>, Vec<usize>) = few.into_iter().partition(came);
+        let mut never = [never, others].concat();
+        never.sort_unstable();
+        if !self.unseen && !(sorted.is_empty() && few.is_empty()) {
+            never.clear();
+        }
+        [named(sorted), named(few), named(never)]
+    }
+
+    /// The attack that the details are about.
+    pub(super) fn single(&self) -> Option<&Single> {
+        let mut all = self.singles()?.attacks.iter();
+        let chosen = self
+            .single
+            .and_then(|number| all.find(|one| one.number == number));
+        chosen.or_else(|| self.listed_singles().into_iter().flatten().next())
+    }
+
+    /// The act that an attack was mostly a part of.
+    fn usual_act(&self, attack: &Single) -> Option<u8> {
+        let book = self.book.as_deref()?;
+        let mut acts = [0_usize; 256];
+        for one in &attack.tries {
+            let one_use = book.entries.get(one.entry)?.story.uses.get(one.place)?;
+            if let Some(act) = one_use.act() {
+                acts[usize::from(act)] += 1;
+            }
+        }
+        let most = (0..=u8::MAX)
+            .rev()
+            .max_by_key(|act| acts[usize::from(*act)])?;
+        (acts[usize::from(most)] > 0).then_some(most)
+    }
+
+    /// Chooses the attack that is `by` places further down the list.
+    pub(super) fn step_single(&mut self, by: isize) {
+        let all = self.listed_singles();
+        let all: Vec<i32> = all.into_iter().flatten().map(|one| one.number).collect();
+        let now = self.single().map(|one| one.number);
+        let now = all.iter().position(|number| Some(*number) == now);
+        let next = now.map_or(0, |now| {
+            now.saturating_add_signed(by)
+                .min(all.len().saturating_sub(1))
+        });
+        if let Some(number) = all.get(next) {
+            self.open_single(*number);
+            self.reveal_single = true;
+        }
+    }
+
+    pub(super) fn open_single(&mut self, number: i32) {
+        if self.single != Some(number) {
+            self.way.clear();
+        }
+        self.single = Some(number);
+        self.is_reading = true;
+    }
+
+    /// Chooses the next thing the player did with the arrow keys. Says whether the key did
+    /// anything.
+    pub(super) fn step_way(&mut self, key: &str) -> bool {
+        let Some(attack) = self.single().filter(|one| one.blows.len() > 1) else {
+            return false;
+        };
+        let blocks = blocks(attack, &self.way);
+        let block = self.way.len().clamp(1, blocks.len().max(1)) - 1;
+        let Some(now) = blocks.get(block) else {
+            return false;
+        };
+        let (block, place) = match key {
+            "down" if now.chosen + 1 < now.rows.len() => (block, now.chosen + 1),
+            "up" if now.chosen > 0 => (block, now.chosen - 1),
+            "down" if block + 1 < blocks.len() => (block + 1, blocks[block + 1].chosen),
+            "up" if block > 0 => (block - 1, blocks[block - 1].chosen),
+            "down" | "up" => return true,
+            _ => return false,
+        };
+        let before = blocks[..block].iter().map(|one| one.rows[one.chosen].what);
+        self.way = before.chain([blocks[block].rows[place].what]).collect();
+        true
+    }
+}
+
+impl Desktop {
+    /// How wide the list of attacks may be at most beside the details, when both together
+    /// have this much room.
+    pub(in crate::app) fn attacks_width(&self, room: Pixels) -> Option<Pixels> {
+        let is_list = !self.fights.combos && self.fights.opened.is_none() && !self.shows_strats();
+        let third = (scale::units(room) * 0.34).clamp(*LIST.start(), *LIST.end());
+        is_list.then(|| dp(third))
+    }
+
+    /// Switches between single attacks and combos, where one of them is listed.
+    pub(super) fn kind_switch(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        if self.fights.opened.is_some() || self.shows_strats() {
+            return None;
+        }
+        let combos = self.fights.combos;
+        let choices = [
+            ("Attacks", !combos, Edit::Combos(false)),
+            ("Combos", combos, Edit::Combos(true)),
+        ];
+        Some(self.segments("fights-kind", choices, cx).into_any_element())
+    }
+
+    fn singles_sort(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let sort = self.fights.single_sort;
+        let desktop = cx.entity();
+        let name = SORTS.iter().find(|(other, _)| *other == sort);
+        let name = name.map_or("", |(_, name)| *name);
+        Button::new("singles-sort")
+            .ghost()
+            .xsmall()
+            .label(name)
+            .accessibility_label(format!("Sorted by {}", name.to_lowercase()))
+            .dropdown_caret(true)
+            .dropdown_menu(move |mut menu, _, _| {
+                for (other, name) in SORTS {
+                    let action = Action::Fights(Edit::SingleSort(other));
+                    let item: PopupMenuItem = Desktop::menu_action(&desktop, name, action);
+                    menu = menu.item(item.checked(other == sort));
+                }
+                menu
+            })
+    }
+
+    pub(super) fn singles_view(
+        &mut self,
+        context: FeatureContext,
+        param: u32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let bounds = self
+            .ui
+            .bounds
+            .entry("fights-attacks".into())
+            .or_default()
+            .clone();
+        let is_roomy = scale::units(bounds.get().size.width) >= ROOMY;
+        let chosen = match self.fights.one_pane {
+            // The details aren't there to show the first one.
+            true => self.fights.single,
+            false => self.fights.single().map(|one| one.number),
+        };
+        let [sorted, few, never] = self.fights.listed_singles();
+        let all = self.fights.singles().map_or(&[][..], |one| &one.attacks);
+        let unseen = all.iter().filter(|one| one.tries.is_empty()).count();
+        let met = unseen < all.len();
+        let others = self.fights.singles().map_or(0, |one| one.others);
+        let line = |attack: &Single| {
+            let is_chosen = chosen == Some(attack.number);
+            let line = self.single_line((context, param), attack, is_chosen, is_roomy, cx);
+            (is_chosen, line.into_any_element())
+        };
+        let mut lines: Vec<(bool, AnyElement)> = sorted.into_iter().map(line).collect();
+        if !few.is_empty() {
+            let caption = muted("Too few to tell")
+                .text_size(dp(12.))
+                .px_3()
+                .pt_3()
+                .pb_1();
+            lines.push((false, caption.into_any_element()));
+            lines.extend(few.into_iter().map(line));
+        }
+        if others > 0 {
+            let other = row()
+                .h(dp(36.))
+                .px_3()
+                .text_size(dp(13.))
+                .child(muted("Other").flex_1())
+                .child(label(others.to_string()));
+            lines.push((false, other.into_any_element()));
+        }
+        if met && unseen > 0 {
+            lines.push((false, self.unseen_caption(unseen, cx).into_any_element()));
+        }
+        lines.extend(never.into_iter().map(line));
+        let failed = self.fights.single_sort == Sort::Ended;
+        let caption = |name: &'static str| muted(name).text_size(dp(12.));
+        let header = row()
+            .h(dp(28.))
+            .flex_shrink_0()
+            .pl_2()
+            .pr_3()
+            .gap_3()
+            .border_b_1()
+            .border_color(BORDER.rgb())
+            .child(self.singles_sort(cx))
+            .child(div().flex_1())
+            .children(failed.then(|| caption("Failed")))
+            .child(caption("Hit you"));
+        let scroll = self
+            .ui
+            .scrolls
+            .entry("fights-singles".into())
+            .or_default()
+            .clone();
+        if std::mem::take(&mut self.fights.reveal_single)
+            && let Some(line) = lines.iter().position(|(is_chosen, _)| *is_chosen)
+        {
+            scroll.scroll_to_item(line);
+        }
+        column()
+            .flex_1()
+            .on_prepaint(move |now, window, _| {
+                if bounds.replace(now).size.width != now.size.width {
+                    window.request_animation_frame();
+                }
+            })
+            .children(met.then_some(header))
+            .child(
+                div()
+                    .id("fights-singles")
+                    .role(Role::ListBox)
+                    .aria_label("Attacks")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&scroll)
+                    .children(lines.into_iter().map(|(_, line)| line)),
+            )
+            .into_any_element()
+    }
+
+    fn single_line(
+        &self,
+        (context, param): (FeatureContext, u32),
+        attack: &Single,
+        chosen: bool,
+        is_roomy: bool,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let number = attack.number;
+        let (width, height) = if is_roomy { (60., 45.) } else { (48., 36.) };
+        let pictures = [Shows::WindUp, Shows::Swing]
+            .into_iter()
+            .filter_map(|shows| {
+                let picture = self.attack_picture(context, param, Some(number), shows)?;
+                Some(picture.w(dp(width)).h(dp(height)))
+            });
+        let pictures: Vec<_> = pictures.collect();
+        let pictures = (!pictures.is_empty()).then(|| {
+            let both = row().flex_shrink_0().w(dp(2. * width + 4.)).gap(dp(4.));
+            both.children(pictures)
+        });
+        let name = number.to_string();
+        let hit = attack.hit;
+        let about = match hit.all {
+            0 => name.clone(),
+            all => format!("{name}, hit you {} of {all}", hit.some),
+        };
+        let mostly = attack.mostly();
+        let mostly = mostly.map(|blow| format!("Mostly {} hit", nth(blow)));
+        let failed = (self.fights.single_sort == Sort::Ended).then(|| {
+            let ended = match attack.ended {
+                0 => "–".to_owned(),
+                ended => ended.to_string(),
+            };
+            muted(ended).flex_shrink_0().text_size(dp(13.))
+        });
+        let numbers = (hit.all > 0).then(|| {
+            let view = match is_roomy {
+                true => share_view(hit, 104.),
+                false => short_share_view(hit),
+            };
+            view.id("hit").tooltip(move |window, cx| {
+                let likely = attacks::likely_name(hit);
+                let about = match hit.share() {
+                    Some(share) => format!("{} · {likely}", attempts::percent(share)),
+                    None => likely,
+                };
+                Tooltip::new(about).build(window, cx)
+            })
+        });
+        let accent = ACCENT.get();
+        row()
+            .id(("single", number as usize))
+            .role(Role::ListBoxOption)
+            .aria_label(about)
+            .aria_selected(chosen)
+            .w_full()
+            .h(dp(height + 11.))
+            .px_3()
+            .gap_3()
+            .border_b_1()
+            .border_color(DIVIDER.rgb())
+            .cursor_pointer()
+            .map(|s| match chosen {
+                true => s.bg(rgba((accent << 8) | 0x1c)),
+                false => s.hover(|s| s.bg(HOVER.rgb())),
+            })
+            .children(pictures)
+            .child(
+                column()
+                    .flex_1()
+                    .min_w_0()
+                    .child(label(name).text_size(dp(14.)).truncate())
+                    .children(mostly.map(|text| muted(text).text_size(dp(12.)).truncate())),
+            )
+            .children(failed)
+            .children(numbers)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.action(Action::Fights(Edit::Single(number)), window, cx);
+            }))
+    }
+
+    /// One attack: what the player did at each time that it can hit.
+    pub(super) fn single_details(
+        &mut self,
+        context: FeatureContext,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(lists) = self.fights.lists.clone() else {
+            return div().into_any_element();
+        };
+        let shown = self.fights.form().zip(self.fights.single());
+        let shown = shown.map(|(list, attack)| (list.param, attack.number));
+        let found = shown.and_then(|(param, number)| {
+            let list = lists.iter().find(|list| list.param == param)?;
+            let mut all = list.singles.attacks.iter();
+            Some((list, all.find(|attack| attack.number == number)?))
+        });
+        let Some((list, attack)) = found else {
+            return div().into_any_element();
+        };
+        let number = attack.number;
+        let back = self.fights.one_pane.then(|| {
+            let back = Action::Fights(Edit::Back);
+            self.icon_button("fights-back", "back", "Back to the attacks", back, true, cx)
+        });
+        let known = || {
+            let mut acts = list.form.acts.iter();
+            let (act, _) = acts.find(|(_, attacks)| attacks.contains(&number))?;
+            Some(*act)
+        };
+        let inspect = self
+            .fights
+            .usual_act(attack)
+            .or_else(known)
+            .and_then(|act| {
+                let param = list.param;
+                self.inspect_button(context, BossAct { param, act }, &[number], cx)
+            });
+        let hit = attack.hit;
+        let title = row()
+            .flex_shrink_0()
+            .px_3()
+            .pt_2()
+            .gap_2()
+            .children(back)
+            .child(
+                label(number.to_string())
+                    .flex_1()
+                    .truncate()
+                    .text_size(dp(16.))
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+            .children((hit.all > 0).then(|| details::hit_view(hit)))
+            .children(inspect);
+        column()
+            .flex_1()
+            .gap_2()
+            .child(title)
+            .child(self.ways_view(attack, cx))
+            .into_any_element()
+    }
+
+    /// When the attack can hit and what the player did at each blow, after the first one only
+    /// in the tries that went the chosen way.
+    fn ways_view(&self, attack: &Single, cx: &Context<Self>) -> AnyElement {
+        let scale = Scale::new(&attack.blows);
+        let several = attack.blows.len() > 1;
+        let whens = attack.blows.iter().enumerate();
+        let whens: Vec<_> = whens
+            .filter_map(|(place, blow)| Some((place, blow.when?)))
+            .collect();
+        // The blow that something is about stands out.
+        let blows = |about: Option<usize>| {
+            whens.iter().filter_map(move |&(place, (from, until))| {
+                let color = match about {
+                    None => 0xff,
+                    Some(about) if about == place => 0x8c,
+                    Some(_) => 0x38,
+                };
+                let blow = stretch(scale?.place(from, until));
+                Some(blow.bg(rgba((BLOW << 8) | color)))
+            })
+        };
+        let time = scale.map(|_| {
+            let track = div()
+                .child(
+                    div()
+                        .absolute()
+                        .w_full()
+                        .top(dp(12.))
+                        .h(dp(6.))
+                        .rounded_full()
+                        .bg(POPUP_HOVER.rgb()),
+                )
+                .children(blows(None).zip(&whens).map(|(blow, &(place, (from, _)))| {
+                    let name = nth(place);
+                    let about = match several {
+                        true => format!("{name} hit at {from:.2} s"),
+                        false => format!("Hits at {from:.2} s"),
+                    };
+                    blow.top(dp(9.))
+                        .h(dp(12.))
+                        .rounded(dp(2.))
+                        .id(("blow", place))
+                        .tooltip(move |window, cx| Tooltip::new(about.clone()).build(window, cx))
+                }));
+            line(div(), Some(track), div(), div())
+        });
+        let caption = |text: &'static str| muted(text).text_size(dp(12.));
+        let blocks = blocks(attack, &self.fights.way);
+        let mut before: Vec<What> = Vec::new();
+        let mut sections: Vec<AnyElement> = Vec::new();
+        for block in &blocks {
+            let name = match several {
+                true => format!("{} hit", nth(block.blow)),
+                false => "What you did".into(),
+            };
+            let header = line(
+                label(name)
+                    .text_size(dp(12.))
+                    .font_weight(FontWeight::SEMIBOLD),
+                None,
+                caption("Tries"),
+                caption("Hit you"),
+            );
+            let rows = block.rows.iter().enumerate().map(|(place, one)| {
+                let on = several && place == block.chosen;
+                let track = scale.map(|scale| {
+                    let did = stretch(scale.place(one.from, one.until));
+                    let did = match one.what.doing.is_timed() {
+                        true => did.top(dp(9.)).h(dp(12.)).rounded(dp(3.)).opacity(0.8),
+                        false => did.top(dp(14.)).h(dp(2.)).opacity(0.5),
+                    };
+                    div()
+                        .children(blows(Some(block.blow)).map(|blow| blow.top_0().h_full()))
+                        .child(did.bg(TEXT.rgb()))
+                });
+                let way: Vec<What> = before.iter().copied().chain([one.what]).collect();
+                self.way_line(one, track, (block.blow, place), on)
+                    .when(several, |s| {
+                        s.cursor_pointer()
+                            .when(!on, |s| s.hover(|s| s.bg(HOVER.rgb())))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                let way = Edit::Way(way.clone());
+                                this.action(Action::Fights(way), window, cx);
+                            }))
+                    })
+            });
+            let rows: Vec<_> = rows.collect();
+            let section = column()
+                .flex_shrink_0()
+                .pt_1()
+                .border_t_1()
+                .border_color(DIVIDER.rgb())
+                .child(header)
+                .children(rows);
+            sections.push(section.into_any_element());
+            before.push(block.rows[block.chosen].what);
+        }
+        let book = self.fights.book.as_deref();
+        let rules = book.map(|book| book.rules(&self.fights.shown_categories()));
+        let after = match rules.is_some_and(|rules| !rules.is_empty()) {
+            true => "After a hit or a forbidden move",
+            false => "After a hit",
+        };
+        let apart = [
+            (Fair::Unlike, after),
+            (Fair::Forbidden, "With a forbidden move"),
+        ];
+        let apart: Vec<_> = apart
+            .into_iter()
+            .map(|(fair, name)| (name, attack.share(fair)))
+            .filter(|(_, share)| share.all > 0)
+            .map(|(name, share)| {
+                let tries = muted(share.all.to_string());
+                let hits = muted(match share.some {
+                    0 => "–".to_owned(),
+                    hits => hits.to_string(),
+                });
+                line(muted(name).truncate(), None, tries, hits)
+            })
+            .collect();
+        let apart = (!apart.is_empty()).then(|| {
+            column()
+                .flex_shrink_0()
+                .pt_1()
+                .border_t_1()
+                .border_color(DIVIDER.rgb())
+                .children(apart)
+        });
+        div()
+            .id("fights-ways")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .children(time)
+            .children(
+                attack
+                    .tries
+                    .is_empty()
+                    .then(|| muted("Not seen here").px_3().py_2()),
+            )
+            .child(column().gap_1().children(sections).children(apart))
+            .into_any_element()
+    }
+
+    fn way_line(
+        &self,
+        one: &Row,
+        track: Option<Div>,
+        (blow, place): (usize, usize),
+        on: bool,
+    ) -> Stateful<Div> {
+        let name = one.what.name();
+        let tries = one.tries.len();
+        let accent = ACCENT.get();
+        line(
+            label(name).truncate(),
+            track,
+            label(tries.to_string()),
+            hits_name(one.hits),
+        )
+        .id(("way", blow * 100 + place))
+        .role(Role::RadioButton)
+        .aria_label(format!("{name}, hit you {} of {tries}", one.hits))
+        .aria_selected(on)
+        .when(on, |s| s.bg(rgba((accent << 8) | 0x1c)))
+    }
+}
+
+/// "20 of 99" over a bar.
+fn short_share_view(share: Share) -> Div {
+    column()
+        .w(dp(64.))
+        .flex_shrink_0()
+        .gap(dp(4.))
+        .child(
+            label(format!("{} of {}", share.some, share.all))
+                .text_right()
+                .text_size(dp(13.))
+                .whitespace_nowrap(),
+        )
+        .children(share.share().map(attacks::share_bar))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::nth;
+
+    #[test]
+    fn places_end_like_people_say_them() {
+        let said = [0, 1, 2, 3, 10, 11, 12, 20, 21, 110].map(nth);
+        let right = [
+            "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "111th",
+        ];
+        assert_eq!(said, right);
+    }
+}

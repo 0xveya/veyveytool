@@ -232,6 +232,7 @@ impl Desktop {
             scope,
             slot,
             title: title.into(),
+            lead: None,
             controls: None,
             focus: None,
             host,
@@ -302,6 +303,15 @@ impl Desktop {
                 };
                 let (folded, below_folded) = (folds(self, &a), folds(self, &b));
                 self.fights.set_foldable(horizontal);
+                // The list of attacks has no use for more than some of the room.
+                let is = |layout: &Layout<Slot>, kind| {
+                    let pane = |value: &Slot| value.context().map(|(_, pane)| pane);
+                    matches!(layout, Layout::Pane { value } if pane(value) == Some(Pane::Fights(kind)))
+                };
+                let beside =
+                    !horizontal && is(&a, FightsPane::Attacks) && is(&b, FightsPane::Details);
+                let room = Some(bounds.get().size.width).filter(|room| beside && *room > px(0.));
+                let most = room.and_then(|room| self.attacks_width(room));
                 let a = self.split_view(scope, *a, a_path, window, cx);
                 self.fights.set_foldable(horizontal);
                 let b = self.split_view(scope, *b, b_path, window, cx);
@@ -356,6 +366,7 @@ impl Desktop {
                                 (_, true) => s.flex_1(),
                                 _ => s.flex_basis(relative(ratio)).flex_shrink_0(),
                             })
+                            .when_some(most, |s, most| s.max_w(most))
                             .when(enemy_list, |d| d.min_h(dp(260.)))
                             .overflow_hidden()
                             .child(a),

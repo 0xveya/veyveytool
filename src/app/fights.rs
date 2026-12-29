@@ -18,6 +18,7 @@ mod forms;
 mod gaps;
 mod punishes;
 mod record;
+mod single;
 #[cfg(feature = "inspector")]
 mod strats;
 #[cfg(not(feature = "inspector"))]
@@ -38,7 +39,10 @@ pub(super) use strats::Change as StratChange;
 use veyveytool_core::{
     fights::{
         Action as Command, State,
-        attacks::{Attacks, PartId, Rest, Sort, Which},
+        attacks::{
+            Attacks, PartId, Rest, Sort, Which,
+            single::{self as singles, What},
+        },
         book::{self, Book, BossAct, Entry, Fatal, Fight},
         choose_category,
         scope::{Company, Filters, Scope},
@@ -78,6 +82,13 @@ pub(super) enum Edit {
     Phase(Option<usize>),
     /// Shows only what bosses did together or alone.
     Company(Company),
+    /// Lists whole combos, or single attacks.
+    Combos(bool),
+    /// Shows what the player did about the attack with this number.
+    Single(i32),
+    /// Shows the tries in which the player did this at its first hits.
+    Way(Vec<What>),
+    SingleSort(singles::Sort),
     /// Shows the details of an act.
     Attack(u8),
     /// Shows those of an act of any boss of the fight.
@@ -201,6 +212,19 @@ pub(super) struct FightsState {
     rest: Arc<HashMap<i64, Vec<Rest>>>,
     /// The NPC parameters of the form to show, or the one that hit most.
     form: Option<u32>,
+    /// Whether combos are listed instead of single attacks.
+    combos: bool,
+    single_sort: singles::Sort,
+    /// The number of the single attack in the details, or the first of the list.
+    single: Option<i32>,
+    /// What was chosen at its first hits.
+    way: Vec<What>,
+    /// Whether the list has to scroll to it, as the keyboard chose it.
+    reveal_single: bool,
+    /// Whether that attack was opened, so that the attempts make room for it.
+    is_reading: bool,
+    /// Whether they are shown all the same.
+    unfolded: bool,
     /// The act in the details, or the first of the list.
     attack: Option<u8>,
     /// Which of its uses count, or those of the most common version.
@@ -294,12 +318,28 @@ impl FightsState {
     /// Whether the reader chose an attack, so its details are what to show where
     /// only one pane fits.
     pub(super) fn has_chosen_attack(&self) -> bool {
-        self.attack.is_some()
+        match self.combos {
+            true => self.attack.is_some(),
+            false => self.single.is_some(),
+        }
+    }
+
+    /// Goes from the details back to the list.
+    fn close_attack(&mut self) {
+        self.attack = None;
+        self.single = None;
+        self.is_reading = false;
+    }
+
+    /// Whether a single attack was opened, which needs the room of the attempts.
+    fn needs_room(&self) -> bool {
+        let is_listed = self.opened.is_none() && !self.strats.is_shown();
+        self.is_reading && !self.combos && is_listed
     }
 
     /// Whether only the header of the attempts shows, where that is possible.
     pub(super) fn is_folded(&self) -> bool {
-        self.folded
+        self.folded || self.needs_room() && !self.unfolded
     }
 
     /// The place of the fight that is shown from start to end.
@@ -324,6 +364,7 @@ impl FightsState {
 
     /// Goes back to what is shown first about an attack.
     fn forget_choices(&mut self) {
+        self.way.clear();
         self.which = None;
         self.wanted_version = None;
         self.cell = None;
@@ -338,7 +379,8 @@ impl FightsState {
         self.strats.close();
         self.asked = None;
         self.form = None;
-        self.attack = None;
+        self.close_attack();
+        self.unfolded = false;
         self.forget_choices();
         self.unseen = false;
         // Another one was maybe never fought with it.
@@ -444,6 +486,7 @@ impl Desktop {
                 state.boss = Some(boss);
                 state.forget_boss();
                 self.ui.scrolls.remove("fights-attacks");
+                self.ui.scrolls.remove("fights-singles");
             }
             Edit::Period(period) => self.fights.period = period,
             Edit::FilterMenu(open) => self.fights.filter_menu = open,
@@ -460,13 +503,19 @@ impl Desktop {
                 self.keep_fights_view(cx);
             }
             Edit::Fold => {
-                self.fights.folded = !self.fights.folded;
+                let state = &mut self.fights;
+                if state.needs_room() {
+                    state.unfolded = state.is_folded();
+                    state.folded &= !state.unfolded;
+                } else {
+                    state.folded = !state.folded;
+                }
                 self.keep_fights_view(cx);
             }
             Edit::Open(id) => {
                 // It takes the place of the details too.
                 if self.fights.one_pane {
-                    self.fights.attack = None;
+                    self.fights.close_attack();
                 }
                 self.fights.opened = Some(id);
                 self.fights.opened_at = None;
@@ -485,8 +534,8 @@ impl Desktop {
             }
             Edit::Back => {
                 let state = &mut self.fights;
-                if state.one_pane && state.attack.is_some() {
-                    state.attack = None;
+                if state.one_pane && state.has_chosen_attack() {
+                    state.close_attack();
                 } else {
                     state.opened = None;
                 }
@@ -495,7 +544,7 @@ impl Desktop {
                 self.fights.form = Some(param);
                 self.fights.phase =
                     (self.fights.phase).filter(|phase| self.fights.attacked_in(*phase, param));
-                self.fights.attack = None;
+                self.fights.close_attack();
                 self.fights.forget_choices();
             }
             Edit::Phase(phase) => {
@@ -508,13 +557,23 @@ impl Desktop {
                     && !state.attacked_in(phase, shown)
                 {
                     state.form = None;
-                    state.attack = None;
+                    state.close_attack();
                     state.forget_choices();
                 }
             }
             Edit::Company(company) => {
                 self.fights.company = company;
                 self.fights.tried = None;
+            }
+            Edit::Combos(combos) => {
+                self.fights.combos = combos;
+                self.keep_fights_view(cx);
+            }
+            Edit::Single(number) => self.fights.open_single(number),
+            Edit::Way(way) => self.fights.way = way,
+            Edit::SingleSort(sort) => {
+                self.fights.single_sort = sort;
+                self.keep_fights_view(cx);
             }
             Edit::Attack(act) => {
                 if self.fights.attack().map(|attack| attack.act) != Some(act) {
@@ -523,6 +582,7 @@ impl Desktop {
                 self.fights.attack = Some(act);
             }
             Edit::AttackOf(BossAct { param, act }) => {
+                self.fights.combos = true;
                 let shown = self.fights.form().map(|list| list.param);
                 let list = self.fights.list_of(param);
                 let list = list.map_or(param, |list| list.param);
@@ -627,6 +687,8 @@ impl Desktop {
             view: self.fights.view,
             folded: self.fights.folded,
             sort: self.fights.sort,
+            combos: self.fights.combos,
+            single_sort: self.fights.single_sort,
             orders: self.fights.orders.clone(),
             smallest_gap: self.fights.smallest_gap,
         };
@@ -704,6 +766,8 @@ impl Desktop {
                             state.view = kept.view;
                             state.folded = kept.folded;
                             state.sort = kept.sort;
+                            state.combos = kept.combos;
+                            state.single_sort = kept.single_sort;
                             state.orders = kept.orders;
                             state.smallest_gap = kept.smallest_gap;
                             state.categories = kept.categories;
@@ -852,14 +916,20 @@ impl Desktop {
             if state.asked.take().is_some() {
                 return true;
             }
-            if state.one_pane && state.attack.is_some() {
-                state.attack = None;
+            if state.one_pane && state.has_chosen_attack() {
+                state.close_attack();
+                return true;
+            }
+            if state.needs_room() {
+                state.is_reading = false;
+                state.reveal_single = true;
                 return true;
             }
             return state.opened.take().is_some() || state.strats.go_back();
         }
         if pane == FightsPane::Details {
             return match state.tab {
+                _ if !state.combos => state.step_way(key),
                 details::Tab::Dodges => state.step_cell(key),
                 details::Tab::Punishes => state.step_punish(key),
                 details::Tab::Behavior => false,
@@ -872,8 +942,10 @@ impl Desktop {
                 _ => return false,
             };
             let free = state.opened.is_none() && !state.strats.is_shown() && !state.one_pane;
-            if free {
-                state.step_attack(by);
+            match state.combos {
+                _ if !free => {}
+                true => state.step_attack(by),
+                false => state.step_single(by),
             }
             return free;
         }
@@ -899,7 +971,7 @@ impl Desktop {
                 state.reveal = true;
                 // It takes the place of the details too.
                 if state.one_pane {
-                    state.attack = None;
+                    state.close_attack();
                 }
             }
         }
@@ -915,6 +987,11 @@ impl Desktop {
                 None => self.shows_strats().then(|| "Strats".into()),
             },
         }
+    }
+
+    /// What takes the place of the name of a pane in its header.
+    pub(super) fn fights_lead(&self, pane: FightsPane, cx: &Context<Self>) -> Option<AnyElement> {
+        (pane == FightsPane::Attacks).then(|| self.kind_switch(cx))?
     }
 
     /// Buttons in the header of a pane.

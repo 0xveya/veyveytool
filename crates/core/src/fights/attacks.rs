@@ -1,5 +1,6 @@
 //! What each attack of a boss did in the fights that count.
 pub(super) mod doubts;
+pub mod single;
 
 use super::{
     behavior::{Next, RINGS, Spot},
@@ -477,6 +478,8 @@ pub struct Attacks {
     /// Those of others with the same attacks, which are here too.
     pub also: Vec<u32>,
     pub form: Arc<Form>,
+    /// Its single attacks.
+    pub singles: single::Singles,
     /// Those that were met, by act.
     pub met: Vec<Attack>,
     /// Those that only the game's files have, or that were only met in fights that
@@ -508,12 +511,16 @@ pub fn list(
     let same = same_attacks(book, forms);
     let (mut met, mut others) = (Met::new(), Met::new());
     let mut rest = HashMap::new();
-    for fight in fought(book, forms) {
-        rest.insert(fight.entry.id, fight.add(scope, &mut met, &mut others));
-    }
+    let fights = fought(book, forms);
+    // Without any fights, all of them.
     let known = forms.keys().filter(|_| book.entries.is_empty());
     let known = known.map(|param| same.get(param).unwrap_or(param));
-    for param in others.keys().chain(known) {
+    let known: BTreeSet<u32> = known.copied().collect();
+    let mut singles = single::singles(&fights, scope, (forms, &known), rules);
+    for fight in fights {
+        rest.insert(fight.entry.id, fight.add(scope, &mut met, &mut others));
+    }
+    for param in others.keys().chain(&known) {
         met.entry(*param).or_default();
     }
     let measured = Arc::new(punishes::measured(book, rules));
@@ -556,6 +563,7 @@ pub fn list(
                     .filter(|(other, first)| **first == param && **other != param)
                     .map(|(other, _)| *other)
                     .collect(),
+                singles: singles.remove(&param).unwrap_or_default(),
                 form,
                 met: met.into_values().collect(),
                 unseen,
@@ -623,7 +631,7 @@ pub(super) fn hits_by(story: &Story, forms: &HashMap<u32, Arc<Form>>) -> Vec<Opt
     let mut by = vec![None; story.taken().count()];
     let (_, tried) = tried_in((story, &[]), forms, &HashMap::new());
     for (place, one) in tried.iter().enumerate() {
-        for &nth in &one.struck {
+        for &(nth, _) in &one.struck {
             by[nth] = Some(place);
         }
     }
@@ -737,7 +745,7 @@ impl Fought<'_> {
             };
             let attack = found.entry(param).or_default().entry(pick.act).or_default();
             attack.act = pick.act;
-            let ended = deadly.is_some_and(|nth| tried.struck.contains(&nth));
+            let ended = deadly.is_some_and(|nth| tried.struck.iter().any(|(one, _)| *one == nth));
             attack.ended += usize::from(ended);
             let attacks: Vec<i32> = tried.attacks.iter().map(|played| played.id).collect();
             let left = |kind: Kind, opening: Opening, worked| {
@@ -1054,6 +1062,8 @@ pub(super) mod tests {
         Hits(u32, i32),
         /// How far the player is from someone, in centimetres.
         Away(u32, i64),
+        /// Where the player is from where someone faces, in thousandths of radians.
+        Turns(u32, i64),
         /// An animation of the player.
         Moves(i32),
         /// The player hits someone.
@@ -1084,7 +1094,7 @@ pub(super) mod tests {
     use Does::{Away, Dies, Forces, Hits, Holds, Lands, Pick, Plays, Stamina};
 
     /// These fights with all that is in them.
-    fn all_of(fights: &[bool]) -> Scope {
+    pub fn all_of(fights: &[bool]) -> Scope {
         Scope {
             fights: fights.to_vec(),
             ..Scope::default()
@@ -1180,6 +1190,7 @@ pub(super) mod tests {
                         over: false,
                     },
                     Away(thing, now) => changed(thing, Value::Distance, 0, now),
+                    Does::Turns(thing, now) => changed(thing, Value::Angle, 0, now),
                     // The first right weapon comes after the first left one.
                     Holds(weapon) => changed(PLAYER, Value::Equipment, 1, weapon),
                     Does::HoldsLeft(weapon) => changed(PLAYER, Value::Equipment, 0, weapon),

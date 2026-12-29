@@ -838,13 +838,14 @@ const OUTLINE: &[(&str, ReadEvent)] = &[
         act,
     ),
     MISSED,
-    // Equipment, stamina and distance, the health and stance of everyone else, which
-    // weapon is in each hand and how they are held, whether a Great Rune is active, No Death, the act that a boss is
-    // made to pick, and the status effects that build up on bosses. See [`Value`],
+    // Equipment, stamina and distance, the health and stance of everyone else and where
+    // the player is from them, which weapon is in each hand and how they are held, whether a
+    // Great Rune is active, No Death, the act that a boss is made to pick, and the status
+    // effects that build up on bosses. See [`Value`],
     // [`veyveytool_fights::record::Setup`] and [`veyveytool_fights::record::Tool`].
     (
         "SELECT * FROM changed WHERE attempt = ? AND (value IN (9, 17, 18) \
-         OR value IN (1, 2, 4, 20) AND thing <> 0 OR value = 14 AND detail IN (13, 16, 17, 18) \
+         OR value IN (1, 2, 4, 19, 20) AND thing <> 0 OR value = 14 AND detail IN (13, 16, 17, 18) \
          OR value = 12 AND detail IN (1, 12))",
         changed,
     ),

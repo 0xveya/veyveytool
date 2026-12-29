@@ -3,6 +3,7 @@ use super::*;
 use attacks::{parts_name, seconds, share_view};
 use gpui::component::{ElementExt as _, menu::DropdownMenu as _};
 use veyveytool_core::fights::attacks::{Attack, Part};
+use veyveytool_fights::share::Share;
 
 /// What the details are about.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -55,6 +56,22 @@ fn part_line(part: Div, at: Div, did: Option<[Div; 2]>) -> Div {
         }))
 }
 
+/// "Hit you 20 of 99  20%".
+pub(super) fn hit_view(hit: Share) -> Div {
+    let numbers = match hit.share() {
+        Some(share) => {
+            format!("{} of {}  {}", hit.some, hit.all, attempts::percent(share))
+        }
+        None => format!("{} of {}", hit.some, hit.all),
+    };
+    row()
+        .flex_shrink_0()
+        .gap(dp(6.))
+        .text_size(dp(13.))
+        .child(muted("Hit you"))
+        .child(label(numbers).font_weight(FontWeight::SEMIBOLD))
+}
+
 impl FightsState {
     /// Which uses of an attack the details are about.
     pub(super) fn shown_uses(&self, attack: &Attack) -> Which {
@@ -73,6 +90,9 @@ impl Desktop {
         context: FeatureContext,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if !self.fights.combos {
+            return self.single_details(context, cx);
+        }
         let Some(lists) = self.fights.lists.clone() else {
             return div().into_any_element();
         };
@@ -125,20 +145,7 @@ impl Desktop {
                     .text_size(dp(16.))
                     .font_weight(FontWeight::SEMIBOLD),
             )
-            .children((hit.all > 0 && attack.can_hit()).then(|| {
-                let numbers = match hit.share() {
-                    Some(share) => {
-                        format!("{} of {}  {}", hit.some, hit.all, attempts::percent(share))
-                    }
-                    None => format!("{} of {}", hit.some, hit.all),
-                };
-                row()
-                    .flex_shrink_0()
-                    .gap(dp(6.))
-                    .text_size(dp(13.))
-                    .child(muted("Hit you"))
-                    .child(label(numbers).font_weight(FontWeight::SEMIBOLD))
-            }))
+            .children((hit.all > 0 && attack.can_hit()).then(|| hit_view(hit)))
             .children(inspect);
         let versions = self.versions_view(context, param, attack, which, cx);
         let bounds = self
@@ -261,7 +268,7 @@ impl Desktop {
     }
 
     /// Shows the attack in Bosses & AI.
-    fn inspect_button(
+    pub(super) fn inspect_button(
         &self,
         context: FeatureContext,
         BossAct { param, act }: BossAct,

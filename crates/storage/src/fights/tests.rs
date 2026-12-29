@@ -138,6 +138,8 @@ fn an_attempt_comes_back_as_it_was_added() {
         on_boss(16_208),
         on_boss(5025),
         hp(1, Value::Distance, 350),
+        hp(1, Value::Angle, -500),
+        hp(PLAYER, Value::Angle, 0),
         hp(PLAYER, Value::Stamina, 90),
         hp(1, Value::Stance, 8000),
         hp(PLAYER, Value::Stance, 5000),
@@ -188,7 +190,8 @@ fn an_attempt_comes_back_as_it_was_added() {
                     ..
                 } => match value {
                     Value::Distance | Value::Stamina | Value::Equipment => {}
-                    Value::Hp | Value::Stance | Value::Buildup if *thing != PLAYER => {}
+                    Value::Hp | Value::Angle | Value::Stance | Value::Buildup
+                        if *thing != PLAYER => {}
                     Value::Effect if [7, 16_208].contains(detail) => {}
                     Value::Setup if [13, 16, 17, 18].contains(detail) => {}
                     Value::Tool if [1, 12].contains(detail) => {}

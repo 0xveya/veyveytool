@@ -226,7 +226,7 @@ impl Desktop {
         let broken = broken.unwrap_or_default();
         let summary = fight_summary(&entry, &fight, (&phases, broken), back);
         let strip = self.course_strip(&fight, &phases, cx);
-        let chosen = self.fights.attack;
+        let chosen = self.fights.attack.filter(|_| self.fights.combos);
         let accent = ACCENT.get();
         let saved = self.saved();
         let rest = Arc::clone(&self.fights.rest);

@@ -119,20 +119,22 @@ pub(super) fn share_view(share: Share, width: f32) -> Div {
         .flex_shrink_0()
         .gap(dp(5.))
         .child(numbers)
-        .children(share.share().map(|part| {
+        .children(share.share().map(share_bar))
+}
+
+pub(super) fn share_bar(part: f32) -> Div {
+    div()
+        .h(dp(3.))
+        .w_full()
+        .rounded_full()
+        .bg(POPUP_HOVER.rgb())
+        .child(
             div()
-                .h(dp(3.))
-                .w_full()
+                .h_full()
+                .w(relative(part))
                 .rounded_full()
-                .bg(POPUP_HOVER.rgb())
-                .child(
-                    div()
-                        .h_full()
-                        .w(relative(part))
-                        .rounded_full()
-                        .bg(BAD.rgb()),
-                )
-        }))
+                .bg(BAD.rgb()),
+        )
 }
 
 /// Where the real share most likely is, such as "Likely 19–51%".
@@ -411,6 +413,9 @@ impl Desktop {
             return column().p_3().child(muted(nothing)).into_any_element();
         };
         let param = list.param;
+        if !self.fights.combos {
+            return self.singles_view(context, param, cx);
+        }
         let (met, unseen) = (!list.met.is_empty(), list.unseen.len());
         let act_name = self.act_names(context, param);
         let chosen = match self.fights.one_pane {
@@ -446,28 +451,7 @@ impl Desktop {
             lines.extend(few.into_iter().map(line));
         }
         if met && unseen > 0 {
-            let open = self.fights.unseen;
-            lines.push(
-                row()
-                    .id("fights-unseen")
-                    .role(Role::Button)
-                    .aria_label("Attacks not seen here")
-                    .aria_expanded(open)
-                    .px_3()
-                    .pt_3()
-                    .pb_1()
-                    .gap_1()
-                    .cursor_pointer()
-                    .text_size(dp(12.))
-                    .text_color(MUTED.rgb())
-                    .hover(|s| s.text_color(TEXT.rgb()))
-                    .child(icon(if open { "expand" } else { "chevron" }).size(dp(14.)))
-                    .child(format!("Not seen here · {unseen}"))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.action(Action::Fights(Edit::Unseen), window, cx);
-                    }))
-                    .into_any_element(),
-            );
+            lines.push(self.unseen_caption(unseen, cx).into_any_element());
         }
         lines.extend(hidden.into_iter().map(line));
         let header = row()
@@ -517,6 +501,29 @@ impl Desktop {
                     .children(lines),
             )
             .into_any_element()
+    }
+
+    /// Lists the attacks that never came, or hides them.
+    pub(super) fn unseen_caption(&self, count: usize, cx: &Context<Self>) -> Stateful<Div> {
+        let open = self.fights.unseen;
+        row()
+            .id("fights-unseen")
+            .role(Role::Button)
+            .aria_label("Attacks not seen here")
+            .aria_expanded(open)
+            .px_3()
+            .pt_3()
+            .pb_1()
+            .gap_1()
+            .cursor_pointer()
+            .text_size(dp(12.))
+            .text_color(MUTED.rgb())
+            .hover(|s| s.text_color(TEXT.rgb()))
+            .child(icon(if open { "expand" } else { "chevron" }).size(dp(14.)))
+            .child(format!("Not seen here · {count}"))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.action(Action::Fights(Edit::Unseen), window, cx);
+            }))
     }
 
     fn attack_line(

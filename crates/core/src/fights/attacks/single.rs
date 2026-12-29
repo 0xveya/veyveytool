@@ -1,0 +1,819 @@
+//! What came of each attack of a boss by itself, wherever in a combo it was.
+use super::{Form, Fought};
+use crate::fights::{book::Entry, scope::Scope};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, BTreeSet, HashMap},
+    sync::Arc,
+};
+use veyveytool_fights::{
+    Ticks,
+    attacks::Threat,
+    player::{Did, Doing, History},
+    rules::Rule,
+    share::{FEWEST, Share},
+    uses::{Played, attack},
+};
+
+const SECOND: f32 = 10_000_000.;
+/// What hits the player interrupts them within the same frame, so what they were doing is
+/// looked up this much earlier.
+const BEFORE: Ticks = 200_000;
+/// Something that takes a while has to go on for this long while a blow can land to be what
+/// the player did about it.
+const NOTABLE: Ticks = 500_000;
+/// Ticks of the same attack this close together are one hit.
+const SAME_HIT: Ticks = 10_000_000;
+
+/// An attack of a boss with every time that it came.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Single {
+    /// The number of its animation, the same in every phase.
+    pub number: i32,
+    /// In the order in which they come.
+    pub blows: Vec<Blow>,
+    /// Those that count, oldest first. Empty for an attack that only the game's files have.
+    pub tries: Vec<Try>,
+    /// How many of the tries hit the player.
+    pub hit: Share,
+    /// How many attempts it made fail.
+    pub ended: usize,
+}
+
+/// One of the times that an attack can hit, which the player has to avoid on its own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Blow {
+    /// From when until when it can hit, in seconds of the animation. For something that is
+    /// shot, that is when it usually gets to the player. `None` without the game's files.
+    pub when: Option<(f32, f32)>,
+    /// How many tries it was the first to hit in.
+    pub hits: usize,
+}
+
+/// One time that an attack came.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Try {
+    /// The place of the fight in the book, its ID, the place of the use in its story, and
+    /// that of the attack in [`Tried::attacks`](veyveytool_fights::attacks::Tried::attacks).
+    pub entry: usize,
+    pub fight: i64,
+    pub place: usize,
+    pub nth: usize,
+    /// When its animation is at 0, even if it began later in there.
+    pub zero: Ticks,
+    /// When the boss did something else.
+    pub until: Ticks,
+    /// What the player was doing at each blow that came out, in order up to the first one
+    /// that hit them.
+    pub steps: Vec<Step>,
+    /// The place of the blow that hit them first.
+    pub hit: Option<usize>,
+    pub fair: Fair,
+    /// Whether it made the attempt fail.
+    pub ended: bool,
+    start: Start,
+}
+
+/// What the player was doing when a blow came.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Step {
+    /// The place of the blow in [`Single::blows`].
+    pub blow: usize,
+    pub what: What,
+    /// When they began it and did something else, in seconds of the attack's animation.
+    pub from: f32,
+    pub until: f32,
+    pub hit: bool,
+}
+
+/// Something the player does, apart by the attack that it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct What {
+    pub doing: Doing,
+    name: Option<&'static str>,
+}
+
+/// Whether a try tells how well something works that the rules allow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fair {
+    /// The player wasn't hit and did nothing forbidden in this combo until then, nor in the
+    /// one before.
+    Clean,
+    /// They were or did, but another try that was clean began just like it.
+    Alike,
+    /// They were or did, so they may only have been there because of it.
+    Unlike,
+    /// They did something forbidden during the attack.
+    Forbidden,
+}
+
+/// Where the player was when an attack began and what kept them busy.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Start {
+    /// Their distance from the boss in metres, and the direction from where it faced in
+    /// radians.
+    spot: Option<(f32, f32)>,
+    busy: Option<Doing>,
+}
+
+/// The tries in which the player did the same at a blow.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    pub what: What,
+    /// Their places in [`Single::tries`].
+    pub tries: Vec<usize>,
+    pub hits: usize,
+    /// When they usually began it and did something else, in seconds of the animation.
+    pub from: f32,
+    pub until: f32,
+}
+
+impl What {
+    fn of(did: &Did) -> Self {
+        Self {
+            doing: did.doing,
+            name: did.name.filter(|_| did.doing.is_timed()),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        self.name.unwrap_or(self.doing.name())
+    }
+}
+
+impl Fair {
+    /// Whether it says something about what the player did.
+    pub fn counts(self) -> bool {
+        matches!(self, Self::Clean | Self::Alike)
+    }
+}
+
+impl Start {
+    /// Whether nothing that matters was different.
+    fn is_like(self, other: Self) -> bool {
+        const NEAR: f32 = 1.;
+        const TURNED: f32 = 30.;
+        let (Some((away, side)), Some((other_away, other_side))) = (self.spot, other.spot) else {
+            return false;
+        };
+        let turned = (side - other_side).rem_euclid(std::f32::consts::TAU);
+        let turned = turned.min(std::f32::consts::TAU - turned);
+        // Right at the boss a step is a large turn.
+        let is_there = turned <= TURNED.to_radians() || away.max(other_away) < NEAR;
+        self.busy == other.busy && (away - other_away).abs() <= NEAR && is_there
+    }
+}
+
+impl Single {
+    /// What the player did about the blow after those of `way`, of the tries that count and
+    /// in which they did that before. The most common comes first.
+    pub fn rows(&self, way: &[What]) -> Vec<Row> {
+        let mut rows: BTreeMap<What, Vec<(usize, &Step)>> = BTreeMap::new();
+        for (place, one) in self.tries.iter().enumerate() {
+            // Of what comes later when something before it never came out.
+            let is_next = |step: &&Step| step.blow == way.len() && one.fair.counts();
+            let Some(step) = one.steps.get(way.len()).filter(is_next) else {
+                continue;
+            };
+            let before = one.steps[..way.len()].iter().map(|step| step.what);
+            if before.eq(way.iter().copied()) {
+                rows.entry(step.what).or_default().push((place, step));
+            }
+        }
+        let rows = rows.into_iter().map(|(what, steps)| {
+            let times = steps.iter().map(|(_, step)| (step.from, step.until));
+            let (from, until) = middle(&mut times.collect::<Vec<_>>());
+            Row {
+                what,
+                tries: steps.iter().map(|(place, _)| *place).collect(),
+                hits: steps.iter().filter(|(_, step)| step.hit).count(),
+                from,
+                until,
+            }
+        });
+        let mut rows: Vec<Row> = rows.collect();
+        rows.sort_by_key(|row| Reverse(row.tries.len()));
+        rows
+    }
+
+    /// How often the player was hit in the tries that are `fair` in this way.
+    pub fn share(&self, fair: Fair) -> Share {
+        let mut share = Share::default();
+        for one in self.tries.iter().filter(|one| one.fair == fair) {
+            share.add(one.hit.is_some());
+        }
+        share
+    }
+
+    /// The blow that most hits came from, when there are several and it stands out.
+    pub fn mostly(&self) -> Option<usize> {
+        const MOST: f32 = 0.6;
+        let hits = self.blows.iter().map(|blow| blow.hits);
+        let share = |some| Share {
+            some,
+            all: self.hit.some,
+        };
+        let is_most = |hits| share(hits).share() >= Some(MOST);
+        let found = hits.clone().position(is_most);
+        found.filter(|_| self.blows.len() > 1)
+    }
+}
+
+/// The one in the middle by when it began.
+fn middle(times: &mut [(f32, f32)]) -> (f32, f32) {
+    let middle = times.len() / 2;
+    *times
+        .select_nth_unstable_by(middle, |a, b| a.0.total_cmp(&b.0))
+        .1
+}
+
+/// The attacks of one form of the boss.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Singles {
+    /// By their numbers.
+    pub attacks: Vec<Single>,
+    /// How often the player was hit by something that is none of them.
+    pub others: usize,
+}
+
+/// Those of every form in what `scope` has and of the `known` ones, by its NPC parameter.
+/// `rules` are what the player may not do.
+pub(super) fn singles(
+    fights: &[Fought],
+    scope: &Scope,
+    (forms, known): (&HashMap<u32, Arc<Form>>, &BTreeSet<u32>),
+    rules: &[Rule],
+) -> HashMap<u32, Singles> {
+    let known = known.iter().map(|param| (*param, BTreeMap::new()));
+    let mut found: HashMap<u32, BTreeMap<i32, Single>> = known.collect();
+    // When what was shot got to the player, for each blow of each attack.
+    let mut landed: HashMap<(u32, i32, usize), Vec<(f32, f32)>> = HashMap::new();
+    let mut others: HashMap<u32, usize> = HashMap::new();
+    for fight in fights {
+        for param in fight.bosses.values() {
+            found.entry(*param).or_default();
+        }
+        let until = scope.filters.until(fight.entry);
+        let bad = Bad::new(fight.entry, rules);
+        let uses = fight.entry.story.uses.iter().enumerate();
+        for (place, one) in uses.clone() {
+            let Some(&param) = fight.bosses.get(&one.thing) else {
+                continue;
+            };
+            let has = scope.has(fight.place, fight.entry, one);
+            let earlier = fight.entry.story.uses[..place].iter();
+            let before = earlier.rev().find(|before| before.thing == one.thing);
+            let since = (before.map_or(0, |before| before.at), one.at);
+            for (nth, played) in fight.tried[place].attacks.iter().enumerate() {
+                let threats = || {
+                    let threats = fight.tried[place].threats.iter();
+                    threats.filter(move |threat| threat.attack == nth)
+                };
+                let Some(number) = attack(played.id).filter(|_| threats().next().is_some()) else {
+                    continue;
+                };
+                let all = found.entry(param).or_default();
+                let single = all.entry(number).or_insert_with(|| Single {
+                    number,
+                    ..Single::default()
+                });
+                if !has || until.is_none_or(|until| played.at > until) {
+                    continue;
+                }
+                let one = fight.one((place, nth), played, since, &bad);
+                for threat in threats().filter(|threat| is_shot(threat)) {
+                    let (from, until) = threat.span();
+                    let span = (one.seconds(from), one.seconds(until));
+                    let blow = (param, number, threat.part);
+                    landed.entry(blow).or_default().push(span);
+                }
+                single.ended += usize::from(one.ended);
+                single.tries.push(one);
+            }
+        }
+        for param in fight.others(scope) {
+            *others.entry(param).or_default() += 1;
+        }
+    }
+    let lists = found.into_iter().map(|(param, mut attacks)| {
+        let form = forms.get(&param);
+        for number in form.into_iter().flat_map(|form| can_hit(form)) {
+            attacks.entry(number).or_insert_with(|| Single {
+                number,
+                ..Single::default()
+            });
+        }
+        for (number, single) in &mut attacks {
+            let moves = form.and_then(|form| form.moves.as_ref());
+            let windows = moves.and_then(|moves| moves.parts(*number));
+            let whens = windows.into_iter().flatten().enumerate();
+            let whens = whens.map(|(part, window)| {
+                let landed = landed.get_mut(&(param, *number, part));
+                let when = landed.map(|times| middle(times));
+                (part, when.unwrap_or((window.from, window.until)))
+            });
+            let mut whens: Vec<(usize, (f32, f32))> = whens.collect();
+            // What was shot can get there after something that came out later.
+            whens.sort_by(|(_, a), (_, b)| a.0.total_cmp(&b.0));
+            let mut places: Vec<usize> = (0..whens.len().max(1)).collect();
+            for (place, (part, _)) in whens.iter().enumerate() {
+                places[*part] = place;
+            }
+            for one in &mut single.tries {
+                one.order(&places);
+                single.hit.add(one.hit.is_some());
+            }
+            let hits = |place: usize| {
+                let hit = single.tries.iter().filter_map(|one| one.hit);
+                hit.filter(|blow| *blow == place).count()
+            };
+            let blow = |place: usize| Blow {
+                when: whens.get(place).map(|(_, when)| *when),
+                hits: hits(place),
+            };
+            single.blows = (0..places.len()).map(blow).collect();
+            find_alike(&mut single.tries);
+        }
+        let singles = Singles {
+            attacks: attacks.into_values().collect(),
+            others: others.remove(&param).unwrap_or_default(),
+        };
+        (param, singles)
+    });
+    lists.collect()
+}
+
+/// Whether what a part shot got to the player after it had come out.
+fn is_shot(threat: &Threat) -> bool {
+    threat.span().0 > threat.until
+}
+
+/// The attacks of its acts that can hit.
+fn can_hit(form: &Form) -> BTreeSet<i32> {
+    let known = form.acts.values().flatten();
+    let known = known.filter(|animation| {
+        let parts = form.moves.as_ref().map(|moves| moves.parts(**animation));
+        parts.is_none_or(|parts| parts.is_some_and(|parts| !parts.is_empty()))
+    });
+    known.filter_map(|animation| attack(*animation)).collect()
+}
+
+/// Finds the tries that began just like a clean one.
+fn find_alike(tries: &mut [Try]) {
+    let clean = tries.iter().filter(|one| one.fair == Fair::Clean);
+    let clean: Vec<Start> = clean.map(|one| one.start).collect();
+    for one in tries.iter_mut().filter(|one| one.fair == Fair::Unlike) {
+        if clean.iter().any(|start| start.is_like(one.start)) {
+            one.fair = Fair::Alike;
+        }
+    }
+}
+
+/// What makes the tries after it unfair, by when it happened.
+struct Bad {
+    /// Something forbidden that the player did.
+    forbidden: Vec<Ticks>,
+    /// They were hit.
+    hit: Vec<Ticks>,
+}
+
+impl Bad {
+    fn new(entry: &Entry, rules: &[Rule]) -> Self {
+        let did = entry.story.player.all().iter();
+        let forbids = |did: &&Did| rules.iter().any(|rule| rule.forbids(did.doing, did.name));
+        Self {
+            forbidden: did.filter(forbids).map(|did| did.at).collect(),
+            hit: entry.story.taken().map(|(at, _)| at).collect(),
+        }
+    }
+
+    fn any(times: &[Ticks], from: Ticks, until: Ticks) -> bool {
+        times.partition_point(|at| *at < from) < times.partition_point(|at| *at < until)
+    }
+
+    fn has_any(&self, from: Ticks, until: Ticks) -> bool {
+        Self::any(&self.forbidden, from, until) || Self::any(&self.hit, from, until)
+    }
+}
+
+impl Try {
+    /// Puts the steps in the order of the blows when `places` has where each part of the attack
+    /// comes, and leaves out what followed the first hit.
+    fn order(&mut self, places: &[usize]) {
+        for step in &mut self.steps {
+            step.blow = places[step.blow];
+        }
+        self.steps.sort_by_key(|step| step.blow);
+        self.hit = self.hit.map(|blow| places[blow]);
+        if let Some(hit) = self.hit {
+            self.steps.retain(|step| step.blow <= hit);
+        }
+    }
+
+    /// Seconds into the animation at some moment. Negative before it began.
+    pub fn seconds(&self, at: Ticks) -> f32 {
+        since(self.zero, at)
+    }
+}
+
+fn since(zero: Ticks, at: Ticks) -> f32 {
+    (at as f64 - zero as f64) as f32 / SECOND
+}
+
+impl Fought<'_> {
+    /// What came of one attack, by the place of its use and its own in there. `since` is when
+    /// the combo before it and its own began.
+    fn one(
+        &self,
+        (place, nth): (usize, usize),
+        played: &Played,
+        since: (Ticks, Ticks),
+        bad: &Bad,
+    ) -> Try {
+        let story = &self.entry.story;
+        let tried = &self.tried[place];
+        let thing = story.uses[place].thing;
+        let zero = played.at.saturating_sub((played.from * SECOND) as Ticks);
+        let animations = &story.uses[place].animations;
+        let next = animations.iter().find(|next| next.at > played.at);
+        let until = next.map_or(story.uses[place].until, |next| next.at);
+        let threats = || tried.threats.iter().filter(|threat| threat.attack == nth);
+        let steps = threats().filter_map(|threat| step(&story.player, threat, (zero, until)));
+        // Nothing that the player does after it matters.
+        let hits = threats().filter_map(|threat| Some((threat.hit?.at, threat.part)));
+        let hit = hits.min();
+        let over = threats().map(|threat| threat.span().1).max();
+        let over = hit.map(|(at, _)| at).or(over).unwrap_or(until);
+        let deadly = self.entry.blame.failed();
+        let is_deadly = |struck: &&(usize, Option<usize>)| Some(struck.0) == deadly;
+        let deadly = tried.struck.iter().find(is_deadly);
+        let deadly = deadly.and_then(|(_, threat)| Some(&tried.threats[(*threat)?]));
+        let spot = story.distances.at(thing, played.at);
+        let now = story.player.at(played.at).map(|did| did.doing);
+        Try {
+            entry: self.place,
+            fight: self.entry.id,
+            place,
+            nth,
+            zero,
+            until,
+            steps: steps.collect(),
+            hit: hit.map(|(_, part)| part),
+            fair: if Bad::any(&bad.forbidden, played.at, over) {
+                Fair::Forbidden
+            } else if bad.has_any(since.0, played.at) {
+                Fair::Unlike
+            } else {
+                Fair::Clean
+            },
+            ended: deadly.is_some_and(|threat| threat.attack == nth),
+            start: Start {
+                spot: spot.zip(story.angles.at(thing, played.at)),
+                busy: now.filter(|doing| doing.is_timed()),
+            },
+        }
+    }
+
+    /// The NPC parameter of a boss for each time that something hit the player that was none
+    /// of the attacks. For what belongs to nobody it is that of the last one that attacked.
+    fn others(&self, scope: &Scope) -> Vec<u32> {
+        let (entry, story) = (self.entry, &self.entry.story);
+        let known = self.tried.iter().flat_map(|tried| &tried.struck);
+        let known: BTreeSet<usize> = known
+            .filter_map(|(nth, threat)| threat.map(|_| *nth))
+            .collect();
+        let mut last: HashMap<(Option<u32>, u32), Ticks> = HashMap::new();
+        let mut found = Vec::new();
+        for (nth, (at, contact)) in story.taken().enumerate() {
+            if known.contains(&nth) {
+                continue;
+            }
+            let before = last.insert((contact.attacker, contact.attack), at);
+            if before.is_some_and(|before| at - before <= SAME_HIT) {
+                continue;
+            }
+            let begun = story.uses.partition_point(|one| one.at <= at);
+            let attacker = story.uses[..begun].last().map(|one| one.thing);
+            let attacker = contact
+                .attacker
+                .filter(|who| self.bosses.contains_key(who))
+                .or(attacker);
+            if let Some(param) = attacker.and_then(|who| self.bosses.get(&who))
+                && scope.has_hit(self.place, entry, at)
+            {
+                found.push(*param);
+            }
+        }
+        found
+    }
+}
+
+/// What the player was doing when a blow came: at the moment that it hit them, or else what
+/// went on for most of the time in which it could. Walking and the like is only it when they
+/// did nothing else. `zero` is when the animation of the attack began and `until` when the
+/// boss did something else.
+fn step(player: &History, threat: &Threat, (zero, over): (Ticks, Ticks)) -> Option<Step> {
+    // What was shot can land after that.
+    let over = over.max(threat.span().1);
+    let did = player.all();
+    let ends = |place: usize| did.get(place + 1).map_or(Ticks::MAX, |next| next.at);
+    let place = match threat.hit {
+        Some(hit) => {
+            let at = hit.at.saturating_sub(BEFORE);
+            did.partition_point(|did| did.at <= at).checked_sub(1)?
+        }
+        None => {
+            let (from, until) = threat.span();
+            let until = until.max(from + 1);
+            let first = did.partition_point(|did| did.at <= from).saturating_sub(1);
+            let during = (first..did.len()).take_while(|place| did[*place].at < until);
+            during
+                .map(|place| (place, ends(place).min(until) - did[place].at.max(from)))
+                .max_by_key(|&(place, time)| (did[place].doing.is_timed() && time > NOTABLE, time))?
+                .0
+        }
+    };
+    Some(Step {
+        blow: threat.part,
+        what: What::of(&did[place]),
+        from: since(zero, did[place].at),
+        until: since(zero, ends(place).min(over.max(did[place].at))),
+        hit: threat.hit.is_some(),
+    })
+}
+
+/// What the list begins with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Sort {
+    #[default]
+    Uses,
+    TimesHit,
+    ShareHit,
+    /// How many attempts it made fail.
+    Ended,
+}
+
+/// The places of `attacks` in order, then of those that came too rarely to be compared.
+pub fn sorted(attacks: &[Single], sort: Sort) -> (Vec<usize>, Vec<usize>) {
+    let mut places: Vec<usize> = (0..attacks.len()).collect();
+    let share = |single: &Single| single.hit.share().unwrap_or(0.);
+    places.sort_by(|&a, &b| {
+        let (a, b) = (&attacks[a], &attacks[b]);
+        let first = match sort {
+            Sort::Uses => std::cmp::Ordering::Equal,
+            Sort::TimesHit => b.hit.some.cmp(&a.hit.some),
+            Sort::ShareHit => share(b).total_cmp(&share(a)),
+            Sort::Ended => b.ended.cmp(&a.ended).then(b.hit.some.cmp(&a.hit.some)),
+        };
+        first
+            .then(b.tries.len().cmp(&a.tries.len()))
+            .then(a.number.cmp(&b.number))
+    });
+    match sort {
+        Sort::ShareHit => places
+            .into_iter()
+            .partition(|&place| attacks[place].hit.all >= FEWEST),
+        _ => (places, Vec::new()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fights::attacks::{
+        self,
+        tests::{
+            Does::{self, Away, Dies, Hits, Moves, Pick, Plays, Turns},
+            ONE, all_of, book_of,
+        },
+    };
+    use veyveytool_fights::attacks::Window;
+
+    const WALK: i32 = 20_100;
+    const ROLL: i32 = 27_100;
+    const R1: i32 = 30_000;
+
+    fn window(from: f32, until: f32) -> Window {
+        Window {
+            from,
+            until,
+            attacks: vec![1],
+            reach: Vec::new(),
+            is_melee: true,
+        }
+    }
+
+    /// The attacks of the first boss, which can hit in these windows.
+    fn singles(
+        fights: &[Vec<(Ticks, Does)>],
+        moves: &[(i32, Vec<Window>)],
+        rules: &[Rule],
+    ) -> Singles {
+        let fights: Vec<&[(Ticks, Does)]> = fights.iter().map(Vec::as_slice).collect();
+        let book = book_of(&fights);
+        let form = Form {
+            moves: Some(attacks::Moves::new(moves.iter().cloned())),
+            acts: BTreeMap::from([(7, moves.iter().map(|(id, _)| *id).collect())]),
+            ..Form::default()
+        };
+        let forms = HashMap::from([(ONE, Arc::new(form))]);
+        let scope = all_of(&vec![true; fights.len()]);
+        let lists = attacks::list(&book, &scope, &forms, rules).0;
+        let list = lists.into_iter().find(|list| list.param == ONE);
+        list.unwrap().singles
+    }
+
+    /// A fight in which act 7 begins after a second with attack 3000, and goes on for four.
+    fn attacked(with: &[(Ticks, Does)]) -> Vec<(Ticks, Does)> {
+        let mut fight = vec![
+            (0, Moves(WALK)),
+            (10, Pick(1, 7)),
+            (10, Plays(1, 3000)),
+            (50, Plays(1, 0)),
+        ];
+        fight.extend(with);
+        fight
+    }
+
+    #[test]
+    fn what_the_player_did_is_told_blow_by_blow() {
+        let r1 = [(18, Moves(R1)), (25, Moves(WALK))];
+        let hit = [(21, Hits(1, 900)), (21, Moves(5000)), (28, Moves(WALK))];
+        let fights = [
+            attacked(&r1),
+            attacked(&[&r1[..], &[(29, Moves(ROLL)), (35, Moves(WALK))]].concat()),
+            attacked(&hit),
+        ];
+        let blows = vec![window(1., 1.2), window(2., 2.2)];
+        let singles = singles(&fights, &[(3000, blows)], &[]);
+        let single = &singles.attacks[0];
+        let rows = |way: &[What]| -> Vec<_> {
+            let rows = single.rows(way).into_iter();
+            rows.map(|row| (row.what.name(), row.tries, row.hits))
+                .collect()
+        };
+        assert_eq!(rows(&[]), [("R1", vec![0, 1], 0), ("Walked", vec![2], 1)]);
+        let first = single.rows(&[]);
+        assert!((first[0].from - 0.8).abs() < 0.01 && (first[0].until - 1.5).abs() < 0.01);
+        assert_eq!(
+            rows(&[first[0].what]),
+            [("Rolled", vec![1], 0), ("Walked", vec![0], 0)]
+        );
+        // Who was hit by the first one couldn't do anything about the second one.
+        assert_eq!(rows(&[first[1].what]), []);
+        assert_eq!((single.hit.some, single.hit.all), (1, 3));
+        let hits: Vec<_> = single.blows.iter().map(|blow| blow.hits).collect();
+        assert_eq!(hits, [1, 0]);
+    }
+
+    #[test]
+    fn a_try_counts_after_a_mistake_when_a_clean_one_began_just_like_it() {
+        let at = |away, turned| [(0, Away(1, away)), (0, Turns(1, turned))];
+        // They roll before the attack begins.
+        let rolled = [(3, Moves(ROLL)), (7, Moves(WALK))];
+        let after_roll = |away, turned, with: &[(Ticks, Does)]| {
+            attacked(&[&at(away, turned)[..], &rolled, with].concat())
+        };
+        let fights = [
+            // Nearly behind the boss, at its right.
+            attacked(&at(300, 3100)),
+            attacked(&at(50, 0)),
+            // At its left, but as close as that.
+            after_roll(350, -3100, &[]),
+            after_roll(420, 3100, &[]),
+            after_roll(300, 2000, &[]),
+            // Next to it every step is a large turn.
+            after_roll(60, 2000, &[]),
+            // They were still busy.
+            after_roll(300, 3100, &[(9, Moves(R1)), (15, Moves(WALK))]),
+            attacked(&[&at(300, 3100)[..], &[(15, Moves(ROLL))]].concat()),
+            // Once it was over.
+            attacked(&[&at(900, 0)[..], &[(35, Moves(ROLL))]].concat()),
+        ];
+        let singles = singles(
+            &fights,
+            &[(3000, vec![window(1., 1.2)])],
+            &[Rule::NoRoll, Rule::NoJump],
+        );
+        let fair: Vec<_> = singles.attacks[0]
+            .tries
+            .iter()
+            .map(|one| one.fair)
+            .collect();
+        use Fair::*;
+        assert_eq!(
+            fair,
+            [
+                Clean, Clean, Alike, Unlike, Unlike, Alike, Unlike, Forbidden, Clean
+            ]
+        );
+    }
+
+    #[test]
+    fn a_mistake_reaches_until_the_end_of_the_next_combo() {
+        // Between the first two attacks.
+        let mut fight = vec![(0, Away(1, 300)), (0, Turns(1, 0)), (23, Hits(3, 900))];
+        for at in [10, 40, 70] {
+            fight.extend([
+                (at, Pick(1, 7)),
+                (at, Plays(1, 3000)),
+                (at + 15, Plays(1, 3001)),
+            ]);
+        }
+        let blow = || vec![window(1., 1.2)];
+        let singles = singles(&[fight], &[(3000, blow()), (3001, blow())], &[]);
+        let clean = |single: &Single| -> Vec<bool> {
+            let tries = single.tries.iter();
+            tries.map(|one| one.fair == Fair::Clean).collect()
+        };
+        let all: Vec<_> = singles.attacks.iter().map(clean).collect();
+        assert_eq!(all, [[true, false, true], [false, false, true]]);
+    }
+
+    #[test]
+    fn what_lands_later_is_a_later_blow() {
+        // It shoots something and then swings, before that gets anywhere.
+        let shot = Window {
+            is_melee: false,
+            ..window(0.2, 0.3)
+        };
+        let fight = attacked(&[(28, Hits(1, 900))]);
+        let singles = singles(&[fight], &[(3000, vec![shot, window(1., 1.2)])], &[]);
+        let single = &singles.attacks[0];
+        let blows = single.blows.iter();
+        let blows: Vec<_> = blows
+            .map(|blow| ((blow.when.unwrap().0 * 10.).round(), blow.hits))
+            .collect();
+        assert_eq!(blows, [(10., 0), (18., 1)]);
+        assert_eq!(single.rows(&[]).len(), 1, "the swing missed them before");
+    }
+
+    #[test]
+    fn an_attack_is_the_same_wherever_it_comes() {
+        let fight = vec![
+            (10, Pick(1, 7)),
+            (10, Plays(1, 3000)),
+            // A leap that can't hit, and the same attack in another phase.
+            (40, Pick(1, 8)),
+            (40, Plays(1, 3001)),
+            (45, Plays(1, 1_003_000)),
+            // Over before it could hit.
+            (70, Plays(1, 3002)),
+            (75, Pick(1, 7)),
+            (75, Plays(1, 3000)),
+            (86, Hits(1, 100)),
+            (86, Dies),
+        ];
+        let blow = || vec![window(1., 1.2)];
+        let moves = [
+            (3000, blow()),
+            (3001, Vec::new()),
+            (3002, blow()),
+            (3003, blow()),
+        ];
+        let singles = singles(&[fight], &moves, &[]);
+        let all = singles.attacks.iter();
+        let all: Vec<_> = all
+            .map(|one| (one.number, one.tries.len(), one.hit.some, one.ended))
+            .collect();
+        assert_eq!(all, [(3000, 3, 1, 1), (3002, 0, 0, 0), (3003, 0, 0, 0)]);
+    }
+
+    #[test]
+    fn attacks_are_known_before_the_first_fight() {
+        let moves = [(3000, vec![window(1., 1.2)]), (3001, Vec::new())];
+        let singles = singles(&[], &moves, &[]);
+        let all = singles.attacks.iter();
+        let all: Vec<_> = all.map(|one| (one.number, one.blows[0].when)).collect();
+        assert_eq!(all, [(3000, Some((1., 1.2)))]);
+    }
+
+    #[test]
+    fn what_is_no_attack_of_the_boss_is_counted_by_itself() {
+        // The same thing hurts them twice within half a second.
+        let fight = attacked(&[(40, Hits(3, 900)), (45, Hits(3, 800)), (70, Hits(3, 700))]);
+        let singles = singles(&[fight], &[(3000, vec![window(1., 1.2)])], &[]);
+        assert_eq!((singles.attacks[0].hit.some, singles.others), (0, 2));
+    }
+
+    #[test]
+    fn a_blow_only_stands_out_when_most_of_enough_hits_are_its_own() {
+        let mostly = |hits: &[usize]| {
+            let blows = hits.iter().map(|hits| Blow {
+                when: None,
+                hits: *hits,
+            });
+            let some = hits.iter().sum();
+            let single = Single {
+                blows: blows.collect(),
+                hit: Share { some, all: 100 },
+                ..Single::default()
+            };
+            single.mostly()
+        };
+        assert_eq!(mostly(&[2, 3]), Some(1));
+        assert_eq!(mostly(&[0, 4]), None, "too few");
+        assert_eq!(mostly(&[5, 5]), None);
+        assert_eq!(mostly(&[9]), None, "it is the only one");
+    }
+}

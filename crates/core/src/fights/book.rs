@@ -63,6 +63,7 @@ pub struct Story {
     pub uses: Vec<Use>,
     pub player: History,
     pub distances: Track,
+    pub angles: Track,
     /// Of the bosses, and of the player.
     pub stance: Track,
     pub stamina: Track,
@@ -104,6 +105,7 @@ impl Story {
         let alive = alive(&events, cast);
         let [distances, stance, stamina] = [Value::Distance, Value::Stance, Value::Stamina]
             .map(|value| Track::new(&events, value));
+        let angles = Track::angles(&events);
         let held = weapons::held(&events);
         let forced = events.iter().filter_map(|timed| match timed.event {
             Event::Changed {
@@ -139,6 +141,7 @@ impl Story {
             uses,
             player,
             distances,
+            angles,
             stance,
             stamina,
             held,

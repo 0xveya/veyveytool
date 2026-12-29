@@ -24,6 +24,10 @@ since your build.
   by 12 cm", or "Went through you" when only a roll or a jump saved you. It is
   worked out from the recorded positions and the game's own hitboxes when you
   open a boss, also for older fights, and stays when you delete their positions.
+- Boss stats lists every attack of a boss on its own, no matter which combo it comes in:
+  how often it came and hit you, and which of its hits mostly does. Open one to see what
+  you were doing at each of its hits and how often that worked. Click something you did
+  to see how only those tries went on. The list of whole combos is under "Combos".
 - Two pictures of each attack in the list of Boss stats: how the boss winds up for it,
   at the moment that looks the least like its other attacks, and its first hit with the
   path of the weapon or of what is thrown.

@@ -125,6 +125,7 @@ impl Desktop {
             scope: Scope::Custom(id),
             slot: Slot::Notes,
             title: "Notes".into(),
+            lead: None,
             controls: None,
             focus: None,
             host: Host::Custom(id),

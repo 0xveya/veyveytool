@@ -355,8 +355,9 @@ pub struct Tried {
     pub threats: Vec<Threat>,
     /// Hits that none of the parts explains.
     pub other: Option<Hit>,
-    /// All of its hits, as places among all contacts of the fight that hit the player.
-    pub struck: Vec<usize>,
+    /// All of its hits, as places among all contacts of the fight that hit the player, with
+    /// the place of the part that did it.
+    pub struck: Vec<(usize, Option<usize>)>,
     /// Whether something else began before the last attack was over with its parts.
     pub cut: bool,
 }
@@ -448,13 +449,11 @@ pub fn tried<'a>(fight: Fight, moves: impl Fn(u32) -> Option<&'a Moves>) -> Vec<
             touched(events, attacker, threat, &window.attacks)
         });
         let one = &mut tried[one];
-        one.struck.push(nth);
-        let hit = match named {
-            Some((_, place)) => &mut one.threats[place].hit,
-            None => match one.threats.iter_mut().rfind(|threat| begun(threat)) {
-                Some(threat) => &mut threat.hit,
-                None => &mut one.other,
-            },
+        let part = last.map(|(_, place)| place);
+        one.struck.push((nth, part));
+        let hit = match part {
+            Some(place) => &mut one.threats[place].hit,
+            None => &mut one.other,
         };
         Hit::add(hit, caught.unwrap_or(*at), contact.damage, swing);
     }
@@ -765,7 +764,10 @@ mod tests {
         );
         let tried = tried(fight(&events, &uses), |_| Some(&moves));
         assert_eq!(hits(&tried), [vec![(0, 0, 100)], vec![(0, 0, 100)]]);
-        assert_eq!([&tried[0].struck, &tried[1].struck], [&[0], &[1]]);
+        assert_eq!(
+            [&tried[0].struck, &tried[1].struck],
+            [&[(0, Some(0))], &[(1, Some(0))]]
+        );
     }
 
     #[test]

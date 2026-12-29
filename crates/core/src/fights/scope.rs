@@ -63,7 +63,7 @@ impl Filters {
         }
     }
 
-    /// Whether an attack that began at `at` counts.
+    /// Whether something counts that the boss did at `at`.
     pub(super) fn has_use(&self, entry: &Entry, at: Ticks) -> bool {
         let is_held = |weapon| entry.story.held(at).weapons().any(|one| one == weapon);
         self.has(entry) && self.weapon.is_none_or(is_held)
@@ -86,6 +86,14 @@ impl Scope {
                 Company::Together => entry.story.has_company(one),
                 Company::Alone => !entry.story.has_company(one),
             }
+    }
+
+    /// Whether being hit at `at` counts in one of the fights.
+    pub(super) fn has_hit(&self, place: usize, entry: &Entry, at: Ticks) -> bool {
+        self.fights.get(place) == Some(&true)
+            && self.filters.until(entry).is_some_and(|until| at <= until)
+            && self.filters.has_use(entry, at)
+            && self.phase.is_none_or(|phase| phase == entry.phase(at))
     }
 
     /// How many attacks there are for which it counts what the player did.

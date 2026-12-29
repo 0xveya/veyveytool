@@ -50,6 +50,10 @@ pub(super) struct Kept {
     #[serde(default)]
     pub sort: Sort,
     #[serde(default)]
+    pub combos: bool,
+    #[serde(default)]
+    pub single_sort: singles::Sort,
+    #[serde(default)]
     pub orders: HashMap<i64, punishes::Order>,
     #[serde(default)]
     pub smallest_gap: punishes::Gap,
@@ -328,7 +332,7 @@ fn bar(entry: &Entry, measure: Measure, top: Ticks) -> Bar {
 impl Desktop {
     pub(super) fn attempts_controls(&self, cx: &Context<Self>) -> AnyElement {
         let state = &self.fights;
-        let folded = state.folded && state.foldable;
+        let folded = state.is_folded() && state.foldable;
         let fold = div().child(
             self.button("fights-fold", "", Action::Fights(Edit::Fold), true, cx)
                 .ghost()
@@ -483,7 +487,7 @@ impl Desktop {
         context: FeatureContext,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if self.fights.folded && self.fights.foldable {
+        if self.fights.is_folded() && self.fights.foldable {
             return div().into_any_element();
         }
         let Some(book) = self.fights.book.clone() else {
