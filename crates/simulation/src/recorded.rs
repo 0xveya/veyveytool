@@ -6,7 +6,7 @@ use crate::{
     swings::{self, Figure, Files, Frame, Strike, striking, turn_on},
     turning::{Turn, Turning},
 };
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use std::ops::RangeInclusive;
 use veyveytool_fights::{
     Ticks,
@@ -84,6 +84,8 @@ pub struct Posed {
     /// What it hits with, or will hit with next in its animation.
     pub weapons: Vec<Weapon>,
     pub player: [Capsule; PARTS.len()],
+    /// Where the player stands.
+    pub feet: Vec3,
     /// Everyone and everything else, by their numbers.
     pub others: Vec<(u32, Vec3)>,
 }
@@ -164,12 +166,122 @@ pub fn posed(
             turns,
             weapons,
             player: player.body(files),
+            feet: player.place,
             others: others
                 .map(|row| (row.thing, figure(row).place - moved))
                 .collect(),
         })
     });
     frames.collect()
+}
+
+/// How often a [`Track`] has a place: as often as the game has a frame of an animation.
+const STEPS: f32 = 30.;
+const SECOND: f32 = 10_000_000.;
+
+/// Where the player was during an attack, seen by the boss: how far to its right and how far
+/// ahead of it, in metres. It goes by the time of the animation. After the attack it is seen
+/// from where the boss was at the end of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Track {
+    /// When it begins, in steps of the animation.
+    first: usize,
+    places: Vec<Vec2>,
+    /// Each time that something hit the player, with the time of the animation and where
+    /// they were.
+    hits: Vec<(Ticks, f32, Vec2)>,
+}
+
+/// An attack to follow the player in.
+#[derive(Clone, Copy, Debug)]
+pub struct Span {
+    pub animation: u32,
+    pub from: Ticks,
+    /// When the boss did something else.
+    pub until: Ticks,
+    /// How long to go on, as something that was shot can still fly.
+    pub over: Ticks,
+}
+
+impl Track {
+    /// `frames` are all of the fight, and `hits` is when the player was hit in it.
+    pub fn new(frames: &[Seen], span: Span, hits: &[Ticks]) -> Option<Self> {
+        let begun = frames.partition_point(|seen| seen.at < span.from);
+        let frames = &frames[begun..];
+        let is_it = |seen: &&Seen| seen.at < span.until && seen.boss.animation == span.animation;
+        let begun = frames.iter().position(|seen| is_it(&seen))?;
+        let frames = &frames[begun..];
+        let during = frames.iter().take_while(is_it).count();
+        let last = &frames[during - 1];
+        let later = frames[during..].iter().map(|seen| {
+            let time = last.boss.time + (seen.at - last.at) as f32 / SECOND;
+            (seen, time, &last.boss)
+        });
+        let during = frames[..during].iter();
+        let during = during.map(|seen| (seen, seen.boss.time, &seen.boss));
+        let all = during.chain(later);
+        let all = all.take_while(|(seen, ..)| seen.at <= span.over);
+        let all = all.map(|(seen, time, boss)| (seen.at, time, boss.sees(seen.player.place)));
+        let all: Vec<(Ticks, f32, Vec2)> = all.collect();
+
+        let first = (all[0].1 * STEPS).ceil() as usize;
+        let mut places: Vec<Vec2> = Vec::new();
+        let mut before = all[0];
+        for &now in &all {
+            loop {
+                let next = (first + places.len()) as f32 / STEPS;
+                if next > now.1 {
+                    break;
+                }
+                let long = now.1 - before.1;
+                let part = if long > 0. {
+                    (next - before.1) / long
+                } else {
+                    1.
+                };
+                places.push(before.2.lerp(now.2, part.clamp(0., 1.)));
+            }
+            before = now;
+        }
+        // A hit is noted a bit before the frame in which it shows.
+        let hits = hits
+            .iter()
+            .filter(|hit| (span.from..=span.over).contains(*hit));
+        let hits = hits.filter_map(|&hit| {
+            let (_, time, place) = all.iter().find(|(at, ..)| *at >= hit)?;
+            Some((hit, *time, *place))
+        });
+        Some(Self {
+            first,
+            places,
+            hits: hits.collect(),
+        })
+    }
+
+    /// Where the player was at some time of the animation. `None` before and after all that
+    /// was recorded of it.
+    pub fn at(&self, time: f32) -> Option<Vec2> {
+        /// Seconds until an animation is seen for the first time.
+        const LATE: f32 = 0.1;
+        let first = self.first as f32 / STEPS;
+        if time < first {
+            return self
+                .places
+                .first()
+                .filter(|_| first - time <= LATE)
+                .copied();
+        }
+        let step = time * STEPS - self.first as f32;
+        let place = self.places.get(step as usize)?;
+        let next = self.places.get(step as usize + 1).unwrap_or(place);
+        Some(place.lerp(*next, step.fract()))
+    }
+
+    /// The time of the animation at which a hit shows, with where the player was.
+    pub fn hit(&self, at: Ticks) -> Option<(f32, Vec2)> {
+        let hit = self.hits.iter().find(|(hit, ..)| *hit == at);
+        hit.map(|&(_, time, place)| (time, place))
+    }
 }
 
 #[cfg(test)]
@@ -228,6 +340,68 @@ mod tests {
         );
         // It can't be compared with places in another part of the map.
         assert_eq!(from(20, 8), None);
+    }
+
+    #[test]
+    fn a_track_is_what_the_boss_sees_of_the_player() {
+        use std::f32::consts::PI;
+        const ATTACK: u32 = 3000;
+        let seen = |at: Ticks, animation, boss: [f32; 3], player: [f32; 2]| {
+            let [x, z, facing] = boss;
+            let figure = |x, z| Figure {
+                place: Vec3::new(x, 0., z),
+                ..Figure::default()
+            };
+            Seen {
+                at: at * 1_000_000,
+                boss: Figure {
+                    facing,
+                    animation,
+                    // It was somewhere else in the animation before when it began.
+                    time: at as f32 / 10. - 0.1,
+                    ..figure(x, z)
+                },
+                player: figure(player[0], player[1]),
+                moved: Vec3::ZERO,
+            }
+        };
+        let frames = [
+            seen(0, 0, [0., 0., 0.], [9., 9.]),
+            // It looks along `z`, where `x` is to the right as the coordinates are
+            // left-handed. The player walks past it on that side.
+            seen(1, ATTACK, [0., 0., 0.], [2., 3.]),
+            seen(2, ATTACK, [0., 0., 0.], [2., 1.]),
+            // It turns towards them.
+            seen(3, ATTACK, [0., 0., PI / 2.], [2., 1.]),
+            // The next attack takes it somewhere else.
+            seen(4, 3001, [50., 0., 0.], [3., 1.]),
+            seen(5, 3001, [60., 0., 0.], [4., 1.]),
+        ];
+        let span = Span {
+            animation: ATTACK,
+            from: 0,
+            until: 4_000_000,
+            over: 4_500_000,
+        };
+        // Noted right before the third frame of the attack, in which they are ahead.
+        let hit = 2_900_000;
+        let track = Track::new(&frames, span, &[hit, 6_000_000]).unwrap();
+        let is = |place: Option<Vec2>, x: f32, y: f32| {
+            assert!(
+                place.is_some_and(|place| place.distance(Vec2::new(x, y)) < 1e-4),
+                "{place:?} isn't at {x} {y}"
+            );
+        };
+        is(track.at(0.), 2., 3.);
+        is(track.at(0.05), 2., 2.);
+        is(track.at(0.1), 2., 1.);
+        is(track.at(0.2), -1., 2.);
+        is(track.at(0.3), -1., 3.);
+        assert_eq!(track.at(0.4), None);
+        let (time, place) = track.hit(hit).unwrap();
+        assert!((time - 0.2).abs() < 1e-5);
+        is(Some(place), -1., 2.);
+        assert_eq!(track.hit(6_000_000), None);
     }
 
     /// A boss that hits with a ball at its feet from 0.1 s on, and swings again at 0.5 s.

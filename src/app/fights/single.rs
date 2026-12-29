@@ -149,6 +149,35 @@ pub(super) fn stretch((from, until): (f32, f32)) -> Div {
     div().absolute().left(relative(from)).w(relative(width))
 }
 
+/// Where something hit the player, on a track.
+#[cfg(feature = "viewer3d")]
+pub(super) fn hit_mark(at: f32) -> Div {
+    let mark = div().absolute().left(relative(at)).ml(px(-1.)).w(px(3.));
+    mark.top_0().h_full().bg(BAD.rgb())
+}
+
+/// When the player began what they did at a blow in each of these tries, under it. What they
+/// began before the attack isn't there.
+fn begun(attack: &Single, row: &Row, blow: usize, scale: Scale) -> Vec<Div> {
+    let steps = row.tries.iter().filter_map(|place| {
+        let mut steps = attack.tries[*place].steps.iter();
+        steps.find(|step| step.blow == blow)
+    });
+    let steps = steps.filter(|step| step.from >= 0.);
+    let mut steps: Vec<_> = steps.map(|step| (step.hit, step.from)).collect();
+    // Those that were hit are over the others.
+    steps.sort_by_key(|(is_hit, _)| *is_hit);
+    let marks = steps.into_iter().map(|(is_hit, from)| {
+        let (at, _) = scale.place(from, from);
+        let mark = div().absolute().left(relative(at)).w(px(1.)).bottom_0();
+        match is_hit {
+            true => mark.h(dp(7.)).bg(BAD.rgb()),
+            false => mark.h(dp(5.)).bg(TEXT.alpha(0x60)),
+        }
+    });
+    marks.collect()
+}
+
 /// Something the player did, or what those columns are called, with its track between.
 fn line(name: impl IntoElement, track: Option<Div>, tries: Div, hits: Div) -> Div {
     row()
@@ -690,9 +719,12 @@ impl Desktop {
                         true => did.top(dp(9.)).h(dp(12.)).rounded(dp(3.)).opacity(0.8),
                         false => did.top(dp(14.)).h(dp(2.)).opacity(0.5),
                     };
+                    let begun = (on && one.what.doing.is_timed())
+                        .then(|| begun(attack, one, block.blow, scale));
                     div()
                         .children(blows(block.blow).map(|blow| blow.top_0().h_full()))
                         .child(did.bg(TEXT.rgb()))
+                        .children(begun.into_iter().flatten())
                         .children(now.map(|now| {
                             let line = div().absolute().left(relative(now)).w(px(1.));
                             line.h_full().bg(TEXT.alpha(0x80))

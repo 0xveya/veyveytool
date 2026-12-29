@@ -342,7 +342,7 @@ impl Story {
     }
 
     /// Contacts that count as the player being hit.
-    pub(super) fn taken(&self) -> impl Iterator<Item = (Ticks, &Contact)> {
+    pub fn taken(&self) -> impl Iterator<Item = (Ticks, &Contact)> {
         self.events.iter().filter_map(|timed| match &timed.event {
             Event::Contact(contact) if contact.hits_player() => Some((timed.at, contact)),
             _ => None,

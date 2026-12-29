@@ -136,6 +136,62 @@ pub fn sweeps(
     sweeps
 }
 
+/// Something that hits, from one end to the other at a moment.
+#[derive(Clone, Copy, Debug)]
+pub struct Blade {
+    /// In seconds.
+    pub at: f32,
+    /// From where the enemy began.
+    pub ends: [Vec3; 2],
+    /// How far around them it hits.
+    pub radius: f32,
+}
+
+/// In how many steps something that hits this far around it can go from one place to another
+/// without gaps between them.
+pub fn steps(from: &[Vec3; 2], to: &[Vec3; 2], radius: f32) -> usize {
+    const MOST: f32 = 64.;
+    let far = from[0].distance(to[0]).max(from[1].distance(to[1]));
+    (far / (radius * 0.4).max(0.01)).ceil().clamp(1., MOST) as usize
+}
+
+/// Where the weapons of an enemy are while these events of an animation hit, so close together
+/// that there are no gaps between them.
+pub fn blades(
+    model: &Model,
+    motion: &Animation,
+    hits: &[Event],
+    variation: Option<i32>,
+) -> Vec<Blade> {
+    let mut blades = Vec::new();
+    for hit in hits {
+        let one = std::slice::from_ref(hit);
+        // Some events have no end, but the animation has.
+        let end = hit.end.min(motion.duration).max(hit.start);
+        for shape in shapes(model, motion, one, hit.start, variation) {
+            let shape = [shape];
+            let [(.., radius)] = shape;
+            let mut before: Option<(f32, Vec<[Vec3; 2]>)> = None;
+            for (at, now) in weapons(model, motion, &shape, hit.start..end) {
+                let (last, earlier) = before.unwrap_or_else(|| (at, now.clone()));
+                for (from, to) in earlier.iter().zip(&now) {
+                    let steps = steps(from, to, radius);
+                    blades.extend((1..=steps).map(|step| {
+                        let part = step as f32 / steps as f32;
+                        Blade {
+                            at: last + (at - last) * part,
+                            ends: [0, 1].map(|end| from[end].lerp(to[end], part)),
+                            radius,
+                        }
+                    }));
+                }
+                before = Some((at, now));
+            }
+        }
+    }
+    blades
+}
+
 /// Where these are at every moment of a stretch.
 fn weapons<'a>(
     model: &'a Model,

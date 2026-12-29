@@ -77,11 +77,14 @@ pub struct Try {
     pub zero: Ticks,
     /// When the boss did something else.
     pub until: Ticks,
+    /// When nothing of it could hit anymore either. What it shot can still fly after `until`.
+    pub over: Ticks,
     /// What the player was doing at each blow that came out, in order up to the first one
     /// that hit them.
     pub steps: Vec<Step>,
-    /// The place of the blow that hit them first.
+    /// The place of the blow that hit them first, and when that was.
     pub hit: Option<usize>,
+    pub landed: Option<Ticks>,
     pub fair: Fair,
     /// Whether it made the attempt fail.
     pub ended: bool,
@@ -595,6 +598,8 @@ impl Fought<'_> {
         let hit = hits.min();
         let over = threats().map(|threat| threat.span().1).max();
         let over = hit.map(|(at, _)| at).or(over).unwrap_or(until);
+        let shots = threats().filter(|threat| !threat.is_melee);
+        let shots = shots.map(|threat| threat.span().1.max(threat.when()));
         let deadly = self.entry.blame.failed();
         let is_deadly = |struck: &&(usize, Option<usize>)| Some(struck.0) == deadly;
         let deadly = tried.struck.iter().find(is_deadly);
@@ -609,8 +614,10 @@ impl Fought<'_> {
             animation: (parts, played.id),
             zero,
             until,
+            over: shots.fold(until, Ticks::max),
             steps: steps.collect(),
             hit: hit.map(|(_, part)| part),
+            landed: hit.map(|(at, _)| at),
             fair: if Bad::any(&bad.forbidden, played.at, over) {
                 Fair::Forbidden
             } else if bad.has_any(since.0, played.at) {
@@ -915,14 +922,22 @@ pub mod tests {
             ..window(0.2, 0.3)
         };
         let fight = attacked(&[(28, Hits(1, 900))]);
-        let singles = singles(&[fight], &[(3000, vec![shot, window(1., 1.2)])], &[]);
-        let single = &singles.attacks[0];
+        let moves = [(3000, vec![shot, window(1., 1.2)])];
+        let all = singles(&[fight], &moves, &[]);
+        let single = &all.attacks[0];
         let blows = single.blows.iter();
         let blows: Vec<_> = blows
             .map(|blow| ((blow.when[0].0 * 10.).round(), blow.hits))
             .collect();
         assert_eq!(blows, [(10., 0), (18., 1)]);
         assert_eq!(single.rows(&[]).len(), 1, "the swing missed them before");
+        // It still counts when the boss staggers after half a second.
+        let fight = attacked(&[(15, Plays(1, 8700)), (28, Hits(1, 900))]);
+        let all = singles(&[fight], &moves, &[]);
+        let one = &all.attacks[0].tries[0];
+        let landed = one.landed.map(|at| one.seconds(at));
+        assert_eq!((one.seconds(one.until), landed), (0.5, Some(1.8)));
+        assert!(one.over >= one.landed.unwrap(), "{one:?}");
     }
 
     #[test]

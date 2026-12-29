@@ -1,0 +1,668 @@
+//! Where the player was around the boss during an attack, seen from above. The boss looks up.
+use super::{single::BLOW, *};
+use gpui::component::{ElementExt as _, tooltip::Tooltip};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashSet,
+    rc::Rc,
+    sync::Weak,
+};
+use veyveytool_core::fights::attacks::{replies::During, single::Single};
+use veyveytool_fights::{movement, uses::attack};
+use veyveytool_inspector::model::Vec2;
+use veyveytool_simulation::{
+    courses::{Seen, together},
+    recorded::{Span, Track},
+};
+
+mod ground;
+use ground::Until;
+pub(super) use ground::{Ground, Print};
+
+const SECOND: Ticks = 10_000_000;
+/// How long the player is followed after an attack, as something that was shot can still fly.
+const FOLLOWED: Ticks = 5 * SECOND;
+/// How long a hit flashes, in seconds.
+const FLASH: f32 = 0.25;
+/// Hits come up to this long before the swing that they are from, in seconds.
+const EARLY: f32 = 0.08;
+/// How large what stands for someone is.
+const DOT: f32 = 4.;
+/// How far from a dot the pointer still means it.
+const NEAR: f32 = 9.;
+
+/// Both during an attack of a replayed combo, seen from where the boss was at a moment of it.
+pub(super) struct Leg {
+    pub steps: Vec<Step>,
+    pub ground: Option<Arc<Ground>>,
+    /// When the player was hit and where.
+    pub hits: Vec<(f32, Vec2)>,
+    /// Whether it is the attack that the replay is about.
+    pub is_it: bool,
+}
+
+/// Where both were at a moment, how far to the right and how far ahead in metres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Step {
+    /// In seconds.
+    pub at: f32,
+    pub boss: Vec2,
+    /// Which way it looks.
+    pub front: Vec2,
+    pub player: Vec2,
+}
+
+/// Where the player was in a fight during each attack, by when its animation was at 0.
+type Tracks = HashMap<Ticks, Track>;
+
+#[derive(Default)]
+pub(super) struct Map {
+    /// By the fights.
+    tracks: HashMap<i64, Tracks>,
+    is_reading: bool,
+    /// What is in view, and for what that was worked out.
+    view: Option<(ViewOf, View)>,
+    /// The try under the pointer.
+    hovered: Option<During>,
+    shown: Rc<RefCell<Shown>>,
+}
+
+struct ViewOf {
+    /// The form of the boss and the number of its attack.
+    attack: (u32, i32),
+    /// Where that is from.
+    lists: Weak<Vec<Attacks>>,
+    fights: usize,
+    has_ground: bool,
+}
+
+impl PartialEq for ViewOf {
+    fn eq(&self, other: &Self) -> bool {
+        let of = |one: &Self| (one.attack, one.fights, one.has_ground);
+        of(self) == of(other) && self.lists.ptr_eq(&other.lists)
+    }
+}
+
+/// The picture of the ground that is shown.
+#[derive(Default)]
+struct Shown {
+    of: Option<(Weak<Ground>, Until)>,
+    picture: Option<Arc<RenderImage>>,
+}
+
+/// The square that is in view.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct View {
+    middle: Vec2,
+    /// How long its sides are, in metres.
+    side: f32,
+}
+
+impl View {
+    const SIDES: std::ops::RangeInclusive<f32> = 8. ..=60.;
+    /// What is around everything in it, in metres.
+    const AROUND: f32 = 1.;
+
+    /// Has the boss and nearly all of the `places` of the player in view, and the ground as far
+    /// as it matters to them.
+    fn around(mut places: Vec<Vec2>, ground: Option<[Vec2; 2]>) -> Self {
+        /// The share of the places at each side that can be out of it.
+        const FAR: usize = 20;
+        /// What was shot flies on, but only this many times as far as the player was is shown.
+        const BEYOND: f32 = 1.5;
+        /// This much of the ground is shown however close they were, in metres.
+        const LEAST: f32 = 10.;
+        let mut points = vec![Vec2::ZERO];
+        if places.is_empty() {
+            points.extend(ground.into_iter().flatten());
+        } else {
+            let few = places.len() / FAR;
+            let mut between = |along: fn(&Vec2) -> f32| {
+                places.sort_by(|a, b| along(a).total_cmp(&along(b)));
+                [few, places.len() - 1 - few].map(|place| along(&places[place]))
+            };
+            let (across, deep) = (between(|place| place.x), between(|place| place.y));
+            points.extend([0, 1].map(|end| Vec2::new(across[end], deep[end])));
+            let far = points.iter().map(|place| place.abs().max_element());
+            let far = Vec2::splat((far.fold(0., f32::max) * BEYOND).max(LEAST));
+            let ground = ground.into_iter().flatten();
+            points.extend(ground.map(|corner| corner.clamp(-far, far)));
+        }
+        Self::holding(points)
+    }
+
+    fn holding(points: impl IntoIterator<Item = Vec2>) -> Self {
+        let (mut low, mut high) = (Vec2::ZERO, Vec2::ZERO);
+        for point in points {
+            (low, high) = (low.min(point), high.max(point));
+        }
+        let side = (high - low).max_element() + 2. * Self::AROUND;
+        Self {
+            middle: (low + high) / 2.,
+            side: side.clamp(*Self::SIDES.start(), *Self::SIDES.end()),
+        }
+    }
+
+    /// The same with these points in view, too.
+    fn with(self, points: impl IntoIterator<Item = Vec2>) -> Self {
+        let half = Vec2::splat(self.side / 2. - Self::AROUND);
+        let corners = [self.middle - half, self.middle + half];
+        Self::holding(corners.into_iter().chain(points))
+    }
+
+    /// Where a place is, as shares of the view from its top left corner.
+    fn part(&self, place: Vec2) -> Vec2 {
+        let part = (place - self.middle) / self.side;
+        Vec2::new(0.5 + part.x, 0.5 - part.y)
+    }
+
+    /// How far the rings around the boss are apart, in metres.
+    fn rings(&self) -> f32 {
+        match self.side {
+            ..22. => 2.,
+            22. ..45. => 5.,
+            _ => 10.,
+        }
+    }
+}
+
+/// What stands for a try.
+#[derive(Clone, Copy, Debug)]
+struct Dot {
+    during: During,
+    place: Vec2,
+    kind: Kind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    /// It won't hit them.
+    Missed,
+    WillHit,
+    /// It hit them there this many seconds ago.
+    Hit(f32),
+}
+
+/// What there is on the map besides the ground.
+#[derive(Default)]
+struct Drawing {
+    dots: Vec<Dot>,
+    /// Both until now, and all of it.
+    leg: Option<(Vec<Step>, Vec<Step>)>,
+    hits: Vec<(f32, Vec2)>,
+    /// Hits that are longer ago than this are from an earlier swing.
+    recent: f32,
+}
+
+/// Paints on a map that is at `bounds`.
+struct Brush<'a> {
+    view: View,
+    bounds: Bounds<Pixels>,
+    window: &'a mut Window,
+}
+
+impl Brush<'_> {
+    fn at(&self, place: Vec2) -> Point<Pixels> {
+        let part = self.view.part(place);
+        let size = self.bounds.size;
+        self.bounds.origin + point(size.width * part.x, size.height * part.y)
+    }
+
+    fn circle(&mut self, middle: Vec2, radius: Pixels, fill: Rgba, line: (Pixels, Rgba)) {
+        let corner = self.at(middle) - point(radius, radius);
+        let bounds = Bounds::new(corner, size(radius * 2., radius * 2.));
+        let (width, color) = line;
+        self.window
+            .paint_quad(quad(bounds, radius, fill, width, color, BorderStyle::Solid));
+    }
+
+    fn lines(&mut self, lines: &[&[Point<Pixels>]], width: Pixels, color: Rgba) {
+        let mut path = PathBuilder::stroke(width);
+        for line in lines.iter().filter(|line| line.len() > 1) {
+            path.move_to(line[0]);
+            for end in &line[1..] {
+                path.line_to(*end);
+            }
+        }
+        if let Ok(path) = path.build() {
+            self.window.paint_path(path, color);
+        }
+    }
+
+    fn way(&mut self, places: impl Iterator<Item = Vec2>, color: Rgba) {
+        /// What is closer together looks the same.
+        const APART: f32 = 1.5;
+        let mut line: Vec<Point<Pixels>> = Vec::new();
+        for place in places {
+            let at = self.at(place);
+            let is_far = |last: &Point<Pixels>| (at - *last).magnitude() >= f64::from(APART);
+            if line.last().is_none_or(is_far) {
+                line.push(at);
+            }
+        }
+        if line.len() > 1 {
+            self.lines(&[&line], dp(2.), color);
+        }
+    }
+
+    fn cross(&mut self, place: Vec2, ago: f32, is_recent: bool) {
+        let color = BAD.alpha(if is_recent { 0xff } else { 0x60 });
+        if ago < FLASH {
+            let part = ago / FLASH;
+            let strength = ((1. - part) * 255.) as u8;
+            let line = (dp(1.5), BAD.alpha(strength));
+            let clear = BAD.alpha(0);
+            self.circle(place, dp(6. + 10. * part), clear, line);
+        }
+        let (at, long) = (self.at(place), dp(DOT));
+        let corner = |x: f32, y: f32| at + point(long * x, long * y);
+        let one = [corner(-1., -1.), corner(1., 1.)];
+        let other = [corner(-1., 1.), corner(1., -1.)];
+        self.lines(&[&one, &other], dp(2.), color);
+    }
+
+    /// The boss, which looks to the `front`.
+    fn arrow(&mut self, place: Vec2, front: Vec2) {
+        let at = self.at(place);
+        let front = front.normalize_or(Vec2::Y);
+        let corner = |right: f32, ahead: f32| {
+            let way = front * ahead + Vec2::new(front.y, -front.x) * right;
+            at + point(dp(way.x), dp(-way.y))
+        };
+        let mut path = PathBuilder::fill();
+        path.move_to(corner(0., 10.));
+        path.line_to(corner(7., -7.));
+        path.line_to(corner(0., -3.));
+        path.line_to(corner(-7., -7.));
+        path.close();
+        if let Ok(path) = path.build() {
+            self.window.paint_path(path, TEXT.rgb());
+        }
+    }
+
+    fn rings(&mut self) {
+        let apart = self.view.rings();
+        let metre = self.bounds.size.width / self.view.side;
+        for radius in rings(&self.view) {
+            let line = (px(1.), BORDER_STRONG.alpha(0x90));
+            let clear = BORDER_STRONG.alpha(0);
+            self.circle(Vec2::ZERO, metre * radius * apart, clear, line);
+        }
+    }
+
+    fn ground(&mut self, ground: &Arc<Ground>, until: &Until, shown: &mut Shown) {
+        let of = Arc::downgrade(ground);
+        let is_there = |(other, shown): &(Weak<Ground>, Until)| other.ptr_eq(&of) && shown == until;
+        if !shown.of.as_ref().is_some_and(is_there) {
+            let picture = ground.picture(until, BLOW);
+            if let Some(old) = std::mem::replace(&mut shown.picture, picture) {
+                let _ = self.window.drop_image(old);
+            }
+            shown.of = Some((of, until.clone()));
+        }
+        if let Some(picture) = &shown.picture {
+            let [low, high] = ground.area();
+            let corner = self.at(Vec2::new(low.x, high.y));
+            let bounds = Bounds::from_corners(corner, self.at(Vec2::new(high.x, low.y)));
+            // Its outermost cells are empty. At its very edge the pictures that are beside it on
+            // the graphics card would shine through.
+            let edge = bounds.size.width / ground.across() as f32;
+            let mask = ContentMask {
+                bounds: bounds.inset(edge),
+            };
+            self.window.with_content_mask(Some(mask), |window| {
+                let corners = Corners::default();
+                let _ = window.paint_image(bounds, bounds, corners, picture.clone(), 0, false);
+            });
+        }
+    }
+
+    fn drawing(&mut self, drawing: &Drawing, hovered: Option<During>) {
+        let player = ACCENT.get();
+        let strong = |color: u32| rgba((color << 8) | 0xff);
+        if let Some((passed, all)) = &drawing.leg {
+            self.way(all.iter().map(|step| step.boss), TEXT.alpha(0x30));
+            self.way(
+                all.iter().map(|step| step.player),
+                rgba((player << 8) | 0x40),
+            );
+            self.way(passed.iter().map(|step| step.boss), TEXT.alpha(0xb0));
+            self.way(passed.iter().map(|step| step.player), strong(player));
+            if let Some(now) = passed.last().or(all.first()) {
+                self.arrow(now.boss, now.front);
+                let line = (dp(1.), BG.rgb());
+                self.circle(now.player, dp(DOT + 1.), strong(player), line);
+            }
+        } else {
+            self.arrow(Vec2::ZERO, Vec2::Y);
+        }
+        // What hits is over the others.
+        let misses = |dot: &&Dot| dot.kind == Kind::Missed;
+        let dots = drawing.dots.iter();
+        for dot in dots.clone().filter(misses) {
+            let none = (px(0.), rgba(0));
+            self.circle(dot.place, dp(DOT), TEXT.alpha(0x90), none);
+        }
+        for dot in dots.clone().filter(|dot| !misses(dot)) {
+            match dot.kind {
+                Kind::Hit(ago) => self.cross(dot.place, ago, ago <= drawing.recent),
+                _ => {
+                    let line = (dp(1.5), BAD.rgb());
+                    self.circle(dot.place, dp(DOT), BAD.alpha(0), line);
+                }
+            }
+        }
+        for (ago, place) in &drawing.hits {
+            self.cross(*place, *ago, *ago <= drawing.recent);
+        }
+        let mut dots = dots;
+        if let Some(dot) = dots.find(|dot| Some(dot.during) == hovered) {
+            let line = (dp(1.5), TEXT.rgb());
+            self.circle(dot.place, dp(DOT + 3.), TEXT.alpha(0), line);
+        }
+    }
+}
+
+/// The rings that can be in view, by their numbers.
+fn rings(view: &View) -> impl Iterator<Item = f32> + use<> {
+    let far = view.middle.abs() + view.side / 2.;
+    let count = (far.length() / view.rings()) as usize;
+    (1..=count).map(|ring| ring as f32)
+}
+
+/// Where the player was in every attack of a fight, whose movement file this is.
+fn tracks(entry: &Entry, file: &std::path::Path) -> anyhow::Result<Tracks> {
+    let bytes = std::fs::read(file).with_context(|| format!("Read {}", file.display()))?;
+    let movement = movement::read(&bytes)?;
+    let hits: Vec<Ticks> = entry.story.taken().map(|(at, _)| at).collect();
+    let mut frames: HashMap<u32, Vec<Seen>> = HashMap::new();
+    let mut tracks = Tracks::new();
+    for one in &entry.story.uses {
+        let frames = frames.entry(one.thing);
+        let frames = frames.or_insert_with(|| together(&movement, one.thing));
+        let attacks = one.animations.iter();
+        for played in attacks.filter(|played| attack(played.id).is_some()) {
+            let until = one.over(played);
+            let span = Span {
+                animation: played.id as u32,
+                from: played.at,
+                until,
+                over: until + FOLLOWED,
+            };
+            if let Some(track) = Track::new(frames, span, &hits) {
+                tracks.insert(played.zero(), track);
+            }
+        }
+    }
+    Ok(tracks)
+}
+
+impl Map {
+    /// Where the player was in a try at some time of the attack. `None` when that isn't known
+    /// or nothing of it can hit anymore.
+    fn dot(&self, attack: &Single, during: During, time: f32) -> Option<Dot> {
+        let one = attack.during(during);
+        let track = self.tracks.get(&one.fight)?.get(&one.zero)?;
+        let hit = one.landed.and_then(|at| track.hit(at));
+        let (place, kind) = match hit {
+            Some((at, place)) if time >= at => (place, Kind::Hit(time - at)),
+            Some(_) => (track.at(time)?, Kind::WillHit),
+            None if time > one.seconds(one.over) => return None,
+            None => (track.at(time)?, Kind::Missed),
+        };
+        Some(Dot {
+            during,
+            place,
+            kind,
+        })
+    }
+
+    /// The time of the animation at which a try hit the player.
+    pub(super) fn landed(&self, attack: &Single, during: During) -> Option<f32> {
+        let one = attack.during(during);
+        let at = one.landed?;
+        let track = self.tracks.get(&one.fight);
+        let hit = track.and_then(|tracks| tracks.get(&one.zero)?.hit(at));
+        Some(hit.map_or_else(|| one.seconds(at), |(time, _)| time))
+    }
+
+    /// Has all of an attack in view, whatever is chosen of it.
+    fn view(&mut self, of: ViewOf, attack: &Single, ground: Option<&Ground>) -> View {
+        if let Some((_, view)) = self.view.as_ref().filter(|(last, _)| *last == of) {
+            return *view;
+        }
+        let blows = attack.blows.iter().filter_map(|blow| blow.when.first());
+        let blows: Vec<f32> = blows.map(|(from, _)| *from).collect();
+        let tracked = &*self;
+        let places = (0..attack.tries.len()).flat_map(|place| {
+            let dot = move |time: &f32| tracked.dot(attack, During::Try(place), *time);
+            blows.iter().filter_map(dot).map(|dot| dot.place)
+        });
+        let view = View::around(places.collect(), ground.map(Ground::area));
+        self.view = Some((of, view));
+        // It was a try of another attack.
+        self.hovered = None;
+        view
+    }
+}
+
+impl Desktop {
+    /// Reads where the player was in the fights in which that isn't known yet. Called while the
+    /// page is drawn.
+    fn read_tracks(&mut self, cx: &mut Context<Self>) {
+        let map = &self.fights.film.map;
+        let Some(book) = self.fights.book.as_ref().filter(|_| !map.is_reading) else {
+            return;
+        };
+        let wanted = book.entries.iter().filter(|entry| entry.movement.is_some());
+        let wanted = wanted.filter(|entry| !map.tracks.contains_key(&entry.id));
+        let wanted: Vec<Entry> = wanted.cloned().collect();
+        if wanted.is_empty() {
+            return;
+        }
+        let Ok(Some(fights)) = store(self.mock.is_some()) else {
+            return;
+        };
+        // Those against another boss aren't needed anymore.
+        let known: HashSet<i64> = book.entries.iter().map(|entry| entry.id).collect();
+        let map = &mut self.fights.film.map;
+        map.tracks.retain(|fight, _| known.contains(fight));
+        map.is_reading = true;
+        cx.spawn(async move |this, cx| {
+            let work = cx.background_executor().spawn(async move {
+                let read = wanted.iter().map(|entry| {
+                    let file = fights.movement_path(entry.id, entry.began_at);
+                    // One that can't be read has no dots.
+                    (entry.id, tracks(entry, &file).unwrap_or_default())
+                });
+                read.collect::<Vec<_>>()
+            });
+            let read = work.await;
+            let _ = this.update(cx, |this, cx| {
+                let map = &mut this.fights.film.map;
+                map.tracks.extend(read);
+                map.is_reading = false;
+                cx.notify();
+                cx.refresh_windows();
+            });
+        })
+        .detach();
+    }
+
+    /// The map beside the 3D, as high as that, at some time of the attack or the replay.
+    /// `ground` is what the attack by itself goes over.
+    pub(super) fn attack_map(
+        &mut self,
+        param: u32,
+        attack: &Single,
+        (height, time): (f32, f32),
+        ground: Option<Arc<Ground>>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        self.read_tracks(cx);
+        let lists = self.fights.lists.as_ref();
+        let lists = lists.map_or_else(Weak::new, Arc::downgrade);
+        let tries = match self.fights.film.replay {
+            Some(_) => Vec::new(),
+            None => self.fights.chosen_tries(),
+        };
+        let film = &mut self.fights.film;
+        let of = ViewOf {
+            attack: (param, attack.number),
+            lists,
+            fights: film.map.tracks.len(),
+            has_ground: ground.is_some(),
+        };
+        let mut view = film.map.view(of, attack, ground.as_deref());
+        let mut drawing = Drawing::default();
+        let ground = match &film.replay {
+            Some(replay) => {
+                let legs = replay.legs();
+                if let Some(it) = legs.iter().find(|leg| leg.is_it) {
+                    view = view.with(it.steps.iter().map(|step| step.player));
+                }
+                let later = legs.partition_point(|leg| leg.steps[0].at <= time);
+                legs.get(later.saturating_sub(1)).and_then(|leg| {
+                    let passed = leg.steps.partition_point(|step| step.at <= time);
+                    drawing.leg = Some((leg.steps[..passed].to_vec(), leg.steps.clone()));
+                    let hits = leg.hits.iter().filter(|(at, _)| *at <= time);
+                    drawing.hits = hits.map(|(at, place)| (time - at, *place)).collect();
+                    leg.ground.clone()
+                })
+            }
+            None => {
+                let dots = tries.iter();
+                let dots = dots.filter_map(|(during, _)| film.map.dot(attack, *during, time));
+                drawing.dots = dots.collect();
+                ground
+            }
+        };
+        let ground = ground.and_then(|ground| {
+            let until = ground.until(time)?;
+            Some((ground, until))
+        });
+        // What hit before that swing has nothing to do with it.
+        let begun = ground.as_ref().map(|(ground, until)| ground.begun(until));
+        drawing.recent = begun.map_or(f32::INFINITY, |begun| time - begun + EARLY);
+        let hovered = film.map.hovered;
+        let hovered = hovered.filter(|one| drawing.dots.iter().any(|dot| dot.during == *one));
+        let about = hovered.map(|during| {
+            let one = attack.during(during);
+            let entries = self.fights.book.iter().flat_map(|book| &book.entries);
+            let mut entries = entries.filter(|entry| entry.id == one.fight);
+            let number = entries.next().map_or(0, |entry| entry.number);
+            format!("Fight {number} at {}", clock(one.zero))
+        });
+        let places = drawing.dots.iter().map(|dot| (dot.during, dot.place));
+        let places: Vec<(During, Vec2)> = places.collect();
+        let shown = self.fights.film.map.shown.clone();
+        let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
+        let painted = bounds.clone();
+        let labels = rings(&view).filter_map(|ring| {
+            let far = ring * view.rings();
+            let part = view.part(Vec2::new(0., far));
+            let label = muted(format!("{far} m")).text_size(dp(10.));
+            let label = label
+                .absolute()
+                .left(relative(part.x))
+                .top(relative(part.y));
+            // Right above the ring.
+            (part.y > 0.06).then(|| label.ml(dp(4.)).mt(dp(-15.)))
+        });
+        div()
+            .id("fights-map")
+            .relative()
+            .size(dp(height))
+            .flex_shrink_0()
+            .rounded(px(6.))
+            .overflow_hidden()
+            .bg(SURFACE.rgb())
+            .on_prepaint(move |bounds, _, _| painted.set(bounds))
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, (), window, _| {
+                        let mut brush = Brush {
+                            view,
+                            bounds,
+                            window,
+                        };
+                        if let Some((ground, until)) = &ground {
+                            brush.ground(ground, until, &mut shown.borrow_mut());
+                        }
+                        brush.rings();
+                        brush.drawing(&drawing, hovered);
+                    },
+                )
+                .absolute()
+                .size_full(),
+            )
+            .children(labels)
+            .when_some(hovered.zip(about), |s, (during, about)| {
+                s.cursor_pointer()
+                    .tooltip(move |window, cx| Tooltip::new(about.clone()).build(window, cx))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let replay = Edit::Film(film::Change::ReplayFrom(during));
+                        this.action(Action::Fights(replay), window, cx);
+                    }))
+            })
+            .on_hover(cx.listener(|this, is_inside: &bool, _, cx| {
+                if !is_inside && this.fights.film.map.hovered.take().is_some() {
+                    cx.notify();
+                }
+            }))
+            .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
+                let bounds = bounds.get();
+                let away = |place: Vec2| {
+                    let part = view.part(place);
+                    let at = point(bounds.size.width * part.x, bounds.size.height * part.y);
+                    (e.position - bounds.origin - at).magnitude() as f32
+                };
+                let near = places.iter().map(|(during, place)| (*during, away(*place)));
+                let near = near.filter(|(_, away)| *away <= f32::from(dp(NEAR)));
+                let nearest = near.min_by(|a, b| a.1.total_cmp(&b.1));
+                let nearest = nearest.map(|(during, _)| during);
+                let map = &mut this.fights.film.map;
+                if map.hovered != nearest {
+                    map.hovered = nearest;
+                    cx.notify();
+                }
+            }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::View;
+    use veyveytool_inspector::model::Vec2;
+
+    #[test]
+    fn what_is_to_the_right_and_ahead_is_right_and_up() {
+        let view = View::holding([Vec2::new(-4., -4.), Vec2::new(4., 14.)]);
+        // 18 m high with a metre around it.
+        assert_eq!((view.middle, view.side), (Vec2::new(0., 5.), 20.));
+        assert_eq!(view.part(Vec2::ZERO), Vec2::new(0.5, 0.75));
+        assert_eq!(view.part(Vec2::new(5., 10.)), Vec2::new(0.75, 0.25));
+    }
+
+    #[test]
+    fn a_few_who_were_far_away_dont_make_everything_small() {
+        let near = (0..38).map(|nth| Vec2::new(nth as f32 / 10., 5.));
+        let far = [Vec2::new(80., 5.), Vec2::new(1., 90.)];
+        let places: Vec<Vec2> = near.chain(far).collect();
+        let view = View::around(places.clone(), None);
+        assert_eq!(view.side, 8., "the least that is shown");
+        let is_shown = |view: &View, place| {
+            let part = view.part(place);
+            part.max_element() < 1. && part.min_element() > 0.
+        };
+        assert!(places[..38].iter().all(|place| is_shown(&view, *place)));
+        // The one that is replayed has to be there.
+        let away = Vec2::new(-20., 5.);
+        assert!(!is_shown(&view, away) && is_shown(&view.with([away]), away));
+        // Maliketh's blades fly on for 50 m, but a tail that goes 8 m back can matter.
+        let ground = [Vec2::new(-2., -8.), Vec2::new(2., 50.)];
+        let view = View::around(places, Some(ground));
+        assert!(is_shown(&view, Vec2::new(0., -8.)) && view.side < 25.);
+    }
+}

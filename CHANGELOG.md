@@ -45,6 +45,9 @@ since your build.
   you and the boss were, its weapon and what it shot, through the whole combo and what
   came right after. The time bar shows its attacks, what you did and when you were hit.
   Enter replays the chosen line, Esc goes back. It needs the recorded positions.
+- A map beside the 3D in Boss stats: the ground the boss's weapon goes over, where you
+  stood during each of the chosen tries, and where it hit you. Hover a dot to see which
+  fight it is from, click it to replay that try.
 - "Boss chose" under Punishes in Boss stats: how often an Elden Ring boss decided
   what to do next during a punish. Hover it for what it could have done and how
   likely each was. A punish during which it never decides goes the same every

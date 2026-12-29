@@ -21,6 +21,8 @@ mod filters;
 mod forms;
 #[cfg(feature = "viewer3d")]
 mod gaps;
+#[cfg(feature = "viewer3d")]
+mod map;
 mod punishes;
 mod record;
 #[cfg(feature = "viewer3d")]

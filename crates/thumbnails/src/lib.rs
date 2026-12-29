@@ -15,7 +15,7 @@ use veyveytool_inspector::model::{
 use veyveytool_inspector::{Catalog, Category, Enemy, EnemyData};
 
 use swing::{Attacks, Canvas};
-pub use swing::{HOT, Sweep, sweeps};
+pub use swing::{Blade, HOT, Sweep, blades, steps, sweeps};
 
 /// Bump when rendering, framing, resolution or the background changes.
 pub const RENDERER_VERSION: u32 = 4;

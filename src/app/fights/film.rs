@@ -1,5 +1,10 @@
 //! The boss in 3D at the top of the details, doing the attack over and over.
-use super::{replay::Replay, replies::Tries, *};
+use super::{
+    map::{Ground, Map, Print},
+    replay::Replay,
+    replies::Tries,
+    *,
+};
 use crate::app::{
     inspector::{Bodies, Load, Motion},
     stage::{Bones, Clip, Hits, Pose, Stage, clip_length},
@@ -7,12 +12,13 @@ use crate::app::{
 };
 use gpui::component::{ElementExt as _, tooltip::Tooltip};
 use std::{cell::Cell, rc::Rc, sync::Weak};
-use veyveytool_core::fights::attacks::single::Single;
+use veyveytool_core::fights::attacks::{replies::During, single::Single};
 use veyveytool_inspector::{
     Event,
     model::{Animation, Camera, HitShape, Mat4, Model, Overlay, Target, Trail, Vec3, root_motion},
 };
-use veyveytool_thumbnails::{HOT, Sweep, sweeps};
+use veyveytool_simulation::swings::seen;
+use veyveytool_thumbnails::{HOT, Sweep, blades, sweeps};
 
 /// How wide it is for its height.
 pub(super) const SHAPE: f32 = 4. / 3.;
@@ -44,6 +50,8 @@ pub(in crate::app) enum Change {
     Frame,
     /// Shows these tries of the attack as they were recorded.
     Replay(Tries),
+    /// Shows those that are chosen, beginning with this one.
+    ReplayFrom(During),
     /// Goes some tries further in what is replayed.
     Step(isize),
     /// Shows the attack by itself again.
@@ -57,6 +65,8 @@ pub(in crate::app) struct Film {
     pub(super) replay: Option<Replay>,
     /// What poses the boss with this name and the player in a replay.
     pub(super) bodies: Option<(String, Bodies)>,
+    /// What is beside it.
+    pub(super) map: Map,
     /// Seconds into what is shown, a bit more than there are while its end stays.
     at: f32,
     length: f32,
@@ -101,8 +111,61 @@ struct Cut {
     /// its weapon is. Some weapons are only effects, so the model doesn't have them.
     weapons: Vec<(f32, f32, Vec<HitShape>)>,
     sweeps: Vec<Sweep>,
+    /// What it goes over.
+    ground: Option<Arc<Ground>>,
     /// Has all of it in view.
     camera: Camera,
+}
+
+/// The ground that these events of an attack go over, seen by the boss.
+fn ground(motion: &Motion, hits: &[Event], length: f32, target: Target) -> Option<Ground> {
+    const MOMENTS: f32 = 60.;
+    let variation = motion.data.enemy.behavior_variation;
+    let (model, animation) = (&motion.model, &motion.animation);
+    let blades = blades(model, animation, hits, variation).into_iter();
+    let blades = blades.filter_map(|blade| {
+        let inside = root_motion(Some(animation), blade.at).inverse();
+        // It begins on the ground.
+        let ends = blade.ends.map(|end| (seen(&inside, end), end.y));
+        Print::new(blade.at, ends, blade.radius)
+    });
+    let mut prints: Vec<Print> = blades.collect();
+    // Where each shot is, and where it was shot.
+    let mut before: Vec<(Vec3, Option<Vec3>)> = Vec::new();
+    for moment in 0..=(length * MOMENTS) as usize {
+        let time = moment as f32 / MOMENTS;
+        let out = model.active_at(hits, Some(animation), time, variation, target, None);
+        let root = root_motion(Some(animation), time);
+        let inside = root.inverse();
+        let place = |place: Vec3| (seen(&inside, place), place.y);
+        // Those that are gone fade.
+        let blasts = out.blasts.iter().filter(|blast| blast.alpha >= 1.);
+        let now = blasts.map(|blast| {
+            let center = root.transform_point3(blast.center);
+            let from = blast.from.map(|from| root.transform_point3(from));
+            // It was over everything since the last moment.
+            let last = from.map(|from| came_from(&before, from, center));
+            let ends = [last.unwrap_or(center), center].map(place);
+            prints.extend(Print::new(time, ends, blast.radius));
+            (center, from)
+        });
+        before = now.collect();
+    }
+    Ground::new(prints)
+}
+
+/// Where something that was shot at `from` and is at `center` was, out of the shots that there
+/// were `before`. Several can be shot from one place, and each goes its own way.
+fn came_from(before: &[(Vec3, Option<Vec3>)], from: Vec3, center: Vec3) -> Vec3 {
+    let way = |to: Vec3| (to - from).normalize_or_zero();
+    let same = |other: &Vec3| other.abs_diff_eq(from, 1e-3);
+    let ours = before
+        .iter()
+        .filter(|(_, from)| from.as_ref().is_some_and(same));
+    let along = |place: &Vec3| way(*place).dot(way(center));
+    let ours = ours.map(|(place, _)| *place);
+    ours.max_by(|one, other| along(one).total_cmp(&along(other)))
+        .unwrap_or(from)
 }
 
 /// How much of the distance to the camera the ground goes in every direction.
@@ -205,10 +268,11 @@ impl Cut {
             }
         }
         Self {
-            hits,
             target,
             weapons,
             sweeps,
+            ground: ground(motion, &hits, length, target).map(Arc::new),
+            hits,
             camera: framing(camera, points),
         }
     }
@@ -250,6 +314,7 @@ impl Default for Film {
             reel: None,
             replay: None,
             bodies: None,
+            map: Map::default(),
             at: 0.,
             length: 0.,
             start: 0.,
@@ -401,13 +466,11 @@ impl Desktop {
         let plays = self.is_film_playing();
         let film = &mut self.fights.film;
         match change {
-            Change::Replay(tries) => match self.fights.replay(&tries) {
-                true => self.fights.film.set_playing(true),
-                false => {
-                    let gone = "Nothing was kept of where everyone was in these fights";
-                    self.set_status(gone.into(), true);
-                }
-            },
+            Change::Replay(tries) => self.begin_tries(&tries, None),
+            Change::ReplayFrom(first) => {
+                let tries = self.fights.chosen_tries();
+                self.begin_tries(&tries, Some(first));
+            }
             Change::Play => film.set_playing(!plays),
             Change::Frame => film.frame(),
             Change::Step(by) => film.step_replay(by),
@@ -417,8 +480,17 @@ impl Desktop {
         }
     }
 
-    /// The attack in 3D over its time bar, which is `length` seconds long if that is known,
-    /// in a pane of this width and height.
+    fn begin_tries(&mut self, tries: &Tries, first: Option<During>) {
+        if self.fights.replay(tries, first) {
+            self.fights.film.set_playing(true);
+        } else {
+            let gone = "Nothing was kept of where everyone was in these fights";
+            self.set_status(gone.into(), true);
+        }
+    }
+
+    /// The attack in 3D and on the map over their time bar, in a pane of this width and
+    /// height.
     pub(super) fn film_view(
         &mut self,
         (context, param): (FeatureContext, u32),
@@ -437,14 +509,16 @@ impl Desktop {
         let book = self.fights.book.clone()?;
         let wanted = self.wanted_boss(context, &book)?;
         let view = || {
-            let view = div().w_full().h(dp(height)).flex_shrink_0().relative();
+            let view = div().flex_1().min_w_0().h(dp(height)).relative();
             view.rounded(px(6.)).bg(SURFACE.rgb())
         };
         let motion = match self.boss_motion(wanted, param, attack.fullest(), cx)? {
             Load::Ready(motion) => motion,
             Load::Loading => {
                 let loading = muted("Loading…").absolute().bottom_2().left_3();
-                return Some(framed(view().child(loading)).into_any_element());
+                let map = self.attack_map(param, attack, (height, 0.), None, cx);
+                let both = row().gap_2().child(view().child(loading)).child(map);
+                return Some(framed(both).into_any_element());
             }
             Load::Failed(error) => {
                 let problem = muted(format!("No 3D model: {error}"));
@@ -452,7 +526,7 @@ impl Desktop {
             }
         };
         if let Err(elsewhere) = self.claim_view(Viewport::Attack(context.game), window, cx) {
-            return Some(framed(view().child(elsewhere)).into_any_element());
+            return Some(framed(row().child(view().child(elsewhere))).into_any_element());
         }
         let length = single::length(attack).unwrap_or_else(|| {
             let animations = motion.data.tae.iter().flat_map(|tae| {
@@ -503,11 +577,30 @@ impl Desktop {
             None => {
                 let marks = single::blow_marks(attack).map(IntoElement::into_any_element);
                 let track = single::time_track().into_any_element();
-                self.time_bar(bar, [track].into_iter().chain(marks), cx)
+                let marks = [track].into_iter().chain(marks);
+                self.time_bar(bar, marks.chain(self.hit_marks(attack, length)), cx)
             }
         };
-        let view = framed(surface.children(steps).children(reset)).child(bar);
-        Some(view.into_any_element())
+        let film = &self.fights.film;
+        let (time, ground) = (film.time(), film.cut().and_then(|cut| cut.ground.clone()));
+        let map = self.attack_map(param, attack, (height, time), ground, cx);
+        let both = row().gap_2().child(surface.children(steps).children(reset));
+        Some(framed(both.child(map)).child(bar).into_any_element())
+    }
+
+    /// When each of the chosen tries hit the player, on a bar that is `length` seconds long.
+    fn hit_marks(&self, attack: &Single, length: f32) -> Vec<AnyElement> {
+        let tries = self.fights.chosen_tries().into_iter();
+        let hits = tries.filter_map(|(during, _)| self.fights.film.map.landed(attack, during));
+        let hits = hits.filter(|at| (0. ..=length).contains(at)).enumerate();
+        let marks = hits.map(|(nth, at)| {
+            let about = format!("Hit you at {at:.2} s");
+            single::hit_mark(at / length)
+                .id(("film-hit", nth))
+                .tooltip(move |window, cx| Tooltip::new(about.clone()).build(window, cx))
+                .into_any_element()
+        });
+        marks.collect()
     }
 
     /// Works out what it takes to show an attack, if it is another one than before.

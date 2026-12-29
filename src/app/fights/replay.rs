@@ -1,8 +1,9 @@
 //! Recorded tries of an attack, replayed in 3D with the whole combo that each was a part of.
 use super::{
     film::Film,
+    map::Leg,
     replies::{Tries, tries_of},
-    single::{BLOW, stretch},
+    single::{BLOW, hit_mark, stretch},
     *,
 };
 use crate::app::{
@@ -21,6 +22,7 @@ use veyveytool_fights::{
 };
 use veyveytool_inspector::model::{Camera, Overlay};
 
+mod plan;
 mod scene;
 use scene::{Colors, Recording, Scene};
 
@@ -93,6 +95,11 @@ impl Replay {
         self.read.as_ref()?.1.as_ref().ok()
     }
 
+    /// Both from above during each attack.
+    pub(super) fn legs(&self) -> &[Leg] {
+        self.shown().map_or(&[], |take| &take.scene.legs)
+    }
+
     pub(super) fn camera(&self) -> Option<Camera> {
         Some(self.shown()?.scene.camera)
     }
@@ -132,7 +139,7 @@ impl Replay {
 impl FightsState {
     /// The tries of what is chosen in the table that the keyboard goes through, or all of them
     /// if there is nothing to choose from.
-    fn chosen_tries(&self) -> Tries {
+    pub(super) fn chosen_tries(&self) -> Tries {
         let Some(attack) = self.single() else {
             return Vec::new();
         };
@@ -164,29 +171,32 @@ impl FightsState {
         entries.find(|entry| entry.id == fight && entry.movement.is_some())
     }
 
-    /// Replays some tries, the newest one first. Says whether there are any to replay.
-    pub(super) fn replay(&mut self, tries: &Tries) -> bool {
+    /// Replays some tries, beginning with one of them or the newest one. Says whether there are
+    /// any to replay.
+    pub(super) fn replay(&mut self, tries: &Tries, first: Option<During>) -> bool {
         let Some(attack) = self.single() else {
             return false;
         };
         let tries = tries.iter().rev().filter_map(|&(during, until)| {
             let one = attack.during(during);
             self.recorded(one.fight)?;
-            Some(Recorded {
+            let recorded = Recorded {
                 fight: one.fight,
                 place: one.place,
                 nth: one.nth,
                 until,
-            })
+            };
+            Some((during, recorded))
         });
-        let tries: Vec<Recorded> = tries.collect();
+        let (those, tries): (Vec<During>, Vec<Recorded>) = tries.unzip();
         if tries.is_empty() {
             return false;
         }
+        let place = first.and_then(|first| those.iter().position(|one| *one == first));
         let before = self.film.replay.take();
         self.film.replay = Some(Replay {
             tries,
-            place: 0,
+            place: place.unwrap_or(0),
             is_reading: before.as_ref().is_some_and(|before| before.is_reading),
             read: before.and_then(|before| before.read),
         });
@@ -194,7 +204,7 @@ impl FightsState {
     }
 
     pub(super) fn replay_chosen(&mut self) -> bool {
-        self.has_replays() && self.replay(&self.chosen_tries())
+        self.has_replays() && self.replay(&self.chosen_tries(), None)
     }
 
     /// Goes on with what was chosen now, if something is replayed.
@@ -439,15 +449,8 @@ impl Desktop {
         let hits = recap.hits.iter().enumerate().map(|(nth, hit)| {
             let (at, _) = place(*hit, *hit);
             let time = format!("Hit you at {:.2} s", seconds(recap.from, *hit));
-            div()
+            hit_mark(at)
                 .id(("film-hit", nth))
-                .absolute()
-                .left(relative(at))
-                .ml(px(-1.))
-                .w(px(3.))
-                .top_0()
-                .h_full()
-                .bg(BAD.rgb())
                 .tooltip(move |window, cx| Tooltip::new(time.clone()).build(window, cx))
                 .into_any_element()
         });

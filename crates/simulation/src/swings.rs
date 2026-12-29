@@ -4,7 +4,7 @@ use crate::{
     capsule::Capsule,
     turning::{self, Turn, Turning},
 };
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat4, Quat, Vec2, Vec3};
 use std::collections::HashMap;
 use veyveytool_fights::Ticks;
 
@@ -54,12 +54,25 @@ impl Figure {
         body.map(|part| part.placed(&self.matrix()))
     }
 
+    /// Where `other` is on the ground when this one looks straight ahead: how far to the
+    /// right and how far ahead, in metres.
+    pub fn sees(&self, other: Vec3) -> Vec2 {
+        seen(&self.matrix().inverse(), other)
+    }
+
     /// How far `other` is up and to the right of straight ahead, in degrees.
     fn angles_to(&self, other: Vec3) -> [f32; 2] {
         let to = self.matrix().inverse().transform_point3(other);
         let up = to.y.atan2(to.x.hypot(to.z));
         [up, (-to.x).atan2(-to.z)].map(f32::to_degrees)
     }
+}
+
+/// How far to the right and how far ahead of someone a place is. `inside` goes from the
+/// world to the space of their model.
+pub fn seen(inside: &Mat4, place: Vec3) -> Vec2 {
+    let place = inside.transform_point3(place);
+    Vec2::new(-place.x, -place.z)
 }
 
 /// A boss and the player at the same time.

@@ -1,5 +1,11 @@
 //! A recorded try with everything that is drawn of it, worked out for each of its frames.
-use super::super::film::{self, FADES, LINE, STRENGTH, followed};
+use super::{
+    super::{
+        film::{self, FADES, LINE, STRENGTH, followed},
+        map::Leg,
+    },
+    plan::legs,
+};
 use crate::app::{
     inspector::{Bodies, Motion},
     stage::{Bones, Pose},
@@ -15,7 +21,7 @@ use veyveytool_simulation::{
     capsule::Capsule,
     recorded::{Posed, posed},
 };
-use veyveytool_thumbnails::HOT;
+use veyveytool_thumbnails::{HOT, steps};
 
 const SECOND: f32 = 10_000_000.;
 /// How long the player's body shows that they were hit, in seconds.
@@ -43,6 +49,8 @@ pub(super) struct Scene {
     rest: Vec3,
     /// How far both went from where the attack began, in metres.
     reach: f32,
+    /// Both from above during each attack.
+    pub legs: Vec<Leg>,
     /// Has both in view while the attack goes on that it is about.
     pub camera: Camera,
 }
@@ -89,39 +97,74 @@ fn on_the_way([a, b, c, d]: [Vec3; 4], part: f32) -> Vec3 {
     b + ((c - a) * part + bends) / 2.
 }
 
+/// How a part of a weapon goes from one frame to the next.
+pub(super) struct Way {
+    /// Where its ends are in both and in those around them.
+    ends: [[Vec3; 2]; 4],
+    /// Whether it could already hit in the first one.
+    pub is_hitting: bool,
+}
+
+impl Way {
+    fn at(&self, part: f32) -> [Vec3; 2] {
+        [0, 1].map(|end| on_the_way(self.ends.map(|ends| ends[end]), part))
+    }
+
+    /// Where its ends are after each of so many parts of the way.
+    pub fn parts(&self, count: usize) -> impl Iterator<Item = (f32, [Vec3; 2])> {
+        let parts = (1..=count).map(move |part| part as f32 / count as f32);
+        parts.map(|part| (part, self.at(part)))
+    }
+
+    /// Into how many it has to be divided so that there are no gaps in what is within `radius`
+    /// of it.
+    pub fn steps(&self, radius: f32) -> usize {
+        let [_, from, to, _] = &self.ends;
+        steps(from, to, radius)
+    }
+}
+
+/// How a part of the weapon in a strike gets to where it is in the `nth` frame. `None` when it
+/// wasn't there before.
+pub(super) fn between(frames: &[Posed], nth: usize, strike: usize, place: usize) -> Option<Way> {
+    let animation = frames[nth].boss.animation;
+    let part = |nth: Option<usize>| {
+        let frame = frames.get(nth?)?;
+        let is_same = frame.boss.animation == animation;
+        let mut weapons = frame.weapons.iter().filter(|_| is_same);
+        let weapon = weapons.find(|weapon| weapon.strike == strike)?;
+        Some((weapon.shape.get(place)?.ends, weapon.wait))
+    };
+    let (before, wait) = part(nth.checked_sub(1))?;
+    let (now, _) = part(Some(nth))?;
+    let earlier = part(nth.checked_sub(2)).map_or(before, |(ends, _)| ends);
+    let later = part(Some(nth + 1)).map_or(now, |(ends, _)| ends);
+    Some(Way {
+        ends: [earlier, before, now, later],
+        is_hitting: wait <= 0.,
+    })
+}
+
 /// The surfaces that blades went over, while they can hit and right before. Balls have none.
 fn swept(frames: &[Posed], home: &Mat4) -> Vec<(Ticks, [Vec3; 4])> {
     const SHORT: f32 = 0.1;
     /// A fast blade goes far from one frame to the next.
     const PARTS: usize = 4;
     let mut trail = Vec::new();
-    for (nth, now) in frames.iter().enumerate().skip(1) {
+    for (nth, now) in frames.iter().enumerate() {
         for weapon in now.weapons.iter().filter(|weapon| weapon.wait <= LEAD) {
             for (place, shape) in weapon.shape.iter().enumerate() {
-                let ends = |frame: Option<&Posed>| {
-                    let same = |one: &&Posed| one.boss.animation == now.boss.animation;
-                    let mut weapons = frame.filter(same)?.weapons.iter();
-                    let same = weapons.find(|other| other.strike == weapon.strike)?;
-                    Some(same.shape.get(place)?.ends)
-                };
-                let Some(before) = ends(frames.get(nth - 1)) else {
-                    continue;
-                };
                 if shape.ends[0].distance(shape.ends[1]) < SHORT {
                     continue;
                 }
-                let earlier = nth.checked_sub(2).and_then(|nth| ends(frames.get(nth)));
-                let later = ends(frames.get(nth + 1)).unwrap_or(shape.ends);
-                let way = [earlier.unwrap_or(before), before, shape.ends, later];
-                let at = |part: usize| {
-                    let part = part as f32 / PARTS as f32;
-                    [0, 1].map(|end| {
-                        let place = on_the_way(way.map(|ends| ends[end]), part);
-                        home.transform_point3(place)
-                    })
+                let Some(way) = between(frames, nth, weapon.strike, place) else {
+                    continue;
                 };
-                trail.extend((0..PARTS).map(|part| {
-                    let ([from, to], [next_from, next_to]) = (at(part), at(part + 1));
+                let placed = |ends: [Vec3; 2]| ends.map(|end| home.transform_point3(end));
+                let mut before = placed(way.at(0.));
+                trail.extend(way.parts(PARTS).map(|(_, ends)| {
+                    let [next_from, next_to] = placed(ends);
+                    let [from, to] = std::mem::replace(&mut before, [next_from, next_to]);
                     (now.at, [from, to, next_to, next_from])
                 }));
             }
@@ -131,7 +174,7 @@ fn swept(frames: &[Posed], home: &Mat4) -> Vec<(Ticks, [Vec3; 4])> {
 }
 
 /// Everything that was shot in one of the frames, with where it was each time.
-struct Shots {
+pub(super) struct Shots {
     all: Vec<(Volume, Vec<(Ticks, Vec3)>)>,
 }
 
@@ -152,7 +195,7 @@ impl Shots {
     }
 
     /// Those that are there or were a moment ago.
-    fn at(&self, at: Ticks) -> impl Iterator<Item = Blast> {
+    pub fn at(&self, at: Ticks) -> impl Iterator<Item = Blast> {
         self.all.iter().filter_map(move |(volume, way)| {
             let begun = way.partition_point(|(seen, _)| *seen <= at);
             let (last, center) = *way.get(begun.checked_sub(1)?)?;
@@ -175,6 +218,26 @@ impl Shots {
                 color: volume.color,
                 alpha: left,
                 from: tail.map(|(_, place)| *place),
+            })
+        })
+    }
+}
+
+/// Where a shot was and is, and how far around it hits.
+pub(super) struct Passed {
+    pub ends: [Vec3; 2],
+    pub radius: f32,
+}
+
+impl Shots {
+    /// What each of them went over between the last two frames.
+    pub fn passed(&self, at: Ticks) -> impl Iterator<Item = Passed> {
+        self.all.iter().filter_map(move |(volume, way)| {
+            let now = way.binary_search_by_key(&at, |(seen, _)| *seen).ok()?;
+            let (_, before) = way[now.saturating_sub(1)];
+            Some(Passed {
+                ends: [before, way[now].1],
+                radius: volume.radius(seconds(way[0].0, at)),
             })
         })
     }
@@ -204,6 +267,7 @@ impl Scene {
         let home = begun.context("The recording has nothing of it")?;
         let home = home.boss.matrix().inverse();
         let shots = Shots::new(&frames, &home, &motion.model, &shots);
+        let legs = legs(&frames, &shots, &home, recap);
         let mut last: Option<Arc<Vec<Mat4>>> = None;
         let moments = frames.iter().filter_map(|frame| {
             let boss = &frame.boss;
@@ -243,6 +307,7 @@ impl Scene {
         let away = places.map(|place| place.x.abs().max(place.z.abs()));
         Ok(Self {
             reach: away.fold(0., f32::max),
+            legs,
             camera: framing(&moments, motion, recap, camera),
             trail: swept(&frames, &home),
             rest: motion.rest,
@@ -354,6 +419,7 @@ mod tests {
                 },
             ],
             player: [blade(0., 0.); 18],
+            feet: Vec3::ZERO,
             others: Vec::new(),
         };
         let frames = [
