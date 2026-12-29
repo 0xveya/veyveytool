@@ -85,6 +85,9 @@ since your build.
 - What an Elden Ring boss shoots flies the same in Boss stats and in the 3D view of Bosses
   & AI as in the game: it falls, speeds up and stops when it does there. Malenia's flower
   wasn't shown at all, and the Fire Giant's fireballs raced off at once.
+- An explosion that waits on the ground for a while, like the marks that Morgott leaves in his
+  second phase, counts in Boss stats for the attack that left it. The attack during which it
+  went off got the blame.
 - Boss stats knows how far the attacks of a later phase reach, so they no longer count as
   close when you were too far away for them. So far it only knew that for attacks that look
   different than in the first phase.

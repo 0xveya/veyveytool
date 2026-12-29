@@ -49,6 +49,14 @@ fn node_radius(node: &veyveytool_params::BulletNode) -> f32 {
         .max(node.hits.iter().map(|h| h.radius).fold(0.0f32, f32::max))
 }
 
+/// What it hits with on the body of who shoots it. When it has a size of its own, it hits
+/// where it is instead, and those spheres mean nothing.
+pub(super) fn on_body(node: &veyveytool_params::BulletNode) -> impl Iterator<Item = &Hit> {
+    let is_there = node.can_hurt && node.radius.max(node.radius_max) <= 0.0;
+    let hits = node.hits.iter().filter(move |_| is_there);
+    hits.filter(|hit| hit.dmy1 > 0)
+}
+
 /// Whether it only places other bullets. Those have no attack, or one that does nothing.
 fn is_harmless(node: &veyveytool_params::BulletNode) -> bool {
     !node.can_hurt || node.hits.is_empty() && node_radius(node) <= 0.15
@@ -71,13 +79,17 @@ fn is_moving(flight: &Flight) -> bool {
     flight.speed_min > 0.0 || flight.speed_max > 0.0 && is_pushed
 }
 
-/// Where a bullet that is fired from `from` toward `dir` is at each time of its flight, with
-/// the ground at y = 0. The last time is when it ends, at the latest after `life` seconds.
-fn way(flight: &Flight, from: Vec3, dir: Vec3, life: f32) -> Vec<(f32, Vec3)> {
+/// Where a bullet of this size that is fired from `from` toward `dir` is at each time of its
+/// flight, with the ground at y = 0. The last time is when it ends, at the latest after `life`
+/// seconds.
+fn way(flight: &Flight, radius: f32, from: Vec3, dir: Vec3, life: f32) -> Vec<(f32, Vec3)> {
     const DT: f32 = 1.0 / 120.0;
+    /// What is on the ground from the start is there for one frame of the game.
+    const FRAME: f32 = 1.0 / 30.0;
     let mut path = vec![(0.0, from)];
     if !is_moving(flight) {
-        path.push((life, from));
+        let lands = !flight.is_ghost && from.y <= radius;
+        path.push((if lands { life.min(FRAME) } else { life }, from));
         return path;
     }
     let capped = |speed: f32| speed.min(flight.speed_max).max(flight.speed_min);
@@ -215,7 +227,7 @@ pub(super) fn fly(
         } else {
             yaw * aim.dir
         };
-        let path = way(&f, p, dir, life);
+        let path = way(&f, node.radius, p, dir, life);
         let (ended, at) = path[path.len() - 1];
         out.work += path.len();
         let position = |when: f32| {
@@ -358,11 +370,27 @@ mod tests {
         ];
         for (flight, dir, life, far) in bullets {
             let from = Vec3::Y;
-            let path = way(&flight, from, dir, life);
+            let path = way(&flight, 0.5, from, dir, life);
             let (ended, at) = path[path.len() - 1];
             assert!((ended - life).abs() < 0.02, "{flight:?} ended at {ended}");
             assert!((at.distance(from) - far).abs() < 0.2, "{flight:?} at {at}");
         }
+    }
+
+    #[test]
+    fn what_stays_where_it_is_ends_at_once_on_the_ground() {
+        // Morgott's 2130175 leaves his mark as soon as it is there, but his 2130063 hangs in
+        // the air for its whole life.
+        let lasts = |is_ghost, height| {
+            let flight = Flight {
+                is_ghost,
+                ..Flight::default()
+            };
+            let path = way(&flight, 1.0, Vec3::Y * height, Vec3::X, 0.5);
+            path[path.len() - 1].0
+        };
+        assert!(lasts(false, 0.8) < 0.05);
+        assert_eq!([lasts(false, 4.5), lasts(true, 0.8)], [0.5; 2]);
     }
 
     #[test]
@@ -377,7 +405,7 @@ mod tests {
             ..Flight::default()
         };
         let from = Vec3::Y * 100.0;
-        let ends = |flight| way(&flight, from, Vec3::X, 20.0).pop().unwrap();
+        let ends = |flight| way(&flight, 0.5, from, Vec3::X, 20.0).pop().unwrap();
         // It takes most of the 6.7 s that a straight fall with 15 m/s does.
         let (ended, at) = ends(flight);
         assert!(at.y == 0.0 && (6.7..8.5).contains(&ended), "{ended}");

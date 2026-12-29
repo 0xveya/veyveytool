@@ -290,16 +290,8 @@ impl Model {
                     let firing = time <= e.end.max(e.start + 0.1);
                     if firing {
                         out.labels.extend(bullet_labels(&tree));
-                        // Hits that name their own dummy polys (explosions
-                        // on the body).
-                        for node in tree.iter().filter(|node| node.can_hurt) {
-                            out.hitboxes.extend(
-                                node.hits
-                                    .iter()
-                                    .filter(|h| h.dmy1 > 0)
-                                    .map(|h| shape(h, AMBER)),
-                            );
-                        }
+                        let hits = tree.iter().flat_map(on_body);
+                        out.hitboxes.extend(hits.map(|h| shape(h, AMBER)));
                     }
                     if spawn < 0 || tree.is_empty() {
                         continue;
@@ -380,7 +372,7 @@ mod load;
 
 mod bullets;
 pub use bullets::Volume;
-use bullets::{AMBER, Aim, Volley, bullet_labels, fly};
+use bullets::{AMBER, Aim, Volley, bullet_labels, fly, on_body};
 
 #[cfg(test)]
 mod tests {

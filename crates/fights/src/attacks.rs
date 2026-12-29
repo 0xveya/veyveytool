@@ -65,6 +65,13 @@ impl Window {
         self.from + SWINGING.min((self.until - self.from) / 2.)
     }
 
+    /// How long after `from` it can hit first. Something that was left behind can wait before
+    /// it erupts.
+    fn waits(&self) -> Ticks {
+        let first = self.reach.iter().position(|metres| *metres > 0.);
+        (first.unwrap_or(0) as f32 / REACH_RATE * SECOND) as Ticks
+    }
+
     /// Whether it still can hit once the boss does something else.
     fn flies_on(&self) -> bool {
         self.reach.len() as f32 > (self.until - self.from) * REACH_RATE + 2.
@@ -439,8 +446,12 @@ pub fn tried<'a>(fight: Fight, moves: impl Fn(u32) -> Option<&'a Moves>) -> Vec<
                 let place = threats.iter().rposition(|threat| {
                     begun(threat)
                         && !(threat.is_melee && *at > threat.until + SWUNG)
-                        && window(attacker, attacks[threat.attack].id, threat)
-                            .is_some_and(|window| window.attacks.contains(&contact.attack))
+                        && window(attacker, attacks[threat.attack].id, threat).is_some_and(
+                            |window| {
+                                window.attacks.contains(&contact.attack)
+                                    && threat.from + window.waits() <= *at + EARLIEST
+                            },
+                        )
                 })?;
                 Some((one, place))
             });
@@ -805,6 +816,24 @@ mod tests {
             [&tried[0].struck, &tried[1].struck],
             [&[(0, Some(0))], &[(1, Some(0))]]
         );
+    }
+
+    #[test]
+    fn an_explosion_belongs_to_the_attack_that_left_it() {
+        // Morgott's a003_1003004 leaves a mark that explodes 3.5 s later, and so does the
+        // attack that he does by then.
+        let mark = Window {
+            reach: [vec![0.; 105], vec![5.; 4]].concat(),
+            is_melee: false,
+            ..window(1., 1.1, 20)
+        };
+        let moves = Moves::new([(3004, vec![mark.clone()]), (3035, vec![mark])]);
+        let animations = [(0, -1), (0, 3004), (35, -1), (35, 3035)];
+        let (events, uses) = events(&animations, &[(45, 20), (80, 20)]);
+        let tried = tried(fight(&events, &uses), |_| Some(&moves));
+        let hits = tried.iter().map(|one| one.threats[0].hit);
+        let hits: Vec<_> = hits.map(|hit| hit.map(|hit| hit.at / TENTH)).collect();
+        assert_eq!(hits, [Some(45), Some(80)]);
     }
 
     #[test]
