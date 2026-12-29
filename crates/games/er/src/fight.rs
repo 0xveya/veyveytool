@@ -24,6 +24,7 @@ use {
             chr_names::CHR_NAMES,
         },
     },
+    std::collections::BTreeMap,
     veyveytool_memory::{
         address::{Address, holds_object},
         attached,
@@ -84,6 +85,9 @@ const NAMED_SIZE: usize = 0x88;
 const MOST_NAMED: usize = 256;
 /// How many of them there are.
 const NAMED_COUNT: u64 = 0x8fcc;
+/// The numbers that it keeps by their place.
+const NUMBERS: u64 = 0x6cc;
+const MOST_NUMBERS: u64 = 16;
 /// The one that newer scripts draw at random whenever they pick an act.
 const DRAWN: &str = "BackLife_AAA";
 
@@ -393,6 +397,36 @@ pub fn memory(ai: &Ai) -> SysResult<Vec<u8>> {
         rest = after;
     }
     Ok(memory)
+}
+
+/// What an AI's script keeps from one act to the next.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Kept {
+    pub numbers: BTreeMap<i64, f64>,
+    pub named: BTreeMap<String, f64>,
+}
+
+/// What a script kept in this [`memory`].
+pub fn kept(memory: &[u8]) -> Kept {
+    let part = |at: u64, len: usize| {
+        let from = usize::try_from(at - AI_MEMORY[0].0).ok()?;
+        memory.get(from..from + len)
+    };
+    let number = |bytes: &[u8]| f64::from(field::<f32>(bytes, 0));
+    let numbers = (0..MOST_NUMBERS)
+        .filter_map(|place| Some((place as i64, number(part(NUMBERS + 4 * place, 4)?))));
+    let count = part(NAMED_COUNT, 4).map_or(0, |bytes| field::<u32>(bytes, 0) as usize);
+    let table = part(NAMED, count.min(MOST_NAMED) * NAMED_SIZE).unwrap_or_default();
+    let named = table.as_chunks::<NAMED_SIZE>().0.iter().map(|entry| {
+        let (letters, _) = entry[8..].as_chunks::<2>();
+        let letters = letters.iter().map(|letter| u16::from_le_bytes(*letter));
+        let name: Vec<u16> = letters.take_while(|letter| *letter != 0).collect();
+        (String::from_utf16_lossy(&name), number(&entry[4..8]))
+    });
+    Kept {
+        numbers: numbers.collect(),
+        named: named.collect(),
+    }
 }
 
 /// The IDs of the active effects, without repeats.
@@ -755,6 +789,29 @@ mod tests {
         assert_eq!(find_named(&maliketh, DRAWN), Some(2));
         let soldier = table(&[("DisableFearOfFire", 4)]);
         assert_eq!(find_named(&soldier, DRAWN), None);
+    }
+
+    #[test]
+    fn what_a_script_kept_is_read_from_the_recorded_memory() {
+        // From 0x6c0 on, as [`memory`] begins.
+        let mut memory = vec![0; 0x8910];
+        let mut put = |at: usize, bytes: &[u8]| {
+            memory[at - 0x6c0..][..bytes.len()].copy_from_slice(bytes);
+        };
+        put(0x6cc + 4 * 7, &40f32.to_le_bytes());
+        put(0x8fcc, &2u32.to_le_bytes());
+        for (place, (name, value)) in [("Phase", 1f32), ("BackLife_AAA", 0.5)].iter().enumerate() {
+            let entry = 0x7cc + place * 0x88;
+            put(entry + 4, &value.to_le_bytes());
+            let letters: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            put(entry + 8, &letters);
+        }
+        let kept = kept(&memory);
+        assert_eq!((kept.numbers[&7], kept.numbers[&6]), (40., 0.));
+        let named = [("BackLife_AAA".into(), 0.5), ("Phase".into(), 1.)];
+        assert_eq!(kept.named, named.into());
+        // Fights from before it was recorded have none.
+        assert_eq!(super::kept(&[]), Kept::default());
     }
 
     #[test]

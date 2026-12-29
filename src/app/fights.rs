@@ -7,6 +7,8 @@ mod attacks;
 mod attempts;
 mod behavior;
 mod categories;
+#[cfg(feature = "inspector")]
+mod choices;
 mod details;
 mod dodges;
 mod fight;
@@ -220,6 +222,9 @@ pub(super) struct FightsState {
     /// Where distances are being worked out.
     #[cfg(feature = "viewer3d")]
     measured: gaps::Measured,
+    /// What the bosses decided.
+    #[cfg(feature = "inspector")]
+    choices: choices::Choices,
     /// How the punishes are sorted in each category.
     orders: HashMap<i64, punishes::Order>,
     smallest_gap: punishes::Gap,
@@ -792,6 +797,8 @@ impl Desktop {
         self.refresh_attacks(context, cx);
         #[cfg(feature = "viewer3d")]
         self.measure_gaps(context, cx);
+        #[cfg(feature = "inspector")]
+        self.find_choices(context, cx);
         let problem = match pane {
             FightsPane::Attacks if self.fights.opened.is_some() => {
                 self.fights.fight_problem.as_ref()

@@ -24,6 +24,10 @@ since your build.
   by 12 cm", or "Went through you" when only a roll or a jump saved you. It is
   worked out from the recorded positions and the game's own hitboxes when you
   open a boss, also for older fights, and stays when you delete their positions.
+- "Boss chose" under Punishes in Boss stats: how often an Elden Ring boss decided
+  what to do next during a punish. Hover it for what it could have done and how
+  likely each was. A punish during which it never decides goes the same every
+  time.
 - `veyveytool agent paths er "Fire Giant"` calculates where Elden Ring lets a boss
   and you go during its attacks, and tells how far that is from your fights.
 

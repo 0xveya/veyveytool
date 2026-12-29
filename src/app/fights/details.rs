@@ -164,7 +164,7 @@ impl Desktop {
                         self.dodges_view(context, param, attack, parts, cx)
                             .unwrap_or_else(|| self.parts_view(context, param, met, parts))
                     }
-                    Tab::Punishes => self.punishes_view(list, attack, &parts, cx),
+                    Tab::Punishes => self.punishes_view(context, list, attack, &parts, cx),
                     Tab::Behavior => self.behavior_view(context, list, attack, cx),
                 };
                 (tab, view)

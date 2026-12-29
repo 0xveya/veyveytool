@@ -27,6 +27,8 @@ mod gaps;
 pub(super) use gaps::Bodies;
 mod home;
 pub(super) use home::Bosses;
+mod minds;
+pub(super) use minds::Minds;
 mod installations;
 pub(super) use installations::FolderAction;
 mod graph;

@@ -14,6 +14,7 @@
 //! decompiled by `veyveytool-luadec`.
 pub mod chart;
 mod eval;
+pub use eval::PLAYER_RADIUS;
 pub mod expr;
 pub mod human;
 pub mod outline;
@@ -600,6 +601,21 @@ impl Fight {
             return vec![Outcome { chance: 1.0, steps }];
         }
         Vec::new()
+    }
+
+    /// The timers that act `act` sets where you stand, with the seconds they
+    /// run, in its most likely outcome.
+    pub fn timers(&self, act: u32, sit: &Situation) -> BTreeMap<i64, f64> {
+        let Some(function) = self.act_index(act) else {
+            return BTreeMap::new();
+        };
+        let run = Interp::new(sit).run(&self.programs[function], self.globals.clone());
+        let likeliest = (run.paths.into_iter()).max_by(|a, b| a.weight.total_cmp(&b.weight));
+        let mut timers = likeliest.map_or_else(BTreeMap::new, |path| path.timers);
+        let before = sit.clocks.as_ref().map(|clocks| &clocks.timers);
+        timers
+            .retain(|timer, seconds| before.and_then(|before| before.get(timer)) != Some(seconds));
+        timers
     }
 
     /// The after-act function (`…_ActAfter_AdjustSpace`) that runs once an

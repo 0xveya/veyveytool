@@ -49,6 +49,8 @@ pub struct Used {
     pub entry: usize,
     pub fight: i64,
     pub place: usize,
+    /// Who used it.
+    pub thing: u32,
     pub at: Ticks,
     /// The animations of its attacks.
     pub attacks: Vec<i32>,
@@ -769,6 +771,7 @@ impl Fought<'_> {
                 entry: self.place,
                 fight: entry.id,
                 place,
+                thing: one.thing,
                 at: one.at,
                 attacks,
                 until,
@@ -1360,7 +1363,7 @@ pub(super) mod tests {
             nth: 0,
             part: 0,
         };
-        let rows = attack.punishes(Which::All, &HashMap::new());
+        let rows = attack.punishes(Which::All, &HashMap::new(), &HashMap::new());
         let places: Vec<_> = rows.iter().map(|row| row.key.place).collect();
         assert_eq!(places, [Place::During(part, part)]);
     }
@@ -1888,7 +1891,7 @@ pub(super) mod tests {
         let book = book_of(&fights.each_ref().map(|fight| &fight[..]));
         let attack = attack_with(&book, window());
         let measured = crate::fights::punishes::measured(&book, &[]);
-        let rows = attack.punishes(Which::All, &measured);
+        let rows = attack.punishes(Which::All, &measured, &HashMap::new());
         assert_eq!(rows.len(), 1);
         let row = &rows[0];
         let sword = Wielded::One {
@@ -1900,6 +1903,54 @@ pub(super) mod tests {
         assert_eq!(row.damage, 150.);
         assert_eq!((row.start, row.end()), (10 * TENTH, Some(20 * TENTH)));
         assert_eq!(attack.missed(Which::All), [2]);
+    }
+
+    #[test]
+    fn a_punish_tells_what_the_boss_chose_before_the_player_was_free() {
+        use crate::fights::choices::{Chance, Choice, Decided, What};
+        // A heavy attack from 2 s on, until the player rolls a second later.
+        let fight = opening(&[
+            (20, Does::Moves(30_500)),
+            (25, Lands(1, 300)),
+            (30, Does::Moves(27_100)),
+        ]);
+        let book = book_of(&[&fight, &fight, &fight]);
+        let list = list_with(&book, window());
+        let chance = |act, chance, walks| Chance {
+            what: What::Act(act),
+            chance,
+            walks,
+        };
+        let choice = |at, options: &[Chance]| Choice {
+            thing: 1,
+            at: at * TENTH,
+            options: options.to_vec(),
+        };
+        let chosen = |fights: Vec<Decided>| {
+            let ids = book.entries.iter().map(|entry| entry.id);
+            let decided = ids.zip(fights).collect();
+            let rows = list.met[0].punishes(Which::All, &list.measured, &decided);
+            assert_eq!(rows.len(), 1);
+            rows[0].chosen.clone()
+        };
+        let during = Decided::by(
+            1,
+            vec![choice(24, &[chance(1, 0.75, true), chance(2, 0.25, false)])],
+        );
+        // Nobody reacts within a tenth of a second.
+        let before = Decided::by(1, vec![choice(19, &[chance(1, 0.25, false)])]);
+        let found = chosen(vec![during, before.clone()]);
+        assert_eq!((found.times.some, found.times.all), (2, 2));
+        assert_eq!(
+            found.options,
+            [chance(1, 0.5, false), chance(2, 0.125, false)]
+        );
+        // Then there was time to do something else, and later the player can dodge.
+        let around = Decided::by(1, vec![choice(15, &[]), choice(31, &[])]);
+        // It isn't known what the first boss chose here.
+        let other = Decided::by(2, vec![]);
+        let found = chosen(vec![around, before, other]);
+        assert_eq!((found.times.some, found.times.all), (1, 2));
     }
 
     #[test]
@@ -1929,7 +1980,7 @@ pub(super) mod tests {
                 ..all_of(&[true; 2])
             };
             let list = list_in(&book, &scope, window());
-            let rows = list.met[0].punishes(Which::All, &list.measured);
+            let rows = list.met[0].punishes(Which::All, &list.measured, &HashMap::new());
             let rows = rows.iter().map(|row| {
                 let wielded = row.key.moves.wielded;
                 let measured = list.measured[&row.key.moves].damage;
@@ -2003,7 +2054,10 @@ pub(super) mod tests {
         ];
         let book = book_of(&fights.each_ref().map(|fight| &fight[..]));
         let attack = attack_with(&book, window());
-        let key = attack.punishes(Which::All, &HashMap::new()).remove(0).key;
+        let key = attack
+            .punishes(Which::All, &HashMap::new(), &HashMap::new())
+            .remove(0)
+            .key;
         let (used, at) = attack.best(Which::All, &key).unwrap();
         assert_eq!((attack.uses[used].entry, at), (2, 20 * TENTH));
     }

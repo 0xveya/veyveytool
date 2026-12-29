@@ -108,7 +108,8 @@ pub struct Path {
     ranges: Vec<(f64, f64, bool)>,
     numbers: BTreeMap<i64, f64>,
     named: BTreeMap<String, f64>,
-    timers: BTreeMap<i64, f64>,
+    /// Seconds left on each timer.
+    pub timers: BTreeMap<i64, f64>,
     pub steps: Vec<Step>,
     visits: HashMap<usize, u8>,
     pub battle: Option<Battle>,
@@ -193,7 +194,7 @@ impl Program {
 const NEVER: f64 = 9999.0;
 
 /// How far your body reaches around its middle. Read off recorded fights.
-const PLAYER_RADIUS: f32 = 0.4;
+pub const PLAYER_RADIUS: f32 = 0.4;
 
 fn dir_center(name: &str) -> Option<f32> {
     Some(match name {

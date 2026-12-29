@@ -3,9 +3,11 @@ use super::*;
 use attacks::seconds;
 use gpui::component::{ElementExt as _, menu::DropdownMenu as _};
 use serde::{Deserialize, Serialize};
+use std::rc::Rc;
 use strats::{Moment, Spot};
 use veyveytool_core::fights::{
     attacks::{Attack, Attacks, Openings, Part, PartId, Which},
+    choices::{Decided, What},
     punishes::{Key, Row},
     weapons,
 };
@@ -34,10 +36,11 @@ pub(in crate::app) enum Column {
     Stance,
     Rate,
     Hit,
+    Chose,
 }
 
 /// The columns with their names, widths and what a tooltip says about them.
-const COLUMNS: [(Column, &str, f32, &str); 7] = [
+const COLUMNS: [(Column, &str, f32, &str); 8] = [
     (Column::Name, "Punish", 0., ""),
     (Column::Where, "Where", 76., ""),
     (Column::Landed, "Landed", 62., ""),
@@ -50,6 +53,12 @@ const COLUMNS: [(Column, &str, f32, &str); 7] = [
         "Damage per second, from the start of the attack until you are free",
     ),
     (Column::Hit, "Hit you", 64., ""),
+    (
+        Column::Chose,
+        "Boss chose",
+        84.,
+        "How often the boss chose what to do during it, so that it could have gone differently",
+    ),
 ];
 
 /// The order of a table of punishes.
@@ -98,6 +107,13 @@ impl Order {
                 }
                 Column::Hit => {
                     let share = |row: &Row| row.hit.some as f32 / row.hit.all.max(1) as f32;
+                    share(a).total_cmp(&share(b))
+                }
+                Column::Chose => {
+                    let share = |row: &Row| match row.chosen.times {
+                        Share { all: 0, .. } => -1.,
+                        times => times.some as f32 / times.all as f32,
+                    };
                     share(a).total_cmp(&share(b))
                 }
             };
@@ -300,9 +316,23 @@ pub(super) struct Did {
 }
 
 impl FightsState {
+    /// What the bosses decided in each fight, as far as that was worked out.
+    fn decided(&self) -> &HashMap<i64, Decided> {
+        #[cfg(feature = "inspector")]
+        {
+            &self.choices.decided
+        }
+        #[cfg(not(feature = "inspector"))]
+        {
+            static NOTHING: std::sync::LazyLock<HashMap<i64, Decided>> =
+                std::sync::LazyLock::new(HashMap::new);
+            &NOTHING
+        }
+    }
+
     fn listed_punishes(&self, list: &Attacks, attack: &Attack, parts: &[Part]) -> Listed {
         let which = self.shown_uses(attack);
-        let mut rows = attack.punishes(which, &list.measured);
+        let mut rows = attack.punishes(which, &list.measured, self.decided());
         let mut held = rows.iter().map(|row| row.key.moves.wielded);
         let first = held.next();
         let several = held.any(|wielded| Some(wielded) != first);
@@ -368,6 +398,7 @@ impl Gap {
 impl Desktop {
     pub(super) fn punishes_view(
         &mut self,
+        context: FeatureContext,
         list: &Attacks,
         attack: &Attack,
         parts: &[Part],
@@ -487,10 +518,11 @@ impl Desktop {
                 ))
         });
         let gap = (attack.has_distances()).then(|| self.gap_setting(cx).justify_end());
+        let names = self.act_names(context, list.param);
         let table = match listed.often.is_empty() && listed.few.is_empty() {
             true => muted("Nothing tried yet").into_any_element(),
             false => self
-                .punish_table(&listed, chosen.as_ref(), parts, which, cx)
+                .punish_table(&listed, chosen.as_ref(), parts, which, &names, cx)
                 .into_any_element(),
         };
         div()
@@ -896,6 +928,7 @@ impl Desktop {
         chosen: Option<&Row>,
         parts: &[Part],
         which: Which,
+        act_name: &dyn Fn(u8) -> String,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         /// The narrowest name.
@@ -919,7 +952,11 @@ impl Desktop {
                 .h(dp(24.))
                 .text_size(dp(12.5))
         };
-        let head = COLUMNS.iter().enumerate().map(|(place, column)| {
+        // What the boss chose is only known with its script.
+        let is_known = (listed.often.iter().chain(&listed.few)).any(|row| row.chosen.times.all > 0);
+        let has = move |place: usize| is_known || COLUMNS[place].0 != Column::Chose;
+        let columns = COLUMNS.iter().enumerate().filter(|(place, _)| has(*place));
+        let head = columns.map(|(place, column)| {
             let (column, name, _, about) = *column;
             let on = order.column == column;
             let arrow = match (on, order.down) {
@@ -965,12 +1002,29 @@ impl Desktop {
                 whole(row_.stance),
                 row_.rate().map_or("–".into(), whole),
                 share(row_.hit),
+                match row_.chosen.times {
+                    Share { all: 0, .. } => "–".into(),
+                    times => share(times),
+                },
             ];
             // Only how long it takes was seen elsewhere.
             let elsewhere =
                 |place: usize| row_.measured.elsewhere && COLUMNS[place + 2].0 == Column::Rate;
             let taken = row_.hit;
-            let values = values.into_iter().enumerate().map(|(place, value)| {
+            let options: Rc<[(String, String, bool)]> = (row_.chosen.options.iter())
+                .map(|one| {
+                    let name = match one.what {
+                        What::Act(act) => act_name(act),
+                        What::Attack(attack) => format!("Attack {attack}"),
+                        What::NoAttack => "No attack".into(),
+                    };
+                    (name, attempts::percent(one.chance as f32), one.walks)
+                })
+                .collect();
+            let values = values.into_iter().enumerate();
+            let values = values.filter(|(place, _)| has(place + 2));
+            let values = values.map(|(place, value)| {
+                let options = Rc::clone(&options);
                 cell(place + 2)
                     .id(("value", place))
                     .when(place == 4 && hits, |s| s.text_color(BAD.rgb()))
@@ -979,6 +1033,9 @@ impl Desktop {
                             gpui::component::tooltip::Tooltip::new(attacks::likely_name(taken))
                                 .build(window, cx)
                         })
+                    })
+                    .when(place == 5 && !options.is_empty(), |s| {
+                        s.tooltip(move |window, cx| options_tooltip(&options, window, cx))
                     })
                     .when(elsewhere(place), |s| {
                         s.text_color(MUTED.rgb()).tooltip(|window, cx| {
@@ -1048,7 +1105,8 @@ impl Desktop {
             true => listed.few.iter().map(body).collect(),
             false => Vec::new(),
         };
-        let width = COLUMNS.iter().map(|column| column.2).sum::<f32>() + NAME + 12.;
+        let columns = COLUMNS.iter().enumerate().filter(|(place, _)| has(*place));
+        let width = columns.map(|(_, column)| column.2).sum::<f32>() + NAME + 12.;
         div()
             .id("fights-punish-table")
             .role(Role::Table)
@@ -1064,6 +1122,41 @@ impl Desktop {
                     .children(rare),
             )
     }
+}
+
+/// What a boss could have chosen, with how likely each was and whether it walks up first.
+fn options_tooltip(
+    options: &Rc<[(String, String, bool)]>,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui::AnyView {
+    /// Less likely ones are added up.
+    const LISTED: usize = 8;
+    let options = Rc::clone(options);
+    gpui::component::tooltip::Tooltip::element(move |_, _| {
+        let line = |(name, chance, walks): &(String, String, bool)| {
+            row()
+                .justify_between()
+                .gap_3()
+                .text_size(dp(12.5))
+                .whitespace_nowrap()
+                .child(
+                    row()
+                        .flex_shrink_0()
+                        .gap(dp(6.))
+                        .child(label(name.clone()))
+                        .children(walks.then(|| muted("walks up first"))),
+                )
+                .child(label(chance.clone()).flex_shrink_0())
+        };
+        let others = options.len().saturating_sub(LISTED);
+        column()
+            .gap(dp(2.))
+            .py(dp(2.))
+            .children(options.iter().take(LISTED).map(line))
+            .children((others > 0).then(|| muted(format!("{others} more")).text_size(dp(12.))))
+    })
+    .build(window, cx)
 }
 
 fn row_of_text(name: String, text: String, color: u32) -> Div {
@@ -1119,6 +1212,7 @@ mod tests {
                 dodge: Some(7 * TENTH),
                 ..Measured::default()
             },
+            chosen: Default::default(),
         };
         let mut lengths = Lengths::default();
         for (length, cut) in openings {

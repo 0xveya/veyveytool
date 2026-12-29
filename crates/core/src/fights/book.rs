@@ -98,7 +98,7 @@ const OTHERS: usize = 20;
 
 impl Story {
     /// `cast` is who can belong to the boss.
-    fn new(mut events: Vec<Timed>, cast: &Cast) -> Self {
+    pub(super) fn new(mut events: Vec<Timed>, cast: &Cast) -> Self {
         cast::join(cast, &mut events);
         let begins = cast::begins(cast, &events);
         let alive = alive(&events, cast);

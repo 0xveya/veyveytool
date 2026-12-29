@@ -1,8 +1,12 @@
 //! What the player did about the openings of an attack.
 use super::attacks::{Attack, Form, Left, Openings, Part, PartId, Which};
-use super::book::Book;
+use super::{
+    book::Book,
+    choices::{Chance, Choice, Decided, What},
+};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
+    ops::Range,
     sync::Arc,
 };
 use veyveytool_fights::{
@@ -193,6 +197,15 @@ impl Measured {
         self.free.or(self.dodge)
     }
 
+    /// From when until when the player can't avoid what the boss begins. That is a bit
+    /// earlier than the attack, because nobody reacts at once.
+    fn during(self, chain: &Chain) -> Range<Ticks> {
+        const REACTION: Ticks = 2_500_000;
+        let ends = self.until_dodge().map(|takes| chain.at + takes);
+        let until = ends.map_or(chain.until, |ends| ends.min(chain.until));
+        chain.at.saturating_sub(REACTION)..until
+    }
+
     /// The first of these moments at which it can begin: it is over `length` after
     /// the opening began, so that the player can avoid what comes next, the boss is
     /// near enough and there is enough stamina.
@@ -301,6 +314,41 @@ pub struct Row {
     /// When it began, after the attack did, as it usually was.
     pub start: Ticks,
     pub measured: Measured,
+    pub chosen: Chosen,
+}
+
+/// What a boss decided while the player did the same to an attack each time.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Chosen {
+    /// How often it decided on something, out of the times for which that is known.
+    pub times: Share,
+    /// What it could have decided on, the most likely first, with how likely that was on
+    /// average.
+    pub options: Vec<Chance>,
+}
+
+impl Chosen {
+    /// `times` has what the boss decided each time.
+    fn new(times: &[Vec<&Choice>]) -> Self {
+        let mut chosen = Self::default();
+        for time in times {
+            chosen.times.add(!time.is_empty());
+        }
+        let choices = times.iter().flatten().filter(|one| !one.options.is_empty());
+        let all = choices.clone().count() as f64;
+        let mut options: BTreeMap<What, Chance> = BTreeMap::new();
+        for one in choices.flat_map(|choice| &choice.options) {
+            let same = options
+                .entry(one.what)
+                .or_insert(Chance { chance: 0., ..*one });
+            same.chance += one.chance / all;
+            // Only when it does every time.
+            same.walks &= one.walks;
+        }
+        chosen.options = options.into_values().collect();
+        (chosen.options).sort_by(|a, b| b.chance.total_cmp(&a.chance).then(a.what.cmp(&b.what)));
+        chosen
+    }
 }
 
 impl Row {
@@ -346,22 +394,36 @@ impl Attack {
         best.map(|(place, _, punish)| (place, punish.chain.at))
     }
 
-    /// What the player did to the boss in the uses in question, in no order.
-    pub fn punishes(&self, which: Which, measured: &HashMap<Move, Measured>) -> Vec<Row> {
-        type Found<'a> = Vec<(Ticks, &'a Punish)>;
+    /// What the player did to the boss in the uses in question, in no order. `decided` has
+    /// what the bosses did in each fight, by its ID, as far as that was worked out.
+    pub fn punishes(
+        &self,
+        which: Which,
+        measured: &HashMap<Move, Measured>,
+        decided: &HashMap<i64, Decided>,
+    ) -> Vec<Row> {
+        type Found<'a> = Vec<(usize, &'a Punish)>;
         let mut found: HashMap<Key, Found> = HashMap::new();
         for (place, key, punish) in self.done(which) {
-            let start = punish.chain.at.saturating_sub(self.uses[place].at);
-            found.entry(key).or_default().push((start, punish));
+            found.entry(key).or_default().push((place, punish));
         }
+        let start =
+            |place: usize, punish: &Punish| (punish.chain.at).saturating_sub(self.uses[place].at);
         let rows = found.into_iter().map(|(key, mut done)| {
+            let measured = measured.get(&key.moves).copied().unwrap_or_default();
+            let times = done.iter().filter_map(|(place, punish)| {
+                let one = &self.uses[*place];
+                let during = measured.during(&punish.chain);
+                (decided.get(&one.fight)?).between(one.thing, during)
+            });
             let mut row = Row {
+                chosen: Chosen::new(&times.collect::<Vec<_>>()),
                 landed: Share::default(),
                 hit: Share::default(),
                 damage: 0.,
                 stance: 0.,
                 start: 0,
-                measured: measured.get(&key.moves).copied().unwrap_or_default(),
+                measured,
                 key,
             };
             let all = done.len() as f32;
@@ -372,10 +434,9 @@ impl Attack {
                 row.stance += punish.stance / all;
             }
             let middle = done.len() / 2;
-            row.start = done
-                .select_nth_unstable_by_key(middle, |(start, _)| *start)
-                .1
-                .0;
+            let (_, (place, punish), _) =
+                done.select_nth_unstable_by_key(middle, |(place, punish)| start(*place, punish));
+            row.start = start(*place, punish);
             row
         });
         rows.collect()
