@@ -219,7 +219,8 @@ impl Story {
         let mut all: HashMap<Move, Samples> = HashMap::new();
         let mut later = &self.events[..];
         for chain in self.player.chains() {
-            later = &later[later.partition_point(|timed| timed.at < chain.at)..];
+            // What was shot before can still land during the jump.
+            later = &later[later.partition_point(|timed| timed.at < chain.first)..];
             let during = later.iter().take_while(|timed| timed.at <= chain.lands);
             let last = during
                 .filter_map(|timed| match &timed.event {
@@ -238,8 +239,8 @@ impl Story {
                     last_hit: last,
                     distance: self.distances.at(victim, chain.at),
                     stamina: self.stamina.lost(PLAYER, chain.at, chain.until),
-                    damage: self.landed(victim, chain.at, last + 1) as f32,
-                    stance: self.stance.lost(victim, chain.at, last + NOTED),
+                    damage: self.landed(victim, chain.first, last + 1) as f32,
+                    stance: self.stance.lost(victim, chain.first, last + NOTED),
                 };
                 let key = Move {
                     names: chain.moves.clone(),

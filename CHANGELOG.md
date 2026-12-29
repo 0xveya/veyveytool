@@ -59,6 +59,9 @@ since your build.
 - Boss stats counts attacks that it took for the link between two others, like three
   of Morgott's. Their hits went to the attack before, and what you did about that one
   was looked up seconds too late: a charged R2 could be listed as walking.
+- A jumping attack in Boss stats takes from the jump until you can act after the
+  landing. With some weapons it was cut in two and looked as quick as 0.1 s, so
+  openings counted that no attack of yours fits in.
 - What you did about a grab in Boss stats is what you did when it caught you, not when
   it hurt you.
 - "No buffs" knows which effects come from consumables, greases, the physick

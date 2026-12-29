@@ -872,6 +872,7 @@ mod tests {
                 doing,
                 name: None,
                 animation: 0,
+                in_air: false,
             },
             lead,
             distance: Some(lead.abs()),

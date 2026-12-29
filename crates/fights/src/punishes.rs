@@ -80,8 +80,12 @@ pub fn punishes(fight: Fight, tried: &[Tried], openings: &[Option<Opening>]) -> 
                 })
         };
         let landed = || {
-            contacts(chain.lands).filter(|(_, contact)| {
-                contact.attacker == Some(PLAYER) && contact.victim != PLAYER && contact.damage > 0
+            contacts(chain.lands).filter(|(at, contact)| {
+                // What was shot before can still land during the jump.
+                *at >= chain.first
+                    && contact.attacker == Some(PLAYER)
+                    && contact.victim != PLAYER
+                    && contact.damage > 0
             })
         };
         let begun = fight.uses.partition_point(|one| one.at <= chain.at);
@@ -110,7 +114,7 @@ pub fn punishes(fight: Fight, tried: &[Tried], openings: &[Option<Opening>]) -> 
             hits: landed().count(),
             damage: landed().map(|(_, hit)| i64::from(hit.damage)).sum(),
             stance: match last_hit {
-                Some(last) => fight.stance.lost(thing, chain.at, last + NOTED),
+                Some(last) => fight.stance.lost(thing, chain.first, last + NOTED),
                 None => 0.,
             },
             last_hit,
