@@ -367,9 +367,7 @@ fn framing(moments: &[Moment], motion: &Motion, recap: &Recap, camera: Camera) -
     let until = until.unwrap_or(recap.begun).max(recap.begun + STEP);
     let model = &motion.model;
     let parts = model.parts(&motion.data);
-    let meshes = model.rig.flver.meshes.iter();
-    let vertices = meshes.map(|mesh| mesh.vertices.len()).sum::<usize>();
-    let nth = (vertices / 500).max(1);
+    let nth = film::every(model);
     let mut next = recap.begun;
     let mut points: Vec<Vec3> = Vec::new();
     for moment in moments {

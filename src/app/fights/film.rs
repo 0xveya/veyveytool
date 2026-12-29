@@ -177,6 +177,15 @@ pub(super) fn followed(camera: &Camera, way: Vec3) -> Vec3 {
     moved * Vec3::new(1., 1., -1.)
 }
 
+/// Every how-manieth vertex of a body is enough to tell what is in view. With fewer, the rim
+/// of a shield or the tip of a blade is easily missed, as those have few of all vertices.
+pub(super) fn every(model: &Model) -> usize {
+    const ENOUGH: usize = 20_000;
+    let meshes = model.rig.flver.meshes.iter();
+    let vertices: usize = meshes.map(|mesh| mesh.vertices.len()).sum();
+    (vertices / ENOUGH).max(1)
+}
+
 /// A camera with all of these points in view, but not right up to the edges.
 pub(super) fn framing(camera: Camera, points: Vec<Vec3>) -> Camera {
     let camera = camera.framing(points, SHAPE);
@@ -225,13 +234,7 @@ impl Cut {
         };
         let steps = (length.min(animation.duration) / 0.1) as usize;
         let parts = model.parts(&motion.data);
-        let vertices = model
-            .rig
-            .flver
-            .meshes
-            .iter()
-            .map(|mesh| mesh.vertices.len());
-        let nth = (vertices.sum::<usize>() / 500).max(1);
+        let nth = every(model);
         let body = (0..=steps).flat_map(|step| {
             let time = step as f32 * 0.1;
             let bones = model.rig.bones_at(Some(animation), time);
