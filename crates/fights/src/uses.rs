@@ -8,12 +8,21 @@ use crate::{
 
 /// The same attack in another phase differs by this in its number.
 const PHASE: i32 = 1_000_000;
+const FIRST_LINK: i32 = 20_000;
 
-/// The number of an attack animation without the phase it belongs to, `None`
-/// for anything else, such as walking, hopping or the swings between attacks.
+/// The number of an attack animation without the phase it belongs to, `None` for
+/// anything else, such as walking or hopping.
+///
+/// Some of those from 20000 on only link two attacks. Which ones is up to the game's
+/// files, see [`Moves::is_link`](crate::attacks::Moves::is_link).
 pub fn attack(animation: i32) -> Option<i32> {
     let number = animation.rem_euclid(PHASE);
-    (animation >= 0 && (3000..4000).contains(&number)).then_some(number)
+    (animation >= 0 && matches!(number, 3000..4000 | FIRST_LINK..21_000)).then_some(number)
+}
+
+/// Whether an attack is one of those that can be there only to link two others.
+pub fn can_be_link(animation: i32) -> bool {
+    attack(animation).is_some_and(|number| number >= FIRST_LINK)
 }
 
 /// An animation that was played as part of a use.
@@ -59,12 +68,12 @@ pub struct Use {
     pub distance: f32,
     /// Where the player was then, in radians from where the boss faced.
     pub angle: f32,
-    /// Its attacks and what linked them, in order.
+    /// Its attacks and what came between them, in order.
     pub animations: Vec<Played>,
 }
 
 impl Use {
-    /// Its attacks, without what linked them.
+    /// Its attacks, with those that may only link others.
     pub fn attacks(&self) -> impl Iterator<Item = &Played> {
         self.animations
             .iter()
@@ -77,7 +86,7 @@ impl Use {
         self.interrupted = next != Next::Attack
             && self.animations.last().is_some_and(|last| {
                 let seen = at.saturating_sub(last.at) as f32 / SECOND;
-                is_part_of_attacks(last.id) && last.from + seen < last.length - A_FRAME
+                attack(last.id).is_some() && last.from + seen < last.length - A_FRAME
             });
     }
 }
@@ -220,17 +229,12 @@ pub fn uses(events: &[Timed]) -> Vec<Use> {
         while one
             .animations
             .last()
-            .is_some_and(|last| !is_part_of_attacks(last.id))
+            .is_some_and(|last| attack(last.id).is_none())
         {
             one.animations.pop();
         }
     }
     uses
-}
-
-/// Attacks, and the swings that link them.
-fn is_part_of_attacks(animation: i32) -> bool {
-    attack(animation).is_some() || (20_000..21_000).contains(&animation.rem_euclid(PHASE))
 }
 
 #[cfg(test)]
@@ -308,7 +312,7 @@ mod tests {
                 (1, 12, 13, Next::Nothing, true, vec![3000]),
             ]
         );
-        assert_eq!(uses[0].attacks().count(), 2);
+        assert_eq!(uses[0].attacks().count(), 3);
         assert_eq!(during(&uses, 1, 4), Some(0));
         assert_eq!(during(&uses, 1, 13), Some(2), "the hit that ended it");
         assert_eq!(during(&uses, 1, 11), None);

@@ -21,7 +21,7 @@ use veyveytool_fights::{
     player::{Chain, Did, Doing},
     rules::Rule,
     share::{FEWEST, Share},
-    uses::{Use, attack},
+    uses::{Played, attack},
 };
 
 /// What the game's files say about one form of a boss.
@@ -734,7 +734,7 @@ impl Fought<'_> {
             attack.act = one.act;
             let ended = deadly.is_some_and(|nth| tried.struck.contains(&nth));
             attack.ended += usize::from(ended);
-            let attacks: Vec<i32> = one.attacks().map(|played| played.id).collect();
+            let attacks: Vec<i32> = tried.attacks.iter().map(|played| played.id).collect();
             let left = |kind: Kind, opening: Opening, worked| {
                 // What the player did afterwards doesn't count.
                 let over = until.map_or(opening.until, |until| until.max(opening.from));
@@ -813,16 +813,17 @@ fn learn(fights: &mut [Fought]) {
     // From how far away each hit, and how long after the part came out if it was
     // something that it shot.
     type Hits = (f32, Vec<Option<Ticks>>);
-    let key = |bosses: &HashMap<u32, u32>, one: &Use, threat: &Threat| -> Option<Part> {
-        let animation = one.attacks().nth(threat.attack)?.id;
+    let key = |boss: Option<&u32>, attacks: &[Played], threat: &Threat| -> Option<Part> {
+        let animation = attacks[threat.attack].id;
         let animation = attack(animation).unwrap_or(animation);
-        Some((*bosses.get(&one.thing)?, animation, threat.part))
+        Some((*boss?, animation, threat.part))
     };
     let mut hits: HashMap<Part, Hits> = HashMap::new();
     for fight in fights.iter() {
         for (one, tried) in fight.entry.story.uses.iter().zip(&fight.tried) {
             for threat in tried.threats.iter().filter(|one| one.hit.is_some()) {
-                let Some(key) = key(&fight.bosses, one, threat) else {
+                let boss = fight.bosses.get(&one.thing);
+                let Some(key) = key(boss, &tried.attacks, threat) else {
                     continue;
                 };
                 let (farthest, delays) = hits.entry(key).or_default();
@@ -847,8 +848,9 @@ fn learn(fights: &mut [Fought]) {
     for fight in fights {
         let story = &fight.entry.story;
         for (one, tried) in story.uses.iter().zip(&mut fight.tried) {
+            let boss = fight.bosses.get(&one.thing);
             for threat in &mut tried.threats {
-                let known = key(&fight.bosses, one, threat).and_then(|key| usual.get(&key));
+                let known = key(boss, &tried.attacks, threat).and_then(|key| usual.get(&key));
                 if let Some(&(farthest, delay)) = known {
                     threat.learn(farthest, delay, &story.player, |at| {
                         story.distances.at(one.thing, at)
@@ -1798,20 +1800,31 @@ pub(super) mod tests {
         };
         let fights = [shot(Some((45, Hits(1, 900)))), shot(None)];
         let book = book_of(&fights.each_ref().map(|fight| &fight[..]));
-        let window = Window {
+        let window = |is_melee| Window {
             from: 0.,
             until: 0.1,
             attacks: vec![1],
             reach: vec![2.; 3],
-            is_melee: true,
+            is_melee,
         };
-        let attack = attack_with(&book, window);
-        let (parts, _) = attack.threats(Which::All);
-        assert_eq!(parts[0].at, 35 * TENTH);
-        let ways = parts[0].ways();
-        assert_eq!(ways.len(), 1);
-        assert_eq!(ways[0].doing, Doing::Rolling);
-        assert_eq!((ways[0].hit.some, ways[0].hit.all), (1, 2));
+        let part = |is_melee| {
+            let attack = attack_with(&book, window(is_melee));
+            attack.threats(Which::All).0.remove(0)
+        };
+        let ways = |part: &Part| -> Vec<_> {
+            let ways = part.ways().into_iter();
+            ways.map(|way| (way.doing, way.hit.some, way.hit.all))
+                .collect()
+        };
+        let shot = part(false);
+        assert_eq!(shot.at, 35 * TENTH);
+        assert_eq!(ways(&shot), [(Doing::Rolling, 1, 2)]);
+        // A weapon doesn't hit that late, so the hit was from something else.
+        let swung = part(true);
+        assert_eq!(
+            ways(&swung),
+            [(Doing::Rolling, 1, 1), (Doing::Walking, 0, 1)]
+        );
     }
 
     #[test]
@@ -1821,7 +1834,7 @@ pub(super) mod tests {
             until: 0.1,
             attacks: vec![attack],
             reach: Vec::new(),
-            is_melee: true,
+            is_melee: false,
         };
         let moves = Moves::new([(3000, vec![window(1)]), (3001, vec![window(2)])]);
         let form = Form {

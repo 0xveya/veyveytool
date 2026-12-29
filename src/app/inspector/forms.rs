@@ -63,7 +63,12 @@ fn form(catalog: &Catalog, data: &EnemyData) -> Form {
             .attacks
             .iter()
             .filter_map(|attack| i32::try_from(attack.animation).ok())
-            .filter(|animation| veyveytool_fights::uses::attack(*animation).is_some())
+            .filter(|animation| {
+                let is_link = moves
+                    .as_ref()
+                    .is_some_and(|one: &Moves| one.is_link(*animation));
+                veyveytool_fights::uses::attack(*animation).is_some() && !is_link
+            })
             .filter(|animation| met.insert(*animation))
             .collect();
         // The boss's own script comes before those it shares with others.

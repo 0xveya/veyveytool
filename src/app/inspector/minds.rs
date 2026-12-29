@@ -5,6 +5,7 @@ use super::{
 };
 use std::collections::hash_map::Entry;
 use veyveytool_core::fights::choices::Mind;
+use veyveytool_fights::uses;
 use veyveytool_inspector::Fight;
 
 /// The scripts of the forms of a boss, each read when it is needed first.
@@ -32,10 +33,15 @@ impl Minds {
                 let data = self.catalog.load_encounter(enemy.id)?;
                 let scripts = data.scripts.iter();
                 let mut scripts = scripts.map(|script| Fight::new(&script.functions));
+                let harmless = self.catalog.can_hit(&data).into_iter().flatten();
+                let harmless = harmless.filter(|(_, can_hit)| !can_hit);
+                let harmless = harmless.filter_map(|(id, _)| i32::try_from(id).ok());
+                let links = harmless.filter(|id| uses::can_be_link(*id));
                 anyhow::Ok(scripts.find(Fight::has_activate).map(|script| Mind {
                     script,
                     radius: data.radius,
                     effects: data.effects.iter().copied().collect(),
+                    links: links.collect(),
                 }))
             });
             new.insert(mind.transpose()?.flatten());

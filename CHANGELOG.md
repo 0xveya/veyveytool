@@ -56,6 +56,11 @@ since your build.
 - Boss stats no longer counts a roll, backstep or jump as a dodge when the attack
   would have missed you by more than 20 cm without it. Such a try is marked as
   "not needed".
+- Boss stats counts attacks that it took for the link between two others, like three
+  of Morgott's. Their hits went to the attack before, and what you did about that one
+  was looked up seconds too late: a charged R2 could be listed as walking.
+- What you did about a grab in Boss stats is what you did when it caught you, not when
+  it hurt you.
 - "No buffs" knows which effects come from consumables, greases, the physick
   and buff spells, instead of guessing by how long they last. A buff that is
   still on when the fight begins breaks it too, and so does a physick whose

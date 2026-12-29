@@ -45,6 +45,20 @@ impl EnemyData {
 }
 
 impl Catalog {
+    /// Whether each animation of an enemy can hit or shoot something that can. `None` when
+    /// the game's parameters can't be read.
+    pub fn can_hit(&self, data: &EnemyData) -> Option<impl Iterator<Item = (u64, bool)>> {
+        let params = self.params()?;
+        let variation = data.enemy.behavior_variation?;
+        let animations = data.tae.as_ref()?.animations.iter();
+        Some(animations.map(move |animation| {
+            let mut events = animation.events.iter();
+            let hits = events
+                .any(|event| is_window(event) && !attacks(&params, variation, event).is_empty());
+            (animation.id, hits)
+        }))
+    }
+
     /// Every animation of an enemy with its windows, `None` when the game's
     /// parameters can't be read. Contacts that do nothing, such as the push of a
     /// leaping body, are left out. Poses the enemy in every one of them, which can
@@ -62,8 +76,7 @@ impl Catalog {
             });
             let window = |event: &Event| {
                 let attacks = attacks(&params, variation, event);
-                let long = event.start.is_finite() && event.end >= event.start;
-                (long && !attacks.is_empty()).then(|| HitWindow {
+                (is_window(event) && !attacks.is_empty()).then(|| HitWindow {
                     from: event.start,
                     until: event.end,
                     is_melee: is_melee(&params, variation, event),
@@ -86,6 +99,11 @@ impl Catalog {
                 .collect(),
         )
     }
+}
+
+/// Whether an event lasts from one moment until a later one.
+fn is_window(event: &Event) -> bool {
+    event.start.is_finite() && event.end >= event.start
 }
 
 /// See [`HitWindow::reach`].

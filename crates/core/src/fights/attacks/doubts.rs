@@ -45,8 +45,7 @@ pub(super) fn leave_out(fights: &mut [Fought]) {
         let params: HashMap<u32, u32> = story.bosses().collect();
         for (one, tried) in story.uses.iter().zip(&mut fight.tried) {
             for threat in &mut tried.threats {
-                let played = one.attacks().nth(threat.attack);
-                let animation = played.and_then(|played| u32::try_from(played.id).ok());
+                let animation = u32::try_from(tried.attacks[threat.attack].id).ok();
                 let animation = params.get(&one.thing).copied().zip(animation);
                 if animation.is_some_and(|animation| doubtful.contains(&animation)) {
                     threat.passing = None;

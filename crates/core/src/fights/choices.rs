@@ -25,6 +25,8 @@ pub struct Mind {
     pub radius: Option<f32>,
     /// The special effects that it has from the start.
     pub effects: BTreeSet<i64>,
+    /// The numbers of the attacks that only link others.
+    pub links: BTreeSet<i32>,
 }
 
 /// Something that a boss can decide on.
@@ -292,6 +294,21 @@ impl Mind {
         Choice::new(used.thing, at, options)
     }
 
+    /// The number of an attack, unless it only links others.
+    fn hits(&self, animation: i32) -> Option<i32> {
+        attack(animation).filter(|number| !self.links.contains(number))
+    }
+
+    /// The first attack of an outcome that begins with one.
+    fn first_attack(&self, outcome: &Outcome) -> Option<i32> {
+        let steps = outcome.steps.iter().filter(|step| !step.is_bookkeeping());
+        let mut attacks = steps.map_while(|step| match step {
+            Step::Attack { anim, .. } => i32::try_from(*anim).ok(),
+            _ => None,
+        });
+        attacks.find_map(|animation| self.hits(animation))
+    }
+
     /// What it could have gone on with within an act once `effect` began.
     fn followed(
         &self,
@@ -303,7 +320,7 @@ impl Mind {
     ) -> Option<Choice> {
         let mut attacks: BTreeMap<i32, f64> = BTreeMap::new();
         for outcome in self.script.combo(effect, situation) {
-            if let Some(animation) = first_attack(&outcome) {
+            if let Some(animation) = self.first_attack(&outcome) {
                 *attacks.entry(animation).or_default() += outcome.chance;
             }
         }
@@ -312,8 +329,8 @@ impl Mind {
         if next.is_some_and(|(_, animation)| is_staggered(*animation)) {
             return None;
         }
-        let follows = used.attacks().find(|one| one.at > at);
-        let follows = follows.and_then(|one| attack(one.id));
+        let mut later = used.attacks().filter(|one| one.at > at);
+        let follows = later.find_map(|one| self.hits(one.id));
         if attacks.is_empty() {
             return None;
         }
@@ -359,13 +376,6 @@ fn walks(outcome: &Outcome, distance: f32) -> bool {
         return false;
     };
     stop.is_some_and(|stop| f64::from(distance) > stop + NEAR)
-}
-
-fn first_attack(outcome: &Outcome) -> Option<i32> {
-    match begins(outcome)? {
-        Step::Attack { anim, .. } => attack(i32::try_from(*anim).ok()?),
-        _ => None,
-    }
 }
 
 /// The number of an animation without the phase it belongs to.
@@ -423,7 +433,7 @@ mod tests {
 
     /// A boss that picks act 1 three times as often as act 2 within 10 m. Further away it
     /// picks act 3, or as often act 4 in the 3 s after that. After effect 50 in an act, it
-    /// attacks again in two of five times.
+    /// attacks again in two of five times, with 20005 as a link before that.
     fn mind() -> Mind {
         let when = |cond: &str, yes, no| Exit::Branch {
             cond: cond.into(),
@@ -454,14 +464,14 @@ mod tests {
         };
         let act = |name, stmts: &[&str]| function(name, &[(stmts, Exit::Return)]);
         let walk = "goal:AddSubGoal(GOAL_COMMON_ApproachTarget, 10, TARGET_ENE_0, 2, TARGET_SELF, false, -1)";
-        let another = attacks("3005");
+        let (link, another) = (attacks("20005"), attacks("3005"));
         let interrupt = [
             (
                 &["fate = ai:GetRandam_Int(1, 100)"][..],
                 when("ai:GetSpecialEffectActivateInterruptId(50)", 1, 3),
             ),
             (&[][..], when("fate <= 40", 2, 3)),
-            (&[&*another][..], Exit::Return),
+            (&[&*link, &*another][..], Exit::Return),
             (&[][..], Exit::Return),
         ];
         let functions = [
@@ -476,6 +486,7 @@ mod tests {
             script: Fight::new(&functions),
             radius: None,
             effects: BTreeSet::new(),
+            links: BTreeSet::from([20_005]),
         }
     }
 
@@ -608,14 +619,14 @@ mod tests {
     #[test]
     fn an_act_can_go_on_in_another_way() {
         let first = [plays(10, 3003), changes(15, Value::Effect, 50, 1)];
-        let then = |animation| {
+        let then = |animations: &[i32]| {
             let mut happened = vec![picks(10, 3, 12.)];
             happened.extend(first.clone());
-            happened.push(plays(20, animation));
+            happened.extend(animations.iter().map(|animation| plays(20, *animation)));
             decided(&happened)
         };
-        for animation in [3005, 0] {
-            let choices = then(animation);
+        for animations in [&[20_005, 3005][..], &[0]] {
+            let choices = then(animations);
             assert_eq!(choices.len(), 1);
             assert_eq!(choices[0].at, 20 * TENTH);
             let options: Vec<_> = (choices[0].options.iter())
@@ -624,6 +635,6 @@ mod tests {
             assert_eq!(options, [(What::NoAttack, 60.), (What::Attack(3005), 40.)]);
         }
         // The player interrupts it before it can.
-        assert_eq!(then(8000), []);
+        assert_eq!(then(&[8000]), []);
     }
 }

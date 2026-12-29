@@ -255,13 +255,17 @@ mod tests {
             reach: Vec::new(),
             is_melee: true,
         };
+        let shot = Window {
+            is_melee: false,
+            ..window(0.5, 2)
+        };
         let flames = Window {
             until: 3.,
             ..window(1., 3)
         };
         let moves = Moves::new([
             (3000, vec![window(1., 1), window(2., 1)]),
-            (3001, vec![window(0.5, 2), window(1., 1)]),
+            (3001, vec![shot, window(1., 1)]),
             (3002, vec![flames]),
         ]);
         let uses = crate::uses::uses(&events);

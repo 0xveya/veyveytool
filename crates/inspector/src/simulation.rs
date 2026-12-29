@@ -11,6 +11,7 @@ use std::{
     collections::HashMap,
     sync::Arc,
 };
+use veyveytool_fights::uses::attack;
 use veyveytool_formats::pwv::{self, Body, State};
 use veyveytool_havok::LookAt;
 use veyveytool_simulation::{
@@ -197,7 +198,7 @@ impl Catalog {
         let all = || data.tae.iter().flat_map(|tae| &tae.animations);
         let numbered = || all().filter_map(|one| Some((u32::try_from(one.id).ok()?, one)));
         let strikes = numbered()
-            .filter(|(id, _)| (3000..4000).contains(&(id % IN_A_SET)))
+            .filter(|(id, _)| i32::try_from(*id).is_ok_and(|id| attack(id).is_some()))
             .map(|(id, one)| (id, strikes(&one.events, &params, variation)));
         let turning = numbered().map(|(id, one)| (id, turns(&one.events)));
         let modifiers = self.look_ats(chr)?.into_iter().filter_map(modifier);

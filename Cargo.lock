@@ -8775,6 +8775,7 @@ dependencies = [
  "veyveytool-arena",
  "veyveytool-esd",
  "veyveytool-fight",
+ "veyveytool-fights",
  "veyveytool-formats",
  "veyveytool-fxr",
  "veyveytool-havok",

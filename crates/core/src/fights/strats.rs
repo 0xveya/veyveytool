@@ -88,7 +88,7 @@ impl Moment {
             }
         });
         let BossAct { param, act } = story.act(one);
-        let attacks: Vec<i32> = one.attacks().map(|played| played.id).collect();
+        let attacks: Vec<i32> = tried.attacks.iter().map(|played| played.id).collect();
         let targets = targets(entry, one.thing, &attacks);
         let category = book.categories.iter().find(|one| one.id == entry.category);
         let strat = Strat {
