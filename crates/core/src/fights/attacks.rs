@@ -147,8 +147,6 @@ pub struct Attack {
     pub phase: Option<usize>,
     /// The attacks it can use, from the game's files.
     pub known: Vec<i32>,
-    /// What else the player could do about it.
-    pub fits: Vec<punishes::Fit>,
 }
 
 /// Which uses of an attack to look at.
@@ -527,13 +525,11 @@ pub fn list(
                     ..Attack::default()
                 })
                 .collect();
-            let delay = punishes::delay(met.values());
             for attack in met.values_mut().chain(&mut unseen) {
                 attack.phase = phases.get(&attack.act).copied();
                 if let Some(other) = others.get(&attack.act) {
                     add_versions(attack, other);
                 }
-                punishes::find_fits(attack, book, &form, (&usable, rules), delay);
             }
             Attacks {
                 param,
@@ -2058,122 +2054,6 @@ pub(super) mod tests {
         // Until the next one can hit, half a second after it begins.
         assert_eq!(usual(0), Some(Usual::Is(48 * TENTH)));
         assert_eq!(usual(1), Some(Usual::AtLeast(8 * TENTH)));
-    }
-
-    #[test]
-    fn what_worked_elsewhere_should_fit_with_time_reach_and_stamina() {
-        // Two light attacks after act 7, which take 80 stamina. Then act 8 comes,
-        // after which nothing was tried.
-        let fight = |away, stamina| {
-            opening(&[
-                (20, Does::Moves(30_000)),
-                (23, Lands(1, 100)),
-                (23, Stamina(50)),
-                (26, Does::Moves(30_010)),
-                (29, Lands(1, 200)),
-                (29, Stamina(10)),
-                (33, Does::Moves(27_100)),
-                (55, Stamina(stamina)),
-                (59, Away(1, away)),
-            ])
-        };
-        let fitting_with = |fight: &[(Ticks, Does)], rules: &[Rule]| {
-            let book = book_of(&[fight]);
-            let form = Form {
-                moves: Some(Moves::new([(3000, vec![window()])])),
-                ..Form::default()
-            };
-            let forms = HashMap::from([(ONE, Arc::new(form))]);
-            let list = list(&book, &all_of(&[true]), &forms, rules).0.remove(0);
-            [0, 1].map(|place| list.met[place].should_fit(Which::All, &list.measured))
-        };
-        let fitting = |fight: &[(Ticks, Does)]| fitting_with(fight, &[]);
-        let [tried, never] = fitting(&fight(200, 90));
-        assert!(tried.is_empty(), "it was tried there: {tried:?}");
-        assert_eq!(never.len(), 1);
-        let row = &never[0];
-        assert_eq!(row.key.moves.name(), "R1 × 2");
-        assert_eq!((row.key.place, row.key.parts), (Place::After, 1));
-        assert_eq!((row.damage, row.landed.all), (300., 0));
-        // The attack is over after 0.7 s, and what is left of a roll takes 0.4 s.
-        assert_eq!(row.start, 11 * TENTH);
-        // Without rolling, nobody knows yet when it can be dodged after it.
-        assert!(fitting_with(&fight(200, 90), &[Rule::NoRoll])[1].is_empty());
-        assert_eq!(fitting_with(&fight(200, 90), &[Rule::NoJump])[1].len(), 1);
-        // Without the game's files, the attack was only seen when it hit.
-        let mut hit = fight(200, 90);
-        hit.push((90, Hits(1, 900)));
-        let list = &lists(&book_of(&[&hit]))[0];
-        assert_eq!(list.met[1].threats(Which::All).0[0].at, 30 * TENTH);
-        assert!(list.met[1].fits.is_empty());
-        // The second attack can't be begun without any stamina.
-        assert!(fitting(&fight(200, 30))[1].is_empty());
-        // Nor can the attacks of another weapon.
-        let mut other = fight(200, 90);
-        other.push((57, Holds(200)));
-        assert_eq!(fitting(&other)[1].len(), 1);
-        let filters = Filters {
-            weapon: Some(200),
-            ..Filters::default()
-        };
-        let scope = Scope {
-            filters,
-            ..all_of(&[true])
-        };
-        let list = list_in(&book_of(&[&other]), &scope, window());
-        assert!(list.met[0].fits.is_empty());
-        let mut far = fight(800, 90);
-        assert!(fitting(&far)[1].is_empty());
-        // Two seconds later the boss comes near.
-        far.push((80, Away(1, 200)));
-        let start = fitting(&far)[1][0].start;
-        assert!((19 * TENTH..23 * TENTH).contains(&start), "{start}");
-    }
-
-    #[test]
-    fn a_gap_between_two_parts_fits_what_half_of_the_uses_allow() {
-        // After act 7: a light attack that is over after 0.6 s, and two that need
-        // something else first.
-        let fight = |away| {
-            opening(&[
-                (20, Does::Moves(30_000)),
-                (23, Lands(1, 100)),
-                (26, Does::Moves(27_100)),
-                (30, Does::Moves(30_700)),
-                (33, Lands(1, 100)),
-                (36, Does::Moves(27_100)),
-                (40, Does::Moves(31_700)),
-                (43, Lands(1, 100)),
-                (46, Does::Moves(27_100)),
-                (59, Away(1, away)),
-            ])
-        };
-        let later = Window {
-            from: 2.5,
-            until: 2.7,
-            ..window()
-        };
-        let starts = |away: [i64; 3]| {
-            let fights = away.map(fight);
-            let book = book_of(&fights.each_ref().map(|fight| &fight[..]));
-            let moves = Moves::new([(3000, vec![window(), later.clone()])]);
-            let form = Form {
-                moves: Some(moves),
-                ..Form::default()
-            };
-            let forms = HashMap::from([(ONE, Arc::new(form))]);
-            let list = list(&book, &all_of(&[true; 3]), &forms, &[]).0.remove(0);
-            let rows = list.met[1].should_fit(Which::All, &list.measured);
-            let between = rows.iter().filter(|row| match row.key.place {
-                Place::Before(part) => part.part == 1,
-                _ => false,
-            });
-            between
-                .map(|row| (row.key.moves.name(), row.start))
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(starts([200, 200, 900]), [("R1".into(), 11 * TENTH)]);
-        assert_eq!(starts([200, 900, 900]), []);
     }
 
     #[test]

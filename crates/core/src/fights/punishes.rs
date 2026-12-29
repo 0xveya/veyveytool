@@ -9,18 +9,14 @@ use veyveytool_fights::{
     Ticks,
     attacks::Moves,
     contact::PLAYER,
-    lengths::{Lengths, Usual},
+    lengths::Lengths,
     openings::{Kind, Opening},
     player::{Chain, Doing, End},
     punishes::{Place, Punish},
     rules::Rule,
-    share::{FEWEST, Share},
+    share::Share,
     weapons::Wielded,
 };
-
-/// How long after a part the player usually begins to attack when too few punishes
-/// tell: about what is left of a roll through it.
-const ROLLED: Ticks = 4_000_000;
 
 /// Attacks that only work after something else: on a boss that is down, and right
 /// after a block.
@@ -224,9 +220,9 @@ struct Moment {
     stamina: Option<f32>,
 }
 
-/// The moments of an opening from `delay` after it began until `length`.
-fn moments(delay: Ticks, length: Ticks) -> impl Iterator<Item = Ticks> {
-    (delay..=length.min(delay + LONGEST)).step_by(STEP as usize)
+/// The moments of an opening of this length.
+fn moments(length: Ticks) -> impl Iterator<Item = Ticks> {
+    (0..=length.min(LONGEST)).step_by(STEP as usize)
 }
 
 /// The value that a quarter of all come before, in their order. Of fewer than four it is
@@ -266,17 +262,6 @@ pub fn measured(book: &Book, rules: &[Rule]) -> HashMap<Move, Measured> {
     all
 }
 
-/// Something that the player can do and never did against this attack.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Fit {
-    /// The place of the version in [`Attack::versions`], `None` for an attack that
-    /// was never met.
-    pub version: Option<usize>,
-    pub key: Key,
-    /// When it would begin, after the attack did.
-    pub start: Ticks,
-}
-
 /// A punish against one use, with what it was done with.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Done {
@@ -306,7 +291,7 @@ pub struct Key {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub key: Key,
-    /// How often it hit the boss. Of none when it was never tried.
+    /// How often it hit the boss.
     pub landed: Share,
     /// How often the player was hit meanwhile.
     pub hit: Share,
@@ -396,36 +381,6 @@ impl Attack {
         rows.collect()
     }
 
-    /// What the player never tried in the uses in question although it should fit, in
-    /// no order. The damage is what it does when it hits.
-    pub fn should_fit(&self, which: Which, measured: &HashMap<Move, Measured>) -> Vec<Row> {
-        let tried: HashSet<Key> = self
-            .punishes(which, measured)
-            .into_iter()
-            .map(|row| row.key)
-            .collect();
-        let mut seen = HashSet::new();
-        let fits = self.fits.iter().filter(|fit| match which {
-            Which::All => true,
-            Which::Version(place) => fit.version == Some(place),
-            Which::Interrupted => false,
-        });
-        fits.filter(|fit| !tried.contains(&fit.key) && seen.insert(&fit.key))
-            .filter_map(|fit| {
-                let measured = *measured.get(&fit.key.moves)?;
-                Some(Row {
-                    key: fit.key.clone(),
-                    landed: Share::default(),
-                    hit: Share::default(),
-                    damage: measured.damage,
-                    stance: measured.stance,
-                    start: fit.start,
-                    measured,
-                })
-            })
-            .collect()
-    }
-
     /// The openings of one kind in the uses in question, as far as they count.
     pub fn openings(&self, which: Which, kind: Kind<PartId>) -> Openings {
         let mut found = Openings {
@@ -496,18 +451,6 @@ impl Attack {
             _ => openings.times > 0,
         };
         openings.filter(fits).collect()
-    }
-
-    /// How long the openings were that the boss left after the uses in question, whether
-    /// or not it counts what the player did then.
-    pub fn left_openings(&self, which: Which) -> Lengths {
-        let mut lengths = Lengths::default();
-        let uses = self.uses.iter().filter(|one| which.has(one));
-        let openings = uses.filter_map(|one| Some(one.after()?.opening));
-        for opening in openings.filter(|opening| !opening.down) {
-            lengths.add(opening.length(), opening.cut);
-        }
-        lengths
     }
 
     /// The uses after which the player waited although something they did before
@@ -588,7 +531,7 @@ pub(super) fn find_missed(attack: &mut Attack, book: &Book, measured: &HashMap<M
         if busy {
             continue;
         }
-        let moments = moments(0, opening.length()).map(|after| Moment {
+        let moments = moments(opening.length()).map(|after| Moment {
             after,
             away: story.distances.at(thing, opening.from + after),
             stamina: story.stamina.at(PLAYER, opening.from + after),
@@ -611,127 +554,6 @@ pub(super) fn fastest<'a>(
     let anytime = done.filter(|one| !one.is_answer());
     let takes = anytime.filter_map(|one| measured.get(&one)?.until_dodge());
     takes.min().unwrap_or(FASTEST)
-}
-
-/// How long after the last part the player usually begins to attack.
-pub(super) fn delay<'a>(attacks: impl IntoIterator<Item = &'a Attack>) -> Ticks {
-    let mut delays = Vec::new();
-    for one in attacks.into_iter().flat_map(|attack| &attack.uses) {
-        let after = one.after().map(|left| left.opening);
-        let Some(opening) = after.filter(|opening| one.counts(opening.from)) else {
-            continue;
-        };
-        let first = one
-            .punishes
-            .iter()
-            .find(|done| done.punish.place == Place::After && one.counts(done.punish.chain.at));
-        delays.extend(first.map(|done| done.punish.chain.at.saturating_sub(opening.from)));
-    }
-    if delays.len() < FEWEST {
-        return ROLLED;
-    }
-    let middle = delays.len() / 2;
-    *delays.select_nth_unstable(middle).1
-}
-
-/// Finds out what else the player could do about each version of an attack: every
-/// move that hit someone before and has the time, before a part or after the last
-/// one, when it begins `delay` after the part before or later. The boss has to be
-/// near enough and stamina left at that moment in at least half of the uses. Nothing
-/// that `rules` forbid, and nothing next to a part that only showed when it hit, because
-/// it can come at other times too.
-pub(super) fn find_fits(
-    attack: &mut Attack,
-    book: &Book,
-    form: &Form,
-    (measured, rules): (&HashMap<Move, Measured>, &[Rule]),
-    delay: Ticks,
-) {
-    let middle = |mut values: Vec<f32>| {
-        let middle = values.len() / 2;
-        (!values.is_empty()).then(|| *values.select_nth_unstable_by(middle, f32::total_cmp).1)
-    };
-    let mut fits = Vec::new();
-    let mut find = |version: Option<usize>, parts: &[Part], opening: Option<Ticks>| {
-        let mut gaps = Vec::new();
-        let mut from = 0;
-        let mut known = true;
-        for part in parts {
-            if known && part.known {
-                gaps.push((
-                    Place::Before(part.id),
-                    0,
-                    from,
-                    part.at.saturating_sub(from),
-                ));
-            }
-            known = part.known;
-            from = from.max(part.until);
-        }
-        if let Some(opening) = opening.filter(|_| !parts.is_empty()) {
-            gaps.push((Place::After, parts.len(), from, opening));
-        }
-        for (place, count, from, length) in gaps {
-            let uses = || {
-                let uses = attack.uses.iter().filter(|_| version.is_some());
-                uses.filter(|one| one.version == version)
-                    .map(|one| (one, &book.entries[one.entry].story))
-            };
-            let moments = moments(delay, length).map(|after| {
-                let away = uses().filter_map(|(one, story)| {
-                    let thing = story.uses[one.place].thing;
-                    story.distances.at(thing, one.at + from + after)
-                });
-                let stamina = uses()
-                    .filter_map(|(one, story)| story.stamina.at(PLAYER, one.at + from + after));
-                Moment {
-                    after,
-                    away: middle(away.collect()),
-                    stamina: middle(stamina.collect()),
-                }
-            });
-            let moments: Vec<Moment> = moments.collect();
-            let forbidden = |name: &&str| {
-                let mut rules = rules.iter();
-                rules.any(|rule| rule.forbids(Doing::Attacking, Some(name)))
-            };
-            let anytime = |moves: &&Move| !moves.is_answer() && !moves.names.iter().any(forbidden);
-            for (moves, measured) in measured.iter().filter(|(moves, _)| anytime(moves)) {
-                if let Some(after) = measured.fits(length, &moments) {
-                    fits.push(Fit {
-                        version,
-                        key: Key {
-                            moves: moves.clone(),
-                            place,
-                            parts: count,
-                        },
-                        start: from + after,
-                    });
-                }
-            }
-        }
-    };
-    if attack.uses.is_empty() {
-        // Which of several can follow another isn't known, and so not when there is
-        // an opening.
-        let alone = attack.known.len() == 1;
-        for known in attack.known.iter().copied() {
-            let one = Attack {
-                known: vec![known],
-                ..Attack::default()
-            };
-            let (parts, _) = one.shown_threats(Which::All, form);
-            let opening = one.shortest_possible(Which::All, form).filter(|_| alone);
-            find(None, &parts, opening);
-        }
-    }
-    for place in 0..attack.versions.len() {
-        let which = Which::Version(place);
-        let usual = attack.left_openings(which).usual().map(Usual::ticks);
-        let opening = usual.or_else(|| attack.shortest_possible(which, form));
-        find(Some(place), &attack.shown_threats(which, form).0, opening);
-    }
-    attack.fits = fits;
 }
 
 #[cfg(test)]

@@ -248,13 +248,9 @@ struct Listed {
     few: Vec<Row>,
     /// Whether those are listed too.
     open: bool,
-    /// Whether these are punishes that were never tried.
-    fits: bool,
-    /// Whether what was tried and what should fit are done with different weapons, or
-    /// with one that is held differently. Otherwise only the tooltips name it.
+    /// Whether they are done with different weapons, or with one that is held
+    /// differently. Otherwise only the tooltips name it.
     several: bool,
-    /// How many were tried, and how many weren't but should fit.
-    counts: [usize; 2],
 }
 
 impl Listed {
@@ -272,10 +268,8 @@ struct Shown<'a> {
     lengths: &'a Lengths,
     /// How short they can get at least, going by the game's files.
     possible: Option<Ticks>,
-    /// Whether those are in question in which the player waited, and whether that can
-    /// be chosen.
+    /// Whether those are in question in which the player waited.
     is_waited: bool,
-    can_choose: bool,
 }
 
 /// What there is on a timeline, all counted from when the attack began.
@@ -308,25 +302,18 @@ pub(super) struct Did {
 impl FightsState {
     fn listed_punishes(&self, list: &Attacks, attack: &Attack, parts: &[Part]) -> Listed {
         let which = self.shown_uses(attack);
-        let tried = attack.punishes(which, &list.measured);
-        let fitting = attack.should_fit(which, &list.measured);
-        let counts = [tried.len(), fitting.len()];
-        let mut held = (tried.iter().chain(&fitting)).map(|row| row.key.moves.wielded);
+        let mut rows = attack.punishes(which, &list.measured);
+        let mut held = rows.iter().map(|row| row.key.moves.wielded);
         let first = held.next();
         let several = held.any(|wielded| Some(wielded) != first);
-        let fits = self.fits || attack.uses.is_empty();
-        let mut rows = if fits { fitting } else { tried };
         self.order().sort(&mut rows, parts);
-        let (often, few): (Vec<_>, Vec<_>) = rows
-            .into_iter()
-            .partition(|row| fits || row.landed.all >= FEWEST);
+        let (often, few): (Vec<_>, Vec<_>) =
+            rows.into_iter().partition(|row| row.landed.all >= FEWEST);
         Listed {
             open: self.few || often.is_empty(),
             often,
             few,
-            fits,
             several,
-            counts,
         }
     }
 
@@ -412,11 +399,7 @@ impl Desktop {
             true => openings.waited.clone(),
             false => openings.attacked.clone(),
         };
-        // Punishes that were never tried have to fit into whatever the boss leaves.
-        let afterwards = match listed.fits {
-            true => attack.left_openings(which),
-            false => some(&after),
-        };
+        let afterwards = some(&after);
         let lengths = match is_after {
             true => afterwards.clone(),
             false => some(shown),
@@ -428,7 +411,6 @@ impl Desktop {
             lengths: &lengths,
             possible: possible.filter(|_| is_after),
             is_waited,
-            can_choose: !(is_after && listed.fits),
         };
         let strip = self.openings_strip(attack, which, &strip, cx);
         let kind = shown.kind;
@@ -504,32 +486,12 @@ impl Desktop {
                     },
                 ))
         });
-        let [tried, fitting] = listed.counts;
-        let choices = [
-            ("Tried", tried, !listed.fits, Edit::Fits(false)),
-            ("Should fit", fitting, listed.fits, Edit::Fits(true)),
-        ];
-        let choices = choices
-            .into_iter()
-            .skip(usize::from(attack.uses.is_empty()))
-            .map(|(name, count, on, edit)| (name, Some(count), on, edit));
-        let choice = row()
-            .gap_3()
-            .child(self.counted_segments("fights-fits", choices, cx))
-            .child(div().flex_1())
-            .children(attack.has_distances().then(|| self.gap_setting(cx)));
-        let table = match (listed.shown().next(), listed.fits) {
-            (Some(_), _) => self
+        let gap = (attack.has_distances()).then(|| self.gap_setting(cx).justify_end());
+        let table = match listed.often.is_empty() && listed.few.is_empty() {
+            true => muted("Nothing tried yet").into_any_element(),
+            false => self
                 .punish_table(&listed, chosen.as_ref(), parts, which, cx)
                 .into_any_element(),
-            _ if !listed.few.is_empty() => self
-                .punish_table(&listed, chosen.as_ref(), parts, which, cx)
-                .into_any_element(),
-            (None, false) => muted("Nothing tried yet").into_any_element(),
-            (None, true) if list.measured.is_empty() => {
-                muted("None of your attacks are recorded yet").into_any_element()
-            }
-            (None, true) => muted("Nothing else fits").into_any_element(),
         };
         div()
             .id("fights-punishes")
@@ -544,7 +506,7 @@ impl Desktop {
                     .children(kind_choice)
                     .children(strip)
                     .children(timeline)
-                    .child(choice)
+                    .children(gap)
                     .child(table),
             )
             .into_any_element()
@@ -639,7 +601,7 @@ impl Desktop {
             facts.push(fact("Missed".into(), value));
         }
         let both = !openings.attacked.is_empty() && !openings.waited.is_empty();
-        let choice = (both && shown.can_choose).then(|| {
+        let choice = both.then(|| {
             self.segments(
                 "fights-attacked",
                 [
@@ -957,17 +919,8 @@ impl Desktop {
                 .h(dp(24.))
                 .text_size(dp(12.5))
         };
-        // Nothing can have landed or got the player hit that was never tried.
-        let fits = listed.fits;
-        let has =
-            move |place: usize| !(fits && matches!(COLUMNS[place].0, Column::Landed | Column::Hit));
-        let columns = COLUMNS.iter().enumerate().filter(|(place, _)| has(*place));
-        let head = columns.map(|(place, column)| {
+        let head = COLUMNS.iter().enumerate().map(|(place, column)| {
             let (column, name, _, about) = *column;
-            let about = match column {
-                Column::Damage if fits => "Average when it hits",
-                _ => about,
-            };
             let on = order.column == column;
             let arrow = match (on, order.down) {
                 (false, _) => "",
@@ -1013,15 +966,11 @@ impl Desktop {
                 row_.rate().map_or("–".into(), whole),
                 share(row_.hit),
             ];
-            // Of what was tried here, only how long it takes was seen elsewhere.
-            let elsewhere = |place: usize| {
-                row_.measured.elsewhere
-                    && (row_.landed.all == 0 || COLUMNS[place + 2].0 == Column::Rate)
-            };
+            // Only how long it takes was seen elsewhere.
+            let elsewhere =
+                |place: usize| row_.measured.elsewhere && COLUMNS[place + 2].0 == Column::Rate;
             let taken = row_.hit;
-            let values = values.into_iter().enumerate();
-            let values = values.filter(|(place, _)| has(place + 2));
-            let values = values.map(|(place, value)| {
+            let values = values.into_iter().enumerate().map(|(place, value)| {
                 cell(place + 2)
                     .id(("value", place))
                     .when(place == 4 && hits, |s| s.text_color(BAD.rgb()))

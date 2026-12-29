@@ -93,8 +93,6 @@ pub(super) enum Edit {
     Punish(veyveytool_core::fights::punishes::Key),
     Order(punishes::Order),
     SmallestGap(punishes::Gap),
-    /// Lists what should fit but was never tried, or what was.
-    Fits(bool),
     /// Lists the punishes that were only tried a few times, or hides them.
     Few,
     Sort(Sort),
@@ -225,8 +223,6 @@ pub(super) struct FightsState {
     /// How the punishes are sorted in each category.
     orders: HashMap<i64, punishes::Order>,
     smallest_gap: punishes::Gap,
-    /// Whether to list the punishes that were never tried.
-    fits: bool,
     few: bool,
     sort: Sort,
     pub(super) strats: strats::State,
@@ -554,7 +550,6 @@ impl Desktop {
                 self.fights.smallest_gap = gap;
                 self.keep_fights_view(cx);
             }
-            Edit::Fits(fits) => self.fights.fits = fits,
             Edit::Few => self.fights.few = !self.fights.few,
             Edit::Sort(sort) => {
                 self.fights.sort = sort;

@@ -1123,7 +1123,6 @@ mod tests {
         assert_eq!(book.boss.as_ref().unwrap().name, "Margit, the Fell Omen");
         assert!(book.entries.is_empty());
         assert_eq!(book.params, [21_300_014]);
-        // What worked against Morgott should fit here too.
         let window = Window {
             from: 0.5,
             until: 0.7,
@@ -1140,9 +1139,11 @@ mod tests {
         let list = attacks::list(&book, &Scope::default(), &forms, &[])
             .0
             .remove(0);
-        let rows = list.unseen[0].should_fit(attacks::Which::All, &list.measured);
-        let charged = rows.iter().find(|row| row.key.moves.name() == "Charged R2");
-        assert!(charged.unwrap().measured.elsewhere);
+        assert_eq!(list.unseen[0].known, [3000]);
+        // What the player's attacks are like is known from Morgott.
+        let mut measured = list.measured.iter();
+        let charged = measured.find(|(moves, _)| moves.name() == "Charged R2");
+        assert!(charged.unwrap().1.elsewhere);
         // Morgott comes first, once, and everyone has a name of their own.
         let choices = choices(&book);
         assert_eq!(choices[0].0, "11000800");

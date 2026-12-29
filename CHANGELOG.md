@@ -37,6 +37,8 @@ since your build.
 - An opening in Boss stats begins once you can act. While you are still knocked
   down it is shown in the fight, but doesn't count for how long openings usually
   are or for those you missed.
+- Punishes in Boss stats list only what you have tried. "Should fit", with
+  attacks that you hadn't, is gone.
 
 ### Fixed
 
