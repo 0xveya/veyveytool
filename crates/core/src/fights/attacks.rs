@@ -310,6 +310,18 @@ impl Attack {
         tried.any(|tried| tried.hit() || !tried.threats.is_empty())
     }
 
+    /// The animation of the attack that it usually begins with.
+    pub fn opener(&self) -> Option<i32> {
+        let mut met: BTreeMap<i32, (usize, i32)> = BTreeMap::new();
+        for &animation in self.uses.iter().filter_map(|one| one.attacks.first()) {
+            let number = attack(animation).unwrap_or(animation);
+            met.entry(number).or_insert((0, animation)).0 += 1;
+        }
+        let usual = met.into_values().rev().max_by_key(|(uses, _)| *uses);
+        let usual = usual.map(|(_, animation)| animation);
+        usual.or_else(|| self.known.first().copied())
+    }
+
     /// Whether it is known how close any part of it came.
     pub fn has_distances(&self) -> bool {
         let mut threats = self.uses.iter().flat_map(|one| &one.tried.threats);
@@ -1350,6 +1362,7 @@ pub(super) mod tests {
             .collect();
         assert_eq!(versions, [(vec![3000, 3002], 2), (vec![3000, 3001], 1)]);
         assert_eq!(attack.count(Which::Interrupted), 1);
+        assert_eq!(attack.opener(), Some(3000));
         // The first attack is the same part in all of them.
         let (parts, _) = attack.threats(Which::All);
         let parts: Vec<_> = parts

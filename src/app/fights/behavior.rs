@@ -127,11 +127,8 @@ impl Desktop {
         let line = |one: &Followed| {
             let act = one.act;
             let name = names(act);
-            let animation = list
-                .met
-                .iter()
-                .find(|other| other.act == act)
-                .and_then(|other| Some(*other.versions.first()?.attacks.last()?));
+            let mut met = list.met.iter();
+            let animation = met.find(|other| other.act == act).and_then(Attack::opener);
             let picture = self.attack_picture(context, list.param, animation, None);
             let Share { some, all } = one.share;
             let why = one.why.map(|(why, share)| {

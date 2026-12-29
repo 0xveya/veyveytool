@@ -524,11 +524,6 @@ impl Desktop {
         let phases = self.fights.book.iter().flat_map(|book| &book.phases);
         let phase = phase.and_then(|phase| phases.into_iter().nth(phase));
         about.extend(phase.map(|phase| phase.replacen("Phase", "phase", 1)));
-        // The last part of a combo tells it from others that begin the same.
-        let last = match attack.versions.first() {
-            Some(version) => version.attacks.last(),
-            None => attack.known.last(),
-        };
         let accent = ACCENT.get();
         let values = columns.iter().map(|column| {
             muted(column.value(attack))
@@ -574,7 +569,7 @@ impl Desktop {
             .cursor_pointer()
             .hover(|s| s.bg(HOVER.rgb()))
             .when(chosen, |s| s.bg(rgba((accent << 8) | 0x1c)))
-            .children(self.attack_picture(context, param, last.copied(), None))
+            .children(self.attack_picture(context, param, attack.opener(), None))
             .child(
                 column()
                     .flex_1()

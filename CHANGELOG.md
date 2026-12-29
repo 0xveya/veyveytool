@@ -63,6 +63,9 @@ since your build.
 - Boss stats shows no more timeline for an attack that comes in several versions
   and wasn't used in the fights that count. It mixed them up, so that punishes
   ended long after the part that they should come before.
+- The pictures in the attack list of Boss stats show how an attack begins, the same
+  in every phase. They showed how its most common combo ends, so two attacks could
+  seem to swap places between "All" and a phase.
 - The flowcharts leave out no more values that a script works out once and uses
   in several places, such as the odds behind some of Malenia's follow-ups.
 - The flowcharts of Dark Souls III and Elden Ring know how big a boss is, so
