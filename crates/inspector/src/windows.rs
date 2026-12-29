@@ -167,12 +167,8 @@ fn reach(
     event: &Event,
     variation: i32,
 ) -> Vec<f32> {
-    /// Projectiles that fly on aren't followed any further.
-    const LONGEST: f32 = 5.;
     use veyveytool_viewport::glam::Vec3Swizzles;
-    let mut reach = Vec::new();
-    for step in 0..=(LONGEST * REACH_RATE) as usize {
-        let time = event.start + step as f32 / REACH_RATE;
+    reaches(event.start, |time| {
         let out = model.active_at(
             std::slice::from_ref(event),
             Some(motion),
@@ -180,10 +176,7 @@ fn reach(
             Some(variation),
             None,
         );
-        if out.hitboxes.is_empty() && out.blasts.is_empty() && time > event.end {
-            break;
-        }
-        let bones = model.rig.bones_at(Some(motion), time);
+        let bones = std::cell::LazyCell::new(|| model.rig.bones_at(Some(motion), time));
         let body = out.hitboxes.iter().flat_map(|hit| {
             [hit.dmy1, hit.dmy2]
                 .into_iter()
@@ -195,12 +188,23 @@ fn reach(
             .blasts
             .iter()
             .map(|blast| blast.center.xz().length() + blast.radius);
-        reach.push(body.chain(shot).fold(0., f32::max));
-    }
-    // Where not even the hitboxes could be found, nothing is known.
-    if reach.iter().all(|metres| *metres == 0.) {
-        reach.clear();
-    }
+        body.chain(shot).fold(0., f32::max)
+    })
+}
+
+/// What `at` says about each step from `from` on, until nothing comes anymore. It can pause,
+/// such as before something that was left behind erupts. Empty when there never is anything,
+/// as then not even the hitboxes could be found.
+#[cfg(feature = "viewer3d")]
+fn reaches(from: f32, at: impl Fn(f32) -> f32) -> Vec<f32> {
+    /// Projectiles that fly on aren't followed any further.
+    const LONGEST: f32 = 5.;
+    let steps = 0..=(LONGEST * REACH_RATE) as usize;
+    let mut reach: Vec<f32> = steps
+        .map(|step| at(from + step as f32 / REACH_RATE))
+        .collect();
+    let last = reach.iter().rposition(|metres| *metres > 0.);
+    reach.truncate(last.map_or(0, |last| last + 1));
     reach
 }
 
@@ -237,6 +241,19 @@ fn attacks(params: &GameParams, variation: i32, event: &Event) -> Vec<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "viewer3d")]
+    #[test]
+    fn what_erupts_after_a_pause_still_reaches_the_player() {
+        let erupts = |time: f32| match time {
+            1.95..2.15 => 3.,
+            _ => 0.,
+        };
+        let reach = reaches(1., erupts);
+        let first = reach.iter().position(|metres| *metres > 0.);
+        assert_eq!((first, reach.len()), (Some(29), 35));
+        assert!(reaches(1., |_| 0.).is_empty());
+    }
 
     #[test]
     fn a_weapon_is_the_first_hit_even_after_a_shot() {

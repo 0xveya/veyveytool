@@ -93,8 +93,8 @@ pub(super) fn fly(
     if age < 0.0 || depth > 5 || out.full() {
         return;
     }
-    // Markers that carry no attack only place other bullets.
-    let harmless = node.hits.is_empty() && node_radius(node) <= 0.15;
+    // Markers without an attack that does something only place other bullets.
+    let harmless = !node.can_hurt || node.hits.is_empty() && node_radius(node) <= 0.15;
     let children: Vec<(BulletChild, usize)> = tree
         .iter()
         .enumerate()

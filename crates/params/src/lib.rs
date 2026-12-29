@@ -230,6 +230,9 @@ pub struct BulletNode {
     /// Index of the bullet that created it in the same tree.
     pub parent: Option<usize>,
     pub atk: Option<i32>,
+    /// `false` when that attack does nothing to who it touches, see [`GameParams::can_hurt`].
+    /// Those only carry other bullets.
+    pub can_hurt: bool,
     pub hits: Vec<Hit>,
     /// The bullet's own hit radius and the radius it grows to (Elden Ring:
     /// BulletParam `hitRadius` / `hitRadiusMax`; 0 when unknown).
@@ -794,6 +797,7 @@ impl GameParams {
                 via,
                 parent,
                 atk,
+                can_hurt: atk.is_none_or(|atk| self.can_hurt(atk)),
                 hits,
                 radius,
                 radius_max,

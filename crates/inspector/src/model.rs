@@ -291,7 +291,7 @@ impl Model {
                         out.labels.extend(bullet_labels(&tree));
                         // Hits that name their own dummy polys (explosions
                         // on the body).
-                        for node in &tree {
+                        for node in tree.iter().filter(|node| node.can_hurt) {
                             out.hitboxes.extend(
                                 node.hits
                                     .iter()
@@ -404,6 +404,7 @@ mod tests {
             via,
             parent,
             atk: Some(bullet),
+            can_hurt: true,
             hits: vec![Hit {
                 radius: 0.45,
                 dmy1: -1,
@@ -482,6 +483,33 @@ mod tests {
             let flat = Vec3::new(shot.blast.center.x, 0.0, shot.blast.center.z).length();
             assert!((flat - 5.0).abs() < 0.2, "{flat}");
         }
+    }
+
+    #[test]
+    fn only_the_eruption_hits_not_what_carries_it() {
+        use veyveytool_params::{BulletChild, Flight};
+        // Morgott's bullet 2130197: its attack does nothing, unlike what it leaves behind.
+        let lasts = |life| Flight {
+            life,
+            ..Flight::default()
+        };
+        let mut tree = [
+            node(1, None, None, 0.5, lasts(0.6)),
+            node(2, Some(BulletChild::OnHit), Some(0), 1.5, lasts(0.2)),
+        ];
+        tree[0].can_hurt = false;
+        let aim = Aim {
+            dir: Vec3::NEG_Z,
+            facing: Vec3::NEG_Z,
+        };
+        let hits = |age: f32| -> Vec<f32> {
+            let mut out = Volley::default();
+            fly(&tree, 0, Vec3::Y, aim, age, 0, &mut out);
+            let shots = out.shots.iter().filter(|shot| shot.volume);
+            shots.map(|shot| shot.blast.radius).collect()
+        };
+        assert!(hits(0.3).is_empty());
+        assert_eq!(hits(0.7), [1.5]);
     }
 
     #[test]
