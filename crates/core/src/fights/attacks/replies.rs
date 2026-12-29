@@ -110,9 +110,11 @@ impl<'a> Recovery<'a> {
         let mut all: HashMap<_, Vec<Ticks>> = HashMap::new();
         for combo in book.entries.iter().flat_map(|entry| entry.story.combos()) {
             let chain = &combo.chain;
-            // An attack can be given up for a dodge before it hits.
+            // An attack can be given up for a dodge before it hits, and the fight can be over
+            // before they do anything else.
             let whole = combo.hit.is_some_and(|hit| hit.last >= chain.last);
-            if whole && recovery.is_chosen(chain) {
+            let is_over = chain.until < Ticks::MAX;
+            if whole && is_over && recovery.is_chosen(chain) {
                 let takes = chain.until.saturating_sub(chain.last);
                 let key = (last_move(chain), combo.wielded);
                 all.entry(key).or_default().push(takes);
@@ -147,6 +149,11 @@ impl<'a> Recovery<'a> {
         match takes.map(|takes| chain.last + takes) {
             Some(free) if self.is_chosen(chain) => free.min(chain.until),
             Some(free) => free,
+            // They did nothing else before the fight was over.
+            None if chain.until == Ticks::MAX => {
+                let hit = combo.hit.map_or(0, |hit| hit.last);
+                hit.max(chain.last)
+            }
             None => chain.until,
         }
     }
@@ -647,6 +654,21 @@ mod tests {
         };
         assert_eq!(spare(&[]), Some((40, 40)));
         assert_eq!(spare(&[Rule::NoRoll]), Some((35, 35)));
+    }
+
+    #[test]
+    fn a_punish_that_ends_the_fight_ends_with_its_last_hit() {
+        let fight = vec![
+            (10, Pick(1, 7)),
+            (10, Plays(1, 3000)),
+            (25, Moves(CHARGED_R2)),
+            (30, Lands(1, 300)),
+        ];
+        let singles = singles(&[fight], &moves(), &[]);
+        let single = of(&singles.attacks, 3000);
+        let done = single.punishes()[0].did.unwrap();
+        // 300 in half a second.
+        assert_eq!(done.per_second, 600.);
     }
 
     #[test]
