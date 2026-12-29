@@ -46,6 +46,42 @@ impl Camera {
         }
     }
 
+    /// This camera moved so that all points of the enemy's space are in a view that is
+    /// `aspect` times as wide as high, as near as that allows. Its angle stays.
+    pub fn framing(&self, points: impl IntoIterator<Item = Vec3>, aspect: f32) -> Self {
+        let back = (self.eye() - self.target).normalize_or(Vec3::Z);
+        let right = Vec3::new(self.yaw.cos(), 0.0, -self.yaw.sin());
+        let up = back.cross(right);
+        let high = (self.fov * 0.5).tan();
+        let sides = [(right, high * aspect), (up, high)];
+        // From a distance, each side of the view leaves out what is beyond a plane through
+        // the camera. These are the planes that touch the points, where they pass the target.
+        let mut ends = [(f32::MAX, f32::MIN); 2];
+        let (mut farthest, mut nearest) = (f32::MAX, f32::MIN);
+        for point in points {
+            let point = point * Vec3::new(1.0, 1.0, -1.0);
+            let near = point.dot(back);
+            (farthest, nearest) = (farthest.min(near), nearest.max(near));
+            for ((side, slope), (low, high)) in sides.into_iter().zip(&mut ends) {
+                let at = point.dot(side);
+                *low = low.min(at - near * slope);
+                *high = high.max(at + near * slope);
+            }
+        }
+        if nearest == f32::MIN {
+            return *self;
+        }
+        let [across, along] = [0, 1].map(|side| (ends[side].0 + ends[side].1) / 2.0);
+        let distances = [0, 1].map(|side| (ends[side].1 - ends[side].0) / 2.0 / sides[side].1);
+        // Turning the camera around the middle of the points keeps them in view.
+        let middle = (farthest + nearest) / 2.0;
+        Self {
+            target: right * across + up * along + back * middle,
+            distance: (distances[0].max(distances[1]) - middle).max(0.5),
+            ..*self
+        }
+    }
+
     /// This camera for a view of this size. A narrow one shows as much from
     /// side to side as one that's a bit wider than tall, and more above and
     /// below.

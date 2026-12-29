@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 pub use veyveytool_viewport::glam::{Mat4, Vec2, Vec3};
 pub use veyveytool_viewport::{
     Animation, Camera, Overlay, Renderer, Rig, View, player_polar, player_position, root_motion,
+    shrink,
 };
 
 /// Maximum decoded albedo mip size, independent of the frame resolution.
@@ -47,7 +48,7 @@ struct AnimFile {
 pub use crate::effects::{Effects, Sprite};
 pub use veyveytool_params::{Behavior, GameParams, Hit};
 use veyveytool_viewport::glam::Quat;
-pub use veyveytool_viewport::{Blast, GroundZone, HitShape, SpriteTextures};
+pub use veyveytool_viewport::{Blast, GroundZone, HitShape, SpriteTextures, Trail};
 
 pub struct Model {
     pub rig: Rig,

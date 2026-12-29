@@ -649,6 +649,7 @@ impl Desktop {
         #[cfg(all(feature = "inspector", feature = "viewer3d"))]
         {
             self.inspector.cancel_3d_drag();
+            self.fights.film.cancel_drag();
         }
         let camera = self.camera(id);
         self.workspaces.pan = Some(CanvasPan {

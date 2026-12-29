@@ -88,10 +88,25 @@ impl Catalog {
         let animations = data.tae.as_ref()?.animations.iter();
         Some(animations.map(move |animation| {
             let mut events = animation.events.iter();
-            let hits = events
-                .any(|event| is_window(event) && !attacks(&params, variation, event).is_empty());
+            let hits = events.any(|event| can_hit(&params, variation, event));
             (animation.id, hits)
         }))
+    }
+
+    /// The events of an animation that can hit or shoot something that can. Empty when the
+    /// game's parameters can't be read.
+    pub fn hits(&self, data: &EnemyData, animation: u64) -> Vec<Event> {
+        let params = self.params().zip(data.enemy.behavior_variation);
+        let Some((params, variation)) = params else {
+            return Vec::new();
+        };
+        let mut animations = data.tae.iter().flat_map(|tae| &tae.animations);
+        let events = animations.find(|one| one.id == animation);
+        let events = events.iter().flat_map(|one| &one.events);
+        events
+            .filter(|event| can_hit(&params, variation, event))
+            .cloned()
+            .collect()
     }
 
     /// The first hit of each animation of an enemy that can hit. `None` when the game's
@@ -101,9 +116,8 @@ impl Catalog {
         let variation = data.enemy.behavior_variation?;
         let animations = data.tae.as_ref()?.animations.iter();
         let first = |animation: &veyveytool_tae::Animation| {
-            let hits =
-                |event: &&Event| is_window(event) && !attacks(&params, variation, event).is_empty();
-            let events = animation.events.iter().filter(hits);
+            let events = animation.events.iter();
+            let events = events.filter(|event| can_hit(&params, variation, event));
             let events: Vec<_> = events
                 .map(|event| (event, is_melee(&params, variation, event)))
                 .collect();
@@ -157,6 +171,10 @@ impl Catalog {
 /// Whether an event lasts from one moment until a later one.
 fn is_window(event: &Event) -> bool {
     event.start.is_finite() && event.end >= event.start
+}
+
+fn can_hit(params: &GameParams, variation: i32, event: &Event) -> bool {
+    is_window(event) && !attacks(params, variation, event).is_empty()
 }
 
 /// See [`HitWindow::reach`].

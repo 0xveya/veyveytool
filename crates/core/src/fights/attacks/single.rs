@@ -52,11 +52,12 @@ pub struct Single {
 
 /// One of the times that an attack can hit, which the player has to avoid on its own. A swing
 /// and something that is shot are one when they get to the player together.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Blow {
-    /// From when until when it can hit, in seconds of the animation. For something that is
-    /// shot, that is when it usually gets to the player. `None` without the game's files.
-    pub when: Option<(f32, f32)>,
+    /// The stretches in which it can hit, in seconds of the animation. There are two when a
+    /// swing and something that is shot come shortly after each other. What is shot has the
+    /// time at which it usually gets to the player. Empty without the game's files.
+    pub when: Vec<(f32, f32)>,
     /// How many tries it was the first to hit in.
     pub hits: usize,
 }
@@ -371,7 +372,7 @@ pub(super) fn singles(
                 hit.filter(|blow| *blow == place).count()
             };
             let blow = |place: usize| Blow {
-                when: whens.get(place).copied(),
+                when: whens.get(place).cloned().unwrap_or_default(),
                 hits: hits(place),
             };
             single.blows = (0..whens.len().max(1)).map(blow).collect();
@@ -420,7 +421,9 @@ impl Piece {
 }
 
 /// When each blow of an attack comes, and which of them each of its pieces belongs to.
-fn blows(pieces: &mut [Piece]) -> (Vec<(f32, f32)>, Vec<usize>) {
+fn blows(pieces: &mut [Piece]) -> (Vec<Vec<(f32, f32)>>, Vec<usize>) {
+    /// Stretches that are at most a frame apart are one.
+    const FRAME: f32 = 0.034;
     let mut places = vec![0; pieces.len().max(1)];
     let parts = pieces.iter_mut().enumerate().map(|(part, piece)| {
         let landed = (!piece.landed.is_empty()).then(|| middle(&mut piece.landed));
@@ -429,20 +432,24 @@ fn blows(pieces: &mut [Piece]) -> (Vec<(f32, f32)>, Vec<usize>) {
     let mut parts: Vec<_> = parts.collect();
     // What was shot can get there after something that came out later.
     parts.sort_by(|(.., a), (.., b)| a.0.total_cmp(&b.0));
-    let mut blows: Vec<(f32, f32)> = Vec::new();
-    // The only part of the last blow so far, by whether it is melee.
-    let mut alone = None;
+    let mut blows: Vec<Vec<(f32, f32)>> = Vec::new();
+    // The only part of the last blow so far: whether it is melee, and when it comes.
+    let mut alone: Option<(bool, (f32, f32))> = None;
     for (part, is_melee, (from, until)) in parts {
-        match blows.last_mut() {
-            Some(last)
-                if alone == Some(!is_melee) && (from - last.0 <= SAME_PART || from <= last.1) =>
-            {
-                last.1 = last.1.max(until);
+        let same = alone.filter(|(other, last)| {
+            *other != is_melee && (from - last.0 <= SAME_PART || from <= last.1)
+        });
+        match (blows.last_mut(), same) {
+            (Some(blow), Some((_, last))) => {
+                match from - last.1 <= FRAME {
+                    true => blow[0].1 = last.1.max(until),
+                    false => blow.push((from, until)),
+                }
                 alone = None;
             }
             _ => {
-                blows.push((from, until));
-                alone = Some(is_melee);
+                blows.push(vec![(from, until)]);
+                alone = Some((is_melee, (from, until)));
             }
         }
         places[part] = blows.len() - 1;
@@ -865,7 +872,7 @@ pub mod tests {
         let single = &singles.attacks[0];
         let blows = single.blows.iter();
         let blows: Vec<_> = blows
-            .map(|blow| ((blow.when.unwrap().0 * 10.).round(), blow.hits))
+            .map(|blow| ((blow.when[0].0 * 10.).round(), blow.hits))
             .collect();
         assert_eq!(blows, [(10., 0), (18., 1)]);
         assert_eq!(single.rows(&[]).len(), 1, "the swing missed them before");
@@ -883,12 +890,17 @@ pub mod tests {
             // They attack during the first one, but the second one hits them afterwards.
             attacked(&[(18, Moves(R1)), (22, Moves(WALK)), (23, Hits(1, 900))]),
         ];
-        let moves = [(3000, vec![window(1., 1.2), burst, window(2., 2.2)])];
+        let later = Window {
+            is_melee: false,
+            ..window(2.3, 2.4)
+        };
+        let moves = [(3000, vec![window(1., 1.2), burst, window(2., 2.2), later])];
         let singles = singles(&fights, &moves, &[]);
         let single = &singles.attacks[0];
         let hits: Vec<_> = single.blows.iter().map(|blow| blow.hits).collect();
         assert_eq!(hits, [1, 0]);
-        assert_eq!(single.blows[0].when, Some((1., 1.4)));
+        assert_eq!(single.blows[0].when, [(1., 1.4)]);
+        assert_eq!(single.blows[1].when, [(2., 2.2), (2.3, 2.4)]);
         let rows = single.rows(&[]).into_iter();
         let rows: Vec<_> = rows
             .map(|row| (row.what.name(), row.tries, row.hits))
@@ -945,9 +957,7 @@ pub mod tests {
         let singles = singles(&fights, &moves, &[]);
         let single = &singles.attacks[0];
         let blows = single.blows.iter();
-        let blows: Vec<_> = blows
-            .map(|blow| (blow.when.unwrap().0, blow.hits))
-            .collect();
+        let blows: Vec<_> = blows.map(|blow| (blow.when[0].0, blow.hits)).collect();
         assert_eq!(blows, [(1., 0), (1.5, 0), (2., 2)]);
     }
 
@@ -956,8 +966,10 @@ pub mod tests {
         let moves = [(3000, vec![window(1., 1.2)]), (3001, Vec::new())];
         let singles = singles(&[], &moves, &[]);
         let all = singles.attacks.iter();
-        let all: Vec<_> = all.map(|one| (one.number, one.blows[0].when)).collect();
-        assert_eq!(all, [(3000, Some((1., 1.2)))]);
+        let all: Vec<_> = all
+            .map(|one| (one.number, one.blows[0].when.clone()))
+            .collect();
+        assert_eq!(all, [(3000, vec![(1., 1.2)])]);
     }
 
     #[test]
@@ -972,7 +984,7 @@ pub mod tests {
     fn a_blow_only_stands_out_when_most_of_enough_hits_are_its_own() {
         let mostly = |hits: &[usize]| {
             let blows = hits.iter().map(|hits| Blow {
-                when: None,
+                when: Vec::new(),
                 hits: *hits,
             });
             let some = hits.iter().sum();

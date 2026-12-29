@@ -20,6 +20,8 @@ mod pictures;
 
 mod fight;
 mod forms;
+#[cfg(feature = "viewer3d")]
+pub(super) use forms::Motion;
 pub(super) use forms::Wanted;
 #[cfg(feature = "viewer3d")]
 mod gaps;

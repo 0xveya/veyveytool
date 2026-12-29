@@ -461,6 +461,23 @@ impl Rig {
             .collect()
     }
 
+    /// Every `nth` vertex of the meshes drawn with these mask groups, posed by `bones` and
+    /// moved by `root`.
+    pub fn posed(&self, masks: &[u8], bones: &[Mat4], root: Mat4, nth: usize) -> Vec<Vec3> {
+        let overlay = Overlay {
+            masks: masks.to_vec(),
+            ..Overlay::default()
+        };
+        let skin = self.skin(bones);
+        let meshes = self.flver.meshes.iter();
+        let mut posed = Vec::new();
+        for mesh in meshes.filter(|mesh| visible(mesh, &overlay)) {
+            let vertices = mesh.vertices.iter().step_by(nth);
+            posed.extend(vertices.map(|vertex| skinned(vertex, &skin, root)));
+        }
+        posed
+    }
+
     /// Bind-pose bounds of the meshes drawn with these mask groups.
     pub fn bounds(&self, masks: &[u8]) -> (Vec3, Vec3) {
         let mut lo = Vec3::splat(f32::MAX);

@@ -12,6 +12,8 @@ pub(super) struct Scene {
     pub camera: Camera,
     pub overlay: Overlay,
     pub follow: bool,
+    pub corners: Corners<Pixels>,
+    pub samples: usize,
     /// Playing or navigating: trade sharpness for speed.
     pub interactive: bool,
     /// The last input was a moment ago; keep frames coming.
@@ -39,6 +41,7 @@ impl Scene {
             overlay: self.overlay.clone(),
             follow: self.follow,
             size,
+            samples: self.samples,
             interactive: self.interactive,
         }
     }
@@ -50,7 +53,7 @@ impl Scene {
         bounds: Bounds<Pixels>,
         window: &mut Window,
     ) {
-        let scale = window.scale_factor();
+        let scale = window.scale_factor() * self.samples as f32;
         let Some(size) = frame_size(
             f32::from(bounds.size.width) * scale,
             f32::from(bounds.size.height) * scale,
@@ -84,7 +87,7 @@ impl Scene {
             present(frame, shown, window);
         }
         if let Some(image) = &shown.image {
-            let _ = window.paint_image(bounds, bounds, Corners::default(), image.clone(), 0, false);
+            let _ = window.paint_image(bounds, bounds, self.corners, image.clone(), 0, false);
         }
         if frames.busy() || self.settling || shown.fps() > 0.0 {
             window.request_animation_frame();

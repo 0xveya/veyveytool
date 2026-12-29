@@ -2,7 +2,7 @@
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use veyveytool_inspector::model::{
-    Animation, Camera, Mat4, Model, Overlay, Renderer, Vec3, root_motion,
+    Animation, Camera, Mat4, Model, Overlay, Renderer, Vec3, root_motion, shrink,
 };
 
 /// The animation of a frame, compared by identity.
@@ -29,6 +29,8 @@ pub(super) struct Key {
     pub overlay: Overlay,
     pub follow: bool,
     pub size: [usize; 2],
+    /// How many pixels each one of the picture is made of, across and down.
+    pub samples: usize,
     pub interactive: bool,
 }
 
@@ -118,6 +120,8 @@ impl Default for Pipeline {
                     let on_gpu =
                         frames.draw(&mut renderer, rig, &bones, root, &camera, &key.overlay);
                     GPU_ACTIVE.store(on_gpu, std::sync::atomic::Ordering::Relaxed);
+                    let size = [renderer.width, renderer.height];
+                    let (size, pixels) = shrink(&renderer.color, size, key.samples);
                     let rendered = started.elapsed();
                     render_ms = if render_ms == 0.0 {
                         rendered.as_secs_f32() * 1000.0
@@ -126,8 +130,8 @@ impl Default for Pipeline {
                     };
                     let frame = Frame {
                         key,
-                        size: [renderer.width as u32, renderer.height as u32],
-                        pixels: renderer.color.clone(),
+                        size: size.map(|side| side as u32),
+                        pixels,
                         requested: request.requested,
                         input: request.input,
                         queued,

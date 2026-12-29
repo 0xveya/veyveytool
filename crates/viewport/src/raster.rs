@@ -5,6 +5,45 @@ use glam::{Mat4, Vec3, Vec4, Vec4Swizzles};
 /// How far in front of the camera things begin that reach behind it.
 const NEAR: f32 = 0.0501;
 
+/// Calls `each` with every pixel of a triangle in a picture of this size, and the depth
+/// there.
+fn fill(
+    [a, b, c]: [Vec3; 3],
+    [width, height]: [usize; 2],
+    mut each: impl FnMut(usize, usize, f32),
+) {
+    let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    if area.abs() < 1e-6 {
+        return;
+    }
+    let minx = a.x.min(b.x).min(c.x).floor().max(0.0) as i64;
+    let maxx = a.x.max(b.x).max(c.x).ceil().min(width as f32 - 1.0) as i64;
+    let miny = a.y.min(b.y).min(c.y).floor().max(0.0) as i64;
+    let maxy = a.y.max(b.y).max(c.y).ceil().min(height as f32 - 1.0) as i64;
+    if minx > maxx || miny > maxy {
+        return;
+    }
+    let inv = 1.0 / area;
+    let corners = [[a.x, a.y], [b.x, b.y], [c.x, c.y]];
+    for y in miny..=maxy {
+        let py = y as f32 + 0.5;
+        let Some((x0, x1)) = row_span(corners, inv, py, minx, maxx) else {
+            continue;
+        };
+        for x in x0..=x1 {
+            let px = x as f32 + 0.5;
+            let w0 = ((b.x - px) * (c.y - py) - (b.y - py) * (c.x - px)) * inv;
+            let w1 = ((c.x - px) * (a.y - py) - (c.y - py) * (a.x - px)) * inv;
+            let w2 = 1.0 - w0 - w1;
+            if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
+                continue;
+            }
+            let z = w0 * a.z + w1 * b.z + w2 * c.z;
+            each(x as usize, y as usize, z);
+        }
+    }
+}
+
 impl Target<'_> {
     /// Screen x, y and depth of a point in front of the camera.
     fn to_screen(&self, clip: Vec4) -> Vec3 {
@@ -135,34 +174,30 @@ impl Target<'_> {
     }
 
     pub(super) fn triangle(&mut self, a: Vec3, b: Vec3, c: Vec3, rgb: [u8; 3]) {
-        let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-        if area.abs() < 1e-6 {
-            return;
-        }
-        let minx = a.x.min(b.x).min(c.x).floor().max(0.0) as i64;
-        let maxx = a.x.max(b.x).max(c.x).ceil().min(self.w as f32 - 1.0) as i64;
-        let miny = a.y.min(b.y).min(c.y).floor().max(0.0) as i64;
-        let maxy = a.y.max(b.y).max(c.y).ceil().min(self.h as f32 - 1.0) as i64;
-        if minx > maxx || miny > maxy {
-            return;
-        }
-        let inv = 1.0 / area;
-        let corners = [[a.x, a.y], [b.x, b.y], [c.x, c.y]];
-        for y in miny..=maxy {
-            let py = y as f32 + 0.5;
-            let Some((x0, x1)) = row_span(corners, inv, py, minx, maxx) else {
-                continue;
-            };
-            for x in x0..=x1 {
-                let px = x as f32 + 0.5;
-                let w0 = ((b.x - px) * (c.y - py) - (b.y - py) * (c.x - px)) * inv;
-                let w1 = ((c.x - px) * (a.y - py) - (c.y - py) * (a.x - px)) * inv;
-                let w2 = 1.0 - w0 - w1;
-                if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
-                    continue;
-                }
-                let z = w0 * a.z + w1 * b.z + w2 * c.z;
-                self.put(x as usize, y as usize, z, rgb);
+        fill([a, b, c], [self.w, self.h], |x, y, z| {
+            self.put(x, y, z, rgb);
+        });
+    }
+
+    /// Raises `strengths`, one for each pixel, to `strength` where the triangle isn't behind
+    /// anything.
+    pub(super) fn cover(&self, [a, b, c]: [Vec3; 3], strength: f32, strengths: &mut [f32]) {
+        fill([a, b, c], [self.w, self.h], |x, y, z| {
+            let pixel = y * self.w + x;
+            if z < self.depth[pixel] {
+                strengths[pixel] = strengths[pixel].max(strength);
+            }
+        });
+    }
+
+    /// Mixes this much of a color into each pixel.
+    pub(super) fn tint(&mut self, rgb: [u8; 3], strengths: &[f32]) {
+        let [r, g, b] = rgb.map(f32::from);
+        let pixels = self.color.chunks_exact_mut(4).zip(strengths);
+        for (pixel, strength) in pixels.filter(|(_, strength)| **strength > 0.0) {
+            for (value, wanted) in pixel.iter_mut().zip([b, g, r]) {
+                let now = f32::from(*value);
+                *value = (now + (wanted - now) * strength).round() as u8;
             }
         }
     }

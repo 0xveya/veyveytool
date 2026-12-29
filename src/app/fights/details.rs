@@ -88,10 +88,12 @@ impl Desktop {
     pub(super) fn attack_details(
         &mut self,
         context: FeatureContext,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.fights.film.hide();
         if !self.fights.combos {
-            return self.single_details(context, cx);
+            return self.single_details(context, window, cx);
         }
         let Some(lists) = self.fights.lists.clone() else {
             return div().into_any_element();

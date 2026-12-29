@@ -11,6 +11,8 @@ use veyveytool_core::fights::{
 use veyveytool_fights::attacks::{Moves, Window as Stretch};
 use veyveytool_inspector::Enemy;
 #[cfg(feature = "viewer3d")]
+use veyveytool_inspector::model;
+#[cfg(feature = "viewer3d")]
 use veyveytool_thumbnails::Moment;
 
 /// The boss of the page.
@@ -21,6 +23,21 @@ pub(in crate::app) struct Wanted<'a> {
     /// Whether the NPC parameters were seen in a fight. Those of bosses that
     /// weren't fought come from a table that has some of another boss.
     pub seen: bool,
+}
+
+/// An attack of a boss, ready to be played.
+#[cfg(feature = "viewer3d")]
+#[derive(Clone)]
+pub(in crate::app) struct Motion {
+    pub catalog: Arc<Catalog>,
+    pub data: Arc<EnemyData>,
+    pub model: Arc<model::Model>,
+    /// The animation, and the one whose motion it plays.
+    pub id: u64,
+    pub motion: u64,
+    pub animation: Arc<model::Animation>,
+    /// Where the body is when it begins.
+    pub rest: model::Vec3,
 }
 
 pub(super) fn enemy<'a>(catalog: &'a Catalog, wanted: Wanted, param: u32) -> Option<&'a Enemy> {
@@ -330,6 +347,54 @@ impl Desktop {
             })
         });
         Action::Fights(fights::Edit::ShowBoss(met.boss.clone(), act))
+    }
+
+    /// What it takes to play an attack of a form of the boss. `None` when the game's files
+    /// don't have it.
+    #[cfg(feature = "viewer3d")]
+    pub(in crate::app) fn boss_motion(
+        &mut self,
+        wanted: Wanted,
+        param: u32,
+        attack: i32,
+        cx: &mut Context<Self>,
+    ) -> Option<Load<Motion>> {
+        let (title, data) = self.boss_data(wanted, param)?;
+        let data = data.clone();
+        let id = u64::try_from(attack).ok()?;
+        self.ensure_viewer_settings(cx);
+        if !self.inspector.view3d.has_settings() {
+            return Some(Load::Loading);
+        }
+        let chr = data.enemy.chr;
+        self.ensure_model(title, chr, cx);
+        let model = match self.inspector.view3d.model(title, chr)? {
+            Load::Ready(model) => model.clone(),
+            Load::Failed(error) => return Some(Load::Failed(error.clone())),
+            Load::Loading => return Some(Load::Loading),
+        };
+        let motion = data.motion(id);
+        if !model.has_animation(motion) {
+            return None;
+        }
+        self.animation_3d(title, chr, &model, motion, cx);
+        let Some(Load::Ready(catalog)) = self.inspector.enemies.catalogs.get(&title) else {
+            return None;
+        };
+        let (animation, rest) = match self.inspector.view3d.animation(title, chr, motion)? {
+            Load::Ready(ready) => ready,
+            Load::Failed(error) => return Some(Load::Failed(error)),
+            Load::Loading => return Some(Load::Loading),
+        };
+        Some(Load::Ready(Motion {
+            catalog: catalog.clone(),
+            data,
+            model,
+            id,
+            motion,
+            animation,
+            rest,
+        }))
     }
 
     /// The boss during an attack, small enough for a row of a list.

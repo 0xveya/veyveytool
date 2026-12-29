@@ -1,7 +1,7 @@
 //! The pane itself: gathers what is on screen this frame and lays the menus
 //! and labels over it.
 use super::*;
-use crate::app::stage::{Clip, Pose, clip_length, is_on_gpu};
+use crate::app::stage::{Clip, Hits, Pose, clip_length, is_on_gpu};
 use veyveytool_inspector::model::{Mat4, root_motion};
 
 fn notice(text: String) -> AnyElement {
@@ -157,8 +157,12 @@ impl Desktop {
             None
         };
         let view = &mut self.inspector.view3d;
-        let hitboxes = view.show_hitboxes;
-        let label = (view.stage).show_active(data, model, clip, effects.as_ref(), hitboxes);
+        let hits = if view.show_hitboxes {
+            Hits::All
+        } else {
+            Hits::Hidden
+        };
+        let label = (view.stage).show_active(data, model, clip, effects.as_ref(), hits);
         // Where the act on screen can be picked: the act chosen in the fight
         // tree, else the one whose attack is playing.
         let zones = self.ground_zones(title, self.inspector.encounters[title].tree.focus, clip.id);

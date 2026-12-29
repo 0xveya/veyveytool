@@ -76,6 +76,53 @@ fn blocks(attack: &Single, way: &[What]) -> Vec<Block> {
     blocks
 }
 
+/// How many seconds of the animation of an attack are shown, if it is known when it can hit.
+#[cfg(feature = "viewer3d")]
+pub(super) fn length(attack: &Single) -> Option<f32> {
+    Scale::new(&attack.blows).map(|scale| scale.0)
+}
+
+/// What the time of an attack is marked on.
+pub(super) fn time_track() -> Div {
+    div()
+        .absolute()
+        .w_full()
+        .top(dp(9.))
+        .h(dp(6.))
+        .rounded_full()
+        .bg(POPUP_HOVER.rgb())
+}
+
+/// Each time that an attack can hit, on its [`time_track`].
+pub(super) fn blow_marks(attack: &Single) -> impl Iterator<Item = Stateful<Div>> {
+    let several = attack.blows.len() > 1;
+    let scale = Scale::new(&attack.blows);
+    stretches(&attack.blows)
+        .enumerate()
+        .filter_map(move |(mark, (place, (from, until)))| {
+            let about = match several {
+                true => format!("{} hit at {from:.2} s", nth(place)),
+                false => format!("Hits at {from:.2} s"),
+            };
+            let shape = stretch(scale?.place(from, until))
+                .bg(rgb(BLOW))
+                // Those right after each other stay apart.
+                .border_l_1()
+                .border_color(BG.rgb())
+                .top(dp(6.))
+                .h(dp(12.))
+                .rounded(dp(2.));
+            let shape = shape.id(("blow", mark));
+            Some(shape.tooltip(move |window, cx| Tooltip::new(about.clone()).build(window, cx)))
+        })
+}
+
+/// Every stretch in which one of the `blows` can hit, with the place of the blow.
+fn stretches(blows: &[Blow]) -> impl Iterator<Item = (usize, (f32, f32))> {
+    let blows = blows.iter().enumerate();
+    blows.flat_map(|(place, blow)| blow.when.iter().map(move |when| (place, *when)))
+}
+
 /// The time that the tracks of an attack show, in seconds of its animation.
 #[derive(Clone, Copy)]
 struct Scale(f32);
@@ -84,7 +131,7 @@ impl Scale {
     /// Until its last blow is over, and some of what the player did after that.
     fn new(blows: &[Blow]) -> Option<Self> {
         const AFTER: f32 = 1.;
-        let ends = blows.iter().filter_map(|blow| Some(blow.when?.1));
+        let ends = stretches(blows).map(|(_, (_, end))| end);
         ends.reduce(f32::max).map(|end| Self(end + AFTER))
     }
 
@@ -466,6 +513,7 @@ impl Desktop {
     pub(super) fn single_details(
         &mut self,
         context: FeatureContext,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(lists) = self.fights.lists.clone() else {
@@ -511,10 +559,24 @@ impl Desktop {
             .child(self.single_name(context, list.param, number, cx))
             .children((hit.all > 0).then(|| details::hit_view(hit)))
             .children(inspect);
+        let bounds = (self.ui.bounds)
+            .entry("fights-details".into())
+            .or_default()
+            .clone();
+        let size = bounds.get().size;
+        let size = (scale::units(size.width), scale::units(size.height));
+        let film = self.film_view((context, list.param), attack, size, window, cx);
         column()
             .flex_1()
+            .min_h_0()
             .gap_2()
+            .on_prepaint(move |now, window, _| {
+                if bounds.replace(now).size != now.size {
+                    window.request_animation_frame();
+                }
+            })
             .child(title)
+            .children(film)
             .child(self.about_single(context, list, attack, cx))
             .into_any_element()
     }
@@ -576,45 +638,18 @@ impl Desktop {
     ) -> AnyElement {
         let scale = Scale::new(&attack.blows);
         let several = attack.blows.len() > 1;
-        let whens = attack.blows.iter().enumerate();
-        let whens: Vec<_> = whens
-            .filter_map(|(place, blow)| Some((place, blow.when?)))
-            .collect();
         // The blow that something is about stands out.
-        let blows = |about: Option<usize>| {
-            whens.iter().filter_map(move |&(place, (from, until))| {
-                let color = match about {
-                    None => 0xff,
-                    Some(about) if about == place => 0x8c,
-                    Some(_) => 0x38,
-                };
+        let blows = |about: usize| {
+            stretches(&attack.blows).filter_map(move |(place, (from, until))| {
+                let color = if about == place { 0x8c } else { 0x38 };
                 let blow = stretch(scale?.place(from, until));
                 Some(blow.bg(rgba((BLOW << 8) | color)))
             })
         };
-        let time = scale.map(|_| {
-            let track = div()
-                .child(
-                    div()
-                        .absolute()
-                        .w_full()
-                        .top(dp(12.))
-                        .h(dp(6.))
-                        .rounded_full()
-                        .bg(POPUP_HOVER.rgb()),
-                )
-                .children(blows(None).zip(&whens).map(|(blow, &(place, (from, _)))| {
-                    let name = nth(place);
-                    let about = match several {
-                        true => format!("{name} hit at {from:.2} s"),
-                        false => format!("Hits at {from:.2} s"),
-                    };
-                    blow.top(dp(9.))
-                        .h(dp(12.))
-                        .rounded(dp(2.))
-                        .id(("blow", place))
-                        .tooltip(move |window, cx| Tooltip::new(about.clone()).build(window, cx))
-                }));
+        let now = self.fights.film.part();
+        // The 3D has its own time bar.
+        let time = scale.filter(|_| now.is_none()).map(|_| {
+            let track = div().child(time_track()).children(blow_marks(attack));
             line(div(), Some(track), div(), div())
         });
         let caption = |text: &'static str| muted(text).text_size(dp(12.));
@@ -644,8 +679,12 @@ impl Desktop {
                         false => did.top(dp(14.)).h(dp(2.)).opacity(0.5),
                     };
                     div()
-                        .children(blows(Some(block.blow)).map(|blow| blow.top_0().h_full()))
+                        .children(blows(block.blow).map(|blow| blow.top_0().h_full()))
                         .child(did.bg(TEXT.rgb()))
+                        .children(now.map(|now| {
+                            let line = div().absolute().left(relative(now)).w(px(1.));
+                            line.h_full().bg(TEXT.alpha(0x80))
+                        }))
                 });
                 let way: Vec<What> = before.iter().copied().chain([one.what]).collect();
                 self.way_line(one, track, (block.blow, place), on)

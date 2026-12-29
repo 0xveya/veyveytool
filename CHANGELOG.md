@@ -38,6 +38,9 @@ since your build.
 - Two pictures of each attack in the list of Boss stats: how the boss winds up for it,
   at the moment that looks the least like its other attacks, and its first hit with the
   path of the weapon or of what is thrown.
+- Boss stats plays an attack in 3D when you open it, with the path of the weapon and
+  what erupts drawn in, and a time bar with the moment of each hit. Drag to look from
+  another side, click the time bar or use Space, "," and "." to stop at a moment.
 - "Boss chose" under Punishes in Boss stats: how often an Elden Ring boss decided
   what to do next during a punish. Hover it for what it could have done and how
   likely each was. A punish during which it never decides goes the same every

@@ -1,8 +1,37 @@
 //! Background loads for the viewer: its settings, models, effects and clips.
 use super::*;
 
+impl View3d {
+    pub(in crate::app::inspector) fn has_settings(&self) -> bool {
+        self.settings_loaded
+    }
+
+    pub(in crate::app::inspector) fn model(
+        &self,
+        title: Title,
+        chr: u32,
+    ) -> Option<&Load<Arc<Model>>> {
+        self.models.get(&(title, chr))
+    }
+
+    /// An animation, and where the body is when it begins.
+    pub(in crate::app::inspector) fn animation(
+        &self,
+        title: Title,
+        chr: u32,
+        id: u64,
+    ) -> Option<Load<(Arc<Animation>, Vec3)>> {
+        let key = (title, chr, id);
+        Some(match self.anims.get(&key)? {
+            Load::Ready(animation) => Load::Ready((animation.clone(), *self.rest_focus.get(&key)?)),
+            Load::Loading => Load::Loading,
+            Load::Failed(error) => Load::Failed(error.clone()),
+        })
+    }
+}
+
 impl Desktop {
-    pub(super) fn ensure_viewer_settings(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::app::inspector) fn ensure_viewer_settings(&mut self, cx: &mut Context<Self>) {
         let v = &mut self.inspector.view3d;
         if v.settings_loaded || v.settings_loading {
             return;
@@ -36,7 +65,12 @@ impl Desktop {
         .detach();
     }
 
-    pub(super) fn ensure_model(&mut self, title: Title, chr: u32, cx: &mut Context<Self>) {
+    pub(in crate::app::inspector) fn ensure_model(
+        &mut self,
+        title: Title,
+        chr: u32,
+        cx: &mut Context<Self>,
+    ) {
         let Some(Load::Ready(catalog)) = self.inspector.enemies.catalogs.get(&title) else {
             return;
         };
@@ -170,7 +204,7 @@ impl Desktop {
         None
     }
 
-    pub(super) fn animation_3d(
+    pub(in crate::app::inspector) fn animation_3d(
         &mut self,
         title: Title,
         chr: u32,

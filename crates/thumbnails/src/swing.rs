@@ -3,12 +3,12 @@
 use std::collections::HashMap;
 
 use veyveytool_inspector::model::{Animation, Camera, Mat4, Model, Vec2, Vec3, root_motion};
-use veyveytool_inspector::{Catalog, EnemyData, FirstHit};
+use veyveytool_inspector::{Catalog, EnemyData, Event, FirstHit};
 
 use crate::{BACKGROUND, share_of_body};
 
 /// What hits, in RGB.
-const HOT: [f32; 3] = [255., 150., 60.];
+pub const HOT: [u8; 3] = [255, 150, 60];
 /// How bright the body is on average, at least. It has no colors, so that they stay for
 /// what hits.
 const BRIGHT: f32 = 100.;
@@ -71,7 +71,7 @@ impl Attacks {
         let Some(hit) = self.hits.get(&animation) else {
             return Vec::new();
         };
-        let shapes = shapes(model, motion, hit, self.variation);
+        let shapes = shapes(model, motion, &hit.events, hit.from, self.variation);
         weapon(model, motion, &shapes, time)
     }
 }
@@ -79,10 +79,81 @@ impl Attacks {
 /// The dummy polys between which something hits, and how far around them.
 type Shape = (i16, i16, f32);
 
-fn shapes(model: &Model, motion: &Animation, hit: &FirstHit, variation: Option<i32>) -> Vec<Shape> {
-    let active = model.active_at(&hit.events, Some(motion), hit.from + 0.01, variation, None);
+/// The shapes of the `hits` that begin at a moment.
+fn shapes(
+    model: &Model,
+    motion: &Animation,
+    hits: &[Event],
+    from: f32,
+    variation: Option<i32>,
+) -> Vec<Shape> {
+    let active = model.active_at(hits, Some(motion), from + 0.01, variation, None);
     let shapes = active.hitboxes.iter();
     shapes.map(|one| (one.dmy1, one.dmy2, one.radius)).collect()
+}
+
+/// What a weapon went over between two moments of an animation.
+#[derive(Clone, Copy, Debug)]
+pub struct Sweep {
+    /// The later one, in seconds.
+    pub at: f32,
+    /// Around the surface, from where the enemy began.
+    pub corners: [Vec3; 4],
+}
+
+/// Everything that the weapons of an enemy go over while these events of an animation hit,
+/// and right before.
+pub fn sweeps(
+    model: &Model,
+    motion: &Animation,
+    hits: &[Event],
+    variation: Option<i32>,
+) -> Vec<Sweep> {
+    let mut sweeps = Vec::new();
+    for hit in hits {
+        let shapes = shapes(
+            model,
+            motion,
+            std::slice::from_ref(hit),
+            hit.start,
+            variation,
+        );
+        // Some events have no end, but the animation has.
+        let end = hit.end.min(motion.duration).max(hit.start);
+        let mut before: Vec<[Vec3; 2]> = Vec::new();
+        for (at, now) in weapons(model, motion, &shapes, (hit.start - LEAD).max(0.)..end) {
+            let pairs = before.iter().zip(&now).filter(|(_, now)| !is_ball(**now));
+            sweeps.extend(pairs.map(|(before, now)| Sweep {
+                at,
+                corners: swept(*before, *now),
+            }));
+            before = now;
+        }
+    }
+    sweeps
+}
+
+/// Where these are at every moment of a stretch.
+fn weapons<'a>(
+    model: &'a Model,
+    motion: &'a Animation,
+    shapes: &'a [Shape],
+    during: std::ops::Range<f32>,
+) -> impl Iterator<Item = (f32, Vec<[Vec3; 2]>)> + 'a {
+    let long = during.end - during.start;
+    let steps = match shapes {
+        [] => 0,
+        _ => (long * FINE).max(1.) as usize,
+    };
+    (0..=steps).map(move |step| {
+        let time = during.start + long * step as f32 / steps.max(1) as f32;
+        (time, weapon(model, motion, shapes, time))
+    })
+}
+
+/// The corners of what a blade goes over from one place to another.
+fn swept([from, to]: [Vec3; 2], [next_from, next_to]: [Vec3; 2]) -> [Vec3; 4] {
+    [from, to, next_to, next_from]
 }
 
 /// Where these are at a moment, each from one end to the other.
@@ -150,20 +221,18 @@ impl Path {
         during: std::ops::Range<f32>,
         variation: Option<i32>,
     ) {
-        let shapes = shapes(model, motion, hit, variation);
-        let steps = ((during.end - during.start) * FINE).max(1.) as usize;
+        let shapes = shapes(model, motion, &hit.events, hit.from, variation);
+        let radius = shapes.iter().map(|shape| shape.2).fold(0., f32::max);
+        let (from, long) = (during.start, (during.end - during.start).max(1. / FINE));
         let mut before: Vec<[Vec3; 2]> = Vec::new();
-        for step in 0..=steps {
-            let part = step as f32 / steps as f32;
-            let time = during.start + (during.end - during.start) * part;
-            let now = weapon(model, motion, &shapes, time);
-            let radius = shapes.iter().map(|shape| shape.2).fold(0., f32::max);
+        for (time, now) in weapons(model, motion, &shapes, during) {
+            let part = (time - from) / long;
             let balls = now.iter().filter(|ends| is_ball(**ends));
             self.balls
                 .extend(balls.map(|[middle, _]| (*middle, radius.min(LONGEST), part)));
-            for ([from, to], [next_from, next_to]) in before.iter().zip(&now) {
-                self.swept.push(([*from, *to, *next_to, *next_from], part));
-            }
+            let pairs = before.iter().zip(&now);
+            self.swept
+                .extend(pairs.map(|(before, now)| (swept(*before, *now), part)));
             before = now;
         }
     }
@@ -422,7 +491,8 @@ impl Canvas {
             for (place, value) in pixel[..3].iter_mut().rev().enumerate() {
                 let empty = f32::from(BACKGROUND[place]);
                 let without = empty + (grey - empty) * share;
-                *value = (without + (HOT[place] - without) * heat).round() as u8;
+                let hot = f32::from(HOT[place]);
+                *value = (without + (hot - without) * heat).round() as u8;
             }
         }
     }

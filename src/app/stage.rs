@@ -12,7 +12,7 @@ mod frames;
 mod input;
 mod scene;
 
-pub(super) use clip::{Clip, clip_length};
+pub(super) use clip::{Clip, Hits, clip_length};
 pub(super) use input::Drag;
 use scene::Scene;
 
@@ -29,6 +29,10 @@ pub(super) struct Stage {
     pub overlay: Overlay,
     /// Keeps the model in view while its animation moves it.
     pub follow: bool,
+    pub corners: Corners<Pixels>,
+    /// How many pixels are drawn for each one that shows, along each side. More than one
+    /// smooths a small picture of a model with fine textures.
+    pub samples: usize,
     /// What the hitboxes and effects on the overlay were last worked out from.
     active: Option<clip::ActiveAt>,
     pub drag: Option<(Point<Pixels>, Drag)>,
@@ -48,6 +52,8 @@ impl Default for Stage {
             camera: Camera::fit((Vec3::ZERO, Vec3::ZERO)),
             overlay: Overlay::default(),
             follow: true,
+            corners: Corners::default(),
+            samples: 1,
             active: None,
             drag: None,
             last_input: None,
@@ -134,6 +140,8 @@ impl Stage {
             camera: self.camera,
             overlay: self.overlay.clone(),
             follow: self.follow,
+            corners: self.corners,
+            samples: self.samples,
             interactive: is_playing || self.drag.is_some() || settling,
             settling,
             input: self.last_input,

@@ -1,8 +1,8 @@
 //! The animation a model plays, and what it has out while it does.
 use super::*;
 use std::sync::Weak;
-use veyveytool_inspector::EnemyData;
 use veyveytool_inspector::model::{Active, Effects, SpriteTextures};
+use veyveytool_inspector::{EnemyData, Event};
 
 /// The clip that poses the model.
 #[derive(Clone)]
@@ -13,6 +13,16 @@ pub(in crate::app) struct Clip {
     pub motion: Option<u64>,
     pub animation: Option<Arc<Animation>>,
     pub time: f32,
+}
+
+/// Which hitboxes and projectiles show.
+#[derive(Clone, Copy)]
+pub(in crate::app) enum Hits<'a> {
+    Hidden,
+    /// Those of all events of the clip.
+    All,
+    /// Those of these events, which are always the same ones for a clip.
+    Of(&'a [Event]),
 }
 
 /// How many seconds the playhead covers: the timeline's length, unless it is
@@ -58,15 +68,15 @@ impl ActiveAt {
 }
 
 impl Stage {
-    /// Puts what the clip has out on the overlay: hitboxes and projectiles if `hitboxes`,
-    /// and what `effects` there are of them. Returns what the hitboxes are.
+    /// Puts what the clip has out on the overlay: hitboxes and projectiles, and what
+    /// `effects` there are of it. Returns what the hitboxes are.
     pub fn show_active(
         &mut self,
         data: &Arc<EnemyData>,
         model: &Arc<Model>,
         clip: &Clip,
         effects: Option<&Arc<Effects>>,
-        hitboxes: bool,
+        hits: Hits,
     ) -> Option<String> {
         if let Some(effects) = effects
             && !Arc::ptr_eq(&self.overlay.sprite_textures.0, &effects.textures)
@@ -80,22 +90,30 @@ impl Stage {
             effects: effects.map(Arc::downgrade),
             clip: clip.id,
             time: clip.time,
-            hitboxes,
+            hitboxes: !matches!(hits, Hits::Hidden),
             label: None,
         };
         let shown = self.active.as_ref();
         if !shown.is_some_and(|shown| shown.is_same(&at)) {
-            let mut active = if hitboxes || effects.is_some() {
-                active_at(data, model, clip, effects.map(Arc::as_ref))
-            } else {
-                Active::default()
+            let events = data.tae.iter().flat_map(|tae| &tae.animations);
+            let events = events.filter(|animation| Some(animation.id) == clip.id);
+            let events = events.map(|animation| &animation.events[..]).next();
+            let events = events.unwrap_or_default();
+            let variation = data.enemy.behavior_variation;
+            let out = |events: &[Event], effects: Option<&Arc<Effects>>| {
+                active_at(events, variation, model, clip, effects.map(Arc::as_ref))
             };
-            if !hitboxes {
-                active = Active {
-                    sprites: active.sprites,
+            let active = match hits {
+                Hits::All => out(events, effects),
+                Hits::Of(hits) => Active {
+                    sprites: effects.map_or(Vec::new(), |_| out(events, effects).sprites),
+                    ..out(hits, None)
+                },
+                Hits::Hidden => Active {
+                    sprites: effects.map_or(Vec::new(), |_| out(events, effects).sprites),
                     ..Active::default()
-                };
-            }
+                },
+            };
             at.label = (!active.labels.is_empty()).then(|| active.labels.join(" · "));
             self.overlay.hitboxes = active.hitboxes;
             self.overlay.blasts = active.blasts;
@@ -109,18 +127,19 @@ impl Stage {
 /// Hitboxes active at the playhead: attacks, projectiles and common behaviors
 /// (TAE events -> BehaviorParam -> AtkParam / BulletParam), and the effects
 /// they show.
-fn active_at(data: &EnemyData, model: &Model, clip: &Clip, effects: Option<&Effects>) -> Active {
-    let events = data
-        .tae
-        .as_ref()
-        .and_then(|tae| tae.animations.iter().find(|a| Some(a.id) == clip.id))
-        .map_or(&[][..], |animation| &animation.events);
+fn active_at(
+    events: &[Event],
+    variation: Option<i32>,
+    model: &Model,
+    clip: &Clip,
+    effects: Option<&Effects>,
+) -> Active {
     let started = Instant::now();
     let active = model.active_at(
         events,
         clip.animation.as_deref(),
         clip.time,
-        data.enemy.behavior_variation,
+        variation,
         effects,
     );
     if timing_log() {

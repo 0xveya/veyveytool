@@ -12,6 +12,11 @@ mod choices;
 mod details;
 mod dodges;
 mod fight;
+#[cfg(feature = "viewer3d")]
+mod film;
+#[cfg(not(feature = "viewer3d"))]
+#[path = "fights/no_film.rs"]
+mod film;
 mod filters;
 mod forms;
 #[cfg(feature = "viewer3d")]
@@ -93,6 +98,8 @@ pub(super) enum Edit {
     /// Chooses a punish of the attack.
     Reply(Move),
     About(replies::About),
+    #[cfg(feature = "viewer3d")]
+    Film(film::Change),
     SingleSort(singles::Sort),
     /// Shows the details of an act.
     Attack(u8),
@@ -227,6 +234,8 @@ pub(super) struct FightsState {
     /// The chosen punish, or the first of the list.
     reply: Option<Move>,
     about: replies::About,
+    /// The attack in 3D.
+    pub(super) film: film::Film,
     /// Whether the list has to scroll to it, as the keyboard chose it.
     reveal_single: bool,
     /// Whether that attack was opened, so that the attempts make room for it.
@@ -586,6 +595,8 @@ impl Desktop {
             Edit::Way(way) => self.fights.choose_way(way),
             Edit::Reply(moves) => self.fights.choose_reply(moves),
             Edit::About(about) => self.fights.about = about,
+            #[cfg(feature = "viewer3d")]
+            Edit::Film(change) => self.change_film(change),
             Edit::SingleSort(sort) => {
                 self.fights.single_sort = sort;
                 self.keep_fights_view(cx);
@@ -914,7 +925,7 @@ impl Desktop {
         let content = match pane {
             FightsPane::Attempts => self.attempts_view(context, cx),
             FightsPane::Attacks => self.attacks_view(context, window, cx),
-            FightsPane::Details => self.attack_details(context, cx),
+            FightsPane::Details => self.attack_details(context, window, cx),
         };
         match question {
             Some(question) => column()
@@ -929,7 +940,11 @@ impl Desktop {
     /// Chooses another fight or attack with the arrow keys, or goes back to the
     /// attacks. Says whether the key did anything.
     pub(super) fn fights_key(&mut self, pane: FightsPane, key: &str) -> bool {
+        let is_playing = self.is_film_playing();
         let state = &mut self.fights;
+        if pane != FightsPane::Attempts && state.film.key(key, is_playing) {
+            return true;
+        }
         if key == "escape" {
             if state.asked.take().is_some() {
                 return true;

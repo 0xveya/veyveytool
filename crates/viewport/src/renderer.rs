@@ -129,6 +129,7 @@ impl Renderer {
         }
         painter.skeleton();
         painter.dummies();
+        painter.trail();
         painter.hitboxes();
         painter.blasts();
         painter.effects(effects);
@@ -408,6 +409,25 @@ impl Painter<'_> {
         }
     }
 
+    /// What a weapon went over, without covering what is behind it.
+    fn trail(&mut self) {
+        let super::Trail { color, parts } = &self.scene.overlay.trail;
+        if parts.is_empty() {
+            return;
+        }
+        let mut strengths = vec![0.0; self.target.depth.len()];
+        for (corners, strength) in parts {
+            let corners = corners.map(|corner| self.target.project(&self.vp, corner));
+            let [Some(a), Some(b), Some(c), Some(d)] = corners else {
+                continue;
+            };
+            for triangle in [[a, b, c], [a, c, d]] {
+                (self.target).cover(triangle, *strength, &mut strengths);
+            }
+        }
+        self.target.tint(*color, &strengths);
+    }
+
     fn hitboxes(&mut self) {
         let Scene {
             rig,
@@ -561,4 +581,55 @@ fn mannequin(feet: Vec3, facing: Vec3) -> Vec<(Vec3, Vec3, Vec3)> {
     boxy(Vec3::new(0.3, 1.2, 0.08), Vec3::new(0.06, 0.3, 0.07));
     boxy(Vec3::new(-0.3, 0.92, 0.45), Vec3::new(0.03, 0.03, 0.4)); // sword
     tris
+}
+
+/// The picture with each square of `samples` by `samples` pixels as one, and its size.
+pub fn shrink(pixels: &[u8], [width, height]: [usize; 2], samples: usize) -> ([usize; 2], Vec<u8>) {
+    if samples < 2 {
+        return ([width, height], pixels.to_vec());
+    }
+    let size = [width / samples, height / samples];
+    let mut out = Vec::with_capacity(size[0] * size[1] * 4);
+    let mut sums = vec![0_u16; width * 4];
+    let all = (samples * samples) as u16;
+    for rows in pixels.chunks_exact(width * 4 * samples) {
+        // Down first and then across, which is much faster than square by square.
+        sums.fill(0);
+        for row in rows.chunks_exact(width * 4) {
+            for (sum, value) in sums.iter_mut().zip(row) {
+                *sum += u16::from(*value);
+            }
+        }
+        for square in sums.as_chunks::<4>().0.chunks_exact(samples) {
+            let mut one = [0; 4];
+            for pixel in square {
+                for (sum, value) in one.iter_mut().zip(pixel) {
+                    *sum += value;
+                }
+            }
+            out.extend_from_slice(&one.map(|sum| (sum / all) as u8));
+        }
+    }
+    (size, out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shrink;
+
+    #[test]
+    fn each_square_becomes_its_average() {
+        // Five wide, so the last column is no whole square.
+        let row = |reds: [u8; 5]| reds.map(|red| [red, 0, 0, 255]).concat();
+        let pixels = [
+            row([0, 100, 10, 10, 99]),
+            row([100, 200, 10, 30, 99]),
+            row([255, 255, 0, 0, 99]),
+            row([255, 255, 0, 0, 99]),
+        ];
+        let (size, small) = shrink(&pixels.concat(), [5, 4], 2);
+        assert_eq!(size, [2, 2]);
+        let small = small.as_chunks::<4>().0;
+        assert_eq!(small, [100, 15, 255, 0].map(|red| [red, 0, 0, 255]));
+    }
 }
