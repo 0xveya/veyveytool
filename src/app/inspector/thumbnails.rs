@@ -2,7 +2,7 @@
 use super::*;
 use std::{cell::RefCell, collections::VecDeque, rc::Rc, time::Instant};
 use veyveytool_inspector::Enemy;
-use veyveytool_thumbnails::{Key, Moment, Status, Thumbnail, Worker, representative};
+use veyveytool_thumbnails::{Key, Moment, Source, Status, Thumbnail, Worker, representative};
 
 /// A picture in every size, the largest first, each half as wide and high as the one
 /// before. Shrinking the large one while painting would skip most of its pixels.
@@ -134,7 +134,7 @@ fn cached_image(
     images: &mut VecDeque<(Key, Sizes, [u32; 4])>,
     key: &Key,
     worker: &Worker,
-    catalog: &Arc<Catalog>,
+    source: &Source,
     window: &mut Window,
 ) -> Option<(Sizes, [u32; 4])> {
     if let Some(i) = images.iter().position(|(k, _, _)| k == key) {
@@ -143,7 +143,7 @@ fn cached_image(
         images.push_back(entry);
         return Some(found);
     }
-    let Status::Ready(thumbnail) = worker.request(key.clone(), catalog.clone()) else {
+    let Status::Ready(thumbnail) = worker.request(key.clone(), source.clone()) else {
         return None;
     };
     let sizes = sizes_of(&thumbnail)?;
@@ -204,19 +204,16 @@ impl Desktop {
         self.thumbnail(title, data, animations, fallback)
     }
 
-    /// The first of `animations` that the game has, some seconds into it or when
-    /// it first hits.
+    /// The first of `animations` that the game has, some seconds into it.
     pub(super) fn moment_preview(
         &self,
         title: Title,
         data: &EnemyData,
         animations: &[u64],
-        seconds: Option<f32>,
+        seconds: f32,
     ) -> Stateful<Div> {
-        let moment = seconds.map(|at| Moment::Milliseconds((at * 1000.).max(0.).round() as u32));
-        let moments = animations
-            .iter()
-            .map(|id| (*id, moment.unwrap_or_else(|| representative(data, *id))));
+        let moment = Moment::Milliseconds((seconds * 1000.).max(0.).round() as u32);
+        let moments = animations.iter().map(|id| (*id, moment));
         self.posed(title, data, moments, Plays::UnderMouse, "◇")
     }
 
@@ -250,21 +247,53 @@ impl Desktop {
         plays: Plays,
         fallback: &str,
     ) -> Stateful<Div> {
-        let worker = self.inspector.thumbnails.worker.clone();
-        let catalog = match self.inspector.enemies.catalogs.get(&title) {
+        let source = self.ready_catalog(title).map(|catalog| Source {
+            catalog,
+            enemy: None,
+        });
+        let key = self.first_drawn(source.as_ref(), data, moments);
+        self.picture(source, key, plays, fallback)
+    }
+
+    fn ready_catalog(&self, title: Title) -> Option<Arc<Catalog>> {
+        match self.inspector.enemies.catalogs.get(&title) {
             Some(Load::Ready(catalog)) => Some(catalog.clone()),
             _ => None,
-        };
-        let key = catalog.as_ref().and_then(|catalog| {
-            moments
-                .map(|(animation, moment)| Key::new(catalog, data, animation, moment))
-                .find(|key| {
-                    worker
-                        .as_ref()
-                        .is_none_or(|worker| !matches!(worker.status(key), Status::Failed))
-                })
+        }
+    }
+
+    /// The first of these pictures that can be drawn, as far as that is known.
+    fn first_drawn(
+        &self,
+        source: Option<&Source>,
+        data: &EnemyData,
+        moments: impl Iterator<Item = (u64, Moment)>,
+    ) -> Option<Key> {
+        let worker = self.inspector.thumbnails.worker.as_ref();
+        let catalog = &source?.catalog;
+        moments
+            .map(|(animation, moment)| Key::new(catalog, data, animation, moment))
+            .find(|key| worker.is_none_or(|worker| !matches!(worker.status(key), Status::Failed)))
+    }
+
+    /// The first of `animations` that the game has, before it hits when it looks the least
+    /// like the other attacks, or with the path of its first hit. One that can't hit is
+    /// shown on its way.
+    pub(super) fn attack_preview(
+        &self,
+        title: Title,
+        data: &Arc<EnemyData>,
+        animations: &[u64],
+        moment: Moment,
+    ) -> Stateful<Div> {
+        let source = self.ready_catalog(title).map(|catalog| Source {
+            catalog,
+            enemy: Some(data.clone()),
         });
-        self.picture(catalog, key, plays, fallback)
+        let hits = animations.iter().map(|id| (*id, moment));
+        let others = animations.iter().map(|id| (*id, representative(data, *id)));
+        let key = self.first_drawn(source.as_ref(), data, hits.chain(others));
+        self.picture(source, key, Plays::UnderMouse, "◇")
     }
 
     /// An enemy as it stands there.
@@ -273,13 +302,17 @@ impl Desktop {
     }
 
     pub(super) fn portrait_of(&self, catalog: &Arc<Catalog>, key: Key) -> Stateful<Div> {
-        self.picture(Some(catalog.clone()), Some(key), Plays::Never, "No picture")
+        let source = Source {
+            catalog: catalog.clone(),
+            enemy: None,
+        };
+        self.picture(Some(source), Some(key), Plays::Never, "No picture")
     }
 
     /// A picture that is drawn once it is in view, and `plays` under the mouse.
     fn picture(
         &self,
-        catalog: Option<Arc<Catalog>>,
+        source: Option<Source>,
         key: Option<Key>,
         plays: Plays,
         fallback: &str,
@@ -317,17 +350,16 @@ impl Desktop {
                         if !bounds.intersects(&window.content_mask().bounds) {
                             return;
                         }
-                        let (Some(worker), Some(catalog), Some(key)) = (worker, catalog, key)
-                        else {
+                        let (Some(worker), Some(source), Some(key)) = (worker, source, key) else {
                             return;
                         };
                         let playing = is_playing(&hover, &key, (plays, bounds), window);
                         let still =
-                            cached_image(&mut images.borrow_mut(), &key, &worker, &catalog, window);
+                            cached_image(&mut images.borrow_mut(), &key, &worker, &source, window);
                         let mut shown = still;
                         if playing {
                             window.request_animation_frame();
-                            shown = live_image(&hover, &worker, &catalog, window).or(shown);
+                            shown = live_image(&hover, &worker, &source.catalog, window).or(shown);
                         }
                         let Some((sizes, subject)) = shown else {
                             return;

@@ -367,7 +367,9 @@ impl Desktop {
         let choices = choices.into_iter().map(|(choice, name, uses, animation)| {
             let on = choice == which;
             let picture = animation
-                .and_then(|animation| self.attack_picture(context, param, Some(animation), None))
+                .and_then(|animation| {
+                    self.attack_picture(context, param, Some(animation), Shows::Swing)
+                })
                 .map(|picture| picture.w(dp(28.)).h(dp(21.)));
             row()
                 .id(SharedString::from(format!("version-{choice:?}")))
@@ -431,8 +433,8 @@ impl Desktop {
     ) -> Option<Stateful<Div>> {
         let moves = self.fights.form().and_then(|list| list.form.moves.as_ref());
         let window = moves.and_then(|moves| moves.parts(part.animation)?.get(part.id.part));
-        let seconds = window.map(|window| window.pose());
-        self.attack_picture(context, param, Some(part.animation), seconds)
+        let shows = window.map_or(Shows::Swing, |window| Shows::At(window.pose()));
+        self.attack_picture(context, param, Some(part.animation), shows)
     }
 
     fn part_view(

@@ -27,6 +27,7 @@ mod strats;
 use super::*;
 use anyhow::Context as _;
 use attacks::ListedFor;
+pub(super) use attacks::Shows;
 use attempts::{Began, Measure, Period, View};
 pub(super) use categories::Change;
 use record::Deletion;

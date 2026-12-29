@@ -5,7 +5,7 @@
 //! (`.nmb`) and compressed clips (`.nsa`) from `/morpheme4/chr/`.
 use anyhow::Result;
 use std::collections::BTreeMap;
-pub use veyveytool_viewport::glam::{Mat4, Vec3};
+pub use veyveytool_viewport::glam::{Mat4, Vec2, Vec3};
 pub use veyveytool_viewport::{
     Animation, Camera, Overlay, Renderer, Rig, View, player_polar, player_position, root_motion,
 };

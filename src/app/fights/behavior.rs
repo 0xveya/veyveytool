@@ -129,7 +129,7 @@ impl Desktop {
             let name = names(act);
             let mut met = list.met.iter();
             let animation = met.find(|other| other.act == act).and_then(Attack::opener);
-            let picture = self.attack_picture(context, list.param, animation, None);
+            let picture = self.attack_picture(context, list.param, animation, Shows::Swing);
             let Share { some, all } = one.share;
             let why = one.why.map(|(why, share)| {
                 row()

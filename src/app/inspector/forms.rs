@@ -2,6 +2,7 @@
 use super::attacks::act_keys;
 use super::state::{Counted, KEPT};
 use super::*;
+use fights::Shows;
 use std::collections::HashSet;
 use veyveytool_core::fights::{
     attacks::Form,
@@ -9,6 +10,8 @@ use veyveytool_core::fights::{
 };
 use veyveytool_fights::attacks::{Moves, Window as Stretch};
 use veyveytool_inspector::Enemy;
+#[cfg(feature = "viewer3d")]
+use veyveytool_thumbnails::Moment;
 
 /// The boss of the page.
 #[derive(Clone, Copy)]
@@ -289,13 +292,13 @@ impl Desktop {
         Action::Fights(fights::Edit::ShowBoss(met.boss.clone(), act))
     }
 
-    /// The boss some seconds into an animation, small enough for a row of a list.
+    /// The boss during an attack, small enough for a row of a list.
     pub(in crate::app) fn boss_picture(
         &self,
         wanted: Wanted,
         param: u32,
         animation: Option<i32>,
-        seconds: Option<f32>,
+        shows: Shows,
     ) -> Option<Stateful<Div>> {
         #[cfg(feature = "viewer3d")]
         {
@@ -307,11 +310,15 @@ impl Desktop {
                 .into_iter()
                 .filter_map(|id| u64::try_from(id?).ok())
                 .collect();
-            Some(self.moment_preview(title, data, &animations, seconds))
+            Some(match shows {
+                Shows::WindUp => self.attack_preview(title, data, &animations, Moment::WindUp),
+                Shows::Swing => self.attack_preview(title, data, &animations, Moment::Swing),
+                Shows::At(seconds) => self.moment_preview(title, data, &animations, seconds),
+            })
         }
         #[cfg(not(feature = "viewer3d"))]
         {
-            let _ = (wanted, param, animation, seconds);
+            let _ = (wanted, param, animation, shows);
             None
         }
     }

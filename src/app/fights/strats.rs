@@ -443,7 +443,7 @@ impl Desktop {
                 context,
                 strat.param,
                 strat.attacks.last().copied(),
-                None,
+                Shows::Swing,
             ))
             .child(
                 column()

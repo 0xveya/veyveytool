@@ -248,6 +248,21 @@ impl FightsState {
     }
 }
 
+/// What a picture of an attack shows.
+#[derive(Clone, Copy)]
+#[cfg_attr(
+    not(feature = "viewer3d"),
+    expect(dead_code, reason = "nothing draws pictures without it")
+)]
+pub(in crate::app) enum Shows {
+    /// How the boss winds up for it.
+    WindUp,
+    /// The path of what hits first.
+    Swing,
+    /// So many seconds into it.
+    At(f32),
+}
+
 impl Desktop {
     /// The boss of the page, as the game's files know it.
     #[cfg(feature = "inspector")]
@@ -263,23 +278,23 @@ impl Desktop {
         })
     }
 
-    /// The boss some seconds into an animation, or when it first hits.
+    /// The boss during an attack.
     pub(super) fn attack_picture(
         &self,
         context: FeatureContext,
         param: u32,
         animation: Option<i32>,
-        seconds: Option<f32>,
+        shows: Shows,
     ) -> Option<Stateful<Div>> {
         #[cfg(feature = "inspector")]
         {
             let book = self.fights.book.as_deref()?;
             let wanted = self.wanted_boss(context, book)?;
-            self.boss_picture(wanted, param, animation, seconds)
+            self.boss_picture(wanted, param, animation, shows)
         }
         #[cfg(not(feature = "inspector"))]
         {
-            let _ = (context, param, animation, seconds);
+            let _ = (context, param, animation, shows);
             None
         }
     }
@@ -514,6 +529,20 @@ impl Desktop {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let act = attack.act;
+        // Without a hit there is nothing that a second picture could show.
+        let shown: &[Shows] = match attack.uses.is_empty() || attack.can_hit() {
+            true => &[Shows::WindUp, Shows::Swing],
+            false => &[Shows::WindUp],
+        };
+        let pictures = shown.iter().filter_map(|shows| {
+            let picture = self.attack_picture(context, param, attack.opener(), *shows)?;
+            Some(picture.w(dp(60.)).h(dp(45.)))
+        });
+        let pictures: Vec<_> = pictures.collect();
+        let pictures = (!pictures.is_empty()).then(|| {
+            let both = row().flex_shrink_0().w(dp(124.)).gap(dp(4.));
+            both.children(pictures)
+        });
         let mut about: Vec<String> = Vec::new();
         about.extend(
             attack
@@ -561,7 +590,7 @@ impl Desktop {
             .aria_label(about_it)
             .aria_selected(chosen)
             .w_full()
-            .h(dp(48.))
+            .h(dp(56.))
             .px_3()
             .gap_3()
             .border_b_1()
@@ -569,7 +598,7 @@ impl Desktop {
             .cursor_pointer()
             .hover(|s| s.bg(HOVER.rgb()))
             .when(chosen, |s| s.bg(rgba((accent << 8) | 0x1c)))
-            .children(self.attack_picture(context, param, attack.opener(), None))
+            .children(pictures)
             .child(
                 column()
                     .flex_1()

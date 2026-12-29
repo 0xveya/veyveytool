@@ -2,6 +2,7 @@
 //! game's attack parameters.
 use crate::{Catalog, EnemyData, Event};
 use rayon::prelude::*;
+use std::collections::HashMap;
 use veyveytool_params::{Behavior, GameParams};
 
 /// A stretch of an animation in which it can hit, or in which it shoots
@@ -19,6 +20,40 @@ pub struct HitWindow {
     pub reach: Vec<f32>,
     /// Whether it is the body or the weapon of the enemy, not something it shot.
     pub is_melee: bool,
+}
+
+/// The first time an animation hits with the body or a weapon, or shoots something that can
+/// if it never does.
+#[derive(Clone, Debug)]
+pub struct FirstHit {
+    /// Seconds into the animation.
+    pub from: f32,
+    pub until: f32,
+    /// Whether it is the body or the weapon of the enemy, not something it shot.
+    pub is_melee: bool,
+    /// What begins to hit then.
+    pub events: Vec<Event>,
+}
+
+impl FirstHit {
+    /// Out of the `events` that can hit, each with whether it is melee.
+    fn of(events: &[(&Event, bool)]) -> Option<Self> {
+        /// The hits of two hands can be a frame apart.
+        const TOGETHER: f32 = 0.02;
+        let is_melee = events.iter().any(|(_, is_melee)| *is_melee);
+        let kind = || events.iter().filter(|one| one.1 == is_melee);
+        let from = kind()
+            .map(|(event, _)| event.start)
+            .min_by(f32::total_cmp)?;
+        let first = kind().filter(|(event, _)| event.start <= from + TOGETHER);
+        let first: Vec<Event> = first.map(|(event, _)| (*event).clone()).collect();
+        Some(Self {
+            from,
+            until: first.iter().map(|event| event.end).fold(from, f32::max),
+            is_melee,
+            events: first,
+        })
+    }
 }
 
 /// Entries of [`HitWindow::reach`] in a second.
@@ -57,6 +92,24 @@ impl Catalog {
                 .any(|event| is_window(event) && !attacks(&params, variation, event).is_empty());
             (animation.id, hits)
         }))
+    }
+
+    /// The first hit of each animation of an enemy that can hit. `None` when the game's
+    /// parameters can't be read.
+    pub fn first_hits(&self, data: &EnemyData) -> Option<HashMap<u64, FirstHit>> {
+        let params = self.params()?;
+        let variation = data.enemy.behavior_variation?;
+        let animations = data.tae.as_ref()?.animations.iter();
+        let first = |animation: &veyveytool_tae::Animation| {
+            let hits =
+                |event: &&Event| is_window(event) && !attacks(&params, variation, event).is_empty();
+            let events = animation.events.iter().filter(hits);
+            let events: Vec<_> = events
+                .map(|event| (event, is_melee(&params, variation, event)))
+                .collect();
+            Some((animation.id, FirstHit::of(&events)?))
+        };
+        Some(animations.filter_map(first).collect())
     }
 
     /// Every animation of an enemy with its windows, `None` when the game's
@@ -179,4 +232,40 @@ fn attacks(params: &GameParams, variation: i32, event: &Event) -> Vec<i32> {
     };
     attacks.retain(|&atk| params.can_hurt(atk));
     attacks
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_weapon_is_the_first_hit_even_after_a_shot() {
+        let event = |start, end| Event {
+            kind: 1,
+            start,
+            end,
+            params: Default::default(),
+            place: 0,
+        };
+        let (shot, left, right, later) = (
+            event(0., 0.1),
+            event(3.47, 3.57),
+            event(3.48, 3.6),
+            event(5., 5.1),
+        );
+        let hit = FirstHit::of(&[
+            (&shot, false),
+            (&right, true),
+            (&left, true),
+            (&later, true),
+        ]);
+        let hit = hit.unwrap();
+        assert!(hit.is_melee);
+        assert_eq!((hit.from, hit.until, hit.events.len()), (3.47, 3.6, 2));
+        // It only shoots.
+        let hit = FirstHit::of(&[(&shot, false)]).unwrap();
+        assert!(!hit.is_melee);
+        assert_eq!((hit.from, hit.until), (0., 0.1));
+        assert!(FirstHit::of(&[]).is_none());
+    }
 }

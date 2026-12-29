@@ -310,10 +310,15 @@ impl Attack {
         tried.any(|tried| tried.hit() || !tried.threats.is_empty())
     }
 
-    /// The animation of the attack that it usually begins with.
+    /// The animation of the attack that usually is the first one of it that can hit.
     pub fn opener(&self) -> Option<i32> {
         let mut met: BTreeMap<i32, (usize, i32)> = BTreeMap::new();
-        for &animation in self.uses.iter().filter_map(|one| one.attacks.first()) {
+        let first = |one: &Used| {
+            let threats = one.tried.threats.iter();
+            let hits = threats.map(|threat| threat.attack).min();
+            one.attacks.get(hits.unwrap_or(0)).copied()
+        };
+        for animation in self.uses.iter().filter_map(first) {
             let number = attack(animation).unwrap_or(animation);
             met.entry(number).or_insert((0, animation)).0 += 1;
         }
@@ -1868,6 +1873,24 @@ pub(super) mod tests {
             .iter()
             .map(|one| (one.act, one.hit.some, one.ended));
         assert_eq!(ended.collect::<Vec<_>>(), [(7, 1, 1), (8, 0, 0)]);
+    }
+
+    #[test]
+    fn a_leap_before_the_first_hit_is_not_the_opener() {
+        let moves = Moves::new([(3000, Vec::new()), (3001, vec![window()])]);
+        let form = Form {
+            moves: Some(moves),
+            ..Form::default()
+        };
+        let book = book_of(&[&[
+            (10, Pick(1, 7)),
+            (10, Plays(1, 3000)),
+            (30, Plays(1, 3001)),
+            (50, Plays(1, 0)),
+        ]]);
+        let forms = HashMap::from([(ONE, Arc::new(form))]);
+        let list = list(&book, &all_of(&[true]), &forms, &[]).0.remove(0);
+        assert_eq!(list.met[0].opener(), Some(3001));
     }
 
     /// An attack that can hit until 1.7 s, and the next one that can from 6.5 s on,
