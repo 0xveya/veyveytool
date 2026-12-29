@@ -71,6 +71,8 @@ pub struct Try {
     pub fight: i64,
     pub place: usize,
     pub nth: usize,
+    /// The number of its animation in the phase in which it came, and how many parts that has.
+    animation: (usize, i32),
     /// When its animation is at 0, even if it began later in there.
     pub zero: Ticks,
     /// When the boss did something else.
@@ -208,6 +210,18 @@ impl Single {
         rows
     }
 
+    /// The number of its animation in the phase in which the most of it can hit, out of those
+    /// in which it came. Of several it is the one in which it came the most.
+    pub fn fullest(&self) -> i32 {
+        let mut counts: BTreeMap<(usize, i32), usize> = BTreeMap::new();
+        for one in self.tries.iter().chain(&self.broken) {
+            *counts.entry(one.animation).or_default() += 1;
+        }
+        let versions = counts.into_iter().rev();
+        let fullest = versions.max_by_key(|((parts, _), count)| (*parts, *count));
+        fullest.map_or(self.number, |((_, animation), _)| animation)
+    }
+
     /// How often the player was hit in the tries that are `fair` in this way.
     pub fn share(&self, fair: Fair) -> Share {
         let mut share = Share::default();
@@ -311,7 +325,8 @@ pub(super) fn singles(
                 if !counts {
                     continue;
                 }
-                let mut one = fight.one((place, nth), played, since, &bad);
+                let count = parts.map_or(0, <[Window]>::len);
+                let mut one = fight.one((place, nth), (played, count), since, &bad);
                 if !has_come {
                     single.broken.push(one);
                     continue;
@@ -551,12 +566,12 @@ fn since(zero: Ticks, at: Ticks) -> f32 {
 }
 
 impl Fought<'_> {
-    /// What came of one attack, by the place of its use and its own in there. `since` is when
-    /// the combo before it and its own began.
+    /// What came of one attack, by the place of its use and its own in there. It comes with how
+    /// many parts it has. `since` is when the combo before it and its own began.
     fn one(
         &self,
         (place, nth): (usize, usize),
-        played: &Played,
+        (played, parts): (&Played, usize),
         since: (Ticks, Ticks),
         bad: &Bad,
     ) -> Try {
@@ -583,6 +598,7 @@ impl Fought<'_> {
             fight: self.entry.id,
             place,
             nth,
+            animation: (parts, played.id),
             zero,
             until,
             steps: steps.collect(),
@@ -856,6 +872,31 @@ pub mod tests {
         };
         let all: Vec<_> = singles.attacks.iter().map(clean).collect();
         assert_eq!(all, [[true, false, true], [false, false, true]]);
+    }
+
+    #[test]
+    fn the_fullest_version_of_an_attack_is_from_a_phase_in_which_it_came() {
+        const LATER: i32 = 1_003_000;
+        const LAST: i32 = 2_003_000;
+        let blow = window(1., 1.2);
+        let moves = [
+            (3000, vec![blow.clone()]),
+            (LATER, vec![blow.clone()]),
+            // It explodes at the end.
+            (LAST, vec![blow, window(2., 2.2)]),
+        ];
+        let fullest = |came: &[i32]| {
+            let fights = came.iter().map(|animation| {
+                let mut fight = attacked(&[]);
+                fight[2] = (10, Plays(1, *animation));
+                fight
+            });
+            let all = singles(&fights.collect::<Vec<_>>(), &moves, &[]);
+            all.attacks[0].fullest()
+        };
+        assert_eq!(fullest(&[3000, LATER, LATER]), LATER);
+        assert_eq!(fullest(&[LATER, 3000, 3000]), 3000);
+        assert_eq!(fullest(&[3000, 3000, LAST]), LAST);
     }
 
     #[test]

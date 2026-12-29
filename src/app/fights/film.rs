@@ -430,7 +430,7 @@ impl Desktop {
             let view = div().w_full().h(dp(height)).flex_shrink_0().relative();
             view.rounded(px(6.)).bg(SURFACE.rgb())
         };
-        let motion = match self.boss_motion(wanted, param, attack.number, cx)? {
+        let motion = match self.boss_motion(wanted, param, attack.fullest(), cx)? {
             Load::Ready(motion) => motion,
             Load::Loading => {
                 let loading = muted("Loading…").absolute().bottom_2().left_3();
