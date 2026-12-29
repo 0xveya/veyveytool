@@ -2,24 +2,7 @@
 use super::*;
 use crate::app::widgets::axis_tip;
 use gpui::component::menu::DropdownMenu as _;
-use veyveytool_inspector::model::{Vec3, View};
-
-impl View3d {
-    pub(super) fn snap_axis(&mut self, axis: usize) {
-        self.last_input = Some(std::time::Instant::now());
-        let (front, back) = match axis {
-            0 => (View::Right, View::Left),
-            1 => (View::Top, View::Bottom),
-            _ => (View::Front, View::Back),
-        };
-        let mut preset = self.camera;
-        preset.set_view(front);
-        let opposite = (self.camera.yaw - preset.yaw).sin().abs() < 0.01
-            && (self.camera.yaw - preset.yaw).cos() > 0.99
-            && (self.camera.pitch - preset.pitch).abs() < 0.01;
-        self.camera.set_view(if opposite { back } else { front });
-    }
-}
+use veyveytool_inspector::model::Vec3;
 
 impl Desktop {
     pub(super) fn viewer_toolbar(
@@ -31,22 +14,24 @@ impl Desktop {
         cx: &Context<Self>,
     ) -> AnyElement {
         let v = &self.inspector.view3d;
+        let overlay = &v.stage.overlay;
+        let follow = v.stage.follow;
         let desktop = cx.entity();
         let mut view_items: Vec<(String, bool, View3dAction)> = [
             (
                 "Distance rings",
-                !v.overlay.rings.is_empty(),
-                View3dAction::Rings(v.overlay.rings.is_empty()),
+                !overlay.rings.is_empty(),
+                View3dAction::Rings(overlay.rings.is_empty()),
             ),
             (
                 "Distance labels",
-                v.overlay.distance_labels,
-                View3dAction::DistanceLabels(!v.overlay.distance_labels),
+                overlay.distance_labels,
+                View3dAction::DistanceLabels(!overlay.distance_labels),
             ),
             (
                 "Angle guides",
-                v.overlay.angle_guides,
-                View3dAction::AngleGuides(!v.overlay.angle_guides),
+                overlay.angle_guides,
+                View3dAction::AngleGuides(!overlay.angle_guides),
             ),
             (
                 "Hitboxes",
@@ -65,20 +50,20 @@ impl Desktop {
             ),
             (
                 "Effect meshes",
-                v.overlay.effects,
-                View3dAction::Effects(!v.overlay.effects),
+                overlay.effects,
+                View3dAction::Effects(!overlay.effects),
             ),
             (
                 "Textures",
-                v.overlay.textures,
-                View3dAction::Textures(!v.overlay.textures),
+                overlay.textures,
+                View3dAction::Textures(!overlay.textures),
             ),
             (
                 "Bones",
-                v.overlay.skeleton,
-                View3dAction::Skeleton(!v.overlay.skeleton),
+                overlay.skeleton,
+                View3dAction::Skeleton(!overlay.skeleton),
             ),
-            ("Follow enemy", v.follow, View3dAction::Follow(!v.follow)),
+            ("Follow enemy", follow, View3dAction::Follow(!follow)),
             ("Frame model", false, View3dAction::ResetCamera),
         ]
         .into_iter()
@@ -92,7 +77,7 @@ impl Desktop {
             ));
         }
         for mask in model.rig.masks() {
-            let on = v.overlay.masks.contains(&mask);
+            let on = overlay.masks.contains(&mask);
             view_items.push((
                 format!("Mesh #{mask:02}"),
                 on,
@@ -195,7 +180,7 @@ impl Desktop {
     }
 
     pub(super) fn navigation_gizmo(&self, cx: &Context<Self>) -> AnyElement {
-        let bounds = self.inspector.view3d.bounds.borrow();
+        let bounds = self.inspector.view3d.stage.bounds();
         let width = f32::from(bounds.size.width);
         let height = f32::from(bounds.size.height);
         if height > 0. && height < 150. {
@@ -206,7 +191,7 @@ impl Desktop {
         } else {
             1.
         };
-        let camera = self.inspector.view3d.camera;
+        let camera = self.inspector.view3d.stage.camera;
         let forward = (camera.target - camera.eye()).normalize_or_zero();
         let right = Vec3::new(camera.yaw.cos(), 0.0, -camera.yaw.sin());
         let up = right.cross(forward);
@@ -254,8 +239,8 @@ impl Desktop {
                 axis_tip("m3d", name, i, (x, y), color, scale).on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                        this.inspector.view3d.focus_in(window, cx);
-                        this.inspector.view3d.drag = Some((e.position, Drag::Axis(i, false)));
+                        let stage = &mut this.inspector.view3d.stage;
+                        stage.grab(e.position, Drag::Axis(i, false), window, cx);
                         cx.stop_propagation();
                     }),
                 ),
@@ -310,9 +295,9 @@ impl Desktop {
                 if e.button != MouseButton::Left {
                     return;
                 }
-                this.inspector.view3d.focus_in(window, cx);
-                this.inspector.view3d.last_input = Some(std::time::Instant::now());
-                this.inspector.view3d.drag = Some((e.position, drag));
+                let stage = &mut this.inspector.view3d.stage;
+                stage.touch();
+                stage.grab(e.position, drag, window, cx);
                 cx.stop_propagation();
             }))
             .into_any_element()

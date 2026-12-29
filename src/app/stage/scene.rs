@@ -1,30 +1,14 @@
-//! One frame of the viewport: what to draw, and presenting the pixels the
-//! render worker finished.
+//! One frame of a stage: what to draw, and presenting the pixels the render worker
+//! finished.
 use super::*;
 
 const MAX_FRAME: [f32; 2] = [2560.0, 1600.0];
-
-/// The clip that poses the model.
-pub(super) struct Clip {
-    pub selected: Option<u64>,
-    /// The selected animation or the idle one, if the model has it.
-    pub id: Option<u64>,
-    /// The animation whose motion it plays.
-    pub motion: Option<u64>,
-    pub animation: Option<Arc<Animation>>,
-    pub time: f32,
-}
 
 /// Everything the worker needs for the frame being painted.
 pub(super) struct Scene {
     pub generation: u64,
     pub model: Arc<Model>,
-    pub animation: Option<Arc<Animation>>,
-    pub time: f32,
-    /// Where the chain's earlier attacks carried the model.
-    pub root: model::Mat4,
-    /// Where the model rests, so the camera follows only its movement.
-    pub rest: Vec3,
+    pub pose: Pose,
     pub camera: Camera,
     pub overlay: Overlay,
     pub follow: bool,
@@ -35,16 +19,6 @@ pub(super) struct Scene {
     pub input: Option<std::time::Instant>,
 }
 
-/// How many seconds the playhead covers: the timeline's length, unless it is
-/// too short to be real (Dark Souls II TAEs carry no event times), then the
-/// clip's own.
-pub(super) fn clip_length(timeline: Option<f32>, clip: f32) -> f32 {
-    timeline
-        .filter(|length| *length > 0.2)
-        .unwrap_or(clip)
-        .max(0.1)
-}
-
 /// The render size for a viewport of physical pixels, shrunk to the largest
 /// frame in proportion; `None` when it is too small to show anything.
 fn frame_size(width: f32, height: f32) -> Option<[usize; 2]> {
@@ -53,18 +27,14 @@ fn frame_size(width: f32, height: f32) -> Option<[usize; 2]> {
     (size[0] >= 16 && size[1] >= 16).then_some(size)
 }
 
-pub(super) fn timing_log() -> bool {
-    std::env::var_os("VEYVEYTOOL_3D_TIMING").is_some()
-}
-
 impl Scene {
     fn key(&self, size: [usize; 2]) -> frames::Key {
         frames::Key {
             scene: self.generation,
-            animation: frames::Played(self.animation.clone()),
-            time: self.time,
-            root: self.root,
-            rest: self.rest,
+            animation: frames::Played(self.pose.animation.clone()),
+            time: self.pose.time,
+            root: self.pose.root,
+            rest: self.pose.rest,
             camera: self.camera.shown_in(size[0] as f32, size[1] as f32),
             overlay: self.overlay.clone(),
             follow: self.follow,
@@ -148,7 +118,7 @@ fn present(frame: frames::Frame, shown: &mut frames::Presentation, window: &mut 
 
 #[cfg(test)]
 mod tests {
-    use super::{clip_length, frame_size};
+    use super::frame_size;
 
     #[test]
     fn frames_keep_their_shape_and_skip_empty_viewports() {
@@ -157,12 +127,5 @@ mod tests {
         assert_eq!(frame_size(1600., 3200.), Some([800, 1600]));
         assert_eq!(frame_size(0., 0.), None);
         assert_eq!(frame_size(900., 15.), None);
-    }
-
-    #[test]
-    fn clips_give_the_length_when_the_timeline_has_none() {
-        assert_eq!(clip_length(Some(2.5), 3.), 2.5);
-        assert_eq!(clip_length(Some(0.1), 3.), 3.);
-        assert_eq!(clip_length(None, 0.), 0.1);
     }
 }

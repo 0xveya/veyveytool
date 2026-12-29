@@ -33,6 +33,8 @@ mod saver;
 mod saves;
 mod scale;
 mod scope;
+#[cfg(feature = "viewer3d")]
+mod stage;
 mod state;
 mod themes;
 mod updates;

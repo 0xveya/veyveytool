@@ -6,16 +6,12 @@
 //! Distance rings and a player marker at the "You stand at" distance (shared
 //! with the fight overview) show whether an attack reaches you.
 use super::*;
-use std::cell::RefCell;
-use std::rc::Rc;
+use crate::app::stage::{Drag, Stage};
 mod export;
-mod frames;
 mod input;
 mod loading;
 mod navigation;
-mod scene;
 mod view;
-use input::Drag;
 
 use veyveytool_inspector::model::{
     self, Animation, Camera, Effects, Model, Overlay, TextureQuality, Vec3,
@@ -27,25 +23,17 @@ pub(in crate::app) struct View3d {
     settings_loaded: bool,
     settings_loading: bool,
     sources: HashMap<Title, Arc<Catalog>>,
-    scene_model: std::sync::Weak<Model>,
-    scene_generation: u64,
     models: HashMap<(Title, u32), Load<Arc<Model>>>,
     anims: HashMap<(Title, u32, u64), Load<Arc<Animation>>>,
     /// Where each loaded clip's model rests (its first frame), computed with the
     /// clip off the UI thread so posing never runs in paint.
     rest_focus: HashMap<(Title, u32, u64), Vec3>,
-    frames: Rc<frames::Pipeline>,
-    presentation: Rc<RefCell<frames::Presentation>>,
-    camera: Camera,
+    pub(super) stage: Stage,
     view_of: Option<(Title, u32)>,
     /// Which of the enemies with that model it is.
     encounter: u32,
-    pub(super) overlay: Overlay,
-    /// What the overlay's hitboxes and effects were last computed from.
-    active: Option<view::ActiveAt>,
-    drag: Option<(Point<Pixels>, Drag)>,
-    last_input: Option<std::time::Instant>,
-    focus: Option<FocusHandle>,
+    /// Whether the stand-in player is being moved.
+    placing: bool,
     show_hitboxes: bool,
     /// The game's particle effects (Elden Ring), per model and behavior
     /// variation (which bullets it fires).
@@ -54,10 +42,6 @@ pub(in crate::app) struct View3d {
     /// Draw where the selected act can be picked (distance and angle) on
     /// the ground.
     show_zones: bool,
-    /// Keep the enemy in frame while attacks move it.
-    follow: bool,
-    /// Where the viewport was last painted (window coordinates).
-    bounds: Rc<RefCell<Bounds<Pixels>>>,
 }
 
 /// The viewer settings file: a write in progress and the value to write next.
@@ -69,59 +53,43 @@ pub(super) struct SettingsSave {
 
 impl Default for View3d {
     fn default() -> Self {
+        let mut stage = Stage::default();
+        stage.overlay = Overlay {
+            player: Some((3.0, 0.0)),
+            distance_labels: true,
+            angle_guides: true,
+            ..Overlay::default()
+        };
         Self {
             export: None,
             quality: TextureQuality::default(),
             settings_loaded: false,
             settings_loading: false,
             sources: HashMap::new(),
-            scene_model: std::sync::Weak::new(),
-            scene_generation: 0,
             models: HashMap::new(),
             anims: HashMap::new(),
             rest_focus: HashMap::new(),
-            frames: Rc::new(frames::Pipeline::default()),
-            presentation: Rc::new(RefCell::new(frames::Presentation::default())),
-            camera: Camera::fit((Default::default(), Default::default())),
+            stage,
             view_of: None,
             encounter: 0,
-            overlay: Overlay {
-                player: Some((3.0, 0.0)),
-                distance_labels: true,
-                angle_guides: true,
-                ..Overlay::default()
-            },
-            active: None,
-            drag: None,
-            last_input: None,
-            focus: None,
+            placing: false,
             show_hitboxes: true,
             show_particles: true,
             effects: HashMap::new(),
             show_zones: true,
-            follow: true,
-            bounds: Rc::new(RefCell::new(Bounds::default())),
         }
     }
 }
 
 impl View3d {
     pub(super) fn cancel_drag(&mut self) {
-        self.drag = None;
+        self.stage.cancel_drag();
+        self.placing = false;
     }
 
     pub(super) fn invalidate(&self) {
-        self.frames.close();
+        self.stage.close();
         self.cancel_export();
-    }
-
-    /// Frame the model (Blender's Home / numpad period).
-    fn frame(&mut self, model: &Model) {
-        let fit = Camera::fit(model.rig.bounds(&self.overlay.masks));
-        self.camera = Camera {
-            ortho: self.camera.ortho,
-            ..fit
-        };
     }
 }
 
@@ -170,6 +138,7 @@ impl Desktop {
         let reach = self
             .inspector
             .view3d
+            .stage
             .overlay
             .rings
             .last()
@@ -193,9 +162,10 @@ impl Desktop {
 
     pub(super) fn view3d_action(&mut self, action: View3dAction, cx: &mut Context<Self>) {
         let v = &mut self.inspector.view3d;
+        let overlay = &mut v.stage.overlay;
         match action {
-            View3dAction::Skeleton(on) => v.overlay.skeleton = on,
-            View3dAction::Textures(on) => v.overlay.textures = on,
+            View3dAction::Skeleton(on) => overlay.skeleton = on,
+            View3dAction::Textures(on) => overlay.textures = on,
             View3dAction::Quality(quality) => {
                 v.quality = quality;
                 v.models.clear();
@@ -205,27 +175,27 @@ impl Desktop {
             }
             View3dAction::Hitboxes(on) => v.show_hitboxes = on,
             View3dAction::Zones(on) => v.show_zones = on,
-            View3dAction::DistanceLabels(on) => v.overlay.distance_labels = on,
-            View3dAction::AngleGuides(on) => v.overlay.angle_guides = on,
-            View3dAction::Effects(on) => v.overlay.effects = on,
+            View3dAction::DistanceLabels(on) => overlay.distance_labels = on,
+            View3dAction::AngleGuides(on) => overlay.angle_guides = on,
+            View3dAction::Effects(on) => overlay.effects = on,
             View3dAction::Particles(on) => v.show_particles = on,
-            View3dAction::Follow(on) => v.follow = on,
+            View3dAction::Follow(on) => v.stage.follow = on,
             View3dAction::Rings(on) => {
-                v.overlay.rings = if on {
+                overlay.rings = if on {
                     vec![2.0, 4.0, 6.0, 8.0]
                 } else {
                     Vec::new()
                 }
             }
             View3dAction::Mask(m, on) => {
-                v.overlay.masks.retain(|x| *x != m);
+                overlay.masks.retain(|x| *x != m);
                 if on {
-                    v.overlay.masks.push(m);
+                    overlay.masks.push(m);
                 }
             }
             View3dAction::ResetCamera => {
                 v.view_of = None;
-                v.last_input = Some(std::time::Instant::now());
+                v.stage.touch();
             }
             View3dAction::CancelGif => v.cancel_export(),
         }
