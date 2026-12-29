@@ -22,8 +22,7 @@ pub struct Figure {
 impl Figure {
     /// From the space of the model to the world.
     pub fn matrix(&self) -> Mat4 {
-        let around = Mat4::from_rotation_y(self.facing - std::f32::consts::PI);
-        Mat4::from_translation(self.place) * around
+        self.stand().matrix()
     }
 
     /// The same for a boss that fights `player`.
@@ -73,6 +72,12 @@ impl Figure {
 pub fn seen(inside: &Mat4, place: Vec3) -> Vec2 {
     let place = inside.transform_point3(place);
     Vec2::new(-place.x, -place.z)
+}
+
+/// The place on the ground in the space of someone's model that is this far to the right and
+/// ahead of them.
+pub(crate) fn unseen(place: Vec2) -> Vec3 {
+    Vec3::new(-place.x, 0., -place.y)
 }
 
 /// A boss and the player at the same time.

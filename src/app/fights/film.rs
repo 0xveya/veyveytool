@@ -54,6 +54,8 @@ pub(in crate::app) enum Change {
     ReplayFrom(During),
     /// Goes some tries further in what is replayed.
     Step(isize),
+    /// Goes some tries further in what the replayed one is compared with.
+    Compare(isize),
     /// Shows the attack by itself again.
     Alone,
 }
@@ -477,6 +479,11 @@ impl Desktop {
             Change::Play => film.set_playing(!plays),
             Change::Frame => film.frame(),
             Change::Step(by) => film.step_replay(by),
+            Change::Compare(by) => {
+                if let Some(replay) = &mut film.replay {
+                    replay.step_other(by);
+                }
+            }
             Change::Alone => {
                 film.leave_replay();
             }
@@ -504,7 +511,9 @@ impl Desktop {
     ) -> Option<AnyElement> {
         let mut height = height(width, room)?;
         // What is below doesn't move when a replay begins.
-        let bar = match self.fights.film.replay {
+        self.fights.compare();
+        let bar = match &self.fights.film.replay {
+            Some(replay) if replay.other().is_some() => 74.,
             Some(_) => 50.,
             None => 24.,
         };

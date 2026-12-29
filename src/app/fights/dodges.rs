@@ -265,11 +265,16 @@ fn swing_name(swing: Swing) -> String {
 
 /// How a try went, with how close it came: "Missed you by 12 cm".
 fn result_of(one: &Try) -> String {
-    let result = match one.hit {
-        true => Outcome::Hit.name(),
-        false => Outcome::Missed.name(),
-    };
-    match one.near {
+    match one.hit {
+        true => Outcome::Hit.name().into(),
+        false => missed(one.near),
+    }
+}
+
+/// How an attack didn't hit.
+pub(super) fn missed(near: Option<Near>) -> String {
+    let result = Outcome::Missed.name();
+    match near {
         Some(Near::Missed(metres)) if metres < 0.995 => {
             // No distance is known better than that, and none is nothing.
             format!("{result} by {:.0} cm", (metres * 100.).max(1.))

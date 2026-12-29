@@ -1,5 +1,5 @@
 //! How animations move whoever plays them.
-use glam::{Quat, Vec3, Vec4};
+use glam::{Mat4, Quat, Vec3, Vec4};
 use std::{f32::consts::PI, sync::Arc};
 use veyveytool_havok::RootMotion;
 
@@ -12,6 +12,19 @@ pub struct Stand {
 }
 
 impl Stand {
+    /// From the space of the model to the world.
+    pub fn matrix(&self) -> Mat4 {
+        Mat4::from_translation(self.place) * Mat4::from_rotation_y(self.facing - PI)
+    }
+
+    /// Some part of the way to `other`, turned as little as that takes.
+    pub fn between(self, other: Self, part: f32) -> Self {
+        Self {
+            place: self.place.lerp(other.place, part),
+            facing: self.facing + wrapped(other.facing - self.facing) * part,
+        }
+    }
+
     /// A way from the space of the model to the world.
     pub fn turned(&self, way: Vec3) -> Vec3 {
         Quat::from_rotation_y(self.facing - PI) * way

@@ -1,5 +1,8 @@
 //! A recorded try of an attack in the whole combo that it was a part of.
-use super::{Attacks, forms_of, fought, single::What};
+use super::{
+    Attacks, forms_of, fought,
+    single::{Try, What},
+};
 use crate::fights::book::{Book, Story};
 use veyveytool_fights::{
     Ticks,
@@ -85,6 +88,13 @@ fn moves(story: &Story, from: Ticks, until: Ticks) -> Vec<Did> {
         until: end.min(until),
     });
     did.collect()
+}
+
+/// What the player did during an attack, from its animation's start until the boss did something
+/// else.
+pub fn moves_in(book: &Book, one: &Try) -> Vec<Did> {
+    let entry = book.entries.iter().find(|entry| entry.id == one.fight);
+    entry.map_or_else(Vec::new, |entry| moves(&entry.story, one.zero, one.until))
 }
 
 /// `None` when the fight is gone. `lists` has what is known about the attacks.

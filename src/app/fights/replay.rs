@@ -15,6 +15,7 @@ use std::path::PathBuf;
 use veyveytool_core::fights::attacks::{
     recap::{self, Recap, Recorded},
     replies::During,
+    single::{Single, What},
 };
 use veyveytool_fights::{
     contact::PLAYER,
@@ -22,8 +23,10 @@ use veyveytool_fights::{
 };
 use veyveytool_inspector::model::{Camera, Overlay};
 
+mod compare;
 mod plan;
 mod scene;
+use compare::Compared;
 use scene::{Colors, Recording, Scene};
 
 const SECOND: f32 = 10_000_000.;
@@ -39,6 +42,7 @@ pub(super) struct Replay {
     /// The one that was read last, which stays until the next one is there.
     read: Option<(Recorded, Result<Arc<Take>, String>)>,
     is_reading: bool,
+    compared: Option<Compared>,
 }
 
 /// A try that was read.
@@ -199,6 +203,7 @@ impl FightsState {
             place: place.unwrap_or(0),
             is_reading: before.as_ref().is_some_and(|before| before.is_reading),
             read: before.and_then(|before| before.read),
+            compared: None,
         });
         true
     }
@@ -376,13 +381,14 @@ impl Desktop {
     }
 
     /// What both did in the replayed combo, on a track that is this wide. The boss is above
-    /// the player.
+    /// the player, and below them is what they did in the try that it is compared with.
     pub(super) fn replay_marks(
         &self,
         (context, param): (FeatureContext, u32),
         width: f32,
     ) -> Vec<AnyElement> {
-        let Some(take) = self.fights.film.replay.as_ref().and_then(Replay::shown) else {
+        let replay = self.fights.film.replay.as_ref();
+        let Some((replay, take)) = replay.and_then(|replay| Some((replay, replay.shown()?))) else {
             return Vec::new();
         };
         let recap = &take.recap;
@@ -432,24 +438,34 @@ impl Desktop {
             let blow = stretch(place(*from, *until)).top(dp(2.)).h(dp(20.));
             marks.push(blow.bg(rgba((BLOW << 8) | 0xb0)).into_any_element());
         }
-        for (nth, did) in recap.moves.iter().enumerate() {
-            let name = did.what.name().to_owned();
-            let mark = match did.what.doing.is_timed() {
-                true => {
-                    block(("film-move", nth), 26., name, (did.from, did.until)).bg(TEXT.alpha(0x30))
-                }
-                false => stretch(place(did.from, did.until))
-                    .id(("film-move", nth))
-                    .top(dp(35.))
+        let mut did = |id: (&'static str, usize), top: f32, what: What, when, color: &Shade| {
+            let mark = match what.doing.is_timed() {
+                true => block(id, top, what.name().to_owned(), when).bg(color.alpha(0x30)),
+                false => stretch(place(when.0, when.1))
+                    .id(id)
+                    .top(dp(top + 9.))
                     .h(dp(2.))
-                    .bg(TEXT.alpha(0x50)),
+                    .bg(color.alpha(0x50)),
             };
             marks.push(mark.into_any_element());
+        };
+        for (nth, one) in recap.moves.iter().enumerate() {
+            let when = (one.from, one.until);
+            did(("film-move", nth), 26., one.what, when, &TEXT);
+        }
+        if let Some((other, _)) = replay.other() {
+            let at = |time: f32| recap.zero.saturating_add_signed((time * SECOND) as i64);
+            for (nth, (what, from, until)) in other.moves.iter().enumerate() {
+                let when = (at(*from), at(*until));
+                did(("film-other-move", nth), 50., *what, when, &GOOD);
+            }
         }
         let hits = recap.hits.iter().enumerate().map(|(nth, hit)| {
             let (at, _) = place(*hit, *hit);
             let time = format!("Hit you at {:.2} s", seconds(recap.from, *hit));
             hit_mark(at)
+                // It isn't in the try that is compared.
+                .h(dp(46.))
                 .id(("film-hit", nth))
                 .tooltip(move |window, cx| Tooltip::new(time.clone()).build(window, cx))
                 .into_any_element()

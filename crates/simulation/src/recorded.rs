@@ -3,11 +3,12 @@ use crate::{
     body::{PARTS, Protection},
     capsule::Capsule,
     courses::{Seen, together},
-    swings::{self, Figure, Files, Frame, Strike, striking, turn_on},
+    moving::Stand,
+    swings::{self, Figure, Files, Frame, Strike, striking, turn_on, unseen},
     turning::{Turn, Turning},
 };
 use glam::{Mat4, Vec2, Vec3};
-use std::ops::RangeInclusive;
+use std::{collections::HashSet, ops::RangeInclusive};
 use veyveytool_fights::{
     Ticks,
     contact::PLAYER,
@@ -187,6 +188,8 @@ pub struct Track {
     /// When it begins, in steps of the animation.
     first: usize,
     places: Vec<Vec2>,
+    /// How the boss stood at each of them until the end of the attack.
+    boss: Vec<Stand>,
     /// Each time that something hit the player, with the time of the animation and where
     /// they were.
     hits: Vec<(Ticks, f32, Vec2)>,
@@ -211,13 +214,13 @@ impl Track {
         let is_it = |seen: &&Seen| seen.at < span.until && seen.boss.animation == span.animation;
         let begun = frames.iter().position(|seen| is_it(&seen))?;
         let frames = &frames[begun..];
-        let during = frames.iter().take_while(is_it).count();
-        let last = &frames[during - 1];
-        let later = frames[during..].iter().map(|seen| {
+        let count = frames.iter().take_while(is_it).count();
+        let last = &frames[count - 1];
+        let later = frames[count..].iter().map(|seen| {
             let time = last.boss.time + (seen.at - last.at) as f32 / SECOND;
             (seen, time, &last.boss)
         });
-        let during = frames[..during].iter();
+        let during = frames[..count].iter();
         let during = during.map(|seen| (seen, seen.boss.time, &seen.boss));
         let all = during.chain(later);
         let all = all.take_while(|(seen, ..)| seen.at <= span.over);
@@ -226,20 +229,23 @@ impl Track {
 
         let first = (all[0].1 * STEPS).ceil() as usize;
         let mut places: Vec<Vec2> = Vec::new();
-        let mut before = all[0];
-        for &now in &all {
+        let mut boss: Vec<Stand> = Vec::new();
+        let mut before = 0;
+        for now in 0..all.len() {
+            let ((_, from, last), (_, until, place)) = (all[before], all[now]);
             loop {
                 let next = (first + places.len()) as f32 / STEPS;
-                if next > now.1 {
+                if next > until {
                     break;
                 }
-                let long = now.1 - before.1;
-                let part = if long > 0. {
-                    (next - before.1) / long
-                } else {
-                    1.
-                };
-                places.push(before.2.lerp(now.2, part.clamp(0., 1.)));
+                let long = until - from;
+                let part = if long > 0. { (next - from) / long } else { 1. };
+                let part = part.clamp(0., 1.);
+                places.push(last.lerp(place, part));
+                if now < count {
+                    let [last, now] = [before, now].map(|nth| frames[nth].boss.stand());
+                    boss.push(last.between(now, part));
+                }
             }
             before = now;
         }
@@ -254,7 +260,50 @@ impl Track {
         Some(Self {
             first,
             places,
+            boss,
             hits: hits.collect(),
+        })
+    }
+
+    /// The steps from the beginning of the attack until some time of it, or its end if that is
+    /// earlier. Each has how the boss stood and where the player was.
+    fn steps(&self, until: f32) -> impl Iterator<Item = (usize, Stand, Vec2)> {
+        let steps = self.boss.iter().zip(&self.places).enumerate();
+        let steps = steps.map(|(nth, (boss, place))| (self.first + nth, *boss, *place));
+        steps.take_while(move |(step, ..)| *step as f32 <= until * STEPS)
+    }
+
+    /// Goes from the world of `other` to that of this one, so that the boss begins the attack at
+    /// the same place in both.
+    fn joined(&self, other: &Self) -> Option<Mat4> {
+        let [own, other] = [self, other].map(|track| Some(track.boss.first()?.matrix()));
+        Some(own? * other?.inverse())
+    }
+
+    /// How far the ways in two tries of an attack are apart until some time of it, in metres on
+    /// average: those of the player as the boss sees them, and those of the boss itself.
+    /// `None` when they never go on at the same time.
+    pub fn apart(&self, other: &Self, until: f32) -> Option<f32> {
+        let joined = self.joined(other)?;
+        let mut others = other.steps(until).peekable();
+        let both = self.steps(until).filter_map(|(step, boss, place)| {
+            while others.next_if(|(other, ..)| *other < step).is_some() {}
+            let (_, other, there) = others.next_if(|(other, ..)| *other == step)?;
+            let way = joined.transform_point3(other.place) - boss.place;
+            Some(place.distance(there) + way.x.hypot(way.z))
+        });
+        let (count, all) = both.fold((0, 0.), |(count, all), one| (count + 1, all + one));
+        (count > 0).then_some(all / count as f32)
+    }
+
+    /// Whether the player could have gone the way of `other` here, too: whether `is_known` says
+    /// of each place on it that they once were there.
+    pub fn fits(&self, other: &Self, is_known: impl Fn(Vec3) -> bool) -> bool {
+        self.joined(other).is_some_and(|joined| {
+            other.steps(f32::INFINITY).all(|(_, boss, place)| {
+                let place = boss.matrix().transform_point3(unseen(place));
+                is_known(joined.transform_point3(place))
+            })
         })
     }
 
@@ -281,6 +330,41 @@ impl Track {
     pub fn hit(&self, at: Ticks) -> Option<(f32, Vec2)> {
         let hit = self.hits.iter().find(|(hit, ..)| *hit == at);
         hit.map(|&(_, time, place)| (time, place))
+    }
+}
+
+/// The ground on which someone was.
+#[derive(Clone, Debug, Default)]
+pub struct Walked {
+    /// The squares that are close to it.
+    squares: HashSet<[i32; 2]>,
+    last: Option<[i32; 2]>,
+}
+
+impl Walked {
+    /// How long the sides of a square are, in metres.
+    const SIDE: f32 = 0.5;
+    /// How many squares from where someone was are close to that, about a metre.
+    const NEAR: i32 = 2;
+
+    fn square(place: Vec3) -> [i32; 2] {
+        [place.x, place.z].map(|along| (along / Self::SIDE).floor() as i32)
+    }
+
+    pub fn add(&mut self, place: Vec3) {
+        let square = Self::square(place);
+        if self.last.replace(square) == Some(square) {
+            return;
+        }
+        let near = -Self::NEAR..=Self::NEAR;
+        for x in near.clone() {
+            let along = near.clone().map(|z| [square[0] + x, square[1] + z]);
+            self.squares.extend(along);
+        }
+    }
+
+    pub fn is_near(&self, place: Vec3) -> bool {
+        self.squares.contains(&Self::square(place))
     }
 }
 
@@ -402,6 +486,58 @@ mod tests {
         assert!((time - 0.2).abs() < 1e-5);
         is(Some(place), -1., 2.);
         assert_eq!(track.hit(6_000_000), None);
+    }
+
+    #[test]
+    fn two_tries_are_compared_as_if_the_boss_began_at_the_same_place() {
+        use std::f32::consts::PI;
+        // The boss goes 1 m ahead in each of three steps, and the player stands in the world.
+        // Everything can be somewhere else and turned around.
+        let track = |player: [f32; 2], faster: f32, turned: bool| {
+            let around = |x: f32, z: f32| match turned {
+                true => Vec3::new(50. - x, 0., 70. - z),
+                false => Vec3::new(x, 0., z),
+            };
+            let frames = (0..4).map(|nth| {
+                let time = nth as f32 / STEPS;
+                Seen {
+                    at: nth * 333_334,
+                    boss: Figure {
+                        place: around(0., nth as f32 * faster),
+                        facing: if turned { PI } else { 0. },
+                        animation: 3000,
+                        time,
+                    },
+                    player: Figure {
+                        place: around(player[0], player[1]),
+                        ..Figure::default()
+                    },
+                    moved: Vec3::ZERO,
+                }
+            });
+            let span = Span {
+                animation: 3000,
+                from: 0,
+                until: 2_000_000,
+                over: 2_000_000,
+            };
+            Track::new(&frames.collect::<Vec<_>>(), span, &[]).unwrap()
+        };
+        let one = track([2., 5.], 1., false);
+        let apart = |other: &Track, until: f32| one.apart(other, until).unwrap();
+        assert!(apart(&track([2., 5.], 1., true), 9.) < 1e-3);
+        // 3 m further to the right all the time.
+        assert!((apart(&track([5., 5.], 1., true), 9.) - 3.).abs() < 1e-3);
+        // A boss that goes twice as far is 0, 1, 2 and 3 m away, and as much closer to them.
+        let faster = track([2., 5.], 2., true);
+        assert!((apart(&faster, 9.) - 3.).abs() < 1e-3);
+        assert!((apart(&faster, 1.1 / STEPS) - 1.).abs() < 1e-3);
+
+        // They stood at (5, 5) there, which is (5, 5) here as well when it began at once.
+        let mut known = Walked::default();
+        known.add(Vec3::new(5., 0., 4.2));
+        assert!(one.fits(&track([5., 5.], 1., true), |place| known.is_near(place)));
+        assert!(!one.fits(&track([2., 5.], 1., true), |place| known.is_near(place)));
     }
 
     /// A boss that hits with a ball at its feet from 0.1 s on, and swings again at 0.5 s.

@@ -15,6 +15,7 @@ use std::{
 use veyveytool_fights::{
     Ticks,
     attacks::{SAME_PART, Threat, Window},
+    gaps::Near,
     player::{Did, Doing, History},
     rules::Rule,
     share::{FEWEST, Share},
@@ -101,6 +102,19 @@ pub struct Step {
     pub from: f32,
     pub until: f32,
     pub hit: bool,
+    /// How close it came, as far as that was worked out.
+    pub near: Option<Near>,
+}
+
+/// A try in which an attack missed the player, to compare with one in which it hit them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rival {
+    /// Its place in [`Single::tries`].
+    pub place: usize,
+    /// Whether they did the same at every blow before the one that hit.
+    pub is_same: bool,
+    /// How close that one came to them this time.
+    pub near: Option<Near>,
 }
 
 /// Something the player does, apart by the attack that it is.
@@ -211,6 +225,37 @@ impl Single {
         let mut rows: Vec<Row> = rows.collect();
         rows.sort_by_key(|row| Reverse(row.tries.len()));
         rows
+    }
+
+    /// The tries that show how one could have gone that hit the player: those that count, began
+    /// just like it and hit nowhere. Empty when nothing is known about the start.
+    pub fn rivals(&self, hit: &Try) -> Vec<Rival> {
+        let Some(blow) = hit.hit else {
+            return Vec::new();
+        };
+        let earlier = |one: &Try| -> Vec<(usize, What)> {
+            let steps = one.steps.iter().take_while(|step| step.blow < blow);
+            steps.map(|step| (step.blow, step.what)).collect()
+        };
+        let before = earlier(hit);
+        let tries = self.tries.iter().enumerate();
+        // In another phase the boss can move differently.
+        let like = tries.filter(|(_, one)| {
+            one.hit.is_none()
+                && one.fair.counts()
+                && one.animation == hit.animation
+                && one.start.is_like(hit.start)
+        });
+        let rivals = like.filter_map(|(place, one)| {
+            // The boss can stop before that blow.
+            let step = one.steps.iter().find(|step| step.blow == blow)?;
+            Some(Rival {
+                place,
+                is_same: earlier(one) == before,
+                near: step.near,
+            })
+        });
+        rivals.collect()
     }
 
     /// How far away from the boss the player usually was when it began, in metres.
@@ -559,7 +604,14 @@ impl Try {
         for step in &mut self.steps {
             step.blow = places[step.blow];
         }
-        self.steps.dedup_by_key(|step| step.blow);
+        self.steps.dedup_by(|other, step| {
+            let is_same = other.blow == step.blow;
+            if is_same {
+                // It is only known for the swing.
+                step.near = step.near.or(other.near);
+            }
+            is_same
+        });
         self.hit = hit.map(|piece| places[piece]);
         if let Some(hit) = self.hit {
             self.steps.retain(|step| step.blow <= hit);
@@ -698,6 +750,7 @@ fn step(player: &History, threat: &Threat, (zero, over): (Ticks, Ticks)) -> Opti
         from: since(zero, did[place].at),
         until: since(zero, ends(place).min(over.max(did[place].at))),
         hit: threat.hit.is_some(),
+        near: threat.passing.map(|passing| passing.near),
     })
 }
 
@@ -866,6 +919,52 @@ pub mod tests {
                 Clean, Clean, Alike, Unlike, Unlike, Alike, Unlike, Forbidden, Clean
             ]
         );
+    }
+
+    #[test]
+    fn a_failed_try_is_compared_with_those_that_could_have_been_it() {
+        let begun = |animation, away, with: &[(Ticks, Does)]| {
+            let mut fight = attacked(&[&[(0, Away(1, away)), (0, Turns(1, 0))], with].concat());
+            let plays = fight
+                .iter_mut()
+                .find(|(at, does)| *at == 10 && matches!(does, Plays(..)));
+            plays.unwrap().1 = Plays(1, animation);
+            fight
+        };
+        const LATER: i32 = 1_003_000;
+        let r1 = [(18, Moves(R1)), (25, Moves(WALK))];
+        let hit = |at| [(at, Hits(1, 900)), (at, Moves(5000)), (at + 7, Moves(WALK))];
+        let fights = [
+            // The second blow hits them after an R1.
+            begun(3000, 300, &[&r1[..], &hit(31)].concat()),
+            // They did the same until then, whatever came after that.
+            begun(
+                3000,
+                350,
+                &[&r1[..], &[(28, Moves(R1)), (35, Moves(WALK))]].concat(),
+            ),
+            // They only walked.
+            begun(3000, 300, &[]),
+            // Too far away, in another phase, against the rules, and hit by the first blow.
+            begun(3000, 500, &r1),
+            begun(LATER, 300, &r1),
+            begun(3000, 300, &[(29, Moves(ROLL)), (35, Moves(WALK))]),
+            begun(3000, 300, &hit(21)),
+            // The boss stopped before the second one.
+            begun(3000, 300, &[(25, Plays(1, 8700))]),
+        ];
+        let blows = || vec![window(1., 1.2), window(2., 2.2)];
+        let moves = [(3000, blows()), (LATER, blows())];
+        let singles = singles(&fights, &moves, &[Rule::NoRoll]);
+        let single = &singles.attacks[0];
+        let rivals = |place: usize| -> Vec<_> {
+            let rivals = single.rivals(&single.tries[place]).into_iter();
+            rivals.map(|one| (one.place, one.is_same)).collect()
+        };
+        assert_eq!(rivals(0), [(1, true), (2, false)]);
+        // Nothing came before the first blow, which the boss got to in the last one, too.
+        assert_eq!(rivals(6), [(1, true), (2, true), (7, true)]);
+        assert_eq!(rivals(1), [], "it missed them");
     }
 
     #[test]

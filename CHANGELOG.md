@@ -48,6 +48,9 @@ since your build.
 - A map beside the 3D in Boss stats: the ground the boss's weapon goes over, where you
   stood during each of the chosen tries, and where it hit you. Hover a dot to see which
   fight it is from, click it to replay that try.
+- Replaying a try that hit you in Boss stats also shows one that began the same way and
+  didn't, in green: where you were on the map, what you did under the time bar, and how
+  close it was, like "Missed you by 12 cm". The arrows go to the next one.
 - "Boss chose" under Punishes in Boss stats: how often an Elden Ring boss decided
   what to do next during a punish. Hover it for what it could have done and how
   likely each was. A punish during which it never decides goes the same every

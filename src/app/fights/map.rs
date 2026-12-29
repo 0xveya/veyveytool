@@ -9,10 +9,10 @@ use std::{
 };
 use veyveytool_core::fights::attacks::{replies::During, single::Single};
 use veyveytool_fights::{movement, uses::attack};
-use veyveytool_inspector::model::Vec2;
+use veyveytool_inspector::model::{Vec2, Vec3};
 use veyveytool_simulation::{
     courses::{Seen, together},
-    recorded::{Span, Track},
+    recorded::{Span, Track, Walked},
 };
 
 mod ground;
@@ -52,8 +52,29 @@ pub(super) struct Step {
     pub player: Vec2,
 }
 
-/// Where the player was in a fight during each attack, by when its animation was at 0.
-type Tracks = HashMap<Ticks, Track>;
+impl Leg {
+    /// Where the player would have been from moment to moment if they had stood to the boss as
+    /// in another try, in which the attack ended at `until`. Its animation is at 0 at `zero`.
+    fn beside(&self, other: &Track, zero: f32, until: f32) -> Vec<(f32, Vec2)> {
+        let steps = self.steps.iter();
+        let steps = steps.filter(|step| step.at - zero <= until);
+        let places = steps.filter_map(|step| {
+            let place = other.at(step.at - zero)?;
+            let front = step.front.normalize_or(Vec2::Y);
+            let right = Vec2::new(front.y, -front.x);
+            Some((step.at, step.boss + right * place.x + front * place.y))
+        });
+        places.collect()
+    }
+}
+
+/// Where the player was in a fight.
+#[derive(Default)]
+struct Tracks {
+    /// During each attack, by when its animation was at 0.
+    attacks: HashMap<Ticks, Track>,
+    all: Walked,
+}
 
 #[derive(Default)]
 pub(super) struct Map {
@@ -187,8 +208,12 @@ enum Kind {
 #[derive(Default)]
 struct Drawing {
     dots: Vec<Dot>,
-    /// Both until now, and all of it.
-    leg: Option<(Vec<Step>, Vec<Step>)>,
+    /// Both during an attack that is replayed.
+    leg: Option<Vec<Step>>,
+    /// The way of the player in a try that is compared with it.
+    other: Vec<(f32, Vec2)>,
+    /// When it is.
+    now: f32,
     hits: Vec<(f32, Vec2)>,
     /// Hits that are longer ago than this are from an earlier swing.
     recent: f32,
@@ -243,6 +268,15 @@ impl Brush<'_> {
         if line.len() > 1 {
             self.lines(&[&line], dp(2.), color);
         }
+    }
+
+    /// A way with when they were where, in one color and the last of it until `now` in another.
+    fn passed(&mut self, way: &[(f32, Vec2)], now: f32, (faint, strong): (Rgba, Rgba)) {
+        /// Of a long attack, all until then would be a tangle.
+        const LAST: f32 = 1.;
+        self.way(way.iter().map(|(_, place)| *place), faint);
+        let last = way.iter().filter(|(at, _)| (now - LAST..=now).contains(at));
+        self.way(last.map(|(_, place)| *place), strong);
     }
 
     fn cross(&mut self, place: Vec2, ago: f32, is_recent: bool) {
@@ -320,18 +354,24 @@ impl Brush<'_> {
     fn drawing(&mut self, drawing: &Drawing, hovered: Option<During>) {
         let player = ACCENT.get();
         let strong = |color: u32| rgba((color << 8) | 0xff);
-        if let Some((passed, all)) = &drawing.leg {
-            self.way(all.iter().map(|step| step.boss), TEXT.alpha(0x30));
-            self.way(
-                all.iter().map(|step| step.player),
-                rgba((player << 8) | 0x40),
-            );
-            self.way(passed.iter().map(|step| step.boss), TEXT.alpha(0xb0));
-            self.way(passed.iter().map(|step| step.player), strong(player));
-            if let Some(now) = passed.last().or(all.first()) {
-                self.arrow(now.boss, now.front);
+        if let Some(leg) = &drawing.leg {
+            let now = drawing.now;
+            let boss: Vec<_> = leg.iter().map(|step| (step.at, step.boss)).collect();
+            let own: Vec<_> = leg.iter().map(|step| (step.at, step.player)).collect();
+            let faint = rgba((player << 8) | 0x40);
+            self.passed(&boss, now, (TEXT.alpha(0x30), TEXT.alpha(0xb0)));
+            self.passed(&drawing.other, now, (GOOD.alpha(0x40), GOOD.rgb()));
+            self.passed(&own, now, (faint, strong(player)));
+            let step = leg.iter().rfind(|step| step.at <= now);
+            if let Some(step) = step.or(leg.first()) {
+                self.arrow(step.boss, step.front);
                 let line = (dp(1.), BG.rgb());
-                self.circle(now.player, dp(DOT + 1.), strong(player), line);
+                let other = drawing.other.iter().rfind(|(at, _)| *at <= now);
+                if let Some((_, place)) = other {
+                    // It shows around the player, too.
+                    self.circle(*place, dp(DOT + 3.), GOOD.rgb(), line);
+                }
+                self.circle(step.player, dp(DOT + 1.), strong(player), line);
             }
         } else {
             self.arrow(Vec2::ZERO, Vec2::Y);
@@ -376,10 +416,15 @@ fn tracks(entry: &Entry, file: &std::path::Path) -> anyhow::Result<Tracks> {
     let movement = movement::read(&bytes)?;
     let hits: Vec<Ticks> = entry.story.taken().map(|(at, _)| at).collect();
     let mut frames: HashMap<u32, Vec<Seen>> = HashMap::new();
-    let mut tracks = Tracks::new();
+    let mut tracks = Tracks::default();
     for one in &entry.story.uses {
         let frames = frames.entry(one.thing);
-        let frames = frames.or_insert_with(|| together(&movement, one.thing));
+        let frames = frames.or_insert_with(|| {
+            let frames = together(&movement, one.thing);
+            let places = frames.iter().map(|seen| seen.player.place);
+            places.for_each(|place| tracks.all.add(place));
+            frames
+        });
         let attacks = one.animations.iter();
         for played in attacks.filter(|played| attack(played.id).is_some()) {
             let until = one.over(played);
@@ -390,7 +435,7 @@ fn tracks(entry: &Entry, file: &std::path::Path) -> anyhow::Result<Tracks> {
                 over: until + FOLLOWED,
             };
             if let Some(track) = Track::new(frames, span, &hits) {
-                tracks.insert(played.zero(), track);
+                tracks.attacks.insert(played.zero(), track);
             }
         }
     }
@@ -398,11 +443,26 @@ fn tracks(entry: &Entry, file: &std::path::Path) -> anyhow::Result<Tracks> {
 }
 
 impl Map {
+    /// Where the player was during an attack, by the fight and when its animation was at 0.
+    pub(super) fn track(&self, fight: i64, zero: Ticks) -> Option<&Track> {
+        self.tracks.get(&fight)?.attacks.get(&zero)
+    }
+
+    /// Whether the player was close to a place in any of the fights.
+    pub(super) fn was_near(&self, place: Vec3) -> bool {
+        self.tracks.values().any(|fight| fight.all.is_near(place))
+    }
+
+    /// In how many fights it is known where the player was.
+    pub(super) fn fights(&self) -> usize {
+        self.tracks.len()
+    }
+
     /// Where the player was in a try at some time of the attack. `None` when that isn't known
     /// or nothing of it can hit anymore.
     fn dot(&self, attack: &Single, during: During, time: f32) -> Option<Dot> {
         let one = attack.during(during);
-        let track = self.tracks.get(&one.fight)?.get(&one.zero)?;
+        let track = self.track(one.fight, one.zero)?;
         let hit = one.landed.and_then(|at| track.hit(at));
         let (place, kind) = match hit {
             Some((at, place)) if time >= at => (place, Kind::Hit(time - at)),
@@ -421,8 +481,8 @@ impl Map {
     pub(super) fn landed(&self, attack: &Single, during: During) -> Option<f32> {
         let one = attack.during(during);
         let at = one.landed?;
-        let track = self.tracks.get(&one.fight);
-        let hit = track.and_then(|tracks| tracks.get(&one.zero)?.hit(at));
+        let track = self.track(one.fight, one.zero);
+        let hit = track.and_then(|track| track.hit(at));
         Some(hit.map_or_else(|| one.seconds(at), |(time, _)| time))
     }
 
@@ -520,11 +580,20 @@ impl Desktop {
                 let legs = replay.legs();
                 if let Some(it) = legs.iter().find(|leg| leg.is_it) {
                     view = view.with(it.steps.iter().map(|step| step.player));
+                    if let Some((other, zero)) = replay.other()
+                        && let Some(track) = film.map.track(other.fight, other.zero)
+                    {
+                        drawing.other = it.beside(track, zero, other.until);
+                        view = view.with(drawing.other.iter().map(|(_, place)| *place));
+                    }
                 }
                 let later = legs.partition_point(|leg| leg.steps[0].at <= time);
                 legs.get(later.saturating_sub(1)).and_then(|leg| {
-                    let passed = leg.steps.partition_point(|step| step.at <= time);
-                    drawing.leg = Some((leg.steps[..passed].to_vec(), leg.steps.clone()));
+                    if !leg.is_it {
+                        drawing.other.clear();
+                    }
+                    drawing.now = time;
+                    drawing.leg = Some(leg.steps.clone());
                     let hits = leg.hits.iter().filter(|(at, _)| *at <= time);
                     drawing.hits = hits.map(|(at, place)| (time - at, *place)).collect();
                     leg.ground.clone()
@@ -555,6 +624,14 @@ impl Desktop {
         });
         let places = drawing.dots.iter().map(|dot| (dot.during, dot.place));
         let places: Vec<(During, Vec2)> = places.collect();
+        let compared = self.compared_steps(height, cx);
+        // What is below it can still be made out.
+        let compared = compared.map(|steps| {
+            let steps = steps.absolute().top_1().left_0();
+            steps.bg(SURFACE.alpha(0xb0)).rounded(px(4.))
+        });
+        // Labels of rings would be under it or the edge.
+        let top = if compared.is_some() { 48. } else { 15. };
         let shown = self.fights.film.map.shown.clone();
         let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
         let painted = bounds.clone();
@@ -567,7 +644,7 @@ impl Desktop {
                 .left(relative(part.x))
                 .top(relative(part.y));
             // Right above the ring.
-            (part.y > 0.06).then(|| label.ml(dp(4.)).mt(dp(-15.)))
+            (part.y * height > top).then(|| label.ml(dp(4.)).mt(dp(-15.)))
         });
         div()
             .id("fights-map")
@@ -598,6 +675,7 @@ impl Desktop {
                 .size_full(),
             )
             .children(labels)
+            .children(compared)
             .when_some(hovered.zip(about), |s, (during, about)| {
                 s.cursor_pointer()
                     .tooltip(move |window, cx| Tooltip::new(about.clone()).build(window, cx))
@@ -633,8 +711,61 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::View;
-    use veyveytool_inspector::model::Vec2;
+    use super::{Leg, Step, View};
+    use veyveytool_inspector::model::{Vec2, Vec3};
+    use veyveytool_simulation::{
+        courses::Seen,
+        recorded::{Span, Track},
+        swings::Figure,
+    };
+
+    #[test]
+    fn someone_in_another_try_stands_to_the_boss_as_they_did_there() {
+        const ATTACK: u32 = 3000;
+        // 2 m to the right of where the boss looks and 3 m ahead.
+        let frames = [0., 0.5].map(|time| Seen {
+            at: (time * 10_000_000.) as u64,
+            boss: Figure {
+                animation: ATTACK,
+                time,
+                ..Figure::default()
+            },
+            player: Figure {
+                place: Vec3::new(2., 0., 3.),
+                ..Figure::default()
+            },
+            moved: Vec3::ZERO,
+        });
+        let span = Span {
+            animation: ATTACK,
+            from: 0,
+            until: 9_000_000,
+            over: 9_000_000,
+        };
+        let other = Track::new(&frames, span, &[]).unwrap();
+        // Here it stands somewhere else and looks to the right of the map.
+        let steps = [0.8, 0.95, 1.3, 1.4].map(|at| Step {
+            at,
+            boss: Vec2::new(1., 1.),
+            front: Vec2::X,
+            player: Vec2::ZERO,
+        });
+        let leg = Leg {
+            steps: steps.to_vec(),
+            ground: None,
+            hits: Vec::new(),
+            is_it: true,
+        };
+        let beside = leg.beside(&other, 1., 0.35);
+        let times: Vec<f32> = beside.iter().map(|(at, _)| *at).collect();
+        // Up to 0.1 s before its first frame it is taken for that.
+        assert_eq!(times, [0.95, 1.3]);
+        let is_there = |place: &Vec2| place.distance(Vec2::new(4., -1.)) < 1e-4;
+        assert!(
+            beside.iter().all(|(_, place)| is_there(place)),
+            "{beside:?}"
+        );
+    }
 
     #[test]
     fn what_is_to_the_right_and_ahead_is_right_and_up() {
