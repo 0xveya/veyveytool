@@ -1,3 +1,5 @@
+mod common;
+
 use veyveytool_core::{
     game::{GAMES, Game},
     layout::{Layout, Saved},
@@ -38,6 +40,7 @@ fn layout_moves_preserve_panes_and_round_trip() {
 
 #[test]
 fn worker_rejects_game_actions_without_attachment() {
+    common::use_own_data();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -188,6 +191,7 @@ fn detached_panes_and_old_window_records_remain_portable() {
 
 #[test]
 fn ds1_exposes_supported_commands_and_portable_routes() {
+    common::use_own_data();
     use veyveytool_core::{
         catalog,
         domain::Section,

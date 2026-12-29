@@ -185,8 +185,23 @@ pub struct Storage {
     warnings: Vec<String>,
 }
 
-/// Where veyveytool keeps user data: `<data dir>/veyveytool`.
+static OTHER_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Keeps the user data of this process in `dir`, for tests that start all of veyveytool.
+/// Nothing is imported from earlier versions then. Fails when another folder was set.
+pub fn use_data_dir(dir: PathBuf) -> Result<()> {
+    if *OTHER_DIR.get_or_init(|| dir.clone()) != dir {
+        bail!("The user data is already in another folder");
+    }
+    Ok(())
+}
+
+/// Where veyveytool keeps user data: `<data dir>/veyveytool`, unless [`use_data_dir`] says
+/// otherwise.
 pub fn data_dir() -> Result<PathBuf> {
+    if let Some(dir) = OTHER_DIR.get() {
+        return Ok(dir.clone());
+    }
     Ok(dirs::data_dir()
         .context("Could not find the user data directory")?
         .join("veyveytool"))
@@ -194,6 +209,9 @@ pub fn data_dir() -> Result<PathBuf> {
 
 /// Where earlier versions kept user data files: `<config dir>/veyveytool`.
 pub fn legacy_dir() -> Option<PathBuf> {
+    if OTHER_DIR.get().is_some() {
+        return None;
+    }
     dirs::config_dir().map(|dir| dir.join("veyveytool"))
 }
 
