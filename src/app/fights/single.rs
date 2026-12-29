@@ -7,8 +7,9 @@ use gpui::component::{
     tooltip::Tooltip,
 };
 use replies::About;
-use veyveytool_core::fights::attacks::single::{
-    self, Blow, Fair, Row, Single, Singles, Sort, What,
+use veyveytool_core::fights::attacks::{
+    replies::During,
+    single::{self, Blow, Fair, Row, Single, Singles, Sort, What},
 };
 use veyveytool_fights::share::Share;
 
@@ -25,7 +26,7 @@ const LIST: std::ops::RangeInclusive<f32> = 300. ..=420.;
 /// Where the list is at least this wide, its pictures are larger and it has percentages.
 const ROOMY: f32 = 380.;
 /// The weapon has this color in the pictures.
-const BLOW: u32 = 0xff_963c;
+pub(super) const BLOW: u32 = 0xff_963c;
 /// How wide the numbers of what the player did are.
 const TRIES: f32 = 44.;
 const HITS: f32 = 52.;
@@ -143,7 +144,7 @@ impl Scale {
 }
 
 /// A stretch of a track.
-fn stretch((from, until): (f32, f32)) -> Div {
+pub(super) fn stretch((from, until): (f32, f32)) -> Div {
     let width = (until - from).max(0.004);
     div().absolute().left(relative(from)).w(relative(width))
 }
@@ -256,12 +257,22 @@ impl FightsState {
     pub(super) fn choose_way(&mut self, way: Vec<What>) {
         self.way = way;
         self.about = About::Hits;
+        self.replay_on();
+    }
+
+    /// What was chosen last of what the player did.
+    #[cfg(feature = "viewer3d")]
+    pub(super) fn chosen_way(&self, attack: &Single) -> Option<Row> {
+        let mut blocks = blocks(attack, &self.way);
+        let block = self.way.len().clamp(1, blocks.len().max(1)) - 1;
+        let block = (block < blocks.len()).then(|| blocks.swap_remove(block))?;
+        block.rows.into_iter().nth(block.chosen)
     }
 
     /// Chooses the next thing the player did with the arrow keys. Says whether the key did
     /// anything.
     pub(super) fn step_way(&mut self, key: &str) -> bool {
-        let Some(attack) = self.single().filter(|one| one.blows.len() > 1) else {
+        let Some(attack) = self.single() else {
             return false;
         };
         let blocks = blocks(attack, &self.way);
@@ -279,6 +290,7 @@ impl FightsState {
         };
         let before = blocks[..block].iter().map(|one| one.rows[one.chosen].what);
         self.way = before.chain([blocks[block].rows[place].what]).collect();
+        self.replay_on();
         true
     }
 }
@@ -646,9 +658,9 @@ impl Desktop {
                 Some(blow.bg(rgba((BLOW << 8) | color)))
             })
         };
-        let now = self.fights.film.part();
+        let now = self.fights.film.part_of_attack();
         // The 3D has its own time bar.
-        let time = scale.filter(|_| now.is_none()).map(|_| {
+        let time = scale.filter(|_| !self.fights.film.is_shown()).map(|_| {
             let track = div().child(time_track()).children(blow_marks(attack));
             line(div(), Some(track), div(), div())
         });
@@ -671,7 +683,7 @@ impl Desktop {
                 caption("Hit you"),
             );
             let rows = block.rows.iter().enumerate().map(|(place, one)| {
-                let on = several && place == block.chosen;
+                let on = place == block.chosen;
                 let track = scale.map(|scale| {
                     let did = stretch(scale.place(one.from, one.until));
                     let did = match one.what.doing.is_timed() {
@@ -687,15 +699,13 @@ impl Desktop {
                         }))
                 });
                 let way: Vec<What> = before.iter().copied().chain([one.what]).collect();
-                self.way_line(one, track, (block.blow, place), on)
-                    .when(several, |s| {
-                        s.cursor_pointer()
-                            .when(!on, |s| s.hover(|s| s.bg(HOVER.rgb())))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                let way = Edit::Way(way.clone());
-                                this.action(Action::Fights(way), window, cx);
-                            }))
-                    })
+                self.way_line(one, track, (block.blow, place, on), (attack, &way), cx)
+                    .cursor_pointer()
+                    .when(!on, |s| s.hover(|s| s.bg(HOVER.rgb())))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let way = Edit::Way(way.clone());
+                        this.action(Action::Fights(way), window, cx);
+                    }))
             });
             let rows: Vec<_> = rows.collect();
             let section = column()
@@ -714,14 +724,21 @@ impl Desktop {
         ];
         let apart: Vec<_> = apart
             .into_iter()
-            .map(|(fair, name)| (name, attack.share(fair)))
-            .filter(|(_, share)| share.all > 0)
-            .map(|(name, share)| {
+            .map(|(fair, name)| (name, fair, attack.share(fair)))
+            .filter(|(.., share)| share.all > 0)
+            .map(|(name, fair, share)| {
                 let tries = muted(share.all.to_string());
                 let hits = muted(match share.some {
                     0 => "–".to_owned(),
                     hits => hits.to_string(),
                 });
+                let all = attack.tries.iter().enumerate();
+                let all = all.filter(|(_, one)| one.fair == fair);
+                let hit = all.clone().filter(|(_, one)| one.hit.is_some());
+                let all = all.map(|(place, _)| (During::Try(place), 0)).collect();
+                let hit = hit.map(|(place, _)| (During::Try(place), 0)).collect();
+                let tries = self.replayed((name, 0_usize), tries, all, None, cx);
+                let hits = self.replayed((name, 1_usize), hits, hit, None, cx);
                 line(muted(name).truncate(), None, tries, hits)
             })
             .collect();
@@ -763,17 +780,26 @@ impl Desktop {
         &self,
         one: &Row,
         track: Option<Div>,
-        (blow, place): (usize, usize),
-        on: bool,
+        (blow, place, on): (usize, usize, bool),
+        (attack, way): (&Single, &[What]),
+        cx: &Context<Self>,
     ) -> Stateful<Div> {
         let name = one.what.name();
         let tries = one.tries.len();
         let accent = ACCENT.get();
+        let all = one.tries.iter();
+        let hit = all.clone().filter(|place| {
+            let mut steps = attack.tries[**place].steps.iter();
+            steps.any(|step| step.blow == blow && step.hit)
+        });
+        let all = all.map(|place| (During::Try(*place), 0)).collect();
+        let hit = hit.map(|place| (During::Try(*place), 0)).collect();
+        let choice = || Some(Edit::Way(way.to_vec()));
         line(
             label(name).truncate(),
             track,
-            label(tries.to_string()),
-            hits_name(one.hits),
+            self.replayed("tries", label(tries.to_string()), all, choice(), cx),
+            self.replayed("hits", hits_name(one.hits), hit, choice(), cx),
         )
         .id(("way", blow * 100 + place))
         .role(Role::RadioButton)

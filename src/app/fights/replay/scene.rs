@@ -1,0 +1,377 @@
+//! A recorded try with everything that is drawn of it, worked out for each of its frames.
+use super::super::film::{self, FADES, LINE, STRENGTH, followed};
+use crate::app::{
+    inspector::{Bodies, Motion},
+    stage::{Bones, Pose},
+};
+use anyhow::{Context as _, Result, ensure};
+use std::{collections::HashMap, path::Path, sync::Arc};
+use veyveytool_core::fights::attacks::recap::Recap;
+use veyveytool_fights::{Ticks, movement};
+use veyveytool_inspector::model::{
+    Blast, Camera, Figure, Mat4, Model, Overlay, Trail, Vec3, Volume,
+};
+use veyveytool_simulation::{
+    capsule::Capsule,
+    recorded::{Posed, posed},
+};
+use veyveytool_thumbnails::HOT;
+
+const SECOND: f32 = 10_000_000.;
+/// How long the player's body shows that they were hit, in seconds.
+const HURTS: f32 = 0.25;
+/// How long before it can hit the trail of a blade begins, in seconds.
+const LEAD: f32 = 0.12;
+/// How long the line behind something that flies is, in seconds.
+const TAIL: f32 = 0.08;
+/// What moves less than this in all doesn't fly, in metres.
+const STILL: f32 = 0.1;
+/// How far the ground goes on around both, in metres.
+const AROUND: f32 = 5.;
+/// The camera takes in every pose this far apart.
+const STEP: Ticks = 1_000_000;
+
+fn seconds(from: Ticks, until: Ticks) -> f32 {
+    (until as f64 - from as f64) as f32 / SECOND
+}
+
+pub(super) struct Scene {
+    moments: Vec<Moment>,
+    /// What the weapons of the boss went over right before each time.
+    trail: Vec<(Ticks, [Vec3; 4])>,
+    /// Where the body of the boss is when it stands still.
+    rest: Vec3,
+    /// How far both went from where the attack began, in metres.
+    reach: f32,
+    /// Has both in view while the attack goes on that it is about.
+    pub camera: Camera,
+}
+
+struct Moment {
+    at: Ticks,
+    bones: Arc<Vec<Mat4>>,
+    root: Mat4,
+    player: Vec<([Vec3; 2], f32)>,
+    /// What can hit, or thin lines where that will be next.
+    weapons: Vec<([Vec3; 2], f32)>,
+    /// In the space of the model.
+    shots: Vec<Blast>,
+}
+
+/// What is known about a try.
+pub(super) struct Recording<'a> {
+    /// Has where everyone was.
+    pub file: &'a Path,
+    /// The number of everything that was shot by anyone but the player, with the bullet that
+    /// it is in the game's files.
+    pub shots: HashMap<u32, u32>,
+    pub recap: &'a Recap,
+}
+
+/// The colors that depend on the theme.
+pub(super) struct Colors {
+    pub player: [u8; 3],
+    pub hurt: [u8; 3],
+}
+
+fn part(capsule: &Capsule, home: &Mat4) -> ([Vec3; 2], f32) {
+    (
+        capsule.ends.map(|end| home.transform_point3(end)),
+        capsule.radius,
+    )
+}
+
+/// Where something is on its way from `b` to `c`, which it goes through in a curve (a
+/// Catmull-Rom spline) with the places before and after.
+fn on_the_way([a, b, c, d]: [Vec3; 4], part: f32) -> Vec3 {
+    let (squared, cubed) = (part * part, part * part * part);
+    let bends = (2. * a - 5. * b + 4. * c - d) * squared + (3. * (b - c) + d - a) * cubed;
+    b + ((c - a) * part + bends) / 2.
+}
+
+/// The surfaces that blades went over, while they can hit and right before. Balls have none.
+fn swept(frames: &[Posed], home: &Mat4) -> Vec<(Ticks, [Vec3; 4])> {
+    const SHORT: f32 = 0.1;
+    /// A fast blade goes far from one frame to the next.
+    const PARTS: usize = 4;
+    let mut trail = Vec::new();
+    for (nth, now) in frames.iter().enumerate().skip(1) {
+        for weapon in now.weapons.iter().filter(|weapon| weapon.wait <= LEAD) {
+            for (place, shape) in weapon.shape.iter().enumerate() {
+                let ends = |frame: Option<&Posed>| {
+                    let same = |one: &&Posed| one.boss.animation == now.boss.animation;
+                    let mut weapons = frame.filter(same)?.weapons.iter();
+                    let same = weapons.find(|other| other.strike == weapon.strike)?;
+                    Some(same.shape.get(place)?.ends)
+                };
+                let Some(before) = ends(frames.get(nth - 1)) else {
+                    continue;
+                };
+                if shape.ends[0].distance(shape.ends[1]) < SHORT {
+                    continue;
+                }
+                let earlier = nth.checked_sub(2).and_then(|nth| ends(frames.get(nth)));
+                let later = ends(frames.get(nth + 1)).unwrap_or(shape.ends);
+                let way = [earlier.unwrap_or(before), before, shape.ends, later];
+                let at = |part: usize| {
+                    let part = part as f32 / PARTS as f32;
+                    [0, 1].map(|end| {
+                        let place = on_the_way(way.map(|ends| ends[end]), part);
+                        home.transform_point3(place)
+                    })
+                };
+                trail.extend((0..PARTS).map(|part| {
+                    let ([from, to], [next_from, next_to]) = (at(part), at(part + 1));
+                    (now.at, [from, to, next_to, next_from])
+                }));
+            }
+        }
+    }
+    trail
+}
+
+/// Everything that was shot in one of the frames, with where it was each time.
+struct Shots {
+    all: Vec<(Volume, Vec<(Ticks, Vec3)>)>,
+}
+
+impl Shots {
+    fn new(frames: &[Posed], home: &Mat4, model: &Model, ids: &HashMap<u32, u32>) -> Self {
+        let mut ways: HashMap<u32, Vec<(Ticks, Vec3)>> = HashMap::new();
+        for frame in frames {
+            for (thing, place) in &frame.others {
+                let place = home.transform_point3(*place);
+                ways.entry(*thing).or_default().push((frame.at, place));
+            }
+        }
+        let all = ways.into_iter().filter_map(|(thing, way)| {
+            let bullet = i32::try_from(*ids.get(&thing)?).ok()?;
+            Some((model.volume(bullet)?, way))
+        });
+        Self { all: all.collect() }
+    }
+
+    /// Those that are there or were a moment ago.
+    fn at(&self, at: Ticks) -> impl Iterator<Item = Blast> {
+        self.all.iter().filter_map(move |(volume, way)| {
+            let begun = way.partition_point(|(seen, _)| *seen <= at);
+            let (last, center) = *way.get(begun.checked_sub(1)?)?;
+            let first = way[0];
+            let flies = first.1.distance(way[way.len() - 1].1) > STILL;
+            let left = match begun == way.len() && at > last {
+                true if flies => 0.,
+                true => Volume::left(seconds(last, at)),
+                false => 1.,
+            };
+            let tail = way[..begun].iter();
+            let tail = tail
+                .rev()
+                .find(|(seen, _)| seconds(*seen, last) >= TAIL)
+                .or(way.first())
+                .filter(|_| flies);
+            (left > 0.).then(|| Blast {
+                center,
+                radius: volume.radius(seconds(first.0, last)),
+                color: volume.color,
+                alpha: left,
+                from: tail.map(|(_, place)| *place),
+            })
+        })
+    }
+}
+
+impl Scene {
+    /// `camera` looks from the wanted side. `param` is the form of the boss that `motion`
+    /// shows.
+    pub fn new(
+        (bodies, param): (&mut Bodies, u32),
+        motion: &Motion,
+        recorded: Recording,
+        camera: Camera,
+    ) -> Result<Self> {
+        let Recording { file, shots, recap } = recorded;
+        let movement = std::fs::read(file).with_context(|| format!("Read {}", file.display()))?;
+        let movement = movement::read(&movement)?;
+        let fighters = bodies.fighters(param)?;
+        let fighters = fighters.context("The boss isn't in the game's files")?;
+        let during = recap.from..=recap.until;
+        let turning = fighters.boss.at_rest();
+        let frames = posed(&movement, recap.thing, &fighters, turning, &during);
+        // As if the boss began the attack at the origin, so that it is seen from the side that
+        // the attack by itself was.
+        let begun = frames.iter().find(|frame| frame.at >= recap.begun);
+        let begun = begun.or(frames.last());
+        let home = begun.context("The recording has nothing of it")?;
+        let home = home.boss.matrix().inverse();
+        let shots = Shots::new(&frames, &home, &motion.model, &shots);
+        let mut last: Option<Arc<Vec<Mat4>>> = None;
+        let moments = frames.iter().filter_map(|frame| {
+            let boss = &frame.boss;
+            let bones = fighters
+                .boss
+                .bones(boss.animation, boss.time, &frame.turns)
+                .or_else(|| last.clone())?;
+            last = Some(bones.clone());
+            let root = home * frame.place;
+            let back = root.inverse();
+            let shots = shots.at(frame.at).map(|shot| Blast {
+                center: back.transform_point3(shot.center),
+                from: shot.from.map(|from| back.transform_point3(from)),
+                ..shot
+            });
+            let weapons = frame.weapons.iter().flat_map(|weapon| {
+                weapon.shape.iter().map(|shape| {
+                    let (ends, radius) = part(shape, &home);
+                    (ends, if weapon.wait > 0. { LINE } else { radius })
+                })
+            });
+            Some(Moment {
+                at: frame.at,
+                bones,
+                root,
+                player: frame.player.iter().map(|one| part(one, &home)).collect(),
+                weapons: weapons.collect(),
+                shots: shots.collect(),
+            })
+        });
+        let moments: Vec<Moment> = moments.collect();
+        ensure!(!moments.is_empty(), "The boss has no poses for it");
+        let places = moments.iter().flat_map(|moment| {
+            let player = moment.player.iter().map(|(ends, _)| ends[0]);
+            player.chain([moment.root.w_axis.truncate()])
+        });
+        let away = places.map(|place| place.x.abs().max(place.z.abs()));
+        Ok(Self {
+            reach: away.fold(0., f32::max),
+            camera: framing(&moments, motion, recap, camera),
+            trail: swept(&frames, &home),
+            rest: motion.rest,
+            moments,
+        })
+    }
+
+    /// The last frame that there was at some time.
+    fn moment(&self, at: Ticks) -> &Moment {
+        let later = self.moments.partition_point(|moment| moment.at <= at);
+        &self.moments[later.saturating_sub(1)]
+    }
+
+    /// Puts everything but the boss on the overlay. Returns how the boss stands.
+    pub fn show(&self, at: Ticks, recap: &Recap, colors: &Colors, overlay: &mut Overlay) -> Pose {
+        let moment = self.moment(at);
+        // A hit is noted a bit before the frame in which it shows.
+        let is_hurt =
+            (recap.hits.iter()).any(|hit| *hit <= moment.at && seconds(*hit, moment.at) < HURTS);
+        let player = Figure {
+            color: if is_hurt { colors.hurt } else { colors.player },
+            is_solid: true,
+            parts: moment.player.clone(),
+        };
+        let weapons = Figure {
+            color: HOT,
+            is_solid: false,
+            parts: moment.weapons.clone(),
+        };
+        overlay.floor = overlay.floor.max(self.reach + AROUND);
+        overlay.figures = vec![player, weapons];
+        overlay.blasts.clone_from(&moment.shots);
+        let trail = self.trail.iter().filter_map(|(swept, corners)| {
+            let age = seconds(*swept, moment.at);
+            let is_there = (0. ..FADES).contains(&age);
+            is_there.then_some((*corners, STRENGTH * (1. - age / FADES)))
+        });
+        overlay.trail = Trail {
+            color: HOT,
+            parts: trail.collect(),
+        };
+        Pose {
+            bones: Bones::Placed(moment.bones.clone()),
+            root: moment.root,
+            rest: self.rest,
+        }
+    }
+}
+
+/// `camera` moved so that both are in view from when the attack begins until the last time that
+/// it can hit.
+fn framing(moments: &[Moment], motion: &Motion, recap: &Recap, camera: Camera) -> Camera {
+    let mut attacks = recap.attacks.iter();
+    let attack = attacks.find(|section| section.from == recap.begun);
+    let blows = attack.and_then(|one| one.blows.iter().map(|blow| blow.1).max());
+    let until = blows.or(attack.map(|one| one.until));
+    let until = until.unwrap_or(recap.begun).max(recap.begun + STEP);
+    let model = &motion.model;
+    let parts = model.parts(&motion.data);
+    let meshes = model.rig.flver.meshes.iter();
+    let vertices = meshes.map(|mesh| mesh.vertices.len()).sum::<usize>();
+    let nth = (vertices / 500).max(1);
+    let mut next = recap.begun;
+    let mut points: Vec<Vec3> = Vec::new();
+    for moment in moments {
+        if moment.at < next || moment.at > until {
+            continue;
+        }
+        next = moment.at + STEP;
+        let focus = model.rig.focus(&moment.bones, moment.root);
+        let still = followed(&camera, focus - motion.rest);
+        let body = model.rig.posed(parts, &moment.bones, moment.root, nth);
+        let player = moment.player.iter().flat_map(|(ends, _)| *ends);
+        points.extend(body.into_iter().chain(player).map(|point| point - still));
+    }
+    film::framing(camera, points)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use veyveytool_simulation::{recorded::Weapon, swings::Figure as Body};
+
+    #[test]
+    fn a_blade_leaves_a_trail_while_it_hits_and_right_before() {
+        let blade = |x: f32, long: f32| Capsule {
+            ends: [Vec3::X * x, Vec3::new(x, long, 0.)],
+            radius: 0.1,
+        };
+        let frame = |at, animation, wait, x| Posed {
+            at,
+            boss: Body {
+                animation,
+                ..Body::default()
+            },
+            place: Mat4::IDENTITY,
+            turns: Vec::new(),
+            weapons: vec![
+                Weapon {
+                    strike: 0,
+                    wait,
+                    shape: vec![blade(x, 2.)],
+                },
+                // It has no blade.
+                Weapon {
+                    strike: 1,
+                    wait,
+                    shape: vec![blade(x, 0.)],
+                },
+            ],
+            player: [blade(0., 0.); 18],
+            others: Vec::new(),
+        };
+        let frames = [
+            frame(1, 3000, 0.5, 1.),
+            frame(2, 3000, 0.4, 2.),
+            frame(3, 3000, 0.05, 3.),
+            frame(4, 3000, 0., 4.),
+            // Another attack, whose weapon is somewhere else.
+            frame(5, 3001, 0., 9.),
+        ];
+        let trail = swept(&frames, &Mat4::from_translation(Vec3::X * 10.));
+        // From where to where it goes after each frame.
+        let ways = trail.chunk_by(|(one, _), (other, _)| one == other);
+        let ways = ways.map(|parts| {
+            let (first, last) = (parts[0], parts[parts.len() - 1]);
+            assert!(parts.windows(2).all(|two| two[0].1[3] == two[1].1[0]));
+            (first.0, first.1[0].x, last.1[3].x)
+        });
+        assert_eq!(ways.collect::<Vec<_>>(), [(3, 12., 13.), (4, 13., 14.)]);
+    }
+}

@@ -1,8 +1,8 @@
 //! The boss in 3D at the top of the details, doing the attack over and over.
-use super::*;
+use super::{replay::Replay, replies::Tries, *};
 use crate::app::{
-    inspector::{Load, Motion},
-    stage::{Clip, Hits, Pose, Stage, clip_length},
+    inspector::{Bodies, Load, Motion},
+    stage::{Bones, Clip, Hits, Pose, Stage, clip_length},
     viewports::Viewport,
 };
 use gpui::component::{ElementExt as _, tooltip::Tooltip};
@@ -10,12 +10,12 @@ use std::{cell::Cell, rc::Rc, sync::Weak};
 use veyveytool_core::fights::attacks::single::Single;
 use veyveytool_inspector::{
     Event,
-    model::{Animation, Camera, HitShape, Mat4, Model, Trail, Vec3, root_motion},
+    model::{Animation, Camera, HitShape, Mat4, Model, Overlay, Trail, Vec3, root_motion},
 };
 use veyveytool_thumbnails::{HOT, Sweep, sweeps};
 
 /// How wide it is for its height.
-const SHAPE: f32 = 4. / 3.;
+pub(super) const SHAPE: f32 = 4. / 3.;
 /// It is at least and at most this high, and never takes more than this share of the room.
 const HEIGHT: std::ops::RangeInclusive<f32> = 120. ..=400.;
 const SHARE: f32 = 0.45;
@@ -24,10 +24,10 @@ const PART: f32 = 1. / (SHAPE + 1.);
 /// How long the end of the attack stays, in seconds.
 const HOLD: f32 = 0.4;
 /// How long what a weapon went over stays, and how strong it is at first.
-const FADES: f32 = 0.5;
-const STRENGTH: f32 = 0.65;
+pub(super) const FADES: f32 = 0.5;
+pub(super) const STRENGTH: f32 = 0.65;
 /// How thick a weapon is drawn before it hits, in metres.
-const LINE: f32 = 0.05;
+pub(super) const LINE: f32 = 0.05;
 /// How many frames of the game are in a second.
 const FRAMES: f32 = 30.;
 /// How many times as far from the boss as its body and weapon an eruption can be to be in
@@ -36,20 +36,34 @@ const NEARBY: f32 = 2.;
 /// How far the camera looks down at first.
 const PITCH: f32 = 0.22;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(in crate::app) enum Change {
     /// Plays or stops.
     Play,
     /// Puts the whole attack in view again.
     Frame,
+    /// Shows these tries of the attack as they were recorded.
+    Replay(Tries),
+    /// Goes some tries further in what is replayed.
+    Step(isize),
+    /// Shows the attack by itself again.
+    Alone,
 }
 
 pub(in crate::app) struct Film {
     stage: Stage,
     reel: Option<Reel>,
-    /// Seconds into the attack, a bit more than there are while its end stays.
+    /// What is shown instead of the attack by itself.
+    pub(super) replay: Option<Replay>,
+    /// What poses the boss with this name and the player in a replay.
+    pub(super) bodies: Option<(String, Bodies)>,
+    /// Seconds into what is shown, a bit more than there are while its end stays.
     at: f32,
     length: f32,
+    /// Where it starts over.
+    start: f32,
+    /// How many seconds of the attack by itself are shown.
+    alone: f32,
     /// When it moved on last. `None` while it doesn't play.
     moved: Option<Instant>,
     /// Whether it should play, once that was chosen.
@@ -89,6 +103,24 @@ struct Cut {
     camera: Camera,
 }
 
+/// How much of the distance to the camera the ground goes in every direction.
+const GROUND: f32 = 0.8;
+
+/// How far a camera goes along with a body that is this far from where it rests.
+pub(super) fn followed(camera: &Camera, way: Vec3) -> Vec3 {
+    let moved = camera.following(way).target - camera.target;
+    moved * Vec3::new(1., 1., -1.)
+}
+
+/// A camera with all of these points in view, but not right up to the edges.
+pub(super) fn framing(camera: Camera, points: Vec<Vec3>) -> Camera {
+    let camera = camera.framing(points, SHAPE);
+    Camera {
+        distance: camera.distance * 1.05,
+        ..camera
+    }
+}
+
 impl Cut {
     /// `camera` looks from the wanted side.
     fn new(motion: &Motion, camera: Camera, length: f32) -> Self {
@@ -117,8 +149,7 @@ impl Cut {
                 &model.rig.bones_at(Some(animation), time),
                 root_motion(Some(animation), time),
             );
-            let moved = camera.following(focus - motion.rest).target - camera.target;
-            moved * Vec3::new(1., 1., -1.)
+            followed(&camera, focus - motion.rest)
         };
         let steps = (length.min(animation.duration) / 0.1) as usize;
         let parts = model.parts(&motion.data);
@@ -164,16 +195,11 @@ impl Cut {
                 }
             }
         }
-        let camera = camera.framing(points, SHAPE);
         Self {
             hits,
             weapons,
             sweeps,
-            // Not right up to the edges.
-            camera: Camera {
-                distance: camera.distance * 1.05,
-                ..camera
-            },
+            camera: framing(camera, points),
         }
     }
 
@@ -212,8 +238,12 @@ impl Default for Film {
         Self {
             stage,
             reel: None,
+            replay: None,
+            bodies: None,
             at: 0.,
             length: 0.,
+            start: 0.,
+            alone: 0.,
             moved: None,
             plays: None,
             is_held: false,
@@ -233,10 +263,52 @@ impl Film {
         self.is_shown = false;
     }
 
+    pub(super) fn is_shown(&self) -> bool {
+        self.is_shown
+    }
+
+    pub(super) fn camera(&self) -> Camera {
+        self.stage.camera
+    }
+
     /// The part of the time that is over.
-    pub(super) fn part(&self) -> Option<f32> {
-        let is_there = self.is_shown && self.length > 0.;
-        is_there.then(|| (self.at / self.length).min(1.))
+    fn part(&self) -> f32 {
+        match self.length > 0. {
+            true => self.time() / self.length,
+            false => 0.,
+        }
+    }
+
+    /// The part of the attack that is over, while it goes on.
+    pub(super) fn part_of_attack(&self) -> Option<f32> {
+        let time = match &self.replay {
+            Some(replay) => replay.in_attack(self.time())?,
+            None => self.time(),
+        };
+        let is_there = self.is_shown && self.alone > 0. && (0. ..=self.alone).contains(&time);
+        is_there.then_some(time / self.alone)
+    }
+
+    /// Shows a try from the `start` of its attack, seconds into all that there is of it.
+    pub(super) fn begin_replay(&mut self, camera: Camera, start: f32, length: f32) {
+        self.stage.camera = camera;
+        (self.at, self.start, self.length) = (start, start, length);
+        self.is_held = false;
+    }
+
+    /// Shows the attack by itself again. Says whether something was replayed.
+    pub(super) fn leave_replay(&mut self) -> bool {
+        if self.replay.take().is_none() {
+            return false;
+        }
+        (self.at, self.start, self.length) = (0., 0., self.alone);
+        self.is_held = false;
+        self.stage.overlay.figures.clear();
+        let cut = self.reel.as_ref().and_then(|reel| reel.cut.as_ref());
+        if let Some(cut) = cut {
+            self.stage.camera = cut.camera;
+        }
+        true
     }
 
     fn time(&self) -> f32 {
@@ -248,7 +320,7 @@ impl Film {
         self.is_held = true;
     }
 
-    fn set_playing(&mut self, plays: bool) {
+    pub(super) fn set_playing(&mut self, plays: bool) {
         self.plays = Some(plays);
         self.is_held = false;
     }
@@ -256,6 +328,7 @@ impl Film {
     /// Begins with another attack.
     fn put_in(&mut self, reel: Reel) {
         if self.reel.replace(reel).is_some() {
+            self.leave_replay();
             self.at = 0.;
             self.is_held = false;
         }
@@ -288,15 +361,14 @@ impl Film {
             return;
         };
         let passed = (now - before).as_secs_f32().min(LONGEST);
-        self.at = after(self.at, passed, self.length);
+        self.at = after(self.at, passed, (self.start, self.length));
     }
 }
 
-/// The time in an attack after some more seconds. It starts over after its end stayed for a
-/// moment.
-fn after(at: f32, passed: f32, length: f32) -> f32 {
+/// The time after some more seconds. It starts over after the end stayed for a moment.
+fn after(at: f32, passed: f32, (start, length): (f32, f32)) -> f32 {
     match at + passed {
-        at if at > length + HOLD => 0.,
+        at if at > length + HOLD => start,
         at => at,
     }
 }
@@ -319,11 +391,18 @@ impl Desktop {
         let plays = self.is_film_playing();
         let film = &mut self.fights.film;
         match change {
+            Change::Replay(tries) => match self.fights.replay(&tries) {
+                true => self.fights.film.set_playing(true),
+                false => {
+                    let gone = "Nothing was kept of where everyone was in these fights";
+                    self.set_status(gone.into(), true);
+                }
+            },
             Change::Play => film.set_playing(!plays),
-            Change::Frame => {
-                let first = Film::default().stage.camera;
-                film.stage.camera = first;
-                film.reel = None;
+            Change::Frame => film.frame(),
+            Change::Step(by) => film.step_replay(by),
+            Change::Alone => {
+                film.leave_replay();
             }
         }
     }
@@ -338,7 +417,13 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let height = height(width, room)?;
+        let mut height = height(width, room)?;
+        // What is below doesn't move when a replay begins.
+        let bar = match self.fights.film.replay {
+            Some(_) => 50.,
+            None => 24.,
+        };
+        height -= bar - 24.;
         let book = self.fights.book.clone()?;
         let wanted = self.wanted_boss(context, &book)?;
         let view = || {
@@ -367,40 +452,50 @@ impl Desktop {
             clip_length(animations.last(), motion.animation.duration)
         });
         self.cut_film(&motion, length, cx);
+        self.read_replay(&motion, param, cx);
         let plays = self.is_film_playing();
         let film = &mut self.fights.film;
-        film.length = length;
+        film.alone = length;
+        if film.replay.is_none() {
+            film.length = length;
+        }
         film.is_shown = true;
-        let Some(cut) = film.reel.as_ref().and_then(|reel| reel.cut.clone()) else {
-            return Some(
-                framed(view())
-                    .child(self.time_bar(attack, cx))
-                    .into_any_element(),
-            );
-        };
+        let first = film.first_camera();
         let is_seen = window.is_window_active() || window.is_window_hovered();
-        let is_playing = plays && is_seen;
+        let is_playing = plays && is_seen && first.is_some();
         film.play(is_playing);
         if is_playing {
             window.request_animation_frame();
         }
-        let picture = film.picture(&motion, &cut, is_playing);
-        let problem = film.stage.error().cloned();
-        let is_moved = film.stage.camera != cut.camera;
+        let picture = film.picture(&motion, is_playing);
+        let problem = film.replay.as_ref().and_then(Replay::problem);
+        let problem = problem.or_else(|| film.stage.error().cloned());
+        let is_moved = first.is_some_and(|first| film.stage.camera != first);
         let reset = is_moved.then(|| {
             let frame = Action::Fights(Edit::Film(Change::Frame));
             let button =
                 self.icon_button("film-frame", "fullscreen", "Whole attack", frame, true, cx);
             div().absolute().top_1().right_1().child(button.small())
         });
+        let steps = self.replay_steps(cx);
+        let steps = steps.map(|steps| steps.absolute().top_1().left_2());
         let surface = view()
             .id("fights-film")
             .overflow_hidden()
             .cursor_grab()
-            .child(picture)
+            .children(picture)
             .children(problem.map(|problem| muted(problem).absolute().bottom_2().left_3()));
         let surface = Self::stage_input(surface, |this| &mut this.fights.film.stage, cx);
-        let view = framed(surface.children(reset)).child(self.time_bar(attack, cx));
+        let bar = match self.fights.film.replay {
+            // Without the paddings, the button and the time beside it.
+            Some(_) => self.time_bar(bar, self.replay_marks((context, param), width - 112.), cx),
+            None => {
+                let marks = single::blow_marks(attack).map(IntoElement::into_any_element);
+                let track = single::time_track().into_any_element();
+                self.time_bar(bar, [track].into_iter().chain(marks), cx)
+            }
+        };
+        let view = framed(surface.children(steps).children(reset)).child(bar);
         Some(view.into_any_element())
     }
 
@@ -429,7 +524,9 @@ impl Desktop {
             let _ = this.update(cx, |this, cx| {
                 let film = &mut this.fights.film;
                 if let Some(reel) = film.reel.as_mut().filter(|reel| reel.is_of(&motion)) {
-                    film.stage.camera = cut.camera;
+                    if film.replay.is_none() {
+                        film.stage.camera = cut.camera;
+                    }
                     film.stage.overlay.masks = motion.model.parts(&motion.data).to_vec();
                     reel.cut = Some(Arc::new(cut));
                     cx.notify();
@@ -439,8 +536,13 @@ impl Desktop {
         .detach();
     }
 
-    /// When the attack can hit, and the moment that is shown, which can be dragged.
-    fn time_bar(&self, attack: &Single, cx: &Context<Self>) -> Div {
+    /// These marks with the moment that is shown, which can be dragged.
+    fn time_bar(
+        &self,
+        height: f32,
+        marks: impl IntoIterator<Item = AnyElement>,
+        cx: &Context<Self>,
+    ) -> Div {
         let film = &self.fights.film;
         let (id, glyph, tip) = match self.is_film_playing() {
             true => ("film-pause", "pause", "Pause · Space"),
@@ -454,13 +556,14 @@ impl Desktop {
             let part = (x - bounds.left()) / bounds.size.width.max(px(1.));
             film.go_to(part.clamp(0., 1.) * film.length);
         };
-        let now = film.part().unwrap_or(0.);
+        // Not before it's known what is on it.
+        let now = film.first_camera().map(|_| film.part());
         let track = div()
             .id("film-time")
             .relative()
             .flex_1()
             .min_w_0()
-            .h(dp(24.))
+            .h(dp(height))
             .cursor_pointer()
             .on_prepaint(move |bounds, _, _| painted.set(bounds))
             .on_mouse_down(
@@ -472,21 +575,21 @@ impl Desktop {
                     cx.notify();
                 }),
             )
-            .child(single::time_track())
-            .children(single::blow_marks(attack))
-            .child(
+            .children(marks)
+            .children(now.map(|now| {
                 div()
                     .absolute()
                     .left(relative(now))
                     .ml(px(-1.))
                     .top(dp(3.))
                     .w(px(2.))
-                    .h(dp(18.))
+                    .h(dp(height - 6.))
                     .rounded_full()
-                    .bg(TEXT.rgb()),
-            );
+                    .bg(TEXT.rgb())
+            }));
         let frame = (film.time() * FRAMES).round();
-        let time = muted(format!("{:.2} s", film.time()))
+        let time = now.map(|_| format!("{:.2} s", film.time()));
+        let time = muted(time.unwrap_or_default())
             .id("film-frame")
             .w(dp(44.))
             .flex_shrink_0()
@@ -518,12 +621,55 @@ fn framed(view: impl IntoElement) -> Div {
 }
 
 impl Film {
-    fn picture(
-        &mut self,
-        motion: &Motion,
-        cut: &Cut,
-        is_playing: bool,
-    ) -> impl IntoElement + use<> {
+    fn cut(&self) -> Option<Arc<Cut>> {
+        self.reel.as_ref()?.cut.clone()
+    }
+
+    /// The camera that has everything in view. `None` while nothing can be shown.
+    fn first_camera(&self) -> Option<Camera> {
+        match &self.replay {
+            Some(replay) => replay.camera(),
+            None => self.cut().map(|cut| cut.camera),
+        }
+    }
+
+    /// Puts everything in view again.
+    fn frame(&mut self) {
+        match &self.replay {
+            Some(replay) => self.stage.camera = replay.camera().unwrap_or(self.stage.camera),
+            None => {
+                self.stage.camera = Self::default().stage.camera;
+                self.reel = None;
+            }
+        }
+    }
+
+    fn picture(&mut self, motion: &Motion, is_playing: bool) -> Option<AnyElement> {
+        let color = |color: u32| {
+            let [_, r, g, b] = color.to_be_bytes();
+            [r, g, b]
+        };
+        let first = self.first_camera()?;
+        let overlay = &mut self.stage.overlay;
+        // Something large has more ground around it.
+        overlay.floor = (first.distance * GROUND).max(Overlay::default().floor);
+        overlay.background = color(SURFACE.get());
+        overlay.line = color(BORDER_STRONG.get());
+        overlay.accent = color(ACCENT.get());
+        let pose = match &self.replay {
+            Some(replay) => {
+                self.stage.hide_active();
+                replay.show(self.at.min(self.length), &mut self.stage.overlay)?
+            }
+            None => self.alone(motion)?,
+        };
+        let picture = self.stage.picture(&motion.model, pose, is_playing);
+        Some(picture.into_any_element())
+    }
+
+    /// Shows the attack by itself. Returns how the boss stands.
+    fn alone(&mut self, motion: &Motion) -> Option<Pose> {
+        let cut = self.cut()?;
         let time = self.time();
         let clip = Clip {
             id: Some(motion.id),
@@ -544,20 +690,14 @@ impl Film {
             overlay.hitboxes.clone_from(next);
         }
         overlay.trail = cut.trail(time);
-        let color = |color: u32| {
-            let [_, r, g, b] = color.to_be_bytes();
-            [r, g, b]
-        };
-        overlay.background = color(SURFACE.get());
-        overlay.line = color(BORDER_STRONG.get());
-        overlay.accent = color(ACCENT.get());
-        let pose = Pose {
-            animation: Some(motion.animation.clone()),
-            time: time.min(motion.animation.duration),
+        Some(Pose {
+            bones: Bones::Played(
+                Some(motion.animation.clone()),
+                time.min(motion.animation.duration),
+            ),
             root: Mat4::IDENTITY,
             rest: motion.rest,
-        };
-        stage.picture(&motion.model, pose, is_playing)
+        })
     }
 }
 
@@ -568,9 +708,10 @@ mod tests {
 
     #[test]
     fn it_starts_over_after_the_end_stayed_for_a_moment() {
-        assert_eq!(after(1.9, 0.1, 2.), 2.);
-        assert_eq!(after(2., 0.1, 2.), 2.1);
-        assert_eq!(after(2.35, 0.1, 2.), 0.);
+        let whole = (0.5, 2.);
+        assert_eq!(after(1.9, 0.1, whole), 2.);
+        assert_eq!(after(2., 0.1, whole), 2.1);
+        assert_eq!(after(2.35, 0.1, whole), 0.5);
     }
 
     #[test]

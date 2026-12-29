@@ -13,6 +13,7 @@ mod input;
 mod scene;
 
 pub(super) use clip::{Clip, Hits, clip_length};
+pub(super) use frames::Bones;
 pub(super) use input::Drag;
 use scene::Scene;
 
@@ -65,10 +66,8 @@ impl Default for Stage {
 
 /// How the model stands.
 pub(super) struct Pose {
-    pub animation: Option<Arc<Animation>>,
-    /// Seconds into it.
-    pub time: f32,
-    /// Where it began.
+    pub bones: Bones,
+    /// Where it is, or where its animation began.
     pub root: Mat4,
     /// Where the model rests, so that the camera only follows its movement.
     pub rest: Vec3,

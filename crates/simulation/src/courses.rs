@@ -27,6 +27,8 @@ pub struct Seen {
     pub at: Ticks,
     pub boss: Figure,
     pub player: Figure,
+    /// How far the origin of the recorded coordinates was from where it was at first.
+    pub moved: Vec3,
 }
 
 impl Figure {
@@ -50,6 +52,7 @@ pub fn together(movement: &Movement, thing: u32) -> Vec<Seen> {
             at: frame.at,
             boss: figure(boss),
             player: figure(player),
+            moved: Vec3::ZERO,
         };
         if let Some(before) = before.replace(seen)
             && seen.at - before.at < GAP
@@ -66,6 +69,7 @@ pub fn together(movement: &Movement, thing: u32) -> Vec<Seen> {
         Some(Seen {
             boss: still(seen.boss),
             player: still(seen.player),
+            moved,
             ..seen
         })
     });
@@ -873,6 +877,7 @@ mod tests {
             at: nth as Ticks * FRAME,
             boss: figure(boss, nth, Vec3::ZERO, 0.),
             player: figure(player, nth, Vec3::Z * 3., PI),
+            moved: Vec3::ZERO,
         });
         frames.collect()
     }

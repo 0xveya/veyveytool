@@ -1,5 +1,6 @@
 //! What each attack of a boss did in the fights that count.
 pub(super) mod doubts;
+pub mod recap;
 pub mod replies;
 pub mod single;
 
@@ -614,17 +615,19 @@ pub(super) fn outcome(
         return Some((used.tried.clone(), used.after().map(|left| left.opening)));
     }
     // It is one of those that aren't in question.
-    let forms: HashMap<u32, Arc<Form>> = lists
-        .iter()
-        .flat_map(|list| {
-            let params = [list.param].into_iter().chain(list.also.iter().copied());
-            params.map(|param| (param, Arc::clone(&list.form)))
-        })
-        .collect();
-    let mut tried = fought(book, &forms).swap_remove(entry).tried;
+    let mut tried = fought(book, &forms_of(lists)).swap_remove(entry).tried;
     let story = &book.entries[entry].story;
     let opening = *openings::after(&story.uses, &tried, &story.player).get(place)?;
     Some((tried.swap_remove(place), opening))
+}
+
+/// What the lists know about each form, by its NPC parameter.
+fn forms_of(lists: &[Attacks]) -> HashMap<u32, Arc<Form>> {
+    let forms = lists.iter().flat_map(|list| {
+        let params = [list.param].into_iter().chain(list.also.iter().copied());
+        params.map(|param| (param, Arc::clone(&list.form)))
+    });
+    forms.collect()
 }
 
 /// Which use hit the player each time that they were hit, by its place in the story.

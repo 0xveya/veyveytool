@@ -1,7 +1,7 @@
 //! The pane itself: gathers what is on screen this frame and lays the menus
 //! and labels over it.
 use super::*;
-use crate::app::stage::{Clip, Hits, Pose, clip_length, is_on_gpu};
+use crate::app::stage::{Bones, Clip, Hits, Pose, clip_length, is_on_gpu};
 use veyveytool_inspector::model::{Mat4, root_motion};
 
 fn notice(text: String) -> AnyElement {
@@ -185,8 +185,7 @@ impl Desktop {
     ) -> Pose {
         let (root, rest) = self.chain_start(enemy, model, clip, cx);
         Pose {
-            animation: clip.animation.clone(),
-            time: clip.time,
+            bones: Bones::Played(clip.animation.clone(), clip.time),
             root,
             rest,
         }

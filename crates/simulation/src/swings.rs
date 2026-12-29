@@ -26,6 +26,14 @@ impl Figure {
         Mat4::from_translation(self.place) * around
     }
 
+    /// The same for a boss that fights `player`.
+    pub(crate) fn placed(&self, files: &impl Files, player: &Self) -> Mat4 {
+        match files.leans() {
+            true => self.matrix_towards(player.place),
+            false => self.matrix(),
+        }
+    }
+
     /// The same for someone who leans with the slope between their feet and those of `other`.
     fn matrix_towards(&self, other: Vec3) -> Mat4 {
         /// Closer than this, a step under the feet would count as a slope.
@@ -38,6 +46,12 @@ impl Figure {
         }
         let lean = Quat::from_rotation_arc(along.normalize(), to.normalize());
         place * Mat4::from_quat(lean)
+    }
+
+    /// The parts of the player's body in the world.
+    pub(crate) fn body(&self, files: &impl Files) -> [Capsule; PARTS.len()] {
+        let body = files.body(self.animation, self.time);
+        body.map(|part| part.placed(&self.matrix()))
     }
 
     /// How far `other` is up and to the right of straight ahead, in degrees.
@@ -122,8 +136,25 @@ const TOGETHER: Ticks = 1_000_000;
 /// A swing is over when it wasn't there for that long: 0.05 s.
 const OVER: Ticks = 500_000;
 
+/// Turns the boss for a frame, in which it looks at where the player was in the one `before`.
+pub(crate) fn turn_on(
+    turning: &mut Turning,
+    files: &impl Files,
+    before: Option<(Ticks, [Figure; 2])>,
+    now: (Ticks, [Figure; 2]),
+) {
+    let (at, [boss, _]) = now;
+    let (last, [seen_from, player]) = before.unwrap_or(now);
+    turning.step(
+        (at.saturating_sub(last) as f32 / 1e7).min(0.2),
+        seen_from.angles_to(player.place),
+        files.turning(boss.animation),
+        boss.time,
+    );
+}
+
 /// Which strikes happen at `time`, by their places, when the frame before was at `before`.
-fn striking(strikes: &[Strike], before: f32, time: f32) -> Vec<usize> {
+pub(crate) fn striking(strikes: &[Strike], before: f32, time: f32) -> Vec<usize> {
     let mut slots: Vec<(i32, u16)> = Vec::new();
     let mut found = Vec::new();
     for (place, strike) in strikes.iter().enumerate() {
@@ -161,28 +192,15 @@ pub fn swings(frames: &[Frame], files: &impl Files, mut turning: Turning) -> Vec
         let same = follows.map(|last| last.boss);
         let same = same.filter(|last| last.animation == boss.animation && last.time <= boss.time);
         let before = same.map_or(boss.time, |last| last.time);
-        // The boss turns to where the player was.
-        let seen = last.unwrap_or(frame);
-        let passed = last.map_or(0, |last| frame.at.saturating_sub(last.at));
-        turning.step(
-            (passed as f32 / 1e7).min(0.2),
-            seen.boss.angles_to(seen.player.place),
-            files.turning(boss.animation),
-            boss.time,
-        );
+        let both = |frame: &Frame| (frame.at, [frame.boss, frame.player]);
+        turn_on(&mut turning, files, last.map(both), both(frame));
         let strikes = files.strikes(boss.animation);
         let striking = striking(strikes, before, boss.time);
         let mut now = HashMap::new();
         if !striking.is_empty() {
             let turns = turning.turns();
-            let place = match files.leans() {
-                true => boss.matrix_towards(frame.player.place),
-                false => boss.matrix(),
-            };
-            let body = |player: Figure| {
-                let body = files.body(player.animation, player.time);
-                body.map(|part| part.placed(&player.matrix()))
-            };
+            let place = boss.placed(files, &frame.player);
+            let body = |player: Figure| player.body(files);
             let undodged = frame.undodged.map(body);
             let body = body(frame.player);
             for nth in striking {

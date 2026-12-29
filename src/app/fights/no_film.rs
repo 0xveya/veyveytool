@@ -8,7 +8,11 @@ pub(in crate::app) struct Film;
 impl Film {
     pub(super) fn hide(&mut self) {}
 
-    pub(super) fn part(&self) -> Option<f32> {
+    pub(super) fn is_shown(&self) -> bool {
+        false
+    }
+
+    pub(super) fn part_of_attack(&self) -> Option<f32> {
         None
     }
 
@@ -17,7 +21,22 @@ impl Film {
     }
 }
 
+impl FightsState {
+    pub(super) fn replay_on(&mut self) {}
+}
+
 impl Desktop {
+    pub(super) fn replayed(
+        &self,
+        _: impl Into<ElementId>,
+        view: Div,
+        _: super::replies::Tries,
+        _: Option<Edit>,
+        _: &Context<Self>,
+    ) -> Div {
+        view
+    }
+
     pub(super) fn is_film_playing(&self) -> bool {
         false
     }

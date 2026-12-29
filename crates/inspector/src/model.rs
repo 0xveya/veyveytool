@@ -48,7 +48,7 @@ struct AnimFile {
 pub use crate::effects::{Effects, Sprite};
 pub use veyveytool_params::{Behavior, GameParams, Hit};
 use veyveytool_viewport::glam::Quat;
-pub use veyveytool_viewport::{Blast, GroundZone, HitShape, SpriteTextures, Trail};
+pub use veyveytool_viewport::{Blast, Figure, GroundZone, HitShape, SpriteTextures, Trail};
 
 pub struct Model {
     pub rig: Rig,
@@ -379,6 +379,7 @@ struct Shot {
 mod load;
 
 mod bullets;
+pub use bullets::Volume;
 use bullets::{AMBER, Aim, Volley, bullet_labels, fly};
 
 #[cfg(test)]

@@ -36,6 +36,18 @@ pub struct Played {
     pub length: f32,
 }
 
+impl Played {
+    /// When it was at 0, which can be before it was seen.
+    pub fn zero(&self) -> Ticks {
+        self.at.saturating_sub((self.from * SECOND) as Ticks)
+    }
+
+    /// When it is over if nothing cuts it short.
+    pub fn end(&self) -> Ticks {
+        self.at + ((self.length - self.from).max(0.) * SECOND) as Ticks
+    }
+}
+
 /// What began when a use was over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Next {
@@ -89,6 +101,13 @@ impl Use {
         self.animations
             .iter()
             .filter(|played| attack(played.id).is_some())
+    }
+
+    /// When something else than one of its animations began.
+    pub fn over(&self, played: &Played) -> Ticks {
+        let mut later = self.animations.iter();
+        let next = later.find(|next| next.at > played.at);
+        next.map_or(self.until, |next| next.at)
     }
 
     fn close(&mut self, at: Ticks, next: Next) {

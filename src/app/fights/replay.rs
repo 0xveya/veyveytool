@@ -1,0 +1,458 @@
+//! Recorded tries of an attack, replayed in 3D with the whole combo that each was a part of.
+use super::{
+    film::Film,
+    replies::{Tries, tries_of},
+    single::{BLOW, stretch},
+    *,
+};
+use crate::app::{
+    inspector::{Bodies, Motion},
+    stage::Pose,
+};
+use gpui::component::tooltip::Tooltip;
+use std::path::PathBuf;
+use veyveytool_core::fights::attacks::{
+    recap::{self, Recap, Recorded},
+    replies::During,
+};
+use veyveytool_fights::{
+    contact::PLAYER,
+    record::{Event, Kind, Thing},
+};
+use veyveytool_inspector::model::{Camera, Overlay};
+
+mod scene;
+use scene::{Colors, Recording, Scene};
+
+const SECOND: f32 = 10_000_000.;
+
+fn seconds(from: Ticks, until: Ticks) -> f32 {
+    (until as f64 - from as f64) as f32 / SECOND
+}
+
+/// Some tries of an attack, one of which is shown.
+pub(super) struct Replay {
+    tries: Vec<Recorded>,
+    place: usize,
+    /// The one that was read last, which stays until the next one is there.
+    read: Option<(Recorded, Result<Arc<Take>, String>)>,
+    is_reading: bool,
+}
+
+/// A try that was read.
+struct Take {
+    recap: Recap,
+    scene: Scene,
+}
+
+/// What it takes to read a try.
+struct Job {
+    which: Recorded,
+    param: u32,
+    fights: &'static Fights,
+    /// Where everyone was.
+    file: PathBuf,
+    book: Arc<Book>,
+    lists: Arc<Vec<Attacks>>,
+    motion: Motion,
+    camera: Camera,
+}
+
+impl Job {
+    fn read(&self, bodies: &mut Bodies) -> anyhow::Result<Take> {
+        let recap = recap::recap(&self.book, &self.lists, self.which);
+        let recap = recap.context("The fight is gone")?;
+        let things = self.fights.projectiles(self.which.fight)?;
+        let shots = things.iter().filter_map(|timed| match timed.event {
+            Event::Thing(Thing {
+                number,
+                kind: Kind::Projectile,
+                model,
+                owner,
+                ..
+            }) if owner != Some(PLAYER) => Some((number, model)),
+            _ => None,
+        });
+        let recorded = Recording {
+            file: &self.file,
+            shots: shots.collect(),
+            recap: &recap,
+        };
+        let bodies = (bodies, self.param);
+        let scene = Scene::new(bodies, &self.motion, recorded, self.camera)?;
+        Ok(Take { recap, scene })
+    }
+}
+
+impl Replay {
+    fn wanted(&self) -> Recorded {
+        self.tries[self.place]
+    }
+
+    fn shown(&self) -> Option<&Arc<Take>> {
+        self.read.as_ref()?.1.as_ref().ok()
+    }
+
+    pub(super) fn camera(&self) -> Option<Camera> {
+        Some(self.shown()?.scene.camera)
+    }
+
+    /// When the attack that it is about is at some moment of the replay, in seconds of its
+    /// animation.
+    pub(super) fn in_attack(&self, time: f32) -> Option<f32> {
+        let recap = &self.shown()?.recap;
+        Some(time - seconds(recap.from, recap.zero))
+    }
+
+    /// Puts everything but the boss on the overlay. Returns how the boss stands.
+    pub(super) fn show(&self, time: f32, overlay: &mut Overlay) -> Option<Pose> {
+        let take = self.shown()?;
+        let color = |color: u32| {
+            let [_, r, g, b] = color.to_be_bytes();
+            [r, g, b]
+        };
+        let colors = Colors {
+            player: color(ACCENT.get()),
+            hurt: color(BAD.get()),
+        };
+        let at = take.recap.from + (time * SECOND) as Ticks;
+        Some(take.scene.show(at, &take.recap, &colors, overlay))
+    }
+
+    /// What there is to say while it can't be shown.
+    pub(super) fn problem(&self) -> Option<String> {
+        match &self.read {
+            Some((which, Err(error))) if *which == self.wanted() => Some(error.clone()),
+            Some((_, Ok(_))) => None,
+            _ => Some("Loading…".into()),
+        }
+    }
+}
+
+impl FightsState {
+    /// The tries of what is chosen in the table that the keyboard goes through, or all of them
+    /// if there is nothing to choose from.
+    fn chosen_tries(&self) -> Tries {
+        let Some(attack) = self.single() else {
+            return Vec::new();
+        };
+        let chosen = match self.about {
+            replies::About::Hits => self.chosen_way(attack).map(|row| {
+                let tries = row.tries.iter();
+                tries.map(|place| (During::Try(*place), 0)).collect()
+            }),
+            replies::About::Punishes => self.chosen_punish(attack).map(|row| {
+                let replies = row.replies.iter();
+                tries_of(replies.map(|place| &attack.replies[*place]))
+            }),
+        };
+        let all = || (0..attack.tries.len()).map(|place| (During::Try(place), 0));
+        chosen.unwrap_or_else(|| all().collect())
+    }
+
+    /// Whether some try of the shown attack can be replayed.
+    pub(super) fn has_replays(&self) -> bool {
+        let tries = self.single().map(|attack| &attack.tries);
+        let is_recorded = |fight| self.recorded(fight).is_some();
+        let is_there = tries.is_some_and(|tries| tries.iter().any(|one| is_recorded(one.fight)));
+        self.film.is_shown() && is_there
+    }
+
+    /// A fight of which it is known where everyone was.
+    fn recorded(&self, fight: i64) -> Option<&Entry> {
+        let mut entries = self.book.as_ref()?.entries.iter();
+        entries.find(|entry| entry.id == fight && entry.movement.is_some())
+    }
+
+    /// Replays some tries, the newest one first. Says whether there are any to replay.
+    pub(super) fn replay(&mut self, tries: &Tries) -> bool {
+        let Some(attack) = self.single() else {
+            return false;
+        };
+        let tries = tries.iter().rev().filter_map(|&(during, until)| {
+            let one = attack.during(during);
+            self.recorded(one.fight)?;
+            Some(Recorded {
+                fight: one.fight,
+                place: one.place,
+                nth: one.nth,
+                until,
+            })
+        });
+        let tries: Vec<Recorded> = tries.collect();
+        if tries.is_empty() {
+            return false;
+        }
+        let before = self.film.replay.take();
+        self.film.replay = Some(Replay {
+            tries,
+            place: 0,
+            is_reading: before.as_ref().is_some_and(|before| before.is_reading),
+            read: before.and_then(|before| before.read),
+        });
+        true
+    }
+
+    pub(super) fn replay_chosen(&mut self) -> bool {
+        self.has_replays() && self.replay(&self.chosen_tries())
+    }
+
+    /// Goes on with what was chosen now, if something is replayed.
+    pub(super) fn replay_on(&mut self) {
+        if self.film.replay.is_some() && !self.replay_chosen() {
+            self.film.leave_replay();
+        }
+    }
+}
+
+impl Film {
+    /// Goes to the next one of the tries, or the one before.
+    pub(super) fn step_replay(&mut self, by: isize) {
+        if let Some(replay) = &mut self.replay {
+            let next = replay.place.saturating_add_signed(by);
+            replay.place = next.min(replay.tries.len() - 1);
+        }
+    }
+}
+
+impl Desktop {
+    /// A number of tries, which replays them when it is clicked. That chooses their row too, if
+    /// they have one.
+    pub(super) fn replayed(
+        &self,
+        id: impl Into<ElementId>,
+        view: Div,
+        tries: Tries,
+        choice: Option<Edit>,
+        cx: &Context<Self>,
+    ) -> Div {
+        if tries.is_empty() || !self.fights.has_replays() {
+            return view;
+        }
+        let view = view
+            .id(id)
+            .cursor_pointer()
+            .hover(|s| s.underline())
+            .tooltip(|window, cx| Tooltip::new("Replay").build(window, cx))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                if let Some(choice) = choice.clone() {
+                    this.action(Action::Fights(choice), window, cx);
+                }
+                let replay = Edit::Film(film::Change::Replay(tries.clone()));
+                this.action(Action::Fights(replay), window, cx);
+            }));
+        div().child(view)
+    }
+
+    /// Reads the wanted try unless it is there. Called while the page is drawn.
+    pub(super) fn read_replay(&mut self, motion: &Motion, param: u32, cx: &mut Context<Self>) {
+        let camera = self.fights.film.camera();
+        let Some(replay) = &self.fights.film.replay else {
+            return;
+        };
+        let which = replay.wanted();
+        let is_there = (replay.read.as_ref()).is_some_and(|(read, _)| *read == which);
+        if is_there || replay.is_reading {
+            return;
+        }
+        let (Some(book), Some(lists)) = (self.fights.book.clone(), self.fights.lists.clone())
+        else {
+            return;
+        };
+        let name = book.boss.as_ref().map_or("", |boss| &boss.name).to_owned();
+        let bodies = self.fights.film.bodies.take();
+        let bodies = bodies
+            .filter(|(whose, _)| *whose == name)
+            .map(|(_, bodies)| bodies);
+        let bodies = bodies.or_else(|| self.boss_bodies(&name));
+        let recording = self.fights.recorded(which.fight).and_then(|entry| {
+            let fights = store(self.mock.is_some()).ok()??;
+            Some((fights, fights.movement_path(entry.id, entry.began_at)))
+        });
+        let motion = motion.clone();
+        let replay = self.fights.film.replay.as_mut().expect("there is one");
+        let (Some(mut bodies), Some((fights, file))) = (bodies, recording) else {
+            replay.read = Some((which, Err("The recording is gone".into())));
+            return;
+        };
+        replay.is_reading = true;
+        cx.spawn(async move |this, cx| {
+            let job = Job {
+                which,
+                param,
+                fights,
+                file,
+                book,
+                lists,
+                motion,
+                camera,
+            };
+            let work = cx.background_executor().spawn(async move {
+                let read = job.read(&mut bodies).map(Arc::new);
+                (bodies, read.map_err(|error| format!("{error:#}")))
+            });
+            let (bodies, read) = work.await;
+            let _ = this.update(cx, |this, cx| {
+                let film = &mut this.fights.film;
+                film.bodies = Some((name, bodies));
+                if let Some(replay) = &mut film.replay {
+                    replay.is_reading = false;
+                    // Another one can be wanted meanwhile.
+                    if replay.wanted() == which {
+                        let take = read.as_ref().ok().cloned();
+                        replay.read = Some((which, read));
+                        if let Some(take) = take {
+                            let recap = &take.recap;
+                            let start = seconds(recap.from, recap.begun);
+                            let length = seconds(recap.from, recap.until);
+                            film.begin_replay(take.scene.camera, start, length);
+                        }
+                    }
+                }
+                cx.notify();
+                cx.refresh_windows();
+            });
+        })
+        .detach();
+    }
+
+    /// Recorded of the tries is shown, with what goes to another one or back to the attack.
+    pub(super) fn replay_steps(&self, cx: &Context<Self>) -> Option<Div> {
+        let replay = self.fights.film.replay.as_ref()?;
+        let (place, count) = (replay.place, replay.tries.len());
+        let entry = self.fights.recorded(replay.wanted().fight);
+        let about = entry.map(|entry| {
+            let shown = replay.shown().map(|take| take.recap.begun);
+            let when = shown.map_or(String::new(), |at| format!(" at {}", clock(at)));
+            format!("Fight {}{when}", entry.number)
+        });
+        let button = |id: &'static str, glyph, name: &'static str, change, enabled| {
+            let action = Action::Fights(Edit::Film(change));
+            self.icon_button(id, glyph, name, action, enabled, cx)
+                .small()
+        };
+        let newer = icon("chevron").rotate(gpui::radians(std::f32::consts::PI));
+        let name = label(format!("Try {} of {count}", place + 1))
+            .id("film-try")
+            .text_size(dp(13.))
+            .whitespace_nowrap()
+            .when_some(about, |s, about| {
+                s.tooltip(move |window, cx| Tooltip::new(about.clone()).build(window, cx))
+            });
+        let several = count > 1;
+        let step =
+            |id, glyph, name, by, enabled| button(id, glyph, name, film::Change::Step(by), enabled);
+        Some(
+            row()
+                .gap_1()
+                .children(several.then(|| {
+                    let step = step("film-newer", "chevron", "Newer try", -1, place > 0);
+                    step.icon(newer)
+                }))
+                .child(name)
+                .children(
+                    several
+                        .then(|| step("film-older", "chevron", "Older try", 1, place + 1 < count)),
+                )
+                .child(button(
+                    "film-alone",
+                    "close",
+                    "Only the attack · Esc",
+                    film::Change::Alone,
+                    true,
+                )),
+        )
+    }
+
+    /// What both did in the replayed combo, on a track that is this wide. The boss is above
+    /// the player.
+    pub(super) fn replay_marks(
+        &self,
+        (context, param): (FeatureContext, u32),
+        width: f32,
+    ) -> Vec<AnyElement> {
+        let Some(take) = self.fights.film.replay.as_ref().and_then(Replay::shown) else {
+            return Vec::new();
+        };
+        let recap = &take.recap;
+        let names = self.attack_names(context, param);
+        let length = seconds(recap.from, recap.until);
+        let place = |from: Ticks, until: Ticks| {
+            let at = |at: Ticks| (seconds(recap.from, at) / length).clamp(0., 1.);
+            (at(from), at(until))
+        };
+        /// Roughly how wide a letter is, and what is around a name.
+        const LETTER: f32 = 6.5;
+        const AROUND: f32 = 10.;
+        // They are over everything else. Those that don't fit are only in the tooltips.
+        let mut titles: Vec<AnyElement> = Vec::new();
+        let mut block = |id: (&'static str, usize), top: f32, name: String, (from, until)| {
+            let at = place(from, until);
+            let needs = name.chars().count() as f32 * LETTER + AROUND;
+            if (at.1 - at.0) * width >= needs {
+                let title = stretch(at).top(dp(top)).h(dp(20.)).flex().items_center();
+                let name = label(name.clone()).whitespace_nowrap().text_size(dp(11.));
+                titles.push(title.pl(dp(5.)).child(name).into_any_element());
+            }
+            stretch(at)
+                .id(id)
+                .top(dp(top))
+                .h(dp(20.))
+                .rounded(dp(3.))
+                // Those right after each other stay apart.
+                .border_r_1()
+                .border_color(BG.rgb())
+                .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
+        };
+        let mut marks: Vec<AnyElement> = Vec::new();
+        for (nth, one) in recap.attacks.iter().enumerate() {
+            let name = names.get(&one.number);
+            let name = name.map_or_else(|| one.number.to_string(), String::clone);
+            let is_it = one.from == recap.begun;
+            let color = match is_it {
+                true => rgba((ACCENT.get() << 8) | 0x50),
+                false => POPUP_HOVER.rgb(),
+            };
+            let section = block(("film-attack", nth), 2., name, (one.from, one.until));
+            marks.push(section.bg(color).into_any_element());
+        }
+        let blows = recap.attacks.iter().flat_map(|one| &one.blows);
+        for (from, until) in blows {
+            let blow = stretch(place(*from, *until)).top(dp(2.)).h(dp(20.));
+            marks.push(blow.bg(rgba((BLOW << 8) | 0xb0)).into_any_element());
+        }
+        for (nth, did) in recap.moves.iter().enumerate() {
+            let name = did.what.name().to_owned();
+            let mark = match did.what.doing.is_timed() {
+                true => {
+                    block(("film-move", nth), 26., name, (did.from, did.until)).bg(TEXT.alpha(0x30))
+                }
+                false => stretch(place(did.from, did.until))
+                    .id(("film-move", nth))
+                    .top(dp(35.))
+                    .h(dp(2.))
+                    .bg(TEXT.alpha(0x50)),
+            };
+            marks.push(mark.into_any_element());
+        }
+        let hits = recap.hits.iter().enumerate().map(|(nth, hit)| {
+            let (at, _) = place(*hit, *hit);
+            let time = format!("Hit you at {:.2} s", seconds(recap.from, *hit));
+            div()
+                .id(("film-hit", nth))
+                .absolute()
+                .left(relative(at))
+                .ml(px(-1.))
+                .w(px(3.))
+                .top_0()
+                .h_full()
+                .bg(BAD.rgb())
+                .tooltip(move |window, cx| Tooltip::new(time.clone()).build(window, cx))
+                .into_any_element()
+        });
+        marks.extend(titles);
+        marks.extend(hits);
+        marks
+    }
+}

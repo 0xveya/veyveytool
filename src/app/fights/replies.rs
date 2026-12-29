@@ -4,7 +4,7 @@ use gpui::component::{ElementExt as _, tooltip::Tooltip};
 use std::collections::{BTreeMap, BTreeSet};
 use veyveytool_core::fights::{
     attacks::{
-        replies::{After, Following, Missed, Reply, Row, Spare},
+        replies::{After, During, Following, Missed, Reply, Row, Spare},
         single::Single,
     },
     choices::What,
@@ -19,6 +19,21 @@ pub(in crate::app) enum About {
     #[default]
     Hits,
     Punishes,
+}
+
+/// Some of the tries of an attack, each with until when what followed is of interest.
+pub(in crate::app) type Tries = Vec<(During, Ticks)>;
+
+/// The tries that these replies were in.
+pub(super) fn tries_of<'a>(replies: impl IntoIterator<Item = &'a Reply>) -> Tries {
+    const SECOND: f32 = 10_000_000.;
+    /// After what came next could hit.
+    const LONGER: Ticks = 5_000_000;
+    let tries = replies.into_iter().map(|reply| {
+        let next = reply.threat.map_or(0., |threat| threat.spare.max(0.));
+        (reply.during, reply.free + (next * SECOND) as Ticks + LONGER)
+    });
+    tries.collect()
 }
 
 /// From this width on, both tables are side by side, and the punishes have this share of it.
@@ -234,6 +249,14 @@ impl FightsState {
     pub(super) fn choose_reply(&mut self, moves: Move) {
         self.reply = Some(moves);
         self.about = About::Punishes;
+        self.replay_on();
+    }
+
+    #[cfg(feature = "viewer3d")]
+    pub(super) fn chosen_punish(&self, attack: &Single) -> Option<Row> {
+        let mut rows = attack.punishes();
+        let chosen = self.chosen_reply(&rows);
+        (chosen < rows.len()).then(|| rows.swap_remove(chosen))
     }
 
     /// Chooses the next punish with the arrow keys. Says whether the key does that.
@@ -249,6 +272,7 @@ impl FightsState {
         let next = self.chosen_reply(&rows).saturating_add_signed(by);
         if let Some(row) = rows.into_iter().nth(next) {
             self.reply = Some(row.moves);
+            self.replay_on();
         }
         true
     }
@@ -373,7 +397,7 @@ impl Desktop {
         for (place, one) in rows.iter().enumerate() {
             let on = place == chosen;
             lines.push(
-                self.reply_line(columns, one, (place, on), several, cx)
+                self.reply_line(columns, attack, one, (place, on, several), cx)
                     .into_any_element(),
             );
             if on {
@@ -383,13 +407,15 @@ impl Desktop {
                 );
             }
         }
-        let apart = |name: &'static str, counts: [Option<usize>; 3]| {
-            let number = |count: Option<usize>| {
-                let text = count?;
-                Some(muted(match text {
+        let apart = |name: &'static str, counts: [Option<Tries>; 3]| {
+            let mut column = 0_usize;
+            let number = |tries: Option<Tries>| {
+                column += 1;
+                let view = muted(match tries.as_ref()?.len() {
                     0 => "–".to_owned(),
                     count => count.to_string(),
-                }))
+                });
+                Some(self.replayed((name, column), view, tries?, None, cx))
             };
             let line = Line {
                 counts: counts.map(number),
@@ -401,10 +427,12 @@ impl Desktop {
             };
             columns.line(muted(name).truncate(), line)
         };
-        let unanswered = attack.unanswered();
-        let none = (unanswered > 0).then(|| apart("No punish", [Some(unanswered), None, None]));
+        let unanswered = attack.unanswered().into_iter();
+        let unanswered: Tries = unanswered.map(|place| (During::Try(place), 0)).collect();
+        let none =
+            (!unanswered.is_empty()).then(|| apart("No punish", [Some(unanswered), None, None]));
         let others = || attack.replies.iter().filter(|one| !attack.counts(one));
-        let of = |is: fn(&Reply) -> bool| Some(others().filter(|one| is(one)).count());
+        let of = |is: fn(&&Reply) -> bool| Some(tries_of(others().filter(is)));
         let after = (others().next().is_some()).then(|| {
             let counts = [of(|_| true), of(|one| one.hits > 0), of(|one| one.caught)];
             apart(self.after_mistakes(), counts)
@@ -436,9 +464,9 @@ impl Desktop {
     fn reply_line(
         &self,
         columns: Columns,
+        attack: &Single,
         one: &Row,
-        (place, on): (usize, bool),
-        several: bool,
+        (place, on, several): (usize, bool, bool),
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let tried = one.replies.len();
@@ -452,12 +480,18 @@ impl Desktop {
             Some(did) => [whole(did.damage), whole(did.stance), whole(did.per_second)],
             None => [Some(muted("–")), Some(muted("–")), Some(muted("–"))],
         };
+        let replies = || one.replies.iter().map(|place| &attack.replies[*place]);
+        let number = |id: &'static str, view: Div, is: fn(&&Reply) -> bool| {
+            let choice = Edit::Reply(one.moves.clone());
+            let tries = tries_of(replies().filter(is));
+            Some(self.replayed(id, view, tries, Some(choice), cx))
+        };
         let line = Line {
             bar: Some(spare_bar(one.spare, one.missed)),
             counts: [
-                Some(label(tried.to_string())),
-                Some(count(one.landed)),
-                Some(caught_view(one.caught, tried)),
+                number("tried", label(tried.to_string()), |_| true),
+                number("landed", count(one.landed), |one| one.hits > 0),
+                number("caught", caught_view(one.caught, tried), |one| one.caught),
             ],
             spare: Some(spare_view(one.spare, one.missed)),
             did,

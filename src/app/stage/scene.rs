@@ -33,8 +33,7 @@ impl Scene {
     fn key(&self, size: [usize; 2]) -> frames::Key {
         frames::Key {
             scene: self.generation,
-            animation: frames::Played(self.pose.animation.clone()),
-            time: self.pose.time,
+            bones: self.pose.bones.clone(),
             root: self.pose.root,
             rest: self.pose.rest,
             camera: self.camera.shown_in(size[0] as f32, size[1] as f32),

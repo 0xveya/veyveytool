@@ -204,6 +204,9 @@ fn an_attempt_comes_back_as_it_was_added() {
         })
         .collect();
     assert_eq!(fights.outline(id, &[16_208]).unwrap(), outline);
+    let mut projectiles = events;
+    projectiles.retain(|timed| timed.event == thing(2, Kind::Projectile, Some(1)));
+    assert_eq!(fights.projectiles(id).unwrap(), projectiles);
     let listed = fights.attempts("er", "11000800").unwrap();
     assert_eq!(listed[0].header, a_fight("11000800", 5));
     assert!(!listed[0].complete, "it was never finished");

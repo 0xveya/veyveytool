@@ -574,6 +574,12 @@ impl Fights {
         self.read_events(attempt, OUTLINE, effects)
     }
 
+    /// What was shot in an attempt and by whom, which the [`outline`](Self::outline) doesn't
+    /// have.
+    pub fn projectiles(&self, attempt: i64) -> Result<Vec<Timed>> {
+        self.read_events(attempt, PROJECTILES, &[])
+    }
+
     fn read_events(
         &self,
         attempt: i64,
@@ -864,6 +870,11 @@ const OUTLINE: &[(&str, ReadEvent)] = &[
         changed,
     ),
 ];
+
+const PROJECTILES: &[(&str, ReadEvent)] = &[(
+    "SELECT * FROM thing WHERE attempt = ? AND kind = 'projectile'",
+    thing,
+)];
 
 /// How to load each kind of event of one attempt.
 const TABLES: &[(&str, ReadEvent)] = &[

@@ -482,8 +482,8 @@ fn rows(replies: &[Reply], counts: impl Fn(&Reply) -> bool) -> Vec<Row> {
 
 impl Single {
     /// The attack that a reply began in or after.
-    pub fn during(&self, reply: &Reply) -> &Try {
-        match reply.during {
+    pub fn during(&self, during: During) -> &Try {
+        match during {
             During::Try(place) => &self.tries[place],
             During::Broken(place) => &self.broken[place],
         }
@@ -491,7 +491,7 @@ impl Single {
 
     /// Whether a reply tells how well something works that the rules allow.
     pub fn counts(&self, reply: &Reply) -> bool {
-        !reply.late && self.during(reply).fair.counts()
+        !reply.late && self.during(reply.during).fair.counts()
     }
 
     /// The rows of the replies that count, the most common first.
@@ -499,14 +499,15 @@ impl Single {
         rows(&self.replies, |reply| self.counts(reply))
     }
 
-    /// How many of the tries that count went without any reply.
-    pub fn unanswered(&self) -> usize {
+    /// The places of the tries that count and went without any reply.
+    pub fn unanswered(&self) -> Vec<usize> {
         let answered: BTreeSet<During> = self.replies.iter().map(|one| one.during).collect();
         let tries = self.tries.iter().enumerate();
         let tries = tries.filter(|(_, one)| one.fair.counts());
         tries
-            .filter(|(place, _)| !answered.contains(&During::Try(*place)))
-            .count()
+            .map(|(place, _)| place)
+            .filter(|place| !answered.contains(&During::Try(*place)))
+            .collect()
     }
 
     /// What the boss could have decided on after the attack for the punishes of a row, the
@@ -516,7 +517,7 @@ impl Single {
         let mut found: BTreeMap<What, Chance> = BTreeMap::new();
         let mut times = 0;
         for reply in row.replies.iter().map(|place| &self.replies[*place]) {
-            let known = decided.get(&self.during(reply).fight);
+            let known = decided.get(&self.during(reply.during).fight);
             let choices = known.and_then(|one| one.between(reply.thing, reply.decided.clone()));
             let choices = choices.unwrap_or_default();
             let mut choices = choices.iter().filter(|one| !one.options.is_empty());
@@ -688,7 +689,7 @@ mod tests {
                     one.number,
                     one.tries.len(),
                     one.punishes().len(),
-                    one.unanswered(),
+                    one.unanswered().len(),
                 )
             })
             .collect();
@@ -727,7 +728,7 @@ mod tests {
         let single = of(&singles.attacks, 3000);
         assert_eq!(single.replies.len(), 3);
         assert_eq!(single.punishes()[0].replies, [0]);
-        assert_eq!(single.unanswered(), 1);
+        assert_eq!(single.unanswered(), [3]);
     }
 
     #[test]

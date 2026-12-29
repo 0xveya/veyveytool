@@ -68,6 +68,14 @@ impl ActiveAt {
 }
 
 impl Stage {
+    /// Takes what a clip has out off the overlay.
+    pub fn hide_active(&mut self) {
+        self.overlay.hitboxes.clear();
+        self.overlay.blasts.clear();
+        self.overlay.sprites.clear();
+        self.active = None;
+    }
+
     /// Puts what the clip has out on the overlay: hitboxes and projectiles, and what
     /// `effects` there are of it. Returns what the hitboxes are.
     pub fn show_active(

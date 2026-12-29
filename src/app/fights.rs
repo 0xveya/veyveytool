@@ -23,6 +23,8 @@ mod forms;
 mod gaps;
 mod punishes;
 mod record;
+#[cfg(feature = "viewer3d")]
+mod replay;
 mod replies;
 mod single;
 #[cfg(feature = "inspector")]
@@ -945,8 +947,20 @@ impl Desktop {
         if pane != FightsPane::Attempts && state.film.key(key, is_playing) {
             return true;
         }
+        #[cfg(feature = "viewer3d")]
+        if pane != FightsPane::Attempts && key == "enter" {
+            let replays = state.replay_chosen();
+            if replays {
+                state.film.set_playing(true);
+            }
+            return replays;
+        }
         if key == "escape" {
             if state.asked.take().is_some() {
+                return true;
+            }
+            #[cfg(feature = "viewer3d")]
+            if state.film.is_shown() && state.film.leave_replay() {
                 return true;
             }
             if state.one_pane && state.has_chosen_attack() {

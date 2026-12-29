@@ -141,7 +141,7 @@ pub struct Row {
 }
 
 impl What {
-    fn of(did: &Did) -> Self {
+    pub(super) fn of(did: &Did) -> Self {
         Self {
             doing: did.doing,
             name: did.name.filter(|_| did.doing.is_timed()),
@@ -563,10 +563,8 @@ impl Fought<'_> {
         let story = &self.entry.story;
         let tried = &self.tried[place];
         let thing = story.uses[place].thing;
-        let zero = played.at.saturating_sub((played.from * SECOND) as Ticks);
-        let animations = &story.uses[place].animations;
-        let next = animations.iter().find(|next| next.at > played.at);
-        let until = next.map_or(story.uses[place].until, |next| next.at);
+        let zero = played.zero();
+        let until = story.uses[place].over(played);
         let threats = || tried.threats.iter().filter(|threat| threat.attack == nth);
         let steps = threats().filter_map(|threat| step(&story.player, threat, (zero, until)));
         // Nothing that the player does after it matters.

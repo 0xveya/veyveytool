@@ -48,6 +48,56 @@ fn node_radius(node: &veyveytool_params::BulletNode) -> f32 {
         .max(node.hits.iter().map(|h| h.radius).fold(0.0f32, f32::max))
 }
 
+/// Whether it only places other bullets. Those have no attack, or one that does nothing.
+fn is_harmless(node: &veyveytool_params::BulletNode) -> bool {
+    !node.can_hurt || node.hits.is_empty() && node_radius(node) <= 0.15
+}
+
+/// How large a bullet is some seconds after it was created.
+fn grown(node: &veyveytool_params::BulletNode, age: f32) -> f32 {
+    let spread = node.flight.spread_time;
+    if spread > 0.0 && node.radius_max > node.radius {
+        node.radius + (node.radius_max - node.radius) * (age / spread).min(1.0)
+    } else {
+        node_radius(node)
+    }
+}
+
+fn is_moving(node: &veyveytool_params::BulletNode) -> bool {
+    node.flight.speed > 0.0 || node.flight.speed_max > 0.0
+}
+
+/// What a bullet looks like without the game's effects.
+#[derive(Clone, Debug)]
+pub struct Volume {
+    node: veyveytool_params::BulletNode,
+    pub color: [u8; 3],
+}
+
+impl Volume {
+    /// Its radius some seconds after it was created.
+    pub fn radius(&self, age: f32) -> f32 {
+        grown(&self.node, age)
+    }
+
+    /// How much of an explosion still shows some seconds after it was gone (0–1).
+    pub fn left(gone: f32) -> f32 {
+        (1.0 - gone / LINGER).max(0.0)
+    }
+}
+
+impl Model {
+    /// `None` for a bullet that can't hurt anyone.
+    pub fn volume(&self, bullet: i32) -> Option<Volume> {
+        let (params, _) = self.params.as_ref()?;
+        let node = params.bullet_tree(bullet).into_iter().next()?;
+        (!is_harmless(&node)).then(|| Volume {
+            color: element_color(node.element),
+            node,
+        })
+    }
+}
+
 /// The bullets in flight at a moment.
 #[derive(Default)]
 pub(super) struct Volley {
@@ -93,8 +143,7 @@ pub(super) fn fly(
     if age < 0.0 || depth > 5 || out.full() {
         return;
     }
-    // Markers without an attack that does something only place other bullets.
-    let harmless = !node.can_hurt || node.hits.is_empty() && node_radius(node) <= 0.15;
+    let harmless = is_harmless(node);
     let children: Vec<(BulletChild, usize)> = tree
         .iter()
         .enumerate()
@@ -169,18 +218,13 @@ pub(super) fn fly(
         };
         // Explosions linger a moment so short ones can be seen; projectiles
         // are gone when they land.
-        let moving = f.speed > 0.0 || f.speed_max > 0.0;
+        let moving = is_moving(node);
         let linger = if moving { 0.0 } else { LINGER };
         if (!harmless || f.sfx > 0) && age <= ended + linger {
-            let grown = if f.spread_time > 0.0 && node.radius_max > node.radius {
-                node.radius + (node.radius_max - node.radius) * (age / f.spread_time).min(1.0)
-            } else {
-                node_radius(node)
-            };
             out.shots.push(Shot {
                 blast: Blast {
                     center: position(age),
-                    radius: grown,
+                    radius: grown(node, age),
                     color: element_color(node.element),
                     alpha: if age <= ended {
                         1.0

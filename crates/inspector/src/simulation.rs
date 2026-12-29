@@ -590,8 +590,9 @@ impl Boss {
             .or_else(|| all.get(&(animation % IN_A_SET)))
     }
 
-    /// `None` when its motion can't be read.
-    fn bones(&self, animation: u32, time: f32, turns: &[Turn]) -> Option<Arc<Vec<Mat4>>> {
+    /// Its bones at some time of an animation, in the space of its model. `None` when its
+    /// motion can't be read.
+    pub fn bones(&self, animation: u32, time: f32, turns: &[Turn]) -> Option<Arc<Vec<Mat4>>> {
         if let Some(pose) = &*self.pose.borrow()
             && (pose.animation, pose.time, &*pose.turns) == (animation, time, turns)
         {

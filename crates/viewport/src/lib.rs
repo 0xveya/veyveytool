@@ -32,6 +32,9 @@ pub struct Overlay {
     pub skeleton: bool,
     pub dummies: bool,
     pub grid: bool,
+    /// How far the grid goes in every direction, in meters. It always covers the rings and
+    /// goes around the enemy.
+    pub floor: f32,
     /// Active attack hitboxes (DSAnimStudio-style): spheres or capsules
     /// between dummy polys.
     pub hitboxes: Vec<HitShape>,
@@ -39,6 +42,8 @@ pub struct Overlay {
     pub blasts: Vec<Blast>,
     /// What a weapon just went over.
     pub trail: Trail,
+    /// Bodies and hitboxes that aren't parts of the model.
+    pub figures: Vec<Figure>,
     /// The game's own effects (Elden Ring particles), drawn as textured
     /// sprites with the textures in `sprite_textures`.
     pub sprites: Vec<Sprite>,
@@ -77,10 +82,12 @@ impl Default for Overlay {
             skeleton: false,
             dummies: false,
             grid: true,
+            floor: 10.0,
             masks: Vec::new(),
             hitboxes: Vec::new(),
             blasts: Vec::new(),
             trail: Trail::default(),
+            figures: Vec::new(),
             sprites: Vec::new(),
             sprite_textures: SpriteTextures::default(),
             zones: Vec::new(),
@@ -178,6 +185,17 @@ pub struct Blast {
     pub alpha: f32,
     /// Where it was fired from (a projectile's trail).
     pub from: Option<Vec3>,
+}
+
+/// Something made of capsules.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Figure {
+    pub color: [u8; 3],
+    /// Whether it has a surface that hides what is behind it. Otherwise only its outlines are
+    /// drawn, over the model.
+    pub is_solid: bool,
+    /// The two ends of each capsule in the world, not the model's space, and its radius.
+    pub parts: Vec<([Vec3; 2], f32)>,
 }
 
 /// The surface that something went over, tinted wherever nothing is in front of it.
