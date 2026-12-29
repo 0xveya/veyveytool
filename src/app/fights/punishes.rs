@@ -317,7 +317,7 @@ pub(super) struct Did {
 
 impl FightsState {
     /// What the bosses decided in each fight, as far as that was worked out.
-    fn decided(&self) -> &HashMap<i64, Decided> {
+    pub(super) fn decided(&self) -> &HashMap<i64, Decided> {
         #[cfg(feature = "inspector")]
         {
             &self.choices.decided

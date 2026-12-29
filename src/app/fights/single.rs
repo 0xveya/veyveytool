@@ -6,6 +6,7 @@ use gpui::component::{
     menu::{DropdownMenu as _, PopupMenuItem},
     tooltip::Tooltip,
 };
+use replies::About;
 use veyveytool_core::fights::attacks::single::{
     self, Blow, Fair, Row, Single, Singles, Sort, What,
 };
@@ -199,9 +200,15 @@ impl FightsState {
     pub(super) fn open_single(&mut self, number: i32) {
         if self.single != Some(number) {
             self.way.clear();
+            self.reply = None;
         }
         self.single = Some(number);
         self.is_reading = true;
+    }
+
+    pub(super) fn choose_way(&mut self, way: Vec<What>) {
+        self.way = way;
+        self.about = About::Hits;
     }
 
     /// Chooses the next thing the player did with the arrow keys. Says whether the key did
@@ -508,7 +515,7 @@ impl Desktop {
             .flex_1()
             .gap_2()
             .child(title)
-            .child(self.ways_view(attack, cx))
+            .child(self.about_single(context, list, attack, cx))
             .into_any_element()
     }
 
@@ -559,8 +566,14 @@ impl Desktop {
     }
 
     /// When the attack can hit and what the player did at each blow, after the first one only
-    /// in the tries that went the chosen way.
-    fn ways_view(&self, attack: &Single, cx: &Context<Self>) -> AnyElement {
+    /// in the tries that went the chosen way. `titled` says that nothing else tells what this
+    /// is about.
+    pub(super) fn ways_view(
+        &self,
+        attack: &Single,
+        titled: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let scale = Scale::new(&attack.blows);
         let several = attack.blows.len() > 1;
         let whens = attack.blows.iter().enumerate();
@@ -611,7 +624,8 @@ impl Desktop {
         for block in &blocks {
             let name = match several {
                 true => format!("{} hit", nth(block.blow)),
-                false => "What you did".into(),
+                false if titled => "What you did".into(),
+                false => String::new(),
             };
             let header = line(
                 label(name)
@@ -655,14 +669,8 @@ impl Desktop {
             sections.push(section.into_any_element());
             before.push(block.rows[block.chosen].what);
         }
-        let book = self.fights.book.as_deref();
-        let rules = book.map(|book| book.rules(&self.fights.shown_categories()));
-        let after = match rules.is_some_and(|rules| !rules.is_empty()) {
-            true => "After a hit or a forbidden move",
-            false => "After a hit",
-        };
         let apart = [
-            (Fair::Unlike, after),
+            (Fair::Unlike, self.after_mistakes()),
             (Fair::Forbidden, "With a forbidden move"),
         ];
         let apart: Vec<_> = apart
@@ -700,6 +708,16 @@ impl Desktop {
             )
             .child(column().gap_1().children(sections).children(apart))
             .into_any_element()
+    }
+
+    /// What makes tries say nothing about how well something works.
+    pub(super) fn after_mistakes(&self) -> &'static str {
+        let book = self.fights.book.as_deref();
+        let rules = book.map(|book| book.rules(&self.fights.shown_categories()));
+        match rules.is_some_and(|rules| !rules.is_empty()) {
+            true => "After a hit or a forbidden move",
+            false => "After a hit",
+        }
     }
 
     fn way_line(

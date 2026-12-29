@@ -18,6 +18,7 @@ mod forms;
 mod gaps;
 mod punishes;
 mod record;
+mod replies;
 mod single;
 #[cfg(feature = "inspector")]
 mod strats;
@@ -45,6 +46,7 @@ use veyveytool_core::{
         },
         book::{self, Book, BossAct, Entry, Fatal, Fight},
         choose_category,
+        punishes::Move,
         scope::{Company, Filters, Scope},
     },
     route::game_id,
@@ -88,6 +90,9 @@ pub(super) enum Edit {
     Single(i32),
     /// Shows the tries in which the player did this at its first hits.
     Way(Vec<What>),
+    /// Chooses a punish of the attack.
+    Reply(Move),
+    About(replies::About),
     SingleSort(singles::Sort),
     /// Shows the details of an act.
     Attack(u8),
@@ -219,6 +224,9 @@ pub(super) struct FightsState {
     single: Option<i32>,
     /// What was chosen at its first hits.
     way: Vec<What>,
+    /// The chosen punish, or the first of the list.
+    reply: Option<Move>,
+    about: replies::About,
     /// Whether the list has to scroll to it, as the keyboard chose it.
     reveal_single: bool,
     /// Whether that attack was opened, so that the attempts make room for it.
@@ -342,6 +350,16 @@ impl FightsState {
         self.folded || self.needs_room() && !self.unfolded
     }
 
+    /// Folds the attempts or unfolds them.
+    fn fold(&mut self) {
+        if self.needs_room() {
+            self.unfolded = self.is_folded();
+            self.folded &= !self.unfolded;
+        } else {
+            self.folded = !self.folded;
+        }
+    }
+
     /// The place of the fight that is shown from start to end.
     fn shown_at(&self) -> Option<usize> {
         let entries = &self.book.as_ref()?.entries;
@@ -365,6 +383,7 @@ impl FightsState {
     /// Goes back to what is shown first about an attack.
     fn forget_choices(&mut self) {
         self.way.clear();
+        self.reply = None;
         self.which = None;
         self.wanted_version = None;
         self.cell = None;
@@ -503,13 +522,7 @@ impl Desktop {
                 self.keep_fights_view(cx);
             }
             Edit::Fold => {
-                let state = &mut self.fights;
-                if state.needs_room() {
-                    state.unfolded = state.is_folded();
-                    state.folded &= !state.unfolded;
-                } else {
-                    state.folded = !state.folded;
-                }
+                self.fights.fold();
                 self.keep_fights_view(cx);
             }
             Edit::Open(id) => {
@@ -570,7 +583,9 @@ impl Desktop {
                 self.keep_fights_view(cx);
             }
             Edit::Single(number) => self.fights.open_single(number),
-            Edit::Way(way) => self.fights.way = way,
+            Edit::Way(way) => self.fights.choose_way(way),
+            Edit::Reply(moves) => self.fights.choose_reply(moves),
+            Edit::About(about) => self.fights.about = about,
             Edit::SingleSort(sort) => {
                 self.fights.single_sort = sort;
                 self.keep_fights_view(cx);
@@ -932,7 +947,10 @@ impl Desktop {
         }
         if pane == FightsPane::Details {
             return match state.tab {
-                _ if !state.combos => state.step_way(key),
+                _ if !state.combos => match state.about {
+                    replies::About::Hits => state.step_way(key),
+                    replies::About::Punishes => state.step_reply(key),
+                },
                 details::Tab::Dodges => state.step_cell(key),
                 details::Tab::Punishes => state.step_punish(key),
                 details::Tab::Behavior => false,

@@ -28,6 +28,11 @@ since your build.
   how often it came and hit you, and which of its hits mostly does. Open one to see what
   you were doing at each of its hits and how often that worked. Click something you did
   to see how only those tries went on. The list of whole combos is under "Combos".
+- "Punishes" next to it lists everything you did to the boss after that attack: how often
+  it landed, how often something hit you before you were free again, and how much time was
+  left until the next attack could hit. Click a punish to see what the boss did next, how
+  likely that was and what else it could have done. "Didn't reach you" is for the ones that
+  only work because the next attack misses you there.
 - Attacks in Boss stats can have names, like "Tail slam" instead of 3020. They are the
   names from Bosses & AI, so what you name on one page has its name on the other.
 - Two pictures of each attack in the list of Boss stats: how the boss winds up for it,

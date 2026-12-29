@@ -1,5 +1,6 @@
 //! What each attack of a boss did in the fights that count.
 pub(super) mod doubts;
+pub mod replies;
 pub mod single;
 
 use super::{
@@ -516,7 +517,7 @@ pub fn list(
     let known = forms.keys().filter(|_| book.entries.is_empty());
     let known = known.map(|param| same.get(param).unwrap_or(param));
     let known: BTreeSet<u32> = known.copied().collect();
-    let mut singles = single::singles(&fights, scope, (forms, &known), rules);
+    let mut singles = single::singles(book, &fights, scope, (forms, &known), rules);
     for fight in fights {
         rest.insert(fight.entry.id, fight.add(scope, &mut met, &mut others));
     }

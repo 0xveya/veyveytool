@@ -1,6 +1,12 @@
 //! What came of each attack of a boss by itself, wherever in a combo it was.
-use super::{Form, Fought};
-use crate::fights::{book::Entry, scope::Scope};
+use super::{
+    Form, Fought,
+    replies::{Came, During, Recovery, Reply, replies},
+};
+use crate::fights::{
+    book::{Book, Combo, Entry},
+    scope::Scope,
+};
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -34,6 +40,10 @@ pub struct Single {
     pub blows: Vec<Blow>,
     /// Those that count, oldest first. Empty for an attack that only the game's files have.
     pub tries: Vec<Try>,
+    /// Those that would count, but the boss did something else before they could hit.
+    pub broken: Vec<Try>,
+    /// What the player did to the boss after one of them began.
+    pub replies: Vec<Reply>,
     /// How many of the tries hit the player.
     pub hit: Share,
     /// How many attempts it made fail.
@@ -239,6 +249,7 @@ pub struct Singles {
 /// Those of every form in what `scope` has and of the `known` ones, by its NPC parameter.
 /// `rules` are what the player may not do.
 pub(super) fn singles(
+    book: &Book,
     fights: &[Fought],
     scope: &Scope,
     (forms, known): (&HashMap<u32, Arc<Form>>, &BTreeSet<u32>),
@@ -249,7 +260,9 @@ pub(super) fn singles(
     // When what was shot got to the player, for each blow of each attack.
     let mut landed: HashMap<(u32, i32, usize), Vec<(f32, f32)>> = HashMap::new();
     let mut others: HashMap<u32, usize> = HashMap::new();
+    let recovery = Recovery::new(book, rules);
     for fight in fights {
+        let mut came: Vec<Came> = Vec::new();
         for param in fight.bosses.values() {
             found.entry(*param).or_default();
         }
@@ -269,7 +282,11 @@ pub(super) fn singles(
                     let threats = fight.tried[place].threats.iter();
                     threats.filter(move |threat| threat.attack == nth)
                 };
-                let Some(number) = attack(played.id).filter(|_| threats().next().is_some()) else {
+                let has_come = threats().next().is_some();
+                let moves = forms.get(&param).and_then(|form| form.moves.as_ref());
+                let parts = moves.and_then(|moves| moves.parts(played.id));
+                let can_hit = has_come || parts.is_some_and(|parts| !parts.is_empty());
+                let Some(number) = attack(played.id).filter(|_| can_hit) else {
                     continue;
                 };
                 let all = found.entry(param).or_default();
@@ -277,10 +294,27 @@ pub(super) fn singles(
                     number,
                     ..Single::default()
                 });
-                if !has || until.is_none_or(|until| played.at > until) {
+                let counts = has && until.is_some_and(|until| played.at <= until);
+                let during = match has_come {
+                    true => During::Try(single.tries.len()),
+                    false => During::Broken(single.broken.len()),
+                };
+                came.push(Came {
+                    thing: one.thing,
+                    at: played.at,
+                    place,
+                    nth,
+                    number,
+                    listed: counts.then_some((param, during)),
+                });
+                if !counts {
                     continue;
                 }
                 let one = fight.one((place, nth), played, since, &bad);
+                if !has_come {
+                    single.broken.push(one);
+                    continue;
+                }
                 for threat in threats().filter(|threat| is_shot(threat)) {
                     let (from, until) = threat.span();
                     let span = (one.seconds(from), one.seconds(until));
@@ -289,6 +323,17 @@ pub(super) fn singles(
                 }
                 single.ended += usize::from(one.ended);
                 single.tries.push(one);
+            }
+        }
+        came.sort_by_key(|one| one.at);
+        let counts = |combo: &Combo| {
+            scope.filters.has_wielded(combo.wielded)
+                && until.is_some_and(|until| combo.chain.at <= until)
+        };
+        for ((param, number), reply) in replies(fight, &came, &recovery, &bad, counts) {
+            let all = found.entry(param).or_default();
+            if let Some(single) = all.get_mut(&number) {
+                single.replies.push(reply);
             }
         }
         for param in fight.others(scope) {
@@ -332,7 +377,7 @@ pub(super) fn singles(
                 hits: hits(place),
             };
             single.blows = (0..places.len()).map(blow).collect();
-            find_alike(&mut single.tries);
+            find_alike(&mut single.tries, &mut single.broken);
         }
         let singles = Singles {
             attacks: attacks.into_values().collect(),
@@ -344,7 +389,7 @@ pub(super) fn singles(
 }
 
 /// Whether what a part shot got to the player after it had come out.
-fn is_shot(threat: &Threat) -> bool {
+pub(super) fn is_shot(threat: &Threat) -> bool {
     threat.span().0 > threat.until
 }
 
@@ -359,10 +404,12 @@ fn can_hit(form: &Form) -> BTreeSet<i32> {
 }
 
 /// Finds the tries that began just like a clean one.
-fn find_alike(tries: &mut [Try]) {
-    let clean = tries.iter().filter(|one| one.fair == Fair::Clean);
+fn find_alike(tries: &mut [Try], broken: &mut [Try]) {
+    let clean = tries.iter().chain(&*broken);
+    let clean = clean.filter(|one| one.fair == Fair::Clean);
     let clean: Vec<Start> = clean.map(|one| one.start).collect();
-    for one in tries.iter_mut().filter(|one| one.fair == Fair::Unlike) {
+    let all = tries.iter_mut().chain(broken);
+    for one in all.filter(|one| one.fair == Fair::Unlike) {
         if clean.iter().any(|start| start.is_like(one.start)) {
             one.fair = Fair::Alike;
         }
@@ -370,11 +417,11 @@ fn find_alike(tries: &mut [Try]) {
 }
 
 /// What makes the tries after it unfair, by when it happened.
-struct Bad {
+pub(super) struct Bad {
     /// Something forbidden that the player did.
     forbidden: Vec<Ticks>,
     /// They were hit.
-    hit: Vec<Ticks>,
+    pub hit: Vec<Ticks>,
 }
 
 impl Bad {
@@ -387,11 +434,11 @@ impl Bad {
         }
     }
 
-    fn any(times: &[Ticks], from: Ticks, until: Ticks) -> bool {
+    pub fn any(times: &[Ticks], from: Ticks, until: Ticks) -> bool {
         times.partition_point(|at| *at < from) < times.partition_point(|at| *at < until)
     }
 
-    fn has_any(&self, from: Ticks, until: Ticks) -> bool {
+    pub fn has_any(&self, from: Ticks, until: Ticks) -> bool {
         Self::any(&self.forbidden, from, until) || Self::any(&self.hit, from, until)
     }
 }
@@ -578,7 +625,7 @@ pub fn sorted(attacks: &[Single], sort: Sort) -> (Vec<usize>, Vec<usize>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::fights::attacks::{
         self,
@@ -589,11 +636,11 @@ mod tests {
     };
     use veyveytool_fights::attacks::Window;
 
-    const WALK: i32 = 20_100;
-    const ROLL: i32 = 27_100;
+    pub const WALK: i32 = 20_100;
+    pub const ROLL: i32 = 27_100;
     const R1: i32 = 30_000;
 
-    fn window(from: f32, until: f32) -> Window {
+    pub fn window(from: f32, until: f32) -> Window {
         Window {
             from,
             until,
@@ -604,7 +651,7 @@ mod tests {
     }
 
     /// The attacks of the first boss, which can hit in these windows.
-    fn singles(
+    pub fn singles(
         fights: &[Vec<(Ticks, Does)>],
         moves: &[(i32, Vec<Window>)],
         rules: &[Rule],
@@ -624,7 +671,7 @@ mod tests {
     }
 
     /// A fight in which act 7 begins after a second with attack 3000, and goes on for four.
-    fn attacked(with: &[(Ticks, Does)]) -> Vec<(Ticks, Does)> {
+    pub fn attacked(with: &[(Ticks, Does)]) -> Vec<(Ticks, Does)> {
         let mut fight = vec![
             (0, Moves(WALK)),
             (10, Pick(1, 7)),

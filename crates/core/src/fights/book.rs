@@ -19,12 +19,12 @@ use veyveytool_fights::{
     attempt::{self, Cause, Mark, Noted, Outcome, Phase},
     contact::{Contact, PLAYER},
     gaps::{self, Stroke},
-    player::History,
+    player::{Chain, History},
     record::{self, Category, Event, Kind, Mode, Timed, Tool, Value},
     rules::{self, Broken, FLASK, PHYSICK, Rule},
     track::Track,
     uses::{self, Next, Use},
-    weapons::Held,
+    weapons::{Held, Wielded},
 };
 use veyveytool_games::{
     Game,
@@ -85,6 +85,24 @@ pub struct Story {
     /// Whether hits happened that weren't read.
     pub missing: bool,
     pub marks: Vec<Noted>,
+}
+
+/// Attacks of the player in a row, with what they were done with.
+pub(super) struct Combo {
+    pub chain: Chain,
+    pub wielded: Wielded,
+    /// What it did to the last boss that it hit.
+    pub hit: Option<Landed>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Landed {
+    pub thing: u32,
+    /// When it last hit.
+    pub last: Ticks,
+    pub hits: usize,
+    pub damage: i64,
+    pub stance: f32,
 }
 
 /// Hits of the same attack this close together, outside of any act, are ticks of
@@ -221,37 +239,59 @@ impl Story {
         })
     }
 
-    fn measure(&self) -> HashMap<Move, Samples> {
+    /// Every row of attacks of the player.
+    pub(super) fn combos(&self) -> impl Iterator<Item = Combo> {
         let bosses: HashSet<u32> = self.bosses().map(|(thing, _)| thing).collect();
-        let mut all: HashMap<Move, Samples> = HashMap::new();
         let mut later = &self.events[..];
-        for chain in self.player.chains() {
+        self.player.chains().into_iter().map(move |chain| {
             // What was shot before can still land during the jump.
             later = &later[later.partition_point(|timed| timed.at < chain.first)..];
             let during = later.iter().take_while(|timed| timed.at <= chain.lands);
-            let last = during
-                .filter_map(|timed| match &timed.event {
-                    Event::Contact(contact)
-                        if contact.attacker == Some(PLAYER)
-                            && bosses.contains(&contact.victim)
-                            && contact.damage > 0 =>
-                    {
-                        Some((timed.at, contact.victim))
-                    }
-                    _ => None,
-                })
-                .last();
-            if let Some((last, victim)) = last {
+            let hits = during.filter_map(|timed| match &timed.event {
+                Event::Contact(contact)
+                    if contact.attacker == Some(PLAYER)
+                        && bosses.contains(&contact.victim)
+                        && contact.damage > 0 =>
+                {
+                    Some((timed.at, contact.victim))
+                }
+                _ => None,
+            });
+            let hits: Vec<(Ticks, u32)> = hits.collect();
+            let hit = hits.last().map(|&(last, thing)| Landed {
+                thing,
+                last,
+                hits: hits.iter().filter(|(_, victim)| *victim == thing).count(),
+                damage: self.landed(thing, chain.first, last + 1),
+                stance: self.stance.lost(thing, chain.first, last + NOTED),
+            });
+            Combo {
+                wielded: self.wielded(&chain),
+                chain,
+                hit,
+            }
+        })
+    }
+
+    fn measure(&self) -> HashMap<Move, Samples> {
+        let mut all: HashMap<Move, Samples> = HashMap::new();
+        for Combo {
+            chain,
+            wielded,
+            hit,
+        } in self.combos()
+        {
+            if let Some(hit) = hit {
                 let once = Once {
-                    last_hit: last,
-                    distance: self.distances.at(victim, chain.at),
+                    last_hit: hit.last,
+                    distance: self.distances.at(hit.thing, chain.at),
                     stamina: self.stamina.lost(PLAYER, chain.at, chain.until),
-                    damage: self.landed(victim, chain.first, last + 1) as f32,
-                    stance: self.stance.lost(victim, chain.first, last + NOTED),
+                    damage: hit.damage as f32,
+                    stance: hit.stance,
                 };
                 let key = Move {
                     names: chain.moves.clone(),
-                    wielded: self.wielded(&chain),
+                    wielded,
                 };
                 all.entry(key).or_default().add(&chain, once);
             }

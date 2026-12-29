@@ -1,0 +1,606 @@
+//! What the player did to the boss after one of its attacks, and how much time that left them.
+use super::*;
+use gpui::component::{ElementExt as _, tooltip::Tooltip};
+use std::collections::{BTreeMap, BTreeSet};
+use veyveytool_core::fights::{
+    attacks::{
+        replies::{After, Following, Missed, Reply, Row, Spare},
+        single::Single,
+    },
+    choices::What,
+    weapons,
+};
+use veyveytool_fights::uses::attack;
+
+/// What the tables of an attack are about. Only one of them is there without the room for
+/// both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::app) enum About {
+    #[default]
+    Hits,
+    Punishes,
+}
+
+/// From this width on, both tables are side by side, and the punishes have this share of it.
+const BOTH: f32 = 960.;
+const SHARE: f32 = 0.56;
+
+const TRIED: f32 = 42.;
+const LANDED: f32 = 50.;
+const CAUGHT: f32 = 50.;
+const SPARE: f32 = 58.;
+const LEAST: f32 = 50.;
+const DAMAGE: f32 = 58.;
+const STANCE: f32 = 50.;
+const RATE: f32 = 74.;
+/// The seconds that the bars show before and after the player is free.
+const TRACK: (f32, f32) = (1., 4.);
+
+/// What a boss is less likely to do than this isn't listed by itself.
+const RARE: f64 = 0.01;
+
+/// Which columns there is room for.
+#[derive(Clone, Copy)]
+struct Columns {
+    /// How wide the bars are.
+    bars: Option<f32>,
+    damage: bool,
+    stance: bool,
+}
+
+/// What a line of the table has in the columns, from the left.
+#[derive(Default)]
+struct Line {
+    bar: Option<Div>,
+    counts: [Option<Div>; 3],
+    /// How much time was left usually and at least.
+    spare: Option<Div>,
+    did: [Option<Div>; 3],
+}
+
+impl Columns {
+    fn new(width: f32) -> Self {
+        Self {
+            damage: width >= 400.,
+            bars: (width >= 600.).then_some(width * 0.18),
+            stance: width >= 720.,
+        }
+    }
+
+    fn line(self, name: impl IntoElement, line: Line) -> Div {
+        let cell = |width: f32, value: Option<Div>| {
+            let value = value.unwrap_or_else(div);
+            value
+                .w(dp(width))
+                .flex_shrink_0()
+                .text_right()
+                .whitespace_nowrap()
+        };
+        let [tried, landed, caught] = line.counts;
+        let [damage, stance, rate] = line.did;
+        let bar = line.bar.unwrap_or_else(div);
+        row()
+            .w_full()
+            .h(dp(30.))
+            .px_3()
+            .gap_2()
+            .flex_shrink_0()
+            .text_size(dp(13.))
+            .child(div().flex_1().min_w_0().child(name))
+            .children(
+                self.bars
+                    .map(|width| bar.w(dp(width)).flex_shrink_0().h_full().relative()),
+            )
+            .child(cell(TRIED, tried))
+            .child(cell(LANDED, landed))
+            .child(cell(CAUGHT, caught))
+            .child(cell(SPARE + LEAST, line.spare))
+            .children(self.damage.then(|| cell(DAMAGE, damage)))
+            .children(self.stance.then(|| cell(STANCE, stance)))
+            .children(self.stance.then(|| cell(RATE, rate)))
+    }
+}
+
+/// "1.9 s", or "−0.6 s" when that much was missing.
+fn time(seconds: f32) -> String {
+    let text = format!("{:.1} s", seconds.abs());
+    match seconds <= -0.05 {
+        true => format!("−{text}"),
+        false => text,
+    }
+}
+
+fn count(count: usize) -> Div {
+    match count {
+        0 => muted("–"),
+        count => label(count.to_string()),
+    }
+}
+
+/// What a boss could have done, as it is listed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Could {
+    Attack(i32),
+    /// An act that can begin with several attacks, or isn't known.
+    Act(u8),
+    Nothing,
+}
+
+impl Could {
+    /// `acts` are those of the boss with their attacks.
+    fn new(what: What, acts: &BTreeMap<u8, Vec<i32>>) -> Self {
+        match what {
+            What::Attack(number) => Self::Attack(number),
+            What::Act(act) => match acts.get(&act).map(Vec::as_slice) {
+                Some([one]) => attack(*one).map_or(Self::Act(act), Self::Attack),
+                // It walks around.
+                None if !acts.is_empty() => Self::Nothing,
+                _ => Self::Act(act),
+            },
+            What::NoAttack => Self::Nothing,
+        }
+    }
+}
+
+/// How often the player was caught. Red once that is about as likely as not.
+fn caught_view(caught: usize, all: usize) -> Div {
+    count(caught).when(caught > 0 && caught * 2 >= all, |s| s.text_color(BAD.rgb()))
+}
+
+fn pair(usual: Div, least: Div) -> Div {
+    row()
+        .child(usual.w(dp(SPARE)).text_right())
+        .child(least.w(dp(LEAST)).text_right())
+}
+
+/// How much time is left usually and at least. Too little isn't bad when what came in it
+/// missed.
+fn spare_view(spare: Option<Spare>, missed: Option<Missed>) -> Div {
+    let Some(Spare { usual, least }) = spare else {
+        return pair(muted("–"), muted("–"));
+    };
+    if missed.is_some() && usual < 0. {
+        return muted("Didn't reach you");
+    }
+    let view = |seconds: f32| {
+        let text = label(time(seconds));
+        match (seconds < 0., missed) {
+            (true, None) => text.text_color(BAD.rgb()),
+            (true, Some(_)) => text.text_color(MUTED.rgb()),
+            (false, _) => text,
+        }
+    };
+    pair(view(usual), view(least))
+}
+
+/// The same as bars, from the moment that the player is free.
+fn spare_bar(spare: Option<Spare>, missed: Option<Missed>) -> Div {
+    let (before, after) = TRACK;
+    let at = |seconds: f32| (seconds.clamp(-before, after) + before) / (before + after);
+    let bar = |until: f32| {
+        let (from, until) = (at(until.min(0.)), at(until.max(0.)));
+        div()
+            .absolute()
+            .top(dp(11.))
+            .h(dp(8.))
+            .rounded(dp(2.))
+            .left(relative(from))
+            .w(relative((until - from).max(0.008)))
+    };
+    let color = |seconds: f32| match (seconds < 0., missed) {
+        (true, None) => BAD.get(),
+        (true, Some(_)) => MUTED.get(),
+        (false, _) => GOOD.get(),
+    };
+    let bars = spare.map(|Spare { usual, least }| {
+        [
+            bar(usual).bg(rgba((color(usual) << 8) | 0x50)),
+            bar(least).bg(rgb(color(least))),
+        ]
+    });
+    div()
+        .child(
+            div()
+                .absolute()
+                .left(relative(at(0.)))
+                .top(dp(6.))
+                .h(dp(18.))
+                .w(px(1.))
+                .bg(MUTED.rgb()),
+        )
+        .children(bars.into_iter().flatten())
+}
+
+/// What tells more about the time that is left.
+fn spare_name(spare: Option<Spare>, missed: Option<Missed>) -> Option<String> {
+    let spare = spare?;
+    let Missed(side) = missed?;
+    let side = side.map(behavior::side_name).map(str::to_lowercase);
+    let side = side.map_or(String::new(), |side| format!(". You were {side}"));
+    let early = time(-spare.least);
+    Some(format!(
+        "Missed you up to {early} before you were free{side}"
+    ))
+}
+
+impl FightsState {
+    /// The place of the chosen punish.
+    fn chosen_reply(&self, rows: &[Row]) -> usize {
+        let chosen = self.reply.as_ref();
+        let chosen = chosen.and_then(|moves| rows.iter().position(|row| row.moves == *moves));
+        chosen.unwrap_or(0)
+    }
+
+    pub(super) fn choose_reply(&mut self, moves: Move) {
+        self.reply = Some(moves);
+        self.about = About::Punishes;
+    }
+
+    /// Chooses the next punish with the arrow keys. Says whether the key does that.
+    pub(super) fn step_reply(&mut self, key: &str) -> bool {
+        let by = match key {
+            "up" => -1,
+            "down" => 1,
+            _ => return false,
+        };
+        let Some(rows) = self.single().map(Single::punishes) else {
+            return false;
+        };
+        let next = self.chosen_reply(&rows).saturating_add_signed(by);
+        if let Some(row) = rows.into_iter().nth(next) {
+            self.reply = Some(row.moves);
+        }
+        true
+    }
+}
+
+impl Desktop {
+    /// What the player did about an attack and what they did to the boss after it.
+    pub(super) fn about_single(
+        &mut self,
+        context: FeatureContext,
+        list: &Attacks,
+        attack: &Single,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        const ID: &str = "fights-single";
+        let bounds = self.ui.bounds.entry(ID.into()).or_default().clone();
+        let width = scale::units(bounds.get().size.width);
+        let both = width >= BOTH;
+        let about = self.fights.about;
+        let choices = [
+            (
+                "What you did",
+                about == About::Hits,
+                Edit::About(About::Hits),
+            ),
+            (
+                "Punishes",
+                about == About::Punishes,
+                Edit::About(About::Punishes),
+            ),
+        ];
+        let tabs = (!both).then(|| {
+            row()
+                .flex_shrink_0()
+                .px_3()
+                .pb_2()
+                .child(self.segments(ID, choices, cx))
+        });
+        let hits = (both || about == About::Hits).then(|| self.ways_view(attack, both, cx));
+        let share = if both { SHARE } else { 1. };
+        let punishes = (both || about == About::Punishes)
+            .then(|| self.replies_view((context, list), attack, width * share, cx));
+        let tables = row()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .items_stretch()
+            .children(hits.map(|hits| column().flex_1().min_w_0().child(hits)))
+            .children(punishes.map(|punishes| {
+                let table = column().h_full().min_w_0().w(relative(share));
+                table
+                    .when(both, |s| s.border_l_1().border_color(DIVIDER.rgb()))
+                    .child(punishes)
+            }));
+        column()
+            .flex_1()
+            .min_h_0()
+            .on_prepaint(move |now, window, _| {
+                if bounds.replace(now).size.width != now.size.width {
+                    window.request_animation_frame();
+                }
+            })
+            .children(tabs)
+            .child(tables)
+            .into_any_element()
+    }
+
+    /// Every punish of an attack, and what came after the chosen one.
+    fn replies_view(
+        &self,
+        (context, list): (FeatureContext, &Attacks),
+        attack: &Single,
+        width: f32,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let columns = Columns::new(width);
+        let rows = attack.punishes();
+        let chosen = self.fights.chosen_reply(&rows);
+        let mut held = rows.iter().map(|row| row.moves.wielded);
+        let first = held.next();
+        let several = held.any(|wielded| Some(wielded) != first);
+        let caption = |name: &'static str| muted(name).text_size(dp(12.));
+        let explained = |name: &'static str, about: &'static str| {
+            let caption = caption(name).id(name);
+            let caption = caption.tooltip(move |window, cx| Tooltip::new(about).build(window, cx));
+            div().child(caption)
+        };
+        let spare = || {
+            pair(
+                explained(
+                    "To spare",
+                    "From when you are free until the boss's next attack can hit",
+                ),
+                explained("At least", "The least time that was left"),
+            )
+        };
+        let caught = || explained("Caught", "Hit before you were free to do anything else");
+        let heading = label("Punish")
+            .text_size(dp(12.))
+            .font_weight(FontWeight::SEMIBOLD);
+        let header = columns.line(
+            heading,
+            Line {
+                bar: None,
+                counts: [
+                    Some(caption("Tried")),
+                    Some(caption("Landed")),
+                    Some(caught()),
+                ],
+                spare: Some(spare()),
+                did: [
+                    Some(caption("Damage")),
+                    Some(caption("Stance")),
+                    Some(explained(
+                        "Per second",
+                        "Damage per second, from the start of the attack until you are free",
+                    )),
+                ],
+            },
+        );
+        let mut lines: Vec<AnyElement> = Vec::new();
+        for (place, one) in rows.iter().enumerate() {
+            let on = place == chosen;
+            lines.push(
+                self.reply_line(columns, one, (place, on), several, cx)
+                    .into_any_element(),
+            );
+            if on {
+                lines.push(
+                    self.next_view(columns, (context, list), attack, one)
+                        .into_any_element(),
+                );
+            }
+        }
+        let apart = |name: &'static str, counts: [Option<usize>; 3]| {
+            let number = |count: Option<usize>| {
+                let text = count?;
+                Some(muted(match text {
+                    0 => "–".to_owned(),
+                    count => count.to_string(),
+                }))
+            };
+            let line = Line {
+                counts: counts.map(number),
+                ..Line::default()
+            };
+            let columns = Columns {
+                bars: None,
+                ..columns
+            };
+            columns.line(muted(name).truncate(), line)
+        };
+        let unanswered = attack.unanswered();
+        let none = (unanswered > 0).then(|| apart("No punish", [Some(unanswered), None, None]));
+        let others = || attack.replies.iter().filter(|one| !attack.counts(one));
+        let of = |is: fn(&Reply) -> bool| Some(others().filter(|one| is(one)).count());
+        let after = (others().next().is_some()).then(|| {
+            let counts = [of(|_| true), of(|one| one.hits > 0), of(|one| one.caught)];
+            apart(self.after_mistakes(), counts)
+        });
+        let is_empty = lines.is_empty() && none.is_none() && after.is_none();
+        let section = || {
+            column()
+                .flex_shrink_0()
+                .py_1()
+                .border_t_1()
+                .border_color(DIVIDER.rgb())
+        };
+        let rest =
+            (none.is_some() || after.is_some()).then(|| section().children(none).children(after));
+        div()
+            .id("fights-replies")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .map(|s| match is_empty {
+                true => s.child(muted("Not seen here").px_3().py_2()),
+                false => s
+                    .child(section().child(header).children(lines))
+                    .children(rest),
+            })
+            .into_any_element()
+    }
+
+    fn reply_line(
+        &self,
+        columns: Columns,
+        one: &Row,
+        (place, on): (usize, bool),
+        several: bool,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let tried = one.replies.len();
+        let name = one.moves.name();
+        let weapon = weapons::wielded_name(one.moves.wielded);
+        let about = spare_name(one.spare, one.missed);
+        let tip = [Some(weapon.clone()), about].into_iter().flatten();
+        let tip = tip.collect::<Vec<_>>().join("\n");
+        let whole = |value: f32| Some(label(format!("{value:.0}")));
+        let did = match one.did {
+            Some(did) => [whole(did.damage), whole(did.stance), whole(did.per_second)],
+            None => [Some(muted("–")), Some(muted("–")), Some(muted("–"))],
+        };
+        let line = Line {
+            bar: Some(spare_bar(one.spare, one.missed)),
+            counts: [
+                Some(label(tried.to_string())),
+                Some(count(one.landed)),
+                Some(caught_view(one.caught, tried)),
+            ],
+            spare: Some(spare_view(one.spare, one.missed)),
+            did,
+        };
+        let title = row()
+            .min_w_0()
+            .gap_2()
+            .child(label(name.clone()).flex_shrink_0().max_w_full().truncate())
+            .children(several.then(|| muted(weapon).truncate().text_size(dp(12.))));
+        let moves = one.moves.clone();
+        let accent = ACCENT.get();
+        columns
+            .line(title, line)
+            .id(("reply", place))
+            .role(Role::RadioButton)
+            .aria_label(format!("{name}, landed {} of {tried}", one.landed))
+            .aria_selected(on)
+            .cursor_pointer()
+            .map(|s| match on {
+                true => s.bg(rgba((accent << 8) | 0x1c)),
+                false => s.hover(|s| s.bg(HOVER.rgb())),
+            })
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                let reply = Edit::Reply(moves.clone());
+                this.action(Action::Fights(reply), window, cx);
+            }))
+    }
+
+    /// What the boss did after a punish, and what else it could have done.
+    fn next_view(
+        &self,
+        columns: Columns,
+        (context, list): (FeatureContext, &Attacks),
+        attack: &Single,
+        one: &Row,
+    ) -> Div {
+        let names = self.attack_names(context, list.param);
+        let act_name = self.act_names(context, list.param);
+        let attack_name = |number: i32| match names.get(&number) {
+            Some(name) => name.clone(),
+            None => number.to_string(),
+        };
+        let chances = attack.chances(one, self.fights.decided());
+        let likely = |chance: f64| muted(attempts::percent(chance as f32));
+        let caption = |name: &'static str| muted(name).text_size(dp(12.));
+        let header = Line {
+            counts: [None, (!chances.is_empty()).then(|| caption("Chance")), None],
+            ..Line::default()
+        };
+        let could = |what: What| Could::new(what, &list.form.acts);
+        let mut left: BTreeMap<Could, f64> = BTreeMap::new();
+        for one in &chances {
+            *left.entry(could(one.what)).or_default() += one.chance;
+        }
+        let mut line = |next: &Following| {
+            let name = match next.next {
+                After::Attack(number) => attack_name(number),
+                After::Shot => "Projectile".into(),
+                After::Stagger => "Staggered".into(),
+                After::Nothing => "Nothing within 5 s".into(),
+            };
+            let mut all: BTreeSet<Could> = next.what.iter().map(|what| could(*what)).collect();
+            if let After::Attack(number) = next.next {
+                all.insert(Could::Attack(number));
+            }
+            let chance = all.iter().filter_map(|one| left.remove(one)).sum::<f64>();
+            let line = Line {
+                bar: next.spare.map(|_| spare_bar(next.spare, next.missed)),
+                counts: [
+                    Some(label(next.times.to_string())),
+                    (chance > 0.).then(|| likely(chance)),
+                    Some(caught_view(next.caught, next.times)),
+                ],
+                spare: (next.spare.is_some()).then(|| spare_view(next.spare, next.missed)),
+                did: [None, None, None],
+            };
+            let name = match next.next {
+                After::Attack(_) | After::Shot => label(name),
+                After::Stagger | After::Nothing => muted(name),
+            };
+            columns.line(name.pl_3().truncate(), line)
+        };
+        let lines: Vec<Div> = one.next.iter().map(&mut line).collect();
+        for what in one
+            .replies
+            .iter()
+            .filter_map(|place| attack.replies[*place].what)
+        {
+            left.remove(&could(what));
+        }
+        let mut others: Vec<(String, f64)> = Vec::new();
+        let mut rare = 0.;
+        for (could, chance) in left {
+            if chance < RARE {
+                rare += chance;
+                continue;
+            }
+            let name = match could {
+                Could::Attack(number) => attack_name(number),
+                Could::Act(act) => act_name(act),
+                Could::Nothing => "No attack".into(),
+            };
+            others.push((name, chance));
+        }
+        others.sort_by(|a, b| b.1.total_cmp(&a.1));
+        others.extend((rare > 0.).then(|| ("Other".into(), rare)));
+        let others = others.into_iter().map(|(name, chance)| {
+            let line = Line {
+                counts: [Some(muted("–")), Some(likely(chance)), None],
+                ..Line::default()
+            };
+            columns.line(muted(name).pl_3().truncate(), line)
+        });
+        column()
+            .flex_shrink_0()
+            .pb_1()
+            .child(columns.line(caption("Then").pl_3(), header))
+            .children(lines)
+            .children(others.collect::<Vec<_>>())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Could, What, time};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn an_act_is_called_like_the_only_attack_it_can_begin_with() {
+        let acts = BTreeMap::from([(1, vec![1_003_000]), (2, vec![3001, 3002])]);
+        let could = |act| Could::new(What::Act(act), &acts);
+        assert_eq!(could(1), Could::Attack(3000));
+        assert_eq!(could(2), Could::Act(2));
+        // It has no attack.
+        assert_eq!(could(3), Could::Nothing);
+        // Nothing is known without the game's files.
+        assert_eq!(Could::new(What::Act(3), &BTreeMap::new()), Could::Act(3));
+    }
+
+    #[test]
+    fn a_missing_second_has_a_sign_unless_it_rounds_to_nothing() {
+        let said = [1.94, 0.04, -0.04, -0.59].map(time);
+        assert_eq!(said, ["1.9 s", "0.0 s", "0.0 s", "−0.6 s"]);
+    }
+}
