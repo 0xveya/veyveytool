@@ -82,6 +82,9 @@ since your build.
   attack, at the time of only one of them.
 - Boss stats knows when something erupts a while after the attack that left it behind,
   like Morgott's fire or the rocks of the Fire Giant, also before it ever hit you.
+- What an Elden Ring boss shoots flies the same in Boss stats and in the 3D view of Bosses
+  & AI as in the game: it falls, speeds up and stops when it does there. Malenia's flower
+  wasn't shown at all, and the Fire Giant's fireballs raced off at once.
 - Boss stats blamed some hits that came right at the start of a swing on what the boss
   did before it.
 - Boss stats counts attacks that it took for the link between two others, like three

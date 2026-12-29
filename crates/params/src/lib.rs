@@ -259,12 +259,22 @@ pub enum Element {
 pub struct Flight {
     /// Seconds it exists (`life`); 0 when unknown.
     pub life: f32,
-    /// Meters before it ends (`dist`); 0 = no limit.
-    pub dist: f32,
-    /// `initVellocity` and `maxVellocity` (m/s), reached over `accel_time` s.
+    /// The speed it is fired with (`initVellocity`), in m/s. It never is outside of
+    /// `speed_min` and `speed_max` (`minVellocity`, `maxVellocity`), not even while it is fired
+    /// or falls.
     pub speed: f32,
+    pub speed_min: f32,
     pub speed_max: f32,
-    pub accel_time: f32,
+    /// Meters that it flies in range (`dist`), after which it is out of range.
+    pub range: f32,
+    /// How much faster it gets, in m/s², in range and out of it (`accelInRange`,
+    /// `accelOutRange`), from `accel_after` seconds on (`accelTime`).
+    pub accel: [f32; 2],
+    pub accel_after: f32,
+    /// How it falls, in m/s², in range and out of it (`gravityInRange`, `gravityOutRange`).
+    pub gravity: [f32; 2],
+    /// Whether it goes on through walls and the ground (`isPenetrateMap`).
+    pub is_ghost: bool,
     /// Seconds to grow from `radius` to `radius_max` (`spreadTime`).
     pub spread_time: f32,
     /// Bullets fired at once (`numShoot`), fanned `angle + i * angle_step`
@@ -286,10 +296,14 @@ impl Default for Flight {
     fn default() -> Self {
         Self {
             life: 0.0,
-            dist: 0.0,
             speed: 0.0,
-            speed_max: 0.0,
-            accel_time: 0.0,
+            speed_min: 0.0,
+            speed_max: f32::INFINITY,
+            range: 0.0,
+            accel: [0.0; 2],
+            accel_after: 0.0,
+            gravity: [0.0; 2],
+            is_ghost: false,
             spread_time: 0.0,
             count: 1,
             angle: 0.0,
@@ -763,14 +777,18 @@ impl GameParams {
                 .filter(|v| v.is_finite() && *v > 0.0)
                 .unwrap_or(0.0)
         };
+        let signed = |at| f32_at(row, at).filter(|v| v.is_finite()).unwrap_or(0.0);
         let angle = |at| i16_at(row, at).unwrap_or(0) as f32;
-        let dist = get(0x14);
         Flight {
             life: get(0x10),
-            dist: if dist >= 999.0 { 0.0 } else { dist },
             speed: get(0x28),
+            speed_min: get(0x38),
             speed_max: get(0x34),
-            accel_time: get(0x3C),
+            range: get(0x14),
+            accel: [signed(0x2C), signed(0x30)],
+            accel_after: get(0x3C),
+            gravity: [signed(0x1C), signed(0x20)],
+            is_ghost: row[0x9B] & 1 != 0,
             spread_time: get(0x4C),
             count: (i16_at(row, 0x80).unwrap_or(1) as u16).clamp(1, 64),
             angle: angle(0x84),

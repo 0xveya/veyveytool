@@ -1,4 +1,5 @@
 use super::*;
+use veyveytool_params::Flight;
 
 pub(super) const AMBER: [u8; 3] = [255, 176, 32];
 /// Bullets take the color of what they deal, like their effects.
@@ -63,8 +64,45 @@ fn grown(node: &veyveytool_params::BulletNode, age: f32) -> f32 {
     }
 }
 
-fn is_moving(node: &veyveytool_params::BulletNode) -> bool {
-    node.flight.speed > 0.0 || node.flight.speed_max > 0.0
+/// Whether it ever leaves the place where it was created.
+fn is_moving(flight: &Flight) -> bool {
+    let pushes = flight.accel.into_iter().chain(flight.gravity);
+    let is_pushed = flight.speed > 0.0 || pushes.into_iter().any(|by| by > 0.0);
+    flight.speed_min > 0.0 || flight.speed_max > 0.0 && is_pushed
+}
+
+/// Where a bullet that is fired from `from` toward `dir` is at each time of its flight, with
+/// the ground at y = 0. The last time is when it ends, at the latest after `life` seconds.
+fn way(flight: &Flight, from: Vec3, dir: Vec3, life: f32) -> Vec<(f32, Vec3)> {
+    const DT: f32 = 1.0 / 120.0;
+    let mut path = vec![(0.0, from)];
+    if !is_moving(flight) {
+        path.push((life, from));
+        return path;
+    }
+    let capped = |speed: f32| speed.min(flight.speed_max).max(flight.speed_min);
+    let (mut at, mut travelled) = (from, 0.0);
+    let (mut heading, mut speed) = (dir, capped(flight.speed));
+    let steps = (life / DT).ceil() as usize;
+    for step in 1..=steps {
+        let t = step as f32 * DT;
+        let phase = usize::from(travelled >= flight.range);
+        if t > flight.accel_after {
+            speed = capped(speed + flight.accel[phase] * DT);
+        }
+        let pulled = heading * speed + Vec3::NEG_Y * flight.gravity[phase] * DT;
+        speed = capped(pulled.length());
+        heading = pulled.normalize_or(heading);
+        let next = at + heading * speed * DT;
+        travelled += speed * DT;
+        if !flight.is_ghost && next.y <= 0.0 && heading.y < 0.0 {
+            path.push((t, Vec3::new(next.x, 0.0, next.z)));
+            return path;
+        }
+        at = next;
+        path.push((t, at));
+    }
+    path
 }
 
 /// What a bullet looks like without the game's effects.
@@ -177,40 +215,8 @@ pub(super) fn fly(
         } else {
             yaw * aim.dir
         };
-        // Step the flight: speed ramps to its maximum, the bullet ends at
-        // its life, its distance or the ground.
-        const DT: f32 = 1.0 / 120.0;
-        let mut at = p;
-        let mut path = vec![(0.0f32, p)];
-        let mut travelled = 0.0;
-        let mut t = 0.0;
-        let mut ended = life;
-        while t < life {
-            let speed = if f.accel_time > 0.0 {
-                f.speed + (f.speed_max - f.speed) * (t / f.accel_time).min(1.0)
-            } else {
-                f.speed
-            };
-            if speed <= 0.0 {
-                break;
-            }
-            let step = speed * DT;
-            let next = at + dir * step;
-            t += DT;
-            travelled += step;
-            if next.y <= 0.0 && dir.y < 0.0 {
-                at = Vec3::new(next.x, 0.0, next.z);
-                path.push((t, at));
-                ended = t;
-                break;
-            }
-            at = next;
-            path.push((t, at));
-            if f.dist > 0.0 && travelled >= f.dist {
-                ended = t;
-                break;
-            }
-        }
+        let path = way(&f, p, dir, life);
+        let (ended, at) = path[path.len() - 1];
         out.work += path.len();
         let position = |when: f32| {
             let passed = path.partition_point(|(t, _)| *t <= when);
@@ -218,7 +224,7 @@ pub(super) fn fly(
         };
         // Explosions linger a moment so short ones can be seen; projectiles
         // are gone when they land.
-        let moving = is_moving(node);
+        let moving = is_moving(&f);
         let linger = if moving { 0.0 } else { LINGER };
         if (!harmless || f.sfx > 0) && age <= ended + linger {
             out.shots.push(Shot {
@@ -271,5 +277,115 @@ pub(super) fn fly(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bullets_go_as_far_as_in_recorded_fights() {
+        let up = Vec3::Y;
+        let slanted = Vec3::new(-0.87, 0.48, 0.1).normalize();
+        let bullets = [
+            // Malenia's flower (2120293), whose top speed is 0, stays where it blooms.
+            (
+                Flight {
+                    speed: 8.0,
+                    speed_max: 0.0,
+                    range: 999.0,
+                    ..Flight::default()
+                },
+                Vec3::NEG_Y,
+                6.5,
+                0.0,
+            ),
+            // Morgott's 2110155 goes on when it is out of range.
+            (
+                Flight {
+                    speed: 20.0,
+                    speed_min: 10.0,
+                    speed_max: 120.0,
+                    range: 20.0,
+                    ..Flight::default()
+                },
+                Vec3::X,
+                1.49,
+                29.9,
+            ),
+            // His 2110254 gets slower as it goes up.
+            (
+                Flight {
+                    speed: 20.0,
+                    range: 99999.0,
+                    gravity: [15.0; 2],
+                    ..Flight::default()
+                },
+                up,
+                0.5,
+                8.0,
+            ),
+            // Maliketh's 2130050 gets slower only when it is out of range.
+            (
+                Flight {
+                    speed: 4.0,
+                    speed_max: 60.0,
+                    range: 1.0,
+                    accel: [0.0, -10.0],
+                    ..Flight::default()
+                },
+                up,
+                0.5,
+                1.7,
+            ),
+            // The Fire Giant's 4760280 gets faster after a while.
+            (
+                Flight {
+                    speed: 5.0,
+                    speed_min: 5.0,
+                    speed_max: 10.0,
+                    range: 100.0,
+                    accel: [2.0, -2.0],
+                    accel_after: 0.2,
+                    gravity: [1.0, 6.0],
+                    ..Flight::default()
+                },
+                slanted,
+                0.7,
+                3.6,
+            ),
+        ];
+        for (flight, dir, life, far) in bullets {
+            let from = Vec3::Y;
+            let path = way(&flight, from, dir, life);
+            let (ended, at) = path[path.len() - 1];
+            assert!((ended - life).abs() < 0.02, "{flight:?} ended at {ended}");
+            assert!((at.distance(from) - far).abs() < 0.2, "{flight:?} at {at}");
+        }
+    }
+
+    #[test]
+    fn a_fall_is_no_faster_than_the_top_speed() {
+        // The Fire Giant's 4760291, which lands in the end.
+        let flight = Flight {
+            speed: 10.0,
+            speed_min: 15.0,
+            speed_max: 15.0,
+            range: 40.0,
+            gravity: [15.0; 2],
+            ..Flight::default()
+        };
+        let from = Vec3::Y * 100.0;
+        let ends = |flight| way(&flight, from, Vec3::X, 20.0).pop().unwrap();
+        // It takes most of the 6.7 s that a straight fall with 15 m/s does.
+        let (ended, at) = ends(flight);
+        assert!(at.y == 0.0 && (6.7..8.5).contains(&ended), "{ended}");
+        // Nothing stops one that goes through the ground.
+        let (ended, at) = ends(Flight {
+            is_ghost: true,
+            ..flight
+        });
+        assert!(at.y < -100.0 && ended > 19.9);
     }
 }
