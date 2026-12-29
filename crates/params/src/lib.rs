@@ -277,14 +277,27 @@ pub struct Flight {
     pub is_ghost: bool,
     /// Seconds to grow from `radius` to `radius_max` (`spreadTime`).
     pub spread_time: f32,
-    /// Bullets fired at once (`numShoot`), fanned `angle + i * angle_step`
-    /// degrees around the vertical.
+    /// Whether it is fired level, whatever the direction it comes from (an `EmittePosType` of
+    /// 2).
+    pub is_level: bool,
+    /// It is fired at the target, but at most this many degrees away from the direction it
+    /// comes from (`lockShootLimitAng`). At 0 it isn't aimed.
+    pub aim_limit: f32,
+    /// How far above the chest of the target it aims, in meters (`targetYOffsetRange`).
+    pub aim_above: f32,
+    /// Bullets fired at once (`numShoot`). They are turned to the right by `angle` (`shootAngle`)
+    /// and up by `pitch` (`shootAngleXZ`), and each of them by another `angle_step` and
+    /// `pitch_step` (`shootAngleInterval`, `shootAngleXInterval`), in degrees.
     pub count: u16,
     pub angle: f32,
     pub angle_step: f32,
-    /// Degrees up from level it is fired at (`shootAngleXZ`, negative is
-    /// down); 0 keeps the dummy poly's own direction.
     pub pitch: f32,
+    pub pitch_step: f32,
+    /// How many degrees there are between the outermost directions that chance can turn it to,
+    /// to the side and up (`shootAngleYMaxRandom`, `shootAngleXMaxRandom`).
+    pub scatter: [f32; 2],
+    /// Whether what it leaves behind starts as fast as it was (`isInheritSpeedToChild`).
+    pub passes_speed: bool,
     /// Seconds between bullets created along the flight (mean of
     /// `intervalCreateTimeMin/Max`); 0 = none.
     pub interval: f32,
@@ -305,10 +318,16 @@ impl Default for Flight {
             gravity: [0.0; 2],
             is_ghost: false,
             spread_time: 0.0,
+            is_level: false,
+            aim_limit: 0.0,
+            aim_above: 0.0,
             count: 1,
             angle: 0.0,
             angle_step: 0.0,
             pitch: 0.0,
+            pitch_step: 0.0,
+            scatter: [0.0; 2],
+            passes_speed: false,
             interval: 0.0,
             sfx: 0,
         }
@@ -779,6 +798,10 @@ impl GameParams {
         };
         let signed = |at| f32_at(row, at).filter(|v| v.is_finite()).unwrap_or(0.0);
         let angle = |at| i16_at(row, at).unwrap_or(0) as f32;
+        // `EmittePosType`, where it is created. Only what comes from a point of the shooter's
+        // body or from around the target is aimed.
+        let place = row[0x9A] >> 3 & 7;
+        let is_aimed = matches!(place, 0 | 2 | 4);
         Flight {
             life: get(0x10),
             speed: get(0x28),
@@ -790,10 +813,16 @@ impl GameParams {
             gravity: [signed(0x1C), signed(0x20)],
             is_ghost: row[0x9B] & 1 != 0,
             spread_time: get(0x4C),
+            is_level: place == 2,
+            aim_limit: if is_aimed { f32::from(row[0x91]) } else { 0.0 },
+            aim_above: signed(0xA0),
             count: (i16_at(row, 0x80).unwrap_or(1) as u16).clamp(1, 64),
             angle: angle(0x84),
             angle_step: angle(0x86),
-            pitch: row.get(0x90).map_or(0.0, |b| *b as i8 as f32),
+            pitch: f32::from(row[0x90] as i8),
+            pitch_step: angle(0x88),
+            scatter: [get(0xA4), get(0xA8)],
+            passes_speed: row[0xC3] & 1 != 0,
             interval: (get(0xB0) + get(0xB4)) / 2.0,
             sfx: i32_at(row, 0x04).filter(|id| *id > 0).unwrap_or(0),
         }

@@ -210,6 +210,14 @@ impl Single {
         rows
     }
 
+    /// How far away from the boss the player usually was when it began, in metres.
+    pub fn away(&self) -> Option<f32> {
+        let tries = self.tries.iter().chain(&self.broken);
+        let mut away: Vec<f32> = tries.filter_map(|one| Some(one.start.spot?.0)).collect();
+        away.sort_by(f32::total_cmp);
+        away.get(away.len() / 2).copied()
+    }
+
     /// The number of its animation in the phase in which the most of it can hit, out of those
     /// in which it came. Of several it is the one in which it came the most.
     pub fn fullest(&self) -> i32 {

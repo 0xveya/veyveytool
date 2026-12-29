@@ -185,13 +185,17 @@ fn reach(
     event: &Event,
     variation: i32,
 ) -> Vec<f32> {
+    use crate::model::Target;
     use veyveytool_viewport::glam::Vec3Swizzles;
+    // Wherever the player is, it is shot at them. It gets the farthest when that is far away.
+    let target = Target::Ahead(100.);
     reaches(event.start, |time| {
         let out = model.active_at(
             std::slice::from_ref(event),
             Some(motion),
             time,
             Some(variation),
+            target,
             None,
         );
         let bones = std::cell::LazyCell::new(|| model.rig.bones_at(Some(motion), time));

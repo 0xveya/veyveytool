@@ -79,10 +79,16 @@ fn is_moving(flight: &Flight) -> bool {
     flight.speed_min > 0.0 || flight.speed_max > 0.0 && is_pushed
 }
 
-/// Where a bullet of this size that is fired from `from` toward `dir` is at each time of its
-/// flight, with the ground at y = 0. The last time is when it ends, at the latest after `life`
-/// seconds.
-fn way(flight: &Flight, radius: f32, from: Vec3, dir: Vec3, life: f32) -> Vec<(f32, Vec3)> {
+/// Where a bullet of this size that is fired from `from` toward `dir` with a speed is at each
+/// time of its flight, with the ground at y = 0. The last time is when it ends, at the latest
+/// after `life` seconds.
+fn way(
+    flight: &Flight,
+    radius: f32,
+    from: Vec3,
+    (dir, speed): (Vec3, f32),
+    life: f32,
+) -> Vec<(f32, Vec3)> {
     const DT: f32 = 1.0 / 120.0;
     /// What is on the ground from the start is there for one frame of the game.
     const FRAME: f32 = 1.0 / 30.0;
@@ -94,7 +100,7 @@ fn way(flight: &Flight, radius: f32, from: Vec3, dir: Vec3, life: f32) -> Vec<(f
     }
     let capped = |speed: f32| speed.min(flight.speed_max).max(flight.speed_min);
     let (mut at, mut travelled) = (from, 0.0);
-    let (mut heading, mut speed) = (dir, capped(flight.speed));
+    let (mut heading, mut speed) = (dir, capped(speed));
     let steps = (life / DT).ceil() as usize;
     for step in 1..=steps {
         let t = step as f32 * DT;
@@ -166,20 +172,90 @@ impl Volley {
     }
 }
 
-/// Simulate bullet `index` of `tree` fired from `p` toward `dir` `age`
-/// seconds ago (clip space, ground at y = 0), with the bullets it creates.
-/// The direction a bullet is fired in, and the enemy's facing when the
-/// dummy poly points straight up or down.
+/// How high above the ground bullets are aimed at someone, in meters. In recorded fights they
+/// are off by the least with this.
+const CHEST: f32 = 1.0;
+
+/// Who fires a bullet at whom.
 #[derive(Clone, Copy)]
 pub(super) struct Aim {
-    pub(super) dir: Vec3,
+    /// Where the shooter looks.
     pub(super) facing: Vec3,
+    /// Where the target stands.
+    pub(super) target: Vec3,
 }
 
+/// How a bullet comes to be.
+#[derive(Clone, Copy)]
+pub(super) struct Launch {
+    from: Vec3,
+    /// From someone who looks along -z to its direction.
+    turn: Quat,
+    /// `None` for its own.
+    speed: Option<f32>,
+}
+
+impl Launch {
+    pub(super) fn new(from: Vec3, dir: Vec3) -> Self {
+        Self {
+            from,
+            turn: turned(dir),
+            speed: None,
+        }
+    }
+
+    /// How a bullet of this kind is turned before its own angles are added.
+    fn aimed(&self, flight: &Flight, aim: Aim) -> Quat {
+        let mut dir = self.turn * Vec3::NEG_Z;
+        if flight.is_level {
+            dir = Vec3::new(dir.x, 0.0, dir.z);
+            // Falling or rising bullets have no such direction.
+            dir = if dir.length() > 0.02 {
+                dir.normalize()
+            } else {
+                aim.facing
+            };
+        }
+        if flight.aim_limit > 0.0 {
+            let target = aim.target + Vec3::Y * (CHEST + flight.aim_above);
+            let to = (target - self.from).normalize_or(dir);
+            let limit = flight.aim_limit.to_radians();
+            dir = if dir.angle_between(to) > limit {
+                let around = dir.cross(to).normalize_or(Vec3::Y);
+                Quat::from_axis_angle(around, limit) * dir
+            } else {
+                to
+            };
+        }
+        if flight.is_level || flight.aim_limit > 0.0 {
+            turned(dir)
+        } else {
+            self.turn
+        }
+    }
+}
+
+/// Turns someone who looks along -z to a direction, without leaning them to a side.
+fn turned(dir: Vec3) -> Quat {
+    let yaw = (-dir.x).atan2(-dir.z);
+    let pitch = dir.y.atan2(dir.x.hypot(dir.z));
+    Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch)
+}
+
+/// Where between the outermost directions a shot of a volley goes, to the right and up, from
+/// -0.5 to 0.5. The game leaves it to chance. Here they are spread evenly, the first one in the
+/// middle, and always the same.
+fn scattered(shot: u16) -> [f32; 2] {
+    // The two numbers fill a square the most evenly.
+    [0.754_877_7, 0.569_840_3].map(|step: f32| (0.5 + f32::from(shot) * step).fract() - 0.5)
+}
+
+/// Simulates bullet `index` of `tree` some seconds after its `launch`, with all bullets that it
+/// leaves behind. The ground is at y = 0.
 pub(super) fn fly(
     tree: &[veyveytool_params::BulletNode],
     index: usize,
-    p: Vec3,
+    launch: Launch,
     aim: Aim,
     age: f32,
     depth: usize,
@@ -200,39 +276,44 @@ pub(super) fn fly(
         .filter(|(_, child)| child.parent == Some(index))
         .filter_map(|(i, child)| Some((child.via?, i)))
         .collect();
-    let along = children.iter().any(|(via, _)| *via == BulletChild::Along);
     let life = if f.life > 0.0 { f.life.min(20.0) } else { 1.0 };
-    let level = {
-        let flat = Vec3::new(aim.dir.x, 0.0, aim.dir.z);
-        if flat.length() > 0.2 {
-            flat.normalize()
-        } else {
-            Vec3::new(aim.facing.x, 0.0, aim.facing.z).normalize_or(Vec3::NEG_Z)
-        }
-    };
+    let aimed = launch.aimed(&f, aim);
     for shot in 0..f.count {
         if out.full() {
             return;
         }
-        // Fanned clockwise around the vertical (as `player_position`), then
-        // pitched. A fan or a wave leaving bullets behind runs level.
-        let yaw = veyveytool_viewport::glam::Quat::from_rotation_y(
-            (f.angle + f.angle_step * shot as f32).to_radians(),
-        );
-        let dir = if f.pitch != 0.0 {
-            let (up, out) = f.pitch.to_radians().sin_cos();
-            (yaw * level) * out + Vec3::Y * up
-        } else if along || f.count > 1 {
-            yaw * level
-        } else {
-            yaw * aim.dir
-        };
-        let path = way(&f, node.radius, p, dir, life);
-        let (ended, at) = path[path.len() - 1];
+        let nth = f32::from(shot);
+        let [side, up] = scattered(shot);
+        let right = f.angle + f.angle_step * nth + f.scatter[0] * side;
+        let up = f.pitch + f.pitch_step * nth + f.scatter[1] * up;
+        let turn = aimed
+            * Quat::from_rotation_y(right.to_radians())
+            * Quat::from_rotation_x(up.to_radians());
+        let dir = turn * Vec3::NEG_Z;
+        let start = (dir, launch.speed.unwrap_or(f.speed));
+        let path = way(&f, node.radius, launch.from, start, life);
+        let ended = path[path.len() - 1].0;
         out.work += path.len();
-        let position = |when: f32| {
+        let last = |when: f32| {
             let passed = path.partition_point(|(t, _)| *t <= when);
-            path[passed.saturating_sub(1)].1
+            passed.saturating_sub(1)
+        };
+        let position = |when: f32| path[last(when)].1;
+        // What it leaves behind goes on the same way, also when it fell.
+        let leaves = |when: f32| {
+            let last = last(when).max(1);
+            let ((before, from), (at, to)) = (path[last - 1], path[last]);
+            let velocity = (to - from) / (at - before).max(1e-6);
+            let heading = if f.speed > 0.0 {
+                velocity.normalize_or(dir)
+            } else {
+                dir
+            };
+            Launch {
+                from: position(when),
+                turn: Quat::from_rotation_arc(dir, heading) * turn,
+                speed: f.passes_speed.then(|| velocity.length()),
+            }
         };
         // Explosions linger a moment so short ones can be seen; projectiles
         // are gone when they land.
@@ -249,7 +330,7 @@ pub(super) fn fly(
                     } else {
                         1.0 - (age - ended) / linger
                     },
-                    from: moving.then_some(p),
+                    from: moving.then_some(launch.from),
                 },
                 // Markers that carry no attack show only their effect.
                 volume: !harmless,
@@ -264,8 +345,8 @@ pub(super) fn fly(
                     fly(
                         tree,
                         *child,
-                        at,
-                        Aim { dir, ..aim },
+                        leaves(ended),
+                        aim,
                         age - ended,
                         depth + 1,
                         out,
@@ -275,15 +356,7 @@ pub(super) fn fly(
                     let every = if f.interval > 0.0 { f.interval } else { 0.1 };
                     let mut when = every;
                     while when <= ended.min(age) && !out.full() {
-                        fly(
-                            tree,
-                            *child,
-                            position(when),
-                            Aim { dir, ..aim },
-                            age - when,
-                            depth + 1,
-                            out,
-                        );
+                        fly(tree, *child, leaves(when), aim, age - when, depth + 1, out);
                         when += every;
                     }
                 }
@@ -295,6 +368,156 @@ pub(super) fn fly(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::tests::node;
+    use veyveytool_params::{BulletChild, BulletNode};
+
+    /// What there is of a bullet of someone who looks along -z some seconds after it was fired
+    /// 3 m above the ground.
+    fn fired(tree: &[BulletNode], target: Vec3, age: f32) -> Vec<Shot> {
+        let aim = Aim {
+            facing: Vec3::NEG_Z,
+            target,
+        };
+        let launch = Launch::new(Vec3::Y * 3.0, Vec3::NEG_Z);
+        let mut out = Volley::default();
+        fly(tree, 0, launch, aim, age, 0, &mut out);
+        out.shots
+    }
+
+    /// How far to the right and up the shots of a bullet go, in whole degrees.
+    fn ways(shots: &[Shot]) -> Vec<[f32; 2]> {
+        let ways = shots.iter().map(|shot| {
+            let dir = shot.dir;
+            [(-dir.x).atan2(-dir.z), dir.y.asin()].map(|angle| angle.to_degrees().round())
+        });
+        ways.collect()
+    }
+
+    #[test]
+    fn a_shot_goes_at_the_player_as_far_as_it_can_be_turned() {
+        // Maliketh's 2110101.
+        let shot = |aim_limit| {
+            let flight = Flight {
+                life: 1.0,
+                speed: 40.0,
+                aim_limit,
+                ..Flight::default()
+            };
+            [node(1, None, None, 0.1, flight)]
+        };
+        let way = |limit, target| ways(&fired(&shot(limit), target, 0.01))[0];
+        // From 3 m to the chest, 2 m away.
+        let ahead = Vec3::new(0.0, 0.0, -2.0);
+        assert_eq!(way(60.0, ahead), [0.0, -45.0]);
+        assert_eq!(way(40.0, ahead), [0.0, -40.0]);
+        // Far away at the right, where it goes nearly level.
+        assert_eq!(way(40.0, Vec3::X * -500.0), [40.0, 0.0]);
+        assert_eq!(way(0.0, ahead), [0.0, 0.0]);
+    }
+
+    #[test]
+    fn volleys_spread_as_in_recorded_fights() {
+        // Morgott's 2130197.
+        let fan = Flight {
+            life: 1.0,
+            speed: 20.0,
+            count: 5,
+            angle: -80.0,
+            angle_step: 24.0,
+            pitch: 50.0,
+            pitch_step: -18.0,
+            ..Flight::default()
+        };
+        let fan = [node(1, None, None, 0.5, fan)];
+        let recorded = [[-80, 50], [-56, 32], [-32, 14], [-8, -4], [16, -22]];
+        let recorded = recorded.map(|way| way.map(|angle| angle as f32));
+        assert_eq!(ways(&fired(&fan, Vec3::ZERO, 0.01)), recorded);
+        // Maliketh's 2110480 goes up to half of its 55 degrees to every side.
+        let cloud = Flight {
+            life: 1.0,
+            speed: 40.0,
+            count: 25,
+            scatter: [55.0; 2],
+            ..Flight::default()
+        };
+        let cloud = ways(&fired(&[node(1, None, None, 0.1, cloud)], Vec3::ZERO, 0.01));
+        for along in [0, 1] {
+            let angles = || cloud.iter().map(|way| way[along]);
+            let (least, most) = (angles().fold(0., f32::min), angles().fold(0., f32::max));
+            assert!((-28. ..=-20.).contains(&least) && (20. ..=28.).contains(&most));
+        }
+    }
+
+    #[test]
+    fn what_a_bullet_leaves_goes_on_where_it_went() {
+        let after = |parent: Flight, child: Flight, age| {
+            let child = Flight {
+                life: 1.0,
+                sfx: 1,
+                is_ghost: true,
+                ..child
+            };
+            let tree = [
+                node(1, None, None, 0.1, parent),
+                node(2, Some(BulletChild::OnHit), Some(0), 0.1, child),
+            ];
+            let mut shots = fired(&tree, Vec3::ZERO, parent.life + age);
+            shots.retain(|shot| shot.effect == 1);
+            shots
+        };
+        // Morgott's 2130061 make a level ring around the 2130060 that went straight up.
+        let up = Flight {
+            life: 0.5,
+            speed: 2.0,
+            pitch: 90.0,
+            ..Flight::default()
+        };
+        let ring = Flight {
+            speed: 20.0,
+            count: 5,
+            angle: 90.0,
+            pitch: -90.0,
+            pitch_step: 72.0,
+            ..Flight::default()
+        };
+        let mut around = ways(&after(up, ring, 0.01));
+        around.sort_by(|one, other| one[0].total_cmp(&other[0]));
+        let sides = [-144., -72., 0., 72., 144.];
+        assert_eq!(around, sides.map(|side| [side, 0.]));
+        // The Fire Giant's 4760096 are fired level, though the 4760095 before them fell.
+        let falls = Flight {
+            life: 0.15,
+            speed: 0.1,
+            speed_max: 999.0,
+            range: 999.0,
+            gravity: [999.0; 2],
+            ..Flight::default()
+        };
+        let level = |is_level| Flight {
+            speed: 90.0,
+            pitch: 25.0,
+            is_level,
+            ..Flight::default()
+        };
+        assert_eq!(ways(&after(falls, level(true), 0.01)), [[0., 25.]]);
+        assert_eq!(ways(&after(falls, level(false), 0.01))[0][1], -65.);
+        // Maliketh's 2110255 go on as fast as the 2110254 are after half a second, 12.5 m/s.
+        let slows = |passes_speed| Flight {
+            gravity: [15.0; 2],
+            range: 999.0,
+            speed: 20.0,
+            passes_speed,
+            ..up
+        };
+        let goes = Flight {
+            speed: 20.0,
+            ..Flight::default()
+        };
+        let far = |parent, age| after(parent, goes, age)[0].blast.center.y;
+        let speed = |parent| (far(parent, 0.8) - far(parent, 0.3)) / 0.5;
+        assert!((speed(slows(true)) - 12.5).abs() < 0.5);
+        assert!((speed(slows(false)) - 20.).abs() < 0.5);
+    }
 
     #[test]
     fn bullets_go_as_far_as_in_recorded_fights() {
@@ -370,7 +593,7 @@ mod tests {
         ];
         for (flight, dir, life, far) in bullets {
             let from = Vec3::Y;
-            let path = way(&flight, 0.5, from, dir, life);
+            let path = way(&flight, 0.5, from, (dir, flight.speed), life);
             let (ended, at) = path[path.len() - 1];
             assert!((ended - life).abs() < 0.02, "{flight:?} ended at {ended}");
             assert!((at.distance(from) - far).abs() < 0.2, "{flight:?} at {at}");
@@ -386,7 +609,7 @@ mod tests {
                 is_ghost,
                 ..Flight::default()
             };
-            let path = way(&flight, 1.0, Vec3::Y * height, Vec3::X, 0.5);
+            let path = way(&flight, 1.0, Vec3::Y * height, (Vec3::X, 0.0), 0.5);
             path[path.len() - 1].0
         };
         assert!(lasts(false, 0.8) < 0.05);
@@ -405,7 +628,11 @@ mod tests {
             ..Flight::default()
         };
         let from = Vec3::Y * 100.0;
-        let ends = |flight| way(&flight, 0.5, from, Vec3::X, 20.0).pop().unwrap();
+        let ends = |flight| {
+            way(&flight, 0.5, from, (Vec3::X, 10.0), 20.0)
+                .pop()
+                .unwrap()
+        };
         // It takes most of the 6.7 s that a straight fall with 15 m/s does.
         let (ended, at) = ends(flight);
         assert!(at.y == 0.0 && (6.7..8.5).contains(&ended), "{ended}");

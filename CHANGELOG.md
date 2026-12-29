@@ -85,6 +85,9 @@ since your build.
 - What an Elden Ring boss shoots flies the same in Boss stats and in the 3D view of Bosses
   & AI as in the game: it falls, speeds up and stops when it does there. Malenia's flower
   wasn't shown at all, and the Fire Giant's fireballs raced off at once.
+- What an Elden Ring boss shoots goes at the player, as far as it can be turned, in Boss stats
+  and in the 3D view of Bosses & AI, where that is the one you put there. It went wherever
+  the hand of the boss pointed. Volleys spread like in the game, too.
 - An explosion that waits on the ground for a while, like the marks that Morgott leaves in his
   second phase, counts in Boss stats for the attack that left it. The attack during which it
   went off got the blame.

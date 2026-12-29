@@ -1,7 +1,7 @@
 //! The animation a model plays, and what it has out while it does.
 use super::*;
 use std::sync::Weak;
-use veyveytool_inspector::model::{Active, Effects, SpriteTextures};
+use veyveytool_inspector::model::{Active, Effects, SpriteTextures, Target};
 use veyveytool_inspector::{EnemyData, Event};
 
 /// The clip that poses the model.
@@ -44,6 +44,7 @@ pub(super) struct ActiveAt {
     effects: Option<Weak<Effects>>,
     clip: Option<u64>,
     time: f32,
+    target: Target,
     hitboxes: bool,
     label: Option<String>,
 }
@@ -63,6 +64,7 @@ impl ActiveAt {
             && same(&self.effects, &other.effects)
             && self.clip == other.clip
             && self.time.to_bits() == other.time.to_bits()
+            && self.target == other.target
             && self.hitboxes == other.hitboxes
     }
 }
@@ -76,8 +78,8 @@ impl Stage {
         self.active = None;
     }
 
-    /// Puts what the clip has out on the overlay: hitboxes and projectiles, and what
-    /// `effects` there are of it. Returns what the hitboxes are.
+    /// Puts what the clip has out on the overlay: hitboxes and projectiles, some of them shot
+    /// at the `target`, and what `effects` there are of it. Returns what the hitboxes are.
     pub fn show_active(
         &mut self,
         data: &Arc<EnemyData>,
@@ -85,6 +87,7 @@ impl Stage {
         clip: &Clip,
         effects: Option<&Arc<Effects>>,
         hits: Hits,
+        target: Target,
     ) -> Option<String> {
         if let Some(effects) = effects
             && !Arc::ptr_eq(&self.overlay.sprite_textures.0, &effects.textures)
@@ -98,6 +101,7 @@ impl Stage {
             effects: effects.map(Arc::downgrade),
             clip: clip.id,
             time: clip.time,
+            target,
             hitboxes: !matches!(hits, Hits::Hidden),
             label: None,
         };
@@ -109,7 +113,8 @@ impl Stage {
             let events = events.unwrap_or_default();
             let variation = data.enemy.behavior_variation;
             let out = |events: &[Event], effects: Option<&Arc<Effects>>| {
-                active_at(events, variation, model, clip, effects.map(Arc::as_ref))
+                let effects = effects.map(Arc::as_ref);
+                active_at(events, variation, model, clip, target, effects)
             };
             let active = match hits {
                 Hits::All => out(events, effects),
@@ -140,6 +145,7 @@ fn active_at(
     variation: Option<i32>,
     model: &Model,
     clip: &Clip,
+    target: Target,
     effects: Option<&Effects>,
 ) -> Active {
     let started = Instant::now();
@@ -148,6 +154,7 @@ fn active_at(
         clip.animation.as_deref(),
         clip.time,
         variation,
+        target,
         effects,
     );
     if timing_log() {

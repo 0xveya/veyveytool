@@ -2,7 +2,9 @@
 //! of what hits.
 use std::collections::HashMap;
 
-use veyveytool_inspector::model::{Animation, Camera, Mat4, Model, Vec2, Vec3, root_motion};
+use veyveytool_inspector::model::{
+    Animation, Camera, Mat4, Model, Target, Vec2, Vec3, root_motion,
+};
 use veyveytool_inspector::{Catalog, EnemyData, Event, FirstHit};
 
 use crate::{BACKGROUND, share_of_body};
@@ -87,7 +89,8 @@ fn shapes(
     from: f32,
     variation: Option<i32>,
 ) -> Vec<Shape> {
-    let active = model.active_at(hits, Some(motion), from + 0.01, variation, None);
+    let (moment, target) = (from + 0.01, Target::USUAL);
+    let active = model.active_at(hits, Some(motion), moment, variation, target, None);
     let shapes = active.hitboxes.iter();
     shapes.map(|one| (one.dmy1, one.dmy2, one.radius)).collect()
 }
@@ -247,7 +250,9 @@ impl Path {
     ) {
         // What is out at a moment, from where the enemy began.
         let out = |time: f32| {
-            let active = model.active_at(&hit.events, Some(motion), time, variation, None);
+            let events = &hit.events;
+            let target = Target::USUAL;
+            let active = model.active_at(events, Some(motion), time, variation, target, None);
             let root = root_motion(Some(motion), time);
             let blasts = active.blasts.into_iter();
             blasts.map(move |blast| (root.transform_point3(blast.center), blast.radius))

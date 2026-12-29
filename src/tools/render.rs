@@ -119,7 +119,7 @@ pub(super) fn render_sheet(
     id: u64,
     out: &std::path::Path,
 ) -> Result<()> {
-    use veyveytool_inspector::model::{Camera, Overlay, Renderer};
+    use veyveytool_inspector::model::{Camera, Overlay, Renderer, Target, player_position};
     let model = catalog.model(data.enemy.chr)?;
     let anim = model
         .animation(data.motion(id))?
@@ -184,6 +184,7 @@ pub(super) fn render_sheet(
             Some(&anim),
             time,
             data.enemy.behavior_variation,
+            Target::At(player_position(3.0, 0.0)),
             Some(&effects),
         );
         let (hitboxes, labels) = (active.hitboxes, active.labels);

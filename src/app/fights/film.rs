@@ -10,7 +10,7 @@ use std::{cell::Cell, rc::Rc, sync::Weak};
 use veyveytool_core::fights::attacks::single::Single;
 use veyveytool_inspector::{
     Event,
-    model::{Animation, Camera, HitShape, Mat4, Model, Overlay, Trail, Vec3, root_motion},
+    model::{Animation, Camera, HitShape, Mat4, Model, Overlay, Target, Trail, Vec3, root_motion},
 };
 use veyveytool_thumbnails::{HOT, Sweep, sweeps};
 
@@ -95,6 +95,8 @@ impl Reel {
 struct Cut {
     /// What of it can hit.
     hits: Vec<Event>,
+    /// Who it is shot at.
+    target: Target,
     /// From when until when each of them hits, the first one first, with a thin line where
     /// its weapon is. Some weapons are only effects, so the model doesn't have them.
     weapons: Vec<(f32, f32, Vec<HitShape>)>,
@@ -123,7 +125,7 @@ pub(super) fn framing(camera: Camera, points: Vec<Vec3>) -> Camera {
 
 impl Cut {
     /// `camera` looks from the wanted side.
-    fn new(motion: &Motion, camera: Camera, length: f32) -> Self {
+    fn new(motion: &Motion, camera: Camera, length: f32, target: Target) -> Self {
         let hits = motion.catalog.hits(&motion.data, motion.id);
         let variation = motion.data.enemy.behavior_variation;
         let (model, animation) = (&motion.model, &motion.animation);
@@ -131,7 +133,14 @@ impl Cut {
         let weapon = |hit: &Event| {
             let one = std::slice::from_ref(hit);
             let shapes = model
-                .active_at(one, Some(animation), hit.start + 0.01, variation, None)
+                .active_at(
+                    one,
+                    Some(animation),
+                    hit.start + 0.01,
+                    variation,
+                    target,
+                    None,
+                )
                 .hitboxes;
             let line = |shape: HitShape| HitShape {
                 radius: LINE,
@@ -181,7 +190,7 @@ impl Cut {
         let near = points.iter().map(around).fold(0., f32::max) * NEARBY;
         for step in 0..=steps {
             let time = step as f32 * 0.1;
-            let out = model.active_at(&hits, Some(animation), time, variation, None);
+            let out = model.active_at(&hits, Some(animation), time, variation, target, None);
             let (root, still) = (root_motion(Some(animation), time), still(time));
             for blast in out.blasts.iter().filter(|blast| blast.from.is_none()) {
                 let center = root.transform_point3(blast.center) - still;
@@ -197,6 +206,7 @@ impl Cut {
         }
         Self {
             hits,
+            target,
             weapons,
             sweeps,
             camera: framing(camera, points),
@@ -451,7 +461,8 @@ impl Desktop {
             });
             clip_length(animations.last(), motion.animation.duration)
         });
-        self.cut_film(&motion, length, cx);
+        let target = attack.away().map_or(Target::USUAL, Target::Ahead);
+        self.cut_film(&motion, length, target, cx);
         self.read_replay(&motion, param, cx);
         let plays = self.is_film_playing();
         let film = &mut self.fights.film;
@@ -500,7 +511,7 @@ impl Desktop {
     }
 
     /// Works out what it takes to show an attack, if it is another one than before.
-    fn cut_film(&mut self, motion: &Motion, length: f32, cx: &mut Context<Self>) {
+    fn cut_film(&mut self, motion: &Motion, length: f32, target: Target, cx: &mut Context<Self>) {
         let film = &mut self.fights.film;
         if film.reel.as_ref().is_some_and(|reel| reel.is_of(motion)) {
             return;
@@ -517,7 +528,7 @@ impl Desktop {
             let (motion, cut) = cx
                 .background_executor()
                 .spawn(async move {
-                    let cut = Cut::new(&motion, camera, length);
+                    let cut = Cut::new(&motion, camera, length, target);
                     (motion, cut)
                 })
                 .await;
@@ -681,7 +692,7 @@ impl Film {
         let stage = &mut self.stage;
         // The game's effects would hide the swing.
         let hits = Hits::Of(&cut.hits);
-        stage.show_active(&motion.data, &motion.model, &clip, None, hits);
+        stage.show_active(&motion.data, &motion.model, &clip, None, hits, cut.target);
         let overlay = &mut stage.overlay;
         for hit in &mut overlay.hitboxes {
             hit.color = HOT;

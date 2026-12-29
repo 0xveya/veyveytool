@@ -230,15 +230,17 @@ impl Model {
 
     /// Everything an animation has out at `time`: attack hits on the body
     /// (red), common behaviors (violet), and bullets (amber) — fired from
-    /// their dummy poly at the moment of the event, then flying, fanning out,
-    /// leaving bullets along the way and exploding where they land, each as
-    /// big and as long as its BulletParam says.
+    /// their dummy poly at the moment of the event, many of them at the
+    /// `target`, then flying, fanning out, leaving bullets along the way and
+    /// exploding where they land, each as big and as long as its BulletParam
+    /// says.
     pub fn active_at(
         &self,
         events: &[veyveytool_tae::Event],
         animation: Option<&Animation>,
         time: f32,
         variation: Option<i32>,
+        target: Target,
         effects: Option<&Effects>,
     ) -> Active {
         let mut out = Active::default();
@@ -300,13 +302,22 @@ impl Model {
                     // clip's space (the ground is y = 0 there).
                     let bones = self.rig.bones_at(animation, e.start);
                     let then = root_motion(animation, e.start);
+                    let facing = then.transform_vector3(Vec3::NEG_Z);
+                    let target = match target {
+                        Target::At(place) => place,
+                        Target::Ahead(away) => then.transform_point3(Vec3::NEG_Z * away),
+                    };
+                    let aim = Aim { facing, target };
                     for (p, dir) in self.rig.dummy_frames(&bones, spawn % 1000) {
                         let p = then.transform_point3(p);
-                        let dir = then.transform_vector3(dir).normalize_or(Vec3::Z);
+                        let dir = if follows_dummy(e) {
+                            then.transform_vector3(dir).normalize_or(facing)
+                        } else {
+                            facing
+                        };
                         let mut volley = Volley::default();
-                        let facing = then.transform_vector3(Vec3::NEG_Z);
-                        let dir = Aim { dir, facing };
-                        fly(&tree, 0, p, dir, time - e.start, 0, &mut volley);
+                        let launch = Launch::new(p, dir);
+                        fly(&tree, 0, launch, aim, time - e.start, 0, &mut volley);
                         for (i, shot) in volley.shots.into_iter().enumerate() {
                             let mut b = shot.blast;
                             b.center = now.transform_point3(b.center);
@@ -346,6 +357,31 @@ impl Model {
     }
 }
 
+/// Whether a bullet is fired along its dummy poly instead of where the shooter looks. In Elden
+/// Ring these are breaths and the like, which come out of a moving head. No recorded fight has
+/// one of them.
+fn follows_dummy(event: &veyveytool_tae::Event) -> bool {
+    const ALONG_DUMMY: i32 = 2;
+    event.kind == 2
+        && event
+            .param_i32(3)
+            .is_some_and(|how| how & 0xff == ALONG_DUMMY)
+}
+
+/// Who an enemy shoots at.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Target {
+    /// Someone who stands there, from where the enemy was when the animation began.
+    At(Vec3),
+    /// Someone who always is this many meters straight ahead of it when it shoots.
+    Ahead(f32),
+}
+
+impl Target {
+    /// When nobody knows where they are.
+    pub const USUAL: Self = Self::Ahead(8.0);
+}
+
 /// What [`Model::active_at`] found.
 #[derive(Clone, Debug, Default)]
 pub struct Active {
@@ -372,7 +408,7 @@ mod load;
 
 mod bullets;
 pub use bullets::Volume;
-use bullets::{AMBER, Aim, Volley, bullet_labels, fly, on_body};
+use bullets::{AMBER, Aim, Launch, Volley, bullet_labels, fly, on_body};
 
 #[cfg(test)]
 mod tests {
@@ -386,7 +422,7 @@ mod tests {
         assert_eq!(animation_id("Skeleton.HKX"), None);
     }
 
-    fn node(
+    pub(super) fn node(
         bullet: i32,
         via: Option<veyveytool_params::BulletChild>,
         parent: Option<usize>,
@@ -441,10 +477,10 @@ mod tests {
             ),
         ];
         let aim = Aim {
-            dir: Vec3::NEG_Z,
             facing: Vec3::NEG_Z,
+            target: Vec3::ZERO,
         };
-        let fired = Vec3::new(1.0, 2.0, -1.0);
+        let fired = Launch::new(Vec3::new(1.0, 2.0, -1.0), Vec3::NEG_Z);
         let mut out = Volley::default();
         fly(&tree, 0, fired, aim, 0.2, 0, &mut out);
         assert_eq!(out.shots.len(), 1);
@@ -471,7 +507,8 @@ mod tests {
             },
         )];
         out = Volley::default();
-        fly(&ring, 0, Vec3::new(0.0, 1.0, 0.0), aim, 0.5, 0, &mut out);
+        let fired = Launch::new(Vec3::Y, Vec3::NEG_Z);
+        fly(&ring, 0, fired, aim, 0.5, 0, &mut out);
         assert_eq!(out.shots.len(), 4);
         for shot in &out.shots {
             let flat = Vec3::new(shot.blast.center.x, 0.0, shot.blast.center.z).length();
@@ -493,12 +530,13 @@ mod tests {
         ];
         tree[0].can_hurt = false;
         let aim = Aim {
-            dir: Vec3::NEG_Z,
             facing: Vec3::NEG_Z,
+            target: Vec3::ZERO,
         };
+        let launch = Launch::new(Vec3::Y, Vec3::NEG_Z);
         let hits = |age: f32| -> Vec<f32> {
             let mut out = Volley::default();
-            fly(&tree, 0, Vec3::Y, aim, age, 0, &mut out);
+            fly(&tree, 0, launch, aim, age, 0, &mut out);
             let shots = out.shots.iter().filter(|shot| shot.volume);
             shots.map(|shot| shot.blast.radius).collect()
         };
@@ -526,11 +564,12 @@ mod tests {
             node.hits.clear();
         }
         let aim = Aim {
-            dir: Vec3::NEG_Z,
             facing: Vec3::NEG_Z,
+            target: Vec3::ZERO,
         };
+        let launch = Launch::new(Vec3::Y, Vec3::NEG_Z);
         let mut out = Volley::default();
-        fly(&tree, 0, Vec3::Y, aim, 15.0, 0, &mut out);
+        fly(&tree, 0, launch, aim, 15.0, 0, &mut out);
         assert!(out.shots.is_empty() && out.full());
     }
 }

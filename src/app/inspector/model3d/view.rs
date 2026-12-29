@@ -2,7 +2,7 @@
 //! and labels over it.
 use super::*;
 use crate::app::stage::{Bones, Clip, Hits, Pose, clip_length, is_on_gpu};
-use veyveytool_inspector::model::{Mat4, root_motion};
+use veyveytool_inspector::model::{Mat4, Target, player_position, root_motion};
 
 fn notice(text: String) -> AnyElement {
     column().p_4().child(muted(text)).into_any_element()
@@ -156,13 +156,18 @@ impl Desktop {
         } else {
             None
         };
+        let player = &self.inspector.encounters[title].player;
+        let player = player_position(player.distance, player.angle);
+        let (root, _) = self.chain_start((title, data.enemy.chr), model, clip, cx);
+        let target = Target::At(root.inverse().transform_point3(player));
         let view = &mut self.inspector.view3d;
         let hits = if view.show_hitboxes {
             Hits::All
         } else {
             Hits::Hidden
         };
-        let label = (view.stage).show_active(data, model, clip, effects.as_ref(), hits);
+        let effects = effects.as_ref();
+        let label = (view.stage).show_active(data, model, clip, effects, hits, target);
         // Where the act on screen can be picked: the act chosen in the fight
         // tree, else the one whose attack is playing.
         let zones = self.ground_zones(title, self.inspector.encounters[title].tree.focus, clip.id);
