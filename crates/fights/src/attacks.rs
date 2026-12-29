@@ -23,6 +23,8 @@ const IN_THE_AIR: Ticks = 15 * 10_000_000;
 /// A hit can be noted this much before the part that did it, because hits have
 /// the time their frame began and animations the time it ended.
 const EARLY: Ticks = 500_000;
+/// Some hits are noted even earlier, in recorded fights by up to 0.08 s.
+const EARLIEST: Ticks = 900_000;
 
 /// A weapon or a body doesn't hit anymore this long after its swing.
 const SWUNG: Ticks = 1_000_000;
@@ -150,7 +152,8 @@ impl Moves {
         can_be_link(animation) && self.parts(animation).is_some_and(<[_]>::is_empty)
     }
 
-    /// Which swing of a part hit with `attack` that many seconds into the animation.
+    /// Which swing of a part hit with `attack` that many seconds into the animation, the
+    /// first one that can if it was too early for all of them.
     /// `None` when the part is a single swing, and for what is shot, which can still
     /// be on its way when the next one follows.
     fn swing(&self, animation: i32, part: usize, attack: u32, seconds: f32) -> Option<Swing> {
@@ -158,8 +161,10 @@ impl Moves {
             return None;
         }
         let swings = of(&self.swings, animation)?.get(part)?;
-        let hit = |swing: &Start| swing.at <= seconds && swing.attacks.contains(&attack);
-        let nth = swings.iter().rposition(hit)? + 1;
+        let has = |swing: &Start| swing.attacks.contains(&attack);
+        let hit = |swing: &Start| swing.at <= seconds && has(swing);
+        let last = swings.iter().rposition(hit);
+        let nth = last.or_else(|| swings.iter().position(has))? + 1;
         let of = swings.len();
         (of > 1).then_some(Swing { nth, of })
     }
@@ -419,10 +424,10 @@ pub fn tried<'a>(fight: Fight, moves: impl Fn(u32) -> Option<&'a Moves>) -> Vec<
         let Some(attacker) = contact.attacker.filter(|who| *who != PLAYER) else {
             continue;
         };
-        let begun = |threat: &Threat| threat.from <= *at + EARLY;
+        let begun = |threat: &Threat| threat.from <= *at + EARLIEST;
         // The game says which attack it was, so what was shot earlier isn't
         // blamed on what the boss does by now.
-        let last = uses.partition_point(|one| one.at <= *at + EARLY);
+        let last = uses.partition_point(|one| one.at <= *at + EARLIEST);
         let named = (0..last)
             .rev()
             .filter(|&one| uses[one].thing == attacker)
@@ -882,6 +887,21 @@ mod tests {
         );
         assert_eq!(swing(3001, 1, 40), None);
         assert_eq!(swing(3002, 5, 30), None);
+    }
+
+    #[test]
+    fn a_hit_noted_early_belongs_to_the_part_that_follows() {
+        let parts = vec![
+            window(0.2, 0.3, 20),
+            window(0.98, 1.1, 21),
+            window(1.3, 1.4, 21),
+        ];
+        let moves = Moves::new([(3000, parts)]);
+        let (events, uses) = events(&[(0, -1), (0, 3000)], &[(9, 21)]);
+        let tried = tried(fight(&events, &uses), |_| Some(&moves));
+        assert_eq!(hits(&tried), [[(0, 1, 100)]]);
+        let swing = tried[0].threats[1].hit.unwrap().swing;
+        assert_eq!(swing, Some(Swing { nth: 1, of: 2 }));
     }
 
     #[test]

@@ -75,6 +75,8 @@ since your build.
   attack, at the time of only one of them.
 - Boss stats knows when something erupts a while after the attack that left it behind,
   like Morgott's fire or the rocks of the Fire Giant, also before it ever hit you.
+- Boss stats blamed some hits that came right at the start of a swing on what the boss
+  did before it.
 - Boss stats counts attacks that it took for the link between two others, like three
   of Morgott's. Their hits went to the attack before, and what you did about that one
   was looked up seconds too late: a charged R2 could be listed as walking.
