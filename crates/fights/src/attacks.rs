@@ -13,8 +13,9 @@ use std::collections::HashMap;
 const SECOND: f32 = 10_000_000.;
 /// Stretches in which an attack can hit belong to the same part when they begin
 /// this close together, in seconds. Mostly one dodge avoids all of them. A flurry
-/// is one part as well, even when it goes on for longer than a dodge protects.
-const SAME_PART: f32 = 0.4;
+/// is one part as well, even when it goes on for longer than a dodge protects. What
+/// is shot is never the same part as a swing, because it can land much later.
+pub const SAME_PART: f32 = 0.4;
 /// Those that begin this close together are one swing, such as with both hands.
 const SAME_SWING: f32 = 0.1;
 /// A projectile hits at most this long after the act that shot it.
@@ -51,7 +52,7 @@ pub struct Window {
     /// second after `from`. What is shot flies on after `until`. Empty when it
     /// isn't known.
     pub reach: Vec<f32>,
-    /// Whether all of it is the body or the weapon of the boss, not something it shot.
+    /// Whether it is the body or the weapon of the boss, not something it shot.
     pub is_melee: bool,
 }
 
@@ -80,7 +81,6 @@ impl Window {
         }
         self.until = self.until.max(other.until);
         self.attacks.extend(other.attacks);
-        self.is_melee &= other.is_melee;
     }
 }
 
@@ -133,9 +133,10 @@ impl Moves {
     /// Seconds between the last part of an animation and when the boss can go on
     /// with another act. `None` when it can't hit.
     pub fn rest(&self, animation: i32) -> Option<f32> {
-        let last = self.parts(animation)?.last()?;
+        let parts = self.parts(animation)?.iter();
+        let last = parts.map(|part| part.until).max_by(f32::total_cmp)?;
         let over = of(&self.over, animation)?;
-        Some((over - last.until).max(0.))
+        Some((over - last).max(0.))
     }
 
     /// The parts of an animation: separate threats, each with something to avoid.
@@ -172,8 +173,17 @@ fn of<T>(known: &HashMap<i32, T>, animation: i32) -> Option<&T> {
         .or_else(|| known.get(&attack(animation)?))
 }
 
-/// The parts of an animation, each with its swings.
-fn join(mut windows: Vec<Window>) -> Vec<(Window, Vec<Start>)> {
+/// The parts of an animation in order, each with its swings.
+fn join(windows: Vec<Window>) -> Vec<(Window, Vec<Start>)> {
+    let (swung, shot) = windows.into_iter().partition(|window| window.is_melee);
+    let mut parts = join_alike(swung);
+    parts.extend(join_alike(shot));
+    parts.sort_by(|(a, _), (b, _)| a.from.total_cmp(&b.from));
+    parts
+}
+
+/// The parts of what is all swung or all shot.
+fn join_alike(mut windows: Vec<Window>) -> Vec<(Window, Vec<Start>)> {
     windows.sort_by(|a, b| a.from.total_cmp(&b.from));
     let mut parts: Vec<(Window, Vec<Start>)> = Vec::new();
     let mut last = f32::NEG_INFINITY;
@@ -206,7 +216,7 @@ pub struct Threat {
     /// Which of [`Tried::attacks`] it belongs to, and which part of that one.
     pub attack: usize,
     pub part: usize,
-    /// Whether all of it is the body or the weapon of the boss, as far as that is known.
+    /// Whether it is known to be the body or the weapon of the boss.
     pub is_melee: bool,
     pub from: Ticks,
     pub until: Ticks,
@@ -716,6 +726,28 @@ mod tests {
         assert_eq!(starts(3035), [0.4, 1.1, 2.5]);
         // Phase 2 has no windows of its own for it.
         assert_eq!(starts(1_003_029), [1.27]);
+    }
+
+    #[test]
+    fn a_swing_is_apart_from_what_it_shoots() {
+        // Morgott's a003_003009 leaves a fire behind each swing that erupts later.
+        let fire = |from| Window {
+            is_melee: false,
+            ..window(from, from + 0.1, 11)
+        };
+        let moves = Moves::new([(
+            3009,
+            vec![window(1., 1.13, 10), fire(1.03), window(2., 2.13, 10)],
+        )]);
+        let hits_at = [(19, 11), (20, 10)];
+        let (events, uses) = events(&[(0, -1), (0, 3009)], &hits_at);
+        let tried = tried(fight(&events, &uses), |_| Some(&moves)).remove(0);
+        let hits: Vec<_> = tried
+            .threats
+            .iter()
+            .map(|threat| (threat.is_melee, threat.hit.map(|hit| hit.at / TENTH)))
+            .collect();
+        assert_eq!(hits, [(true, None), (false, Some(19)), (true, Some(20))]);
     }
 
     #[test]

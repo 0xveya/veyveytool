@@ -14,7 +14,7 @@ use std::{
 };
 use veyveytool_fights::{
     Ticks,
-    attacks::Threat,
+    attacks::{SAME_PART, Threat, Window},
     player::{Did, Doing, History},
     rules::Rule,
     share::{FEWEST, Share},
@@ -50,7 +50,8 @@ pub struct Single {
     pub ended: usize,
 }
 
-/// One of the times that an attack can hit, which the player has to avoid on its own.
+/// One of the times that an attack can hit, which the player has to avoid on its own. A swing
+/// and something that is shot are one when they get to the player together.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Blow {
     /// From when until when it can hit, in seconds of the animation. For something that is
@@ -257,8 +258,7 @@ pub(super) fn singles(
 ) -> HashMap<u32, Singles> {
     let known = known.iter().map(|param| (*param, BTreeMap::new()));
     let mut found: HashMap<u32, BTreeMap<i32, Single>> = known.collect();
-    // When what was shot got to the player, for each blow of each attack.
-    let mut landed: HashMap<(u32, i32, usize), Vec<(f32, f32)>> = HashMap::new();
+    let mut pieces: HashMap<(u32, i32), Vec<Piece>> = HashMap::new();
     let mut others: HashMap<u32, usize> = HashMap::new();
     let recovery = Recovery::new(book, rules);
     for fight in fights {
@@ -310,16 +310,25 @@ pub(super) fn singles(
                 if !counts {
                     continue;
                 }
-                let one = fight.one((place, nth), played, since, &bad);
+                let mut one = fight.one((place, nth), played, since, &bad);
                 if !has_come {
                     single.broken.push(one);
                     continue;
                 }
-                for threat in threats().filter(|threat| is_shot(threat)) {
+                let pieces = pieces.entry((param, number)).or_insert_with(|| {
+                    let mut pieces = Vec::new();
+                    Piece::places(&mut pieces, moves.and_then(|moves| moves.parts(number)));
+                    pieces
+                });
+                let places = Piece::places(pieces, parts);
+                one.renumber(&places);
+                let shot = threats().filter(|threat| !threat.is_melee && threat.could_hit());
+                for threat in shot {
                     let (from, until) = threat.span();
                     let span = (one.seconds(from), one.seconds(until));
-                    let blow = (param, number, threat.part);
-                    landed.entry(blow).or_default().push(span);
+                    if let Some(place) = places.get(threat.part) {
+                        pieces[*place].landed.push(span);
+                    }
                 }
                 single.ended += usize::from(one.ended);
                 single.tries.push(one);
@@ -350,20 +359,9 @@ pub(super) fn singles(
         }
         for (number, single) in &mut attacks {
             let moves = form.and_then(|form| form.moves.as_ref());
-            let windows = moves.and_then(|moves| moves.parts(*number));
-            let whens = windows.into_iter().flatten().enumerate();
-            let whens = whens.map(|(part, window)| {
-                let landed = landed.get_mut(&(param, *number, part));
-                let when = landed.map(|times| middle(times));
-                (part, when.unwrap_or((window.from, window.until)))
-            });
-            let mut whens: Vec<(usize, (f32, f32))> = whens.collect();
-            // What was shot can get there after something that came out later.
-            whens.sort_by(|(_, a), (_, b)| a.0.total_cmp(&b.0));
-            let mut places: Vec<usize> = (0..whens.len().max(1)).collect();
-            for (place, (part, _)) in whens.iter().enumerate() {
-                places[*part] = place;
-            }
+            let mut pieces = pieces.remove(&(param, *number)).unwrap_or_default();
+            Piece::places(&mut pieces, moves.and_then(|moves| moves.parts(*number)));
+            let (whens, places) = blows(&mut pieces);
             for one in &mut single.tries {
                 one.order(&places);
                 single.hit.add(one.hit.is_some());
@@ -373,10 +371,10 @@ pub(super) fn singles(
                 hit.filter(|blow| *blow == place).count()
             };
             let blow = |place: usize| Blow {
-                when: whens.get(place).map(|(_, when)| *when),
+                when: whens.get(place).copied(),
                 hits: hits(place),
             };
-            single.blows = (0..places.len()).map(blow).collect();
+            single.blows = (0..whens.len().max(1)).map(blow).collect();
             find_alike(&mut single.tries, &mut single.broken);
         }
         let singles = Singles {
@@ -386,6 +384,70 @@ pub(super) fn singles(
         (param, singles)
     });
     lists.collect()
+}
+
+/// A part of an attack in any phase. The same attack can shoot something in one phase only, so
+/// its swings are matched by their order and so is what it shoots.
+struct Piece {
+    is_melee: bool,
+    nth: usize,
+    /// When it comes out, in seconds of the animation.
+    window: (f32, f32),
+    /// When it got to the player each time, if it was shot and they weren't too far away.
+    landed: Vec<(f32, f32)>,
+}
+
+impl Piece {
+    /// Where each part of an attack is in `known`, which gets those that are new.
+    fn places(known: &mut Vec<Self>, parts: Option<&[Window]>) -> Vec<usize> {
+        let mut seen = [0; 2];
+        let parts = parts.into_iter().flatten().map(|part| {
+            let nth = seen[usize::from(part.is_melee)];
+            seen[usize::from(part.is_melee)] += 1;
+            let same = |one: &Self| (one.is_melee, one.nth) == (part.is_melee, nth);
+            known.iter().position(same).unwrap_or_else(|| {
+                known.push(Self {
+                    is_melee: part.is_melee,
+                    nth,
+                    window: (part.from, part.until),
+                    landed: Vec::new(),
+                });
+                known.len() - 1
+            })
+        });
+        parts.collect()
+    }
+}
+
+/// When each blow of an attack comes, and which of them each of its pieces belongs to.
+fn blows(pieces: &mut [Piece]) -> (Vec<(f32, f32)>, Vec<usize>) {
+    let mut places = vec![0; pieces.len().max(1)];
+    let parts = pieces.iter_mut().enumerate().map(|(part, piece)| {
+        let landed = (!piece.landed.is_empty()).then(|| middle(&mut piece.landed));
+        (part, piece.is_melee, landed.unwrap_or(piece.window))
+    });
+    let mut parts: Vec<_> = parts.collect();
+    // What was shot can get there after something that came out later.
+    parts.sort_by(|(.., a), (.., b)| a.0.total_cmp(&b.0));
+    let mut blows: Vec<(f32, f32)> = Vec::new();
+    // The only part of the last blow so far, by whether it is melee.
+    let mut alone = None;
+    for (part, is_melee, (from, until)) in parts {
+        match blows.last_mut() {
+            Some(last)
+                if alone == Some(!is_melee) && (from - last.0 <= SAME_PART || from <= last.1) =>
+            {
+                last.1 = last.1.max(until);
+                alone = None;
+            }
+            _ => {
+                blows.push((from, until));
+                alone = Some(is_melee);
+            }
+        }
+        places[part] = blows.len() - 1;
+    }
+    (blows, places)
 }
 
 /// Whether what a part shot got to the player after it had come out.
@@ -444,14 +506,28 @@ impl Bad {
 }
 
 impl Try {
-    /// Puts the steps in the order of the blows when `places` has where each part of the attack
-    /// comes, and leaves out what followed the first hit.
+    /// Goes by the pieces of the attack from now on. `places` has the one of each part.
+    fn renumber(&mut self, places: &[usize]) {
+        let blows = self.steps.iter_mut().map(|step| &mut step.blow);
+        for blow in blows.chain(&mut self.hit) {
+            *blow = places.get(*blow).copied().unwrap_or_default();
+        }
+    }
+
+    /// Puts the steps in the order of the blows when `places` has the blow of each piece of the
+    /// attack, with one step for each, and leaves out what followed the first hit.
     fn order(&mut self, places: &[usize]) {
+        // Of two pieces that come together, the one that hit first tells what the player did,
+        // or else one that they did something about.
+        let hit = self.hit;
+        let rank = |step: &Step| (Some(step.blow) != hit, !step.what.doing.is_timed());
+        self.steps
+            .sort_by_key(|step| (places[step.blow], rank(step)));
         for step in &mut self.steps {
             step.blow = places[step.blow];
         }
-        self.steps.sort_by_key(|step| step.blow);
-        self.hit = self.hit.map(|blow| places[blow]);
+        self.steps.dedup_by_key(|step| step.blow);
+        self.hit = hit.map(|piece| places[piece]);
         if let Some(hit) = self.hit {
             self.steps.retain(|step| step.blow <= hit);
         }
@@ -796,6 +872,31 @@ pub mod tests {
     }
 
     #[test]
+    fn a_swing_and_a_shot_that_come_together_are_one_blow() {
+        let burst = Window {
+            is_melee: false,
+            ..window(1.2, 1.4)
+        };
+        let fights = [
+            // They only do something about the second one.
+            attacked(&[(22, Moves(ROLL)), (28, Moves(WALK))]),
+            // They attack during the first one, but the second one hits them afterwards.
+            attacked(&[(18, Moves(R1)), (22, Moves(WALK)), (23, Hits(1, 900))]),
+        ];
+        let moves = [(3000, vec![window(1., 1.2), burst, window(2., 2.2)])];
+        let singles = singles(&fights, &moves, &[]);
+        let single = &singles.attacks[0];
+        let hits: Vec<_> = single.blows.iter().map(|blow| blow.hits).collect();
+        assert_eq!(hits, [1, 0]);
+        assert_eq!(single.blows[0].when, Some((1., 1.4)));
+        let rows = single.rows(&[]).into_iter();
+        let rows: Vec<_> = rows
+            .map(|row| (row.what.name(), row.tries, row.hits))
+            .collect();
+        assert_eq!(rows, [("Rolled", vec![0], 0), ("Walked", vec![1], 1)]);
+    }
+
+    #[test]
     fn an_attack_is_the_same_wherever_it_comes() {
         let fight = vec![
             (10, Pick(1, 7)),
@@ -824,6 +925,30 @@ pub mod tests {
             .map(|one| (one.number, one.tries.len(), one.hit.some, one.ended))
             .collect();
         assert_eq!(all, [(3000, 3, 1, 1), (3002, 0, 0, 0), (3003, 0, 0, 0)]);
+    }
+
+    #[test]
+    fn a_later_phase_can_shoot_between_the_same_swings() {
+        let fire = Window {
+            is_melee: false,
+            ..window(1.5, 1.6)
+        };
+        let swings = [window(1., 1.2), window(2., 2.2)];
+        let [first, second] = swings.clone();
+        let moves = [
+            (3000, swings.to_vec()),
+            (1_003_000, vec![first, fire, second]),
+        ];
+        let mut later = attacked(&[(31, Hits(1, 900))]);
+        later[2] = (10, Plays(1, 1_003_000));
+        let fights = [attacked(&[(31, Hits(1, 900))]), later];
+        let singles = singles(&fights, &moves, &[]);
+        let single = &singles.attacks[0];
+        let blows = single.blows.iter();
+        let blows: Vec<_> = blows
+            .map(|blow| (blow.when.unwrap().0, blow.hits))
+            .collect();
+        assert_eq!(blows, [(1., 0), (1.5, 0), (2., 2)]);
     }
 
     #[test]

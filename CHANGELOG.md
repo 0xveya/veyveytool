@@ -70,6 +70,9 @@ since your build.
 - Boss stats no longer counts a roll, backstep or jump as a dodge when the attack
   would have missed you by more than 20 cm without it. Such a try is marked as
   "not needed".
+- Boss stats tells a swing apart from what the boss shoots with it, like the clone that
+  follows one of Malenia's slashes a second later. Both counted as one part of the
+  attack, at the time of only one of them.
 - Boss stats counts attacks that it took for the link between two others, like three
   of Morgott's. Their hits went to the attack before, and what you did about that one
   was looked up seconds too late: a charged R2 could be listed as walking.
