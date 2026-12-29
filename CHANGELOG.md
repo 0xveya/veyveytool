@@ -85,6 +85,9 @@ since your build.
 - What an Elden Ring boss shoots flies the same in Boss stats and in the 3D view of Bosses
   & AI as in the game: it falls, speeds up and stops when it does there. Malenia's flower
   wasn't shown at all, and the Fire Giant's fireballs raced off at once.
+- Boss stats knows how far the attacks of a later phase reach, so they no longer count as
+  close when you were too far away for them. So far it only knew that for attacks that look
+  different than in the first phase.
 - Boss stats blamed some hits that came right at the start of a swing on what the boss
   did before it.
 - Boss stats counts attacks that it took for the link between two others, like three

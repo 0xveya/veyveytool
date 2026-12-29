@@ -139,7 +139,7 @@ impl Catalog {
             #[cfg(feature = "viewer3d")]
             let motion = std::cell::LazyCell::new(|| {
                 let model = model.as_ref()?;
-                Some((model, model.animation(animation.id).ok()??))
+                Some((model, model.animation(animation.motion).ok()??))
             });
             let window = |event: &Event| {
                 let attacks = attacks(&params, variation, event);
