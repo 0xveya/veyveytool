@@ -11,7 +11,7 @@ use crate::{
 
 /// The version of the rules it is worked out by. It goes up whenever the same fight can get
 /// other results, so that they are worked out again.
-pub const VERSION: i64 = 3;
+pub const VERSION: i64 = 4;
 
 /// One swing of a boss, from when it began until it was over.
 #[derive(Clone, Copy, Debug, PartialEq)]

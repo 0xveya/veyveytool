@@ -2,7 +2,7 @@
 //! animation.
 //!
 //! The behaviour file of a character has modifiers that each turn some chains of bones.
-//! Events of an animation switch them on. Angles are in degrees, up and to the left from
+//! Events of an animation switch them on. Angles are in degrees, up and to the right from
 //! straight ahead.
 use glam::Vec3;
 
@@ -122,7 +122,7 @@ impl Angle {
 /// The turning of one boss over time.
 #[derive(Clone, Debug, Default)]
 pub struct Turning {
-    /// With the angles of each chain, up and to the left.
+    /// With the angles of each chain, up and to the right.
     modifiers: Vec<(Modifier, Vec<[Angle; 2]>)>,
 }
 
@@ -138,9 +138,9 @@ impl Turning {
         }
     }
 
-    /// Goes on by some seconds, with the player `up` and to the `left`, at a `time` of an
+    /// Goes on by some seconds, with the player `up` and to the `right`, at a `time` of an
     /// animation with these events.
-    pub fn step(&mut self, seconds: f32, [up, left]: [f32; 2], events: &[Event], time: f32) {
+    pub fn step(&mut self, seconds: f32, [up, right]: [f32; 2], events: &[Event], time: f32) {
         let running = || {
             let running = events
                 .iter()
@@ -172,17 +172,17 @@ impl Turning {
             let senses = |angle: f32, [plus, minus]: [f32; 2]| {
                 angle.abs() <= modifier.senses && (angle >= plus || angle <= -minus)
             };
-            let limits = limits.filter(|(_, [above, below, right, beside])| {
-                senses(up, [*above, *below]) && senses(left, [*beside, *right])
+            let limits = limits.filter(|(_, [above, below, to_right, to_left])| {
+                senses(up, [*above, *below]) && senses(right, [*to_right, *to_left])
             });
             for (chain, [upwards, sideways]) in modifier.chains.iter().zip(angles) {
-                let wanted = limits.map(|([above, below, right, beside], _)| {
+                let wanted = limits.map(|([above, below, to_right, to_left], _)| {
                     let up = up.max(-below).min(above);
-                    let left = left.max(-right).min(beside);
-                    [up, left].map(|angle| angle * chain.share)
+                    let right = right.max(-to_left).min(to_right);
+                    [up, right].map(|angle| angle * chain.share)
                 });
                 upwards.step(seconds, wanted.map(|[up, _]| up), chain.gains, holds);
-                sideways.step(seconds, wanted.map(|[_, left]| left), chain.gains, holds);
+                sideways.step(seconds, wanted.map(|[_, right]| right), chain.gains, holds);
             }
         }
     }
@@ -191,17 +191,17 @@ impl Turning {
     pub fn turns(&self) -> Vec<Turn> {
         let mut turns = Vec::new();
         for (modifier, angles) in &self.modifiers {
-            for (chain, [up, left]) in modifier.chains.iter().zip(angles) {
+            for (chain, [up, right]) in modifier.chains.iter().zip(angles) {
                 let turn = |axis, angle: &Angle| Turn {
                     first: chain.first,
                     last: chain.last,
                     axis,
                     angle: angle.now,
                 };
-                let (up, left) = (turn(Vec3::X, up), turn(Vec3::Y, left));
+                let (up, right) = (turn(Vec3::X, up), turn(Vec3::Y, right));
                 turns.extend(match modifier.is_sideways_first {
-                    true => [left, up],
-                    false => [up, left],
+                    true => [right, up],
+                    false => [up, right],
                 });
             }
         }
@@ -247,11 +247,11 @@ mod tests {
         }
     }
 
-    /// The angle to the left.
-    fn left(turning: &Turning) -> f32 {
+    /// The angle to the right.
+    fn right(turning: &Turning) -> f32 {
         let turns = turning.turns();
-        let left = turns.iter().find(|turn| turn.axis == Vec3::Y);
-        left.map_or(0., |turn| turn.angle)
+        let right = turns.iter().find(|turn| turn.axis == Vec3::Y);
+        right.map_or(0., |turn| turn.angle)
     }
 
     #[test]
@@ -261,7 +261,7 @@ mod tests {
         let mut angles = Vec::new();
         for (to, time) in [(80., 0.1), (80., 0.2), (-20., 0.3), (-20., 1.), (-20., 1.1)] {
             turning.step(FRAME, [0., to], &events, time);
-            angles.push(left(&turning));
+            angles.push(right(&turning));
         }
         // No further than 60°, half of it each time, then halfway to the other side. The
         // event is over at 1 s, and then a quarter of the way back.
@@ -272,7 +272,7 @@ mod tests {
     fn a_short_frame_turns_less() {
         let mut turning = turning([0.; 4]);
         turning.step(FRAME / 2., [0., 40.], &[on(0., 1., 0, None)], 0.1);
-        assert_eq!(left(&turning), 10.);
+        assert_eq!(right(&turning), 10.);
     }
 
     #[test]
@@ -286,7 +286,7 @@ mod tests {
         let events = [on(0., 1., 0, None), holds];
         turning.step(FRAME, [0., 40.], &events, 0.1);
         turning.step(FRAME, [0., -40.], &events, 0.2);
-        assert_eq!(left(&turning), 20.);
+        assert_eq!(right(&turning), 20.);
     }
 
     #[test]
@@ -294,21 +294,21 @@ mod tests {
         let angle = |least, to| {
             let mut turning = turning(least);
             turning.step(FRAME, [0., to], &[on(0., 1., 0, None)], 0.1);
-            left(&turning)
+            right(&turning)
         };
         assert_eq!(angle([0.; 4], 130.), 0.);
         // From 10° to the right and 30° to the left on.
         let least = [0., 0., 10., 30.];
-        assert_eq!(angle(least, 20.), 0.);
-        assert_eq!(angle(least, 40.), 20.);
-        assert_eq!(angle(least, -20.), -10.);
+        assert_eq!(angle(least, 20.), 10.);
+        assert_eq!(angle(least, -20.), 0.);
+        assert_eq!(angle(least, -40.), -20.);
     }
 
     #[test]
     fn the_event_with_the_lowest_priority_has_its_own_limits() {
         let mut turning = turning([0.; 4]);
         let events = [on(0., 1., 5, Some(50.)), on(0., 1., 2, Some(10.))];
-        turning.step(FRAME, [0., -90.], &events, 0.1);
-        assert_eq!(left(&turning), -5.);
+        turning.step(FRAME, [0., 90.], &events, 0.1);
+        assert_eq!(right(&turning), 5.);
     }
 }

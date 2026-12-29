@@ -40,7 +40,7 @@ impl Figure {
         place * Mat4::from_quat(lean)
     }
 
-    /// How far `other` is up and to the left of straight ahead, in degrees.
+    /// How far `other` is up and to the right of straight ahead, in degrees.
     fn angles_to(&self, other: Vec3) -> [f32; 2] {
         let to = self.matrix().inverse().transform_point3(other);
         let up = to.y.atan2(to.x.hypot(to.z));
@@ -211,7 +211,7 @@ pub fn swings(frames: &[Frame], files: &impl Files, mut turning: Turning) -> Vec
                         gap: None,
                         gap_to_all: f32::INFINITY,
                         gap_undodged: f32::INFINITY,
-                        angle: -boss.angles_to(frame.player.place)[1].to_radians(),
+                        angle: boss.angles_to(frame.player.place)[1].to_radians(),
                     });
                     open.push(swings.len() - 1);
                     swings.len() - 1
@@ -252,6 +252,7 @@ pub fn swings(frames: &[Frame], files: &impl Files, mut turning: Turning) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::turning::{Chain, Does, Event, Modifier};
     use std::f32::consts::{FRAC_PI_2, PI};
 
     const FRAME: Ticks = 300_000;
@@ -345,8 +346,8 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].from, found[0].until), (0, 2 * FRAME));
         near(found[0].gap, 0.5);
-        // 3 m to the right and 2 m ahead when it began.
-        near(Some(found[0].angle), 1.5f32.atan());
+        // 3 m to the left and 2 m ahead when it began.
+        near(Some(found[0].angle), -1.5f32.atan());
     }
 
     #[test]
@@ -455,17 +456,61 @@ mod tests {
 
     #[test]
     fn a_boss_sees_the_player_from_its_own_side() {
-        // It looks along `x`, so a player further along `z` is to its right.
+        // It looks along `x`, so a player further along `z` is to its left.
         let boss = Figure {
             place: Vec3::new(1., 0., 1.),
             facing: FRAC_PI_2,
             ..Figure::default()
         };
-        let [up, left] = boss.angles_to(Vec3::new(2., 0., 2.));
-        assert!(up.abs() < 1e-3 && (left + 45.).abs() < 1e-3, "{up} {left}");
-        let [up, left] = boss.angles_to(Vec3::new(2., 1., 1.));
-        assert!((up - 45.).abs() < 1e-3 && left.abs() < 1e-3, "{up} {left}");
+        let [up, right] = boss.angles_to(Vec3::new(2., 0., 2.));
+        assert!(
+            (right + 45.).abs() < 1e-3 && up.abs() < 1e-3,
+            "{up} {right}"
+        );
+        let [up, right] = boss.angles_to(Vec3::new(2., 1., 1.));
+        assert!(
+            (up - 45.).abs() < 1e-3 && right.abs() < 1e-3,
+            "{up} {right}"
+        );
         let behind = Figure { facing: PI, ..boss }.angles_to(Vec3::new(1., 0., 5.));
         assert!((behind[1].abs() - 180.).abs() < 1e-3, "{behind:?}");
+    }
+
+    #[test]
+    fn a_boss_turns_towards_the_player() {
+        // It looks along `x`, with the player 45° to its right.
+        let boss = Figure {
+            facing: FRAC_PI_2,
+            ..Figure::default()
+        };
+        let player = Vec3::new(2., 0., -2.);
+        let mut turning = Turning::new([Modifier {
+            id: 1,
+            is_sideways_first: false,
+            most: [90.; 4],
+            least: [0.; 4],
+            senses: 180.,
+            chains: vec![Chain {
+                first: 0,
+                last: 0,
+                share: 1.,
+                gains: [1.; 3],
+            }],
+        }]);
+        let switches_on = Event {
+            from: 0.,
+            until: 1.,
+            does: Does::SwitchesOn {
+                modifier: 1,
+                priority: 0,
+                most: [None; 4],
+                least: [None; 4],
+            },
+        };
+        turning.step(0.1, boss.angles_to(player), &[switches_on], 0.5);
+        let turn = turning.turns()[0];
+        let turned = Quat::from_axis_angle(turn.axis, turn.angle.to_radians()) * Vec3::NEG_Z;
+        let ahead = boss.matrix().transform_vector3(turned);
+        assert!(ahead.distance(player.normalize()) < 1e-3, "{ahead}");
     }
 }
