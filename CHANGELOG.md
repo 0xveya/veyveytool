@@ -28,6 +28,8 @@ since your build.
   how often it came and hit you, and which of its hits mostly does. Open one to see what
   you were doing at each of its hits and how often that worked. Click something you did
   to see how only those tries went on. The list of whole combos is under "Combos".
+- Attacks in Boss stats can have names, like "Tail slam" instead of 3020. They are the
+  names from Bosses & AI, so what you name on one page has its name on the other.
 - Two pictures of each attack in the list of Boss stats: how the boss winds up for it,
   at the moment that looks the least like its other attacks, and its first hit with the
   path of the weapon or of what is thrown.

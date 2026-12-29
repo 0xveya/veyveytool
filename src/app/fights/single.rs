@@ -290,6 +290,7 @@ impl Desktop {
             true => self.fights.single,
             false => self.fights.single().map(|one| one.number),
         };
+        let names = self.attack_names(context, param);
         let [sorted, few, never] = self.fights.listed_singles();
         let all = self.fights.singles().map_or(&[][..], |one| &one.attacks);
         let unseen = all.iter().filter(|one| one.tries.is_empty()).count();
@@ -297,7 +298,9 @@ impl Desktop {
         let others = self.fights.singles().map_or(0, |one| one.others);
         let line = |attack: &Single| {
             let is_chosen = chosen == Some(attack.number);
-            let line = self.single_line((context, param), attack, is_chosen, is_roomy, cx);
+            let name = names.get(&attack.number);
+            let name = name.map_or_else(|| attack.number.to_string(), String::clone);
+            let line = self.single_line((context, param), attack, name, is_chosen, is_roomy, cx);
             (is_chosen, line.into_any_element())
         };
         let mut lines: Vec<(bool, AnyElement)> = sorted.into_iter().map(line).collect();
@@ -374,6 +377,7 @@ impl Desktop {
         &self,
         (context, param): (FeatureContext, u32),
         attack: &Single,
+        name: String,
         chosen: bool,
         is_roomy: bool,
         cx: &Context<Self>,
@@ -391,7 +395,6 @@ impl Desktop {
             let both = row().flex_shrink_0().w(dp(2. * width + 4.)).gap(dp(4.));
             both.children(pictures)
         });
-        let name = number.to_string();
         let hit = attack.hit;
         let about = match hit.all {
             0 => name.clone(),
@@ -492,17 +495,13 @@ impl Desktop {
         let hit = attack.hit;
         let title = row()
             .flex_shrink_0()
+            // Typing a name takes this much.
+            .min_h(dp(32.))
             .px_3()
             .pt_2()
             .gap_2()
             .children(back)
-            .child(
-                label(number.to_string())
-                    .flex_1()
-                    .truncate()
-                    .text_size(dp(16.))
-                    .font_weight(FontWeight::SEMIBOLD),
-            )
+            .child(self.single_name(context, list.param, number, cx))
             .children((hit.all > 0).then(|| details::hit_view(hit)))
             .children(inspect);
         column()
@@ -511,6 +510,52 @@ impl Desktop {
             .child(title)
             .child(self.ways_view(attack, cx))
             .into_any_element()
+    }
+
+    /// What an attack is called, which can be changed right there.
+    fn single_name(
+        &self,
+        context: FeatureContext,
+        param: u32,
+        number: i32,
+        cx: &Context<Self>,
+    ) -> Div {
+        let mut names = self.attack_names(context, param);
+        let name = names.remove(&number);
+        let title = |text: String| {
+            let title = label(text).truncate().text_size(dp(16.));
+            title.font_weight(FontWeight::SEMIBOLD)
+        };
+        #[cfg(feature = "inspector")]
+        let edit = {
+            let row_id = format!("attack-{param}-{number}");
+            if let Some(input) = self.label_input(&row_id, cx) {
+                return input;
+            }
+            let book = self.fights.book.as_deref();
+            let wanted = book.and_then(|book| self.wanted_boss(context, book));
+            let edit = wanted
+                .and_then(|wanted| self.name_boss_attack(wanted, param, number, row_id))
+                .map(Action::Inspector);
+            edit.map(|edit| {
+                let id = "fights-name-attack";
+                let button = self.icon_button(id, "edit", "Rename", edit, true, cx);
+                button.xsmall()
+            })
+        };
+        #[cfg(not(feature = "inspector"))]
+        let edit: Option<Button> = {
+            let _ = cx;
+            None
+        };
+        let named = name.is_some();
+        row()
+            .flex_1()
+            .min_w_0()
+            .gap_2()
+            .child(title(name.unwrap_or_else(|| number.to_string())))
+            .children(named.then(|| muted(number.to_string()).flex_shrink_0().text_size(dp(13.))))
+            .children(edit)
     }
 
     /// When the attack can hit and what the player did at each blow, after the first one only
@@ -698,7 +743,8 @@ fn short_share_view(share: Share) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::nth;
+    use super::{attacks::attack_name, nth};
+    use std::collections::HashMap;
 
     #[test]
     fn places_end_like_people_say_them() {
@@ -707,5 +753,12 @@ mod tests {
             "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "111th",
         ];
         assert_eq!(said, right);
+    }
+
+    #[test]
+    fn an_attack_has_its_name_in_every_phase() {
+        let names = HashMap::from([(3039, "Riposte".to_owned())]);
+        assert_eq!(attack_name(&names, 1_003_039), "Riposte");
+        assert_eq!(attack_name(&names, 1_003_000), "Attack 3000");
     }
 }

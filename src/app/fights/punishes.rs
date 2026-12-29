@@ -518,11 +518,14 @@ impl Desktop {
                 ))
         });
         let gap = (attack.has_distances()).then(|| self.gap_setting(cx).justify_end());
-        let names = self.act_names(context, list.param);
+        let names = (
+            &self.act_names(context, list.param) as &dyn Fn(u8) -> String,
+            &self.attack_names(context, list.param),
+        );
         let table = match listed.often.is_empty() && listed.few.is_empty() {
             true => muted("Nothing tried yet").into_any_element(),
             false => self
-                .punish_table(&listed, chosen.as_ref(), parts, which, &names, cx)
+                .punish_table(&listed, chosen.as_ref(), parts, which, names, cx)
                 .into_any_element(),
         };
         div()
@@ -928,7 +931,7 @@ impl Desktop {
         chosen: Option<&Row>,
         parts: &[Part],
         which: Which,
-        act_name: &dyn Fn(u8) -> String,
+        (act_name, attack_names): (&dyn Fn(u8) -> String, &HashMap<i32, String>),
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         /// The narrowest name.
@@ -1015,7 +1018,7 @@ impl Desktop {
                 .map(|one| {
                     let name = match one.what {
                         What::Act(act) => act_name(act),
-                        What::Attack(attack) => format!("Attack {attack}"),
+                        What::Attack(attack) => attacks::attack_name(attack_names, attack),
                         What::NoAttack => "No attack".into(),
                     };
                     (name, attempts::percent(one.chance as f32), one.walks)

@@ -46,21 +46,18 @@ fn opening_view(openings: &[Opening]) -> AnyElement {
 /// Rows with something the boss or the player did, and the lines between them.
 ///
 /// `boss` names who did it, in a fight against several. `openings` are those that it
-/// left. `star` saves it.
+/// left. `star` saves it. `attack` is what an attack without an act is called.
 fn moment_view(
     moment: &Moment,
     phases: &[String],
-    act_name: &impl Fn(BossAct) -> String,
+    (act_name, attack): (&impl Fn(BossAct) -> String, Option<&str>),
     boss: Option<&str>,
     openings: &[Opening],
     star: Option<Div>,
 ) -> Div {
     let (text, color) = match moment.what {
         What::Act(act) => (act_name(act), TEXT.get()),
-        What::Attack(animation) => {
-            let number = veyveytool_fights::uses::attack(animation).unwrap_or(animation);
-            (format!("Attack {number}"), TEXT.get())
-        }
+        What::Attack(_) => (attack.unwrap_or_default().to_owned(), TEXT.get()),
         What::Stagger(_) => ("Staggered".into(), MUTED.get()),
         What::Pause => ("No attack".into(), MUTED.get()),
         What::Phase(phase) => {
@@ -170,6 +167,33 @@ impl Desktop {
         )
     }
 
+    /// What the attacks without an act are called, by the places of their moments.
+    fn lone_attacks(
+        &self,
+        context: FeatureContext,
+        entry: &Entry,
+        moments: &[Moment],
+    ) -> HashMap<usize, String> {
+        let bosses: HashMap<u32, u32> = entry.story.bosses().collect();
+        let mut names: HashMap<u32, HashMap<i32, String>> = HashMap::new();
+        let mut called = HashMap::new();
+        for (place, moment) in moments.iter().enumerate() {
+            let What::Attack(animation) = moment.what else {
+                continue;
+            };
+            let by = moment.used.and_then(|used| entry.story.uses.get(used));
+            let param = by.and_then(|by| bosses.get(&by.thing)).copied();
+            let param = param.unwrap_or_default();
+            let list = self.fights.list_of(param);
+            let param = list.map_or(param, |list| list.param);
+            let names = names
+                .entry(param)
+                .or_insert_with(|| self.attack_names(context, param));
+            called.insert(place, attacks::attack_name(names, animation));
+        }
+        called
+    }
+
     pub(super) fn recorded_fight_view(
         &mut self,
         context: FeatureContext,
@@ -187,6 +211,7 @@ impl Desktop {
             return div().into_any_element();
         };
         let act_name = self.all_act_names(context);
+        let attacks = self.lone_attacks(context, &entry, &fight.moments);
         let bosses: HashMap<u32, String> = self.boss_names().into_iter().collect();
         let boss = move |state: &FightsState, param| {
             let list = state.list_of(param).filter(|_| bosses.len() > 1)?;
@@ -274,24 +299,24 @@ impl Desktop {
                             }
                             _ => &[],
                         };
-                        moment_view(moment, &phases, &act_name, boss.as_deref(), openings, star)
-                            .group("fight-moment")
-                            .id(place)
-                            .h(dp(28.))
-                            .when(place % 2 == 1, |s| s.bg(SURFACE.rgb()))
-                            .when(is_chosen, |s| s.bg(rgba((accent << 8) | 0x1c)))
-                            .when(asked == Some(place), |s| s.bg(rgba((accent << 8) | 0x40)))
-                            .when_some(act, |s, act| {
-                                s.cursor_pointer().hover(|s| s.bg(HOVER.rgb())).on_click(
-                                    cx.listener(move |this, _, window, cx| {
-                                        this.action(
-                                            Action::Fights(Edit::AttackOf(act)),
-                                            window,
-                                            cx,
-                                        );
-                                    }),
-                                )
-                            })
+                        {
+                            let attack = attacks.get(&place).map(String::as_str);
+                            let names = (&act_name, attack);
+                            moment_view(moment, &phases, names, boss.as_deref(), openings, star)
+                        }
+                        .group("fight-moment")
+                        .id(place)
+                        .h(dp(28.))
+                        .when(place % 2 == 1, |s| s.bg(SURFACE.rgb()))
+                        .when(is_chosen, |s| s.bg(rgba((accent << 8) | 0x1c)))
+                        .when(asked == Some(place), |s| s.bg(rgba((accent << 8) | 0x40)))
+                        .when_some(act, |s, act| {
+                            s.cursor_pointer()
+                                .hover(|s| s.bg(HOVER.rgb()))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.action(Action::Fights(Edit::AttackOf(act)), window, cx);
+                                }))
+                        })
                     })
                     .collect::<Vec<_>>()
             }),

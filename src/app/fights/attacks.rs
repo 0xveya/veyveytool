@@ -122,6 +122,13 @@ pub(super) fn share_view(share: Share, width: f32) -> Div {
         .children(share.share().map(share_bar))
 }
 
+/// What an attack is called among others that aren't attacks: its name, or "Attack 3000".
+pub(super) fn attack_name(names: &HashMap<i32, String>, animation: i32) -> String {
+    let number = veyveytool_fights::uses::attack(animation).unwrap_or(animation);
+    let name = names.get(&number).cloned();
+    name.unwrap_or_else(|| format!("Attack {number}"))
+}
+
 pub(super) fn share_bar(part: f32) -> Div {
     div()
         .h(dp(3.))

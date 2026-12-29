@@ -863,7 +863,10 @@ impl Desktop {
         #[cfg(feature = "viewer3d")]
         self.measure_gaps(context, cx);
         #[cfg(feature = "inspector")]
-        self.find_choices(context, cx);
+        {
+            self.find_choices(context, cx);
+            self.ensure_labels(cx);
+        }
         let problem = match pane {
             FightsPane::Attacks if self.fights.opened.is_some() => {
                 self.fights.fight_problem.as_ref()
@@ -1094,6 +1097,23 @@ impl Desktop {
         move |BossAct { param, act }| {
             let names = names.get(&param);
             names.map_or_else(|| format!("Act {act}"), |name| name(act))
+        }
+    }
+
+    /// The names given to single attacks of a form of the shown boss, by their numbers.
+    fn attack_names(&self, context: FeatureContext, param: u32) -> HashMap<i32, String> {
+        #[cfg(feature = "inspector")]
+        {
+            let book = self.fights.book.as_deref();
+            let wanted = book.and_then(|book| self.wanted_boss(context, book));
+            wanted.map_or(HashMap::new(), |wanted| {
+                self.boss_attack_names(wanted, param)
+            })
+        }
+        #[cfg(not(feature = "inspector"))]
+        {
+            let _ = (context, param);
+            HashMap::new()
         }
     }
 

@@ -211,6 +211,46 @@ impl Desktop {
         }
     }
 
+    /// The names given to single attacks of a form of the boss.
+    pub(in crate::app) fn boss_attack_names(
+        &self,
+        wanted: Wanted,
+        param: u32,
+    ) -> HashMap<i32, String> {
+        let Some((title, data)) = self.boss_data(wanted, param) else {
+            return HashMap::new();
+        };
+        let scripts = (0..data.scripts.len()).rev();
+        let scripts = scripts.map(|place| labels::scope(title, data, place, None).script);
+        let mut names = HashMap::new();
+        for script in scripts {
+            let given = self.inspector.labels.book.entries.iter().filter(|entry| {
+                entry.key.kind == veyveytool_labels::Kind::Attack
+                    && entry.key.game == title.short()
+                    && entry.key.script == script
+            });
+            // The first script counts when they differ.
+            names.extend(
+                given.filter_map(|entry| Some((entry.key.raw.parse().ok()?, entry.name.clone()))),
+            );
+        }
+        names
+    }
+
+    /// What names one of its attacks, in the row with this name.
+    pub(in crate::app) fn name_boss_attack(
+        &self,
+        wanted: Wanted,
+        param: u32,
+        attack: i32,
+        row: String,
+    ) -> Option<InspectorAction> {
+        let (title, data) = self.boss_data(wanted, param)?;
+        let keys = self.attack_keys(title, data, u32::try_from(attack).ok()?);
+        let rename = labels::Edit::RenameIn(keys, row);
+        Some(InspectorAction::Label(rename))
+    }
+
     /// What shows an act of a form of the boss with these attacks.
     pub(in crate::app) fn boss_link(
         &self,

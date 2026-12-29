@@ -124,6 +124,29 @@ impl Desktop {
         vec![enemy.into()]
     }
 
+    /// What a name given to an attack of an enemy is kept under: each script of it that uses
+    /// the attack, or all of them when none does, as with what the game itself begins.
+    pub(super) fn attack_keys(
+        &self,
+        title: Title,
+        data: &Arc<EnemyData>,
+        animation: u32,
+    ) -> Vec<veyveytool_labels::Key> {
+        let uses = |script: &veyveytool_inspector::Script| {
+            let mut attacks = script.functions.iter().flat_map(|one| &one.attacks);
+            attacks.any(|attack| attack.animation == animation)
+        };
+        let any = data.scripts.iter().any(uses);
+        let scripts = data.scripts.iter().enumerate();
+        let scripts = scripts.filter(|(_, script)| !any || uses(script));
+        scripts
+            .map(|(place, _)| {
+                let scope = labels::scope(title, data, place, None);
+                scope.key(veyveytool_labels::Kind::Attack, &animation.to_string())
+            })
+            .collect()
+    }
+
     /// The name somebody gave the attack or an act that uses it.
     pub(super) fn attack_name(
         &self,
