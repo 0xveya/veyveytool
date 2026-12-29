@@ -1,11 +1,10 @@
 //! Strats: recorded moments that are kept with a name, as notes that belong to an
 //! attack.
 use super::*;
-use attacks::parts_name;
 use gpui::component::popover::Popover;
-use punishes::{Clock, Did};
+use timeline::{Clock, Did};
 pub(super) use veyveytool_core::fights::strats::Moment;
-use veyveytool_fights::lengths::Usual;
+use veyveytool_fights::uses;
 use veyveytool_inspector::Title;
 use veyveytool_notes::{Note, Strat};
 
@@ -36,8 +35,8 @@ struct Saving {
 /// Where a moment can be saved from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::app) enum Spot {
-    Try,
-    Punish,
+    #[cfg(feature = "viewer3d")]
+    Replay,
     Fight,
 }
 
@@ -60,7 +59,7 @@ impl Saved {
     /// The number of the note that a moment is in.
     fn note(&self, moment: Moment) -> Option<u64> {
         let mut all = self.0.iter();
-        all.find_map(|(one, note)| one.is_with(moment).then_some(*note))
+        all.find_map(|(one, note)| (*one == moment).then_some(*note))
     }
 
     pub(super) fn has(&self, moment: Moment) -> bool {
@@ -145,12 +144,16 @@ impl Desktop {
     ) {
         match change {
             Change::List => {
-                let listed = !self.fights.strats.listed;
-                self.fights.strats.close();
-                self.fights.strats.listed = listed;
+                let state = &mut self.fights;
+                let listed = !state.strats.listed;
+                state.strats.close();
+                state.strats.listed = listed;
+                if state.one_pane {
+                    state.close_attack();
+                }
             }
             Change::Close => self.fights.strats.opened = None,
-            Change::Open(id) => self.open_strat(id, window, cx),
+            Change::Open(id) => self.open_strat(id),
             Change::Show(id) => {
                 let strat = self.inspector.notes.book.get(id);
                 let Some(boss) = strat.and_then(|note| Some(note.strat.as_ref()?.boss.clone()))
@@ -158,7 +161,7 @@ impl Desktop {
                     return;
                 };
                 self.action(Action::Fights(Edit::ShowBoss(boss, None)), window, cx);
-                self.open_strat(id, window, cx);
+                self.open_strat(id);
             }
             Change::Name(spot, moment, name) => {
                 if !self.ensure_notes(cx) {
@@ -192,26 +195,27 @@ impl Desktop {
         }
     }
 
-    /// Shows a strat, and the details of its attack beside it.
-    fn open_strat(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+    /// Shows a strat, and its combo beside it.
+    fn open_strat(&mut self, id: u64) {
         let state = &mut self.fights;
         state.strats.listed = true;
         state.strats.opened = Some(id);
         state.opened = None;
         if state.one_pane {
-            state.attack = None;
+            state.close_attack();
             return;
         }
         let strat = self.inspector.notes.book.get(id);
-        let Some(strat) = strat.and_then(|note| note.strat.clone()) else {
-            return;
-        };
-        let act = BossAct {
-            param: strat.param,
-            act: strat.act,
-        };
-        self.action(Action::Fights(Edit::AttackOf(act)), window, cx);
-        self.fights.show_version(act, strat.attacks);
+        if let Some(strat) = strat.and_then(|note| note.strat.as_ref()) {
+            let attacks = strat.attacks.iter();
+            let path = Path {
+                is_start: true,
+                attacks: attacks.map(|id| uses::attack(*id).unwrap_or(*id)).collect(),
+            };
+            let moment = state.book.as_deref();
+            let moment = moment.and_then(|book| Moment::of(strat, book));
+            state.open_combo(strat.param, path, moment.map(|one| (one.fight, one.place)));
+        }
     }
 
     /// Stops showing a strat that was deleted.
@@ -232,8 +236,7 @@ impl Desktop {
         let Some(book) = state.book.as_ref().filter(|_| !name.is_empty()) else {
             return;
         };
-        let lists = state.lists.as_deref().map_or(&[][..], Vec::as_slice);
-        let found = saving.moment.strat(book, lists);
+        let found = saving.moment.strat(book, &state.outcomes);
         state.strats.saving = None;
         window.focus(&self.ui.focus, cx);
         let Some((strat, targets)) = found else {
@@ -276,10 +279,7 @@ impl Desktop {
         };
         let (desktop, toggle) = (cx.entity(), cx.entity());
         let popover = Popover::new(id.clone())
-            .anchor(match spot {
-                Spot::Fight => Anchor::TopLeft,
-                Spot::Try | Spot::Punish => Anchor::TopRight,
-            })
+            .anchor(Anchor::TopLeft)
             .trigger(
                 Button::new("save")
                     .ghost()
@@ -482,13 +482,17 @@ impl Desktop {
             .text_size(dp(13.))
             .child(label(name).font_weight(FontWeight::SEMIBOLD))
             .children(boss.map(|(_, name)| muted(name)))
-            .child(muted(parts_name(strat.parts.len(), strat.parts.len())));
+            .child(muted(match strat.parts.len() {
+                0 => "Can't hit".to_owned(),
+                1 => "1 part".to_owned(),
+                parts => format!("{parts} parts"),
+            }));
         let book = self.fights.book.as_deref();
         let moment = book.and_then(|book| Moment::of(strat, book));
         let entry = moment.and_then(|moment| {
             let mut entries = book?.entries.iter();
             let entry = entries.find(|entry| entry.id == moment.fight)?;
-            let name = dodges::fight_name(entry);
+            let name = fight_name(entry);
             let name = format!("{name}, {}", clock(entry.played(strat.at)));
             Some((name, Edit::OpenAt(moment.fight, moment.place)))
         });
@@ -528,18 +532,14 @@ impl Desktop {
                 .map(|part| (ticks(part.from), ticks(part.until)))
                 .collect(),
             opens: strat.opening.map(|(from, _)| ticks(from.max(end))),
-            shortest: strat
+            opening: strat
                 .opening
                 .map(|(from, until)| ticks(until - from.max(end))),
-            usual: None::<Usual>,
-            is_one: true,
-            gaps: Vec::new(),
             you: (strat.deeds.iter())
                 .map(|deed| Did {
                     name: deed.name.clone(),
                     from: ticks(deed.from),
                     until: ticks(deed.until),
-                    busy: None,
                     is_attack: deed.attack,
                 })
                 .collect(),
@@ -587,6 +587,15 @@ impl Desktop {
             .link()
             .xsmall()
     }
+}
+
+/// "Practice #42".
+fn fight_name(entry: &Entry) -> String {
+    let mode = match entry.mode {
+        Mode::Practice => "Practice",
+        Mode::Attempt => "Attempt",
+    };
+    format!("{mode} #{}", entry.number)
 }
 
 /// The category and what the player fought with.

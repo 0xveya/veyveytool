@@ -5,12 +5,11 @@
 //! stored one. The panes draw what was read last.
 mod attacks;
 mod attempts;
-mod behavior;
 mod categories;
 #[cfg(feature = "inspector")]
 mod choices;
+mod combos;
 mod details;
-mod dodges;
 mod fight;
 #[cfg(feature = "viewer3d")]
 mod film;
@@ -23,7 +22,7 @@ mod forms;
 mod gaps;
 #[cfg(feature = "viewer3d")]
 mod map;
-mod punishes;
+mod positions;
 mod record;
 #[cfg(feature = "viewer3d")]
 mod replay;
@@ -34,6 +33,8 @@ mod strats;
 #[cfg(not(feature = "inspector"))]
 #[path = "fights/no_strats.rs"]
 mod strats;
+#[cfg(feature = "inspector")]
+mod timeline;
 
 use super::*;
 use anyhow::Context as _;
@@ -50,18 +51,19 @@ use veyveytool_core::{
     fights::{
         Action as Command, State,
         attacks::{
-            Attacks, PartId, Rest, Sort, Which,
+            Attacks, Outcomes,
+            combos::Path,
+            replies::Move,
             single::{self as singles, What},
         },
         book::{self, Book, BossAct, Entry, Fatal, Fight},
         choose_category,
-        punishes::Move,
         scope::{Company, Filters, Scope},
     },
     route::game_id,
     workspace::FightsPane,
 };
-use veyveytool_fights::{Ticks, openings::Kind, player::Doing, record::Mode};
+use veyveytool_fights::{Ticks, record::Mode};
 use veyveytool_storage::Fights;
 
 #[derive(Clone, Debug)]
@@ -81,6 +83,7 @@ pub(super) enum Edit {
     /// Shows a fight from start to end.
     Open(i64),
     /// Shows a fight at one of the uses of its bosses.
+    #[cfg(feature = "inspector")]
     OpenAt(i64, usize),
     /// Goes to a line of the shown fight.
     Line(usize),
@@ -105,27 +108,11 @@ pub(super) enum Edit {
     #[cfg(feature = "viewer3d")]
     Film(film::Change),
     SingleSort(singles::Sort),
-    /// Shows the details of an act.
-    Attack(u8),
-    /// Shows those of an act of any boss of the fight.
-    AttackOf(BossAct),
-    /// Shows only some uses of that act.
-    Which(Which),
-    /// Shows the tries of something the player did about a part.
-    Cell(Doing, PartId),
-    /// Shows more about one use of the attack, by its fight and its place in there.
-    Try(i64, usize),
-    Tab(details::Tab),
-    /// Shows how long openings are in which the player attacked, or waited.
-    Waited(bool),
-    /// Shows how long the openings of one kind are.
-    Opening(Kind<PartId>),
-    Punish(veyveytool_core::fights::punishes::Key),
-    Order(punishes::Order),
-    SmallestGap(punishes::Gap),
-    /// Lists the punishes that were only tried a few times, or hides them.
-    Few,
-    Sort(Sort),
+    /// Follows combos this far.
+    Path(Path),
+    /// Shows the combo that one use was, by its fight and its place in there. The act is what
+    /// it was a use of.
+    ComboOf(i64, usize, Option<BossAct>),
     /// Lists the attacks that were never met, or hides them.
     Unseen,
     /// Makes a fight an attempt or practice after all.
@@ -143,7 +130,7 @@ pub(super) enum Edit {
     Reload,
     /// Goes to the page from anywhere.
     ShowPage,
-    /// Shows a boss there, by its key, and one of its attacks.
+    /// Shows a boss there, by its key, and the combos of one of its acts.
     #[cfg(feature = "inspector")]
     ShowBoss(String, Option<BossAct>),
 }
@@ -224,12 +211,26 @@ pub(super) struct FightsState {
     /// What each form of the boss did, the last time it was worked out.
     lists: Option<Arc<Vec<Attacks>>>,
     listed_for: Option<ListedFor>,
-    /// What followed each use of a fight, by the ID of the fight.
-    rest: Arc<HashMap<i64, Vec<Rest>>>,
+    /// What came of each combo of all fights.
+    outcomes: Arc<Outcomes>,
     /// The NPC parameters of the form to show, or the one that hit most.
     form: Option<u32>,
     /// Whether combos are listed instead of single attacks.
     combos: bool,
+    /// How far they are followed. What is shown is as much of it as there was.
+    path: Path,
+    /// The combo to replay first, by its fight and its place in there.
+    #[cfg(feature = "viewer3d")]
+    wanted_try: Option<(i64, usize)>,
+    /// Whose combos to show once the boss was read.
+    wanted_act: Option<BossAct>,
+    /// Whether they were chosen, so they are what to show where only one pane fits.
+    shows_combo: bool,
+    /// Whether the columns have to scroll to them.
+    reveal_step: bool,
+    /// How large the pane was the last time and whether the 3D was in it: what the columns' room
+    /// depends on.
+    steps_room: (Size<Pixels>, bool),
     single_sort: singles::Sort,
     /// The number of the single attack in the details, or the first of the list.
     single: Option<i32>,
@@ -246,41 +247,19 @@ pub(super) struct FightsState {
     is_reading: bool,
     /// Whether they are shown all the same.
     unfolded: bool,
-    /// The act in the details, or the first of the list.
-    attack: Option<u8>,
-    /// Which of its uses count, or those of the most common version.
-    which: Option<Which>,
-    /// The attacks of the version to show once the boss was read.
-    wanted_version: Option<Vec<i32>>,
-    /// What the player did about which part, or what hit them most.
-    cell: Option<(Doing, PartId)>,
-    /// The use of the attack that was chosen among the tries, by its fight and its
-    /// place in there.
-    tried: Option<(i64, usize)>,
-    tab: details::Tab,
-    /// Whether to show how long the openings are in which the player waited, not
-    /// those in which they attacked.
-    waited: bool,
-    /// The chosen kind of opening, or the first that there is.
-    opening: Option<Kind<PartId>>,
-    /// The chosen punish, or the first of the list.
-    punish: Option<veyveytool_core::fights::punishes::Key>,
     /// Where distances are being worked out.
     #[cfg(feature = "viewer3d")]
     measured: gaps::Measured,
     /// What the bosses decided.
     #[cfg(feature = "inspector")]
     choices: choices::Choices,
-    /// How the punishes are sorted in each category.
-    orders: HashMap<i64, punishes::Order>,
-    smallest_gap: punishes::Gap,
-    few: bool,
-    sort: Sort,
     pub(super) strats: strats::State,
     /// Whether attacks that were never met are listed.
     unseen: bool,
-    /// Whether the attacks and the details take turns in one pane.
+    /// Whether only one of the attacks and the details fits.
     one_pane: bool,
+    /// Whether combos have the room of both.
+    is_whole: bool,
     /// Everyone to choose from, those who were fought first. The keys are in the
     /// same order.
     bosses: Vec<String>,
@@ -331,31 +310,32 @@ impl FightsState {
         self.foldable = foldable;
     }
 
-    /// Tells whether the attacks and the details take turns in one pane.
-    pub(super) fn set_one_pane(&mut self, one_pane: bool) {
+    /// Tells whether only one of the attacks and the details fits, and whether combos have the
+    /// room of both.
+    pub(super) fn set_shared(&mut self, one_pane: bool, is_whole: bool) {
         self.one_pane = one_pane;
+        self.is_whole = is_whole;
     }
 
     /// Whether the reader chose an attack, so its details are what to show where
     /// only one pane fits.
     pub(super) fn has_chosen_attack(&self) -> bool {
         match self.combos {
-            true => self.attack.is_some(),
+            true => self.shows_combo,
             false => self.single.is_some(),
         }
     }
 
     /// Goes from the details back to the list.
     fn close_attack(&mut self) {
-        self.attack = None;
+        self.shows_combo = false;
         self.single = None;
         self.is_reading = false;
     }
 
-    /// Whether a single attack was opened, which needs the room of the attempts.
+    /// Whether an attack or combo was opened, which needs the room of the attempts.
     fn needs_room(&self) -> bool {
-        let is_listed = self.opened.is_none() && !self.strats.is_shown();
-        self.is_reading && !self.combos && is_listed
+        self.is_reading && self.opened.is_none() && !self.strats.is_shown()
     }
 
     /// Whether only the header of the attempts shows, where that is possible.
@@ -381,12 +361,6 @@ impl FightsState {
             .position(|entry| Some(entry.id) == self.opened)
     }
 
-    /// How the punishes are sorted in the category that is shown.
-    fn order(&self) -> punishes::Order {
-        let order = self.orders.get(&self.shown_categories()[0]);
-        order.copied().unwrap_or_default()
-    }
-
     /// Stops naming a strat, asking whether to delete something, or changing a
     /// category. Says whether any of that was going on.
     pub(super) fn cancel(&mut self) -> bool {
@@ -397,12 +371,7 @@ impl FightsState {
     fn forget_choices(&mut self) {
         self.way.clear();
         self.reply = None;
-        self.which = None;
-        self.wanted_version = None;
-        self.cell = None;
-        self.tried = None;
-        self.punish = None;
-        self.opening = None;
+        self.follow(Path::default());
     }
 
     /// Goes back to what is shown first about a boss.
@@ -431,6 +400,17 @@ impl FightsState {
     fn is_read(&self) -> bool {
         let read = self.read.as_ref();
         read.is_some_and(|read| read.boss == self.boss)
+    }
+
+    /// Shows the form of the boss with these NPC parameters.
+    fn show_form(&mut self, param: u32) {
+        let shown = self.form().map(|list| list.param);
+        let list = self.list_of(param).map_or(param, |list| list.param);
+        if shown != Some(list) {
+            self.form = Some(list);
+            self.phase = self.phase.filter(|phase| self.attacked_in(*phase, param));
+            self.forget_choices();
+        }
     }
 
     /// Shows what was read, without what is no longer there.
@@ -501,7 +481,7 @@ impl Desktop {
                 self.fights.strats.close();
                 self.fights.opened = None;
                 if let Some(act) = act {
-                    self.action(Action::Fights(Edit::AttackOf(act)), window, cx);
+                    self.fights.open_act(act);
                 }
             }
             Edit::Record => self.request(Request::Fights(Command::Record(!status.is_on()))),
@@ -522,10 +502,7 @@ impl Desktop {
             }
             Edit::Period(period) => self.fights.period = period,
             Edit::FilterMenu(open) => self.fights.filter_menu = open,
-            Edit::Filters(filters) => {
-                self.fights.filters = filters;
-                self.fights.tried = None;
-            }
+            Edit::Filters(filters) => self.fights.filters = filters,
             Edit::Measure(measure) => {
                 self.fights.measure = measure;
                 self.keep_fights_view(cx);
@@ -552,6 +529,7 @@ impl Desktop {
                 self.fights.opened_line = Some(line);
                 self.fights.reveal_line = true;
             }
+            #[cfg(feature = "inspector")]
             Edit::OpenAt(id, place) => {
                 self.action(Action::Fights(Edit::Open(id)), window, cx);
                 self.fights.opened_at = Some(place);
@@ -576,7 +554,6 @@ impl Desktop {
             Edit::Phase(phase) => {
                 let state = &mut self.fights;
                 state.phase = phase;
-                state.tried = None;
                 // Someone who isn't there in that phase has nothing to show.
                 let shown = state.form().map(|list| list.param);
                 if let (Some(phase), Some(shown)) = (phase, shown)
@@ -587,14 +564,13 @@ impl Desktop {
                     state.forget_choices();
                 }
             }
-            Edit::Company(company) => {
-                self.fights.company = company;
-                self.fights.tried = None;
-            }
+            Edit::Company(company) => self.fights.company = company,
             Edit::Combos(combos) => {
-                self.fights.combos = combos;
+                self.fights.show_combos(combos);
                 self.keep_fights_view(cx);
             }
+            Edit::Path(path) => self.fights.open_path(path),
+            Edit::ComboOf(fight, place, act) => self.fights.open_combo_of((fight, place), act),
             Edit::Single(number) => self.fights.open_single(number),
             Edit::Way(way) => self.fights.choose_way(way),
             Edit::Reply(moves) => self.fights.choose_reply(moves),
@@ -603,52 +579,6 @@ impl Desktop {
             Edit::Film(change) => self.change_film(change),
             Edit::SingleSort(sort) => {
                 self.fights.single_sort = sort;
-                self.keep_fights_view(cx);
-            }
-            Edit::Attack(act) => {
-                if self.fights.attack().map(|attack| attack.act) != Some(act) {
-                    self.fights.forget_choices();
-                }
-                self.fights.attack = Some(act);
-            }
-            Edit::AttackOf(BossAct { param, act }) => {
-                self.fights.combos = true;
-                let shown = self.fights.form().map(|list| list.param);
-                let list = self.fights.list_of(param);
-                let list = list.map_or(param, |list| list.param);
-                if shown != Some(list) {
-                    self.fights.form = Some(list);
-                    self.fights.phase =
-                        (self.fights.phase).filter(|phase| self.fights.attacked_in(*phase, param));
-                    self.fights.forget_choices();
-                }
-                self.action(Action::Fights(Edit::Attack(act)), window, cx);
-            }
-            Edit::Which(which) => {
-                self.fights.forget_choices();
-                self.fights.which = Some(which);
-            }
-            Edit::Cell(doing, part) => {
-                self.fights.cell = Some((doing, part));
-                self.fights.tried = None;
-            }
-            Edit::Try(fight, place) => self.fights.tried = Some((fight, place)),
-            Edit::Tab(tab) => self.fights.tab = tab,
-            Edit::Waited(waited) => self.fights.waited = waited,
-            Edit::Opening(kind) => self.fights.opening = Some(kind),
-            Edit::Punish(key) => self.fights.punish = Some(key),
-            Edit::Order(order) => {
-                let category = self.fights.shown_categories()[0];
-                self.fights.orders.insert(category, order);
-                self.keep_fights_view(cx);
-            }
-            Edit::SmallestGap(gap) => {
-                self.fights.smallest_gap = gap;
-                self.keep_fights_view(cx);
-            }
-            Edit::Few => self.fights.few = !self.fights.few,
-            Edit::Sort(sort) => {
-                self.fights.sort = sort;
                 self.keep_fights_view(cx);
             }
             Edit::Unseen => self.fights.unseen = !self.fights.unseen,
@@ -716,11 +646,8 @@ impl Desktop {
             measure: self.fights.measure,
             view: self.fights.view,
             folded: self.fights.folded,
-            sort: self.fights.sort,
             combos: self.fights.combos,
             single_sort: self.fights.single_sort,
-            orders: self.fights.orders.clone(),
-            smallest_gap: self.fights.smallest_gap,
         };
         let invented = self.mock.is_some();
         cx.background_executor()
@@ -795,11 +722,8 @@ impl Desktop {
                             state.measure = kept.measure;
                             state.view = kept.view;
                             state.folded = kept.folded;
-                            state.sort = kept.sort;
                             state.combos = kept.combos;
                             state.single_sort = kept.single_sort;
-                            state.orders = kept.orders;
-                            state.smallest_gap = kept.smallest_gap;
                             state.categories = kept.categories;
                         }
                         this.show_made_category(cx);
@@ -950,7 +874,7 @@ impl Desktop {
             return true;
         }
         #[cfg(feature = "viewer3d")]
-        if pane != FightsPane::Attempts && key == "enter" {
+        if pane != FightsPane::Attempts && key == "enter" && !state.combos {
             let replays = state.replay_chosen();
             if replays {
                 state.film.set_playing(true);
@@ -962,7 +886,7 @@ impl Desktop {
                 return true;
             }
             #[cfg(feature = "viewer3d")]
-            if state.film.is_shown() && state.film.leave_replay() {
+            if !state.combos && state.film.is_shown() && state.film.leave_replay() {
                 return true;
             }
             if state.one_pane && state.has_chosen_attack() {
@@ -977,29 +901,24 @@ impl Desktop {
             return state.opened.take().is_some() || state.strats.go_back();
         }
         if pane == FightsPane::Details {
-            return match state.tab {
-                _ if !state.combos => match state.about {
-                    replies::About::Hits => state.step_way(key),
-                    replies::About::Punishes => state.step_reply(key),
-                },
-                details::Tab::Dodges => state.step_cell(key),
-                details::Tab::Punishes => state.step_punish(key),
-                details::Tab::Behavior => false,
+            return match state.about {
+                _ if state.combos => state.step_path(key),
+                replies::About::Hits => state.step_way(key),
+                replies::About::Punishes => state.step_reply(key),
             };
         }
         if pane != FightsPane::Attempts {
+            let is_listed = state.opened.is_none() && !state.strats.is_shown();
             let by = match key {
+                _ if !is_listed => return false,
+                _ if state.combos => return state.step_path(key),
+                _ if state.one_pane => return false,
                 "up" => -1,
                 "down" => 1,
                 _ => return false,
             };
-            let free = state.opened.is_none() && !state.strats.is_shown() && !state.one_pane;
-            match state.combos {
-                _ if !free => {}
-                true => state.step_attack(by),
-                false => state.step_single(by),
-            }
-            return free;
+            state.step_single(by);
+            return true;
         }
         let by = match (state.view, key) {
             (View::Chart, "left") | (View::List, "down") => -1,
@@ -1212,8 +1131,8 @@ fn fatal_name(fatal: Fatal, act_name: &impl Fn(BossAct) -> String) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Book, Fights, FightsState, Period, book};
-    use veyveytool_core::fights::attacks;
+    use super::{Attacks, Book, Fights, FightsState, Path, Period, book};
+    use veyveytool_core::fights::attacks::combos::{Came, Combo, Combos};
     use veyveytool_storage::FoughtBoss;
 
     fn invented() -> Book {
@@ -1229,7 +1148,7 @@ mod tests {
         let book = invented();
         let last = book.entries.last().unwrap().id;
         state.take_book(book, Vec::new());
-        state.attack = Some(3);
+        state.single = Some(3003);
         state.phase = Some(1);
         state.opened = Some(last);
         state.period = Period::Between((0, 0), (1, 1));
@@ -1253,66 +1172,63 @@ mod tests {
         let mut state = chosen();
         state.take_book(other(), Vec::new());
         assert_eq!(
-            (state.attack, state.phase, state.opened),
+            (state.single, state.phase, state.opened),
             (None, None, None)
         );
         assert_eq!(state.period, Period::All);
     }
 
     #[test]
-    fn an_attack_that_was_asked_for_with_its_boss_stays() {
-        let mut state = chosen();
-        // What a link does before the fights are read.
-        state.boss = Some("other".into());
-        state.forget_boss();
-        state.attack = Some(5);
-        state.take_book(other(), Vec::new());
-        assert_eq!(state.attack, Some(5));
-    }
-
-    #[test]
-    fn a_version_that_was_asked_for_with_its_boss_waits_for_its_fights() {
+    fn an_act_that_was_asked_for_with_its_boss_waits_for_its_fights() {
         let read = |boss: Option<&str>| super::Version {
             boss: boss.map(Into::into),
             changes: 0,
             edits: 0,
             current: None,
         };
-        let combos = |attacks: &[i32]| {
-            let versions = attacks.iter().map(|attack| attacks::Version {
-                attacks: vec![*attack],
-                parts: 1,
-                uses: 1,
-                elsewhere: Vec::new(),
-                hit: Default::default(),
-            });
-            let attack = attacks::Attack {
-                act: 5,
-                versions: versions.collect(),
-                ..Default::default()
+        // Its act 5 begins with this attack.
+        let lists = |number: i32| {
+            let came = Came {
+                number,
+                animation: number,
+                zero: 0,
+                at: 0,
+                until: 1,
+                can_hit: true,
+                hit: None,
             };
-            vec![attacks::Attacks {
+            let combo = Combo {
+                entry: 0,
+                fight: 1,
+                place: 0,
+                act: Some(5),
+                is_forced: false,
+                spot: None,
+                attacks: vec![came],
+                is_cut: false,
+            };
+            vec![Attacks {
                 param: 1,
-                met: vec![attack],
-                ..Default::default()
+                combos: Combos { all: vec![combo] },
+                ..Attacks::default()
             }]
         };
-        let mut state = FightsState {
-            read: Some(read(None)),
-            ..FightsState::default()
-        };
-        state.take_lists(combos(&[3000, 3001]));
-        // The attack that is shown is the same one of another boss.
+        let mut state = chosen();
+        state.read = Some(read(None));
+        state.take_lists(lists(3000));
+        // What a link does before the fights are read. The same parameters are of another boss.
         state.boss = Some("other".into());
-        state.attack = Some(5);
-        let act = book::BossAct { param: 1, act: 5 };
-        state.show_version(act, vec![3001]);
-        state.take_lists(combos(&[3000, 3001]));
+        state.forget_boss();
+        state.open_act(book::BossAct { param: 1, act: 5 });
+        // Something else of the shown boss was still being worked out.
+        state.take_lists(lists(3000));
+        assert_eq!(state.path, Path::default());
         // Its fights are there, and then their attacks.
         state.read = Some(read(Some("other")));
-        state.lists = None;
-        state.take_lists(combos(&[3001, 3000]));
-        assert_eq!(state.which, Some(attacks::Which::Version(0)));
+        state.take_book(other(), Vec::new());
+        state.take_lists(lists(3001));
+        assert_eq!(state.path.attacks, [3001]);
+        assert!(state.combos && state.has_chosen_attack());
     }
 
     #[test]
@@ -1322,6 +1238,6 @@ mod tests {
         book.entries.pop();
         state.take_book(book, Vec::new());
         assert_eq!(state.opened, None);
-        assert_eq!((state.attack, state.phase), (Some(3), Some(1)));
+        assert_eq!((state.single, state.phase), (Some(3003), Some(1)));
     }
 }

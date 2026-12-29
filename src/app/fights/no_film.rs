@@ -1,6 +1,6 @@
 //! Without the 3D view, attacks are only shown in pictures.
 use super::*;
-use veyveytool_core::fights::attacks::single::Single;
+use veyveytool_core::fights::attacks::{combos::Path, single::Single};
 
 #[derive(Default)]
 pub(in crate::app) struct Film;
@@ -45,6 +45,18 @@ impl Desktop {
         &mut self,
         _: (FeatureContext, u32),
         _: &Single,
+        _: (f32, f32),
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        None
+    }
+
+    pub(super) fn combos_film(
+        &mut self,
+        _: FeatureContext,
+        _: &Attacks,
+        _: &Path,
         _: (f32, f32),
         _: &mut Window,
         _: &mut Context<Self>,

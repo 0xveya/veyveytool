@@ -7,7 +7,11 @@ use std::{
     rc::Rc,
     sync::Weak,
 };
-use veyveytool_core::fights::attacks::{replies::During, single::Single};
+use veyveytool_core::fights::attacks::{
+    combos::{Came, Path},
+    replies::During,
+    single::Single,
+};
 use veyveytool_fights::{movement, uses::attack};
 use veyveytool_inspector::model::{Vec2, Vec3};
 use veyveytool_simulation::{
@@ -31,13 +35,16 @@ const DOT: f32 = 4.;
 /// How far from a dot the pointer still means it.
 const NEAR: f32 = 9.;
 
-/// Both during an attack of a replayed combo, seen from where the boss was at a moment of it.
+/// Both during an attack of a replayed combo, seen from where the boss was at a moment of it,
+/// or from where it is at each moment.
 pub(super) struct Leg {
     pub steps: Vec<Step>,
     pub ground: Option<Arc<Ground>>,
     /// When the player was hit and where.
     pub hits: Vec<(f32, Vec2)>,
-    /// Whether it is the attack that the replay is about.
+    /// When the attack began.
+    pub begun: Ticks,
+    /// Whether the replay is about it.
     pub is_it: bool,
 }
 
@@ -84,13 +91,22 @@ pub(super) struct Map {
     /// What is in view, and for what that was worked out.
     view: Option<(ViewOf, View)>,
     /// The try under the pointer.
-    hovered: Option<During>,
+    hovered: Option<Whose>,
     shown: Rc<RefCell<Shown>>,
 }
 
+/// What the tries on the map are of.
+#[derive(Clone, PartialEq)]
+enum Subject {
+    /// The number of an attack.
+    Attack(i32),
+    Combos(Path),
+}
+
 struct ViewOf {
-    /// The form of the boss and the number of its attack.
-    attack: (u32, i32),
+    /// The form of the boss.
+    param: u32,
+    subject: Subject,
     /// Where that is from.
     lists: Weak<Vec<Attacks>>,
     fights: usize,
@@ -99,8 +115,8 @@ struct ViewOf {
 
 impl PartialEq for ViewOf {
     fn eq(&self, other: &Self) -> bool {
-        let of = |one: &Self| (one.attack, one.fights, one.has_ground);
-        of(self) == of(other) && self.lists.ptr_eq(&other.lists)
+        let of = |one: &Self| (one.param, one.fights, one.has_ground);
+        of(self) == of(other) && self.subject == other.subject && self.lists.ptr_eq(&other.lists)
     }
 }
 
@@ -187,12 +203,53 @@ impl View {
     }
 }
 
+/// Whose place a dot is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Whose {
+    Try(During),
+    /// The place of a combo among those that are replayed.
+    Combo(usize),
+}
+
 /// What stands for a try.
 #[derive(Clone, Copy, Debug)]
 struct Dot {
-    during: During,
+    whose: Whose,
     place: Vec2,
     kind: Kind,
+}
+
+/// An attack in one of the tries.
+#[derive(Clone, Copy)]
+struct Passing {
+    fight: i64,
+    zero: Ticks,
+    /// When it hit the player first.
+    hit: Option<Ticks>,
+    /// When it doesn't matter anymore, in seconds of its animation.
+    over: f32,
+}
+
+impl Passing {
+    fn of_try(attack: &Single, during: During) -> Self {
+        let one = attack.during(during);
+        Self {
+            fight: one.fight,
+            zero: one.zero,
+            hit: one.landed,
+            over: one.seconds(one.over),
+        }
+    }
+
+    /// The one in a combo, which goes on after it.
+    fn of_combo(fight: i64, came: &Came) -> Self {
+        Self {
+            fight,
+            zero: came.zero,
+            hit: came.hit,
+            over: f32::INFINITY,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -351,7 +408,23 @@ impl Brush<'_> {
         }
     }
 
-    fn drawing(&mut self, drawing: &Drawing, hovered: Option<During>) {
+    fn drawing(&mut self, drawing: &Drawing, hovered: Option<Whose>) {
+        // What hits is over the others.
+        let misses = |dot: &&Dot| dot.kind == Kind::Missed;
+        let mut dots = drawing.dots.iter();
+        for dot in dots.clone().filter(misses) {
+            let none = (px(0.), rgba(0));
+            self.circle(dot.place, dp(DOT), TEXT.alpha(0x90), none);
+        }
+        for dot in dots.clone().filter(|dot| !misses(dot)) {
+            match dot.kind {
+                Kind::Hit(ago) => self.cross(dot.place, ago, ago <= drawing.recent),
+                _ => {
+                    let line = (dp(1.5), BAD.rgb());
+                    self.circle(dot.place, dp(DOT), BAD.alpha(0), line);
+                }
+            }
+        }
         let player = ACCENT.get();
         let strong = |color: u32| rgba((color << 8) | 0xff);
         if let Some(leg) = &drawing.leg {
@@ -376,27 +449,10 @@ impl Brush<'_> {
         } else {
             self.arrow(Vec2::ZERO, Vec2::Y);
         }
-        // What hits is over the others.
-        let misses = |dot: &&Dot| dot.kind == Kind::Missed;
-        let dots = drawing.dots.iter();
-        for dot in dots.clone().filter(misses) {
-            let none = (px(0.), rgba(0));
-            self.circle(dot.place, dp(DOT), TEXT.alpha(0x90), none);
-        }
-        for dot in dots.clone().filter(|dot| !misses(dot)) {
-            match dot.kind {
-                Kind::Hit(ago) => self.cross(dot.place, ago, ago <= drawing.recent),
-                _ => {
-                    let line = (dp(1.5), BAD.rgb());
-                    self.circle(dot.place, dp(DOT), BAD.alpha(0), line);
-                }
-            }
-        }
         for (ago, place) in &drawing.hits {
             self.cross(*place, *ago, *ago <= drawing.recent);
         }
-        let mut dots = dots;
-        if let Some(dot) = dots.find(|dot| Some(dot.during) == hovered) {
+        if let Some(dot) = dots.find(|dot| Some(dot.whose) == hovered) {
             let line = (dp(1.5), TEXT.rgb());
             self.circle(dot.place, dp(DOT + 3.), TEXT.alpha(0), line);
         }
@@ -460,21 +516,16 @@ impl Map {
 
     /// Where the player was in a try at some time of the attack. `None` when that isn't known
     /// or nothing of it can hit anymore.
-    fn dot(&self, attack: &Single, during: During, time: f32) -> Option<Dot> {
-        let one = attack.during(during);
+    fn dot(&self, whose: Whose, one: Passing, time: f32) -> Option<Dot> {
         let track = self.track(one.fight, one.zero)?;
-        let hit = one.landed.and_then(|at| track.hit(at));
+        let hit = one.hit.and_then(|at| track.hit(at));
         let (place, kind) = match hit {
             Some((at, place)) if time >= at => (place, Kind::Hit(time - at)),
             Some(_) => (track.at(time)?, Kind::WillHit),
-            None if time > one.seconds(one.over) => return None,
+            None if time > one.over => return None,
             None => (track.at(time)?, Kind::Missed),
         };
-        Some(Dot {
-            during,
-            place,
-            kind,
-        })
+        Some(Dot { whose, place, kind })
     }
 
     /// The time of the animation at which a try hit the player.
@@ -486,24 +537,42 @@ impl Map {
         Some(hit.map_or_else(|| one.seconds(at), |(time, _)| time))
     }
 
-    /// Has all of an attack in view, whatever is chosen of it.
-    fn view(&mut self, of: ViewOf, attack: &Single, ground: Option<&Ground>) -> View {
+    /// Where the player was in a try each time that its attack can hit.
+    fn at_blows(&self, attack: &Single, one: Passing) -> impl Iterator<Item = Vec2> {
+        let blows = attack.blows.iter().filter_map(|blow| blow.when.first());
+        let dots = blows.filter_map(move |(from, _)| {
+            let whose = Whose::Try(During::Try(0));
+            self.dot(whose, one, *from)
+        });
+        dots.map(|dot| dot.place)
+    }
+
+    /// Has all that there is about something in view, whatever is chosen of it. `places` has
+    /// where the player was when it could hit them.
+    fn view(
+        &mut self,
+        of: ViewOf,
+        ground: Option<[Vec2; 2]>,
+        places: impl FnOnce(&Self) -> Vec<Vec2>,
+    ) -> View {
         if let Some((_, view)) = self.view.as_ref().filter(|(last, _)| *last == of) {
             return *view;
         }
-        let blows = attack.blows.iter().filter_map(|blow| blow.when.first());
-        let blows: Vec<f32> = blows.map(|(from, _)| *from).collect();
-        let tracked = &*self;
-        let places = (0..attack.tries.len()).flat_map(|place| {
-            let dot = move |time: &f32| tracked.dot(attack, During::Try(place), *time);
-            blows.iter().filter_map(dot).map(|dot| dot.place)
-        });
-        let view = View::around(places.collect(), ground.map(Ground::area));
+        let view = View::around(places(self), ground);
+        let is_same = (self.view.as_ref()).is_some_and(|(last, _)| last.subject == of.subject);
+        if !is_same {
+            self.hovered = None;
+        }
         self.view = Some((of, view));
-        // It was a try of another attack.
-        self.hovered = None;
         view
     }
+}
+
+/// All that a map shows.
+struct Shows {
+    view: View,
+    drawing: Drawing,
+    ground: Option<Arc<Ground>>,
 }
 
 impl Desktop {
@@ -568,12 +637,18 @@ impl Desktop {
         };
         let film = &mut self.fights.film;
         let of = ViewOf {
-            attack: (param, attack.number),
+            param,
+            subject: Subject::Attack(attack.number),
             lists,
             fights: film.map.tracks.len(),
             has_ground: ground.is_some(),
         };
-        let mut view = film.map.view(of, attack, ground.as_deref());
+        let area = ground.as_deref().map(Ground::area);
+        let mut view = film.map.view(of, area, |map| {
+            let tries = (0..attack.tries.len()).map(During::Try);
+            let tries = tries.map(|during| Passing::of_try(attack, during));
+            tries.flat_map(|one| map.at_blows(attack, one)).collect()
+        });
         let mut drawing = Drawing::default();
         let ground = match &film.replay {
             Some(replay) => {
@@ -600,12 +675,134 @@ impl Desktop {
                 })
             }
             None => {
-                let dots = tries.iter();
-                let dots = dots.filter_map(|(during, _)| film.map.dot(attack, *during, time));
+                let dots = tries.iter().filter_map(|&(during, _)| {
+                    let one = Passing::of_try(attack, during);
+                    film.map.dot(Whose::Try(during), one, time)
+                });
                 drawing.dots = dots.collect();
                 ground
             }
         };
+        let compared = self.compared_steps(height, cx);
+        let shows = Shows {
+            view,
+            drawing,
+            ground,
+        };
+        self.drawn_map((height, time), shows, compared, cx)
+    }
+
+    /// The map beside combos that are replayed, at some time of the shown one. It is seen from
+    /// where the boss is then, with where the player was in all of them.
+    pub(super) fn combos_map(
+        &mut self,
+        list: &Attacks,
+        (height, time): (f32, f32),
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        self.read_tracks(cx);
+        let combos = &list.combos;
+        let film = &mut self.fights.film;
+        let mut shows = Shows {
+            view: View::holding([]),
+            drawing: Drawing::default(),
+            ground: None,
+        };
+        let shown = film.combos.as_ref().zip(film.replay.as_ref());
+        let shown = shown.and_then(|(played, replay)| Some((played, replay, replay.played()?)));
+        if let Some((played, replay, (place, recap))) = shown {
+            let all: Vec<(i64, &[Came])> = (played.attacks(combos).enumerate())
+                .map(|(nth, attacks)| (played.fight(combos, nth), attacks))
+                .collect();
+            let own = all[place].1;
+            let second = |at: Ticks| (at as f64 - recap.from as f64) as f32 / SECOND as f32;
+            let begun = own.partition_point(|came| second(came.at) <= time);
+            // What is before the first one belongs to it, and so does all after the last one.
+            let nth = begun.saturating_sub(1);
+            let legs = || replay.legs().iter();
+            let leg = legs().rfind(|leg| second(leg.begun) <= time);
+            let leg = leg.or(legs().next());
+            let ours = legs().filter(|leg| leg.is_it);
+            let areas = ours
+                .clone()
+                .filter_map(|leg| Some(leg.ground.as_ref()?.area()));
+            let area = areas.reduce(|[low, high], [other_low, other_high]| {
+                [low.min(other_low), high.max(other_high)]
+            });
+            let of = ViewOf {
+                param: list.param,
+                subject: Subject::Combos(played.path.clone()),
+                lists: (self.fights.lists.as_ref()).map_or_else(Weak::new, Arc::downgrade),
+                fights: film.map.tracks.len(),
+                has_ground: true,
+            };
+            let view = film.map.view(of, area, |map| {
+                let all = all.iter().flat_map(|(fight, attacks)| {
+                    let passing = |came| (came, Passing::of_combo(*fight, came));
+                    attacks.iter().map(passing)
+                });
+                let places = all.flat_map(|(came, one)| {
+                    let mut singles = list.singles.attacks.iter();
+                    let single = singles.find(|single| single.number == came.number);
+                    single.map(|single| map.at_blows(single, one).collect::<Vec<_>>())
+                });
+                places.flatten().collect()
+            });
+            let own_places = ours.flat_map(|leg| leg.steps.iter().map(|step| step.player));
+            shows.view = view.with(own_places);
+            if let Some(came) = own.get(nth) {
+                let time = (time - second(came.zero)).max(0.);
+                let others = all.iter().enumerate().filter(|(other, _)| *other != place);
+                let dots = others.filter_map(|(other, (fight, attacks))| {
+                    let one = Passing::of_combo(*fight, attacks.get(nth)?);
+                    film.map.dot(Whose::Combo(other), one, time)
+                });
+                shows.drawing.dots = dots.collect();
+            }
+            if let Some(leg) = leg {
+                shows.drawing.now = time;
+                shows.drawing.leg = Some(leg.steps.clone());
+                let hits = leg.hits.iter().filter(|(at, _)| *at <= time);
+                shows.drawing.hits = hits.map(|(at, place)| (time - at, *place)).collect();
+                shows.ground.clone_from(&leg.ground);
+            }
+        }
+        self.drawn_map((height, time), shows, None, cx)
+    }
+
+    /// The fight that the try under the pointer is from, and when it was.
+    fn hovered_try(&self, whose: Whose) -> Option<String> {
+        let film = &self.fights.film;
+        let (fight, zero) = match whose {
+            Whose::Try(during) => {
+                let one = self.fights.single()?.during(during);
+                (one.fight, one.zero)
+            }
+            Whose::Combo(nth) => {
+                let (played, combos) = film.combos.as_ref().zip(self.fights.form())?;
+                let first = played.attacks(&combos.combos).nth(nth)?.first()?;
+                (played.fight(&combos.combos, nth), first.zero)
+            }
+        };
+        let mut entries = self.fights.book.as_ref()?.entries.iter();
+        let entry = entries.find(|entry| entry.id == fight)?;
+        Some(format!("Fight {} at {}", entry.number, clock(zero)))
+    }
+
+    /// A map as high as the 3D beside it, at some time of what that shows. `compared` is over
+    /// its top.
+    fn drawn_map(
+        &self,
+        (height, time): (f32, f32),
+        shows: Shows,
+        compared: Option<Div>,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let Shows {
+            view,
+            mut drawing,
+            ground,
+        } = shows;
         let ground = ground.and_then(|ground| {
             let until = ground.until(time)?;
             Some((ground, until))
@@ -613,18 +810,11 @@ impl Desktop {
         // What hit before that swing has nothing to do with it.
         let begun = ground.as_ref().map(|(ground, until)| ground.begun(until));
         drawing.recent = begun.map_or(f32::INFINITY, |begun| time - begun + EARLY);
-        let hovered = film.map.hovered;
-        let hovered = hovered.filter(|one| drawing.dots.iter().any(|dot| dot.during == *one));
-        let about = hovered.map(|during| {
-            let one = attack.during(during);
-            let entries = self.fights.book.iter().flat_map(|book| &book.entries);
-            let mut entries = entries.filter(|entry| entry.id == one.fight);
-            let number = entries.next().map_or(0, |entry| entry.number);
-            format!("Fight {number} at {}", clock(one.zero))
-        });
-        let places = drawing.dots.iter().map(|dot| (dot.during, dot.place));
-        let places: Vec<(During, Vec2)> = places.collect();
-        let compared = self.compared_steps(height, cx);
+        let hovered = self.fights.film.map.hovered;
+        let hovered = hovered.filter(|one| drawing.dots.iter().any(|dot| dot.whose == *one));
+        let about = hovered.and_then(|whose| self.hovered_try(whose));
+        let places = drawing.dots.iter().map(|dot| (dot.whose, dot.place));
+        let places: Vec<(Whose, Vec2)> = places.collect();
         // What is below it can still be made out.
         let compared = compared.map(|steps| {
             let steps = steps.absolute().top_1().left_0();
@@ -676,12 +866,15 @@ impl Desktop {
             )
             .children(labels)
             .children(compared)
-            .when_some(hovered.zip(about), |s, (during, about)| {
+            .when_some(hovered.zip(about), |s, (whose, about)| {
                 s.cursor_pointer()
                     .tooltip(move |window, cx| Tooltip::new(about.clone()).build(window, cx))
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        let replay = Edit::Film(film::Change::ReplayFrom(during));
-                        this.action(Action::Fights(replay), window, cx);
+                        let change = match whose {
+                            Whose::Try(during) => film::Change::ReplayFrom(during),
+                            Whose::Combo(nth) => film::Change::GoTo(nth),
+                        };
+                        this.action(Action::Fights(Edit::Film(change)), window, cx);
                     }))
             })
             .on_hover(cx.listener(|this, is_inside: &bool, _, cx| {
@@ -696,10 +889,10 @@ impl Desktop {
                     let at = point(bounds.size.width * part.x, bounds.size.height * part.y);
                     (e.position - bounds.origin - at).magnitude() as f32
                 };
-                let near = places.iter().map(|(during, place)| (*during, away(*place)));
+                let near = places.iter().map(|(whose, place)| (*whose, away(*place)));
                 let near = near.filter(|(_, away)| *away <= f32::from(dp(NEAR)));
                 let nearest = near.min_by(|a, b| a.1.total_cmp(&b.1));
-                let nearest = nearest.map(|(during, _)| during);
+                let nearest = nearest.map(|(whose, _)| whose);
                 let map = &mut this.fights.film.map;
                 if map.hovered != nearest {
                     map.hovered = nearest;
@@ -754,6 +947,7 @@ mod tests {
             steps: steps.to_vec(),
             ground: None,
             hits: Vec::new(),
+            begun: 0,
             is_it: true,
         };
         let beside = leg.beside(&other, 1., 0.35);

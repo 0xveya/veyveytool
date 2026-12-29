@@ -204,19 +204,6 @@ impl Desktop {
         self.thumbnail(title, data, animations, fallback)
     }
 
-    /// The first of `animations` that the game has, some seconds into it.
-    pub(super) fn moment_preview(
-        &self,
-        title: Title,
-        data: &EnemyData,
-        animations: &[u64],
-        seconds: f32,
-    ) -> Stateful<Div> {
-        let moment = Moment::Milliseconds((seconds * 1000.).max(0.).round() as u32);
-        let moments = animations.iter().map(|id| (*id, moment));
-        self.posed(title, data, moments, Plays::UnderMouse, "◇")
-    }
-
     fn thumbnail(
         &self,
         title: Title,

@@ -7,7 +7,7 @@ use veyveytool_core::fights::{
         replies::{After, During, Following, Missed, Reply, Row, Spare},
         single::Single,
     },
-    choices::What,
+    choices::{Decided, What},
     weapons,
 };
 use veyveytool_fights::uses::attack;
@@ -230,7 +230,7 @@ fn spare_bar(spare: Option<Spare>, missed: Option<Missed>) -> Div {
 fn spare_name(spare: Option<Spare>, missed: Option<Missed>) -> Option<String> {
     let spare = spare?;
     let Missed(side) = missed?;
-    let side = side.map(behavior::side_name).map(str::to_lowercase);
+    let side = side.map(positions::side_name).map(str::to_lowercase);
     let side = side.map_or(String::new(), |side| format!(". You were {side}"));
     let early = time(-spare.least);
     Some(format!(
@@ -239,6 +239,20 @@ fn spare_name(spare: Option<Spare>, missed: Option<Missed>) -> Option<String> {
 }
 
 impl FightsState {
+    /// What the bosses decided in each fight, as far as that was worked out.
+    fn decided(&self) -> &HashMap<i64, Decided> {
+        #[cfg(feature = "inspector")]
+        {
+            &self.choices.decided
+        }
+        #[cfg(not(feature = "inspector"))]
+        {
+            static NOTHING: std::sync::LazyLock<HashMap<i64, Decided>> =
+                std::sync::LazyLock::new(HashMap::new);
+            &NOTHING
+        }
+    }
+
     /// The place of the chosen punish.
     fn chosen_reply(&self, rows: &[Row]) -> usize {
         let chosen = self.reply.as_ref();

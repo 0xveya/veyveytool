@@ -59,26 +59,6 @@ impl FirstHit {
 /// Entries of [`HitWindow::reach`] in a second.
 pub const REACH_RATE: f32 = 30.;
 
-impl EnemyData {
-    /// From how many seconds on the enemy can begin another act in each animation
-    /// that leads to one. Checked against recorded fights in Elden Ring.
-    pub fn next_acts(&self) -> impl Iterator<Item = (u64, f32)> {
-        /// What an animation event of the first kind allows while it lasts.
-        const ANOTHER_ACT: i32 = 86;
-        let animations = self.tae.iter().flat_map(|tae| &tae.animations);
-        animations.filter_map(|animation| {
-            let allows =
-                |event: &&Event| event.kind == 0 && event.param_i32(0) == Some(ANOTHER_ACT);
-            let from = animation
-                .events
-                .iter()
-                .filter(allows)
-                .map(|event| event.start);
-            Some((animation.id, from.min_by(f32::total_cmp)?))
-        })
-    }
-}
-
 impl Catalog {
     /// Whether each animation of an enemy can hit or shoot something that can. `None` when
     /// the game's parameters can't be read.

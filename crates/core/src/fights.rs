@@ -11,7 +11,6 @@ pub mod cast;
 pub mod choices;
 pub mod course;
 pub mod hotkey;
-pub mod punishes;
 pub mod report;
 pub mod sample;
 mod sampler;

@@ -1,9 +1,12 @@
-//! Recorded tries of an attack, replayed in 3D with the whole combo that each was a part of.
+//! Recorded tries of an attack, replayed in 3D with the whole combo that each was a part of,
+//! or combos that went the same way.
 use super::{
+    combos::called,
     film::Film,
     map::Leg,
     replies::{Tries, tries_of},
     single::{BLOW, hit_mark, stretch},
+    strats::{Moment, Spot},
     *,
 };
 use crate::app::{
@@ -23,9 +26,11 @@ use veyveytool_fights::{
 };
 use veyveytool_inspector::model::{Camera, Overlay};
 
+mod combos;
 mod compare;
 mod plan;
 mod scene;
+pub(super) use combos::Played;
 use compare::Compared;
 use scene::{Colors, Recording, Scene};
 
@@ -60,13 +65,15 @@ struct Job {
     file: PathBuf,
     book: Arc<Book>,
     lists: Arc<Vec<Attacks>>,
+    outcomes: Arc<Outcomes>,
     motion: Motion,
     camera: Camera,
 }
 
 impl Job {
     fn read(&self, bodies: &mut Bodies) -> anyhow::Result<Take> {
-        let recap = recap::recap(&self.book, &self.lists, self.which);
+        let known = (&self.lists[..], &*self.outcomes);
+        let recap = recap::recap(&self.book, known, self.which);
         let recap = recap.context("The fight is gone")?;
         let things = self.fights.projectiles(self.which.fight)?;
         let shots = things.iter().filter_map(|timed| match timed.event {
@@ -83,6 +90,7 @@ impl Job {
             file: &self.file,
             shots: shots.collect(),
             recap: &recap,
+            follows: self.which.last.is_some(),
         };
         let bodies = (bodies, self.param);
         let scene = Scene::new(bodies, &self.motion, recorded, self.camera)?;
@@ -188,6 +196,7 @@ impl FightsState {
                 fight: one.fight,
                 place: one.place,
                 nth: one.nth,
+                last: None,
                 until,
             };
             Some((during, recorded))
@@ -271,6 +280,7 @@ impl Desktop {
         if is_there || replay.is_reading {
             return;
         }
+        let outcomes = Arc::clone(&self.fights.outcomes);
         let (Some(book), Some(lists)) = (self.fights.book.clone(), self.fights.lists.clone())
         else {
             return;
@@ -300,6 +310,7 @@ impl Desktop {
                 file,
                 book,
                 lists,
+                outcomes,
                 motion,
                 camera,
             };
@@ -333,7 +344,11 @@ impl Desktop {
     }
 
     /// Recorded of the tries is shown, with what goes to another one or back to the attack.
-    pub(super) fn replay_steps(&self, cx: &Context<Self>) -> Option<Div> {
+    pub(super) fn replay_steps(
+        &self,
+        (context, param): (FeatureContext, u32),
+        cx: &Context<Self>,
+    ) -> Option<Div> {
         let replay = self.fights.film.replay.as_ref()?;
         let (place, count) = (replay.place, replay.tries.len());
         let entry = self.fights.recorded(replay.wanted().fight);
@@ -342,13 +357,36 @@ impl Desktop {
             let when = shown.map_or(String::new(), |at| format!(" at {}", clock(at)));
             format!("Fight {}{when}", entry.number)
         });
+        let wanted = replay.wanted();
+        let moment = Moment {
+            fight: wanted.fight,
+            place: wanted.place,
+        };
+        let are_combos = self.fights.film.combos.is_some();
+        let called = replay.shown().map(|take| {
+            let names = self.attack_names(context, param);
+            let about = take.recap.attacks.iter().filter(|one| one.is_it);
+            let called = about.map(|one| called(&names, one.number));
+            let called: Vec<_> = called
+                .take(if are_combos { usize::MAX } else { 1 })
+                .collect();
+            called.join(" › ")
+        });
+        let star = called.and_then(|called| {
+            let at = (Spot::Replay, moment);
+            self.star(&self.saved(), at, called, cx)
+        });
         let button = |id: &'static str, glyph, name: &'static str, change, enabled| {
             let action = Action::Fights(Edit::Film(change));
             self.icon_button(id, glyph, name, action, enabled, cx)
                 .small()
         };
         let newer = icon("chevron").rotate(gpui::radians(std::f32::consts::PI));
-        let name = label(format!("Try {} of {count}", place + 1))
+        let name = match place {
+            0 if are_combos && count > 1 => format!("Most typical, 1 of {count}"),
+            _ => format!("Try {} of {count}", place + 1),
+        };
+        let name = label(name)
             .id("film-try")
             .text_size(dp(13.))
             .whitespace_nowrap()
@@ -358,30 +396,33 @@ impl Desktop {
         let several = count > 1;
         let step =
             |id, glyph, name, by, enabled| button(id, glyph, name, film::Change::Step(by), enabled);
+        let (before, after) = match are_combos {
+            true => ("More typical", "Less typical"),
+            false => ("Newer try", "Older try"),
+        };
+        let alone = (!are_combos).then(|| {
+            let tip = "Only the attack · Esc";
+            button("film-alone", "close", tip, film::Change::Alone, true)
+        });
         Some(
             row()
                 .gap_1()
                 .children(several.then(|| {
-                    let step = step("film-newer", "chevron", "Newer try", -1, place > 0);
+                    let step = step("film-newer", "chevron", before, -1, place > 0);
                     step.icon(newer)
                 }))
                 .child(name)
                 .children(
-                    several
-                        .then(|| step("film-older", "chevron", "Older try", 1, place + 1 < count)),
+                    several.then(|| step("film-older", "chevron", after, 1, place + 1 < count)),
                 )
-                .child(button(
-                    "film-alone",
-                    "close",
-                    "Only the attack · Esc",
-                    film::Change::Alone,
-                    true,
-                )),
+                .children(star)
+                .children(alone),
         )
     }
 
     /// What both did in the replayed combo, on a track that is this wide. The boss is above
-    /// the player, and below them is what they did in the try that it is compared with.
+    /// the player, and below them is what they did in the try that it is compared with, or how
+    /// much time a punish left.
     pub(super) fn replay_marks(
         &self,
         (context, param): (FeatureContext, u32),
@@ -403,13 +444,16 @@ impl Desktop {
         const AROUND: f32 = 10.;
         // They are over everything else. Those that don't fit are only in the tooltips.
         let mut titles: Vec<AnyElement> = Vec::new();
-        let mut block = |id: (&'static str, usize), top: f32, name: String, (from, until)| {
+        type Text<'a> = (&'a str, String, &'a Shade);
+        let mut block = |id: (&'static str, usize), top: f32, text: Text, (from, until)| {
+            let (short, name, color) = text;
             let at = place(from, until);
-            let needs = name.chars().count() as f32 * LETTER + AROUND;
+            let needs = short.chars().count() as f32 * LETTER + AROUND;
             if (at.1 - at.0) * width >= needs {
                 let title = stretch(at).top(dp(top)).h(dp(20.)).flex().items_center();
-                let name = label(name.clone()).whitespace_nowrap().text_size(dp(11.));
-                titles.push(title.pl(dp(5.)).child(name).into_any_element());
+                let short = label(short.to_owned()).whitespace_nowrap();
+                let short = short.text_size(dp(11.)).text_color(color.rgb());
+                titles.push(title.pl(dp(5.)).child(short).into_any_element());
             }
             stretch(at)
                 .id(id)
@@ -423,14 +467,13 @@ impl Desktop {
         };
         let mut marks: Vec<AnyElement> = Vec::new();
         for (nth, one) in recap.attacks.iter().enumerate() {
-            let name = names.get(&one.number);
-            let name = name.map_or_else(|| one.number.to_string(), String::clone);
-            let is_it = one.from == recap.begun;
-            let color = match is_it {
+            let name = called(&names, one.number);
+            let color = match one.is_it {
                 true => rgba((ACCENT.get() << 8) | 0x50),
                 false => POPUP_HOVER.rgb(),
             };
-            let section = block(("film-attack", nth), 2., name, (one.from, one.until));
+            let text = (&*name.clone(), name, &TEXT);
+            let section = block(("film-attack", nth), 2., text, (one.from, one.until));
             marks.push(section.bg(color).into_any_element());
         }
         let blows = recap.attacks.iter().flat_map(|one| &one.blows);
@@ -440,7 +483,10 @@ impl Desktop {
         }
         let mut did = |id: (&'static str, usize), top: f32, what: What, when, color: &Shade| {
             let mark = match what.doing.is_timed() {
-                true => block(id, top, what.name().to_owned(), when).bg(color.alpha(0x30)),
+                true => {
+                    let text = (what.name(), what.name().to_owned(), &TEXT);
+                    block(id, top, text, when).bg(color.alpha(0x30))
+                }
                 false => stretch(place(when.0, when.1))
                     .id(id)
                     .top(dp(top + 9.))
@@ -458,6 +504,14 @@ impl Desktop {
             for (nth, (what, from, until)) in other.moves.iter().enumerate() {
                 let when = (at(*from), at(*until));
                 did(("film-other-move", nth), 50., *what, when, &GOOD);
+            }
+        }
+        if self.fights.film.combos.is_some() {
+            for (nth, (from, until)) in recap.spare.iter().enumerate() {
+                let left = format!("{:.1} s", seconds(*from, *until));
+                let text = (&*left, format!("{left} to spare"), &GOOD);
+                let spare = block(("film-spare", nth), 50., text, (*from, *until));
+                marks.push(spare.bg(GOOD.alpha(0x30)).into_any_element());
             }
         }
         let hits = recap.hits.iter().enumerate().map(|(nth, hit)| {

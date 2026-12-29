@@ -4,43 +4,10 @@ use crate::{
     attacks::{Came, Threat, Tried},
     attempt::Mark,
     contact::PLAYER,
-    gaps::Near,
     player::{Doing, History},
-    punishes::{Place, Punish},
     record::{Event, Timed},
-    side::Side,
-    track::Track,
     uses::{Next, Use, is_helpless},
 };
-
-/// What gives the player the time to attack.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Kind<Part = usize> {
-    /// The attack is over.
-    After,
-    /// Between these two parts, which follow each other.
-    Between(Part, Part),
-    /// While these parts could hit, from the first to the last that came. An attack of
-    /// the player's own goes through them.
-    Through(Part, Part),
-    /// The player stands on this side of the boss, where its attacks miss them.
-    BlindSpot(Side),
-    /// The boss can't do anything.
-    StanceBreak,
-}
-
-impl<Part> Kind<Part> {
-    /// The same with other names for the parts.
-    pub fn map<Other>(self, name: impl Fn(Part) -> Other) -> Kind<Other> {
-        match self {
-            Self::After => Kind::After,
-            Self::Between(before, after) => Kind::Between(name(before), name(after)),
-            Self::Through(first, last) => Kind::Through(name(first), name(last)),
-            Self::BlindSpot(side) => Kind::BlindSpot(side),
-            Self::StanceBreak => Kind::StanceBreak,
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Opening {
@@ -88,8 +55,6 @@ struct Danger {
     of: usize,
     /// Whether it was out of reach.
     far: bool,
-    /// Its place among the threats of the use.
-    part: usize,
 }
 
 /// When any boss can hit, by when that begins.
@@ -99,8 +64,7 @@ fn dangers(uses: &[Use], tried: &[Tried]) -> Vec<Danger> {
         .zip(tried)
         .enumerate()
         .flat_map(|(of, (one, tried))| {
-            let threats = tried.threats.iter().enumerate();
-            threats.map(move |(part, threat)| {
+            tried.threats.iter().map(move |threat| {
                 let (from, until) = span(one, threat);
                 let far = !threat.could_hit();
                 Danger {
@@ -108,7 +72,6 @@ fn dangers(uses: &[Use], tried: &[Tried]) -> Vec<Danger> {
                     until,
                     of,
                     far,
-                    part,
                 }
             })
         })
@@ -188,177 +151,6 @@ pub fn after(uses: &[Use], tried: &[Tried], player: &History) -> Vec<Option<Open
         .collect()
 }
 
-/// The openings between two parts of each use, with the places of both among its
-/// threats.
-pub fn between(
-    uses: &[Use],
-    tried: &[Tried],
-    player: &History,
-) -> Vec<Vec<(usize, usize, Opening)>> {
-    let dangers = dangers(uses, tried);
-    let openings = |(place, (one, tried)): (usize, (&Use, &Tried))| {
-        let mut found = Vec::new();
-        if !is_known(tried) {
-            return found;
-        }
-        let mut parts: Vec<_> = tried.threats.iter().enumerate().collect();
-        // Something that was shot can land after the parts that came out later.
-        parts.sort_by_key(|(_, threat)| threat.span());
-        let mut parts = parts.into_iter();
-        let Some((mut last, first)) = parts.next() else {
-            return found;
-        };
-        let mut over = span(one, first).1;
-        for (next, threat) in parts {
-            let (comes, until) = span(one, threat);
-            let mut opening = Opening {
-                from: over,
-                until: comes,
-                cut: false,
-                down: false,
-                far: !threat.could_hit(),
-            };
-            for danger in dangers.iter().filter(|danger| danger.of != place) {
-                if danger.from > opening.from {
-                    if danger.from < opening.until {
-                        (opening.until, opening.far) = (danger.from, danger.far);
-                    }
-                    break;
-                }
-                opening.from = opening.from.max(danger.until);
-            }
-            if opening.from < opening.until {
-                found.push((last, next, opening.once_up(player)));
-            }
-            if until >= over {
-                (last, over) = (next, until);
-            }
-        }
-        found
-    };
-    let uses = uses.iter().zip(tried).enumerate();
-    uses.map(openings).collect()
-}
-
-/// What makes an attack miss a player who doesn't dodge.
-#[derive(Clone, Copy, Debug)]
-pub struct BlindSpot {
-    /// How far from the boss the player can still hit it, in metres.
-    pub close: f32,
-    /// How much room there has to be between them and the attack, in metres.
-    pub gap: f32,
-}
-
-/// The openings in which the player stood close to the boss while its attacks missed them, for
-/// the first use of each act that did, with the side they were on. One begins
-/// with that use, or later when they had to do something about another attack until then or
-/// weren't close yet. It goes on through all attacks that miss them, until one doesn't or they
-/// go away.
-pub fn blind_spots(
-    uses: &[Use],
-    tried: &[Tried],
-    player: &History,
-    distances: &Track,
-    spot: BlindSpot,
-) -> Vec<Vec<(Side, Opening)>> {
-    /// One that goes on.
-    struct Open {
-        side: Side,
-        /// Since when nothing else kept them from attacking.
-        from: Ticks,
-        /// When they go away from the boss.
-        leaves: Ticks,
-        /// The first use of each act that missed, by their places, and the last of all.
-        of: Vec<usize>,
-        last: usize,
-    }
-    const BUSY: [Doing; 4] = [
-        Doing::Rolling,
-        Doing::Backstepping,
-        Doing::Jumping,
-        Doing::Reeling,
-    ];
-    let mut found = vec![Vec::new(); uses.len()];
-    // When they go away or the boss stops attacking.
-    let ends = |open: &Open| {
-        let stops = stops(uses, open.last);
-        open.leaves.min(stops)
-    };
-    let mut close = |open: Open, next: Option<&Danger>| {
-        let end = ends(&open);
-        let until = next.map_or(end, |next| next.from.min(end));
-        let cut = next.is_none_or(|next| next.from > end);
-        for place in open.of {
-            let from = open.from.max(uses[place].at);
-            if from < until && until < Ticks::MAX {
-                let opening = Opening {
-                    from,
-                    until,
-                    cut,
-                    down: false,
-                    far: !cut && next.is_some_and(|next| next.far),
-                };
-                found[place].push((open.side, opening.once_up(player)));
-            }
-        }
-    };
-    let dangers = dangers(uses, tried);
-    // On which side of the boss it missed them, with the time of the last look that they were
-    // too far away before it, and the first one after it.
-    let missed = |danger: &Danger| {
-        let passing = tried[danger.of].threats[danger.part].passing?;
-        let room = match passing.near {
-            Near::Missed(metres) => metres,
-            Near::WentThrough | Near::Unclear => return None,
-        };
-        let during = danger.until.max(danger.from + 1);
-        let busy = |doing| player.did(doing, danger.from, during);
-        if room < spot.gap || BUSY.into_iter().any(busy) {
-            return None;
-        }
-        let (before, after) = distances.over(uses[danger.of].thing, spot.close, danger.from);
-        let is_close = distances.at(uses[danger.of].thing, danger.from)? <= spot.close;
-        is_close.then_some((passing.side, before, after))
-    };
-    let mut open: Option<Open> = None;
-    // When the last attack that they had to do something about was over.
-    let mut over = 0;
-    for danger in &dangers {
-        let Some((side, before, after)) = missed(danger) else {
-            if let Some(open) = open.take() {
-                close(open, Some(danger));
-            }
-            over = over.max(danger.until);
-            continue;
-        };
-        if let Some(gone) = open.take_if(|open| ends(open) <= danger.from) {
-            over = over.max(ends(&gone));
-            close(gone, None);
-        }
-        // Until then there was something else to avoid.
-        if danger.from < over {
-            continue;
-        }
-        let leaves = after.unwrap_or(Ticks::MAX);
-        let open = open.get_or_insert_with(|| Open {
-            side,
-            from: over.max(before.unwrap_or(0)),
-            leaves,
-            of: Vec::new(),
-            last: danger.of,
-        });
-        (open.leaves, open.last) = (leaves, danger.of);
-        let act = |place: usize| (uses[place].thing, uses[place].act());
-        if open.of.iter().all(|place| act(*place) != act(danger.of)) {
-            open.of.push(danger.of);
-        }
-    }
-    if let Some(open) = open {
-        close(open, None);
-    }
-    found
-}
-
 /// The openings during which the boss of each use couldn't do anything after it, until
 /// it could do something again.
 pub fn stance_breaks(uses: &[Use], events: &[Timed], player: &History) -> Vec<Vec<Opening>> {
@@ -417,33 +209,224 @@ pub fn stance_breaks(uses: &[Use], events: &[Timed], player: &History) -> Vec<Ve
     found
 }
 
-/// The opening that a punish of a use went through parts of it in, from when it began
-/// until what comes after those parts. `after` is the one after the use.
-pub fn through(
-    punish: &Punish,
-    tried: &Tried,
-    after: Option<Opening>,
-) -> Option<(usize, usize, Opening)> {
-    let Place::During(first, last) = punish.place else {
-        return None;
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        attacks::{self, Moves, Window},
+        contact::contact,
+        player::Motion,
+        track::Track,
     };
-    let from = punish.chain.at;
-    let later = tried.threats.iter();
-    let later = later.filter(|threat| threat.span().0 >= punish.chain.until);
-    let opening = match later.min_by_key(|threat| threat.span().0) {
-        Some(next) => Opening {
+
+    const TENTH: Ticks = 1_000_000;
+    const BOSS: u32 = 1;
+    const OTHER: u32 = 2;
+
+    fn motion(id: i32) -> Option<Motion> {
+        let doing = match id {
+            1 => Doing::Walking,
+            5 => Doing::Reeling,
+            _ => return None,
+        };
+        Some(Motion {
+            doing,
+            name: None,
+            goes_on: false,
+        })
+    }
+
+    /// What happens in a fight, in tenths of a second.
+    enum Does {
+        Plays(u32, i32),
+        /// What this boss shot hits the player.
+        Lands(u32),
+    }
+    use Does::{Lands, Plays};
+
+    /// The openings after each use, and those of its stance breaks. Attack 3000 of a boss can
+    /// hit after 1 and after 2 seconds, for 0.2 s. Attack 3001 shoots something after 0.5 s
+    /// and can hit after 1 second. Attack 3002 can hit from 1 to 3 seconds.
+    fn found(list: &[(Ticks, Does)]) -> (Vec<Option<Opening>>, Vec<Vec<Opening>>) {
+        let mut events = Vec::new();
+        let mut add = |at: Ticks, event| {
+            events.push(Timed {
+                at: at * TENTH,
+                event,
+            });
+        };
+        for (at, does) in list {
+            match *does {
+                Plays(thing, id) => {
+                    if matches!(id, 3000..=3002) {
+                        let act = Event::Act {
+                            thing,
+                            act: 1,
+                            distance: 0.,
+                            angle: 0.,
+                            memory: Vec::new(),
+                        };
+                        add(*at, act);
+                    }
+                    let plays = Event::Animation {
+                        thing,
+                        id,
+                        from: 0.,
+                        length: 4.,
+                        over: false,
+                    };
+                    add(*at, plays);
+                }
+                Lands(from) => {
+                    let mut hit = contact(Some(from), PLAYER, 100);
+                    hit.attack = 2;
+                    add(*at, Event::Contact(hit));
+                }
+            }
+        }
+        add(200, Event::Mark(Mark::Ended));
+        let window = |from: f32, attack| Window {
             from,
-            until: next.span().0,
-            cut: false,
-            down: false,
-            far: !next.could_hit(),
-        },
-        None => Opening {
-            from,
-            until: after?.until.max(from),
-            down: false,
-            ..after?
-        },
-    };
-    Some((first, last, opening))
+            until: from + 0.2,
+            attacks: vec![attack],
+            reach: Vec::new(),
+            is_melee: true,
+        };
+        let shot = Window {
+            is_melee: false,
+            ..window(0.5, 2)
+        };
+        let flames = Window {
+            until: 3.,
+            ..window(1., 3)
+        };
+        let moves = Moves::new([
+            (3000, vec![window(1., 1), window(2., 1)]),
+            (3001, vec![shot, window(1., 1)]),
+            (3002, vec![flames]),
+        ]);
+        let uses = crate::uses::uses(&events);
+        let player = History::new(&events, motion);
+        let fight = attacks::Fight {
+            events: &events,
+            uses: &uses,
+            player: &player,
+            distances: &Track::default(),
+            strokes: &[],
+        };
+        let tried = attacks::tried(fight, |_| Some(&moves));
+        (
+            after(&uses, &tried, &player),
+            stance_breaks(&uses, &events, &player),
+        )
+    }
+
+    fn spans(openings: &[Option<Opening>]) -> Vec<Option<(Ticks, Ticks, bool)>> {
+        let span = |one: Opening| (one.from / TENTH, one.until / TENTH, one.cut);
+        openings.iter().map(|one| one.map(span)).collect()
+    }
+
+    #[test]
+    fn an_opening_lasts_until_anyone_can_hit_again() {
+        let (openings, _) = found(&[
+            (0, Plays(BOSS, 3000)),
+            (40, Plays(BOSS, 3000)),
+            // Another boss is 0.1 s behind, so it can still hit after this one.
+            (41, Plays(OTHER, 3000)),
+            // Staggered before the second part of this one came out.
+            (100, Plays(BOSS, 3000)),
+            (115, Plays(BOSS, 8000)),
+            // And here in the opening.
+            (140, Plays(BOSS, 3000)),
+            (170, Plays(BOSS, 8000)),
+        ]);
+        assert_eq!(
+            spans(&openings),
+            [
+                Some((22, 50, false)),
+                Some((63, 110, false)),
+                Some((63, 110, false)),
+                None,
+                Some((162, 170, true)),
+            ]
+        );
+    }
+
+    #[test]
+    fn what_a_boss_shot_is_dangerous_when_it_lands() {
+        let shot = |lands| {
+            let (openings, _) = found(&[
+                (0, Plays(BOSS, 3001)),
+                (20, Plays(BOSS, 3000)),
+                (lands, Lands(BOSS)),
+            ]);
+            spans(&openings)[0]
+        };
+        assert_eq!(shot(25), Some((26, 30, false)));
+        // The next attack hits before it lands.
+        assert_eq!(shot(35), None);
+    }
+
+    #[test]
+    fn another_boss_can_leave_nothing_of_an_opening() {
+        let (openings, _) = found(&[
+            (0, Plays(BOSS, 3000)),
+            // It can hit until after the first one can again.
+            (10, Plays(OTHER, 3002)),
+            (21, Plays(BOSS, 3000)),
+        ]);
+        assert_eq!(spans(&openings)[0], Some((31, 31, false)));
+    }
+
+    #[test]
+    fn an_opening_begins_once_the_player_can_act() {
+        let (openings, _) = found(&[
+            (0, Plays(BOSS, 3000)),
+            // On the ground, hit once more and getting up.
+            (21, Plays(PLAYER, 5)),
+            (23, Plays(PLAYER, 5)),
+            (28, Plays(PLAYER, 1)),
+            (40, Plays(BOSS, 3000)),
+            // Hit by the first part, and up again before the second.
+            (51, Plays(PLAYER, 5)),
+            (57, Plays(PLAYER, 1)),
+            (80, Plays(BOSS, 3000)),
+            // Until the end.
+            (101, Plays(PLAYER, 5)),
+        ]);
+        let down: Vec<_> = openings.iter().flatten().map(|one| one.down).collect();
+        assert_eq!(
+            spans(&openings),
+            [
+                Some((28, 50, false)),
+                Some((62, 90, false)),
+                Some((200, 200, true)),
+            ]
+        );
+        assert_eq!(down, [true, false, true]);
+    }
+
+    #[test]
+    fn a_stance_break_lasts_until_the_boss_does_something_else() {
+        let (_, breaks) = found(&[
+            (0, Plays(BOSS, 3000)),
+            (15, Plays(BOSS, 8000)),
+            // A critical hit, and getting up.
+            (40, Plays(BOSS, 11_000)),
+            (70, Plays(BOSS, 0)),
+            (90, Plays(BOSS, 3000)),
+            // Until the end of the fight.
+            (130, Plays(BOSS, 8000)),
+        ]);
+        let breaks: Vec<_> = (breaks.iter())
+            .map(|breaks| {
+                let breaks = breaks.iter().map(|one| Some(*one));
+                spans(&breaks.collect::<Vec<_>>())
+            })
+            .collect();
+        assert_eq!(
+            breaks,
+            [vec![Some((15, 70, false))], vec![Some((130, 200, true))],]
+        );
+    }
 }

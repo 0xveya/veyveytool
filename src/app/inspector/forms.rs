@@ -71,10 +71,6 @@ fn form(catalog: &Catalog, data: &EnemyData) -> Form {
             });
             Some((i32::try_from(id).ok()?, windows.collect()))
         }))
-        .with_ends(
-            data.next_acts()
-                .filter_map(|(id, from)| Some((i32::try_from(id).ok()?, from))),
-        )
     });
     let mut acts = BTreeMap::new();
     for act in data.scripts.iter().flat_map(|script| &script.acts) {
@@ -418,7 +414,6 @@ impl Desktop {
             Some(match shows {
                 Shows::WindUp => self.attack_preview(title, data, &animations, Moment::WindUp),
                 Shows::Swing => self.attack_preview(title, data, &animations, Moment::Swing),
-                Shows::At(seconds) => self.moment_preview(title, data, &animations, seconds),
             })
         }
         #[cfg(not(feature = "viewer3d"))]

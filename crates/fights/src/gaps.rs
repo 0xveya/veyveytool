@@ -47,7 +47,6 @@ pub struct Stroke {
     /// The least of the swings, see [`Passed`].
     pub gap: Option<f32>,
     pub gap_to_all: f32,
-    pub gap_undodged: f32,
     /// Where the player was when the first of them began.
     pub side: Side,
     /// Whether the game said that it hit the player.
@@ -58,8 +57,6 @@ pub struct Stroke {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Passing {
     pub near: Near,
-    /// How close it would have come if they hadn't dodged, in metres.
-    pub undodged: f32,
     /// Where they were when it began.
     pub side: Side,
 }
@@ -105,7 +102,6 @@ impl Stroke {
                     attacks: vec![one.attack],
                     gap: one.gap,
                     gap_to_all: one.gap_to_all,
-                    gap_undodged: one.gap_undodged,
                     side: Side::at(one.angle),
                     hit: false,
                 });
@@ -115,7 +111,6 @@ impl Stroke {
             stroke.attacks.push(one.attack);
             stroke.gap = [stroke.gap, one.gap].into_iter().flatten().reduce(f32::min);
             stroke.gap_to_all = stroke.gap_to_all.min(one.gap_to_all);
-            stroke.gap_undodged = stroke.gap_undodged.min(one.gap_undodged);
         }
         for timed in events {
             let Event::Contact(contact) = &timed.event else {
@@ -161,23 +156,15 @@ pub fn passing(
     });
     let mine: Vec<&Stroke> = mine.collect();
     let side = mine.first()?.side;
-    let least = |gap: fn(&Stroke) -> f32| {
-        mine.iter()
-            .map(|one| gap(one))
-            .fold(f32::INFINITY, f32::min)
-    };
-    let closest = least(|one| one.gap_to_all);
+    let gaps = mine.iter().map(|one| one.gap_to_all);
+    let closest = gaps.fold(f32::INFINITY, f32::min);
     // The game may have blamed a hit on something else.
     let near = match mine.iter().any(|one| one.hit || !one.is_clear()) {
         true => Near::Unclear,
         false if closest > 0. => Near::Missed(closest),
         false => Near::WentThrough,
     };
-    Some(Passing {
-        near,
-        undodged: least(|one| one.gap_undodged),
-        side,
-    })
+    Some(Passing { near, side })
 }
 
 #[cfg(test)]
@@ -268,7 +255,6 @@ mod tests {
             hit: hit.then_some(crate::attacks::Hit {
                 at: SECOND,
                 damage: 1,
-                swing: None,
             }),
             came: Came::Unknown,
             passing: None,

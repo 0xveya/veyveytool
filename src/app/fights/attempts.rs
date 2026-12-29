@@ -48,15 +48,9 @@ pub(super) struct Kept {
     pub view: View,
     pub folded: bool,
     #[serde(default)]
-    pub sort: Sort,
-    #[serde(default)]
     pub combos: bool,
     #[serde(default)]
     pub single_sort: singles::Sort,
-    #[serde(default)]
-    pub orders: HashMap<i64, punishes::Order>,
-    #[serde(default)]
-    pub smallest_gap: punishes::Gap,
     #[serde(default)]
     pub categories: Vec<i64>,
 }
@@ -128,7 +122,6 @@ impl FightsState {
             filters: self.filters,
             phase: self.phase,
             company: self.company,
-            smallest_gap: self.smallest_gap.0,
         }
     }
 

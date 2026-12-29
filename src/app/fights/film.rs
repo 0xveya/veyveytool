@@ -1,7 +1,7 @@
 //! The boss in 3D at the top of the details, doing the attack over and over.
 use super::{
     map::{Ground, Map, Print},
-    replay::Replay,
+    replay::{Played, Replay},
     replies::Tries,
     *,
 };
@@ -12,7 +12,7 @@ use crate::app::{
 };
 use gpui::component::{ElementExt as _, tooltip::Tooltip};
 use std::{cell::Cell, rc::Rc, sync::Weak};
-use veyveytool_core::fights::attacks::{replies::During, single::Single};
+use veyveytool_core::fights::attacks::{combos::Path, replies::During, single::Single};
 use veyveytool_inspector::{
     Event,
     model::{Animation, Camera, HitShape, Mat4, Model, Overlay, Target, Trail, Vec3, root_motion},
@@ -25,6 +25,9 @@ pub(super) const SHAPE: f32 = 4. / 3.;
 /// It is at least and at most this high, and never takes more than this share of the room.
 const HEIGHT: std::ops::RangeInclusive<f32> = 120. ..=400.;
 const SHARE: f32 = 0.45;
+/// How high the time bar is: for an attack by itself, for a replay, and for one with something
+/// below what both did.
+const BARS: [f32; 3] = [24., 50., 74.];
 /// How much of the width goes into the height. Beside it is room for a square as high.
 const PART: f32 = 1. / (SHAPE + 1.);
 /// How long the end of the attack stays, in seconds.
@@ -54,6 +57,8 @@ pub(in crate::app) enum Change {
     ReplayFrom(During),
     /// Goes some tries further in what is replayed.
     Step(isize),
+    /// Goes to this one of the replayed tries.
+    GoTo(usize),
     /// Goes some tries further in what the replayed one is compared with.
     Compare(isize),
     /// Shows the attack by itself again.
@@ -65,6 +70,8 @@ pub(in crate::app) struct Film {
     reel: Option<Reel>,
     /// What is shown instead of the attack by itself.
     pub(super) replay: Option<Replay>,
+    /// The combos that are replayed, unless it's tries of one attack.
+    pub(super) combos: Option<Played>,
     /// What poses the boss with this name and the player in a replay.
     pub(super) bodies: Option<(String, Bodies)>,
     /// What is beside it.
@@ -318,6 +325,7 @@ impl Default for Film {
             stage,
             reel: None,
             replay: None,
+            combos: None,
             bodies: None,
             map: Map::default(),
             at: 0.,
@@ -378,6 +386,7 @@ impl Film {
 
     /// Shows the attack by itself again. Says whether something was replayed.
     pub(super) fn leave_replay(&mut self) -> bool {
+        self.combos = None;
         if self.replay.take().is_none() {
             return false;
         }
@@ -455,8 +464,32 @@ fn after(at: f32, passed: f32, (start, length): (f32, f32)) -> f32 {
 
 /// How high the view is in a pane of this size, if there is room for it.
 fn height(width: f32, room: f32) -> Option<f32> {
-    let height = (width * PART).min(room * SHARE).min(*HEIGHT.end());
+    fitting(width, (room * SHARE).min(*HEIGHT.end()))
+}
+
+/// How high it is where it can be `most` high.
+fn fitting(width: f32, most: f32) -> Option<f32> {
+    let height = (width * PART).min(most);
     (height >= *HEIGHT.start()).then_some(height)
+}
+
+/// What there is to show of an attack or combo.
+enum Shown {
+    Motion(Motion),
+    Loading,
+    /// Why nothing can be shown, instead of all of it.
+    Problem(AnyElement),
+}
+
+/// What is behind the boss.
+fn backdrop(height: f32) -> Div {
+    let view = div().flex_1().min_w_0().h(dp(height)).relative();
+    view.rounded(px(6.)).bg(SURFACE.rgb())
+}
+
+/// The same until there is something to show.
+fn loading(height: f32) -> Div {
+    backdrop(height).child(muted("Loading…").absolute().bottom_2().left_3())
 }
 
 impl Desktop {
@@ -479,6 +512,7 @@ impl Desktop {
             Change::Play => film.set_playing(!plays),
             Change::Frame => film.frame(),
             Change::Step(by) => film.step_replay(by),
+            Change::GoTo(place) => film.go_to_try(place),
             Change::Compare(by) => {
                 if let Some(replay) = &mut film.replay {
                     replay.step_other(by);
@@ -510,36 +544,27 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let mut height = height(width, room)?;
+        if self.fights.film.combos.is_some() {
+            self.fights.film.leave_replay();
+        }
         // What is below doesn't move when a replay begins.
         self.fights.compare();
         let bar = match &self.fights.film.replay {
-            Some(replay) if replay.other().is_some() => 74.,
-            Some(_) => 50.,
-            None => 24.,
+            Some(replay) if replay.other().is_some() => BARS[2],
+            Some(_) => BARS[1],
+            None => BARS[0],
         };
-        height -= bar - 24.;
-        let book = self.fights.book.clone()?;
-        let wanted = self.wanted_boss(context, &book)?;
-        let view = || {
-            let view = div().flex_1().min_w_0().h(dp(height)).relative();
-            view.rounded(px(6.)).bg(SURFACE.rgb())
-        };
-        let motion = match self.boss_motion(wanted, param, attack.fullest(), cx)? {
-            Load::Ready(motion) => motion,
-            Load::Loading => {
-                let loading = muted("Loading…").absolute().bottom_2().left_3();
+        height -= bar - BARS[0];
+        let animation = attack.fullest();
+        let motion = match self.film_motion((context, param), animation, height, window, cx)? {
+            Shown::Motion(motion) => motion,
+            Shown::Loading => {
                 let map = self.attack_map(param, attack, (height, 0.), None, cx);
-                let both = row().gap_2().child(view().child(loading)).child(map);
+                let both = row().gap_2().child(loading(height)).child(map);
                 return Some(framed(both).into_any_element());
             }
-            Load::Failed(error) => {
-                let problem = muted(format!("No 3D model: {error}"));
-                return Some(framed(problem).into_any_element());
-            }
+            Shown::Problem(problem) => return Some(problem),
         };
-        if let Err(elsewhere) = self.claim_view(Viewport::Attack(context.game), window, cx) {
-            return Some(framed(row().child(view().child(elsewhere))).into_any_element());
-        }
         let length = single::length(attack).unwrap_or_else(|| {
             let animations = motion.data.tae.iter().flat_map(|tae| {
                 let ours = tae.animations.iter().filter(|one| one.id == motion.id);
@@ -549,40 +574,12 @@ impl Desktop {
         });
         let target = attack.away().map_or(Target::USUAL, Target::Ahead);
         self.cut_film(&motion, length, target, cx);
-        self.read_replay(&motion, param, cx);
-        let plays = self.is_film_playing();
         let film = &mut self.fights.film;
         film.alone = length;
         if film.replay.is_none() {
             film.length = length;
         }
-        film.is_shown = true;
-        let first = film.first_camera();
-        let is_seen = window.is_window_active() || window.is_window_hovered();
-        let is_playing = plays && is_seen && first.is_some();
-        film.play(is_playing);
-        if is_playing {
-            window.request_animation_frame();
-        }
-        let picture = film.picture(&motion, is_playing);
-        let problem = film.replay.as_ref().and_then(Replay::problem);
-        let problem = problem.or_else(|| film.stage.error().cloned());
-        let is_moved = first.is_some_and(|first| film.stage.camera != first);
-        let reset = is_moved.then(|| {
-            let frame = Action::Fights(Edit::Film(Change::Frame));
-            let button =
-                self.icon_button("film-frame", "fullscreen", "Whole attack", frame, true, cx);
-            div().absolute().top_1().right_1().child(button.small())
-        });
-        let steps = self.replay_steps(cx);
-        let steps = steps.map(|steps| steps.absolute().top_1().left_2());
-        let surface = view()
-            .id("fights-film")
-            .overflow_hidden()
-            .cursor_grab()
-            .children(picture)
-            .children(problem.map(|problem| muted(problem).absolute().bottom_2().left_3()));
-        let surface = Self::stage_input(surface, |this| &mut this.fights.film.stage, cx);
+        let surface = self.film_surface((context, &motion, param), height, window, cx);
         let bar = match self.fights.film.replay {
             // Without the paddings, the button and the time beside it.
             Some(_) => self.time_bar(bar, self.replay_marks((context, param), width - 112.), cx),
@@ -596,8 +593,117 @@ impl Desktop {
         let film = &self.fights.film;
         let (time, ground) = (film.time(), film.cut().and_then(|cut| cut.ground.clone()));
         let map = self.attack_map(param, attack, (height, time), ground, cx);
-        let both = row().gap_2().child(surface.children(steps).children(reset));
-        Some(framed(both.child(map)).child(bar).into_any_element())
+        let both = row().gap_2().child(surface).child(map);
+        Some(framed(both).child(bar).into_any_element())
+    }
+
+    /// The combos that went a path, one of them in 3D and all of them on the map, over the time
+    /// bar of that one. It is as wide as `width` and at most as high as `room`.
+    pub(super) fn combos_film(
+        &mut self,
+        context: FeatureContext,
+        list: &Attacks,
+        path: &Path,
+        (width, room): (f32, f32),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let [_, _, bar] = BARS;
+        let height = fitting(width, room - bar)?;
+        if !self.fights.replay_path(list, path) {
+            self.fights.film.leave_replay();
+            return Some(framed(muted("No recording to replay")).into_any_element());
+        }
+        let param = list.param;
+        let first = path.attacks.first()?;
+        let single = (list.singles.attacks.iter()).find(|one| one.number == *first);
+        let animation = single.map_or(*first, Single::fullest);
+        let motion = match self.film_motion((context, param), animation, height, window, cx)? {
+            Shown::Motion(motion) => motion,
+            Shown::Loading => {
+                let map = self.combos_map(list, (height, 0.), cx);
+                let both = row().gap_2().child(loading(height)).child(map);
+                return Some(framed(both).child(div().h(dp(bar))).into_any_element());
+            }
+            Shown::Problem(problem) => return Some(problem),
+        };
+        let surface = self.film_surface((context, &motion, param), height, window, cx);
+        let marks = self.replay_marks((context, param), width - 112.);
+        let bar = self.time_bar(bar, marks, cx);
+        let map = self.combos_map(list, (height, self.fights.film.time()), cx);
+        let both = row().gap_2().child(surface).child(map);
+        Some(framed(both).child(bar).into_any_element())
+    }
+
+    /// What there is to show of the boss with this attack.
+    fn film_motion(
+        &mut self,
+        (context, param): (FeatureContext, u32),
+        animation: i32,
+        height: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Shown> {
+        let book = self.fights.book.clone()?;
+        let wanted = self.wanted_boss(context, &book)?;
+        let motion = match self.boss_motion(wanted, param, animation, cx)? {
+            Load::Ready(motion) => motion,
+            Load::Loading => return Some(Shown::Loading),
+            Load::Failed(error) => {
+                let problem = muted(format!("No 3D model: {error}"));
+                return Some(Shown::Problem(framed(problem).into_any_element()));
+            }
+        };
+        let claimed = self.claim_view(Viewport::Attack(context.game), window, cx);
+        Some(match claimed {
+            Ok(_) => Shown::Motion(motion),
+            Err(elsewhere) => {
+                let view = row().child(backdrop(height).child(elsewhere));
+                Shown::Problem(framed(view).into_any_element())
+            }
+        })
+    }
+
+    /// The boss in 3D, and what goes to another try or back to the first look over it. Reads
+    /// the wanted try if there is a replay.
+    fn film_surface(
+        &mut self,
+        (context, motion, param): (FeatureContext, &Motion, u32),
+        height: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        self.read_replay(motion, param, cx);
+        let plays = self.is_film_playing();
+        let film = &mut self.fights.film;
+        film.is_shown = true;
+        let first = film.first_camera();
+        let is_seen = window.is_window_active() || window.is_window_hovered();
+        let is_playing = plays && is_seen && first.is_some();
+        film.play(is_playing);
+        if is_playing {
+            window.request_animation_frame();
+        }
+        let picture = film.picture(motion, is_playing);
+        let problem = film.replay.as_ref().and_then(Replay::problem);
+        let problem = problem.or_else(|| film.stage.error().cloned());
+        let is_moved = first.is_some_and(|first| film.stage.camera != first);
+        let reset = is_moved.then(|| {
+            let frame = Action::Fights(Edit::Film(Change::Frame));
+            let button =
+                self.icon_button("film-frame", "fullscreen", "Whole attack", frame, true, cx);
+            div().absolute().top_1().right_1().child(button.small())
+        });
+        let steps = self.replay_steps((context, param), cx);
+        let steps = steps.map(|steps| steps.absolute().top_1().left_2());
+        let surface = backdrop(height)
+            .id("fights-film")
+            .overflow_hidden()
+            .cursor_grab()
+            .children(picture)
+            .children(problem.map(|problem| muted(problem).absolute().bottom_2().left_3()));
+        let surface = Self::stage_input(surface, |this| &mut this.fights.film.stage, cx);
+        surface.children(steps).children(reset)
     }
 
     /// When each of the chosen tries hit the player, on a bar that is `length` seconds long.
@@ -643,7 +749,6 @@ impl Desktop {
                     if film.replay.is_none() {
                         film.stage.camera = cut.camera;
                     }
-                    film.stage.overlay.masks = motion.model.parts(&motion.data).to_vec();
                     reel.cut = Some(Arc::new(cut));
                     cx.notify();
                 }
@@ -772,6 +877,10 @@ impl Film {
         overlay.background = color(SURFACE.get());
         overlay.line = color(BORDER_STRONG.get());
         overlay.accent = color(ACCENT.get());
+        overlay.masks.clear();
+        overlay
+            .masks
+            .extend_from_slice(motion.model.parts(&motion.data));
         let pose = match &self.replay {
             Some(replay) => {
                 self.stage.hide_active();

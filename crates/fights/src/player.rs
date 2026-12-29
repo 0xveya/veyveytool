@@ -190,20 +190,6 @@ impl History {
         self.0[..begun].last()
     }
 
-    /// Whether the player did something at any moment in between.
-    pub fn did(&self, doing: Doing, from: Ticks, until: Ticks) -> bool {
-        let begun = self.0.partition_point(|did| did.at <= from);
-        let mut during = self.0[begun.saturating_sub(1)..].iter();
-        during.any(|did| did.doing == doing && did.at < until)
-    }
-
-    /// Whether something that is called `name` began in between.
-    pub fn began(&self, name: &str, from: Ticks, until: Ticks) -> bool {
-        let earlier = self.0.partition_point(|did| did.at < from);
-        let mut during = self.0[earlier..].iter().take_while(|did| did.at < until);
-        during.any(|did| did.name == Some(name))
-    }
-
     /// Every row of attacks.
     pub fn chains(&self) -> Vec<Chain> {
         let mut chains = Vec::new();

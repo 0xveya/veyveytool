@@ -118,7 +118,7 @@ pub struct Rival {
 }
 
 /// Something the player does, apart by the attack that it is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct What {
     pub doing: Doing,
     name: Option<&'static str>,
@@ -1139,6 +1139,21 @@ pub mod tests {
         let fight = attacked(&[(40, Hits(3, 900)), (45, Hits(3, 800)), (70, Hits(3, 700))]);
         let singles = singles(&[fight], &[(3000, vec![window(1., 1.2)])], &[]);
         assert_eq!((singles.attacks[0].hit.some, singles.others), (0, 2));
+    }
+
+    #[test]
+    fn rare_attacks_are_not_ranked_by_share() {
+        let attack = |number, some, all| Single {
+            number,
+            hit: Share { some, all },
+            ..Single::default()
+        };
+        let attacks = [attack(1, 1, 1), attack(2, 3, 30), attack(3, 4, 10)];
+        assert_eq!(sorted(&attacks, Sort::ShareHit), (vec![2, 1], vec![0]));
+        assert_eq!(
+            sorted(&attacks, Sort::TimesHit),
+            (vec![2, 1, 0], Vec::new())
+        );
     }
 
     #[test]

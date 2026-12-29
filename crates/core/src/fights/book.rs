@@ -1,10 +1,8 @@
 //! What the Boss stats page shows of the recorded fights.
 use super::{
     attacks::{self, Form},
-    behavior::{self, Spot},
     cast,
     course::Course,
-    punishes::{Move, Once, Samples},
     summary::{self, Summary},
     weapons,
 };
@@ -21,7 +19,7 @@ use veyveytool_fights::{
     gaps::{self, Stroke},
     player::{Chain, History},
     record::{self, Category, Event, Kind, Mode, Timed, Tool, Value},
-    rules::{self, Broken, FLASK, PHYSICK, Rule},
+    rules::{self, Broken, Rule},
     track::Track,
     uses::{self, Next, Use},
     weapons::{Held, Wielded},
@@ -66,15 +64,12 @@ pub struct Story {
     pub angles: Track,
     /// Of the bosses, and of the player.
     pub stance: Track,
-    pub stamina: Track,
     /// What the player held from some moment on.
     held: Vec<(Ticks, Held)>,
     /// The weapons that were in their hands when bosses attacked, without any twice.
     pub weapons: Vec<i64>,
     /// Which act a practice tool made someone pick from some moment on, 0 for none.
     forced: Vec<(Ticks, u32, i64)>,
-    /// The moves of the player that hit a boss.
-    pub(super) samples: HashMap<Move, Samples>,
     pub(super) broken: Broken,
     /// Each boss with a time from when until when it was alive, in order.
     alive: Vec<(u32, Ticks, Ticks)>,
@@ -112,17 +107,14 @@ const SAME_HIT: Ticks = SECOND;
 /// Stance is only noted every tenth of a second or so.
 const NOTED: Ticks = 2_000_000;
 
-/// How many fights against other bosses to look for moves in.
-const OTHERS: usize = 20;
-
 impl Story {
     /// `cast` is who can belong to the boss.
     pub(super) fn new(mut events: Vec<Timed>, cast: &Cast) -> Self {
         cast::join(cast, &mut events);
         let begins = cast::begins(cast, &events);
         let alive = alive(&events, cast);
-        let [distances, stance, stamina] = [Value::Distance, Value::Stance, Value::Stamina]
-            .map(|value| Track::new(&events, value));
+        let [distances, stance] =
+            [Value::Distance, Value::Stance].map(|value| Track::new(&events, value));
         let angles = Track::angles(&events);
         let held = weapons::held(&events);
         let forced = events.iter().filter_map(|timed| match timed.event {
@@ -161,11 +153,9 @@ impl Story {
             distances,
             angles,
             stance,
-            stamina,
             held,
             weapons: Vec::new(),
             forced,
-            samples: HashMap::new(),
             broken,
             alive,
             begins,
@@ -174,7 +164,6 @@ impl Story {
             marks,
             events,
         };
-        story.samples = story.measure();
         for one in &story.uses {
             for weapon in story.held(one.at).weapons() {
                 if !story.weapons.contains(&weapon) {
@@ -223,22 +212,6 @@ impl Story {
             .is_some_and(|(_, _, act)| *act == i64::from(pick.act))
     }
 
-    /// What the boss picked itself after one of the uses, unless something else came
-    /// in between.
-    pub fn next(&self, place: usize) -> Option<behavior::Next> {
-        let one = self.uses.get(place)?;
-        let mut later = self.uses[place + 1..].iter();
-        let next = later.find(|later| later.thing == one.thing)?;
-        let pick = next.pick?;
-        (one.next == Next::Attack && !self.is_forced(next)).then(|| behavior::Next {
-            act: pick.act,
-            spot: Spot::new(pick.distance, pick.angle),
-            drank: [FLASK, PHYSICK]
-                .iter()
-                .any(|name| self.player.began(name, one.at, pick.at)),
-        })
-    }
-
     /// Every row of attacks of the player.
     pub(super) fn combos(&self) -> impl Iterator<Item = Combo> {
         let bosses: HashSet<u32> = self.bosses().map(|(thing, _)| thing).collect();
@@ -271,32 +244,6 @@ impl Story {
                 hit,
             }
         })
-    }
-
-    fn measure(&self) -> HashMap<Move, Samples> {
-        let mut all: HashMap<Move, Samples> = HashMap::new();
-        for Combo {
-            chain,
-            wielded,
-            hit,
-        } in self.combos()
-        {
-            if let Some(hit) = hit {
-                let once = Once {
-                    last_hit: hit.last,
-                    distance: self.distances.at(hit.thing, chain.at),
-                    stamina: self.stamina.lost(PLAYER, chain.at, chain.until),
-                    damage: hit.damage as f32,
-                    stance: hit.stance,
-                };
-                let key = Move {
-                    names: chain.moves.clone(),
-                    wielded,
-                };
-                all.entry(key).or_default().add(&chain, once);
-            }
-        }
-        all
     }
 
     /// The number of each boss that took part, with its NPC parameter.
@@ -565,9 +512,6 @@ pub struct Book {
     pub together: usize,
     /// What the game's files say about each form, see [`Self::learn`].
     pub forms: HashMap<u32, Arc<Form>>,
-    /// The moves of the player in the last fights against others, apart for each of
-    /// those bosses.
-    pub others: Arc<HashMap<Move, Vec<Samples>>>,
     /// Bytes that all recorded fights take, and how much of it is movement.
     pub size: (u64, u64),
 }
@@ -718,10 +662,6 @@ pub fn load(
     };
     params.sort_unstable();
     params.dedup();
-    let others = match same {
-        Some(before) => Arc::clone(&before.others),
-        None => Arc::new(others(fights, game, &bosses, boss.as_ref(), current)?),
-    };
     let reached = entries.iter().flat_map(|one| &one.phases);
     let reached = reached.map(|phase| phase.place + 1).max().unwrap_or(0);
     let mut phases = cast.phases();
@@ -741,45 +681,8 @@ pub fn load(
             .unwrap_or(0),
         forms,
         entries,
-        others,
         size: (database + movement, movement),
     })
-}
-
-/// The moves of the player in the last fights against anyone but `boss`.
-fn others(
-    fights: &Fights,
-    game: &str,
-    bosses: &[FoughtBoss],
-    boss: Option<&FoughtBoss>,
-    current: Option<i64>,
-) -> Result<HashMap<Move, Vec<Samples>>> {
-    let mut all: HashMap<Move, Vec<Samples>> = HashMap::new();
-    let mut left = OTHERS;
-    let others = bosses
-        .iter()
-        .filter(|other| Some(&other.key) != boss.map(|boss| &boss.key));
-    for other in others {
-        let cast = cast::of(game, &other.key);
-        let signs = cast.effects();
-        let attempts = fights.attempts(game, &other.key)?;
-        let attempts = attempts.iter().rev().filter(|one| Some(one.id) != current);
-        let mut against: HashMap<Move, Samples> = HashMap::new();
-        for attempt in attempts.take(left) {
-            left -= 1;
-            let story = Story::new(fights.outline(attempt.id, &signs)?, &cast);
-            for (one, samples) in story.samples {
-                against.entry(one).or_default().join(&samples);
-            }
-        }
-        for (one, samples) in against {
-            all.entry(one).or_default().push(samples);
-        }
-        if left == 0 {
-            break;
-        }
-    }
-    Ok(all)
 }
 
 /// What is known from all recorded fights about the acts of one NPC.
@@ -1188,7 +1091,7 @@ mod tests {
             is_melee: true,
         };
         let form = Form {
-            moves: Some(Moves::new([(3000, vec![window])]).with_ends([(3000, 4.)])),
+            moves: Some(Moves::new([(3000, vec![window])])),
             acts: [(1, vec![3000])].into(),
             ..Form::default()
         };
@@ -1196,11 +1099,7 @@ mod tests {
         let list = attacks::list(&book, &Scope::default(), &forms, &[])
             .0
             .remove(0);
-        assert_eq!(list.unseen[0].known, [3000]);
-        // What the player's attacks are like is known from Morgott.
-        let mut measured = list.measured.iter();
-        let charged = measured.find(|(moves, _)| moves.name() == "Charged R2");
-        assert!(charged.unwrap().1.elsewhere);
+        assert_eq!(list.singles.attacks[0].number, 3000);
         // Morgott comes first, once, and everyone has a name of their own.
         let choices = choices(&book);
         assert_eq!(choices[0].0, "11000800");

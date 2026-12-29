@@ -1,6 +1,6 @@
 //! A replayed try in which an attack hit the player, beside those in which it missed them.
 use super::*;
-use crate::app::fights::{dodges::missed, map::Map};
+use crate::app::fights::map::Map;
 use std::sync::Weak;
 use veyveytool_core::fights::attacks::single::{Try, What};
 use veyveytool_fights::gaps::Near;
@@ -24,6 +24,20 @@ struct Of {
 impl PartialEq for Of {
     fn eq(&self, other: &Self) -> bool {
         (self.which, self.fights) == (other.which, other.fights) && self.lists.ptr_eq(&other.lists)
+    }
+}
+
+/// How an attack didn't hit.
+fn missed(near: Option<Near>) -> String {
+    match near {
+        Some(Near::Missed(metres)) if metres < 0.995 => {
+            // No distance is known better than that, and none is nothing.
+            format!("Missed you by {:.0} cm", (metres * 100.).max(1.))
+        }
+        Some(Near::Missed(metres)) => format!("Missed you by {metres:.1} m"),
+        Some(Near::WentThrough) => "Went through you".into(),
+        Some(Near::Unclear) => "Missed you, distance unclear".into(),
+        None => "Missed you".into(),
     }
 }
 
@@ -169,5 +183,20 @@ impl Desktop {
         let gap = dp(if width < WIDE { 0. } else { 4. });
         let steps = row().gap(gap).children(closer);
         Some(steps.child(name).children(further))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Near, missed};
+
+    #[test]
+    fn a_miss_says_how_close_it_was() {
+        let by = |metres| missed(Some(Near::Missed(metres)));
+        assert_eq!(by(0.123), "Missed you by 12 cm");
+        assert_eq!(by(0.002), "Missed you by 1 cm");
+        assert_eq!(by(0.997), "Missed you by 1.0 m");
+        assert_eq!(missed(Some(Near::WentThrough)), "Went through you");
+        assert_eq!(missed(None), "Missed you");
     }
 }

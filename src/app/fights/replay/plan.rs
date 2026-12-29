@@ -15,8 +15,14 @@ fn seconds(from: Ticks, until: Ticks) -> f32 {
 }
 
 /// Both during each attack of the combo, until the next one begins. `home` goes from the world
-/// to the space of the `shots`.
-pub(super) fn legs(frames: &[Posed], shots: &Shots, home: &Mat4, recap: &Recap) -> Vec<Leg> {
+/// to the space of the `shots`. When it `follows` the boss, all is seen from where that is at
+/// each moment.
+pub(super) fn legs(
+    frames: &[Posed],
+    (shots, home): (&Shots, &Mat4),
+    recap: &Recap,
+    follows: bool,
+) -> Vec<Leg> {
     let attacks = recap.attacks.iter().enumerate();
     let legs = attacks.filter_map(|(nth, attack)| {
         // What was before the first one belongs to it, and so does all after the last one.
@@ -25,7 +31,7 @@ pub(super) fn legs(frames: &[Posed], shots: &Shots, home: &Mat4, recap: &Recap) 
         let until = next.map_or(Ticks::MAX, |next| next.from);
         let first = frames.partition_point(|frame| frame.at < from);
         let last = frames.partition_point(|frame| frame.at < until);
-        leg(&frames[first..last], attack, shots, home, recap)
+        leg(&frames[first..last], attack, (shots, home), recap, follows)
     });
     legs.collect()
 }
@@ -33,22 +39,27 @@ pub(super) fn legs(frames: &[Posed], shots: &Shots, home: &Mat4, recap: &Recap) 
 fn leg(
     frames: &[Posed],
     attack: &Section,
-    shots: &Shots,
-    home: &Mat4,
+    (shots, home): (&Shots, &Mat4),
     recap: &Recap,
+    follows: bool,
 ) -> Option<Leg> {
     let (first, last) = (frames.first()?.at, frames.last()?.at);
     // A hit is noted a bit before the frame in which it shows.
     let shows = |at: Ticks| frames.iter().find(|frame| frame.at >= at);
     let hits = recap.hits.iter().filter(|at| **at >= first && **at <= last);
     let hits: Vec<&Posed> = hits.filter_map(|at| shows(*at)).collect();
-    // It is seen from where the boss was when it hit, or when it could have.
+    // Otherwise it is seen from where the boss was when it hit, or when it could have.
     let blow = attack.blows.iter().map(|(from, _)| *from).min();
     let seen_from = hits.first().copied();
     let seen_from = seen_from.or_else(|| shows(blow.unwrap_or(attack.from)));
-    let inside = seen_from.or(frames.last())?.boss.matrix().inverse();
+    let there = seen_from.or(frames.last())?.boss.matrix().inverse();
+    let inside = |frame: &Posed| match follows {
+        true => frame.boss.matrix().inverse(),
+        false => there,
+    };
     let time = |at: Ticks| seconds(recap.from, at);
     let boss = frames.iter().map(|frame| {
+        let inside = inside(frame);
         let place = seen(&inside, frame.boss.place);
         let front = frame.boss.matrix().transform_point3(Vec3::NEG_Z);
         Step {
@@ -61,6 +72,7 @@ fn leg(
     let mut prints: Vec<Print> = Vec::new();
     let back = home.inverse();
     for (nth, frame) in frames.iter().enumerate() {
+        let inside = inside(frame);
         let print = |at: f32, ends: [Vec3; 2], radius: f32| {
             let ends = ends.map(|end| (seen(&inside, end), end.y - frame.feet.y));
             Print::new(at, ends, radius)
@@ -87,13 +99,14 @@ fn leg(
         }
     }
     let hits = hits.into_iter().map(|frame| {
-        let place = seen(&inside, frame.feet);
+        let place = seen(&inside(frame), frame.feet);
         (time(frame.at), place)
     });
     Some(Leg {
         steps: boss.collect(),
         ground: Ground::new(prints).map(Into::into),
         hits: hits.collect(),
-        is_it: attack.from == recap.begun,
+        begun: attack.from,
+        is_it: attack.is_it,
     })
 }

@@ -109,12 +109,8 @@ mod tests {
             ..Form::default()
         };
         let forms = HashMap::from([(ONE, Arc::new(form))]);
-        let scope = Scope {
-            fights: vec![true],
-            ..Scope::default()
-        };
-        let (lists, _) = attacks::list(&book, &scope, &forms, &[]);
-        let uses = lists[0].met[0].uses.iter();
+        let (_, outcomes) = attacks::list(&book, &Scope::default(), &forms, &[]);
+        let uses = outcomes[&book.entries[0].id].iter();
         let passing = uses.map(|one| one.tried.threats[0].passing);
         passing.map(|one| Some(one?.near)).collect()
     }

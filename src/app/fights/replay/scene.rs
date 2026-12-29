@@ -74,6 +74,8 @@ pub(super) struct Recording<'a> {
     /// it is in the game's files.
     pub shots: HashMap<u32, u32>,
     pub recap: &'a Recap,
+    /// Whether the map follows the boss, so that other tries can be on it, too.
+    pub follows: bool,
 }
 
 /// The colors that depend on the theme.
@@ -252,7 +254,12 @@ impl Scene {
         recorded: Recording,
         camera: Camera,
     ) -> Result<Self> {
-        let Recording { file, shots, recap } = recorded;
+        let Recording {
+            file,
+            shots,
+            recap,
+            follows,
+        } = recorded;
         let movement = std::fs::read(file).with_context(|| format!("Read {}", file.display()))?;
         let movement = movement::read(&movement)?;
         let fighters = bodies.fighters(param)?;
@@ -267,7 +274,7 @@ impl Scene {
         let home = begun.context("The recording has nothing of it")?;
         let home = home.boss.matrix().inverse();
         let shots = Shots::new(&frames, &home, &motion.model, &shots);
-        let legs = legs(&frames, &shots, &home, recap);
+        let legs = legs(&frames, (&shots, &home), recap, follows);
         let mut last: Option<Arc<Vec<Mat4>>> = None;
         let moments = frames.iter().filter_map(|frame| {
             let boss = &frame.boss;
@@ -357,11 +364,10 @@ impl Scene {
     }
 }
 
-/// `camera` moved so that both are in view from when the attack begins until the last time that
-/// it can hit.
+/// `camera` moved so that both are in view from when the attack or the first of several begins
+/// until the last time that it, or the last of them, can hit.
 fn framing(moments: &[Moment], motion: &Motion, recap: &Recap, camera: Camera) -> Camera {
-    let mut attacks = recap.attacks.iter();
-    let attack = attacks.find(|section| section.from == recap.begun);
+    let attack = recap.attacks.iter().rfind(|section| section.is_it);
     let blows = attack.and_then(|one| one.blows.iter().map(|blow| blow.1).max());
     let until = blows.or(attack.map(|one| one.until));
     let until = until.unwrap_or(recap.begun).max(recap.begun + STEP);

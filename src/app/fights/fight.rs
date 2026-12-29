@@ -6,12 +6,13 @@ use veyveytool_core::fights::{
     book::{Moment, What},
     course,
 };
-use veyveytool_fights::{lengths::Usual, openings::Opening};
+use veyveytool_fights::openings::Opening;
 
 /// How wide the length of an opening is.
 const OPENING: f32 = 56.;
 
-/// How long the player had, muted when they were on the ground at first.
+/// How long the player had, muted when they were on the ground at first. "≥ 1.20 s" when
+/// something else than an attack ended it.
 fn opening_view(openings: &[Opening]) -> AnyElement {
     let length: Ticks = openings.iter().map(|one| one.length()).sum();
     if length == 0 {
@@ -19,11 +20,8 @@ fn opening_view(openings: &[Opening]) -> AnyElement {
     }
     let has = |is: fn(&Opening) -> bool| openings.iter().any(is);
     let (cut, down, far) = (has(|one| one.cut), has(|one| one.down), has(|one| one.far));
-    let usual = if cut {
-        Usual::AtLeast(length)
-    } else {
-        Usual::Is(length)
-    };
+    let length = attacks::seconds(length);
+    let length = if cut { format!("≥ {length}") } else { length };
     let about = [
         (down, "Began once you were up"),
         (far, "Ended by an attack out of reach"),
@@ -32,7 +30,7 @@ fn opening_view(openings: &[Opening]) -> AnyElement {
         .into_iter()
         .filter_map(|(is, text)| is.then_some(text));
     let about = SharedString::from(about.collect::<Vec<_>>().join("\n"));
-    label(attacks::usual_name(usual))
+    label(length)
         .text_color(if down { MUTED.rgb() } else { GOOD.rgb() })
         .id("opening")
         .when(!about.is_empty(), |s| {
@@ -251,15 +249,14 @@ impl Desktop {
         let broken = broken.unwrap_or_default();
         let summary = fight_summary(&entry, &fight, (&phases, broken), back);
         let strip = self.course_strip(&fight, &phases, cx);
-        let chosen = self.fights.attack.filter(|_| self.fights.combos);
+        let chosen = self.fights.went_in(entry.id);
         let accent = ACCENT.get();
         let saved = self.saved();
-        let rest = Arc::clone(&self.fights.rest);
+        let outcomes = Arc::clone(&self.fights.outcomes);
         let list = uniform_list(
             "fight-moments",
             fight.moments.len(),
             cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                let listed = this.fights.form();
                 range
                     .map(|place| {
                         let moment = &fight.moments[place];
@@ -268,15 +265,15 @@ impl Desktop {
                             _ => None,
                         };
                         let boss = act.and_then(|act| boss(&this.fights, act.param));
-                        let is_chosen = act.is_some_and(|act| {
-                            let list = this.fights.list_of(act.param);
-                            Some(act.act) == chosen
-                                && list.map(|list| list.param) == listed.map(|list| list.param)
-                        });
-                        let used = act.and(moment.used).map(|used| strats::Moment {
+                        let attacked = matches!(moment.what, What::Act(_) | What::Attack(_));
+                        let attacked = moment.used.filter(|_| attacked);
+                        let is_chosen = attacked.is_some_and(|used| chosen.contains(&used));
+                        let outcome = |place: usize| outcomes.get(&fight.id)?.get(place);
+                        let used = act.and(moment.used);
+                        let used = used.filter(|used| outcome(*used).is_some());
+                        let used = used.map(|used| strats::Moment {
                             fight: fight.id,
                             place: used,
-                            punish: None,
                         });
                         let star = used.and_then(|one| {
                             let star = this.star(&saved, (Spot::Fight, one), "{act}".into(), cx)?;
@@ -284,18 +281,17 @@ impl Desktop {
                             let star = div().child(star).when(!always, |s| {
                                 s.opacity(0.).group_hover("fight-moment", |s| s.opacity(1.))
                             });
-                            // The rest of the line opens the attack.
+                            // The rest of the line opens the combo.
                             let star = star.id("star").on_click(|_, _, cx| cx.stop_propagation());
                             Some(div().child(star))
                         });
-                        let followed = |place: usize| rest.get(&fight.id)?.get(place);
                         let openings = match moment.what {
                             What::Act(_) | What::Attack(_) => {
-                                let followed = moment.used.and_then(followed);
-                                followed.map_or(&[][..], |one| one.after.as_slice())
+                                let outcome = moment.used.and_then(outcome);
+                                outcome.map_or(&[][..], |one| one.after.as_slice())
                             }
                             What::Stagger(place) => {
-                                followed(place).map_or(&[][..], |one| &one.stance_breaks)
+                                outcome(place).map_or(&[][..], |one| &one.stance_breaks)
                             }
                             _ => &[],
                         };
@@ -310,11 +306,12 @@ impl Desktop {
                         .when(place % 2 == 1, |s| s.bg(SURFACE.rgb()))
                         .when(is_chosen, |s| s.bg(rgba((accent << 8) | 0x1c)))
                         .when(asked == Some(place), |s| s.bg(rgba((accent << 8) | 0x40)))
-                        .when_some(act, |s, act| {
+                        .when_some(attacked, |s, used| {
+                            let combo = Edit::ComboOf(fight.id, used, act);
                             s.cursor_pointer()
                                 .hover(|s| s.bg(HOVER.rgb()))
                                 .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.action(Action::Fights(Edit::AttackOf(act)), window, cx);
+                                    this.action(Action::Fights(combo.clone()), window, cx);
                                 }))
                         })
                     })

@@ -12,22 +12,17 @@ since your build.
   and Maliketh: their times, and what the boss does in each, like Malenia's
   second phase or Fire Giant's 1.5. Fights that were recorded before have them
   too.
-- Boss stats tells which swing hit you when a part of an attack has several, like
-  Morgott's flurries: "Swing 3 of 5".
-- Boss stats tells the openings of an attack apart: after it, between two of its
-  parts, through a part where an attack of yours has worked, and while the boss's
-  stance is broken. An opened fight shows how long you had after each attack.
-- Boss stats finds blind spots: while you stay close to a boss and its attacks
-  miss you without a dodge, that is one opening, with the side you were on. How
-  far they have to miss you is up to "Smallest gap" under Punishes.
-- Boss stats tells how close an attack came when it didn't hit you: "Missed you
-  by 12 cm", or "Went through you" when only a roll or a jump saved you. It is
-  worked out from the recorded positions and the game's own hitboxes when you
-  open a boss, also for older fights, and stays when you delete their positions.
+- An opened fight in Boss stats shows how long you had after each attack of the boss and
+  while its stance was broken.
 - Boss stats lists every attack of a boss on its own, no matter which combo it comes in:
   how often it came and hit you, and which of its hits mostly does. Open one to see what
   you were doing at each of its hits and how often that worked. Click something you did
-  to see how only those tries went on. The list of whole combos is under "Combos".
+  to see how only those tries went on.
+- "Combos" in Boss stats follows a boss attack by attack: choose how a combo begins, and
+  the next column has what came then and how often, until the combo is over. "Anywhere"
+  finds an attack inside of combos, with what came before it. What you chose is replayed
+  with your most typical try first, and shows how much time each punish had left.
+- Click a line of an opened fight in Boss stats to replay its combo.
 - "Punishes" next to it lists everything you did to the boss after that attack: how often
   it landed, how often something hit you before you were free again, and how much time was
   left until the next attack could hit. Click a punish to see what the boss did next, how
@@ -51,23 +46,19 @@ since your build.
 - Replaying a try that hit you in Boss stats also shows one that began the same way and
   didn't, in green: where you were on the map, what you did under the time bar, and how
   close it was, like "Missed you by 12 cm". The arrows go to the next one.
-- "Boss chose" under Punishes in Boss stats: how often an Elden Ring boss decided
-  what to do next during a punish. Hover it for what it could have done and how
-  likely each was. A punish during which it never decides goes the same every
-  time.
 - `veyveytool agent paths er "Fire Giant"` calculates where Elden Ring lets a boss
   and you go during its attacks, and tells how far that is from your fights.
 
 ### Changed
 
+- "Attacks" and "Combos" replace the list of acts in Boss stats with its dodges, punishes
+  and openings. How long openings usually are and what makes the next attack more likely
+  are gone with it.
 - "Weapons" under Filters in Boss stats lists each weapon on its own instead of
   what was in both hands.
 - An opened fight in Boss stats is shown as one strip with a mark for each of
   your hits, the phases and the longest gap without one, instead of how long you
   spent hitting, chasing and waiting. A click on a gap goes to that moment.
-- An opening in Boss stats begins once you can act. While you are still knocked
-  down it is shown in the fight, but doesn't count for how long openings usually
-  are or for those you missed.
 - Punishes in Boss stats list only what you have tried. "Should fit", with
   attacks that you hadn't, is gone.
 
@@ -80,9 +71,6 @@ since your build.
 - Boss stats counts the attacks of the first form of the Fire Giant. The same
   goes for other bosses whose health bar belongs to someone else, like the
   Godskin Duo, and for the serpents of Messmer.
-- Boss stats no longer counts a roll, backstep or jump as a dodge when the attack
-  would have missed you by more than 20 cm without it. Such a try is marked as
-  "not needed".
 - Boss stats tells a swing apart from what the boss shoots with it, like the clone that
   follows one of Malenia's slashes a second later. Both counted as one part of the
   attack, at the time of only one of them.
@@ -109,20 +97,13 @@ since your build.
   Malenia's answer to a parry, and the dive that begins her second phase. The time you
   had after a parry ends when she attacks again.
 - A jumping attack in Boss stats takes from the jump until you can act after the
-  landing. With some weapons it was cut in two and looked as quick as 0.1 s, so
-  openings counted that no attack of yours fits in.
+  landing. With some weapons it was cut in two and looked as quick as 0.1 s.
 - What you did about a grab in Boss stats is what you did when it caught you, not when
   it hurt you.
 - "No buffs" knows which effects come from consumables, greases, the physick
   and buff spells, instead of guessing by how long they last. A buff that is
   still on when the fight begins breaks it too, and so does a physick whose
   tears are over at once.
-- Boss stats shows no more timeline for an attack that comes in several versions
-  and wasn't used in the fights that count. It mixed them up, so that punishes
-  ended long after the part that they should come before.
-- The pictures in the attack list of Boss stats show how an attack begins, the same
-  in every phase. They showed how its most common combo ends, so two attacks could
-  seem to swap places between "All" and a phase.
 - The flowcharts leave out no more values that a script works out once and uses
   in several places, such as the odds behind some of Malenia's follow-ups.
 - The flowcharts of Dark Souls III and Elden Ring know how big a boss is, so

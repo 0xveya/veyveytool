@@ -1,13 +1,12 @@
 //! What the player does to a boss after its attacks, and how much time that leaves them.
 use super::{
-    super::{
-        choices::{Chance, Decided, What},
-        punishes::Move,
-    },
     Fought,
     single::{Bad, Single, Try, is_shot},
 };
-use crate::fights::book::{Book, Combo};
+use crate::fights::{
+    book::{Book, Combo},
+    choices::{Chance, Decided, What},
+};
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -26,6 +25,29 @@ use veyveytool_fights::{
 const SECOND: f32 = 10_000_000.;
 /// What comes later than this after something has nothing to do with it.
 const LATER: Ticks = 50_000_000;
+
+/// Attacks of the player in a row, with what they were done with.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Move {
+    pub names: Vec<&'static str>,
+    pub wielded: Wielded,
+}
+
+impl Move {
+    pub fn name(&self) -> String {
+        joined(&self.names)
+    }
+}
+
+/// "R1 × 2" or "Jumping R2, R1".
+pub fn joined(attacks: &[&str]) -> String {
+    let same = attacks.chunk_by(|one, next| one == next);
+    let names = same.map(|same| match same.len() {
+        1 => same[0].to_owned(),
+        count => format!("{} × {count}", same[0]),
+    });
+    names.collect::<Vec<_>>().join(", ")
+}
 
 /// One time that the player attacked during or after an attack of the boss.
 #[derive(Clone, Debug, PartialEq)]
