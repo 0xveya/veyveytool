@@ -63,6 +63,8 @@ since your build.
   in several places, such as the odds behind some of Malenia's follow-ups.
 - The flowcharts of Dark Souls III and Elden Ring know how big a boss is, so
   the distances of large ones like the Fire Giant are right.
+- An act tells how close the boss walks up to you for more bosses, as "Closes in
+  to".
 
 ## 0.7.1 — 2026-12-28
 

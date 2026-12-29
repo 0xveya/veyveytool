@@ -990,9 +990,10 @@ mod tests {
         };
         let walk = Outcome {
             chance: 0.1,
-            steps: vec![Step::Move {
-                goal: "ApproachTarget".into(),
-                anim: None,
+            steps: vec![Step::Approach {
+                stop: Some(2.),
+                run_from: None,
+                guard: None,
             }],
         };
         let plans = [step(6003), step(6002), step(6003), walk];

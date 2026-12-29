@@ -161,6 +161,13 @@ impl Step {
                 anim: safe_step(anim, rest),
             };
         }
+        if short == "ApproachTarget" {
+            return Step::Approach {
+                stop: rest.first().and_then(Val::num),
+                run_from: None,
+                guard: None,
+            };
+        }
         Step::Move {
             goal: short.to_owned(),
             anim: anim_id.filter(|a| *a > 0),
@@ -736,6 +743,10 @@ mod tests {
         let attack = Step::from_goal("GOAL_COMMON_AttackTunableSpin", Some(3021.), &[]);
         assert_eq!(attack.preview_label(), "AttackTunableSpin");
         assert_eq!(attack.describe(), "AttackTunableSpin 3021");
+        // The distance comes after who it walks up to.
+        let walk = Step::from_goal("GOAL_COMMON_ApproachTarget", None, &[Val::Num(2.5)]);
+        assert_eq!(walk.preview_label(), "ApproachTarget");
+        assert_eq!(walk.describe(), "ApproachTarget to 2.5 m");
     }
 
     #[test]
