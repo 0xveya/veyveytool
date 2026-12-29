@@ -36,7 +36,7 @@ impl Moment {
             act: strat.act,
         };
         let story = &entry.story;
-        let is_it = |one: &uses::Use| one.at == strat.at && story.act(one) == act;
+        let is_it = |one: &uses::Use| one.at == strat.at && story.act(one) == Some(act);
         Some(Self {
             fight: entry.id,
             place: story.uses.iter().position(is_it)?,
@@ -87,7 +87,7 @@ impl Moment {
                 hit: threat.hit.is_some(),
             }
         });
-        let BossAct { param, act } = story.act(one);
+        let BossAct { param, act } = story.act(one)?;
         let attacks: Vec<i32> = tried.attacks.iter().map(|played| played.id).collect();
         let targets = targets(entry, one.thing, &attacks);
         let category = book.categories.iter().find(|one| one.id == entry.category);

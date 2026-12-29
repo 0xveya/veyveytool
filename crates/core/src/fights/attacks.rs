@@ -728,15 +728,15 @@ impl Fought<'_> {
         let found = self.tried.into_iter().zip(between).zip(blind).zip(punishes);
         let uses = story.uses.iter().enumerate().zip(found);
         for ((place, one), (((tried, between), blind), punishes)) in uses {
-            let Some(&param) = self.bosses.get(&one.thing) else {
+            let (Some(&param), Some(pick)) = (self.bosses.get(&one.thing), one.pick) else {
                 continue;
             };
             let found = match scope.has(self.place, entry, one) {
                 true => &mut *met,
                 false => &mut *others,
             };
-            let attack = found.entry(param).or_default().entry(one.act).or_default();
-            attack.act = one.act;
+            let attack = found.entry(param).or_default().entry(pick.act).or_default();
+            attack.act = pick.act;
             let ended = deadly.is_some_and(|nth| tried.struck.contains(&nth));
             attack.ended += usize::from(ended);
             let attacks: Vec<i32> = tried.attacks.iter().map(|played| played.id).collect();
@@ -798,7 +798,7 @@ impl Fought<'_> {
                 missed: false,
                 phase: entry.phase(one.at),
                 forced: story.is_forced(one),
-                spot: Spot::new(one.distance, one.angle),
+                spot: Spot::new(pick.distance, pick.angle),
                 next: story.next(place),
                 punishes,
                 // Until every version is known.

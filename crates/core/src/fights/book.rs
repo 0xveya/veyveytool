@@ -193,10 +193,13 @@ impl Story {
 
     /// Whether a practice tool made the boss pick this.
     pub fn is_forced(&self, one: &Use) -> bool {
+        let Some(pick) = one.pick else {
+            return false;
+        };
         let earlier = self.forced.iter().rev();
-        let mut mine = earlier.filter(|(at, thing, _)| *at <= one.picked && *thing == one.thing);
+        let mut mine = earlier.filter(|(at, thing, _)| *at <= pick.at && *thing == one.thing);
         mine.next()
-            .is_some_and(|(_, _, act)| *act == i64::from(one.act))
+            .is_some_and(|(_, _, act)| *act == i64::from(pick.act))
     }
 
     /// What the boss picked itself after one of the uses, unless something else came
@@ -205,12 +208,13 @@ impl Story {
         let one = self.uses.get(place)?;
         let mut later = self.uses[place + 1..].iter();
         let next = later.find(|later| later.thing == one.thing)?;
+        let pick = next.pick?;
         (one.next == Next::Attack && !self.is_forced(next)).then(|| behavior::Next {
-            act: next.act,
-            spot: Spot::new(next.distance, next.angle),
+            act: pick.act,
+            spot: Spot::new(pick.distance, pick.angle),
             drank: [FLASK, PHYSICK]
                 .iter()
-                .any(|name| self.player.began(name, one.at, next.picked)),
+                .any(|name| self.player.began(name, one.at, pick.at)),
         })
     }
 
@@ -302,21 +306,23 @@ impl Story {
         })
     }
 
-    pub fn act(&self, one: &Use) -> BossAct {
+    /// `None` when the boss picked none.
+    pub fn act(&self, one: &Use) -> Option<BossAct> {
         let mut bosses = self.bosses();
-        BossAct {
+        Some(BossAct {
             param: bosses
                 .find(|(thing, _)| *thing == one.thing)
                 .map_or(0, |(_, param)| param),
-            act: one.act,
-        }
+            act: one.act()?,
+        })
     }
 
     /// Adds how often the boss with these NPC parameters picked each act itself.
     fn count_acts(&self, param: u32, acts: &mut HashMap<u8, usize>) {
         for one in self.uses.iter().filter(|one| !self.is_forced(one)) {
-            let BossAct { param: whose, act } = self.act(one);
-            if whose == param {
+            if let Some(BossAct { param: whose, act }) = self.act(one)
+                && whose == param
+            {
                 *acts.entry(act).or_default() += 1;
             }
         }
@@ -448,8 +454,9 @@ impl Entry {
                 None => Fatal::Death,
                 Some((nth, contact)) => {
                     let by = nth.and_then(|nth| self.blame.by[nth]);
-                    match (by, contact.attacker) {
-                        (Some(place), _) => Fatal::Act(self.story.act(&self.story.uses[place])),
+                    let act = by.and_then(|place| self.story.act(&self.story.uses[place]));
+                    match (act, contact.attacker) {
+                        (Some(act), _) => Fatal::Act(act),
                         (None, None) => Fatal::Hazard,
                         (None, Some(PLAYER)) => Fatal::Death,
                         (None, Some(_)) => Fatal::Attack(contact.attack),
@@ -853,6 +860,8 @@ pub struct Setup {
 pub enum What {
     /// A boss used an act.
     Act(BossAct),
+    /// A boss attacked without picking an act, first with this animation.
+    Attack(i32),
     /// The boss was staggered and couldn't do anything, after the use at this place in
     /// the fight.
     Stagger(usize),
@@ -945,13 +954,17 @@ pub(super) fn moments(events: &[Timed], entry: &Entry) -> Vec<Moment> {
         damage: 0,
         used: None,
     };
+    let used = |one: &Use| match entry.story.act(one) {
+        Some(act) => What::Act(act),
+        None => What::Attack(one.attacks().next().map_or(0, |played| played.id)),
+    };
     let uses = &entry.story.uses;
     let mut moments: Vec<Moment> = uses
         .iter()
         .enumerate()
         .map(|(place, one)| Moment {
             used: Some(place),
-            ..line(one.at, What::Act(entry.story.act(one)))
+            ..line(one.at, used(one))
         })
         .collect();
     // What happened after each use and before the next one, by its place.

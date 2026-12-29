@@ -348,7 +348,7 @@ pub fn blind_spots(
             last: danger.of,
         });
         (open.leaves, open.last) = (leaves, danger.of);
-        let act = |place: usize| (uses[place].thing, uses[place].act);
+        let act = |place: usize| (uses[place].thing, uses[place].act());
         if open.of.iter().all(|place| act(*place) != act(danger.of)) {
             open.of.push(danger.of);
         }

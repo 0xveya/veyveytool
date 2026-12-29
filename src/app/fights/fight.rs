@@ -57,6 +57,10 @@ fn moment_view(
 ) -> Div {
     let (text, color) = match moment.what {
         What::Act(act) => (act_name(act), TEXT.get()),
+        What::Attack(animation) => {
+            let number = veyveytool_fights::uses::attack(animation).unwrap_or(animation);
+            (format!("Attack {number}"), TEXT.get())
+        }
         What::Stagger(_) => ("Staggered".into(), MUTED.get()),
         What::Pause => ("No attack".into(), MUTED.get()),
         What::Phase(phase) => {
@@ -71,7 +75,10 @@ fn moment_view(
         What::Killed => ("Killed".into(), GOOD.get()),
         What::Left => ("Left".into(), WARNING.get()),
     };
-    let is_event = !matches!(moment.what, What::Act(_) | What::Stagger(_) | What::Pause);
+    let is_event = !matches!(
+        moment.what,
+        What::Act(_) | What::Attack(_) | What::Stagger(_) | What::Pause
+    );
     let taken = match &moment.taken[..] {
         [] => String::new(),
         [one] => one.to_string(),
@@ -258,7 +265,7 @@ impl Desktop {
                         });
                         let followed = |place: usize| rest.get(&fight.id)?.get(place);
                         let openings = match moment.what {
-                            What::Act(_) => {
+                            What::Act(_) | What::Attack(_) => {
                                 let followed = moment.used.and_then(followed);
                                 followed.map_or(&[][..], |one| one.after.as_slice())
                             }

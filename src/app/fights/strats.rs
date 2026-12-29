@@ -169,7 +169,7 @@ impl Desktop {
                     let mut entries = book.entries.iter();
                     let entry = entries.find(|entry| entry.id == moment.fight)?;
                     let used = entry.story.uses.get(moment.place)?;
-                    Some(entry.story.act(used))
+                    entry.story.act(used)
                 };
                 let Some(act) = self.fights.book.as_ref().as_ref().and_then(of_fight) else {
                     return;

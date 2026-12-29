@@ -9,7 +9,7 @@ use veyveytool_fights::{
     Ticks,
     contact::PLAYER,
     record::{Event, Timed, Value},
-    uses::{Use, attack},
+    uses::{Pick, Use, attack},
 };
 use veyveytool_games::eldenring::fight::{Kept, kept};
 
@@ -240,8 +240,10 @@ impl Mind {
                         now.angle = *angle;
                         let situation = now.situation(*at, *distance);
                         // Picks that nothing came of were replaced by the next one.
-                        let used = uses.iter().find(|one| (one.picked, one.act) == (*at, *act));
-                        if let Some(used) = used.filter(|one| !story.is_forced(one)) {
+                        let is_it = |pick: &Pick| (pick.at, pick.act) == (*at, *act);
+                        let mut used = uses.iter().filter(|one| !story.is_forced(one));
+                        let used = used.find_map(|one| Some((*one, one.pick.filter(is_it)?)));
+                        if let Some(used) = used {
                             choices.extend(self.picked(used, &played, &situation));
                         }
                         now.pick(*at, *act, memory, &situation);
@@ -253,8 +255,11 @@ impl Mind {
                         now: 1..,
                     } if *who == thing => {
                         let used = uses.iter().find(|one| (one.at..one.until).contains(at));
-                        if let Some(used) = used {
-                            let away = story.distances.at(thing, *at).unwrap_or(used.distance);
+                        let picked = |used: &&Use| used.pick.map(|pick| pick.distance);
+                        if let Some(used) = used
+                            && let Some(away) =
+                                story.distances.at(thing, *at).or_else(|| picked(used))
+                        {
                             let situation = now.situation(*at, away);
                             choices.extend(self.followed(used, *at, *detail, &played, &situation));
                         }
@@ -267,7 +272,12 @@ impl Mind {
     }
 
     /// What it could have picked instead of an act, unless that was certain.
-    fn picked(&self, used: &Use, played: &[(Ticks, i32)], situation: &Situation) -> Option<Choice> {
+    fn picked(
+        &self,
+        (used, pick): (&Use, Pick),
+        played: &[(Ticks, i32)],
+        situation: &Situation,
+    ) -> Option<Choice> {
         let odds = self.script.odds(situation).acts.into_iter();
         let options = odds.filter_map(|one| {
             let plans = self.script.plan(one.act, situation);
@@ -279,17 +289,17 @@ impl Mind {
             })
         });
         let mut options: Vec<Chance> = options.collect();
-        if !(options.iter()).any(|one| one.what == What::Act(used.act)) {
+        if !(options.iter()).any(|one| one.what == What::Act(pick.act)) {
             options.clear();
         }
         // While it stands or walks, it can begin at any time.
         let earlier = &played[..played.partition_point(|(at, _)| *at < used.at)];
         let mut at = used.at;
         for (began, animation) in earlier.iter().rev() {
-            if at <= used.picked || !is_idle(*animation) {
+            if at <= pick.at || !is_idle(*animation) {
                 break;
             }
-            at = (*began).max(used.picked);
+            at = (*began).max(pick.at);
         }
         Choice::new(used.thing, at, options)
     }

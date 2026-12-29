@@ -62,6 +62,9 @@ since your build.
 - Boss stats counts attacks that it took for the link between two others, like three
   of Morgott's. Their hits went to the attack before, and what you did about that one
   was looked up seconds too late: a charged R2 could be listed as walking.
+- Boss stats counts what a boss does right after you parried or staggered it, like
+  Malenia's answer to a parry, and the dive that begins her second phase. The time you
+  had after a parry ends when she attacks again.
 - A jumping attack in Boss stats takes from the jump until you can act after the
   landing. With some weapons it was cut in two and looked as quick as 0.1 s, so
   openings counted that no attack of yours fits in.
