@@ -29,7 +29,9 @@ run = "cargo build --locked --profile dist --no-default-features --features dist
 
 [tasks."build:setup"]
 description = "Build the installer that releases publish, for this system, into target/setup"
-run = "cargo build --locked --profile setup -p veyveytool-installer"
+# The outliner makes code that repeats a function, which saves a twentieth.
+run = "cargo rustc --locked --profile setup -p veyveytool-installer --bin veyveytool-setup -- -C llvm-args=-enable-machine-outliner=always"
+run_windows = "cargo build --locked --profile setup -p veyveytool-installer"
 
 [tasks.notices]
 description = "Write the licences of everything in the published binaries to target/notices.txt, and of setup to target/notices-setup.txt"
