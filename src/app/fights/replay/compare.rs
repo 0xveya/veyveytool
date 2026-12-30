@@ -54,15 +54,13 @@ pub(in crate::app::fights) struct Other {
 }
 
 impl Replay {
-    /// The try that the shown one is compared with, with when the attack's animation is at 0 in
-    /// the replay.
-    pub(in crate::app::fights) fn other(&self) -> Option<(&Other, f32)> {
-        let recap = &self.shown()?.recap;
+    /// The try that the shown one is compared with.
+    pub(in crate::app::fights) fn other(&self) -> Option<&Other> {
+        self.shown()?;
         let compared = self.compared.as_ref()?;
         let (shown, _) = self.read.as_ref()?;
         let other = compared.others.get(compared.place);
-        let other = other.filter(|_| compared.of.which == *shown);
-        Some((other?, seconds(recap.from, recap.zero)))
+        other.filter(|_| compared.of.which == *shown)
     }
 
     pub(in crate::app::fights) fn step_other(&mut self, by: isize) {
@@ -159,7 +157,7 @@ impl Desktop {
         /// A narrower one only has room for small letters.
         const WIDE: f32 = 190.;
         let replay = self.fights.film.replay.as_ref()?;
-        let (other, _) = replay.other()?;
+        let other = replay.other()?;
         let compared = replay.compared.as_ref()?;
         let (place, count) = (compared.place, compared.others.len());
         let number = self.fights.recorded(other.fight)?.number;

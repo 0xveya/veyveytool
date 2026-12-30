@@ -499,7 +499,7 @@ impl Desktop {
             let when = (one.from, one.until);
             did(("film-move", nth), 26., one.what, when, &TEXT);
         }
-        if let Some((other, _)) = replay.other() {
+        if let Some(other) = replay.other() {
             let at = |time: f32| recap.zero.saturating_add_signed((time * SECOND) as i64);
             for (nth, (what, from, until)) in other.moves.iter().enumerate() {
                 let when = (at(*from), at(*until));

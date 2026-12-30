@@ -4,7 +4,7 @@ use super::{
     scene::{Shots, between},
 };
 use veyveytool_core::fights::attacks::recap::{Recap, Section};
-use veyveytool_fights::Ticks;
+use veyveytool_fights::{Ticks, uses};
 use veyveytool_inspector::model::{Mat4, Vec3};
 use veyveytool_simulation::{recorded::Posed, swings::seen};
 
@@ -65,12 +65,22 @@ fn leg(
         false => there,
     };
     let time = |at: Ticks| seconds(recap.from, at);
+    let is_it = |frame: &&Posed| uses::attack(frame.boss.animation as i32) == Some(attack.number);
+    let mut played = frames
+        .iter()
+        .find(is_it)
+        .map(|frame| (frame.at, frame.boss.time));
     let boss = frames.iter().map(|frame| {
+        if is_it(&frame) {
+            played = Some((frame.at, frame.boss.time));
+        }
+        let (last, clock) = played.unwrap_or((attack.from, 0.));
         let inside = inside(frame);
         let place = seen(&inside, frame.boss.place);
         let front = frame.boss.matrix().transform_point3(Vec3::NEG_Z);
         Step {
             at: time(frame.at),
+            clock: clock + time(frame.at) - time(last),
             boss: place,
             front: seen(&inside, front) - place,
             player: seen(&inside, frame.feet),

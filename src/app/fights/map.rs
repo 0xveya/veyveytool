@@ -53,6 +53,9 @@ pub(super) struct Leg {
 pub(super) struct Step {
     /// In seconds.
     pub at: f32,
+    /// The time of the animation of its attack, which goes on once that is over. It isn't quite
+    /// as fast as the time.
+    pub clock: f32,
     pub boss: Vec2,
     /// Which way it looks.
     pub front: Vec2,
@@ -61,17 +64,23 @@ pub(super) struct Step {
 
 impl Leg {
     /// Where the player would have been from moment to moment if they had stood to the boss as
-    /// in another try, in which the attack ended at `until`. Its animation is at 0 at `zero`.
-    fn beside(&self, other: &Track, zero: f32, until: f32) -> Vec<(f32, Vec2)> {
-        let steps = self.steps.iter();
-        let steps = steps.filter(|step| step.at - zero <= until);
+    /// in another try, in which the attack ended at `until`.
+    fn beside(&self, other: &Track, until: f32) -> Vec<(f32, Vec2)> {
+        let steps = self.steps.iter().filter(|step| step.clock <= until);
         let places = steps.filter_map(|step| {
-            let place = other.at(step.at - zero)?;
+            let place = other.at(step.clock)?;
             let front = step.front.normalize_or(Vec2::Y);
             let right = Vec2::new(front.y, -front.x);
             Some((step.at, step.boss + right * place.x + front * place.y))
         });
         places.collect()
+    }
+
+    /// The time of the animation of its attack at some time.
+    fn clock(&self, time: f32) -> f32 {
+        let begun = self.steps.iter().rfind(|step| step.at <= time);
+        let step = begun.unwrap_or(&self.steps[0]);
+        step.clock + time - step.at
     }
 }
 
@@ -660,10 +669,10 @@ impl Desktop {
                 let legs = replay.legs();
                 if let Some(it) = legs.iter().find(|leg| leg.is_it) {
                     view = view.with(it.steps.iter().map(|step| step.player));
-                    if let Some((other, zero)) = replay.other()
+                    if let Some(other) = replay.other()
                         && let Some(track) = film.map.track(other.fight, other.zero)
                     {
-                        drawing.other = it.beside(track, zero, other.until);
+                        drawing.other = it.beside(track, other.until);
                         view = view.with(drawing.other.iter().map(|(_, place)| *place));
                     }
                 }
@@ -756,7 +765,9 @@ impl Desktop {
             let own_places = ours.flat_map(|leg| leg.steps.iter().map(|step| step.player));
             shows.view = view.with(own_places);
             if let Some(came) = own.get(nth) {
-                let time = (time - second(came.zero)).max(0.);
+                let own = legs().find(|leg| leg.begun == came.at);
+                let time = own.map_or(time - second(came.zero), |leg| leg.clock(time));
+                let time = time.max(0.);
                 let others = all.iter().enumerate().filter(|(other, _)| *other != place);
                 let dots = others.filter_map(|(other, (fight, attacks))| {
                     let one = Passing::of_combo(*fight, attacks.get(nth)?);
@@ -942,8 +953,9 @@ mod tests {
         };
         let other = Track::new(&frames, span, &[]).unwrap();
         // Here it stands somewhere else and looks to the right of the map.
-        let steps = [0.8, 0.95, 1.3, 1.4].map(|at| Step {
+        let steps = [(9., -0.2), (9.1, -0.05), (9.2, 0.3), (9.3, 0.4)].map(|(at, clock)| Step {
             at,
+            clock,
             boss: Vec2::new(1., 1.),
             front: Vec2::X,
             player: Vec2::ZERO,
@@ -955,10 +967,10 @@ mod tests {
             begun: 0,
             is_it: true,
         };
-        let beside = leg.beside(&other, 1., 0.35);
+        let beside = leg.beside(&other, 0.35);
         let times: Vec<f32> = beside.iter().map(|(at, _)| *at).collect();
         // Up to 0.1 s before its first frame it is taken for that.
-        assert_eq!(times, [0.95, 1.3]);
+        assert_eq!(times, [9.1, 9.2]);
         let is_there = |place: &Vec2| place.distance(Vec2::new(4., -1.)) < 1e-4;
         assert!(
             beside.iter().all(|(_, place)| is_there(place)),
