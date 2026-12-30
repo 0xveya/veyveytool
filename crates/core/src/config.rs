@@ -7,6 +7,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::{Mutex, PoisonError},
 };
 use toml::{Table, Value};
 
@@ -167,11 +168,28 @@ fn set_aside_damaged_in(dir: &Path) -> Vec<String> {
     settings.chain(presets).collect()
 }
 
+/// Where the [`Layer`] sets something that was changed since.
+static CHANGED: Mutex<Option<String>> = Mutex::new(None);
+
+/// Where the [`Layer`] sets something that was saved with another value since
+/// the last call. That value is gone at the next start.
+pub fn take_changed() -> Option<String> {
+    let mut changed = CHANGED.lock().unwrap_or_else(PoisonError::into_inner);
+    changed.take()
+}
+
 /// Writes `value` to the file. What the [`Layer`] sets stays there as it was.
-pub fn save<T: Serialize>(file: &str, value: &T) -> Result<()> {
+pub fn save<T: Serialize + DeserializeOwned>(file: &str, value: &T) -> Result<()> {
     let path = path(file)?;
-    let text = match layer().part(part(file)) {
-        Some(set) => text_below(&path, value, set)?,
+    let layer = layer();
+    let text = match layer.part(part(file)) {
+        Some(set) => {
+            if let Some(place) = layer.against(part(file), value) {
+                let mut changed = CHANGED.lock().unwrap_or_else(PoisonError::into_inner);
+                *changed = Some(place.to_owned());
+            }
+            text_below(&path, value, set)?
+        }
         None => toml::to_string_pretty(value)?,
     };
     veyveytool_hotkeys::atomic_write(&path, &text)

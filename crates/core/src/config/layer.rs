@@ -103,6 +103,17 @@ impl Layer {
         with().unwrap_or(value)
     }
 
+    /// Where something was set that isn't the same in `value`.
+    pub fn against<T: Serialize + DeserializeOwned>(&self, part: &str, value: &T) -> Option<&str> {
+        let set = self.part(part)?;
+        let now = Table::try_from(value).ok()?;
+        let mut both = now.clone();
+        merge(&mut both, set);
+        // Written the way `value` is, however it says it here.
+        let both = Table::try_from(T::deserialize(Value::Table(both)).ok()?).ok()?;
+        self.place(&different(part.to_owned(), &now, &both)?)
+    }
+
     /// `value` with what `stored` has in the places that are set here.
     pub fn without<T: Serialize + DeserializeOwned>(
         &self,
@@ -117,6 +128,18 @@ impl Layer {
         restore(&mut table, set, &Table::try_from(stored)?);
         T::deserialize(Value::Table(table)).context("Leave out what isn't kept")
     }
+}
+
+/// The path of the first value in `new` that `old` doesn't have.
+fn different(path: String, old: &Table, new: &Table) -> Option<String> {
+    new.iter().find_map(|(name, new)| {
+        let path = format!("{path}.{name}");
+        match (old.get(name), new) {
+            (Some(old), new) if old == new => None,
+            (Some(Value::Table(old)), Value::Table(new)) => different(path, old, new),
+            _ => Some(path),
+        }
+    })
 }
 
 /// Puts `set` on top. Tables are gone through, everything else is replaced.
@@ -231,6 +254,39 @@ mod tests {
         assert!(!less.remove(&["hits".into(), "apart-ms".into()]));
         assert_eq!(less.place("hits.apart-ms"), None);
         assert_eq!(less.changed(&layer), ["hits"]);
+    }
+
+    #[test]
+    fn a_change_of_what_is_set_is_found() {
+        let layer = layer(&[
+            ("size.scale", 110.into()),
+            ("size.names", vec!["b", "a"].into()),
+            ("size.colors.hit", "red".into()),
+        ]);
+        #[derive(Clone, serde::Deserialize, Serialize)]
+        struct Size {
+            scale: f32,
+            names: std::collections::BTreeSet<String>,
+            colors: BTreeMap<String, String>,
+            other: bool,
+        }
+        let mut size = Size {
+            scale: 110.,
+            names: ["a", "b"].map(str::to_owned).into(),
+            colors: BTreeMap::from([("hit".to_owned(), "red".to_owned())]),
+            other: false,
+        };
+        // It says the same in other words.
+        assert_eq!(layer.against("size", &size), None);
+        size.other = true;
+        size.colors.insert("row".into(), "blue".into());
+        assert_eq!(layer.against("size", &size), None);
+        size.colors.insert("hit".into(), "blue".into());
+        assert_eq!(layer.against("size", &size), Some("init.lua:3"));
+        size.scale = 90.;
+        size.colors.clear();
+        assert!(layer.against("size", &size).is_some());
+        assert_eq!(layer.against("other", &size), None);
     }
 
     #[test]

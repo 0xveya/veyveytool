@@ -343,6 +343,16 @@ impl Desktop {
                     break;
                 }
                 read = Some(times);
+                if let Some(place) = config::take_changed() {
+                    let said = format!("Until the next start, as {place} sets this");
+                    let say = |this: &mut Self, cx: &mut Context<Self>| {
+                        this.set_status(said, false);
+                        cx.notify();
+                    };
+                    if this.update(cx, say).is_err() {
+                        break;
+                    }
+                }
                 cx.background_executor().timer(LOOK).await;
             }
         })

@@ -11,7 +11,9 @@ since your build.
 - Settings in Lua: an `init.lua` in the settings folder can set everything the
   TOML files can, by the same names. It counts on top of them, is read again
   when you save it, and a mistake is told with its line while the rest still
-  works. Settings shows what comes from it with a lock and the line.
+  works. Settings shows what comes from it with a lock and the line. What you
+  still change some other way, like the size with `Ctrl++`, counts until the
+  next start, and the status bar says so.
   `veyveytool config check` says what's wrong with the file.
 - Themes in `init.lua`: `vt.themes["Blood Moon"] = { base = "Rose", colors =
   { accent = "#c0392b" } }`. They change as you save the file.

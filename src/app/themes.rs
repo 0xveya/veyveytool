@@ -316,7 +316,9 @@ impl Desktop {
             let bin = button("theme-remove", "delete", tip, ThemeEdit::Remove);
             section = section.action(bin.when(is_leaving, |bin| bin.danger()));
         }
-        section = section.setting("Name", name);
+        // Its colors are in the file, if it's from there.
+        let place = format!("themes.{}", theme.name);
+        section = section.setting("Name", name).kept(&place);
         for (role, name) in Role::ALL {
             let hint = weak.contains(&role).then(|| {
                 div()
@@ -328,7 +330,9 @@ impl Desktop {
                     })
                     .into_any_element()
             });
-            section = section.named(name, self.color_line(Swatch::Theme(role), name, hint, cx));
+            section = section
+                .named(name, self.color_line(Swatch::Theme(role), name, hint, cx))
+                .kept(&place);
         }
         section
     }
