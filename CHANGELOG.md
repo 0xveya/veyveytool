@@ -25,6 +25,8 @@ since your build.
 
 - Hits shows which run counts automatically, with Previous split and the
   manual timer beside Split. You can turn on the in-game counter there too.
+- When a save could belong to more than one game, setup leaves each guess
+  unticked so you can pick the right one.
 
 ### Fixed
 
