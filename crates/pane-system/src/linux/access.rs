@@ -45,6 +45,13 @@ enum Object<'a> {
     Widget(&'a Widget),
 }
 
+impl Object<'_> {
+    /// Whether it can be clicked, and have the keyboard.
+    fn is_control(self) -> bool {
+        matches!(self, Object::Widget(widget) if widget.role != Role::Text)
+    }
+}
+
 pub(super) struct Access {
     bus: Bus,
     /// The call that shows the program to the desktop.
@@ -241,10 +248,12 @@ impl Access {
                 !self.widgets.iter().any(|widget| widget.is_focused)
             }
             Object::Widget(widget) => {
-                state |= FOCUSABLE;
-                if let Role::Checkbox { is_checked } = widget.role {
-                    state |= CHECKABLE | if is_checked { CHECKED } else { 0 };
-                }
+                state |= match widget.role {
+                    Role::Button => FOCUSABLE,
+                    Role::Checkbox { is_checked: false } => FOCUSABLE | CHECKABLE,
+                    Role::Checkbox { is_checked: true } => FOCUSABLE | CHECKABLE | CHECKED,
+                    Role::Text => 0,
+                };
                 widget.is_focused
             }
         };
@@ -276,7 +285,9 @@ impl Access {
             return self.bus.answer(call, "", Body::default());
         }
         let answer = self.object(&call.path).and_then(|object| {
-            if let Object::Widget(widget) = object {
+            if let Object::Widget(widget) = object
+                && object.is_control()
+            {
                 let request = match (&*call.interface, &*call.member) {
                     (ACTION, "DoAction") => Some(Request::Click(widget.key)),
                     (COMPONENT, "GrabFocus") => Some(Request::Focus(widget.key)),
@@ -301,7 +312,7 @@ impl Access {
             PROPERTIES => self.answer_properties(object, call, &mut arguments),
             ACCESSIBLE => self.answer_accessible(object, &call.member, &mut arguments),
             COMPONENT => self.answer_component(object, &call.member, &mut arguments),
-            ACTION if matches!(object, Object::Widget(_)) => {
+            ACTION if object.is_control() => {
                 let text = |text: &str| Some(("s", Body::default().text(text)));
                 match &*call.member {
                     "GetName" | "GetLocalizedName" => text("click"),
@@ -384,7 +395,7 @@ impl Access {
             (APPLICATION, "Version") if is_program => text(body, env!("CARGO_PKG_VERSION")),
             (APPLICATION, "AtspiVersion") if is_program => text(body, "2.1"),
             (APPLICATION, "Id") if is_program => int(body, self.id),
-            (ACTION, "NActions") => int(body, i32::from(matches!(object, Object::Widget(_)))),
+            (ACTION, "NActions") => int(body, i32::from(object.is_control())),
             _ => None,
         }
     }
@@ -414,6 +425,7 @@ impl Access {
             Object::Widget(widget) => match widget.role {
                 Role::Button => (43, "button"),
                 Role::Checkbox { .. } => (7, "check box"),
+                Role::Text => (29, "label"),
             },
         };
         Some(match member {
@@ -453,7 +465,8 @@ impl Access {
                 let names: &[&str] = match object {
                     Object::Program => &[ACCESSIBLE, APPLICATION],
                     Object::Window => &[ACCESSIBLE, COMPONENT],
-                    Object::Widget(_) => &[ACCESSIBLE, ACTION, COMPONENT],
+                    Object::Widget(_) if object.is_control() => &[ACCESSIBLE, ACTION, COMPONENT],
+                    Object::Widget(_) => &[ACCESSIBLE, COMPONENT],
                 };
                 let all = body.array(4, |it| names.iter().fold(it, |it, name| it.text(name)));
                 ("as", all)

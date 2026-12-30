@@ -9,6 +9,7 @@ use crate::layout::{BOTTOM, TOP, Tree};
 use crate::style::Overflow;
 use crate::text::{Block, GOLDEN};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use veyveytool_pane_canvas::{
     Background, Blurred, Item, Path, Pixels, Point, Rect, Rgba, Shape, px, snap,
@@ -17,8 +18,7 @@ use veyveytool_pane_system::{Description, Desktop as _, Role, Widget};
 
 type Tooltip = Rc<dyn Fn(&mut Window, &mut App) -> AnyView>;
 
-/// An element that reacts to the mouse or the keyboard, or that a screen reader
-/// tells about.
+/// An element that reacts to the mouse or the keyboard.
 pub(crate) struct Target {
     pub key: u64,
     /// The part of it that shows, in pixels of the display.
@@ -30,14 +30,49 @@ pub(crate) struct Target {
     tooltip: Option<Tooltip>,
     has_pointer: bool,
     occludes: bool,
-    role: Option<Role>,
-    label: Option<SharedString>,
+}
+
+/// What a screen reader tells about.
+#[derive(Default)]
+struct Told {
+    widgets: Vec<Widget>,
+    /// How many of them are plain text.
+    texts: usize,
+}
+
+impl Told {
+    /// Returns its place in the list.
+    fn add(&mut self, key: u64, role: Role, label: Option<Arc<str>>, area: Rect) -> usize {
+        self.widgets.push(Widget {
+            key,
+            role,
+            label,
+            area,
+            is_focused: false,
+        });
+        self.widgets.len() - 1
+    }
+
+    /// Adds a text on its own, unless the button or checkbox at `inside` is
+    /// named after it.
+    fn read(&mut self, text: &Arc<str>, inside: Option<usize>, area: Rect) {
+        if let Some(widget) = inside.map(|index| &mut self.widgets[index]) {
+            let label = widget.label.get_or_insert_with(|| text.clone());
+            if label == text {
+                return;
+            }
+        }
+        self.texts += 1;
+        let key = ElementId::from(("text", self.texts));
+        self.add(key.0, Role::Text, Some(text.clone()), area);
+    }
 }
 
 /// What the last frame had, for what happens next.
 #[derive(Default)]
 pub(crate) struct Frame {
     targets: Vec<Target>,
+    told: Told,
     /// Those the mouse is on, the uppermost first.
     pointed_at: Vec<usize>,
     /// When each animation began, and whether it still runs.
@@ -102,16 +137,11 @@ impl Frame {
         changed
     }
 
-    /// What a screen reader tells about: the buttons and checkboxes.
+    /// What a screen reader tells about.
     pub fn describe(&self, title: SharedString, focus: Option<u64>) -> Description {
-        let widgets = self.targets.iter().filter_map(|target| {
-            Some(Widget {
-                key: target.key,
-                role: target.role?,
-                label: target.label.as_ref().map(|label| label.0.clone()),
-                area: target.area,
-                is_focused: target.focus.is_some() && target.focus == focus,
-            })
+        let widgets = self.told.widgets.iter().map(|widget| Widget {
+            is_focused: focus.is_some() && self.focus_of(widget.key) == focus,
+            ..widget.clone()
         });
         Description {
             title: title.0,
@@ -164,6 +194,33 @@ struct Around {
     line_height: f32,
 }
 
+/// The same for where they are.
+#[derive(Clone, Copy)]
+struct Inside {
+    left: f32,
+    top: f32,
+    /// How much further down it is than the layout says.
+    down: f32,
+    /// What shows at all.
+    mask: Rect,
+    opacity: f32,
+    /// The button or checkbox that it is a part of, as [`Told`] counts.
+    widget: Option<usize>,
+}
+
+impl Inside {
+    fn new((left, top): (f32, f32), mask: Rect) -> Self {
+        Self {
+            left,
+            top,
+            down: 0.,
+            mask,
+            opacity: 1.,
+            widget: None,
+        }
+    }
+}
+
 /// The same for painting.
 #[derive(Clone, Copy)]
 struct Look {
@@ -212,6 +269,7 @@ impl Window {
         self.canvas.fit((width, height), self.native.is_bgr());
         self.text.next_frame();
         self.frame.targets.clear();
+        self.frame.told = Told::default();
         for animation in &mut self.frame.animations {
             animation.2 = false;
         }
@@ -232,7 +290,7 @@ impl Window {
             let mut root = root.0.draw(self, cx);
             let space = [Some(all.right), Some(all.bottom)];
             let layout = self.lay_out(&mut root, space, scale, cx);
-            self.locate(&mut root, &layout, (0., 0.), 0., all);
+            self.locate(&mut root, &layout, Inside::new((0., 0.), all));
             let mouse = self.is_pointed_at.then_some(self.mouse);
             self.frame.point_at(mouse, scale);
             self.show_tip(cx);
@@ -291,7 +349,7 @@ impl Window {
             beside(mouse.x, width, all.right),
             beside(mouse.y, height, all.bottom),
         );
-        self.locate(&mut root, &layout, at, 0., all);
+        self.locate(&mut root, &layout, Inside::new(at, all));
         self.paint(root, &layout, painter, cx)
     }
 
@@ -372,24 +430,26 @@ impl Window {
         done.min(1.)
     }
 
-    /// Works out where an element is, `down` further than the layout says, and
-    /// notes it if it reacts to anything. `mask` is what shows of it at most.
-    fn locate(
-        &mut self,
-        div: &mut Div,
-        layout: &Layout,
-        (left, top): (f32, f32),
-        down: f32,
-        mask: Rect,
-    ) {
+    /// Works out where an element is, and notes it if it reacts to anything or
+    /// can be read.
+    fn locate(&mut self, div: &mut Div, layout: &Layout, inside: Inside) {
+        /// Text that comes or goes is there while more of it shows than not.
+        const READABLE: f32 = 0.5;
         let node: &mut Node = &mut div.0;
         let ([x, y], [width, height]) = layout.tree.place(node.layout);
-        let (left, top) = (left + x, top + y);
+        let (left, top) = (inside.left + x, inside.top + y);
         let (right, bottom) = (left + width, top + height);
         // Edges are where the pixels of the window are.
         node.rect = Rect::new(left, top, right, bottom)
             .snapped()
-            .moved(0., down);
+            .moved(0., inside.down);
+        let area = node.rect.within(inside.mask);
+        let mut inside = Inside {
+            left,
+            top,
+            opacity: inside.opacity * node.style.opacity,
+            ..inside
+        };
         let key = node.id.map_or(0, |id| id.0);
         if node.style.overflow == Overflow::Scroll && node.scroll.is_none() {
             node.scroll = Some(self.list(key));
@@ -404,7 +464,7 @@ impl Window {
             node.target = Some(self.frame.targets.len());
             self.frame.targets.push(Target {
                 key,
-                area: node.rect.within(mask),
+                area,
                 on_click: node.on_click.take(),
                 on_key_down: node.on_key_down.take(),
                 focus: focus.or_else(|| node.role.map(|_| key)),
@@ -412,28 +472,33 @@ impl Window {
                 tooltip: node.tooltip.take(),
                 has_pointer: node.style.has_pointer,
                 occludes: node.occludes,
-                role: node.role,
-                label: node.label.take(),
             });
         }
-        let inside = match node.style.overflow {
-            Overflow::Visible => mask,
-            _ => node.rect.within(mask),
-        };
-        let down = down
-            + node.scroll.as_ref().map_or(0., |list| {
-                let edges = node.children.iter().map(|child| {
-                    let ([_, y], [_, height]) = layout.tree.place(child.0.layout);
-                    (snap(top + y), snap(top + y + height))
-                });
-                let edges = edges.fold((f32::MAX, f32::MIN), |(above, below), child| {
-                    (above.min(child.0), below.max(child.1))
-                });
-                let content = (edges.1 - edges.0).max(0.) / layout.scale;
-                scroll_to(list, node, content, layout.scale) * layout.scale
+        if let Some(role) = node.role {
+            let label = node.label.take().map(|label| label.0);
+            inside.widget = Some(self.frame.told.add(key, role, label, area));
+        }
+        if let Kind::Text(text) = &node.kind
+            && inside.opacity >= READABLE
+        {
+            self.frame.told.read(&text.0, inside.widget, area);
+        }
+        if node.style.overflow != Overflow::Visible {
+            inside.mask = area;
+        }
+        if let Some(list) = &node.scroll {
+            let edges = node.children.iter().map(|child| {
+                let ([_, y], [_, height]) = layout.tree.place(child.0.layout);
+                (snap(top + y), snap(top + y + height))
             });
+            let edges = edges.fold((f32::MAX, f32::MIN), |(above, below), child| {
+                (above.min(child.0), below.max(child.1))
+            });
+            let content = (edges.1 - edges.0).max(0.) / layout.scale;
+            inside.down += scroll_to(list, node, content, layout.scale) * layout.scale;
+        }
         for child in &mut node.children {
-            self.locate(child, layout, (left, top), down, inside);
+            self.locate(child, layout, inside);
         }
     }
 
@@ -577,5 +642,38 @@ fn scroll_to(list: &ScrollHandle, node: &Node, content: f32, scale: f32) -> f32 
 impl Painter {
     fn add(&mut self, shape: Shape) {
         self.items.extend(Item::new(shape, self.look.mask));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Told;
+    use veyveytool_pane_canvas::Rect;
+    use veyveytool_pane_system::Role;
+
+    #[test]
+    fn buttons_are_named_after_their_text() {
+        let area = Rect::new(0., 0., 10., 10.);
+        let mut told = Told::default();
+        told.read(&"Ready".into(), None, area);
+        let open = told.add(1, Role::Button, None, area);
+        told.read(&"Open".into(), Some(open), area);
+        let is_checked = true;
+        let label = Some("Elden Ring".into());
+        let save = told.add(2, Role::Checkbox { is_checked }, label, area);
+        told.read(&"Elden Ring".into(), Some(save), area);
+        told.read(&"1 save".into(), Some(save), area);
+        let read = told.widgets.iter();
+        let read: Vec<_> = read.map(|it| (it.role, it.label.as_deref())).collect();
+        assert_eq!(
+            read,
+            [
+                (Role::Text, Some("Ready")),
+                (Role::Button, Some("Open")),
+                (Role::Checkbox { is_checked }, Some("Elden Ring")),
+                (Role::Text, Some("1 save")),
+            ]
+        );
+        assert_ne!(told.widgets[0].key, told.widgets[3].key);
     }
 }

@@ -150,7 +150,11 @@ pub enum Access {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Role {
     Button,
-    Checkbox { is_checked: bool },
+    Checkbox {
+        is_checked: bool,
+    },
+    /// Only its label is there to read. It never has the keyboard.
+    Text,
 }
 
 /// An element as a screen reader sees it.
@@ -165,7 +169,7 @@ pub struct Widget {
     pub is_focused: bool,
 }
 
-/// What is in the window, in the order the keyboard goes through it.
+/// What is in the window, from top to bottom, as the keyboard goes through it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Description {
     pub title: Arc<str>,
