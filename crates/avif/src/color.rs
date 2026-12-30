@@ -4,8 +4,8 @@
 mod simd;
 
 use anyhow::{Result, bail, ensure};
-use rav1d::{Picture, PixelLayout, PlanarImageComponent as Plane, pixel::YUVRange};
 use veyveytool_arena::scratch_small;
+use veyveytool_av1::{Picture, PixelLayout};
 
 /// What the numbers of a picture mean.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,8 +36,8 @@ pub(crate) struct Matrix {
 impl Colors {
     pub(crate) fn of(picture: &Picture) -> Self {
         Self {
-            matrix: picture.matrix_coefficients() as u16,
-            is_full: matches!(picture.color_range(), YUVRange::Full),
+            matrix: picture.matrix_coefficients(),
+            is_full: picture.is_full_range(),
         }
     }
 
@@ -177,10 +177,10 @@ pub(crate) struct Rows<'a> {
 }
 
 impl<'a> Rows<'a> {
-    fn new(picture: &'a Picture, plane: Plane, shift: (usize, usize)) -> Self {
+    fn from_slice(pixels: &'a [u8], stride: usize, shift: (usize, usize)) -> Self {
         Self {
-            pixels: picture.plane(plane),
-            stride: picture.stride(plane) as usize,
+            pixels,
+            stride,
             shift,
         }
     }
@@ -272,24 +272,33 @@ impl Scaler {
             Some(AlphaPlane::Packed(buf)) => buf.len() == self.from.0 * self.from.1,
         };
         ensure!(fits(picture) && alpha_fits, "Its frames differ in size");
-        let alpha = alpha.map(|alpha| match alpha {
-            AlphaPlane::Picture(pic) => Rows::new(pic, Plane::Y, (0, 0)),
-            AlphaPlane::Packed(buf) => Rows {
-                pixels: buf,
-                stride: self.from.0,
-                shift: (0, 0),
-            },
-        });
-        let y = Rows::new(picture, Plane::Y, (0, 0));
-        let chroma = match picture.pixel_layout() {
+        let alpha_ref = match alpha {
+            Some(AlphaPlane::Picture(pic)) => Some((pic.plane(0), pic.stride_of(0))),
+            _ => None,
+        };
+        let alpha = match (&alpha_ref, alpha) {
+            (Some((plane, stride)), _) => Some(Rows::from_slice(plane, *stride, (0, 0))),
+            (None, Some(AlphaPlane::Packed(buf))) => {
+                Some(Rows::from_slice(buf, self.from.0, (0, 0)))
+            }
+            _ => None,
+        };
+        let y_ref = picture.plane(0);
+        let y = Rows::from_slice(&y_ref, picture.stride_of(0), (0, 0));
+        let chroma_shift = match picture.pixel_layout() {
             PixelLayout::I400 => None,
             PixelLayout::I420 => Some((1, 1)),
             PixelLayout::I422 => Some((1, 0)),
             PixelLayout::I444 => Some((0, 0)),
         };
-        let chroma = chroma.map(|shift| {
-            let plane = |plane| Rows::new(picture, plane, shift);
-            (plane(Plane::U), plane(Plane::V), shift.0)
+        let uv_refs = chroma_shift.map(|shift| (picture.plane(1), picture.plane(2), shift));
+        let chroma = uv_refs.as_ref().map(|(u, v, shift)| {
+            let stride = picture.stride_of(1);
+            (
+                Rows::from_slice(u, stride, *shift),
+                Rows::from_slice(v, stride, *shift),
+                shift.0,
+            )
         });
         // Red, green and blue can be stored as they are.
         let matrix = if colors.matrix == RGB {

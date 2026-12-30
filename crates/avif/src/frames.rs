@@ -4,35 +4,30 @@ use crate::{
     color::{AlphaPlane, Colors, Scaler},
 };
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use rav1d::{Decoder, Picture, PlanarImageComponent as Plane, Rav1dError, Settings};
 use std::{
+    cell::RefCell,
     ops::Range,
     panic::{AssertUnwindSafe, catch_unwind},
-    sync::Mutex,
+    sync::Arc,
     time::Duration,
 };
+use veyveytool_av1::{DecoderScratch, Error as Av1Error, Picture, Stream};
 
-/// Pooled single-threaded decoders reused across `still`, `check`, and newly
-/// started animations so we don't repeatedly allocate and zero ~1 MB contexts.
-const POOL_LIMIT: usize = 2;
-static DECODER_POOL: Mutex<Vec<Decoder>> = Mutex::new(Vec::new());
-
-fn take_decoder() -> Result<Decoder> {
-    if let Ok(mut pool) = DECODER_POOL.lock()
-        && let Some(decoder) = pool.pop()
-    {
-        return Ok(decoder);
-    }
-    decoder()
+thread_local! {
+    /// Shared per-frame scratch reused across all emotes and stills on this
+    /// thread so each `Frames` holds only its compact reference pictures.
+    static SCRATCH: RefCell<DecoderScratch> = RefCell::new(DecoderScratch::new());
 }
 
-fn return_decoder(mut decoder: Decoder) {
-    decoder.flush();
-    if let Ok(mut pool) = DECODER_POOL.lock()
-        && pool.len() < POOL_LIMIT
-    {
-        pool.push(decoder);
-    }
+fn with_scratch<R>(f: impl FnOnce(&mut DecoderScratch) -> R) -> R {
+    SCRATCH.with(|cell| {
+        if let Ok(mut scratch) = cell.try_borrow_mut() {
+            f(&mut scratch)
+        } else {
+            let mut scratch = DecoderScratch::new();
+            f(&mut scratch)
+        }
+    })
 }
 
 /// Size and timing of a frame decoded into a caller-supplied pixel buffer.
@@ -57,17 +52,8 @@ pub struct Frame {
 }
 
 struct Decoders {
-    color: Decoder,
-    alpha: Option<Decoder>,
-}
-
-impl Decoders {
-    fn recycle(self) {
-        return_decoder(self.color);
-        if let Some(alpha) = self.alpha {
-            return_decoder(alpha);
-        }
-    }
+    color: Stream,
+    alpha: Option<Stream>,
 }
 
 /// Tracks whether an animation's alpha track is identical across every frame of
@@ -99,8 +85,8 @@ pub struct Frames {
 
 fn alpha_is_opaque(pic: &Picture) -> bool {
     let (w, h) = (pic.width() as usize, pic.height() as usize);
-    let stride = pic.stride(Plane::Y) as usize;
-    let plane = pic.plane(Plane::Y);
+    let stride = pic.stride_of(0);
+    let plane = pic.plane(0);
     (0..h).all(|row| {
         plane[row * stride..row * stride + w]
             .iter()
@@ -110,8 +96,8 @@ fn alpha_is_opaque(pic: &Picture) -> bool {
 
 fn alpha_copy(pic: &Picture) -> Box<[u8]> {
     let (w, h) = (pic.width() as usize, pic.height() as usize);
-    let stride = pic.stride(Plane::Y) as usize;
-    let plane = pic.plane(Plane::Y);
+    let stride = pic.stride_of(0);
+    let plane = pic.plane(0);
     let mut out = Vec::with_capacity(w * h);
     for row in 0..h {
         out.extend_from_slice(&plane[row * stride..row * stride + w]);
@@ -124,30 +110,21 @@ fn alpha_matches(pic: &Picture, saved: &[u8]) -> bool {
     if saved.len() != w * h {
         return false;
     }
-    let stride = pic.stride(Plane::Y) as usize;
-    let plane = pic.plane(Plane::Y);
+    let stride = pic.stride_of(0);
+    let plane = pic.plane(0);
     (0..h).all(|row| plane[row * stride..row * stride + w] == saved[row * w..(row + 1) * w])
 }
 
-fn decoder() -> Result<Decoder> {
-    let mut settings = Settings::new();
-    // No threads of its own, and each frame is there right away.
-    settings.set_n_threads(1);
-    settings.set_max_frame_delay(1);
-    settings.set_frame_size_limit(MAX_SIDE * MAX_SIDE);
-    // Tiny UI pictures don't need film grain synthesis or scalable layers.
-    settings.set_apply_grain(false);
-    settings.set_all_layers(false);
-    settings.set_operating_point(0);
-    Decoder::with_settings(&settings).map_err(|error| anyhow!("{error}"))
+fn stream() -> Stream {
+    Stream::new(MAX_SIDE * MAX_SIDE)
 }
 
-fn decode(decoder: &mut Decoder, data: &[u8]) -> Result<Picture> {
-    let error = |error: Rav1dError| anyhow!("This AVIF is damaged ({error})");
-    decoder
-        .send_data(data.into(), None, None, None)
-        .map_err(error)?;
-    let picture = decoder.get_picture().map_err(error)?;
+fn decode(stream: &mut Stream, file: &Arc<[u8]>, range: &Range<usize>) -> Result<Picture> {
+    let picture = with_scratch(|scratch| stream.decode(scratch, Arc::clone(file), range.clone()))
+        .map_err(|error| match error {
+        Av1Error::UnsupportedBitDepth => anyhow!("Only AVIF with 8 bits per color works"),
+        other => anyhow!("This AVIF is damaged ({other})"),
+    })?;
     ensure!(
         picture.bit_depth() == 8,
         "Only AVIF with 8 bits per color works"
@@ -157,8 +134,8 @@ fn decode(decoder: &mut Decoder, data: &[u8]) -> Result<Picture> {
 
 impl Frames {
     pub(crate) fn new(avif: Avif, height: u32) -> Result<Self> {
-        // Stills reuse one decoder for alpha after flushing; animations need
-        // separate decoders to keep inter-frame reference state.
+        // Stills reuse one stream for alpha after flushing; animations need
+        // separate streams to keep inter-frame reference state.
         let separate_alpha =
             avif.moves() && avif.samples.iter().any(|sample| sample.alpha.is_some());
         Ok(Self {
@@ -172,8 +149,8 @@ impl Frames {
                 AlphaTrack::Normal
             },
             decoders: Some(Decoders {
-                color: take_decoder()?,
-                alpha: separate_alpha.then(take_decoder).transpose()?,
+                color: stream(),
+                alpha: separate_alpha.then(stream),
             }),
         })
     }
@@ -186,7 +163,7 @@ impl Frames {
             scaler: None,
             alpha_track: AlphaTrack::Normal,
             decoders: Some(Decoders {
-                color: take_decoder()?,
+                color: stream(),
                 alpha: None,
             }),
         };
@@ -202,8 +179,7 @@ impl Frames {
             let mut decoders = frames.decoders.take().context("This AVIF is damaged")?;
             let step = catch_unwind(AssertUnwindSafe(|| {
                 let sample = &frames.avif.samples[frames.next];
-                let bytes = |range: &Range<usize>| &frames.avif.file[range.clone()];
-                let color = decode(&mut decoders.color, bytes(&sample.color))?;
+                let color = decode(&mut decoders.color, &frames.avif.file, &sample.color)?;
                 let size = (color.width(), color.height());
                 ensure!(size.0 > 0 && size.1 > 0, "It has no pixels");
                 match expected {
@@ -218,10 +194,10 @@ impl Frames {
                 colors.validate()?;
                 if let Some(range) = &sample.alpha {
                     let alpha = match &mut decoders.alpha {
-                        Some(decoder) => decode(decoder, bytes(range))?,
+                        Some(decoder) => decode(decoder, &frames.avif.file, range)?,
                         None => {
                             decoders.color.flush();
-                            let picture = decode(&mut decoders.color, bytes(range))?;
+                            let picture = decode(&mut decoders.color, &frames.avif.file, range)?;
                             decoders.color.flush();
                             picture
                         }
@@ -285,14 +261,13 @@ impl Frames {
 
     fn decode(&mut self, decoders: &mut Decoders, pixels: &mut Vec<u8>) -> Result<FrameInfo> {
         let sample = &self.avif.samples[self.next];
-        let bytes = |range: &Range<usize>| &self.avif.file[range.clone()];
-        let color = decode(&mut decoders.color, bytes(&sample.color))?;
+        let color = decode(&mut decoders.color, &self.avif.file, &sample.color)?;
         let decoded_alpha = match (&self.alpha_track, &mut decoders.alpha, &sample.alpha) {
             (AlphaTrack::FixedOpaque | AlphaTrack::FixedConstant(_), _, _) => None,
-            (_, Some(decoder), Some(range)) => Some(decode(decoder, bytes(range))?),
+            (_, Some(decoder), Some(range)) => Some(decode(decoder, &self.avif.file, range)?),
             (_, None, Some(range)) => {
                 decoders.color.flush();
-                let picture = decode(&mut decoders.color, bytes(range))?;
+                let picture = decode(&mut decoders.color, &self.avif.file, range)?;
                 // Drop alpha references before the next call on a looping still.
                 decoders.color.flush();
                 Some(picture)
@@ -354,15 +329,11 @@ impl Frames {
         if self.next + 1 == self.avif.samples.len() {
             match std::mem::replace(&mut self.alpha_track, AlphaTrack::Normal) {
                 AlphaTrack::TrackingOpaque => {
-                    if let Some(alpha) = decoders.alpha.take() {
-                        return_decoder(alpha);
-                    }
+                    decoders.alpha = None;
                     self.alpha_track = AlphaTrack::FixedOpaque;
                 }
                 AlphaTrack::TrackingConstant(saved) => {
-                    if let Some(alpha) = decoders.alpha.take() {
-                        return_decoder(alpha);
-                    }
+                    decoders.alpha = None;
                     self.alpha_track = AlphaTrack::FixedConstant(saved);
                 }
                 other => self.alpha_track = other,
@@ -371,19 +342,11 @@ impl Frames {
     }
 }
 
-impl Drop for Frames {
-    fn drop(&mut self) {
-        if let Some(decoders) = self.decoders.take() {
-            decoders.recycle();
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Decode from scratch on each loop, without the pool or the alpha cache.
+    /// Decode from scratch on each loop, without the alpha cache.
     fn compare(file: &[u8]) -> Result<()> {
         let avif = Avif::read(file)?;
         avif.check()?;
@@ -391,15 +354,15 @@ mod tests {
         let preview = avif.still(height)?;
         let mut frames = avif.frames(height)?;
         for _ in 0..2 {
-            let mut color = decoder()?;
-            let mut alpha = decoder()?;
+            let mut color = stream();
+            let mut alpha = stream();
             let mut expected = Vec::new();
             for (index, sample) in avif.samples.iter().enumerate() {
-                let picture = decode(&mut color, &file[sample.color.clone()])?;
+                let picture = decode(&mut color, &avif.file, &sample.color)?;
                 let mask = sample
                     .alpha
                     .as_ref()
-                    .map(|range| decode(&mut alpha, &file[range.clone()]))
+                    .map(|range| decode(&mut alpha, &avif.file, range))
                     .transpose()?;
                 let scaler = Scaler::new(&picture, height)?;
                 scaler.pixels_into(
@@ -421,7 +384,7 @@ mod tests {
     }
 
     #[test]
-    fn playback_matches_fresh_rav1d_decoders() -> Result<()> {
+    fn playback_matches_fresh_decoders() -> Result<()> {
         for file in [
             include_bytes!("../tests/files/still.avif").as_slice(),
             include_bytes!("../tests/files/moving.avif"),

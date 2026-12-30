@@ -48,7 +48,6 @@ runs:
           libxkbcommon-x11-dev \
           g++-mingw-w64-x86-64-posix \
           mesa-vulkan-drivers \
-          nasm \
           pkg-config
         # The next jobs need neither other versions nor what only root reads.
         sudo apt-get -o Dir::Cache::archives="$HOME/debs" autoclean

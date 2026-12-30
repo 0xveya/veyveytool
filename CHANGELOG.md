@@ -10,6 +10,7 @@ since your build.
 
 - Animated icons start sooner, reuse frames when they loop and free their
   textures when they leave the screen.
+- Animated AVIF icons use much less memory and decode faster.
 
 ## 0.7.11 — 2026-12-31
 

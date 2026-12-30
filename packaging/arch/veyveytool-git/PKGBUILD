@@ -71,5 +71,6 @@ package() {
   install -Dm644 crates/games/ds1/src/resources/LICENSE.SilkySouls "$licenses/LICENSE.SilkySouls"
   install -Dm644 crates/games/er/src/resources/LICENSE.TarnishedTool "$licenses/LICENSE.TarnishedTool"
   install -Dm644 crates/unpacker/data/binder-keys/LICENSE "$licenses/LICENSE.BinderKeys"
+  install -Dm644 crates/av1/LICENSE.rav1d "$licenses/LICENSE.rav1d"
   install -Dm644 assets/icons/LICENSE "$licenses/LICENSE.MaterialSymbols"
 }

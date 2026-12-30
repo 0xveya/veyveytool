@@ -48,6 +48,8 @@ bundled() {
         crates/games/er/src/resources/LICENSE.TarnishedTool
     part veyveytool-unpacker "BinderKeys - https://github.com/JKAnderson/BinderKeys" \
         crates/unpacker/data/binder-keys/LICENSE
+    part veyveytool-av1 "rav1d - https://github.com/memorysafety/rav1d" \
+        crates/av1/LICENSE.rav1d
     part veyveytool-line-breaks "Line breaks of Unicode - https://www.unicode.org" \
         crates/line-breaks/LICENSE-UNICODE
     part veyveytool "Material Symbols - https://fonts.google.com/icons" assets/icons/LICENSE

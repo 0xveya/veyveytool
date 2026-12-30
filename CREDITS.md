@@ -20,6 +20,7 @@ Code ported or adapted (GPL-3.0 unless noted):
 | [@cccode/fxr](https://github.com/EvenTorset/fxr) (Unlicense, EvenTorset) | FXR layout, action schema, property semantics (`crates/fxr`) |
 | [DSAnimStudio](https://github.com/Meowmaritus/DSAnimStudio) | TAE event meanings, skinning, dummy polys, hitbox pipeline, param offsets |
 | [SoulSplitter](https://github.com/FrankvdStam/SoulSplitter) | DSR boss death flags (cross-checked) |
+| [rav1d](https://github.com/memorysafety/rav1d) / [dav1d](https://code.videolan.org/videolan/dav1d) (BSD-2-Clause) | Single-threaded 8-bit AV1 decoder (`crates/av1`) |
 
 References, libraries, and data:
 
@@ -49,6 +50,7 @@ References, libraries, and data:
 - [TarnishedTool](https://github.com/borgCode/TarnishedTool) (MIT): [`crates/games/er/src/resources/LICENSE.TarnishedTool`](crates/games/er/src/resources/LICENSE.TarnishedTool)
 - [AutoHitCounter](https://github.com/borgCode/AutoHitCounter) (MIT): `LICENSE.AutoHitCounter` in `crates/games/{ds1,ds2,ds3,er}/src/resources`
 - [BinderKeys](https://github.com/JKAnderson/BinderKeys) (Apache-2.0): [`crates/unpacker/data/binder-keys/LICENSE`](crates/unpacker/data/binder-keys/LICENSE)
+- [rav1d](https://github.com/memorysafety/rav1d) / [dav1d](https://code.videolan.org/videolan/dav1d) (BSD-2-Clause): [`crates/av1/LICENSE.rav1d`](crates/av1/LICENSE.rav1d)
 - [Material Symbols](https://fonts.google.com/icons) icons (Apache-2.0): [`assets/icons/LICENSE`](assets/icons/LICENSE)
 - [HitCounterManager](https://github.com/topeterk/HitCounterManager) and [peepoRun](https://github.com/cometpuppy/peeporun) (MIT), like AutoHitCounter: `LICENSE.*` in [`crates/stream/web`](crates/stream/web)
 - [Inter](https://github.com/rsms/inter) font, the letters the in-game overlay needs (OFL-1.1): [`crates/overlay-dll/fonts/LICENSE.Inter`](crates/overlay-dll/fonts/LICENSE.Inter)
