@@ -10,6 +10,8 @@ since your build.
 
 - Unpack game files from the command line with the standalone
   `veyveytool-unpack` download for Linux and Windows.
+- Check a folder with `unpack status` and restore only missing or changed files
+  with `unpack update`. Extra files stay in place.
 
 ## 0.7.13 — 2026-12-31
 

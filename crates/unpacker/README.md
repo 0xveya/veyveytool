@@ -14,6 +14,8 @@ Build the standalone CLI with `mise run build:unpack` or
 `cargo build -p veyveytool-unpacker --bin veyveytool-unpack`.
 Run `veyveytool-unpack unpack <game-dir> -o <output-dir>`.
 
+`veyveytool-unpack status <game-dir> -o <output-dir> --json` compares raw files by size and content. `diff` is an alias. `update` replaces different files (including modified originals) and restores missing ones. Both accept `--filter`, `--archive`, `--indexed` and `-j`. Extras are never removed. Unknown names use `_unknown/<archive>/<hash>.bin`. Stop with Ctrl+C and run `update` again to continue.
+
 ## Credits
 
 Written with AI as part of [veyveytool](../../README.md#credits).

@@ -8,6 +8,7 @@ pub mod bhd5;
 mod bundled;
 #[cfg(feature = "cli")]
 pub mod cli;
+pub mod compare;
 pub mod crypto;
 pub mod unpack;
 

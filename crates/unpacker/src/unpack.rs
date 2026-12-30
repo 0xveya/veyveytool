@@ -26,11 +26,47 @@ pub struct Options {
     pub jobs: usize,
     /// List what would be written without writing.
     pub dry_run: bool,
+    /// Number of bytes published during this run.
+    pub written_bytes: Option<std::sync::Arc<AtomicU64>>,
+    /// Pause between chunks or files.
+    pub paused: Option<std::sync::Arc<AtomicBool>>,
     /// Set to stop: workers finish the file they are writing and stop.
     pub cancel: Option<std::sync::Arc<AtomicBool>>,
 }
 
-#[derive(Clone, Debug)]
+impl Options {
+    pub(crate) fn workers(&self, count: usize) -> usize {
+        match self.jobs {
+            0 => std::thread::available_parallelism()
+                .map_or(2, |n| n.get())
+                .min(8),
+            n => n,
+        }
+        .min(count.max(1))
+    }
+
+    pub(crate) fn stopped(&self) -> bool {
+        while self
+            .paused
+            .as_ref()
+            .is_some_and(|p| p.load(Ordering::Relaxed))
+        {
+            if self
+                .cancel
+                .as_ref()
+                .is_some_and(|c| c.load(Ordering::Relaxed))
+            {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        self.cancel
+            .as_ref()
+            .is_some_and(|c| c.load(Ordering::Relaxed))
+    }
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct Job {
     pub archive: usize,
     pub entry: usize,
@@ -54,6 +90,12 @@ pub struct Report {
 /// the game directory. Every writer (bulk unpack and single-file extract)
 /// goes through this and [`write_file`].
 pub fn output_root(files: &GameFiles, output: &Path) -> Result<PathBuf> {
+    let planned = checked_output(files, output)?;
+    std::fs::create_dir_all(&planned).with_context(|| format!("create {}", planned.display()))?;
+    Ok(planned.canonicalize()?)
+}
+
+pub(crate) fn checked_output(files: &GameFiles, output: &Path) -> Result<PathBuf> {
     // Check before creating anything, through the deepest folder that exists.
     let absolute = std::path::absolute(output)?;
     let mut existing = absolute.as_path();
@@ -74,8 +116,7 @@ pub fn output_root(files: &GameFiles, output: &Path) -> Result<PathBuf> {
             "output must not be inside the game directory"
         );
     }
-    std::fs::create_dir_all(output).with_context(|| format!("create {}", output.display()))?;
-    Ok(output.canonicalize()?)
+    Ok(planned)
 }
 
 /// Turn a dictionary path into a relative output path, refusing anything
@@ -253,6 +294,24 @@ pub fn run(
     if options.dry_run {
         return Ok(report);
     }
+    if options.stopped() {
+        report.cancelled = true;
+        return Ok(report);
+    }
+    let planned = checked_output(files, output)?;
+    if let Some(free) = veyveytool_clone::free_space(&planned) {
+        let mut needed: u64 = jobs.iter().map(|job| job.size).sum();
+        if free < needed && options.replace {
+            // Files that are replaced give their space back.
+            let old = |job: &Job| planned.join(&job.output).symlink_metadata().ok();
+            let given: u64 = jobs.iter().filter_map(old).map(|meta| meta.len()).sum();
+            needed = needed.saturating_sub(given);
+        }
+        ensure!(
+            free >= needed,
+            "Not enough space: {needed} bytes required, {free} available"
+        );
+    }
     let root = output_root(files, output)?;
     // Create and canonicalize each unique parent directory once instead of per file,
     // preserving symlink-escape checks while cutting redundant filesystem syscalls.
@@ -266,6 +325,10 @@ pub fn run(
         let parent_rel = parent_rel.to_path_buf();
         if verified_parents.contains(&parent_rel) || parent_errors.contains_key(&parent_rel) {
             continue;
+        }
+        if options.stopped() {
+            report.cancelled = true;
+            return Ok(report);
         }
         let parent = root.join(&parent_rel);
         match ensure_safe_dir(&root, &parent) {
@@ -305,24 +368,13 @@ pub fn run(
                 anyhow::Ok(())
             })?;
     }
-    let cancelled = || {
-        options
-            .cancel
-            .as_ref()
-            .is_some_and(|c| c.load(Ordering::Relaxed))
-    };
+    let cancelled = || options.stopped();
     let next = AtomicUsize::new(0);
     let done = AtomicUsize::new(0);
     let bytes = AtomicU64::new(0);
     let stop = AtomicBool::new(false);
     let failures = std::sync::Mutex::new(Vec::new());
-    let jobs_n = match options.jobs {
-        0 => std::thread::available_parallelism()
-            .map_or(2, |n| n.get())
-            .min(8),
-        n => n,
-    }
-    .min(jobs.len().max(1));
+    let jobs_n = options.workers(jobs.len());
     // Grab small contiguous batches of sorted jobs so each worker reads sequential
     // `.bdt` runs with less atomic contention.
     const BATCH: usize = 8;
@@ -401,6 +453,9 @@ pub fn run(
                         match result {
                             Ok(n) => {
                                 bytes.fetch_add(n, Ordering::Relaxed);
+                                if let Some(count) = &options.written_bytes {
+                                    count.fetch_add(n, Ordering::Relaxed);
+                                }
                             }
                             // Stopped mid-file: the temporary file is gone.
                             Err(error) if error.is::<crate::Cancelled>() => break,
@@ -435,7 +490,18 @@ pub fn write_file(root: &Path, rel: &Path, data: &[u8], replace: bool) -> Result
 
 /// Create `dir` and verify its canonical path stays inside `root`.
 pub(crate) fn ensure_safe_dir(root: &Path, dir: &Path) -> Result<()> {
-    std::fs::create_dir_all(dir)?;
+    let mut current = root.to_path_buf();
+    for part in dir.strip_prefix(root)?.components() {
+        ensure!(
+            matches!(part, Component::Normal(_)),
+            "unsafe output directory"
+        );
+        current.push(part);
+        if !current.try_exists()? {
+            std::fs::create_dir(&current)?;
+        }
+        ensure!(!current.is_symlink(), "refusing link {}", current.display());
+    }
     ensure!(
         dir.canonicalize()?.starts_with(root),
         "{} escapes the output directory",
@@ -456,15 +522,10 @@ pub(crate) fn write_with_checked_parent(
     if path.exists() && !replace {
         bail!("already exists (pass --replace to overwrite)");
     }
-    let temp = path.with_extension(format!(
-        "{}partial",
-        path.extension()
-            .and_then(|e| e.to_str())
-            .map(|e| format!("{e}."))
-            .unwrap_or_default()
-    ));
+    // Never truncate or remove an unrelated .partial file (or follow a link).
+    let temp = path.with_added_extension(format!("{}.partial", std::process::id()));
+    let mut file = File::create_new(&temp)?;
     let result = (|| -> Result<u64> {
-        let mut file = File::create(&temp)?;
         let written = fill(&mut file)?;
         // The rename publishes a complete file. Let the OS batch disk writes.
         drop(file);

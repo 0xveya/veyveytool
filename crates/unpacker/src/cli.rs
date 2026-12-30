@@ -23,8 +23,32 @@ pub struct Common {
     pub keys: Option<PathBuf>,
 }
 
+#[derive(Args, Debug)]
+pub struct Compare {
+    #[command(flatten)]
+    common: Common,
+    #[arg(long, short)]
+    output: PathBuf,
+    /// Select paths or #hash globs (repeatable).
+    #[arg(long = "filter", short)]
+    filters: Vec<String>,
+    #[arg(long = "archive")]
+    archives: Vec<String>,
+    #[arg(long, short, default_value_t = 0)]
+    jobs: usize,
+    #[arg(long)]
+    indexed: bool,
+    #[arg(long)]
+    json: bool,
+}
+
 #[derive(Subcommand, Debug)]
 pub enum Action {
+    /// Compare a directory without writing to it.
+    #[command(visible_alias = "diff")]
+    Status(Compare),
+    /// Restore missing and different files, leaving extras untouched.
+    Update(Compare),
     /// Show archives, encryption and dictionary coverage as JSON.
     Inspect(Common),
     /// List entries (resolved name, hash, size), optionally filtered.
@@ -104,6 +128,8 @@ fn open(common: &Common) -> Result<GameFiles> {
 
 pub fn run(command: Command) -> Result<()> {
     match command.action {
+        Action::Status(args) => compare(args, false)?,
+        Action::Update(args) => compare(args, true)?,
         Action::Inspect(common) => {
             let files = open(&common)?;
             let archives: Vec<_> = files
@@ -176,14 +202,7 @@ pub fn run(command: Command) -> Result<()> {
             dry_run,
         } => {
             let files = open(&common)?;
-            // Ctrl+C stops after the files being written (no partial files).
-            let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            {
-                let cancel = cancel.clone();
-                let _ = ctrlc::set_handler(move || {
-                    cancel.store(true, std::sync::atomic::Ordering::Relaxed)
-                });
-            }
+            let cancel = cancellation()?;
             let options = unpack::Options {
                 filters,
                 archives,
@@ -192,7 +211,8 @@ pub fn run(command: Command) -> Result<()> {
                 decompress,
                 jobs,
                 dry_run,
-                cancel: Some(cancel.clone()),
+                cancel: Some(cancel),
+                ..Default::default()
             };
             let plan = unpack::plan(&files, &options)?;
             let started = std::time::Instant::now();
@@ -230,6 +250,94 @@ pub fn run(command: Command) -> Result<()> {
                 anyhow::bail!("{} files failed", report.failed.len());
             }
         }
+    }
+    Ok(())
+}
+
+fn cancellation() -> Result<std::sync::Arc<std::sync::atomic::AtomicBool>> {
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = cancel.clone();
+    ctrlc::set_handler(move || flag.store(true, std::sync::atomic::Ordering::Relaxed))?;
+    Ok(cancel)
+}
+
+fn compare(args: Compare, update: bool) -> Result<()> {
+    use crate::compare::{Cache, State};
+    let files = open(&args.common)?;
+    let options = unpack::Options {
+        archives: args.archives,
+        filters: args.filters,
+        indexed: args.indexed,
+        replace: update,
+        jobs: args.jobs,
+        cancel: Some(cancellation()?),
+        ..Default::default()
+    };
+    let diff = Cache::default().scan(&files, &args.output, &options, &|_, _| {})?;
+    let report = if update {
+        let changes = diff.changes(true);
+        Some(unpack::run(
+            &files,
+            &changes,
+            &args.output,
+            &options,
+            &|_, _| {},
+        )?)
+    } else {
+        None
+    };
+    if args.json {
+        let archives: Vec<_> = files.archives.iter().map(|a| &a.name).collect();
+        #[derive(serde::Serialize)]
+        struct Output<'a> {
+            archives: Vec<&'a String>,
+            skipped: &'a [String],
+            #[serde(flatten)]
+            diff: &'a crate::compare::Diff,
+            report: Option<&'a unpack::Report>,
+        }
+        let mut stdout = std::io::BufWriter::new(std::io::stdout().lock());
+        serde_json::to_writer(
+            &mut stdout,
+            &Output {
+                archives,
+                skipped: &files.skipped,
+                diff: &diff,
+                report: report.as_ref(),
+            },
+        )?;
+        std::io::Write::write_all(&mut stdout, b"\n")?;
+        std::io::Write::flush(&mut stdout)?;
+    } else {
+        for error in &files.skipped {
+            eprintln!("Skipped: {error}");
+        }
+        let mut same = 0;
+        for item in &diff.entries {
+            if item.state == State::Same {
+                same += 1;
+            } else {
+                println!("{:?}\t{}", item.state, item.job.output.display());
+            }
+        }
+        for path in &diff.extra {
+            println!("Extra\t{}", path.display());
+        }
+        println!("{same} same, {} unknown names", diff.unnamed);
+        if let Some(report) = &report {
+            println!("{} files written, {} bytes", report.written, report.bytes);
+            for error in &report.failed {
+                eprintln!("{error}");
+            }
+        }
+    }
+    if let Some(report) = report {
+        anyhow::ensure!(!report.cancelled, "cancelled");
+        anyhow::ensure!(
+            report.failed.is_empty(),
+            "{} writes failed",
+            report.failed.len()
+        );
     }
     Ok(())
 }

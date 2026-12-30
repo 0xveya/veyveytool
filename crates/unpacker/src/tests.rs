@@ -324,3 +324,77 @@ fn bundled_keys_parse() {
         );
     }
 }
+
+#[test]
+fn update_only_changes_stale_files_and_preserves_extras() {
+    use compare::{Cache, State};
+    let entries = (1..=4)
+        .map(|hash| bhd5::Entry {
+            hash,
+            bucket: 0,
+            index: 0,
+            padded_size: 3,
+            size: None,
+            offset: 0,
+            aes_offset: 0,
+            aes: None,
+        })
+        .collect();
+    let (dir, archive) = archive_with(b"abc", entries, &[("/a", 1), ("/b", 2), ("/c", 3)]);
+    let files = GameFiles::from_archives(GameKind::DarkSouls3, dir.path(), vec![archive]);
+    let temp = tempfile::tempdir().unwrap();
+    let out = temp.path().join("new");
+    let mut cache = Cache::default();
+    let options = unpack::Options {
+        replace: true,
+        ..Default::default()
+    };
+    let scan = |cache: &mut Cache, options: &unpack::Options| {
+        cache.scan(&files, &out, options, &|_, _| {}).unwrap()
+    };
+    assert_eq!(scan(&mut cache, &options).changes(true).len(), 4);
+    assert!(!out.exists());
+    std::fs::create_dir(&out).unwrap();
+    for (name, data) in [("a", "abc"), ("b", "xyz"), ("c", "x"), ("c.partial", "mod")] {
+        std::fs::write(out.join(name), data).unwrap();
+    }
+    let diff = scan(&mut cache, &options);
+    assert_eq!(diff.unnamed, 1);
+    assert_eq!(diff.extra, [PathBuf::from("c.partial")]);
+    assert_eq!(diff.changes(false).len(), 1);
+    assert_eq!(
+        diff.entries
+            .iter()
+            .filter(|i| i.state == State::Different)
+            .count(),
+        2
+    );
+    let report = unpack::run(&files, &diff.changes(true), &out, &options, &|_, _| {}).unwrap();
+    assert_eq!(report.written, 3);
+    assert!(scan(&mut cache, &options).changes(true).is_empty());
+    assert_eq!(std::fs::read(out.join("c.partial")).unwrap(), b"mod");
+    std::fs::write(out.join("b"), b"xyz").unwrap();
+    let filtered = scan(
+        &mut cache,
+        &unpack::Options {
+            filters: vec!["/b".into()],
+            ..Default::default()
+        },
+    );
+    assert_eq!(filtered.changes(true).len(), 1);
+    assert_eq!(filtered.extra, diff.extra);
+
+    // Only files touched since an earlier comparison are read again.
+    let second = std::time::Duration::from_secs(1);
+    let later = |ago, different: &[&str]| {
+        let mut cache = Cache::default();
+        cache.earlier = Some(compare::Earlier {
+            at: std::time::SystemTime::now() + second - ago,
+            different: different.iter().map(PathBuf::from).collect(),
+        });
+        scan(&mut cache, &options).changes(true).len()
+    };
+    assert_eq!(later(second / 2, &[]), 0);
+    assert_eq!(later(second / 2, &["b"]), 1);
+    assert_eq!(later(second * 60, &[]), 1);
+}
