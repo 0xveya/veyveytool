@@ -54,9 +54,9 @@ struct Block {
 }
 
 /// `way` is what was chosen at the first blows.
-fn blocks(attack: &Single, way: &[What]) -> Vec<Block> {
+fn blocks(attack: &Single, way: &[Option<What>]) -> Vec<Block> {
     let mut blocks: Vec<Block> = Vec::new();
-    let mut before: Vec<What> = Vec::new();
+    let mut before: Vec<Option<What>> = Vec::new();
     let mut wanted = way.iter();
     for blow in 0..attack.blows.len() {
         let rows = attack.rows(&before);
@@ -283,7 +283,7 @@ impl FightsState {
         self.is_reading = true;
     }
 
-    pub(super) fn choose_way(&mut self, way: Vec<What>) {
+    pub(super) fn choose_way(&mut self, way: Vec<Option<What>>) {
         self.way = way;
         self.about = About::Hits;
         self.replay_on();
@@ -695,7 +695,7 @@ impl Desktop {
         });
         let caption = |text: &'static str| muted(text).text_size(dp(12.));
         let blocks = blocks(attack, &self.fights.way);
-        let mut before: Vec<What> = Vec::new();
+        let mut before: Vec<Option<What>> = Vec::new();
         let mut sections: Vec<AnyElement> = Vec::new();
         for block in &blocks {
             let name = match several {
@@ -713,24 +713,26 @@ impl Desktop {
             );
             let rows = block.rows.iter().enumerate().map(|(place, one)| {
                 let on = place == block.chosen;
+                let is_timed = one.what.is_some_and(|what| what.doing.is_timed());
                 let track = scale.map(|scale| {
-                    let did = stretch(scale.place(one.from, one.until));
-                    let did = match one.what.doing.is_timed() {
-                        true => did.top(dp(9.)).h(dp(12.)).rounded(dp(3.)).opacity(0.8),
-                        false => did.top(dp(14.)).h(dp(2.)).opacity(0.5),
-                    };
-                    let begun = (on && one.what.doing.is_timed())
-                        .then(|| begun(attack, one, block.blow, scale));
+                    let did = one.when.map(|(from, until)| {
+                        let did = stretch(scale.place(from, until)).bg(TEXT.rgb());
+                        match is_timed {
+                            true => did.top(dp(9.)).h(dp(12.)).rounded(dp(3.)).opacity(0.8),
+                            false => did.top(dp(14.)).h(dp(2.)).opacity(0.5),
+                        }
+                    });
+                    let begun = (on && is_timed).then(|| begun(attack, one, block.blow, scale));
                     div()
                         .children(blows(block.blow).map(|blow| blow.top_0().h_full()))
-                        .child(did.bg(TEXT.rgb()))
+                        .children(did)
                         .children(begun.into_iter().flatten())
                         .children(now.map(|now| {
                             let line = div().absolute().left(relative(now)).w(px(1.));
                             line.h_full().bg(TEXT.alpha(0x80))
                         }))
                 });
-                let way: Vec<What> = before.iter().copied().chain([one.what]).collect();
+                let way: Vec<Option<What>> = before.iter().copied().chain([one.what]).collect();
                 self.way_line(one, track, (block.blow, place, on), (attack, &way), cx)
                     .cursor_pointer()
                     .when(!on, |s| s.hover(|s| s.bg(HOVER.rgb())))
@@ -813,10 +815,10 @@ impl Desktop {
         one: &Row,
         track: Option<Div>,
         (blow, place, on): (usize, usize, bool),
-        (attack, way): (&Single, &[What]),
+        (attack, way): (&Single, &[Option<What>]),
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let name = one.what.name();
+        let name = one.what.map_or("Didn't come", What::name);
         let tries = one.tries.len();
         let accent = ACCENT.get();
         let all = one.tries.iter();
@@ -827,8 +829,12 @@ impl Desktop {
         let all = all.map(|place| (During::Try(*place), 0)).collect();
         let hit = hit.map(|place| (During::Try(*place), 0)).collect();
         let choice = || Some(Edit::Way(way.to_vec()));
+        let shown = match one.what {
+            Some(_) => label(name),
+            None => muted(name),
+        };
         line(
-            label(name).truncate(),
+            shown.truncate(),
             track,
             self.replayed("tries", label(tries.to_string()), all, choice(), cx),
             self.replayed("hits", hits_name(one.hits), hit, choice(), cx),

@@ -150,13 +150,14 @@ struct Start {
 /// The tries in which the player did the same at a blow.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
-    pub what: What,
+    /// `None` for those in which that blow never came, but a later one did. Another phase can
+    /// have blows of its own, and what was shot can land after the boss was stopped.
+    pub what: Option<What>,
     /// Their places in [`Single::tries`].
     pub tries: Vec<usize>,
     pub hits: usize,
     /// When they usually began it and did something else, in seconds of the animation.
-    pub from: f32,
-    pub until: f32,
+    pub when: Option<(f32, f32)>,
 }
 
 impl What {
@@ -198,32 +199,33 @@ impl Start {
 impl Single {
     /// What the player did about the blow after those of `way`, of the tries that count and
     /// in which they did that before. The most common comes first.
-    pub fn rows(&self, way: &[What]) -> Vec<Row> {
-        let mut rows: BTreeMap<What, Vec<(usize, &Step)>> = BTreeMap::new();
+    pub fn rows(&self, way: &[Option<What>]) -> Vec<Row> {
+        let next = way.len();
+        let mut rows: BTreeMap<Option<What>, Vec<(usize, Option<&Step>)>> = BTreeMap::new();
         for (place, one) in self.tries.iter().enumerate() {
-            // Of what comes later when something before it never came out.
-            let is_next = |step: &&Step| step.blow == way.len() && one.fair.counts();
-            let Some(step) = one.steps.get(way.len()).filter(is_next) else {
+            let step = |blow| one.steps.iter().find(|step| step.blow == blow);
+            let what = |blow| step(blow).map(|step| step.what);
+            // The boss can stop, or the player was hit before.
+            let is_over = one.steps.last().is_none_or(|last| last.blow < next);
+            if is_over || !one.fair.counts() || !(0..next).map(what).eq(way.iter().copied()) {
                 continue;
-            };
-            let before = one.steps[..way.len()].iter().map(|step| step.what);
-            if before.eq(way.iter().copied()) {
-                rows.entry(step.what).or_default().push((place, step));
             }
+            rows.entry(what(next))
+                .or_default()
+                .push((place, step(next)));
         }
-        let rows = rows.into_iter().map(|(what, steps)| {
-            let times = steps.iter().map(|(_, step)| (step.from, step.until));
-            let (from, until) = middle(&mut times.collect::<Vec<_>>());
+        let rows = rows.into_iter().map(|(what, tries)| {
+            let steps = || tries.iter().filter_map(|(_, step)| *step);
+            let mut times: Vec<_> = steps().map(|step| (step.from, step.until)).collect();
             Row {
                 what,
-                tries: steps.iter().map(|(place, _)| *place).collect(),
-                hits: steps.iter().filter(|(_, step)| step.hit).count(),
-                from,
-                until,
+                tries: tries.iter().map(|(place, _)| *place).collect(),
+                hits: steps().filter(|step| step.hit).count(),
+                when: (!times.is_empty()).then(|| middle(&mut times)),
             }
         });
         let mut rows: Vec<Row> = rows.collect();
-        rows.sort_by_key(|row| Reverse(row.tries.len()));
+        rows.sort_by_key(|row| (Reverse(row.tries.len()), row.what.is_none()));
         rows
     }
 
@@ -601,8 +603,11 @@ impl Try {
         let rank = |step: &Step| (Some(step.blow) != hit, !step.what.doing.is_timed());
         self.steps
             .sort_by_key(|step| (places[step.blow], rank(step)));
+        self.hit = hit.map(|piece| places[piece]);
         for step in &mut self.steps {
             step.blow = places[step.blow];
+            // Another one can hit them as well, after that.
+            step.hit &= Some(step.blow) == self.hit;
         }
         self.steps.dedup_by(|other, step| {
             let is_same = other.blow == step.blow;
@@ -612,7 +617,6 @@ impl Try {
             }
             is_same
         });
-        self.hit = hit.map(|piece| places[piece]);
         if let Some(hit) = self.hit {
             self.steps.retain(|step| step.blow <= hit);
         }
@@ -847,6 +851,13 @@ pub mod tests {
         fight
     }
 
+    /// What the player did at the blow after those of `way`, with the tries and hits.
+    fn rows(single: &Single, way: &[Option<What>]) -> Vec<(&'static str, Vec<usize>, usize)> {
+        let rows = single.rows(way).into_iter();
+        rows.map(|row| (row.what.map_or("–", What::name), row.tries, row.hits))
+            .collect()
+    }
+
     #[test]
     fn what_the_player_did_is_told_blow_by_blow() {
         let r1 = [(18, Moves(R1)), (25, Moves(WALK))];
@@ -859,14 +870,11 @@ pub mod tests {
         let blows = vec![window(1., 1.2), window(2., 2.2)];
         let singles = singles(&fights, &[(3000, blows)], &[]);
         let single = &singles.attacks[0];
-        let rows = |way: &[What]| -> Vec<_> {
-            let rows = single.rows(way).into_iter();
-            rows.map(|row| (row.what.name(), row.tries, row.hits))
-                .collect()
-        };
+        let rows = |way: &[Option<What>]| rows(single, way);
         assert_eq!(rows(&[]), [("R1", vec![0, 1], 0), ("Walked", vec![2], 1)]);
         let first = single.rows(&[]);
-        assert!((first[0].from - 0.8).abs() < 0.01 && (first[0].until - 1.5).abs() < 0.01);
+        let (from, until) = first[0].when.unwrap();
+        assert!((from - 0.8).abs() < 0.01 && (until - 1.5).abs() < 0.01);
         assert_eq!(
             rows(&[first[0].what]),
             [("Rolled", vec![1], 0), ("Walked", vec![0], 0)]
@@ -1037,6 +1045,28 @@ pub mod tests {
         let landed = one.landed.map(|at| one.seconds(at));
         assert_eq!((one.seconds(one.until), landed), (0.5, Some(1.8)));
         assert!(one.over >= one.landed.unwrap(), "{one:?}");
+        // The swing never came.
+        let single = &all.attacks[0];
+        assert_eq!(rows(single, &[]), [("–", vec![0], 0)]);
+        assert_eq!(rows(single, &[None]), [("Walked", vec![0], 1)]);
+    }
+
+    #[test]
+    fn a_try_is_hit_once_by_what_hit_it_first() {
+        // It usually lands after the swing, but this time it was quicker.
+        let shot = Window {
+            is_melee: false,
+            ..window(0.2, 0.3)
+        };
+        let slow = attacked(&[(28, Hits(1, 900))]);
+        let quick = attacked(&[(18, Hits(1, 900)), (21, Hits(1, 800))]);
+        let fights = [slow.clone(), slow, quick];
+        let moves = [(3000, vec![shot, window(1., 1.2)])];
+        let all = singles(&fights, &moves, &[]);
+        let single = &all.attacks[0];
+        let hits: Vec<_> = single.blows.iter().map(|blow| blow.hits).collect();
+        assert_eq!(hits, [0, 3]);
+        assert_eq!(rows(single, &[]), [("Walked", vec![0, 1, 2], 0)]);
     }
 
     #[test]
@@ -1062,11 +1092,10 @@ pub mod tests {
         assert_eq!(hits, [1, 0]);
         assert_eq!(single.blows[0].when, [(1., 1.4)]);
         assert_eq!(single.blows[1].when, [(2., 2.2), (2.3, 2.4)]);
-        let rows = single.rows(&[]).into_iter();
-        let rows: Vec<_> = rows
-            .map(|row| (row.what.name(), row.tries, row.hits))
-            .collect();
-        assert_eq!(rows, [("Rolled", vec![0], 0), ("Walked", vec![1], 1)]);
+        assert_eq!(
+            rows(single, &[]),
+            [("Rolled", vec![0], 0), ("Walked", vec![1], 1)]
+        );
     }
 
     #[test]
@@ -1120,6 +1149,14 @@ pub mod tests {
         let blows = single.blows.iter();
         let blows: Vec<_> = blows.map(|blow| (blow.when[0].0, blow.hits)).collect();
         assert_eq!(blows, [(1., 0), (1.5, 0), (2., 2)]);
+        // The fire only came in one of them, and both were hit by the last swing.
+        let walked = single.rows(&[])[0].what;
+        assert_eq!(
+            rows(single, &[walked]),
+            [("Walked", vec![1], 0), ("–", vec![0], 0)]
+        );
+        assert_eq!(rows(single, &[walked, walked]), [("Walked", vec![1], 1)]);
+        assert_eq!(rows(single, &[walked, None]), [("Walked", vec![0], 1)]);
     }
 
     #[test]

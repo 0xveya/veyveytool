@@ -101,7 +101,7 @@ pub(super) enum Edit {
     /// Shows what the player did about the attack with this number.
     Single(i32),
     /// Shows the tries in which the player did this at its first hits.
-    Way(Vec<What>),
+    Way(Vec<Option<What>>),
     /// Chooses a punish of the attack.
     Reply(Move),
     About(replies::About),
@@ -235,7 +235,7 @@ pub(super) struct FightsState {
     /// The number of the single attack in the details, or the first of the list.
     single: Option<i32>,
     /// What was chosen at its first hits.
-    way: Vec<What>,
+    way: Vec<Option<What>>,
     /// The chosen punish, or the first of the list.
     reply: Option<Move>,
     about: replies::About,

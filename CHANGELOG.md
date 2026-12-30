@@ -96,6 +96,9 @@ since your build.
 - Boss stats works out when a projectile gets to you from where you stand. It took the time
   that it usually needed before, also when you were much closer, and mixed up the attacks of
   two phases when the later one shoots something in between.
+- "What you did" in Boss stats keeps every try when a phase has a hit of its own, like fire
+  between two swings. Those without it are under "Didn't come" there and were missing from
+  that hit and all later ones.
 - Boss stats knows how far the attacks of a later phase reach, so they no longer count as
   close when you were too far away for them. So far it only knew that for attacks that look
   different than in the first phase.
