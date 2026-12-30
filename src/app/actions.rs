@@ -179,6 +179,10 @@ impl Desktop {
             #[cfg(feature = "lua")]
             Action::Lua(does) => self.do_lua(does, window, cx),
             #[cfg(feature = "lua")]
+            Action::EditLua => self.edit_lua(cx),
+            #[cfg(feature = "lua")]
+            Action::CopyAsLua => self.copy_as_lua(cx),
+            #[cfg(feature = "lua")]
             Action::EditNoteKeys => self.edit_note_keys(cx),
             Action::OpenNote(note, place) => self.open_note_at(note, place, window, cx),
             Action::FindNote { in_text } => self.find_note(in_text, window, cx),

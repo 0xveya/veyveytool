@@ -26,6 +26,10 @@ since your build.
   `vt.keymap.del("<C-b>")`. `vt.palette.add` puts a row into Ctrl+K, and
   `vt.on("split", …)`, `"attach"`, `"detach"` and `"theme"` run a function when
   that happens. Settings → Shortcuts lists your keys.
+- Settings → General → Edit init.lua opens the file, or makes one with every
+  setting in it to switch on, and lets an editor with lua-language-server
+  complete all the names. Copy next to it and `veyveytool config export` give
+  your settings as a file.
 
 ## 0.7.9 — 2026-12-31
 

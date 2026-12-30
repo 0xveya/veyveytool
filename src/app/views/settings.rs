@@ -233,25 +233,39 @@ impl Desktop {
         section
     }
 
-    /// What's wrong with `init.lua`.
+    /// `init.lua`, and what's wrong with it.
     #[cfg(feature = "lua")]
-    fn lua_settings(&self) -> Option<SettingsSection> {
-        let mut problems = self.lua.problems_in(lua::NAME).peekable();
-        problems.peek()?;
-        let section = SettingsSection::new(lua::NAME);
-        Some(problems.fold(section, |section, problem| {
+    fn lua_settings(&self, section: SettingsSection, cx: &Context<Self>) -> SettingsSection {
+        let buttons = row()
+            .gap_2()
+            .child(
+                self.button("lua-copy", "Copy", Action::CopyAsLua, true, cx)
+                    .small()
+                    .ghost()
+                    .tooltip("Copy the settings there are now as an init.lua"),
+            )
+            .child(
+                self.button("lua-edit", "Edit init.lua", Action::EditLua, true, cx)
+                    .small()
+                    .tooltip("Settings, keys and functions in Lua"),
+            );
+        let section = section.setting("Settings in Lua", buttons);
+        (self.lua.problems_in(lua::NAME)).fold(section, |section, problem| {
             let line = div().min_w_0().text_color(BAD.rgb()).child(problem.clone());
             section.found_by(problem.clone(), line)
-        }))
+        })
     }
 
     fn setup_settings(&self, cx: &Context<Self>) -> SettingsSection {
         let import = Action::Go(Destination::Import);
         let button = self.button("settings-import", "Import…", import, true, cx);
-        SettingsSection::new("Setup").setting(
+        let section = SettingsSection::new("Setup").setting(
             "Other tools",
             (button.small()).tooltip("Saves, splits, hotkeys and overlays"),
-        )
+        );
+        #[cfg(feature = "lua")]
+        let section = self.lua_settings(section, cx);
+        section
     }
 
     /// The app's own shortcuts, which can't be changed.

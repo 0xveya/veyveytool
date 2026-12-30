@@ -24,6 +24,15 @@ pub fn parts() -> Vec<Part> {
     parts
 }
 
+/// Those for a file that may be passed on. Where games are and how big a window
+/// was is only of use here.
+#[cfg(feature = "lua")]
+pub fn to_export() -> Vec<Part> {
+    let mut parts = parts();
+    parts.retain(|part| !matches!(part.name(), "installations" | "darksouls1-window"));
+    parts
+}
+
 #[cfg(all(test, feature = "viewer3d"))]
 mod tests {
     use super::parts;

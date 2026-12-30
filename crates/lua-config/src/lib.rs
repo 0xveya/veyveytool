@@ -2,6 +2,7 @@
 mod acts;
 mod shape;
 mod state;
+mod write;
 
 use acts::Acts;
 pub use acts::{Ask, Command, Does, Entry, Event, Key};
@@ -14,6 +15,7 @@ use veyveytool_lua::{
     place,
 };
 pub use veyveytool_lua::{Runtime, mlua::Error};
+pub use write::{export, types};
 
 /// What files like `init.lua` say.
 pub struct Script {

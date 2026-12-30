@@ -89,7 +89,21 @@ pub enum Event {
 }
 
 impl Event {
-    pub(crate) const ALL: [&str; 4] = ["attach", "detach", "split", "theme"];
+    /// Their names, with what a function is given.
+    pub(crate) const ALL: [(&str, &[(&str, &str)]); 4] = [
+        ("attach", &[("game", "string")]),
+        ("detach", &[("game", "string")]),
+        (
+            "split",
+            &[
+                ("run", "string"),
+                ("split", "string"),
+                ("next", "string?"),
+                ("hits", "integer"),
+            ],
+        ),
+        ("theme", &[("name", "string")]),
+    ];
 
     fn name(&self) -> &'static str {
         match self {
@@ -406,7 +420,7 @@ impl Acts {
 
     fn wait(&self, event: &Value, function: Value) -> Result<(), String> {
         let event = text(event, "vt.on", "an event")?;
-        let names = Event::ALL;
+        let names = Event::ALL.map(|(name, _)| name);
         let Some(name) = names.into_iter().find(|name| *name == event) else {
             let close = close(&event, names.into_iter());
             let close = close.map_or(String::new(), |name| format!(" Did you mean {name:?}?"));

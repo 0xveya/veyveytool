@@ -306,6 +306,63 @@ vt.hits.splitz = true"#,
 }
 
 #[test]
+fn what_is_exported_is_the_same_when_it_is_read() {
+    let parts = all();
+    let start = export(&parts, true).unwrap();
+    let nothing = read(&start);
+    assert_eq!(
+        (nothing.problems, nothing.layer),
+        (vec![], Layer::default())
+    );
+    // Everything on. The first lines are examples.
+    let (_, lines) = start.split_once("as it's set now:\n").unwrap();
+    let on = |line: &str| line.strip_prefix("-- ").unwrap_or(line).to_owned();
+    let lines = lines.lines().map(on).collect::<Vec<_>>().join("\n");
+    let read = read(&format!("local vt = veyveytool\n{lines}"));
+    assert_eq!(read.problems, Vec::<String>::new());
+    for part in parts {
+        let mut table = part.defaults().unwrap();
+        let before = table.clone();
+        let set = read.layer.part(part.name()).cloned().unwrap_or_default();
+        veyveytool_core::config::merge(&mut table, &set);
+        assert_eq!(table, before, "{}", part.name());
+    }
+}
+
+#[test]
+fn an_editor_knows_every_name() {
+    let parts = veyveytool_core::settings::ALL;
+    let types = types(parts);
+    // It's Lua itself.
+    new().lua.load("types.lua", &types).unwrap();
+    for part in parts {
+        let name = shape::lua_name(part.name());
+        assert!(types.contains(&format!("---@field {name} veyveytool.{name}\n")));
+        let shape::Shape::Fields(fields) = shape::Shape::of(&part.schema().to_value()) else {
+            panic!("{name} has no names");
+        };
+        let class = format!("---@class veyveytool.{name}\n");
+        let (_, class) = types.split_once(&class).unwrap();
+        let class = class.split("\n\n").next().unwrap();
+        for field in fields {
+            let lua = &field.lua;
+            let there = [
+                format!("{lua} "),
+                format!("{lua}? "),
+                format!("[{lua:?}]? "),
+            ];
+            let mut there = there.iter().map(|name| format!("---@field {name}"));
+            let is_there = there.any(|field| class.contains(&field));
+            assert!(is_there, "{name}.{}", field.lua);
+        }
+    }
+    for (event, _) in Event::ALL {
+        assert!(types.contains(&format!("---@class veyveytool.event.{event}\n")));
+        assert!(types.contains(&format!("fun(event: {event:?}, ")));
+    }
+}
+
+#[test]
 fn a_setting_can_be_left_out() {
     let schema = serde_json::json!({ "type": "object", "properties": {
         "shown": { "type": "boolean" },

@@ -188,6 +188,10 @@ set here into the TOML files, and reads `init.lua` again when it's saved. What
 a function sets counts until then. Functions wait for `attach`, `detach`,
 `split` and `theme`, and `veyveytool command list` has the commands.
 
+Settings → General makes a file with every setting in it, and types for
+lua-language-server next to it. `veyveytool config` has the same on the command
+line: `export`, `types` and `check`.
+
 ## Limits
 
 - Bloodborne isn't done and hasn't been tested yet.

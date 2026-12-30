@@ -57,7 +57,9 @@ use gpui_kit::{self as gpui, *};
 pub(crate) use inspector::Shown as FightsShown;
 pub use launch::run;
 #[cfg(feature = "lua")]
-pub(crate) use lua::{check as check_lua, layer as lua_layer};
+pub(crate) use lua::{
+    check as check_lua, export as export_lua, layer as lua_layer, types as lua_types,
+};
 #[cfg(feature = "viewer3d")]
 pub(crate) use map3d::MapNavigation;
 use std::{borrow::Cow, collections::HashMap, time::Instant};
@@ -190,6 +192,11 @@ enum Action {
     /// What a row of `init.lua` in Ctrl+K does.
     #[cfg(feature = "lua")]
     Lua(veyveytool_lua_config::Does),
+    /// Opens `init.lua`.
+    #[cfg(feature = "lua")]
+    EditLua,
+    #[cfg(feature = "lua")]
+    CopyAsLua,
     /// Opens `notes.lua`.
     #[cfg(feature = "lua")]
     EditNoteKeys,

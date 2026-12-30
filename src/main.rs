@@ -126,6 +126,10 @@ enum Command {
 enum ConfigCommand {
     /// Say what's wrong in the file, if anything.
     Check,
+    /// Print the settings there are now as an init.lua.
+    Export,
+    /// Print what an editor with lua-language-server needs to know.
+    Types,
 }
 
 #[derive(Subcommand)]
@@ -306,6 +310,11 @@ fn main() -> anyhow::Result<()> {
         #[cfg(feature = "lua")]
         Some(Command::Config { action }) => match action {
             ConfigCommand::Check => app::check_lua(),
+            ConfigCommand::Export => app::export_lua().map(|text| print!("{text}")),
+            ConfigCommand::Types => {
+                print!("{}", app::lua_types());
+                Ok(())
+            }
         },
         Some(Command::Licenses) => Ok(veyveytool_notices::print()?),
         Some(Command::GameActions {

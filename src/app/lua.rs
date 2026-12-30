@@ -143,6 +143,40 @@ pub(crate) fn check() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The settings there are now as an `init.lua`.
+pub(crate) fn export() -> anyhow::Result<String> {
+    veyveytool_lua_config::export(&crate::settings::to_export(), false)
+}
+
+/// What lua-language-server needs to know.
+pub(crate) fn types() -> String {
+    veyveytool_lua_config::types(&parts())
+}
+
+/// The file, or a new one with everything in it switched off. An editor with
+/// lua-language-server finds what it needs next to it.
+fn file_to_edit() -> anyhow::Result<std::path::PathBuf> {
+    const TYPES: &str = "types/veyveytool.lua";
+    const EDITOR: &str = r#"{ "runtime.version": "Lua 5.4", "workspace.library": ["types"] }"#;
+    let dir = config::dir()?;
+    let path = dir.join(NAME);
+    let types_path = dir.join(TYPES);
+    std::fs::create_dir_all(types_path.parent().unwrap_or(&dir))?;
+    std::fs::write(types_path, types())?;
+    for (path, text) in [
+        (dir.join(".luarc.json"), format!("{EDITOR}\n")),
+        (
+            path.clone(),
+            veyveytool_lua_config::export(&crate::settings::to_export(), true)?,
+        ),
+    ] {
+        if !path.exists() {
+            std::fs::write(path, text)?;
+        }
+    }
+    Ok(path)
+}
+
 impl Scripts {
     /// Before anything else reads settings.
     pub(super) fn start() -> Self {
@@ -279,6 +313,23 @@ const TAKES: &[(&str, Take)] = &[
 ];
 
 impl Desktop {
+    pub(super) fn edit_lua(&mut self, cx: &mut Context<Self>) {
+        match file_to_edit() {
+            Ok(path) => cx.open_with_system(&path),
+            Err(error) => self.set_status(format!("{NAME}: {error:#}"), true),
+        }
+    }
+
+    pub(super) fn copy_as_lua(&mut self, cx: &mut Context<Self>) {
+        match export() {
+            Ok(text) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                self.set_status(format!("Copied your settings as {NAME}"), false);
+            }
+            Err(error) => self.set_status(format!("{NAME}: {error:#}"), true),
+        }
+    }
+
     /// Looks after the files as long as the app is open.
     pub(super) fn follow_lua(cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
