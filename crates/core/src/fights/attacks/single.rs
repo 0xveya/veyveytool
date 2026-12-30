@@ -360,7 +360,7 @@ pub(super) fn singles(
             };
             let earlier = fight.entry.story.uses[..place].iter();
             let before = earlier.rev().find(|before| before.thing == one.thing);
-            let since = (before.map_or(0, |before| before.at), one.at);
+            let before = before.map_or(0, |before| before.at);
             for (nth, played) in fight.tried[place].attacks.iter().enumerate() {
                 let threats = || {
                     let threats = fight.tried[place].threats.iter();
@@ -396,7 +396,7 @@ pub(super) fn singles(
                     continue;
                 }
                 let count = parts.map_or(0, <[Window]>::len);
-                let mut one = fight.one((place, nth), (played, count), since, &bad);
+                let mut one = fight.one((place, nth), (played, count), before, &bad);
                 if !has_come {
                     single.broken.push(one);
                     continue;
@@ -650,12 +650,12 @@ fn since(zero: Ticks, at: Ticks) -> f32 {
 
 impl Fought<'_> {
     /// What came of one attack, by the place of its use and its own in there. It comes with how
-    /// many parts it has. `since` is when the combo before it and its own began.
+    /// many parts it has. `before` is when the combo before it began.
     fn one(
         &self,
         (place, nth): (usize, usize),
         (played, parts): (&Played, usize),
-        since: (Ticks, Ticks),
+        before: Ticks,
         bad: &Bad,
     ) -> Try {
         let story = &self.entry.story;
@@ -702,7 +702,7 @@ impl Fought<'_> {
                 Fair::Forbidden
             } else if is_struck {
                 Fair::Struck
-            } else if bad.has_any(since.0, played.at) {
+            } else if bad.has_any(before, played.at) {
                 Fair::Unlike
             } else {
                 Fair::Clean
