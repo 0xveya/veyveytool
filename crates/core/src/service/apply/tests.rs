@@ -27,6 +27,7 @@ fn detached(game: Game) -> State {
         map_last_poll: None,
         startup_spawn_modified: None,
         presets_modified: [None; 4],
+        layer: Default::default(),
     }
 }
 

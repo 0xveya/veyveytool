@@ -232,6 +232,11 @@ impl Desktop {
     pub(super) fn set_vim(&mut self, is_on: bool, cx: &mut Context<Self>) {
         self.notes.settings.vim = is_on;
         self.save_now(saver::SaveTarget::NoteSettings, cx);
+        self.vim_changed(cx);
+    }
+
+    /// Starts Vim anew in every text box, or takes it away.
+    pub(super) fn vim_changed(&mut self, cx: &mut Context<Self>) {
         let NoteEditors { keys, editors, .. } = &mut self.notes;
         for editor in editors.values_mut() {
             if let Some(state) = editor.state.upgrade() {

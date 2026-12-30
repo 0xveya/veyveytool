@@ -85,7 +85,7 @@ pub(in crate::app) enum Source {
 
 #[derive(Default)]
 pub(in crate::app) struct Overlay {
-    settings: core::Overlay,
+    pub(in crate::app) settings: core::Overlay,
     stream: Option<Stream>,
     local: Option<Local>,
     file_problem: Option<String>,
@@ -198,6 +198,13 @@ impl Desktop {
             Ok(settings) => self.hits.overlay.settings = settings,
             Err(error) => self.set_status(format!("Read the overlay: {error:#}"), true),
         }
+        self.open_overlay();
+    }
+
+    /// Starts and stops what the settings say.
+    pub(in crate::app) fn open_overlay(&mut self) {
+        self.hits.overlay.local = None;
+        self.hits.overlay.stream = None;
         if self.hits.overlay.settings.local {
             self.read_designs();
             self.start_file();

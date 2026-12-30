@@ -57,13 +57,20 @@ impl Desktop {
             SettingsPage::General => {
                 #[cfg(feature = "inspector")]
                 self.ensure_labels(cx);
-                vec![
+                let sections = vec![
                     self.home_settings(cx),
                     #[cfg(feature = "inspector")]
                     self.fight_settings(cx),
                     self.notes_settings(cx),
                     self.setup_settings(cx),
-                ]
+                ];
+                #[cfg(feature = "lua")]
+                let sections = {
+                    let mut sections = sections;
+                    sections.splice(0..0, self.lua_settings());
+                    sections
+                };
+                sections
             }
             SettingsPage::Appearance => vec![
                 self.themes_view(cx),

@@ -129,6 +129,11 @@ impl Huds {
         config::load(FILE)
     }
 
+    /// With what `init.lua` sets now instead of what it did `before`.
+    pub fn load_again(&self, before: &config::Layer) -> Result<Self> {
+        config::load_again(FILE, self, before)
+    }
+
     pub fn save(&self) -> Result<()> {
         config::save(FILE, self)
     }

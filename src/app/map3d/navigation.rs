@@ -26,6 +26,19 @@ impl Desktop {
         .detach();
     }
 
+    /// Takes over what's in another layer than `before`.
+    #[cfg(feature = "lua")]
+    pub(in crate::app) fn read_map3d_navigation_again(
+        &mut self,
+        before: &config::Layer,
+    ) -> anyhow::Result<()> {
+        if self.maps.map3d.nav_state == NavLoad::Loaded {
+            let nav = config::load_again(settings::MAP3D.file, &self.maps.map3d.nav, before)?;
+            self.maps.map3d.nav = nav.checked();
+        }
+        Ok(())
+    }
+
     pub(super) fn save_map3d_navigation(&mut self, cx: &mut Context<Self>) {
         let nav = self.maps.map3d.nav;
         cx.spawn(async move |this, cx| {

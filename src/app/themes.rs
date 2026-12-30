@@ -272,6 +272,7 @@ impl Desktop {
                 ThemeEdit::ShowFiles,
             ))
             .found_by(names, row().flex_wrap().gap_2().children(cards))
+            .kept("appearance.appearance")
     }
 
     /// The colors of the theme in use, which can all be changed.

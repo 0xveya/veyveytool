@@ -13,7 +13,11 @@ pub struct Part {
     schema: fn() -> Schema,
     fits: fn(Table) -> Result<(), String>,
     now: fn(&str) -> Result<Table>,
+    stored: fn(&str) -> Result<Table>,
+    defaults: fn() -> Result<Table>,
     set_aside: fn(&Path) -> Option<String>,
+    /// There's no file, whatever is in the folder.
+    is_new: bool,
 }
 
 impl Part {
@@ -29,8 +33,31 @@ impl Part {
                 Err(error) => Err(error.message().to_owned()),
             },
             now: |file| Ok(Table::try_from(config::load::<T>(file)?)?),
+            stored: |file| Ok(Table::try_from(config::load_plain::<T>(file)?)?),
+            defaults: || Ok(Table::try_from(T::default())?),
             set_aside: |path| config::read_or_backup::<T>(path).1,
+            is_new: false,
         }
+    }
+
+    /// Something without a file, which can only be set in Lua. The app keeps
+    /// it elsewhere, if at all.
+    pub const fn without_file<T>(name: &'static str) -> Self
+    where
+        T: Default + DeserializeOwned + JsonSchema + Serialize,
+    {
+        Self {
+            file: name,
+            now: |name| Ok(config::layer().over(name, Table::try_from(T::default())?)),
+            stored: |_| Ok(Table::try_from(T::default())?),
+            set_aside: |_| None,
+            ..Self::of::<T>(name)
+        }
+    }
+
+    /// Whether the app keeps it in a file.
+    pub fn has_file(&self) -> bool {
+        self.file.ends_with(".toml")
     }
 
     /// One where `fits` says what's wrong with settings that can be read.
@@ -55,7 +82,35 @@ impl Part {
 
     /// The settings there are now, with the defaults for what the file lacks.
     pub fn now(&self) -> Result<Table> {
-        (self.now)(self.file)
+        match self.is_new {
+            true => self.defaults(),
+            false => (self.now)(self.file),
+        }
+    }
+
+    /// The same without what's on top of the file.
+    pub fn stored(&self) -> Result<Table> {
+        match self.is_new {
+            true => self.defaults(),
+            false => (self.stored)(self.file),
+        }
+    }
+
+    /// The settings there are without a file.
+    pub fn defaults(&self) -> Result<Table> {
+        let table = (self.defaults)()?;
+        Ok(match self.file {
+            crate::desktop_hotkeys::FILE => crate::desktop_hotkeys::complete(table),
+            _ => table,
+        })
+    }
+
+    /// The same as if the app was never used here, for tests.
+    pub fn as_new(self) -> Self {
+        Self {
+            is_new: true,
+            ..self
+        }
     }
 
     /// Moves the file aside if it can't be read, and says so.

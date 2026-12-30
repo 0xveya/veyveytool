@@ -62,6 +62,27 @@ impl Desktop {
         .detach();
     }
 
+    /// Takes over what's in another layer than `before`.
+    #[cfg(feature = "lua")]
+    pub(in crate::app) fn read_viewer_settings_again(
+        &mut self,
+        before: &config::Layer,
+    ) -> anyhow::Result<()> {
+        let v = &mut self.inspector.view3d;
+        if v.settings_loaded {
+            let now = ViewerSettings {
+                texture_quality: v.quality,
+            };
+            let settings: ViewerSettings = config::load_again(VIEWER.file, &now, before)?;
+            if v.quality != settings.texture_quality {
+                v.quality = settings.texture_quality;
+                v.models.clear();
+                v.anims.clear();
+            }
+        }
+        Ok(())
+    }
+
     pub(in crate::app::inspector) fn ensure_model(
         &mut self,
         title: Title,

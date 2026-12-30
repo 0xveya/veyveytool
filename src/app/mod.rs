@@ -7,6 +7,8 @@ mod game_panel;
 mod keyboard;
 mod keyhints;
 mod launch;
+#[cfg(feature = "lua")]
+mod lua;
 mod palette;
 
 mod camera;
@@ -51,11 +53,14 @@ use gpui::component::{
 };
 use gpui::prelude::*;
 use gpui_kit::{self as gpui, *};
+#[cfg(feature = "inspector")]
+pub(crate) use inspector::Shown as FightsShown;
 pub use launch::run;
+#[cfg(feature = "lua")]
+pub(crate) use lua::{check as check_lua, layer as lua_layer};
 #[cfg(feature = "viewer3d")]
 pub(crate) use map3d::MapNavigation;
 use std::{borrow::Cow, collections::HashMap, time::Instant};
-#[cfg(feature = "inspector")]
 use veyveytool_core::config;
 use veyveytool_core::custom::WorkspaceGame as _;
 pub use veyveytool_core::domain::Tab;
@@ -307,6 +312,8 @@ pub(super) struct Desktop {
     settings: state::SettingsState,
     practice: state::PracticeState,
     updates: updates::Updates,
+    #[cfg(feature = "lua")]
+    lua: lua::Scripts,
     fights: fights::FightsState,
     maps: map::MapState,
     saves: saves::Saves,
@@ -394,6 +401,8 @@ impl Desktop {
             scale,
             notes,
             home,
+            #[cfg(feature = "lua")]
+            lua,
             problems: status,
         } = preferences;
         let look = themes::Look::new(themes);
@@ -417,6 +426,8 @@ impl Desktop {
             settings: state::SettingsState::default(),
             practice: state::PracticeState::default(),
             updates: Default::default(),
+            #[cfg(feature = "lua")]
+            lua,
             fights: Default::default(),
             maps: Default::default(),
             saves: Default::default(),

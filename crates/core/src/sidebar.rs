@@ -64,6 +64,11 @@ impl Sidebar {
         Ok(config::load::<Self>(FILE)?.with_all_pages())
     }
 
+    /// The same with the layer from now instead of `before`.
+    pub fn load_again(&self, before: &config::Layer) -> Result<Self> {
+        Ok(config::load_again(FILE, self, before)?.with_all_pages())
+    }
+
     /// Adds the pages this version has and the file doesn't, and drops those
     /// it names twice.
     fn with_all_pages(mut self) -> Self {

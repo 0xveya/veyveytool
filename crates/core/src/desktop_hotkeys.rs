@@ -152,7 +152,17 @@ pub struct Hotkeys {
     pub share_keys: bool,
     /// The game panel got its key. Whoever takes it away doesn't get it again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(extend("x-lua" = false))]
     pub has_panel_key: bool,
+}
+
+/// The settings in `file` with the key of the panel, if it still gets one.
+pub(crate) fn complete(file: toml::Table) -> toml::Table {
+    let with_key = || {
+        let hotkeys: Hotkeys = file.clone().try_into().ok()?;
+        toml::Table::try_from(hotkeys.with_panel_key()).ok()
+    };
+    with_key().unwrap_or(file)
 }
 
 /// What's wrong with hotkeys, if anything.
@@ -256,7 +266,7 @@ impl Hotkeys {
     }
 
     pub fn load() -> Result<Self> {
-        config::load(FILE).map(Self::with_panel_key)
+        config::load(FILE)
     }
 
     /// Right Shift opens the game panel, as in many other games' tools, unless

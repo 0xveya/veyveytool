@@ -4,6 +4,16 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.7.10 — 2026-12-31
+
+### Added
+
+- Settings in Lua: an `init.lua` in the settings folder can set everything the
+  TOML files can, by the same names. It counts on top of them, is read again
+  when you save it, and a mistake is told with its line while the rest still
+  works. Settings shows what comes from it with a lock and the line.
+  `veyveytool config check` says what's wrong with the file.
+
 ## 0.7.9 — 2026-12-31
 
 ### Added

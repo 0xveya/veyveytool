@@ -90,6 +90,30 @@ impl Desktop {
         .detach();
     }
 
+    /// Takes over folders that are in another layer than `before`.
+    #[cfg(feature = "lua")]
+    pub(in crate::app) fn read_installations_again(
+        &mut self,
+        before: &config::Layer,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        if !self.inspector.installations.ready {
+            return Ok(());
+        }
+        let now = &self.inspector.installations.config;
+        let config: InstallationConfig = config::load_again(FILE, now, before)?;
+        let edition = self.inspector.installations.edition;
+        self.inspector.installations = State {
+            edition,
+            ..State::default()
+        };
+        for title in config.selected.keys().chain(config.active.values()) {
+            self.invalidate_installation(*title, cx);
+        }
+        self.ensure_installations(cx);
+        Ok(())
+    }
+
     pub(super) fn chosen_installation(&self, title: Title) -> Option<Installation> {
         let state = &self.inspector.installations;
         state.config.choose(&state.found, title).ok().cloned()
@@ -284,6 +308,8 @@ impl Desktop {
         let desktop = cx.entity();
         let edition = self.inspector.installations.edition;
         let chosen = edition;
+        let layer = config::layer();
+        let can_add = layer.place("installations.manual").is_none();
         let mut view = widgets::SettingsSection::new("Game folders")
             .action(
                 Button::new("folder-edition")
@@ -308,7 +334,7 @@ impl Desktop {
                     "folder-path",
                     "Enter path",
                     Action::GameFolder(FolderAction::EnterPath),
-                    self.inspector.installations.writable,
+                    can_add && self.inspector.installations.writable,
                     cx,
                 )
                 .small()
@@ -319,7 +345,8 @@ impl Desktop {
                     "folder-add",
                     "Add folder",
                     Action::GameFolder(FolderAction::Add),
-                    self.inspector.installations.ready
+                    can_add
+                        && self.inspector.installations.ready
                         && !self.inspector.installations.busy
                         && self.inspector.installations.writable,
                     cx,
@@ -375,6 +402,9 @@ impl Desktop {
                             .truncate(),
                     ),
             );
+            for path in ["manual", "hidden", "selected"] {
+                view = view.kept(&format!("installations.{path}"));
+            }
         }
         for error in &state.found.diagnostics {
             view = view.child(

@@ -118,6 +118,7 @@ impl Desktop {
     fn size_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) -> SettingsSection {
         let mut section = SettingsSection::new("App")
             .setting("Size", self.scale_setting(cx))
+            .kept("appearance.scale")
             .setting(
                 "App icon",
                 row()
@@ -204,6 +205,7 @@ impl Desktop {
             name,
             self.setting_switch("notes-vim", name, vim, Action::NoteVim(!vim), cx),
         );
+        let section = section.kept("notes.vim");
         #[cfg(feature = "lua")]
         let section = section.setting(
             "Your own keys",
@@ -229,6 +231,20 @@ impl Desktop {
                 ),
         );
         section
+    }
+
+    /// What's wrong with `init.lua`.
+    #[cfg(feature = "lua")]
+    fn lua_settings(&self) -> Option<SettingsSection> {
+        let problems = &self.lua.problems;
+        (!problems.is_empty()).then(|| {
+            problems
+                .iter()
+                .fold(SettingsSection::new("init.lua"), |section, problem| {
+                    let line = div().min_w_0().text_color(BAD.rgb()).child(problem.clone());
+                    section.found_by(problem.clone(), line)
+                })
+        })
     }
 
     fn setup_settings(&self, cx: &Context<Self>) -> SettingsSection {
@@ -279,6 +295,8 @@ impl Desktop {
                             .child(self.startup_spawn_row(game, false, cx)),
                     ),
             );
+            let id = veyveytool_core::route::game_id(game);
+            content = content.kept(&format!("startup-spawn.games.{id}"));
         }
         content
     }

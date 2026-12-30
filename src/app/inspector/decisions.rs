@@ -13,9 +13,18 @@ use veyveytool_inspector::fight::outline;
 
 /// How the fight is shown.
 #[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-pub(in crate::app) enum Look {
+pub(crate) enum Look {
     /// By where you are around it.
     #[default]
     Places,

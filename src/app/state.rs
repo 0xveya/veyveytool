@@ -165,6 +165,9 @@ pub(super) struct PersistenceState {
     pub(super) load_failed: HashSet<saver::SaveTarget>,
     /// The run that was open, when the runs couldn't be read.
     pub(super) unread_run: Option<String>,
+    /// How fights are shown without what's set in Lua.
+    #[cfg(feature = "inspector")]
+    pub(super) fights: inspector::Shown,
     /// Workspaces, layouts and map notes arrived from storage.
     pub(super) stores_loaded: bool,
     /// How every notes editor shows Markdown (Obsidian-style).

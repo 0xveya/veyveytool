@@ -15,13 +15,19 @@ pub(super) struct Preferences {
     pub(super) scale: Scale,
     pub(super) notes: NoteSettings,
     pub(super) home: Home,
+    #[cfg(feature = "lua")]
+    pub(super) lua: lua::Scripts,
     /// Why some of them are the defaults, or nothing.
     pub(super) problems: String,
 }
 
 impl Preferences {
     fn load() -> Self {
+        #[cfg(feature = "lua")]
+        let lua = lua::Scripts::start();
         let mut errors = veyveytool_core::config::set_aside_damaged();
+        #[cfg(feature = "lua")]
+        errors.extend(lua.problems.iter().cloned());
         let pins = Sidebar::load().unwrap_or_else(|error| {
             errors.push(format!("Load pins: {error:#}"));
             Sidebar::default()
@@ -56,6 +62,8 @@ impl Preferences {
             scale,
             notes,
             home,
+            #[cfg(feature = "lua")]
+            lua,
             problems: errors.join("; "),
         }
     }
@@ -200,7 +208,10 @@ impl Launch {
             if window.is_window_active() {
                 this.save_settings_shown();
                 #[cfg(feature = "lua")]
-                this.read_note_keys(cx);
+                {
+                    this.read_lua(cx);
+                    this.read_note_keys(cx);
+                }
                 this.read_themes(cx);
                 this.find_taken_hotkeys(cx);
                 cx.notify();
@@ -223,6 +234,14 @@ impl Launch {
         desktop.read_sending();
         desktop.listen_for_own_hotkeys(cx);
         Desktop::listen_for_notes(cx);
+        #[cfg(feature = "lua")]
+        {
+            Desktop::follow_lua(cx);
+            if let Some(problem) = desktop.unknown_theme() {
+                desktop.set_status(problem.clone(), true);
+                desktop.lua.problems.push(problem);
+            }
+        }
         desktop.open_storage(self.stored, cx);
         fights::keep_time(cx);
         desktop

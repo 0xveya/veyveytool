@@ -8356,6 +8356,7 @@ dependencies = [
  "veyveytool-icons",
  "veyveytool-inspector",
  "veyveytool-labels",
+ "veyveytool-lua-config",
  "veyveytool-names",
  "veyveytool-notes",
  "veyveytool-notices",
@@ -8882,6 +8883,17 @@ name = "veyveytool-lua"
 version = "0.1.0"
 dependencies = [
  "mlua",
+]
+
+[[package]]
+name = "veyveytool-lua-config"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "strsim",
+ "toml 1.2.2+spec-1.1.0",
+ "veyveytool-core",
+ "veyveytool-lua",
 ]
 
 [[package]]

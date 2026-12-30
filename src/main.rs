@@ -6,6 +6,7 @@ mod app;
 mod import;
 mod import_cli;
 mod saves_cli;
+#[cfg_attr(not(feature = "lua"), allow(dead_code))]
 mod settings;
 mod status_code;
 #[cfg(feature = "inspector")]
@@ -104,6 +105,12 @@ enum Command {
         #[command(subcommand)]
         action: update_cli::Action,
     },
+    /// Settings in Lua, from `init.lua` in the configuration folder.
+    #[cfg(feature = "lua")]
+    Config {
+        #[command(subcommand)]
+        action: ConfigCommand,
+    },
     /// Print the licenses of everything veyveytool uses.
     Licenses,
     /// List, export and import strategy notes.
@@ -112,6 +119,13 @@ enum Command {
         #[command(subcommand)]
         action: tools::NotesAction,
     },
+}
+
+#[cfg(feature = "lua")]
+#[derive(Subcommand)]
+enum ConfigCommand {
+    /// Say what's wrong in the file, if anything.
+    Check,
 }
 
 #[derive(Subcommand)]
@@ -253,6 +267,8 @@ fn main() -> anyhow::Result<()> {
     #[cfg(windows)]
     attach_parent_console();
     let cli = Cli::parse();
+    #[cfg(feature = "lua")]
+    config::read_layer_with(app::lua_layer);
     match cli.command {
         Some(Command::GameActions {
             action:
@@ -287,6 +303,10 @@ fn main() -> anyhow::Result<()> {
         Some(Command::Saves(saves)) => saves_cli::run(saves),
         Some(Command::Import(args)) => import_cli::run(&args),
         Some(Command::Update { action }) => update_cli::run(action),
+        #[cfg(feature = "lua")]
+        Some(Command::Config { action }) => match action {
+            ConfigCommand::Check => app::check_lua(),
+        },
         Some(Command::Licenses) => Ok(veyveytool_notices::print()?),
         Some(Command::GameActions {
             action: GameCommand::List { game },

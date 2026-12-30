@@ -3,9 +3,11 @@ use super::*;
 use crate::app::saver::SaveTarget;
 use veyveytool_inspector::fight::Outcome;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(default)]
-pub(in crate::app) struct Pictures {
+pub(crate) struct Pictures {
     /// Turns, strafes and steps too, not only attacks.
     pub moves: bool,
     /// They play under the mouse.
@@ -48,7 +50,47 @@ impl Pictures {
     }
 }
 
+/// How fights are shown, which is kept with the window positions.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(default)]
+pub(crate) struct Shown {
+    /// The chart of a fight.
+    pub(in crate::app) flowchart: Look,
+    #[serde(flatten)]
+    pub(in crate::app) pictures: Pictures,
+}
+
 impl Desktop {
+    pub(in crate::app) fn fights_shown(&self) -> Shown {
+        Shown {
+            flowchart: self.inspector.look,
+            pictures: self.inspector.pictures,
+        }
+    }
+
+    /// The same without what `layer` sets, as it's kept.
+    pub(in crate::app) fn fights_kept(&mut self, layer: &config::Layer) -> Shown {
+        let stored = self.persistence.fights;
+        let shown = layer.without("bosses", self.fights_shown(), &stored);
+        self.persistence.fights = shown.unwrap_or(stored);
+        self.persistence.fights
+    }
+
+    pub(in crate::app) fn show_fights(&mut self, shown: Shown) {
+        self.inspector.look = shown.flowchart;
+        self.inspector.pictures = shown.pictures;
+        self.acts.changes += 1;
+    }
+
     pub(in crate::app) fn set_pictures(&mut self, setting: Setting, cx: &mut Context<Self>) {
         match setting {
             Setting::Look(look) => self.inspector.look = look,

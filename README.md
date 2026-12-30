@@ -138,6 +138,7 @@ Commands:
   inspect   Show the AI, attacks and animations of an enemy
   saves     Organize save files, in the same library as bawa
   import    Import from other tools on this computer
+  config    Settings in Lua, from init.lua in the configuration folder
   update    Check for updates and install them
   licenses  Print the licenses of everything veyveytool uses
   notes     List, export and import strategy notes
@@ -152,6 +153,23 @@ Notes, layouts and settings are in these folders:
 | --- | --- | --- |
 | Linux | `~/.config/veyveytool` | `~/.local/share/veyveytool` |
 | Windows | `%APPDATA%\veyveytool` | `%APPDATA%\veyveytool` |
+
+### Settings in Lua
+
+Settings are TOML files, which the app writes. An `init.lua` in the same folder
+is read after them and wins:
+
+```lua
+local vt = veyveytool
+
+vt.appearance.theme = "Nord"
+vt.hits.apart_ms = 2000        -- `apart-ms` in hits.toml
+vt.hits_look.colors.hit = "#ff5555"
+table.insert(vt.sidebar.hidden, "map")
+```
+
+Every file is there by its name, with `_` for `-`. The app never writes what's
+set here into the TOML files, and reads `init.lua` again when it's saved.
 
 ## Limits
 

@@ -350,6 +350,24 @@ pub struct Runtime {
 }
 
 impl Runtime {
+    /// Takes over settings that are in another layer than `before`.
+    pub(crate) fn read_layer(&mut self, before: &config::Layer) -> Result<()> {
+        let settings = config::load_again(FILE, &self.settings, before)?;
+        if settings.visible_dark_areas != self.settings.visible_dark_areas {
+            self.pending_visible = Some(settings.visible_dark_areas);
+        }
+        if settings.gamepad_lock_on && !self.settings.gamepad_lock_on {
+            prepare_lock_on_pad();
+        }
+        let polling = settings.target_polling;
+        let is_other = polling != self.settings.target_polling;
+        self.settings = settings;
+        if is_other {
+            self.set_target_polling(polling)?;
+        }
+        Ok(())
+    }
+
     pub fn new(mut settings: Settings) -> Self {
         settings.sticky_flags.remove("disable-events");
         if settings.gamepad_lock_on {

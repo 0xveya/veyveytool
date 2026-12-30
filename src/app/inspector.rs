@@ -9,6 +9,7 @@ mod catalog;
 mod decisions;
 mod effects;
 pub(super) use decisions::Look;
+pub(crate) use pictures::Shown;
 pub(super) use pictures::{Pictures, Setting};
 mod notes;
 mod part;

@@ -20,6 +20,37 @@ struct Row {
     /// Whether that's what the row says.
     is_name: bool,
     view: AnyElement,
+    /// Where it's set instead, if not here.
+    place: Option<SharedString>,
+}
+
+impl Row {
+    /// The row, which only shows what's set if that's somewhere else.
+    fn view(self, id: SharedString) -> AnyElement {
+        let Some(place) = self.place else {
+            return self.view;
+        };
+        let cover = div()
+            .id(id)
+            .absolute()
+            .inset_0()
+            .occlude()
+            .tooltip(move |window, cx| {
+                crate::app::widgets::tip(format!("Set in {place}"), window, cx)
+            });
+        row()
+            .relative()
+            .gap_3()
+            .capture_key_down(|event, _, cx| {
+                if matches!(event.keystroke.key.as_str(), "space" | "enter") {
+                    cx.stop_propagation();
+                }
+            })
+            .child(div().flex_1().min_w_0().opacity(0.6).child(self.view))
+            .child(icon("lock").size(dp(14.)).text_color(MUTED.rgb()))
+            .child(cover)
+            .into_any_element()
+    }
 }
 
 /// Something in the settings, for a list to choose from.
@@ -87,7 +118,19 @@ impl SettingsSection {
             words,
             is_name,
             view: row.into_any_element(),
+            place: None,
         });
+        self
+    }
+
+    /// Where the last row is kept in the settings. It can't be changed here if
+    /// that's set in Lua.
+    pub(in crate::app) fn kept(mut self, path: &str) -> Self {
+        if let Some(row) = self.rows.last_mut()
+            && let Some(place) = config::layer().place(path)
+        {
+            row.place = Some(place.to_owned().into());
+        }
         self
     }
 
@@ -174,6 +217,7 @@ impl SettingsSection {
         let rows = std::mem::take(&mut self.rows);
         let parts = std::mem::take(&mut self.parts);
         let has_rows = !rows.is_empty();
+        let title = self.title.clone();
         let rows = rows.into_iter().enumerate().map(|(index, row)| {
             column()
                 .justify_center()
@@ -183,7 +227,7 @@ impl SettingsSection {
                 .when(index > 0, |line| {
                     line.border_t_1().border_color(DIVIDER.rgb())
                 })
-                .child(row.view)
+                .child(row.view(format!("{title}-{index}").into()))
         });
         let rows = column()
             .rounded_lg()

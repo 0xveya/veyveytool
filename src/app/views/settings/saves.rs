@@ -357,6 +357,7 @@ impl Desktop {
         );
         self.own_hotkeys(&veyveytool_core::own::SAVES, cx)
             .setting(name, switch)
+            .kept("saves.on-screen")
     }
 
     fn own_settings(&self, cx: &Context<Self>) -> SettingsSection {
@@ -378,6 +379,7 @@ impl Desktop {
                 )
                 .tooltip("The boss, weapon, area, level and place of the attached game"),
             )
+            .kept("saves.describe")
             .setting(
                 "Add imported saves to the open run",
                 self.setting_switch(
@@ -388,6 +390,7 @@ impl Desktop {
                     cx,
                 ),
             )
+            .kept("saves.add-to-run")
     }
 
     fn save_key_row(&self, group: &str, bound: Bound, cx: &Context<Self>) -> AnyElement {

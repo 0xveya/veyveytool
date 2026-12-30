@@ -1,5 +1,5 @@
 //! Global hotkeys for any game, and Dark Souls Remastered's own shortcuts.
-use super::*;
+use super::{hits::HOTKEYS, *};
 use crate::app::capture::Capture;
 use veyveytool_core::{
     desktop_hotkeys::{self, Desktop as DesktopKind, Hotkey},
@@ -39,6 +39,7 @@ impl Desktop {
             })
             .collect();
         let some = !rows.is_empty();
+        let can_add = config::layer().place(HOTKEYS).is_none();
         let mut section = SettingsSection::new("Global hotkeys");
         if desktop != DesktopKind::Other {
             let status = if desktop.in_process() {
@@ -66,13 +67,13 @@ impl Desktop {
             );
         }
         section = section.action(
-            self.button("hotkey-add", "Add hotkey", Action::AddHotkey, true, cx)
+            self.button("hotkey-add", "Add hotkey", Action::AddHotkey, can_add, cx)
                 .small()
                 .icon(icon("add"))
                 .tooltip("Run a command from anywhere, even with the game focused"),
         );
         for (name, line) in rows {
-            section = section.named(name, line);
+            section = section.named(name, line).kept(HOTKEYS);
         }
         if some {
             section = section.setting(
@@ -84,24 +85,28 @@ impl Desktop {
                         this.action(Action::ToggleHotkeyFlash, window, cx)
                     })),
             );
+            section = section.kept("global-hotkeys.flash");
             if desktop.in_process() {
                 let config = &self.hotkeys.config;
-                for (id, name, is_on, action) in [
+                for (id, name, path, is_on, action) in [
                     (
                         "hotkey-focus",
                         "Only while the attached game has the focus",
+                        "global-hotkeys.only_in_game",
                         config.only_in_game,
                         Action::ToggleHotkeyFocus,
                     ),
                     (
                         "hotkey-share",
                         "The game gets the keys too",
+                        "global-hotkeys.share_keys",
                         config.share_keys,
                         Action::ToggleHotkeyShare,
                     ),
                 ] {
-                    section =
-                        section.setting(name, self.setting_switch(id, name, is_on, action, cx));
+                    section = section
+                        .setting(name, self.setting_switch(id, name, is_on, action, cx))
+                        .kept(path);
                 }
             }
             let records = (self.hotkeys.config.entries.iter())
@@ -117,6 +122,7 @@ impl Desktop {
                             this.action(Action::ToggleHotkeyOnScreen, window, cx)
                         })),
                 );
+                section = section.kept("global-hotkeys.on_screen");
             }
         } else {
             section = section.child(muted("No hotkeys yet"));
@@ -301,7 +307,8 @@ impl Desktop {
                     let toggle = Practice::Toggle(Preference::GlobalHotkeys);
                     this.action(Action::Ds1Practice(toggle), window, cx)
                 })),
-        );
+        )
+        .kept("darksouls1-practice.global_hotkeys");
         for (index, (name, title)) in SHORTCUTS.iter().enumerate() {
             let mut line = row()
                 .group("control-row")
@@ -377,7 +384,8 @@ impl Desktop {
                         ),
                     );
             }
-            content = content.named(*title, line);
+            content =
+                (content.named(*title, line)).kept(&format!("darksouls1-practice.hotkeys.{name}"));
         }
         if self.hotkeys.desktop_kind == veyveytool_core::desktop_hotkeys::Desktop::Niri {
             content = content.child(row().gap_3().flex_wrap()

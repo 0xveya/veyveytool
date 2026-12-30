@@ -13,7 +13,9 @@ impl Desktop {
             (screen.label(), screen == shown, action)
         });
         let choice = self.setting_choice("home-screen", "Home", screens.into(), cx);
-        SettingsSection::new("Home").setting("Shows", choice)
+        SettingsSection::new("Home")
+            .setting("Shows", choice)
+            .kept("home.screen")
     }
 
     #[cfg(feature = "inspector")]
@@ -29,6 +31,7 @@ impl Desktop {
         let (moves, play) = ("Turns, strafes and steps", "Play pictures under the mouse");
         let section = SettingsSection::new("Bosses & AI")
             .setting("Flowchart", look)
+            .kept("bosses.flowchart")
             .setting(
                 moves,
                 switch(
@@ -38,6 +41,7 @@ impl Desktop {
                     Setting::Moves(!pictures.moves),
                 ),
             )
+            .kept("bosses.moves")
             .setting(
                 play,
                 switch(
@@ -46,7 +50,8 @@ impl Desktop {
                     pictures.play,
                     Setting::Play(!pictures.play),
                 ),
-            );
+            )
+            .kept("bosses.play");
         self.effect_settings(section, cx)
     }
 }

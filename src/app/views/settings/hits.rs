@@ -3,6 +3,9 @@ use super::*;
 use crate::app::{capture::Capture, hits::HitsAction};
 use veyveytool_core::{hits::Preferences, own::Own};
 
+/// Where the global hotkeys are in the settings.
+pub(super) const HOTKEYS: &str = "global-hotkeys.entries";
+
 /// A switch among the preferences.
 type Part = fn(&mut Preferences) -> &mut bool;
 
@@ -14,6 +17,7 @@ impl Desktop {
             on_screen,
             self.hit_switch(on_screen, |to| &mut to.on_screen, cx),
         );
+        let hotkeys = hotkeys.kept("hits.on-screen");
         vec![self.counting_settings(cx).alias("Hits"), hotkeys]
     }
 
@@ -21,7 +25,8 @@ impl Desktop {
         let hotkeys = self.own_hotkeys(&veyveytool_core::own::PANEL, cx);
         let corner = "Split and hits in the corner";
         let closed = SettingsSection::new("While it's closed")
-            .setting(corner, self.hit_switch(corner, |to| &mut to.in_game, cx));
+            .setting(corner, self.hit_switch(corner, |to| &mut to.in_game, cx))
+            .kept("hits.in-game");
         vec![hotkeys.alias("Game panel"), closed]
     }
 
@@ -54,19 +59,27 @@ impl Desktop {
             (label, to == now, Action::Hits(HitsAction::Preferences(to)))
         });
         let mut section = SettingsSection::new("Counting");
-        let switches: [(_, Part); 4] = [
-            ("Count hits", |to| &mut to.hits),
-            ("Split when a boss dies", |to| &mut to.splits),
-            ("New game starts an attempt", |to| &mut to.new_game),
-            ("Show the attached game's run", |to| &mut to.follow_game),
+        let switches: [(_, _, Part); 4] = [
+            ("Count hits", "hits.hits", |to| &mut to.hits),
+            ("Split when a boss dies", "hits.splits", |to| &mut to.splits),
+            ("New game starts an attempt", "hits.new-game", |to| {
+                &mut to.new_game
+            }),
+            ("Show the attached game's run", "hits.follow-game", |to| {
+                &mut to.follow_game
+            }),
         ];
-        for (name, part) in switches {
-            section = section.setting(name, self.hit_switch(name, part, cx));
+        for (name, path, part) in switches {
+            section = section
+                .setting(name, self.hit_switch(name, part, cx))
+                .kept(path);
         }
-        section.setting(
-            apart,
-            self.setting_choice("hits-apart", apart, choices.into(), cx),
-        )
+        section
+            .setting(
+                apart,
+                self.setting_choice("hits-apart", apart, choices.into(), cx),
+            )
+            .kept("hits.apart-ms")
     }
 
     /// Keys and buttons for a command of our own, which work while the game has
@@ -119,7 +132,7 @@ impl Desktop {
                 .flex_wrap()
                 .child(field(self, "keys", &combo, false))
                 .child(field(self, "pad", &pad, true));
-            section = section.setting(*name, controls);
+            section = section.setting(*name, controls).kept(HOTKEYS);
         }
         section
     }

@@ -1,9 +1,14 @@
+mod layer;
+
+pub use layer::{Layer, layer, merge, read_layer_with, set_layer};
+
 use anyhow::{Context, Result};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
     fs,
     path::{Path, PathBuf},
 };
+use toml::{Table, Value};
 
 /// The veyveytool configuration directory, for settings and icon images.
 /// `VEYVEYTOOL_CONFIG_DIR` overrides the platform default (useful for
@@ -27,26 +32,99 @@ pub fn modified(file: &str) -> Option<std::time::SystemTime> {
     fs::metadata(path(file).ok()?).ok()?.modified().ok()
 }
 
+/// The part of the [`Layer`] that's on top of `file`.
+fn part(file: &str) -> &str {
+    file.trim_end_matches(".toml")
+}
+
+/// What the file says, with the [`Layer`] on top.
 pub fn load<T: Default + DeserializeOwned>(file: &str) -> Result<T> {
+    let path = path(file)?;
+    match layer().part(part(file)) {
+        Some(set) => read_below(&path, set),
+        None => read(&path),
+    }
+}
+
+/// What the file says on its own.
+pub fn load_plain<T: Default + DeserializeOwned>(file: &str) -> Result<T> {
     read(&path(file)?)
 }
 
-fn read<T: Default + DeserializeOwned>(path: &Path) -> Result<T> {
-    match fs::read_to_string(path) {
-        Ok(content) => toml::from_str(&content).with_context(|| format!("Read {}", path.display())),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(T::default()),
-        Err(error) => Err(error).with_context(|| format!("Read {}", path.display())),
+/// The file with `set` on top. It's read on its own if they don't go together.
+fn read_below<T: Default + DeserializeOwned>(path: &Path, set: &Table) -> Result<T> {
+    let table: Table = read(path)?;
+    let mut both = table.clone();
+    layer::merge(&mut both, set);
+    T::deserialize(Value::Table(both))
+        .or_else(|_| T::deserialize(Value::Table(table)))
+        .with_context(|| format!("Read {}", path.display()))
+}
+
+/// `value` as it was read from `file` with the layer `before`, and changed
+/// since, with the layer from now.
+pub fn load_again<T>(file: &str, value: &T, before: &Layer) -> Result<T>
+where
+    T: Default + Serialize + DeserializeOwned,
+{
+    let mut table = Table::try_from(value)?;
+    if let Some(set) = before.part(part(file)) {
+        layer::restore(&mut table, set, &read(&path(file)?)?);
     }
+    if let Some(set) = layer().part(part(file)) {
+        let mut both = table.clone();
+        layer::merge(&mut both, set);
+        if let Ok(value) = T::deserialize(Value::Table(both)) {
+            return Ok(value);
+        }
+    }
+    Ok(T::deserialize(Value::Table(table))?)
+}
+
+fn read<T: Default + DeserializeOwned>(path: &Path) -> Result<T> {
+    let read = || -> Result<T> {
+        match fs::read_to_string(path) {
+            Ok(content) => {
+                let value = toml::from_str(&content)?;
+                let with_more = complete(path, || toml::from_str(&content));
+                Ok(with_more.transpose()?.unwrap_or(value))
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let with_more = complete(path, || Ok(Table::new()));
+                Ok(with_more.transpose()?.unwrap_or_default())
+            }
+            Err(error) => Err(error.into()),
+        }
+    };
+    read().with_context(|| format!("Read {}", path.display()))
+}
+
+/// What the file has with what the app adds to it by itself, if it does. Here,
+/// so that it's below the [`Layer`] and gets into the file.
+fn complete<T: DeserializeOwned>(
+    path: &Path,
+    table: impl FnOnce() -> Result<Table, toml::de::Error>,
+) -> Option<Result<T, toml::de::Error>> {
+    path.ends_with(crate::desktop_hotkeys::FILE).then(|| {
+        let table = crate::desktop_hotkeys::complete(table()?);
+        T::deserialize(Value::Table(table))
+    })
 }
 
 /// Like [`load`], but a file that no longer parses is moved aside (so later
 /// saves cannot overwrite the user's data) and defaults are returned with a
 /// message saying where the old file went.
 pub fn load_or_backup<T: Default + DeserializeOwned>(file: &str) -> (T, Option<String>) {
-    match path(file) {
+    let (value, damage) = match path(file) {
         Ok(path) => read_or_backup(&path),
         Err(error) => (T::default(), Some(format!("{error:#}"))),
-    }
+    };
+    let value = match layer().part(part(file)) {
+        // It's gone, or fine.
+        Some(_) => load(file).unwrap_or(value),
+        None => value,
+    };
+    (value, damage)
 }
 
 pub(crate) fn read_or_backup<T: Default + DeserializeOwned>(path: &Path) -> (T, Option<String>) {
@@ -89,15 +167,74 @@ fn set_aside_damaged_in(dir: &Path) -> Vec<String> {
     settings.chain(presets).collect()
 }
 
+/// Writes `value` to the file. What the [`Layer`] sets stays there as it was.
 pub fn save<T: Serialize>(file: &str, value: &T) -> Result<()> {
     let path = path(file)?;
-    veyveytool_hotkeys::atomic_write(&path, &toml::to_string_pretty(value)?)
+    let text = match layer().part(part(file)) {
+        Some(set) => text_below(&path, value, set)?,
+        None => toml::to_string_pretty(value)?,
+    };
+    veyveytool_hotkeys::atomic_write(&path, &text)
+}
+
+fn text_below<T: Serialize>(path: &Path, value: &T, set: &Table) -> Result<String> {
+    let mut table = Table::try_from(value)?;
+    layer::restore(&mut table, set, &read(path)?);
+    Ok(toml::to_string_pretty(&table)?)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::set_aside_damaged_in;
+    use super::{read, read_below, set_aside_damaged_in, text_below};
+    use crate::{desktop_hotkeys::Hotkeys, sidebar::Sidebar};
     use std::fs;
+
+    #[test]
+    fn a_layer_is_read_with_the_file_and_not_written_to_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sidebar.toml");
+        let set = toml::from_str("rail = true\nhidden = ['map']").unwrap();
+        // Without a file there's nothing to keep.
+        let sidebar: Sidebar = read_below(&path, &set).unwrap();
+        assert!(sidebar.is_rail());
+        let text = text_below(&path, &sidebar, &set).unwrap();
+        assert!(!text.contains("rail") && !text.contains("hidden"));
+
+        fs::write(&path, "rail = false\nsaves = true").unwrap();
+        let sidebar: Sidebar = read_below(&path, &set).unwrap();
+        assert!(sidebar.is_rail());
+        fs::write(&path, text_below(&path, &sidebar, &set).unwrap()).unwrap();
+        assert!(!read::<Sidebar>(&path).unwrap().is_rail());
+
+        // It can't keep the file from being read.
+        let wrong = toml::from_str("rail = 'maybe'").unwrap();
+        assert!(!read_below::<Sidebar>(&path, &wrong).unwrap().is_rail());
+    }
+
+    #[test]
+    fn the_key_of_the_panel_is_below_the_layer_and_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(crate::desktop_hotkeys::FILE);
+        let read = || read::<Hotkeys>(&path).unwrap();
+        let keys = |of: &Hotkeys| -> Vec<_> {
+            let keys = of.entries.iter().map(|hotkey| hotkey.combo.clone());
+            keys.collect()
+        };
+        let none = toml::from_str("entries = []").unwrap();
+        for file in [None, Some("flash = false")] {
+            if let Some(text) = file {
+                fs::write(&path, text).unwrap();
+            }
+            assert_eq!(keys(&read()), ["RShift"]);
+            let without: Hotkeys = read_below(&path, &none).unwrap();
+            assert!(without.entries.is_empty());
+            // It's back once nothing takes it away.
+            fs::write(&path, text_below(&path, &without, &none).unwrap()).unwrap();
+            assert_eq!(keys(&read()), ["RShift"]);
+        }
+        fs::write(&path, "has_panel_key = true").unwrap();
+        assert!(read().entries.is_empty());
+    }
 
     #[test]
     fn only_damaged_settings_are_set_aside() {

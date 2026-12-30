@@ -249,6 +249,7 @@ pub fn run(action: Action) -> Result<()> {
                 !shortcut.opens_palette(),
                 "Ctrl+K opens the command palette"
             );
+            check_place(tab)?;
             let mut config: Config = config::load(FILE)?;
             config
                 .bindings
@@ -256,12 +257,26 @@ pub fn run(action: Action) -> Result<()> {
             update(&config)
         }
         Action::Reset { tab: Some(tab) } => {
+            check_place(tab)?;
             let mut config: Config = config::load(FILE)?;
             config.bindings.remove(tab_id(tab));
             update(&config)
         }
         Action::Reset { tab: None } => update(&Config::default()),
     }
+}
+
+/// One that's set in Lua is changed there.
+fn check_place(tab: Tab) -> Result<()> {
+    let path = format!(
+        "{}.bindings.{}",
+        FILE.trim_end_matches(".toml"),
+        tab_id(tab)
+    );
+    if let Some(place) = config::layer().place(&path) {
+        anyhow::bail!("{} is set in {place}", tab.label());
+    }
+    Ok(())
 }
 
 fn tab_id(tab: Tab) -> &'static str {

@@ -306,6 +306,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
     veyveytool_game::warp::set_stopping(false);
     // No settings file is worth not starting for.
     let mut problems = crate::config::set_aside_damaged();
+    let layer = crate::config::layer();
     let ds1_settings = load_or_default(crate::ds1_practice::Settings::load, &mut problems);
     let startup_spawn = load_or_default(crate::startup_spawn::Settings::load, &mut problems);
     let presets = load_or_default(library::presets::Shelves::load, &mut problems);
@@ -340,6 +341,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                     acts_error: None,
                     startup_spawn_modified: crate::startup_spawn::Settings::modified(),
                     presets_modified: library::presets::Shelves::modified(),
+                    layer,
                 };
                 state.snapshot.game = Some(game);
                 state.snapshot.ds1_settings = state.ds1.settings.clone();
@@ -485,6 +487,8 @@ struct State {
     map_last_poll: Option<std::time::Instant>,
     startup_spawn_modified: Option<std::time::SystemTime>,
     presets_modified: [Option<std::time::SystemTime>; 4],
+    /// What was on top of the settings when they were read.
+    layer: std::sync::Arc<crate::config::Layer>,
 }
 impl State {
     /// Processes that a scan found can't be attached to once they ended. Returns
@@ -593,7 +597,7 @@ impl State {
     }
 
     /// Pick up startup spawn and preset changes made outside this worker (the
-    /// CLI or another window), so nothing shows a stale state. Returns whether
+    /// CLI or another window) and what's set in Lua now, so nothing shows a stale state. Returns whether
     /// there were any.
     fn reload_changed_files(&mut self) -> bool {
         let mut changed = false;
@@ -606,8 +610,20 @@ impl State {
                 Err(error) => self.snapshot.notify(format!("{error:#}"), true),
             }
         }
+        let layer = crate::config::layer();
+        let before = std::mem::replace(&mut self.layer, layer);
+        let layered = self.layer.changed(&before);
+        if layered.iter().any(|part| part == "darksouls1-practice") {
+            changed = true;
+            if let Err(error) = self.ds1.read_layer(&before) {
+                self.snapshot.notify(format!("{error:#}"), true);
+            }
+            self.snapshot.ds1_settings = self.ds1.settings.clone();
+        }
         let modified = crate::startup_spawn::Settings::modified();
-        if modified == self.startup_spawn_modified {
+        if modified == self.startup_spawn_modified
+            && !layered.iter().any(|part| part == "startup-spawn")
+        {
             return changed;
         }
         // Report a broken file once, not on every tick.

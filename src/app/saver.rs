@@ -380,6 +380,8 @@ impl Desktop {
                 Box::new(move || presets.save().map(|()| Vec::new()))
             }
             SaveTarget::Session => {
+                #[cfg(feature = "inspector")]
+                let shown = self.fights_kept(&config::layer());
                 let items = SessionItems {
                     windows: self.window_config(),
                     cameras: self.camera_snapshot(),
@@ -388,9 +390,9 @@ impl Desktop {
                     hits: self.hits.kept.clone(),
                     recent: self.home.recent.clone(),
                     #[cfg(feature = "inspector")]
-                    look: self.inspector.look,
+                    look: shown.flowchart,
                     #[cfg(feature = "inspector")]
-                    pictures: self.inspector.pictures,
+                    pictures: shown.pictures,
                 };
                 Box::new(move || {
                     items.save(veyveytool_storage::session()?)?;
@@ -578,8 +580,12 @@ impl Desktop {
         self.home.recent = session.recent;
         #[cfg(feature = "inspector")]
         {
-            self.inspector.look = session.look;
-            self.inspector.pictures = session.pictures;
+            self.persistence.fights = inspector::Shown {
+                flowchart: session.look,
+                pictures: session.pictures,
+            };
+            let shown = config::layer().over("bosses", self.persistence.fights);
+            self.show_fights(shown);
         }
         self.restore_cameras(session.cameras);
         self.saves.sources.handled.extend(session.imported);

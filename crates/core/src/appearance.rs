@@ -72,6 +72,20 @@ pub fn load() -> anyhow::Result<(String, Scale)> {
     Ok((settings.appearance, settings.scale))
 }
 
+/// The same as they are now, with the layer from now instead of `before`.
+pub fn load_again(
+    theme: &str,
+    scale: Scale,
+    before: &config::Layer,
+) -> anyhow::Result<(String, Scale)> {
+    let settings = Settings {
+        appearance: theme.to_owned(),
+        scale,
+    };
+    let settings = config::load_again(FILE, &settings, before)?;
+    Ok((settings.appearance, settings.scale))
+}
+
 pub(crate) fn save_theme(name: &str) -> anyhow::Result<()> {
     let settings = Settings {
         appearance: name.to_owned(),

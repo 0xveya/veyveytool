@@ -130,6 +130,16 @@ impl PanelState {
         self.huds = Huds::load().unwrap_or_default();
         self.arrangement += 1;
     }
+
+    #[cfg(feature = "lua")]
+    pub(in crate::app) fn load_again(
+        &mut self,
+        before: &veyveytool_core::config::Layer,
+    ) -> anyhow::Result<()> {
+        self.huds = self.huds.load_again(before)?;
+        self.arrangement += 1;
+        Ok(())
+    }
 }
 
 fn button(label: &str, action: Act) -> Button<Act> {
