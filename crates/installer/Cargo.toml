@@ -32,7 +32,10 @@ windows = { version = "0.62", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 windows-registry = "0.6"
-windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_System_Console",
+    "Win32_System_LibraryLoader",
+] }
 
 [build-dependencies]
 veyveytool-windows-resource = { path = "../windows-resource" }

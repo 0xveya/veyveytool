@@ -74,6 +74,17 @@ impl Cli {
     }
 }
 
+/// Setup is usually in the download folder, where Windows would look first for
+/// what it loads by name on its own, say to draw text or for the file dialog.
+#[cfg(windows)]
+fn load_only_from_system32() {
+    use windows_sys::Win32::System::LibraryLoader::{
+        LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories,
+    };
+    // SAFETY: takes no pointer, and nothing here needs a library from elsewhere.
+    unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
+}
+
 /// A windowed program has no console on Windows; use the one of the terminal
 /// it was started from, if any. Output that goes to a file stays there.
 #[cfg(windows)]
@@ -104,7 +115,10 @@ fn show_error(text: &str) {
 
 fn main() -> ExitCode {
     #[cfg(windows)]
-    attach_parent_console();
+    {
+        load_only_from_system32();
+        attach_parent_console();
+    }
     let cli = Cli::from_args();
     #[cfg(windows)]
     if !cli.silent {
