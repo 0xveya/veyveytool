@@ -70,7 +70,7 @@ pub struct Reply {
     /// forbidden until its last move.
     pub spoiled: bool,
     pub next: After,
-    /// How that could hit the player.
+    /// The first that could hit the player then.
     pub threat: Option<Threat>,
     /// While the boss could decide on its next attack, and what it decided on.
     pub decided: Range<Ticks>,
@@ -290,9 +290,9 @@ pub(super) fn replies(
 /// don't count, as they are what the player did about it.
 struct Later<'a> {
     during: &'a Came,
-    /// The next one that got to a hit, when nothing stopped the boss before.
-    next: Option<&'a Came>,
-    /// What it did when something else did stop it.
+    /// Those that got to a hit, until something stopped the boss.
+    attacks: Vec<&'a Came>,
+    /// What it did when something stopped it before any of them.
     broken: Option<&'a Use>,
 }
 
@@ -305,26 +305,30 @@ fn threats<'a>(fight: &'a Fought, one: &Came) -> impl Iterator<Item = &'a attack
 
 impl<'a> Later<'a> {
     fn new(fight: &'a Fought, came: &'a [Came], during: &'a Came) -> Self {
+        let uses = fight.entry.story.uses.iter().enumerate();
+        let mut uses = uses.skip(during.place);
+        let broken = uses.find(|(_, one)| one.thing == during.thing && one.next != Next::Attack);
         // It often begins one that it never gets to hit with.
         let swings =
             |one: &&Came| one.thing == during.thing && threats(fight, one).next().is_some();
-        let next = came.iter().filter(|one| one.at > during.at).find(swings);
-        let uses = &fight.entry.story.uses;
-        let until = next.map_or(uses.len(), |next| next.place);
-        let between = uses[during.place..until].iter();
-        let mut between = between.filter(|one| one.thing == during.thing);
-        let broken = between.find(|one| one.next != Next::Attack);
+        let attacks = came.iter().filter(|one| one.at > during.at).filter(swings);
+        let is_before = |one: &&Came| broken.is_none_or(|(place, _)| one.place <= place);
+        let attacks: Vec<&Came> = attacks.take_while(is_before).collect();
         Self {
             during,
-            next: next.filter(|_| broken.is_none()),
-            broken,
+            broken: broken.map(|(_, one)| one).filter(|_| attacks.is_empty()),
+            attacks,
         }
+    }
+
+    fn next(&self) -> Option<&'a Came> {
+        self.attacks.first().copied()
     }
 
     /// While the boss could decide on its next attack, when the player was free at `free`.
     fn decided(&self, free: Ticks) -> Range<Ticks> {
         let latest = free + LATER;
-        let over = match (self.next, self.broken) {
+        let over = match (self.next(), self.broken) {
             (Some(next), _) => next.at + 1,
             (None, Some(broken)) => broken.until,
             (None, None) => latest,
@@ -334,7 +338,7 @@ impl<'a> Later<'a> {
 
     /// What it decided on then.
     fn what(&self, fight: &Fought, free: Ticks) -> Option<What> {
-        let next = self.next.filter(|next| next.at < free + LATER)?;
+        let next = self.next().filter(|next| next.at < free + LATER)?;
         match next.place == self.during.place {
             true => Some(What::Attack(next.number)),
             false => fight.entry.story.uses[next.place].act().map(What::Act),
@@ -349,10 +353,10 @@ impl<'a> Later<'a> {
         (at, free): (Ticks, Ticks),
     ) -> (After, Option<Threat>) {
         let latest = free + LATER;
-        let swing = self.next.and_then(|next| {
-            let first = threats(fight, next).min_by_key(|threat| threat.span().0)?;
-            Some((After::Attack(next.number), first))
-        });
+        // The next one can leave something behind that goes off only after the one that follows.
+        let swings = self.attacks.iter().flat_map(|one| threats(fight, one));
+        let swing = swings.min_by_key(|threat| threat.span().0).zip(self.next());
+        let swing = swing.map(|(threat, next)| (After::Attack(next.number), threat));
         let shots = came.iter().take_while(|one| one.at <= at);
         let shots = shots.filter(|one| one.thing == self.during.thing);
         let shots = shots
@@ -644,6 +648,17 @@ mod tests {
         [(at, Pick(1, 8)), (at, Plays(1, 3001))]
     }
 
+    /// Left behind at `from` seconds, going off `waits` seconds later as far as 3 m away.
+    fn erupts(from: f32, waits: f32) -> Window {
+        let mut reach = vec![0.; (waits * attacks::REACH_RATE) as usize];
+        reach.extend([3.; 6]);
+        Window {
+            is_melee: false,
+            reach,
+            ..window(from, from + 0.1)
+        }
+    }
+
     fn of(all: &[Single], number: i32) -> &Single {
         all.iter().find(|one| one.number == number).unwrap()
     }
@@ -835,6 +850,24 @@ mod tests {
         let row = &of(&singles.attacks, 3000).punishes()[0];
         assert_eq!(row.next[0].next, After::Shot);
         assert_eq!(spare(row), Some((4, 4)));
+    }
+
+    #[test]
+    fn the_first_danger_can_come_from_a_later_attack() {
+        let mut moves = moves();
+        // It leaves something behind that goes off after 3 s.
+        moves[1].1 = vec![erupts(0.2, 2.8)];
+        moves[2].1 = vec![window(0.5, 0.7)];
+        let fight = [
+            &charged_r2(25, 35, WALK)[..],
+            &[(0, Away(1, 200)), (50, Plays(1, 3002))],
+            &next(40),
+        ]
+        .concat();
+        let singles = singles(&[attacked(&fight)], &moves, &[]);
+        let row = &of(&singles.attacks, 3000).punishes()[0];
+        assert_eq!(row.next[0].next, After::Attack(3001));
+        assert_eq!(spare(row), Some((20, 20)));
     }
 
     #[test]
