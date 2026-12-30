@@ -103,8 +103,10 @@ impl Desktop {
                 let describe = self.describe_as(self.saves_game(), false, true, cx);
                 if describe.snapshot.is_some() {
                     self.saves.send(Do::Describe(save, describe));
+                    // Whatever was in the way before no longer is.
+                    self.set_status(String::new(), false);
                 } else {
-                    self.set_status("Attach the game first".into(), true);
+                    self.set_status(self.why_no_details(), true);
                 }
             }
             SavesAction::ShowRun(run) => self.show_run(run, cx),

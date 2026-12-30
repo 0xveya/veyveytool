@@ -675,6 +675,19 @@ impl Desktop {
         LINK_GAMES.into_iter().find(|game| game_id(*game) == id)
     }
 
+    /// What has to be done before the game can tell what is in a save.
+    fn why_no_details(&self) -> String {
+        let Some(game) = self.saves_game() else {
+            return "This game can't be read".into();
+        };
+        let is_attached = self.snapshot.game == Some(game) && self.snapshot.connection.is_some();
+        if is_attached {
+            "Load your character first".into()
+        } else {
+            format!("Attach to {game} first")
+        }
+    }
+
     /// What the attached game says right now, if it's the game whose saves are
     /// shown, and the place the player is at.
     fn capture_game(&mut self, game: Option<Game>) -> (Option<Taken>, Vec<Link>) {

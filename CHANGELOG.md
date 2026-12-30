@@ -16,6 +16,8 @@ since your build.
 - A game that was closed no longer stays at the top as one to attach to.
 - Errors at the bottom leave after a while and no longer hide what the recorder
   is doing.
+- "Read details from the game" asks you to load your character when only that is
+  missing, instead of to attach the game.
 
 ## 0.7.3 — 2026-12-30
 
