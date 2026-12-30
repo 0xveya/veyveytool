@@ -99,6 +99,8 @@ since your build.
 - "What you did" in Boss stats keeps every try when a phase has a hit of its own, like fire
   between two swings. Those without it are under "Didn't come" there and were missing from
   that hit and all later ones.
+- Something else that hits you during an attack no longer lets that attack count as avoided
+  in Boss stats. Those tries are listed apart, and replays don't show them as an example.
 - Boss stats knows how far the attacks of a later phase reach, so they no longer count as
   close when you were too far away for them. So far it only knew that for attacks that look
   different than in the first phase.

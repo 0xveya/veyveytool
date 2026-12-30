@@ -127,8 +127,8 @@ pub struct What {
 /// Whether a try tells how well something works that the rules allow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fair {
-    /// The player wasn't hit and did nothing forbidden in this combo until then, nor in the
-    /// one before.
+    /// The player wasn't hit by anything else and did nothing forbidden in this combo until
+    /// then, nor in the one before.
     Clean,
     /// They were or did, but another try that was clean began just like it.
     Alike,
@@ -136,6 +136,8 @@ pub enum Fair {
     Unlike,
     /// They did something forbidden during the attack.
     Forbidden,
+    /// Something else hit them during the attack.
+    Struck,
 }
 
 /// Where the player was when an attack began and what kept them busy.
@@ -562,7 +564,7 @@ fn find_alike(tries: &mut [Try], broken: &mut [Try]) {
 pub(super) struct Bad {
     /// Something forbidden that the player did.
     forbidden: Vec<Ticks>,
-    /// They were hit.
+    /// They were hit, one for each time in [`Story::taken`](crate::fights::book::Story::taken).
     pub hit: Vec<Ticks>,
 }
 
@@ -660,6 +662,15 @@ impl Fought<'_> {
         let is_deadly = |struck: &&(usize, Option<usize>)| Some(struck.0) == deadly;
         let deadly = tried.struck.iter().find(is_deadly);
         let deadly = deadly.and_then(|(_, threat)| Some(&tried.threats[(*threat)?]));
+        let struck: Vec<usize> = tried
+            .struck
+            .iter()
+            .filter(|(_, threat)| threat.is_some_and(|one| tried.threats[one].attack == nth))
+            .map(|(hit, _)| *hit)
+            .collect();
+        let mut others = bad.hit.iter().enumerate();
+        let is_struck =
+            others.any(|(hit, at)| (played.at..over).contains(at) && !struck.contains(&hit));
         let spot = story.distances.at(thing, played.at);
         let now = story.player.at(played.at).map(|did| did.doing);
         Try {
@@ -676,6 +687,8 @@ impl Fought<'_> {
             landed: hit.map(|(at, _)| at),
             fair: if Bad::any(&bad.forbidden, played.at, over) {
                 Fair::Forbidden
+            } else if is_struck {
+                Fair::Struck
             } else if bad.has_any(since.0, played.at) {
                 Fair::Unlike
             } else {
@@ -909,6 +922,9 @@ pub mod tests {
             attacked(&[&at(300, 3100)[..], &[(15, Moves(ROLL))]].concat()),
             // Once it was over.
             attacked(&[&at(900, 0)[..], &[(35, Moves(ROLL))]].concat()),
+            // Something else hits them, before and after it can.
+            attacked(&[&at(300, 3100)[..], &[(15, Hits(3, 900))]].concat()),
+            attacked(&[&at(300, 3100)[..], &[(35, Hits(3, 900))]].concat()),
         ];
         let singles = singles(
             &fights,
@@ -924,7 +940,7 @@ pub mod tests {
         assert_eq!(
             fair,
             [
-                Clean, Clean, Alike, Unlike, Unlike, Alike, Unlike, Forbidden, Clean
+                Clean, Clean, Alike, Unlike, Unlike, Alike, Unlike, Forbidden, Clean, Struck, Clean
             ]
         );
     }

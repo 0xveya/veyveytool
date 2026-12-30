@@ -755,6 +755,7 @@ impl Desktop {
         let apart = [
             (Fair::Unlike, self.after_mistakes()),
             (Fair::Forbidden, "With a forbidden move"),
+            (Fair::Struck, "Hit by something else"),
         ];
         let apart: Vec<_> = apart
             .into_iter()
