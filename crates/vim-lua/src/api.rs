@@ -4,7 +4,10 @@ use std::{
     rc::Rc,
     time::Duration,
 };
-use veyveytool_lua::mlua::{self, Function, Lua, Result, Table, Value, Variadic};
+use veyveytool_lua::{
+    mlua::{self, Function, Lua, Result, Table, Value, Variadic},
+    place,
+};
 use veyveytool_vim::{Clipboard, Does, Key, MapMode, Mapping, Mode, Vim};
 
 /// The clipboard for as long as a function runs.
@@ -99,7 +102,13 @@ impl Shared {
         self.vim.borrow_mut().set_text(&text, before + column);
     }
 
-    fn set_option(&self, name: &str, value: &Value) -> Result<()> {
+    /// Something that means nothing here, in the line where Lua is.
+    fn problem(&self, lua: &Lua, text: &str) {
+        let problem = format!("{}: {text}", place(lua));
+        self.problems.borrow_mut().push(problem);
+    }
+
+    fn set_option(&self, lua: &Lua, name: &str, value: &Value) -> Result<()> {
         let wrong = || mlua::Error::runtime(format!("{name} can't be that"));
         let on = || value.as_boolean().ok_or_else(wrong);
         let number = || {
@@ -121,10 +130,7 @@ impl Shared {
                 let value = value.as_string().ok_or_else(wrong)?.to_string_lossy();
                 options.uses_clipboard = value.contains("unnamed");
             }
-            _ => {
-                let problem = format!("There's no option {name}");
-                self.problems.borrow_mut().push(problem);
-            }
+            _ => self.problem(lua, &format!("There's no option {name}")),
         }
         Ok(())
     }
@@ -145,7 +151,7 @@ impl Shared {
         })
     }
 
-    fn map(&self, modes: &Value, from: &str, to: Value, how: How) -> Result<()> {
+    fn map(&self, lua: &Lua, modes: &Value, from: &str, to: Value, how: How) -> Result<()> {
         let does = match to {
             Value::Function(function) => {
                 let bound = if how.gives_keys {
@@ -177,8 +183,7 @@ impl Shared {
         let name = from;
         let from = keymap.keys(name);
         if name.len() > 3 && name.starts_with('<') && from.len() == name.chars().count() {
-            let problem = format!("There's no key {name}");
-            self.problems.borrow_mut().push(problem);
+            self.problem(lua, &format!("There's no key {name}"));
             return Ok(());
         }
         for mode in modes {
@@ -330,7 +335,9 @@ fn options(lua: &Lua, shared: &Rc<Shared>) -> Result<Table> {
     let get = move |lua: &Lua, (_, name): (Table, String)| it.option(lua, &name);
     meta.set("__index", lua.create_function(get)?)?;
     let it = shared.clone();
-    let set = move |_: &Lua, (_, name, value): (Table, String, Value)| it.set_option(&name, &value);
+    let set = move |lua: &Lua, (_, name, value): (Table, String, Value)| {
+        it.set_option(lua, &name, &value)
+    };
     meta.set("__newindex", lua.create_function(set)?)?;
     all.set_metatable(Some(meta))?;
     Ok(all)
@@ -339,8 +346,8 @@ fn options(lua: &Lua, shared: &Rc<Shared>) -> Result<Table> {
 fn keymap(lua: &Lua, shared: &Rc<Shared>) -> Result<Table> {
     let keymap = lua.create_table()?;
     let it = shared.clone();
-    let set = move |_: &Lua, (modes, from, to, how): (Value, String, Value, Option<Table>)| {
-        it.map(&modes, &from, to, How::read(how.as_ref(), false)?)
+    let set = move |lua: &Lua, (modes, from, to, how): (Value, String, Value, Option<Table>)| {
+        it.map(lua, &modes, &from, to, How::read(how.as_ref(), false)?)
     };
     keymap.set("set", lua.create_function(set)?)?;
     let it = shared.clone();
@@ -360,10 +367,10 @@ fn api(lua: &Lua, shared: &Rc<Shared>) -> Result<Table> {
     let api = lua.create_table()?;
     lines(lua, shared, &api)?;
     let it = shared.clone();
-    let set = move |_: &Lua, (mode, from, to, how): (Value, String, Value, Option<Table>)| {
+    let set = move |lua: &Lua, (mode, from, to, how): (Value, String, Value, Option<Table>)| {
         let function = how.as_ref().map(|how| how.get("callback")).transpose()?;
         let to = function.filter(|to: &Value| !to.is_nil()).unwrap_or(to);
-        it.map(&mode, &from, to, How::read(how.as_ref(), true)?)
+        it.map(lua, &mode, &from, to, How::read(how.as_ref(), true)?)
     };
     api.set("nvim_set_keymap", lua.create_function(set)?)?;
     let it = shared.clone();

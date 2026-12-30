@@ -1,4 +1,5 @@
-//! Keys of one's own for Vim's: from `notes.lua`, if the build has Lua.
+//! Keys of one's own for Vim's: from `init.lua` and `notes.lua`, if the build
+//! has Lua.
 use super::*;
 use std::time::Duration;
 use veyveytool_vim::{Does, Keymap, MapMode, Mapping, Options};
@@ -13,28 +14,29 @@ pub(in crate::app) struct NoteKeys {
     options: Options,
     keymap: Keymap,
     timeout: Duration,
-    /// What's wrong in the file, if anything.
+    /// The functions of mappings.
     #[cfg(feature = "lua")]
-    pub(in crate::app) problem: Option<String>,
-    #[cfg(feature = "lua")]
-    file: lua::File,
+    config: Option<veyveytool_vim_lua::Config>,
+}
+
+impl Default for NoteKeys {
+    fn default() -> Self {
+        let given = Self::given();
+        Self {
+            options: given.options,
+            keymap: given.keymap,
+            timeout: Duration::from_secs(1),
+            #[cfg(feature = "lua")]
+            config: None,
+        }
+    }
 }
 
 impl NoteKeys {
-    #[cfg(feature = "lua")]
-    pub(super) fn new() -> Self {
-        let mut keys = Self::without_file();
-        keys.read();
-        keys
-    }
-
-    #[cfg(not(feature = "lua"))]
-    pub(super) fn new() -> Self {
-        Self::without_file()
-    }
-
-    fn without_file() -> Self {
-        let mut keymap = Keymap::default();
+    /// What a file starts from.
+    pub(in crate::app) fn given() -> Vim {
+        let mut vim = Vim::new(Options::default());
+        let keymap = &mut vim.keymap;
         keymap.leader = vec![Key::Char(' ')];
         for (from, to) in GIVEN {
             let (from, keys) = (keymap.keys(from), keymap.keys(to));
@@ -47,15 +49,7 @@ impl NoteKeys {
                 },
             });
         }
-        Self {
-            options: Options::default(),
-            keymap,
-            timeout: Duration::from_secs(1),
-            #[cfg(feature = "lua")]
-            problem: None,
-            #[cfg(feature = "lua")]
-            file: lua::File::default(),
-        }
+        vim
     }
 
     pub(super) fn vim(&self) -> Vim {
@@ -68,71 +62,30 @@ impl NoteKeys {
 #[cfg(feature = "lua")]
 mod lua {
     use super::*;
-    use std::time::SystemTime;
+    use crate::app::lua::NOTES as NAME;
     use veyveytool_core::config;
     use veyveytool_vim_lua::{Config, EXAMPLE};
 
-    const NAME: &str = "notes.lua";
-
-    #[derive(Default)]
-    pub(super) struct File {
-        config: Option<Config>,
-        read: Option<SystemTime>,
-    }
-
-    impl NoteKeys {
-        /// Reads the file. What comes before a mistake counts, as in Neovim, and
-        /// one that can't be run at all leaves everything as it was.
-        pub(super) fn read(&mut self) {
-            self.file.read = config::modified(NAME);
-            let source =
-                config::dir().and_then(|dir| match std::fs::read_to_string(dir.join(NAME)) {
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-                    source => Ok(source?),
-                });
-            // What an older version of the file set is gone.
-            let given = Self::without_file();
-            let config = source
-                .map_err(|error| format!("{NAME}: {error:#}"))
-                .and_then(|source| Config::read(NAME, &source, given.vim()));
-            match config {
-                Ok(config) => {
-                    self.options = config.options;
-                    self.keymap = config.keymap.clone();
-                    self.timeout = config.timeout;
-                    let problems: Vec<_> = (config.error.iter())
-                        .chain(&config.problems)
-                        .map(String::as_str)
-                        .collect();
-                    self.problem = (!problems.is_empty()).then(|| problems.join(", "));
-                    self.file.config = Some(config);
-                }
-                Err(problem) => self.problem = Some(problem),
+    impl From<Config> for NoteKeys {
+        fn from(config: Config) -> Self {
+            Self {
+                options: config.options,
+                keymap: config.keymap.clone(),
+                timeout: config.timeout,
+                config: Some(config),
             }
-        }
-
-        fn is_old(&self) -> bool {
-            self.file.read != config::modified(NAME)
         }
     }
 
     impl Desktop {
-        /// Takes over what was changed in the file.
-        pub(in crate::app) fn read_note_keys(&mut self, cx: &mut Context<Self>) {
-            if !self.notes.keys.is_old() {
-                return;
-            }
-            self.notes.keys.read();
+        /// Takes over the keys of a file that was changed.
+        pub(in crate::app) fn take_note_keys(&mut self, config: Option<Config>) {
+            self.notes.keys = config.map_or_else(NoteKeys::default, NoteKeys::from);
             let NoteEditors { keys, editors, .. } = &mut self.notes;
             for editor in editors.values_mut() {
                 editor.vim.options = keys.options;
                 editor.vim.keymap = keys.keymap.clone();
             }
-            match self.notes.keys.problem.clone() {
-                Some(problem) => self.set_status(problem, true),
-                None => self.set_status(format!("Read {NAME}"), false),
-            }
-            cx.notify();
         }
 
         /// Opens the file, or a new one with examples.
@@ -160,7 +113,7 @@ mod lua {
         ) -> Option<Outcome> {
             let NoteEditors { keys, editors, .. } = &mut self.notes;
             let editor = editors.get_mut(&state.entity_id())?;
-            let config = keys.file.config.as_ref()?;
+            let config = keys.config.as_ref()?;
             let (text, cursor, shown) = {
                 let state = state.read(cx);
                 let shown = state.visible_row_range().unwrap_or(0..1);

@@ -7,6 +7,7 @@ use mlua::{
 };
 use std::{
     cell::Cell,
+    fmt,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -79,6 +80,31 @@ impl Runtime {
         self.end.set(Instant::now() + LONGEST);
         function.call(values)
     }
+}
+
+/// A line in a file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Place {
+    pub file: String,
+    pub line: usize,
+}
+
+impl fmt::Display for Place {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}:{}", self.file, self.line)
+    }
+}
+
+/// Where Lua is now, seen from a function it called.
+pub fn place(lua: &Lua) -> Place {
+    let place = lua.inspect_stack(1, |debug| Place {
+        file: (debug.source().short_src).map_or(String::new(), |name| name.into_owned()),
+        line: debug.current_line().unwrap_or(0),
+    });
+    place.unwrap_or(Place {
+        file: String::new(),
+        line: 0,
+    })
 }
 
 /// Lua's own would catch the end of an endless loop, and go on.

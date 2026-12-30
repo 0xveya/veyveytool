@@ -211,12 +211,12 @@ impl Desktop {
             "Your own keys",
             row()
                 .gap_3()
-                .children(self.notes.keys.problem.clone().map(|problem| {
+                .children(self.lua.problems_in(lua::NOTES).map(|problem| {
                     div()
                         .min_w_0()
                         .text_size(dp(12.))
                         .text_color(BAD.rgb())
-                        .child(problem)
+                        .child(problem.clone())
                 }))
                 .child(
                     self.button(
@@ -236,15 +236,13 @@ impl Desktop {
     /// What's wrong with `init.lua`.
     #[cfg(feature = "lua")]
     fn lua_settings(&self) -> Option<SettingsSection> {
-        let problems = &self.lua.problems;
-        (!problems.is_empty()).then(|| {
-            problems
-                .iter()
-                .fold(SettingsSection::new("init.lua"), |section, problem| {
-                    let line = div().min_w_0().text_color(BAD.rgb()).child(problem.clone());
-                    section.found_by(problem.clone(), line)
-                })
-        })
+        let mut problems = self.lua.problems_in(lua::NAME).peekable();
+        problems.peek()?;
+        let section = SettingsSection::new(lua::NAME);
+        Some(problems.fold(section, |section, problem| {
+            let line = div().min_w_0().text_color(BAD.rgb()).child(problem.clone());
+            section.found_by(problem.clone(), line)
+        }))
     }
 
     fn setup_settings(&self, cx: &Context<Self>) -> SettingsSection {

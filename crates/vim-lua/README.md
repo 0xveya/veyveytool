@@ -33,4 +33,7 @@ When a key gives `Ask::Call`, pass its number to `Config::call`.
 | `vim.fn` | `line col getline mode strftime` |
 | Others | `vim.cmd`, `vim.notify`, `print`, Lua's `string table math utf8` and `os.date time clock difftime` |
 
+With `Config::new` a runtime that also has other things gets `vim`. After a file
+ran in it, `Config::take` gives what it set.
+
 What keeps a file from doing harm is in [veyveytool-lua](../lua).

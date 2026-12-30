@@ -208,10 +208,7 @@ impl Launch {
             if window.is_window_active() {
                 this.save_settings_shown();
                 #[cfg(feature = "lua")]
-                {
-                    this.read_lua(cx);
-                    this.read_note_keys(cx);
-                }
+                this.read_lua(cx);
                 this.read_themes(cx);
                 this.find_taken_hotkeys(cx);
                 cx.notify();

@@ -402,10 +402,14 @@ impl Desktop {
             notes,
             home,
             #[cfg(feature = "lua")]
-            lua,
+            mut lua,
             problems: status,
         } = preferences;
         let look = themes::Look::new(themes);
+        #[cfg(feature = "lua")]
+        let keys = (lua.take_keys()).map_or_else(Default::default, Into::into);
+        #[cfg(not(feature = "lua"))]
+        let keys = notes::keys::NoteKeys::default();
         let mut desktop = Self {
             workspace,
             client,
@@ -433,7 +437,7 @@ impl Desktop {
             saves: Default::default(),
             hits: Default::default(),
             home: home::HomeState::new(home),
-            notes: notes::NoteEditors::new(notes),
+            notes: notes::NoteEditors::new(notes, keys),
             icons: Default::default(),
             #[cfg(feature = "overlay")]
             game_panel: game_panel::PanelState::load(),

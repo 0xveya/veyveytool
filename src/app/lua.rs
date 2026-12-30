@@ -1,86 +1,150 @@
-//! `init.lua`: settings that are on top of those in the files.
+//! `init.lua`: settings that are on top of those in the files, and Vim's keys,
+//! which can also be in a `notes.lua`.
 use super::*;
 use crate::settings::parts;
-use std::time::{Duration, SystemTime};
+use std::{
+    rc::Rc,
+    time::{Duration, SystemTime},
+};
 use veyveytool_core::{appearance, config::Layer, custom, hits as core_hits};
-use veyveytool_lua_config::Script;
+use veyveytool_lua_config::{Runtime, Script};
+use veyveytool_vim_lua::Config as VimConfig;
 
 pub(crate) const NAME: &str = "init.lua";
+pub(super) const NOTES: &str = "notes.lua";
 
-/// How often to look whether the file was saved.
+/// In the order they're run.
+const FILES: [&str; 2] = [NAME, NOTES];
+
+/// How often to look whether a file was saved.
 const LOOK: Duration = Duration::from_secs(1);
 
-/// The file, and what's wrong with it.
+/// When the files were changed last.
+type Times = [Option<SystemTime>; FILES.len()];
+
+fn times() -> Times {
+    FILES.map(config::modified)
+}
+
+/// The files, and what's wrong with them.
 #[derive(Default)]
 pub(super) struct Scripts {
     script: Option<Script>,
-    /// When it was changed last.
-    read: Option<SystemTime>,
+    read: Times,
     pub(super) problems: Vec<String>,
+    /// The first one, until the notes take it.
+    keys: Option<VimConfig>,
 }
 
-/// The file as it is now, without starting Lua if there's none.
-fn read() -> Result<Option<Script>, String> {
-    let source = config::dir().and_then(|dir| match std::fs::read_to_string(dir.join(NAME)) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        source => Ok(Some(source?)),
-    });
-    let source = source.map_err(|error| format!("{NAME}: {error:#}"))?;
-    source
-        .map(|source| Script::read(NAME, &source, parts()))
-        .transpose()
+/// What the files came to. Without any, Lua isn't started.
+#[derive(Default)]
+struct Read {
+    script: Option<Script>,
+    keys: Option<VimConfig>,
+    problems: Vec<String>,
+    /// One of them couldn't be run at all.
+    failed: bool,
 }
 
-/// What the file sets, for commands that run without the app.
-pub(crate) fn layer() -> Layer {
-    let script = read().unwrap_or_else(|problem| {
-        eprintln!("{problem}");
-        None
-    });
-    let Some(script) = script else {
-        return Layer::default();
+fn read() -> Read {
+    let mut read = Read::default();
+    let mut sources = Vec::new();
+    for name in FILES {
+        let source = config::dir().and_then(|dir| match std::fs::read_to_string(dir.join(name)) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            source => Ok(Some(source?)),
+        });
+        match source {
+            Ok(source) => sources.extend(source.map(|source| (name, source))),
+            Err(error) => read.fail(format!("{name}: {error:#}")),
+        }
+    }
+    if sources.is_empty() {
+        return read;
+    }
+    let start = || {
+        let lua = Rc::new(Runtime::new()?);
+        let script = Script::new(lua.clone(), parts())?;
+        let keys = VimConfig::new(lua, notes::keys::NoteKeys::given())?;
+        Ok::<_, veyveytool_lua_config::Error>((script, keys))
     };
-    for problem in &script.problems {
+    let (script, mut keys) = match start() {
+        Ok(started) => started,
+        Err(error) => {
+            read.fail(format!("Start Lua: {error}"));
+            return read;
+        }
+    };
+    for (name, source) in sources {
+        match script.run(name, &source) {
+            Ok(problems) => read.problems.extend(problems),
+            Err(problem) => read.fail(problem),
+        }
+        keys.take();
+        read.problems.append(&mut keys.problems);
+    }
+    read.script = Some(script);
+    read.keys = Some(keys);
+    read
+}
+
+impl Read {
+    fn fail(&mut self, problem: String) {
+        self.failed = true;
+        self.problems.push(problem);
+    }
+
+    fn layer(&self) -> Layer {
+        (self.script.as_ref()).map_or_else(Layer::default, Script::layer)
+    }
+}
+
+/// What the files set, for commands that run without the app.
+pub(crate) fn layer() -> Layer {
+    let read = read();
+    for problem in &read.problems {
         eprintln!("{problem}");
     }
-    script.layer()
+    read.layer()
 }
 
-/// Reads the file and says what's wrong with it, for `config check`.
+/// Reads the files and says what's wrong with them, for `config check`.
 pub(crate) fn check() -> anyhow::Result<()> {
-    let path = config::dir()?.join(NAME);
-    let problems = match read() {
-        Ok(None) => anyhow::bail!("There's no {}", path.display()),
-        Ok(Some(script)) => script.problems,
-        Err(problem) => vec![problem],
-    };
+    let dir = config::dir()?;
+    let Read {
+        script, problems, ..
+    } = read();
     anyhow::ensure!(problems.is_empty(), "{}", problems.join("\n"));
-    println!("{} is fine", path.display());
+    anyhow::ensure!(script.is_some(), "There's no {}", dir.join(NAME).display());
+    for path in FILES.map(|name| dir.join(name)) {
+        if path.exists() {
+            println!("{} is fine", path.display());
+        }
+    }
     Ok(())
 }
 
 impl Scripts {
     /// Before anything else reads settings.
     pub(super) fn start() -> Self {
-        let mut scripts = Self {
-            read: config::modified(NAME),
-            ..Self::default()
-        };
-        match read() {
-            Ok(script) => scripts.take(script),
-            Err(problem) => scripts.problems = vec![problem],
+        let times = times();
+        let files = read();
+        config::set_layer(files.layer());
+        Self {
+            script: files.script,
+            read: times,
+            problems: files.problems,
+            keys: files.keys,
         }
-        config::set_layer(scripts.layer());
-        scripts
     }
 
-    fn take(&mut self, script: Option<Script>) {
-        self.problems = (script.as_ref()).map_or_else(Vec::new, |script| script.problems.clone());
-        self.script = script;
+    pub(super) fn take_keys(&mut self) -> Option<VimConfig> {
+        self.keys.take()
     }
 
-    fn layer(&self) -> Layer {
-        (self.script.as_ref()).map_or_else(Layer::default, Script::layer)
+    /// What's wrong with one of the files.
+    pub(super) fn problems_in(&self, name: &str) -> impl Iterator<Item = &String> {
+        (self.problems.iter()).filter(move |problem| problem.starts_with(name))
     }
 }
 
@@ -195,45 +259,47 @@ const TAKES: &[(&str, Take)] = &[
 ];
 
 impl Desktop {
-    /// Looks after the file as long as the app is open.
+    /// Looks after the files as long as the app is open.
     pub(super) fn follow_lua(cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let mut read = None;
             loop {
-                let look = cx
-                    .background_executor()
-                    .spawn(async { config::modified(NAME) });
-                let modified = look.await;
-                if read.is_some_and(|read| read != modified)
+                let look = cx.background_executor().spawn(async { times() });
+                let times = look.await;
+                if read.is_some_and(|read| read != times)
                     && this.update(cx, |this, cx| this.read_lua(cx)).is_err()
                 {
                     break;
                 }
-                read = Some(modified);
+                read = Some(times);
                 cx.background_executor().timer(LOOK).await;
             }
         })
         .detach();
     }
 
-    /// Takes over what was changed in the file. One that can't be run at all
-    /// leaves everything as it was.
+    /// Takes over what was changed in the files. If one can't be run at all,
+    /// everything stays as it was.
     pub(super) fn read_lua(&mut self, cx: &mut Context<Self>) {
-        let modified = config::modified(NAME);
-        if self.lua.read == modified {
+        let times = times();
+        if self.lua.read == times {
             return;
         }
-        self.lua.read = modified;
-        match read() {
-            Ok(script) => {
-                self.lua.take(script);
-                self.take_layer(self.lua.layer(), cx);
-            }
-            Err(problem) => self.lua.problems = vec![problem],
+        let changed = FILES.iter().zip(times.iter().zip(&self.lua.read));
+        let changed = changed.filter(|(_, (now, before))| now != before);
+        let changed: Vec<_> = changed.map(|(name, _)| *name).collect();
+        self.lua.read = times;
+        let files = read();
+        let layer = files.layer();
+        self.lua.problems = files.problems;
+        if !files.failed {
+            self.lua.script = files.script;
+            self.take_note_keys(files.keys);
+            self.take_layer(layer, cx);
         }
         self.lua.problems.extend(self.unknown_theme());
         match self.lua.problems.as_slice() {
-            [] => self.set_status(format!("Read {NAME}"), false),
+            [] => self.set_status(format!("Read {}", changed.join(" and ")), false),
             problems => self.set_status(problems.join("; "), true),
         }
         cx.notify();

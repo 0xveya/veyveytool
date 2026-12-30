@@ -10,7 +10,11 @@ use veyveytool_core::{
     config::{Layer, merge},
     settings::Part,
 };
-use veyveytool_lua::mlua::{self, Function, Lua, Table, Value};
+use veyveytool_lua::{
+    Place,
+    mlua::{self, Function, Lua, Table, Value},
+    place,
+};
 
 /// More of them can't be read anyway.
 const MOST_PROBLEMS: usize = 20;
@@ -48,19 +52,6 @@ struct Leaf {
     at: At,
     value: Setting,
     place: Place,
-}
-
-/// A line in a file.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Place {
-    pub file: String,
-    pub line: usize,
-}
-
-impl std::fmt::Display for Place {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "{}:{}", self.file, self.line)
-    }
 }
 
 /// A place in the settings.
@@ -414,18 +405,6 @@ fn text(name: &Value) -> String {
         Value::Integer(number) => number.to_string(),
         other => other.type_name().to_owned(),
     }
-}
-
-/// Where Lua is now, seen from a function it called.
-pub(crate) fn place(lua: &Lua) -> Place {
-    let place = lua.inspect_stack(1, |debug| Place {
-        file: (debug.source().short_src).map_or(String::new(), |name| name.into_owned()),
-        line: debug.current_line().unwrap_or(0),
-    });
-    place.unwrap_or(Place {
-        file: String::new(),
-        line: 0,
-    })
 }
 
 /// Stands in for what isn't there, so that the rest of the file counts.

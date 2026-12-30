@@ -117,7 +117,7 @@ fn options_and_mappings_come_out() {
     assert!(!config.options.ignore_case && !config.options.uses_clipboard);
     assert_eq!(config.options.shift_width, 4);
     assert_eq!(config.timeout, Duration::from_millis(300));
-    assert_eq!(config.problems, ["There's no option number"]);
+    assert_eq!(config.problems, ["notes.lua:6: There's no option number"]);
     let mappings = config.keymap.mappings().iter();
     let mappings: Vec<_> = mappings.map(|m| (m.mode, m.from.clone())).collect();
     let expected = [
@@ -206,7 +206,7 @@ fn errors_say_where() {
     );
     assert_eq!(
         read("vim.keymap.set('n', '<A-j>', 'j')").problems,
-        ["There's no key <A-j>"]
+        ["notes.lua:1: There's no key <A-j>"]
     );
     assert!(error("vim.x.y = 1").starts_with("notes.lua:1: attempt to index"));
     assert!(error("local = 3").starts_with("notes.lua:1: "));

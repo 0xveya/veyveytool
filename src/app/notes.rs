@@ -1,6 +1,6 @@
 //! The text box of every note, with Vim's keys if they're on.
 mod finder;
-mod keys;
+pub(super) mod keys;
 mod links;
 mod suggest;
 
@@ -115,10 +115,10 @@ pub(super) struct NoteEditors {
 }
 
 impl NoteEditors {
-    pub(super) fn new(settings: NoteSettings) -> Self {
+    pub(super) fn new(settings: NoteSettings, keys: keys::NoteKeys) -> Self {
         Self {
             settings,
-            keys: keys::NoteKeys::new(),
+            keys,
             editors: HashMap::new(),
             suggest: None,
             jump: None,

@@ -18,6 +18,9 @@ since your build.
 - Workspaces in `init.lua`, with panes in columns or from a share code:
   `vt.workspaces.Malenia = { game = "elden-ring", panes = { { "player/stats",
   "notes" }, { "target/target-health" } } }`. Notes you write there are kept.
+- Vim's keys for notes can be in `init.lua` as well, in the words Neovim has:
+  `vim.keymap.set("i", "jk", "<Esc>")`. Your `notes.lua` still works, is read
+  after it, and counts as soon as you save it.
 
 ## 0.7.9 — 2026-12-31
 

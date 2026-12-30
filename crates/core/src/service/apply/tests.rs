@@ -10,6 +10,7 @@ use veyveytool_games::eldenring::flask;
 fn detached(game: Game) -> State {
     State {
         damage: None,
+        layer: Default::default(),
         fights: Default::default(),
         camera: None,
         camera_unsaved: None,
@@ -27,7 +28,6 @@ fn detached(game: Game) -> State {
         map_last_poll: None,
         startup_spawn_modified: None,
         presets_modified: [None; 4],
-        layer: Default::default(),
     }
 }
 

@@ -2,43 +2,44 @@
 mod shape;
 mod state;
 
-use state::{Place, State, nothing, place, unknown};
+use state::{State, nothing, unknown};
 use std::rc::Rc;
 use veyveytool_core::{config::Layer, settings::Part};
 use veyveytool_lua::{
-    Runtime, describe,
+    Place, describe,
     mlua::{self, Table, Value},
+    place,
 };
+pub use veyveytool_lua::{Runtime, mlua::Error};
 
-/// What `init.lua` says.
+/// What files like `init.lua` say.
 pub struct Script {
     state: Rc<State>,
-    /// What's wrong in it. The rest counts.
-    pub problems: Vec<String>,
+    lua: Rc<Runtime>,
 }
 
 impl Script {
-    /// Runs a file that can set `parts`. What comes before a mistake counts, and
-    /// it fails only if nothing of the file could be run.
-    pub fn read(name: &str, source: &str, parts: Vec<Part>) -> Result<Self, String> {
+    /// For files that can set `parts`.
+    pub fn new(lua: Rc<Runtime>, parts: Vec<Part>) -> mlua::Result<Self> {
         let state = Rc::new(State::new(parts));
-        state.add_source(name, source);
-        let run = || {
-            let lua = Runtime::new()?;
-            add(&lua, &state)?;
-            let file = lua.load(name, source)?;
-            let error = lua.call::<()>(&file, ()).err();
-            // They're gone with the runtime.
-            state.read_lists();
-            Ok(error)
-        };
-        let error = run().map_err(|error: mlua::Error| describe(&error, name))?;
-        let mut problems = state.take_problems();
-        problems.extend(error.map(|error| describe(&error, name)));
-        Ok(Self { state, problems })
+        add(&lua, &state)?;
+        Ok(Self { state, lua })
     }
 
-    /// The settings it sets.
+    /// Runs a file and gives back what's wrong in it. The rest counts, and what
+    /// comes before a mistake that ends it. It fails if nothing was run.
+    pub fn run(&self, name: &str, source: &str) -> Result<Vec<String>, String> {
+        self.state.add_source(name, source);
+        let file = self.lua.load(name, source);
+        let file = file.map_err(|error| describe(&error, name))?;
+        let error = self.lua.call::<()>(&file, ()).err();
+        self.state.read_lists();
+        let mut problems = self.state.take_problems();
+        problems.extend(error.map(|error| describe(&error, name)));
+        Ok(problems)
+    }
+
+    /// The settings that were set.
     pub fn layer(&self) -> Layer {
         self.state.layer()
     }

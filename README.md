@@ -172,6 +172,8 @@ vt.workspaces.Malenia = {
     game = "elden-ring",
     panes = { { "player/stats", "notes" }, { "target/target-health" } },
 }
+
+vim.keymap.set("i", "jk", "<Esc>") -- in notes, as in Neovim
 ```
 
 Every file is there by its name, with `_` for `-`. The app never writes what's

@@ -7,13 +7,26 @@ fn all() -> Vec<Part> {
     parts.map(|part| part.as_new()).collect()
 }
 
-fn read(source: &str) -> Script {
-    let parts = all();
-    Script::read("init.lua", source, parts).unwrap()
+struct Read {
+    layer: Layer,
+    problems: Vec<String>,
 }
 
-fn part(script: &Script, name: &str) -> String {
-    let layer = script.layer();
+fn new() -> Script {
+    Script::new(Rc::new(Runtime::new().unwrap()), all()).unwrap()
+}
+
+fn read(source: &str) -> Read {
+    let script = new();
+    let problems = script.run("init.lua", source).unwrap();
+    Read {
+        layer: script.layer(),
+        problems,
+    }
+}
+
+fn part(script: &Read, name: &str) -> String {
+    let layer = &script.layer;
     let part = layer.part(name).cloned().unwrap_or_else(Settings::new);
     part.to_string().trim().to_owned()
 }
@@ -55,7 +68,7 @@ fn settings_have_the_names_of_the_files() {
         part(&script, "sidebar"),
         "hidden = [\"map\", \"attach-options\"]"
     );
-    assert_eq!(script.layer().place("hits.apart-ms"), Some("init.lua:2"));
+    assert_eq!(script.layer.place("hits.apart-ms"), Some("init.lua:2"));
 }
 
 #[test]
@@ -131,10 +144,7 @@ fn what_comes_before_an_error_counts() {
         "{:?}",
         script.problems
     );
-    let parts = all();
-    let error = Script::read("init.lua", "vt.hits.splits = = 1", parts)
-        .err()
-        .unwrap();
+    let error = new().run("init.lua", "vt.hits.splits = = 1").unwrap_err();
     assert!(error.starts_with("init.lua:1: "), "{error}");
 }
 
@@ -157,4 +167,18 @@ fn every_setting_has_a_name_and_takes_its_own_value() {
             assert_eq!(&taken, value, "{}: {name}", part.file);
         }
     }
+}
+
+#[test]
+fn a_second_file_goes_on_from_the_first() {
+    let script = new();
+    let set = "local step = 5\nvt.hits.apart_ms = 100 * step";
+    assert!(script.run("init.lua", set).unwrap().is_empty());
+    let more = "\nvt.hits.apart_ms = vt.hits.apart_ms + 1\nvt.hitz = 1";
+    let problems = script.run("notes.lua", more).unwrap();
+    assert!(problems[0].starts_with("notes.lua:3: "), "{problems:?}");
+    let layer = script.layer();
+    assert_eq!(layer.place("hits.apart-ms"), Some("notes.lua:2"));
+    let set = layer.part("hits").unwrap()["apart-ms"].as_integer();
+    assert_eq!(set, Some(501));
 }
