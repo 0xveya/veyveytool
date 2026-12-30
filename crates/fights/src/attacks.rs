@@ -779,12 +779,15 @@ mod tests {
 
     #[test]
     fn a_weapon_does_not_hit_long_after_its_swing() {
-        let moves = moves();
-        // The boss does the same again after a stagger, without having picked an act.
-        let animations = [(0, -1), (0, 3000), (20, 8000), (30, 3000)];
-        let (events, uses) = events(&animations, &[(40, 10)]);
+        // The last swing of the second one has the attack of the first one, but isn't known.
+        let moves = Moves::new([
+            (3000, vec![window(0.9, 1.1, 10)]),
+            (3001, vec![window(1., 1.2, 11)]),
+        ]);
+        let animations = [(0, -1), (0, 3000), (20, -1), (20, 3001)];
+        let (events, uses) = events(&animations, &[(35, 10)]);
         let tried = tried(fight(&events, &uses), |_| Some(&moves));
-        assert_eq!(tried[0].struck, []);
+        assert_eq!(hits(&tried), [vec![], vec![(0, 0, 100)]]);
     }
 
     #[test]
