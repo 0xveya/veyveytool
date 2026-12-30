@@ -32,7 +32,9 @@ impl Moment {
             act: strat.act,
         };
         let story = &entry.story;
-        let is_it = |one: &uses::Use| one.at == strat.at && story.act(one) == Some(act);
+        // It was the first attack that was known then, and more can be by now.
+        let begins = |one: &uses::Use| one.attacks().any(|played| played.at == strat.at);
+        let is_it = |one: &uses::Use| story.act(one) == Some(act) && begins(one);
         Some(Self {
             fight: entry.id,
             place: story.uses.iter().position(is_it)?,
@@ -250,6 +252,27 @@ mod tests {
             }
         );
         // It finds back to where it came from.
+        assert_eq!(Moment::of(&strat, &book), Some(moment));
+    }
+
+    #[test]
+    fn a_strat_is_found_when_the_combo_turns_out_to_begin_earlier() {
+        let book = book_of(&[&[
+            (10, Does::Pick(1, 7)),
+            (10, Does::Plays(1, 3000)),
+            (30, Does::Pick(1, 7)),
+            (30, Does::Plays(1, 3001)),
+            (38, Does::Plays(1, 3002)),
+            (50, Does::Plays(1, 0)),
+        ]]);
+        let (_, outcomes) = attacks::list(&book, &Scope::default(), &HashMap::new(), &[]);
+        let moment = Moment {
+            fight: book.entries[0].id,
+            place: 1,
+        };
+        let (mut strat, _) = moment.strat(&book, &outcomes).unwrap();
+        // From when 3001 wasn't known to be an attack.
+        strat.at = book.entries[0].story.uses[1].animations[1].at;
         assert_eq!(Moment::of(&strat, &book), Some(moment));
     }
 

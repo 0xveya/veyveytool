@@ -122,6 +122,8 @@ since your build.
   Boss stats, also when you always ended that punish with one.
 - An attack that a boss picked and never began, as it was staggered or fell first, no longer
   counts for what it does next in Boss stats.
+- Strats of 0.7.1 and older still lead to their fight when Boss stats now knows of an attack
+  that came before the first one of the strat.
 - Boss stats knows how far the attacks of a later phase reach, so they no longer count as
   close when you were too far away for them. So far it only knew that for attacks that look
   different than in the first phase.
