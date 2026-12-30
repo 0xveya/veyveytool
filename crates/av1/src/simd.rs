@@ -22,7 +22,7 @@ const CAP_SSSE3: u8 = 1 << 1;
 #[cfg(target_arch = "x86_64")]
 const CAP_SSE41: u8 = 1 << 2;
 #[cfg(target_arch = "x86_64")]
-const CAP_BMI2_LZCNT: u8 = 1 << 3;
+const CAP_AVX2_BMI2: u8 = 1 << 3;
 
 #[cfg(target_arch = "x86_64")]
 static CPU_CAPS: AtomicU8 = AtomicU8::new(0);
@@ -38,11 +38,12 @@ fn init_cpu_caps() -> u8 {
     if is_x86_feature_detected!("sse4.1") {
         caps |= CAP_SSE41;
     }
-    if is_x86_feature_detected!("bmi1")
+    if is_x86_feature_detected!("avx2")
+        && is_x86_feature_detected!("bmi1")
         && is_x86_feature_detected!("bmi2")
         && is_x86_feature_detected!("lzcnt")
     {
-        caps |= CAP_BMI2_LZCNT;
+        caps |= CAP_AVX2_BMI2;
     }
     CPU_CAPS.store(caps, Ordering::Relaxed);
     caps
@@ -56,7 +57,7 @@ fn cpu_caps() -> u8 {
 }
 
 // ============================================================================
-// MSAC symbol decode (SSE2 / BMI2+LZCNT on x86-64)
+// MSAC symbol decode (SSE2 / AVX2+BMI2+LZCNT on x86-64)
 // ============================================================================
 
 #[inline(always)]
@@ -64,8 +65,8 @@ pub(crate) fn msac_decode_symbol_adapt4(s: &mut MsacContext, cdf: &mut [u16], n_
     #[cfg(target_arch = "x86_64")]
     {
         if cdf.len() >= 4 && n_symbols < 4 {
-            if (cpu_caps() & CAP_BMI2_LZCNT) != 0 {
-                // SAFETY: BMI1+BMI2+LZCNT+SSE2 verified; `cdf.len() >= 4` and `n_symbols < 4`.
+            if (cpu_caps() & CAP_AVX2_BMI2) != 0 {
+                // SAFETY: AVX2+BMI1+BMI2+LZCNT verified; `cdf.len() >= 4` and `n_symbols < 4`.
                 return unsafe { x86::msac_decode_symbol_adapt4_bmi2(s, cdf, n_symbols) };
             }
             // SAFETY: x86-64 guarantees SSE2; `cdf.len() >= 4` and `n_symbols < 4`.
@@ -80,8 +81,8 @@ pub(crate) fn msac_decode_symbol_adapt8(s: &mut MsacContext, cdf: &mut [u16], n_
     #[cfg(target_arch = "x86_64")]
     {
         if cdf.len() >= 8 && n_symbols < 8 {
-            if (cpu_caps() & CAP_BMI2_LZCNT) != 0 {
-                // SAFETY: BMI1+BMI2+LZCNT+SSE2 verified; `cdf.len() >= 8` and `n_symbols < 8`.
+            if (cpu_caps() & CAP_AVX2_BMI2) != 0 {
+                // SAFETY: AVX2+BMI1+BMI2+LZCNT verified; `cdf.len() >= 8` and `n_symbols < 8`.
                 return unsafe { x86::msac_decode_symbol_adapt8_bmi2(s, cdf, n_symbols) };
             }
             // SAFETY: x86-64 guarantees SSE2; `cdf.len() >= 8` and `n_symbols < 8`.
@@ -100,8 +101,8 @@ pub(crate) fn msac_decode_symbol_adapt16(
     #[cfg(target_arch = "x86_64")]
     {
         if cdf.len() >= 16 && n_symbols < 16 {
-            if (cpu_caps() & CAP_BMI2_LZCNT) != 0 {
-                // SAFETY: BMI1+BMI2+LZCNT+SSE2 verified; `cdf.len() >= 16` and `n_symbols < 16`.
+            if (cpu_caps() & CAP_AVX2_BMI2) != 0 {
+                // SAFETY: AVX2+BMI1+BMI2+LZCNT verified; `cdf.len() >= 16` and `n_symbols < 16`.
                 return unsafe { x86::msac_decode_symbol_adapt16_bmi2(s, cdf, n_symbols) };
             }
             // SAFETY: x86-64 guarantees SSE2; `cdf.len() >= 16` and `n_symbols < 16`.
@@ -115,8 +116,8 @@ pub(crate) fn msac_decode_symbol_adapt16(
 pub(crate) fn msac_decode_hi_tok(s: &mut MsacContext, cdf: &mut [u16; 4]) -> u8 {
     #[cfg(target_arch = "x86_64")]
     {
-        if (cpu_caps() & CAP_BMI2_LZCNT) != 0 {
-            // SAFETY: BMI1+BMI2+LZCNT+SSE2 verified; `cdf` is `[u16; 4]` (8 bytes).
+        if (cpu_caps() & CAP_AVX2_BMI2) != 0 {
+            // SAFETY: AVX2+BMI1+BMI2+LZCNT verified; `cdf` is `[u16; 4]` (8 bytes).
             return unsafe { x86::msac_decode_hi_tok_bmi2(s, cdf) };
         }
         // SAFETY: x86-64 guarantees SSE2; `cdf` is `[u16; 4]` (8 bytes).
@@ -437,15 +438,16 @@ pub(crate) fn cdef_find_dir_scalar(
 // Deblocking loop filter (SSE4.1 on x86-64 + portable scalar fallback)
 // ============================================================================
 
-fn check_lf_bounds(
+fn check_lf_bounds_n(
     len: usize,
     base_off: usize,
     stridea: isize,
     strideb: isize,
     min_b: isize,
     max_b: isize,
+    n_lines: isize,
 ) -> bool {
-    for idx in [0isize, 3] {
+    for idx in [0isize, n_lines - 1] {
         let Some(row_off) = base_off.checked_add_signed(idx * stridea) else {
             return false;
         };
@@ -462,7 +464,7 @@ fn check_lf_bounds(
 }
 
 #[inline]
-pub(crate) fn loop_filter_8bit(
+pub(crate) fn loop_filter_8bit_n(
     plane: &mut [u8],
     base_off: usize,
     e: u8,
@@ -471,6 +473,7 @@ pub(crate) fn loop_filter_8bit(
     stridea: isize,
     strideb: isize,
     wd: i32,
+    wide8: bool,
 ) {
     let (min_b, max_b): (isize, isize) = if wd >= 16 {
         (-7, 6)
@@ -481,24 +484,60 @@ pub(crate) fn loop_filter_8bit(
     } else {
         (-2, 1)
     };
-    assert!(check_lf_bounds(
+    let n_lines = if wide8 { 8 } else { 4 };
+    assert!(check_lf_bounds_n(
         plane.len(),
         base_off,
         stridea,
         strideb,
         min_b,
-        max_b
+        max_b,
+        n_lines
     ));
     #[cfg(target_arch = "x86_64")]
     if (stridea == 1 || strideb == 1) && (cpu_caps() & CAP_SSE41) != 0 {
-        // SAFETY: SSE4.1 checked at runtime; `check_lf_bounds` verified all 4 lines across
-        // `[min_b..=max_b]` are strictly within `plane`.
-        unsafe {
-            x86::loop_filter_sse41(plane, base_off, e, i, h, stridea, strideb, wd);
+        if wide8 {
+            // SAFETY: SSE4.1 checked at runtime; `check_lf_bounds_n` verified all 8 lines
+            // across `[min_b..=max_b]` are strictly within `plane`.
+            unsafe {
+                x86::loop_filter_sse41_8(plane, base_off, e, i, h, stridea, strideb, wd);
+            }
+        } else {
+            // SAFETY: SSE4.1 checked at runtime; `check_lf_bounds_n` verified all 4 lines
+            // across `[min_b..=max_b]` are strictly within `plane`.
+            unsafe {
+                x86::loop_filter_sse41(plane, base_off, e, i, h, stridea, strideb, wd);
+            }
         }
         return;
     }
     loop_filter_scalar(plane, base_off, e, i, h, stridea, strideb, wd);
+    if wide8 {
+        loop_filter_scalar(
+            plane,
+            base_off.wrapping_add_signed(4 * stridea),
+            e,
+            i,
+            h,
+            stridea,
+            strideb,
+            wd,
+        );
+    }
+}
+
+#[inline]
+pub(crate) fn loop_filter_8bit(
+    plane: &mut [u8],
+    base_off: usize,
+    e: u8,
+    i: u8,
+    h: u8,
+    stridea: isize,
+    strideb: isize,
+    wd: i32,
+) {
+    loop_filter_8bit_n(plane, base_off, e, i, h, stridea, strideb, wd, false);
 }
 
 pub(crate) fn loop_filter_scalar(
@@ -1170,19 +1209,33 @@ mod x86 {
         t
     };
 
+    static CDF_BIAS: [[i16; 8]; 8] = {
+        let mut t = [[0i16; 8]; 8];
+        let mut r = 0;
+        while r < 8 {
+            let b = (0x8000u16 | ((1u16 << r) - 1)) as i16;
+            let mut i = 0;
+            while i < 8 {
+                t[r][i] = b;
+                i += 1;
+            }
+            r += 1;
+        }
+        t
+    };
+
     #[inline(always)]
-    #[target_feature(enable = "sse2")]
+    #[target_feature(enable = "avx2")]
     fn update_cdf_vec(cdf_v: __m128i, gt_mask: __m128i, active: __m128i, rate: u16) -> __m128i {
         let rate_v = _mm_cvtsi32_si128(i32::from(rate));
-        let bias = _mm_and_si128(
-            gt_mask,
-            _mm_set1_epi16((0x8000u16 | ((1u16 << rate) - 1)) as i16),
-        );
+        // SAFETY: `rate` is in `4..=7 < 8`.
+        let bias_v = unsafe { _mm_loadu_si128(CDF_BIAS[(rate & 7) as usize].as_ptr().cast()) };
+        let bias = _mm_and_si128(gt_mask, bias_v);
         let delta = _mm_and_si128(_mm_sra_epi16(_mm_add_epi16(cdf_v, bias), rate_v), active);
         _mm_sub_epi16(cdf_v, delta)
     }
 
-    #[target_feature(enable = "sse2,bmi1,bmi2,lzcnt")]
+    #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt")]
     pub(super) unsafe fn msac_decode_symbol_adapt4_bmi2(
         s: &mut MsacContext,
         cdf: &mut [u16],
@@ -1206,13 +1259,13 @@ mod x86 {
 
         let gt_mask = _mm_cmpgt_epi16(v_b, c_v);
         let v64 = (_mm_cvtsi128_si64(v_b) as u64) ^ 0x8000_8000_8000_8000u64;
-        let u64_v = (v64 << 16) | u64::from(rng as u16);
+        let uv = (v64 << 16) | u64::from(rng as u16);
 
         let inv_mask = (!_mm_movemask_epi8(gt_mask)) as u32;
         let tz = inv_mask.trailing_zeros();
-        let sh = (tz & !1) << 3;
-        let v = ((v64 >> sh) & 0xffff) as u32;
-        let u = ((u64_v >> sh) & 0xffff) as u32;
+        let pair = (uv >> ((tz & !1) << 3)) as u32;
+        let u = pair & 0xffff;
+        let v = pair >> 16;
 
         let new_rng = u - v;
         let d = (new_rng.leading_zeros() as i32) - 16;
@@ -1241,7 +1294,7 @@ mod x86 {
         (tz >> 1) as u8
     }
 
-    #[target_feature(enable = "sse2,bmi1,bmi2,lzcnt")]
+    #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt")]
     pub(super) unsafe fn msac_decode_symbol_adapt8_bmi2(
         s: &mut MsacContext,
         cdf: &mut [u16],
@@ -1267,13 +1320,13 @@ mod x86 {
         let v_lo = (_mm_cvtsi128_si64(v_b) as u64) ^ 0x8000_8000_8000_8000u64;
         let v_hi = (_mm_cvtsi128_si64(_mm_srli_si128::<8>(v_b)) as u64) ^ 0x8000_8000_8000_8000u64;
         let v128 = (u128::from(v_hi) << 64) | u128::from(v_lo);
-        let u128_v = (v128 << 16) | u128::from(rng as u16);
+        let uv128 = (v128 << 16) | u128::from(rng as u16);
 
         let inv_mask = (!_mm_movemask_epi8(gt_mask)) as u32;
         let tz = inv_mask.trailing_zeros();
-        let sh = (tz & !1) << 3;
-        let v = ((v128 >> sh) & 0xffff) as u32;
-        let u = ((u128_v >> sh) & 0xffff) as u32;
+        let pair = (uv128 >> ((tz & !1) << 3)) as u32;
+        let u = pair & 0xffff;
+        let v = pair >> 16;
 
         let new_rng = u - v;
         let d = (new_rng.leading_zeros() as i32) - 16;
@@ -1302,7 +1355,7 @@ mod x86 {
         (tz >> 1) as u8
     }
 
-    #[target_feature(enable = "sse2,bmi1,bmi2,lzcnt")]
+    #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt")]
     pub(super) unsafe fn msac_decode_symbol_adapt16_bmi2(
         s: &mut MsacContext,
         cdf: &mut [u16],
@@ -1392,7 +1445,7 @@ mod x86 {
         val as u8
     }
 
-    #[target_feature(enable = "sse2,bmi1,bmi2,lzcnt")]
+    #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt")]
     pub(super) unsafe fn msac_decode_hi_tok_bmi2(s: &mut MsacContext, cdf: &mut [u16; 4]) -> u8 {
         // SAFETY: `cdf` is `[u16; 4]` (8 bytes).
         let mut cdf_v = unsafe { _mm_loadl_epi64(cdf.as_ptr().cast()) };
@@ -1418,13 +1471,13 @@ mod x86 {
 
             let gt_mask = _mm_cmpgt_epi16(v_b, c_v);
             let v64 = (_mm_cvtsi128_si64(v_b) as u64) ^ 0x8000_8000_8000_8000u64;
-            let u64_v = (v64 << 16) | u64::from(rng as u16);
+            let uv = (v64 << 16) | u64::from(rng as u16);
 
             let inv_mask = (!_mm_movemask_epi8(gt_mask)) as u32;
             let tz = inv_mask.trailing_zeros();
-            let sh = (tz & !1) << 3;
-            let v = ((v64 >> sh) & 0xffff) as u32;
-            let u = ((u64_v >> sh) & 0xffff) as u32;
+            let pair = (uv >> ((tz & !1) << 3)) as u32;
+            let u = pair & 0xffff;
+            let v = pair >> 16;
 
             let new_rng = u - v;
             let d = (new_rng.leading_zeros() as i32) - 16;
@@ -2679,7 +2732,7 @@ mod x86 {
 
     #[inline(always)]
     #[target_feature(enable = "sse4.1")]
-    fn lf_core_4<F: FnMut(&mut [__m128i; 14])>(
+    fn lf_core<const WIDE8: bool, F: FnMut(&mut [__m128i; 14])>(
         px: &mut [__m128i; 14],
         e: u8,
         i: u8,
@@ -2687,6 +2740,7 @@ mod x86 {
         wd: i32,
         mut load_outer: F,
     ) -> (usize, usize) {
+        let lane_mask = if WIDE8 { !0i32 } else { 0xff };
         let ev = _mm_set1_epi16(i16::from(e));
         let iv = _mm_set1_epi16(i16::from(i));
         let hv = _mm_set1_epi16(i16::from(h));
@@ -2733,7 +2787,7 @@ mod x86 {
             }
         }
 
-        if (_mm_movemask_epi8(fm) & 0xff) == 0 {
+        if (_mm_movemask_epi8(fm) & lane_mask) == 0 {
             return (0, 0);
         }
 
@@ -2757,7 +2811,7 @@ mod x86 {
                     ),
                 );
             }
-            if wd >= 16 && (_mm_movemask_epi8(_mm_and_si128(fm, flat8in)) & 0xff) != 0 {
+            if wd >= 16 && (_mm_movemask_epi8(_mm_and_si128(fm, flat8in)) & lane_mask) != 0 {
                 load_outer(px);
                 let (p6, p5, p4) = (px[0], px[1], px[2]);
                 let (q4, q5, q6) = (px[11], px[12], px[13]);
@@ -2800,7 +2854,7 @@ mod x86 {
         let mut out = *px;
         let (mut lo_idx, mut hi_idx) = (5usize, 9usize);
 
-        if (_mm_movemask_epi8(narrow) & 0xff) != 0 {
+        if (_mm_movemask_epi8(narrow) & lane_mask) != 0 {
             let hev = _mm_or_si128(_mm_cmpgt_epi16(d_p1p0, hv), _mm_cmpgt_epi16(d_q1q0, hv));
             let f_hev = _mm_and_si128(hev, lf_clip_diff(_mm_sub_epi16(p1, q1)));
             let q0_m_p0 = _mm_sub_epi16(q0, p0);
@@ -2820,7 +2874,7 @@ mod x86 {
             out[8] = _mm_blendv_epi8(out[8], lf_clip_u8(_mm_sub_epi16(q1, fo)), no_hev);
         }
 
-        if (_mm_movemask_epi8(wide6) & 0xff) != 0 {
+        if (_mm_movemask_epi8(wide6) & lane_mask) != 0 {
             let (p2, q2) = (px[4], px[9]);
             let rnd = _mm_set1_epi16(4);
             let s_base = _mm_add_epi16(
@@ -2849,7 +2903,7 @@ mod x86 {
             out[8] = _mm_blendv_epi8(out[8], _mm_srai_epi16(s, 3), wide6);
         }
 
-        if (_mm_movemask_epi8(wide8) & 0xff) != 0 {
+        if (_mm_movemask_epi8(wide8) & lane_mask) != 0 {
             let (p3, p2, q2, q3) = (px[3], px[4], px[9], px[10]);
             let rnd = _mm_set1_epi16(4);
             let mut s = _mm_add_epi16(
@@ -2892,7 +2946,7 @@ mod x86 {
             hi_idx = hi_idx.max(10);
         }
 
-        if (_mm_movemask_epi8(wide16) & 0xff) != 0 {
+        if (_mm_movemask_epi8(wide16) & lane_mask) != 0 {
             let (p6, p5, p4, p3, p2) = (px[0], px[1], px[2], px[3], px[4]);
             let (q2, q3, q4, q5, q6) = (px[9], px[10], px[11], px[12], px[13]);
             let rnd = _mm_set1_epi16(8);
@@ -2971,6 +3025,75 @@ mod x86 {
     }
 
     #[target_feature(enable = "sse4.1")]
+    pub(super) unsafe fn loop_filter_sse41_8(
+        plane: &mut [u8],
+        base_off: usize,
+        e: u8,
+        i: u8,
+        h: u8,
+        stridea: isize,
+        strideb: isize,
+        wd: i32,
+    ) {
+        if stridea != 1 {
+            // SAFETY: caller verified 8 rows in bounds; split into two 4-row passes.
+            unsafe {
+                loop_filter_sse41(plane, base_off, e, i, h, stridea, strideb, wd);
+                loop_filter_sse41(
+                    plane,
+                    base_off.wrapping_add_signed(4 * stridea),
+                    e,
+                    i,
+                    h,
+                    stridea,
+                    strideb,
+                    wd,
+                );
+            }
+            return;
+        }
+        let zero = _mm_setzero_si128();
+        let mut px = [zero; 14];
+        let base_ptr = plane.as_mut_ptr();
+        // SAFETY: caller verified `[min_b..=max_b]` x 8 contiguous bytes are within `plane`.
+        let load8 = |b: isize| unsafe {
+            let p = base_ptr.add(base_off.wrapping_add_signed(b * strideb));
+            _mm_cvtepu8_epi16(_mm_loadl_epi64(p.cast()))
+        };
+        px[5] = load8(-2);
+        px[6] = load8(-1);
+        px[7] = load8(0);
+        px[8] = load8(1);
+        if wd > 4 {
+            px[4] = load8(-3);
+            px[9] = load8(2);
+            if wd > 6 {
+                px[3] = load8(-4);
+                px[10] = load8(3);
+            }
+        }
+        let (lo, hi) = lf_core::<true, _>(&mut px, e, i, h, wd, |px| {
+            px[0] = load8(-7);
+            px[1] = load8(-6);
+            px[2] = load8(-5);
+            px[11] = load8(4);
+            px[12] = load8(5);
+            px[13] = load8(6);
+        });
+        if lo < hi {
+            for k in lo..hi {
+                let b = k as isize - 7;
+                let packed = _mm_packus_epi16(px[k], px[k]);
+                // SAFETY: `b` is within `[min_b..=max_b]`, verified in bounds for 8 bytes.
+                unsafe {
+                    let p = base_ptr.add(base_off.wrapping_add_signed(b * strideb));
+                    _mm_storel_epi64(p.cast(), packed);
+                }
+            }
+        }
+    }
+
+    #[target_feature(enable = "sse4.1")]
     pub(super) unsafe fn loop_filter_sse41(
         plane: &mut [u8],
         base_off: usize,
@@ -3004,7 +3127,7 @@ mod x86 {
                 }
             }
 
-            let (lo, hi) = lf_core_4(&mut px, e, i, h, wd, |px| {
+            let (lo, hi) = lf_core::<false, _>(&mut px, e, i, h, wd, |px| {
                 px[0] = load4(-7);
                 px[1] = load4(-6);
                 px[2] = load4(-5);
@@ -3047,7 +3170,7 @@ mod x86 {
                 px[7] = _mm_cvtepu8_epi16(_mm_srli_si128::<8>(c));
                 px[8] = _mm_cvtepu8_epi16(_mm_srli_si128::<12>(c));
 
-                let (lo, hi) = lf_core_4(&mut px, e, i, h, wd, |_| {});
+                let (lo, hi) = lf_core::<false, _>(&mut px, e, i, h, wd, |_| {});
                 if lo < hi {
                     let p56 = _mm_packus_epi16(px[5], px[6]);
                     let p78 = _mm_packus_epi16(px[7], px[8]);
@@ -3095,7 +3218,7 @@ mod x86 {
                 px[9] = _mm_cvtepu8_epi16(_mm_srli_si128::<8>(c47));
                 px[10] = _mm_cvtepu8_epi16(_mm_srli_si128::<12>(c47));
 
-                let (lo, hi) = lf_core_4(&mut px, e, i, h, wd, |_| {});
+                let (lo, hi) = lf_core::<false, _>(&mut px, e, i, h, wd, |_| {});
                 if lo < hi {
                     if lo == 5 && hi == 9 {
                         let p56 = _mm_packus_epi16(px[5], px[6]);
@@ -3163,7 +3286,7 @@ mod x86 {
                 px[9] = _mm_cvtepu8_epi16(_mm_srli_si128::<8>(c47));
                 px[10] = _mm_cvtepu8_epi16(_mm_srli_si128::<12>(c47));
 
-                let (lo, hi) = lf_core_4(&mut px, e, i, h, wd, |px| {
+                let (lo, hi) = lf_core::<false, _>(&mut px, e, i, h, wd, |px| {
                     // SAFETY: caller verified `[-7..=6]` on all 4 rows.
                     let ld_l = |r: usize| unsafe {
                         _mm_cvtsi32_si128(
@@ -3480,8 +3603,20 @@ mod tests {
                     let i = (next() % 64) as u8;
                     let h = (next() % 4) as u8;
                     let off = 12 * 32 + 12;
-                    loop_filter_8bit(&mut a, off, e, i, h, stridea, strideb, wd);
+                    loop_filter_8bit_n(&mut a, off, e, i, h, stridea, strideb, wd, case & 1 == 0);
                     loop_filter_scalar(&mut b, off, e, i, h, stridea, strideb, wd);
+                    if case & 1 == 0 {
+                        loop_filter_scalar(
+                            &mut b,
+                            off.wrapping_add_signed(4 * stridea),
+                            e,
+                            i,
+                            h,
+                            stridea,
+                            strideb,
+                            wd,
+                        );
+                    }
                     assert_eq!(
                         a, b,
                         "loop_filter mismatch wd={wd} sa={stridea} sb={strideb} case={case} e={e} i={i} h={h}"

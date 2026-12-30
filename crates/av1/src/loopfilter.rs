@@ -368,35 +368,53 @@ fn loop_filter_sb128_rust<BD: BitDepth, const HV: usize, const YUV: usize>(
         let mut dst_off = dst.offset;
         let mut lvl_off = lvl.offset;
         let mut xy = 1u32;
+        let wd_for = |bit: u32| -> c_int {
+            match yuv {
+                YUV::Y => {
+                    let idx = if vmask[2] & bit != 0 {
+                        2
+                    } else {
+                        (vmask[1] & bit != 0) as c_int
+                    };
+                    4 << idx
+                }
+                YUV::UV => {
+                    let idx = (vmask[1] & bit != 0) as c_int;
+                    4 + 2 * idx
+                }
+            }
+        };
+        let lvl_for = |off: usize| -> u8 {
+            let l = lvl_slice[off];
+            if l != 0 {
+                l
+            } else {
+                lvl_slice[off - 4 * b4_strideb]
+            }
+        };
         while vm & !xy.wrapping_sub(1) != 0 {
             if vm & xy != 0 {
-                let l = lvl_slice[lvl_off];
-                let l = if l != 0 {
-                    l
-                } else {
-                    lvl_slice[lvl_off - 4 * b4_strideb]
-                };
+                let l = lvl_for(lvl_off);
                 if l != 0 {
                     let h = l >> 4;
                     let e = lut.0.e[l as usize];
                     let i = lut.0.i[l as usize];
-                    let idx = match yuv {
-                        YUV::Y => {
-                            let idx = if vmask[2] & xy != 0 {
-                                2
-                            } else {
-                                (vmask[1] & xy != 0) as c_int
-                            };
-                            4 << idx
-                        }
-                        YUV::UV => {
-                            let idx = (vmask[1] & xy != 0) as c_int;
-                            4 + 2 * idx
-                        }
-                    };
-                    crate::simd::loop_filter_8bit(
-                        &mut plane, dst_off, e, i, h, stridea, strideb, idx,
+                    let wd = wd_for(xy);
+                    let xy2 = xy << 1;
+                    let can_pair = stridea == 1
+                        && xy2 != 0
+                        && (vm & xy2) != 0
+                        && lvl_for(lvl_off + 4 * b4_stridea) == l
+                        && wd_for(xy2) == wd;
+                    crate::simd::loop_filter_8bit_n(
+                        &mut plane, dst_off, e, i, h, stridea, strideb, wd, can_pair,
                     );
+                    if can_pair {
+                        xy <<= 2;
+                        dst_off = dst_off.wrapping_add_signed(8 * stridea);
+                        lvl_off += 8 * b4_stridea;
+                        continue;
+                    }
                 }
             }
             xy <<= 1;
