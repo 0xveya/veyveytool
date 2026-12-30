@@ -130,8 +130,8 @@ pub(crate) struct Node {
     pub label: Option<SharedString>,
     /// Keeps the mouse from what is below.
     pub occludes: bool,
-    /// Where the layout has it.
-    pub layout: Option<taffy::NodeId>,
+    /// Its number in the layout.
+    pub layout: usize,
     /// The text of a [`Kind::Text`] in the layout.
     pub text: usize,
     /// Its place among what reacts to the mouse or keyboard.
@@ -188,7 +188,7 @@ impl Div {
             role: None,
             label: None,
             occludes: false,
-            layout: None,
+            layout: 0,
             text: 0,
             target: None,
             rect: Rect::default(),

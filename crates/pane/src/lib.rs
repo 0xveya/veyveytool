@@ -12,6 +12,7 @@
 mod app;
 mod element;
 mod frame;
+mod layout;
 mod style;
 mod task;
 mod text;

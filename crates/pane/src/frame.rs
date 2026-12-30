@@ -1,15 +1,15 @@
-//! From the elements of a frame to its shapes: resolves animations, has taffy
-//! lay everything out, finds what the mouse is on and then paints.
+//! From the elements of a frame to its shapes: resolves animations, lays
+//! everything out, finds what the mouse is on and then paints.
 use crate::app::{App, FocusHandle, Window};
 use crate::element::{
     AnyView, ClickEvent, Div, ElementId, Handler, KeyDownEvent, Kind, Node, ScrollHandle,
     SharedString,
 };
+use crate::layout::{BOTTOM, TOP, Tree};
 use crate::style::Overflow;
 use crate::text::{Block, GOLDEN};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-use taffy::prelude::{AvailableSpace, NodeId, TaffyMinContent, TaffyTree};
 use veyveytool_pane_canvas::{
     Background, Blurred, Item, Path, Pixels, Point, Rect, Rgba, Shape, px, snap,
 };
@@ -176,7 +176,7 @@ struct Look {
 
 /// Lays out one frame.
 struct Layout {
-    tree: TaffyTree<usize>,
+    tree: Tree,
     blocks: Vec<Block>,
     scale: f32,
 }
@@ -230,10 +230,7 @@ impl Window {
         };
         if let Some(root) = self.root.clone() {
             let mut root = root.0.draw(self, cx);
-            let space = taffy::Size {
-                width: AvailableSpace::Definite(all.right),
-                height: AvailableSpace::Definite(all.bottom),
-            };
+            let space = [Some(all.right), Some(all.bottom)];
             let layout = self.lay_out(&mut root, space, scale, cx);
             self.locate(&mut root, &layout, (0., 0.), 0., all);
             let mouse = self.is_pointed_at.then_some(self.mouse);
@@ -279,9 +276,8 @@ impl Window {
             return painter;
         };
         let mut root = view.0.draw(self, cx);
-        let layout = self.lay_out(&mut root, taffy::Size::MIN_CONTENT, scale, cx);
-        let size = (root.0.layout).and_then(|root| layout.tree.layout(root).ok());
-        let (width, height) = size.map_or((0., 0.), |root| (root.size.width, root.size.height));
+        let layout = self.lay_out(&mut root, [None; 2], scale, cx);
+        let (_, [width, height]) = layout.tree.place(root.0.layout);
         // Beside the mouse, on its other side where there is no room.
         let beside = |mouse: Pixels, length: f32, room: f32| {
             let (after, before) = ((mouse.0 + 1.) * scale, (mouse.0 - 1.) * scale - length);
@@ -299,68 +295,31 @@ impl Window {
         self.paint(root, &layout, painter, cx)
     }
 
-    fn lay_out(
-        &mut self,
-        root: &mut Div,
-        space: taffy::Size<AvailableSpace>,
-        scale: f32,
-        cx: &App,
-    ) -> Layout {
+    fn lay_out(&mut self, root: &mut Div, space: [Option<f32>; 2], scale: f32, cx: &App) -> Layout {
         let mut layout = Layout {
-            tree: TaffyTree::new(),
+            tree: Tree::default(),
             blocks: Vec::new(),
             scale,
         };
-        // The layout never sees half a pixel; `locate` puts its edges on whole
-        // ones, as they are then where the pixels of the window are.
-        layout.tree.disable_rounding();
         let around = Around {
             key: 0,
             size: 16.,
             weight: 400.,
             line_height: GOLDEN,
         };
-        let Some(node) = self.add(root, around, &mut layout, cx) else {
-            return layout;
-        };
+        let root = self.add(root, around, &mut layout, cx);
         let Layout { tree, blocks, .. } = &mut layout;
-        let text = &mut self.text;
-        let measured = tree.compute_layout_with_measure(node, space, |input, _, block, style| {
-            taffy::compute_leaf_layout(
-                input,
-                style,
-                |_, _| 0.,
-                |known, available| {
-                    let Some(block) = block else {
-                        return taffy::Size::ZERO;
-                    };
-                    let width = known.width.or(match available.width {
-                        AvailableSpace::Definite(width) => Some(width),
-                        _ => None,
-                    });
-                    let width = width.map(|width| width / scale);
-                    let (width, height) = text.fit(&mut blocks[*block], width);
-                    // Never less than the text needs.
-                    let up = |length: f32| (length * scale - 1e-3).ceil();
-                    taffy::Size {
-                        width: up(width),
-                        height: up(height),
-                    }
-                },
-            )
+        tree.lay_out(root, space, &mut |block, width| {
+            let width = width.map(|width| width / scale);
+            let (width, height) = self.text.fit(&mut blocks[block], width);
+            // Never less than the text needs.
+            [width, height].map(|length| (length * scale - 1e-3).ceil())
         });
-        debug_assert!(measured.is_ok());
         layout
     }
 
     /// Adds an element and all in it to the layout.
-    fn add(
-        &mut self,
-        div: &mut Div,
-        around: Around,
-        layout: &mut Layout,
-        cx: &App,
-    ) -> Option<NodeId> {
+    fn add(&mut self, div: &mut Div, around: Around, layout: &mut Layout, cx: &App) -> usize {
         let mut around = around;
         while let Kind::Animated { .. } = div.0.kind {
             let animated = std::mem::replace(div, crate::element::div());
@@ -379,20 +338,19 @@ impl Window {
         around.size = text.size.unwrap_or(around.size);
         around.weight = text.weight.unwrap_or(around.weight);
         around.line_height = text.line_height.unwrap_or(around.line_height);
-        let style = node.style.for_layout(layout.scale);
-        let added = if let Kind::Text(text) = &node.kind {
+        let flow = node.style.flow.scaled(layout.scale);
+        node.layout = if let Kind::Text(text) = &node.kind {
             let line_height = snap(around.size * around.line_height * layout.scale) / layout.scale;
             let block = Block::new(text.clone(), around.size, around.weight, line_height);
             node.text = layout.blocks.len();
             layout.blocks.push(block);
-            layout.tree.new_leaf_with_context(style, node.text)
+            layout.tree.add(flow, Vec::new(), Some(node.text))
         } else {
-            let children: Vec<_> = (node.children.iter_mut())
-                .filter_map(|child| self.add(child, around, layout, cx))
-                .collect();
-            layout.tree.new_with_children(style, &children)
+            let children = node.children.iter_mut();
+            let children = children.map(|child| self.add(child, around, layout, cx));
+            let children = children.collect();
+            layout.tree.add(flow, children, None)
         };
-        node.layout = added.ok();
         node.layout
     }
 
@@ -425,11 +383,10 @@ impl Window {
         mask: Rect,
     ) {
         let node: &mut Node = &mut div.0;
-        let Some(place) = (node.layout).and_then(|id| layout.tree.layout(id).ok()) else {
-            return;
-        };
-        let (left, top) = (left + place.location.x, top + place.location.y);
-        let (right, bottom) = (left + place.size.width, top + place.size.height);
+        let ([x, y], [width, height]) = layout.tree.place(node.layout);
+        let (left, top) = (left + x, top + y);
+        let (right, bottom) = (left + width, top + height);
+        // Edges are where the pixels of the window are.
         node.rect = Rect::new(left, top, right, bottom)
             .snapped()
             .moved(0., down);
@@ -465,11 +422,9 @@ impl Window {
         };
         let down = down
             + node.scroll.as_ref().map_or(0., |list| {
-                let content = node.children.iter().filter_map(|child| child.0.layout);
-                let content = content.filter_map(|child| layout.tree.layout(child).ok());
-                let edges = content.map(|child| {
-                    let (above, below) = (top + child.location.y, child.size.height);
-                    (snap(above), snap(above + below))
+                let edges = node.children.iter().map(|child| {
+                    let ([_, y], [_, height]) = layout.tree.place(child.0.layout);
+                    (snap(top + y), snap(top + y + height))
                 });
                 let edges = edges.fold((f32::MAX, f32::MIN), |(above, below), child| {
                     (above.min(child.0), below.max(child.1))
@@ -547,7 +502,7 @@ impl Window {
             painter = self.paint(child, layout, painter, cx);
         }
         painter.look.mask = before.mask;
-        let width = node.style.border_width(scale);
+        let width = node.style.flow.border_width(scale);
         if let Some(color) = node.style.border_color
             && width > 0.
         {
@@ -599,7 +554,10 @@ impl Window {
 /// Moves a list to where it should be and as far as it can, and returns how far
 /// down its content is.
 fn scroll_to(list: &ScrollHandle, node: &Node, content: f32, scale: f32) -> f32 {
-    let padding = [node.style.padding[0], node.style.padding[2]];
+    let padding = [
+        node.style.flow.padding[TOP],
+        node.style.flow.padding[BOTTOM],
+    ];
     let padding: f32 = padding.map(|side| snap(side * scale) / scale).iter().sum();
     let longest = content + padding - node.rect.height() / scale;
     // Less than that comes from rounding.

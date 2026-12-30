@@ -11,7 +11,9 @@ workspace = true
 
 [dependencies]
 anyhow = "1"
-taffy = { version = "0.15", default-features = false, features = ["std", "taffy_tree", "flexbox", "content_size", "block_layout"] }
 unicode-linebreak = "0.1"
 veyveytool-pane-canvas = { path = "../pane-canvas" }
 veyveytool-pane-system = { path = "../pane-system" }
+
+[dev-dependencies]
+taffy = { version = "0.15", default-features = false, features = ["std", "taffy_tree", "flexbox", "content_size", "block_layout"] }
