@@ -4,6 +4,8 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.7.8 — 2026-12-31
+
 ## 0.7.7 — 2026-12-31
 
 ### Fixed

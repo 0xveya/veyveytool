@@ -177,6 +177,7 @@ members = [
     "crates/overlay-dll",
     "crates/overlay-host",
     "crates/panel",
+    "crates/pane-canvas",
     "crates/vim",
     "crates/vim-lua",
     "crates/grep",
