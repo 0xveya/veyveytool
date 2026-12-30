@@ -203,12 +203,13 @@ impl Desktop {
     pub(super) fn status_line(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.sync_status();
         if let Some(notice) = &self.feedback.notification
-            && !notice.error
             && self.feedback.notification_timer != Some(notice.at)
         {
             let at = notice.at;
             self.feedback.notification_timer = Some(at);
-            let remaining = std::time::Duration::from_secs(4).saturating_sub(at.elapsed());
+            // An error takes longer to read. It stays on the Diagnostics page.
+            let stays = std::time::Duration::from_secs(if notice.error { 12 } else { 4 });
+            let remaining = stays.saturating_sub(at.elapsed());
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(remaining).await;
                 let _ = this.update(cx, |this, cx| {
@@ -232,50 +233,56 @@ impl Desktop {
             })
             .detach();
         }
+        let recorder = self.fights_status(cx);
         let Some(notice) = &self.feedback.notification else {
-            return self.fights_status(cx);
+            return recorder;
         };
         let (text, error) = (notice.message.clone(), notice.error);
         // A message may have several lines, the bar has one.
-        let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let message = text.split_whitespace().collect::<Vec<_>>().join(" ");
         let tooltip = if error {
             format!("{text} · Click to copy diagnostics")
         } else {
             text.clone()
         };
-        Some(
-            row()
-                .id("status-line")
-                .when_some(
-                    self.feedback.errors.last().filter(|_| error).cloned(),
-                    |row, error| {
-                        row.cursor_pointer()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.copy_diagnostics(&error, cx);
-                            }))
-                    },
-                )
-                // Confirmations come with every press and go by themselves. They
-                // lie over the page, so it doesn't move each time.
-                .when(!error, |row| {
-                    row.absolute().bottom_0().left_0().right_0().bg(BG.rgb())
-                })
-                .h(dp(26.))
+        let line = row()
+            .id("status-line")
+            .when_some(
+                self.feedback.errors.last().filter(|_| error).cloned(),
+                |row, error| {
+                    row.cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.copy_diagnostics(&error, cx);
+                        }))
+                },
+            )
+            // Confirmations come with every press and go by themselves. They
+            // lie over the page, so it doesn't move each time.
+            .when(!error, |row| {
+                row.absolute().bottom_0().left_0().right_0().bg(BG.rgb())
+            })
+            .h(dp(26.))
+            .flex_shrink_0()
+            .px_4()
+            .gap_2()
+            .border_t_1()
+            .border_color(BORDER.rgb())
+            .text_size(dp(12.))
+            .text_color(if error {
+                Theme::global(cx).danger
+            } else {
+                MUTED.rgb().into()
+            })
+            .child(label(message).flex_1().truncate())
+            .tooltip(move |window, cx| crate::app::widgets::tip(tooltip.clone(), window, cx));
+        Some(match recorder {
+            Some(recorder) => column()
                 .flex_shrink_0()
-                .px_4()
-                .gap_2()
-                .border_t_1()
-                .border_color(BORDER.rgb())
-                .text_size(dp(12.))
-                .text_color(if error {
-                    Theme::global(cx).danger
-                } else {
-                    MUTED.rgb().into()
-                })
-                .child(label(line).flex_1().truncate())
-                .tooltip(move |window, cx| crate::app::widgets::tip(tooltip.clone(), window, cx))
+                .child(recorder)
+                .child(line)
                 .into_any_element(),
-        )
+            None => line.into_any_element(),
+        })
     }
 }
 

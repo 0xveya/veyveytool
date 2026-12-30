@@ -14,6 +14,8 @@ since your build.
 ### Fixed
 
 - A game that was closed no longer stays at the top as one to attach to.
+- Errors at the bottom leave after a while and no longer hide what the recorder
+  is doing.
 
 ## 0.7.3 — 2026-12-30
 
