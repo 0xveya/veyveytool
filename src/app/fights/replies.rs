@@ -4,7 +4,7 @@ use gpui::component::{ElementExt as _, tooltip::Tooltip};
 use std::collections::{BTreeMap, BTreeSet};
 use veyveytool_core::fights::{
     attacks::{
-        replies::{After, During, Following, Missed, Reply, Row, Spare},
+        replies::{After, During, Following, Missed, Reply, Row, Shots, Spare},
         single::Single,
     },
     choices::{Decided, What},
@@ -224,6 +224,20 @@ fn spare_bar(spare: Option<Spare>, missed: Option<Missed>) -> Div {
                 .bg(MUTED.rgb()),
         )
         .children(bars.into_iter().flatten())
+}
+
+/// The line of what was shot earlier. How often that came during the punishes is told when
+/// it did.
+fn shots_view(shots: Shots) -> Stateful<Div> {
+    let Shots { came, hits } = shots;
+    let known = (came > 0).then(|| muted(format!("hit {hits} of {came}")).text_size(dp(12.)));
+    let view = row().id("shots").min_w_0().gap_2();
+    let view = view.child(label("Projectile")).children(known);
+    view.when(came > 0, |s| {
+        s.tooltip(|window, cx| {
+            Tooltip::new("Projectiles that came before you were free").build(window, cx)
+        })
+    })
 }
 
 /// What tells more about the time that is left.
@@ -562,12 +576,6 @@ impl Desktop {
             *left.entry(could(one.what)).or_default() += one.chance;
         }
         let mut line = |next: &Following| {
-            let name = match next.next {
-                After::Attack(number) => attack_name(number),
-                After::Shot => "Projectile".into(),
-                After::Stagger => "Staggered".into(),
-                After::Nothing => "Nothing within 5 s".into(),
-            };
             let mut all: BTreeSet<Could> = next.what.iter().map(|what| could(*what)).collect();
             if let After::Attack(number) = next.next {
                 all.insert(Could::Attack(number));
@@ -583,13 +591,25 @@ impl Desktop {
                 spare: (next.spare.is_some()).then(|| spare_view(next.spare, next.missed)),
                 did: [None, None, None],
             };
+            let text = |name: Div| name.truncate().into_any_element();
             let name = match next.next {
-                After::Attack(_) | After::Shot => label(name),
-                After::Stagger | After::Nothing => muted(name),
+                After::Attack(number) => text(label(attack_name(number))),
+                After::Shot => shots_view(one.shots).into_any_element(),
+                After::Stagger => text(muted("Staggered")),
+                After::Nothing => text(muted("Nothing within 5 s")),
             };
-            columns.line(name.pl_3().truncate(), line)
+            columns.line(div().pl_3().child(name), line)
         };
-        let lines: Vec<Div> = one.next.iter().map(&mut line).collect();
+        let mut lines: Vec<Div> = one.next.iter().map(&mut line).collect();
+        let is_shot = |next: &Following| next.next == After::Shot;
+        // They all missed, so they are never what came next.
+        if one.shots.came > 0 && !one.next.iter().any(is_shot) {
+            let line = Line {
+                counts: [Some(muted("–")), None, None],
+                ..Line::default()
+            };
+            lines.push(columns.line(div().pl_3().child(shots_view(one.shots)), line));
+        }
         for what in one
             .replies
             .iter()

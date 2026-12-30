@@ -113,6 +113,9 @@ since your build.
   also when the next attack only leaves something behind that goes off later.
 - Boss stats leaves the time after a punish open when it can't know when the next attack
   hits, like for the first form of the Fire Giant. It took the start of that attack.
+- "Projectile" under a punish in Boss stats tells how many of the boss's earlier shots came
+  before you were free, and how many hit you. When one hit, you had no time left; that was
+  blamed on the next attack.
 - Boss stats knows how far the attacks of a later phase reach, so they no longer count as
   close when you were too far away for them. So far it only knew that for attacks that look
   different than in the first phase.

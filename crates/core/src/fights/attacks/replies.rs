@@ -72,6 +72,8 @@ pub struct Reply {
     pub next: After,
     /// The first that could hit the player then. `None` when it isn't known when.
     pub threat: Option<Threat>,
+    /// What was shot before the punish and got to the player before they were free.
+    pub shots: Shots,
     /// While the boss could decide on its next attack, and what it decided on.
     pub decided: Range<Ticks>,
     pub what: Option<What>,
@@ -91,7 +93,8 @@ pub enum During {
 pub enum After {
     /// The attack with this number.
     Attack(i32),
-    /// Something that the boss had shot before.
+    /// Something that the boss had shot before. It is this one as well when that hit the player
+    /// before they were free.
     Shot,
     /// The boss was staggered.
     Stagger,
@@ -105,6 +108,13 @@ pub struct Threat {
     /// Seconds from when they were free until it could hit. Negative when it came before.
     pub spare: f32,
     pub passed: Passed,
+}
+
+/// How many shots got to where the player was, and how many of them hit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Shots {
+    pub came: usize,
+    pub hits: usize,
 }
 
 /// How it went by the player.
@@ -260,7 +270,11 @@ pub(super) fn replies(
         let free = recovery.free(&combo);
         let caught = Bad::any(&bad.hit, chain.at, free + 1);
         let later = Later::new(fight, came, during);
-        let (next, threat) = later.threat(fight, came, (chain.at, free));
+        let shot = Shot::before(fight, before, thing);
+        let landed = shot
+            .iter()
+            .filter(|shot| (chain.at..=free).contains(&shot.at));
+        let (next, threat) = later.threat(fight, &shot, (chain.at, free));
         answered.reply = Some(Reply {
             during: place,
             thing,
@@ -274,6 +288,10 @@ pub(super) fn replies(
                 || Bad::any(&bad.forbidden, during.at, chain.last + 1),
             next,
             threat,
+            shots: Shots {
+                came: landed.clone().count(),
+                hits: landed.filter(|shot| shot.threat.hit.is_some()).count(),
+            },
             decided: later.decided(free),
             what: later.what(fight, free),
             moves: Move {
@@ -301,6 +319,26 @@ fn threats<'a>(fight: &'a Fought, one: &Came) -> impl Iterator<Item = &'a attack
     let nth = one.nth;
     let threats = fight.tried[one.place].threats.iter();
     threats.filter(move |threat| threat.attack == nth)
+}
+
+/// Something that a boss shot and that got to where the player was.
+struct Shot<'a> {
+    at: Ticks,
+    threat: &'a attacks::Threat,
+}
+
+impl<'a> Shot<'a> {
+    /// What `thing` shot with the attacks that `came`.
+    fn before(fight: &'a Fought, came: &[Came], thing: u32) -> Vec<Self> {
+        let came = came.iter().filter(|one| one.thing == thing);
+        let shots = came.flat_map(|one| threats(fight, one));
+        let shots = shots.filter(|threat| is_shot(threat) && threat.could_hit());
+        let shots = shots.map(|threat| Self {
+            at: threat.when(),
+            threat,
+        });
+        shots.collect()
+    }
 }
 
 impl<'a> Later<'a> {
@@ -345,11 +383,11 @@ impl<'a> Later<'a> {
         }
     }
 
-    /// What came first after a punish from `at` until `free`.
+    /// What came first after a punish from `at` until `free`. `shots` are from before it.
     fn threat(
         &self,
         fight: &Fought,
-        came: &[Came],
+        shots: &[Shot],
         (at, free): (Ticks, Ticks),
     ) -> (After, Option<Threat>) {
         let latest = free + LATER;
@@ -362,13 +400,18 @@ impl<'a> Later<'a> {
         let swing = swings.min_by_key(|(at, _)| *at);
         let swing = swing.zip(self.next());
         let swing = swing.map(|((at, threat), next)| (After::Attack(next.number), at, threat));
-        let shots = came.iter().take_while(|one| one.at <= at);
-        let shots = shots.filter(|one| one.thing == self.during.thing);
-        let shots = shots
-            .flat_map(|one| threats(fight, one))
-            .filter(|threat| is_shot(threat) && threat.span().0 > free);
-        let shot = shots.min_by_key(|threat| threat.span().0);
-        let shot = shot.map(|shot| (After::Shot, shot.span().0, shot));
+        let is_hit = |threat: &attacks::Threat| threat.hit.is_some_and(|hit| hit.at <= free);
+        // What misses the player during the punish takes no time from them.
+        let shots = shots.iter().filter(|shot| match shot.at <= free {
+            true => shot.at >= at && is_hit(shot.threat),
+            false => true,
+        });
+        let shot = shots.min_by_key(|shot| shot.at);
+        let shot = shot.map(|shot| (After::Shot, shot.at, shot.threat));
+        // They were hit by the shot, whatever else came before that.
+        let swing = swing.filter(|(_, _, threat)| {
+            is_hit(threat) || !shot.is_some_and(|(_, _, shot)| is_hit(shot))
+        });
         let all = swing.into_iter().chain(shot);
         let all = all.filter(|(_, at, _)| *at <= latest);
         let Some((after, at, threat)) = all.min_by_key(|(_, at, _)| *at) else {
@@ -409,6 +452,8 @@ pub struct Row {
     pub missed: Option<Missed>,
     /// What came next, the most common first.
     pub next: Vec<Following>,
+    /// Those of all replies.
+    pub shots: Shots,
 }
 
 /// All that came before the player was free never got to where they were. Has the side that
@@ -533,6 +578,10 @@ fn rows(replies: &[Reply], counts: impl Fn(&Reply) -> bool) -> Vec<Row> {
             spare: Spare::new(all().filter_map(|one| Some(one.threat?.spare))),
             missed: Missed::new(&all().collect::<Vec<_>>()),
             next,
+            shots: Shots {
+                came: all().map(|one| one.shots.came).sum(),
+                hits: all().map(|one| one.shots.hits).sum(),
+            },
             replies: places,
         }
     });
@@ -857,6 +906,33 @@ mod tests {
         let row = &of(&singles.attacks, 3000).punishes()[0];
         assert_eq!(row.next[0].next, After::Shot);
         assert_eq!(spare(row), Some((4, 4)));
+    }
+
+    #[test]
+    fn a_shot_only_matters_during_a_punish_when_it_hits() {
+        let after = |with: &[(Ticks, Does)]| {
+            let mut moves = moves();
+            // It erupts 2.2 s after the attack began, which is before they are free.
+            moves[0].1 = vec![window(0.5, 0.6), erupts(1., 1.2)];
+            // Every hit is one of the other attack.
+            moves[1].1 = vec![Window {
+                attacks: vec![2],
+                ..window(0.5, 0.7)
+            }];
+            let fight = [&charged_r2(25, 35, WALK)[..], &[(0, Away(1, 200))], with].concat();
+            let singles = singles(&[attacked(&fight)], &moves, &[]);
+            let row = &of(&singles.attacks, 3000).punishes()[0];
+            let Shots { came, hits } = row.shots;
+            (row.next[0].next, spare(row), (came, hits))
+        };
+        let attack = After::Attack(3001);
+        assert_eq!(after(&next(50)), (attack, Some((20, 20)), (1, 0)));
+        let hit = [(33, Hits(1, 900))];
+        let both = [&hit[..], &next(50)].concat();
+        assert_eq!(after(&both), (After::Shot, Some((-2, -2)), (1, 1)));
+        // The next attack got to them before the shot, but didn't hit.
+        let early = [(26, Pick(1, 8)), (26, Plays(1, 3001)), (33, Hits(1, 900))];
+        assert_eq!(after(&early), (After::Shot, Some((-2, -2)), (1, 1)));
     }
 
     #[test]
