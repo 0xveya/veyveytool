@@ -1,7 +1,7 @@
 //! Combos that went the same way, replayed one after the other.
 use super::*;
 use std::sync::Weak;
-use veyveytool_core::fights::attacks::combos::{Came, Combos, Path, Went};
+use veyveytool_core::fights::attacks::combos::{Came, Combo, Combos, Path, Went};
 
 /// What is replayed instead of tries of one attack.
 pub(in crate::app::fights) struct Played {
@@ -18,15 +18,13 @@ impl Played {
         self.param == param && self.path == *path
     }
 
-    /// What the boss did in each of them.
-    pub fn attacks<'a>(&'a self, combos: &'a Combos) -> impl Iterator<Item = &'a [Came]> {
+    /// Each combo that they are from, with what the boss did in them.
+    pub fn attacks<'a>(
+        &'a self,
+        combos: &'a Combos,
+    ) -> impl Iterator<Item = (&'a Combo, &'a [Came])> {
         let went = self.went.iter();
-        went.map(|went| combos.attacks(*went, &self.path))
-    }
-
-    /// The fight that one of them is from.
-    pub fn fight(&self, combos: &Combos, nth: usize) -> i64 {
-        combos.all[self.went[nth].combo].fight
+        went.map(|went| (&combos.all[went.combo], combos.attacks(*went, &self.path)))
     }
 }
 

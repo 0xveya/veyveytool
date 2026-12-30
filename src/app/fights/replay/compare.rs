@@ -1,6 +1,6 @@
 //! A replayed try in which an attack hit the player, beside those in which it missed them.
 use super::*;
-use crate::app::fights::map::Map;
+use crate::app::fights::map::{Attacked, Map};
 use std::sync::Weak;
 use veyveytool_core::fights::attacks::single::{Try, What};
 use veyveytool_fights::gaps::Near;
@@ -44,8 +44,7 @@ fn missed(near: Option<Near>) -> String {
 /// A try in which the attack missed the player.
 #[derive(Clone)]
 pub(in crate::app::fights) struct Other {
-    pub fight: i64,
-    pub zero: Ticks,
+    pub attacked: Attacked,
     /// When the boss did something else, in seconds of the attack's animation.
     pub until: f32,
     near: Option<Near>,
@@ -75,7 +74,7 @@ impl Replay {
 /// did the same until the blow that hit, and of them those in which both went nearly the same
 /// way until then.
 fn others<'a>(attack: &'a Single, hit: &Try, map: &Map) -> Vec<(&'a Try, Option<Near>)> {
-    let Some((track, at)) = map.track(hit.fight, hit.zero).zip(hit.landed) else {
+    let Some((track, at)) = map.track(hit.into()).zip(hit.landed) else {
         return Vec::new();
     };
     let until = track
@@ -83,7 +82,7 @@ fn others<'a>(attack: &'a Single, hit: &Try, map: &Map) -> Vec<(&'a Try, Option<
         .map_or_else(|| hit.seconds(at), |(time, _)| time);
     let rivals = attack.rivals(hit).into_iter().filter_map(|rival| {
         let one = &attack.tries[rival.place];
-        let other = map.track(one.fight, one.zero)?;
+        let other = map.track(one.into())?;
         // The green way on the map, where a wall can be here.
         if !track.fits(other, |place| map.was_near(place)) {
             return None;
@@ -128,8 +127,7 @@ impl FightsState {
             let moves = recap::moves_in(book, one).into_iter();
             let moves = moves.map(|did| (did.what, one.seconds(did.from), one.seconds(did.until)));
             Other {
-                fight: one.fight,
-                zero: one.zero,
+                attacked: one.into(),
                 until: one.seconds(one.until),
                 near,
                 moves: moves.collect(),
@@ -160,8 +158,8 @@ impl Desktop {
         let other = replay.other()?;
         let compared = replay.compared.as_ref()?;
         let (place, count) = (compared.place, compared.others.len());
-        let number = self.fights.recorded(other.fight)?.number;
-        let about = format!("Fight {number} at {}", clock(other.zero));
+        let number = self.fights.recorded(other.attacked.fight)?.number;
+        let about = format!("Fight {number} at {}", clock(other.attacked.zero));
         let step = |id: &'static str, name: &'static str, by, enabled| {
             let action = Action::Fights(Edit::Film(film::Change::Compare(by)));
             let button = self.icon_button(id, "chevron", name, action, enabled, cx);

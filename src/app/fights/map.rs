@@ -3,14 +3,13 @@ use super::{single::BLOW, *};
 use gpui::component::{ElementExt as _, tooltip::Tooltip};
 use std::{
     cell::{Cell, RefCell},
-    collections::HashSet,
     rc::Rc,
     sync::Weak,
 };
 use veyveytool_core::fights::attacks::{
-    combos::{Came, Path},
+    combos::{Came, Combo, Path},
     replies::During,
-    single::Single,
+    single::{Single, Try},
 };
 use veyveytool_fights::{
     attacks::IN_THE_AIR, contact::PLAYER, movement, record::Event, uses::attack,
@@ -86,16 +85,29 @@ impl Leg {
     }
 }
 
+/// An attack in a fight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Attacked {
+    /// The number of the fight in the store.
+    pub fight: i64,
+    /// The place of the use in its story.
+    pub place: usize,
+    /// When its animation was at 0.
+    pub zero: Ticks,
+}
+
 /// Where the player was in a fight.
 #[derive(Default)]
 struct Tracks {
-    /// During each attack, by when its animation was at 0.
-    attacks: HashMap<Ticks, Track>,
+    /// During each attack, by the place of the use and when the animation was at 0.
+    attacks: HashMap<(usize, Ticks), Track>,
     all: Walked,
 }
 
 #[derive(Default)]
 pub(super) struct Map {
+    /// The key of the boss that all of it is about.
+    boss: Option<String>,
     /// By the fights.
     tracks: HashMap<i64, Tracks>,
     is_reading: bool,
@@ -233,8 +245,7 @@ struct Dot {
 /// An attack in one of the tries.
 #[derive(Clone, Copy)]
 struct Passing {
-    fight: i64,
-    zero: Ticks,
+    attacked: Attacked,
     /// When it hit the player first.
     hit: Option<Ticks>,
     /// When it doesn't matter anymore, in seconds of its animation.
@@ -245,20 +256,32 @@ impl Passing {
     fn of_try(attack: &Single, during: During) -> Self {
         let one = attack.during(during);
         Self {
-            fight: one.fight,
-            zero: one.zero,
+            attacked: one.into(),
             hit: one.landed,
             over: one.seconds(one.over),
         }
     }
 
     /// The one in a combo, which goes on after it.
-    fn of_combo(fight: i64, came: &Came) -> Self {
+    fn of_combo(combo: &Combo, came: &Came) -> Self {
         Self {
-            fight,
-            zero: came.zero,
+            attacked: Attacked {
+                fight: combo.fight,
+                place: combo.place,
+                zero: came.zero,
+            },
             hit: came.hit,
             over: f32::INFINITY,
+        }
+    }
+}
+
+impl From<&Try> for Attacked {
+    fn from(one: &Try) -> Self {
+        Self {
+            fight: one.fight,
+            place: one.place,
+            zero: one.zero,
         }
     }
 }
@@ -488,7 +511,7 @@ fn tracks(entry: &Entry, file: &std::path::Path) -> anyhow::Result<Tracks> {
     let hits: Vec<Ticks> = touches.map(|timed| timed.at).collect();
     let mut frames: HashMap<u32, Vec<Seen>> = HashMap::new();
     let mut tracks = Tracks::default();
-    for one in &entry.story.uses {
+    for (place, one) in entry.story.uses.iter().enumerate() {
         let frames = frames.entry(one.thing);
         let frames = frames.or_insert_with(|| {
             let frames = together(&movement, one.thing);
@@ -507,7 +530,7 @@ fn tracks(entry: &Entry, file: &std::path::Path) -> anyhow::Result<Tracks> {
                 over: until + IN_THE_AIR,
             };
             if let Some(track) = Track::new(frames, span, &hits) {
-                tracks.attacks.insert(played.zero(), track);
+                tracks.attacks.insert((place, played.zero()), track);
             }
         }
     }
@@ -515,9 +538,10 @@ fn tracks(entry: &Entry, file: &std::path::Path) -> anyhow::Result<Tracks> {
 }
 
 impl Map {
-    /// Where the player was during an attack, by the fight and when its animation was at 0.
-    pub(super) fn track(&self, fight: i64, zero: Ticks) -> Option<&Track> {
-        self.tracks.get(&fight)?.attacks.get(&zero)
+    /// Where the player was during an attack.
+    pub(super) fn track(&self, one: Attacked) -> Option<&Track> {
+        let fight = self.tracks.get(&one.fight)?;
+        fight.attacks.get(&(one.place, one.zero))
     }
 
     /// Whether the player was close to a place in any of the fights.
@@ -533,7 +557,7 @@ impl Map {
     /// Where the player was in a try at some time of the attack. `None` when that isn't known
     /// or nothing of it can hit anymore.
     fn dot(&self, whose: Whose, one: Passing, time: f32) -> Option<Dot> {
-        let track = self.track(one.fight, one.zero)?;
+        let track = self.track(one.attacked)?;
         let hit = one.hit.and_then(|at| track.hit(at));
         let (place, kind) = match hit {
             Some((at, place)) if time >= at => (place, Kind::Hit(time - at)),
@@ -548,7 +572,7 @@ impl Map {
     pub(super) fn landed(&self, attack: &Single, during: During) -> Option<f32> {
         let one = attack.during(during);
         let at = one.landed?;
-        let track = self.track(one.fight, one.zero);
+        let track = self.track(one.into());
         let hit = track.and_then(|track| track.hit(at));
         Some(hit.map_or_else(|| one.seconds(at), |(time, _)| time))
     }
@@ -595,10 +619,22 @@ impl Desktop {
     /// Reads where the player was in the fights in which that isn't known yet. Called while the
     /// page is drawn.
     fn read_tracks(&mut self, cx: &mut Context<Self>) {
-        let map = &self.fights.film.map;
-        let Some(book) = self.fights.book.as_ref().filter(|_| !map.is_reading) else {
+        let Some(book) = self.fights.book.as_ref() else {
             return;
         };
+        let boss = book.boss.as_ref().map(|boss| boss.key.clone());
+        let map = &mut self.fights.film.map;
+        if map.boss != boss {
+            // Those against another boss aren't needed anymore.
+            *map = Map {
+                boss: boss.clone(),
+                shown: map.shown.clone(),
+                ..Map::default()
+            };
+        }
+        if map.is_reading {
+            return;
+        }
         let wanted = book.entries.iter().filter(|entry| entry.movement.is_some());
         let wanted = wanted.filter(|entry| !map.tracks.contains_key(&entry.id));
         let wanted: Vec<Entry> = wanted.cloned().collect();
@@ -608,10 +644,6 @@ impl Desktop {
         let Ok(Some(fights)) = store(self.mock.is_some()) else {
             return;
         };
-        // Those against another boss aren't needed anymore.
-        let known: HashSet<i64> = book.entries.iter().map(|entry| entry.id).collect();
-        let map = &mut self.fights.film.map;
-        map.tracks.retain(|fight, _| known.contains(fight));
         map.is_reading = true;
         cx.spawn(async move |this, cx| {
             let work = cx.background_executor().spawn(async move {
@@ -625,6 +657,10 @@ impl Desktop {
             let read = work.await;
             let _ = this.update(cx, |this, cx| {
                 let map = &mut this.fights.film.map;
+                // Another boss was chosen meanwhile.
+                if map.boss != boss {
+                    return;
+                }
                 map.tracks.extend(read);
                 map.is_reading = false;
                 cx.notify();
@@ -672,7 +708,7 @@ impl Desktop {
                 if let Some(it) = legs.iter().find(|leg| leg.is_it) {
                     view = view.with(it.steps.iter().map(|step| step.player));
                     if let Some(other) = replay.other()
-                        && let Some(track) = film.map.track(other.fight, other.zero)
+                        && let Some(track) = film.map.track(other.attacked)
                     {
                         drawing.other = it.beside(track, other.until);
                         view = view.with(drawing.other.iter().map(|(_, place)| *place));
@@ -727,9 +763,7 @@ impl Desktop {
         let shown = film.combos.as_ref().zip(film.replay.as_ref());
         let shown = shown.and_then(|(played, replay)| Some((played, replay, replay.played()?)));
         if let Some((played, replay, (place, recap))) = shown {
-            let all: Vec<(i64, &[Came])> = (played.attacks(combos).enumerate())
-                .map(|(nth, attacks)| (played.fight(combos, nth), attacks))
-                .collect();
+            let all: Vec<(&Combo, &[Came])> = played.attacks(combos).collect();
             let own = all[place].1;
             let second = |at: Ticks| (at as f64 - recap.from as f64) as f32 / SECOND;
             let begun = own.partition_point(|came| second(came.at) <= time);
@@ -753,8 +787,8 @@ impl Desktop {
                 has_ground: true,
             };
             let view = film.map.view(of, area, |map| {
-                let all = all.iter().flat_map(|(fight, attacks)| {
-                    let passing = |came| (came, Passing::of_combo(*fight, came));
+                let all = all.iter().flat_map(|(combo, attacks)| {
+                    let passing = |came| (came, Passing::of_combo(combo, came));
                     attacks.iter().map(passing)
                 });
                 let places = all.flat_map(|(came, one)| {
@@ -771,8 +805,8 @@ impl Desktop {
                 let time = own.map_or(time - second(came.zero), |leg| leg.clock(time));
                 let time = time.max(0.);
                 let others = all.iter().enumerate().filter(|(other, _)| *other != place);
-                let dots = others.filter_map(|(other, (fight, attacks))| {
-                    let one = Passing::of_combo(*fight, attacks.get(nth)?);
+                let dots = others.filter_map(|(other, (combo, attacks))| {
+                    let one = Passing::of_combo(combo, attacks.get(nth)?);
                     film.map.dot(Whose::Combo(other), one, time)
                 });
                 shows.drawing.dots = dots.collect();
@@ -798,8 +832,8 @@ impl Desktop {
             }
             Whose::Combo(nth) => {
                 let (played, combos) = film.combos.as_ref().zip(self.fights.form())?;
-                let first = played.attacks(&combos.combos).nth(nth)?.first()?;
-                (played.fight(&combos.combos, nth), first.zero)
+                let (combo, attacks) = played.attacks(&combos.combos).nth(nth)?;
+                (combo.fight, attacks.first()?.zero)
             }
         };
         let mut entries = self.fights.book.as_ref()?.entries.iter();
