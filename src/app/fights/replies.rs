@@ -505,7 +505,10 @@ impl Desktop {
         let tip = tip.collect::<Vec<_>>().join("\n");
         let whole = |value: f32| Some(label(format!("{value:.0}")));
         let did = match one.did {
-            Some(did) => [whole(did.damage), whole(did.stance), whole(did.per_second)],
+            Some(did) => {
+                let rate = did.per_second.map_or(Some(muted("–")), whole);
+                [whole(did.damage), whole(did.stance), rate]
+            }
             None => [Some(muted("–")), Some(muted("–")), Some(muted("–"))],
         };
         let replies = || one.replies.iter().map(|place| &attack.replies[*place]);

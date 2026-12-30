@@ -60,6 +60,9 @@ pub struct Reply {
     /// From when the player could do anything else, as far as the rules allow it. That is how
     /// it usually is if they were hit before that.
     pub free: Ticks,
+    /// Whether that is known. Otherwise they ended it in a way that tells nothing, and it is
+    /// when they did.
+    pub free_is_known: bool,
     /// How often it hit the boss, and what all of it did.
     pub hits: usize,
     pub damage: i64,
@@ -189,20 +192,21 @@ impl<'a> Recovery<'a> {
         }
     }
 
-    fn free(&self, combo: &Combo) -> Ticks {
+    /// From when the player is free, and whether that is known.
+    fn free(&self, combo: &Combo) -> (Ticks, bool) {
         let chain = &combo.chain;
         let (name, wielded) = (last_move(chain), combo.wielded);
         let exactly = self.exactly.get(&(chain.animation, name, wielded));
         let takes = exactly.or_else(|| self.named.get(&(name, wielded)));
         match takes.map(|takes| chain.last + takes) {
-            Some(free) if self.is_chosen(chain) => free.min(chain.until),
-            Some(free) => free,
+            Some(free) if self.is_chosen(chain) => (free.min(chain.until), true),
+            Some(free) => (free, true),
             // They did nothing else before the fight was over.
             None if chain.until == Ticks::MAX => {
                 let hit = combo.hit.map_or(0, |hit| hit.last);
-                hit.max(chain.last)
+                (hit.max(chain.last), true)
             }
-            None => chain.until,
+            None => (chain.until, self.is_chosen(chain)),
         }
     }
 }
@@ -282,7 +286,7 @@ pub(super) fn replies(
             found.push(answered);
             continue;
         }
-        let free = recovery.free(&combo);
+        let (free, free_is_known) = recovery.free(&combo);
         let caught = Bad::any(&bad.hit, chain.at, free + 1);
         let later = Later::new(fight, came, during);
         let shot = Shot::before(fight, before, thing);
@@ -295,6 +299,7 @@ pub(super) fn replies(
             thing,
             at: chain.at,
             free,
+            free_is_known,
             hits: combo.hit.map_or(0, |hit| hit.hits),
             damage: combo.hit.map_or(0, |hit| hit.damage),
             stance: combo.hit.map_or(0., |hit| hit.stance),
@@ -302,7 +307,7 @@ pub(super) fn replies(
             spoiled: Bad::any(&bad.hit, during.at, chain.at)
                 || Bad::any(&bad.forbidden, during.at, chain.last + 1),
             next,
-            threat,
+            threat: threat.filter(|_| free_is_known),
             shots: Shots {
                 came: landed.clone().count(),
                 hits: landed.filter(|shot| shot.threat.hit.is_some()).count(),
@@ -480,8 +485,9 @@ pub struct Missed(pub Option<Side>);
 pub struct Done {
     pub damage: f32,
     pub stance: f32,
-    /// Damage for each second from its beginning until the player was free.
-    pub per_second: f32,
+    /// Damage for each second from its beginning until the player was free. `None` when that
+    /// isn't known.
+    pub per_second: Option<f32>,
 }
 
 /// The seconds that a punish leaves.
@@ -508,12 +514,16 @@ impl Done {
         let count = landed.clone().count();
         let damage: f32 = landed.clone().map(|one| one.damage as f32).sum();
         let stance: f32 = landed.clone().map(|one| one.stance).sum();
-        let took = landed.map(|one| one.free.saturating_sub(one.at) as f32 / SECOND);
+        let known = landed.filter(|one| one.free_is_known);
+        let (dealt, took) = known.fold((0., 0.), |(dealt, took), one| {
+            let takes = one.free.saturating_sub(one.at) as f32 / SECOND;
+            (dealt + one.damage as f32, took + takes)
+        });
         (count > 0).then(|| Self {
             damage: damage / count as f32,
             // An empty sum is -0.
             stance: stance / count as f32 + 0.,
-            per_second: damage / took.sum::<f32>().max(f32::MIN_POSITIVE),
+            per_second: (took > 0.).then_some(dealt / took),
         })
     }
 }
@@ -785,6 +795,18 @@ mod tests {
     }
 
     #[test]
+    fn a_forbidden_way_out_does_not_tell_how_long_a_punish_takes() {
+        let mut moves = moves();
+        moves[0].1.pop();
+        let fight = attacked(&[&charged_r2(25, 30, ROLL)[..], &next(60)].concat());
+        let singles = singles(&[fight], &moves, &[Rule::NoRoll]);
+        let row = &of(&singles.attacks, 3000).punishes()[0];
+        assert_eq!(spare(row), None);
+        let done = row.did.unwrap();
+        assert_eq!((done.damage, done.per_second), (300., None));
+    }
+
+    #[test]
     fn attacks_with_the_same_name_can_take_differently_long() {
         const R1: i32 = 30_000;
         const SECOND_R1: i32 = 30_010;
@@ -834,7 +856,7 @@ mod tests {
         let single = of(&singles.attacks, 3000);
         let done = single.punishes()[0].did.unwrap();
         // 300 in half a second.
-        assert_eq!(done.per_second, 600.);
+        assert_eq!(done.per_second, Some(600.));
     }
 
     #[test]
