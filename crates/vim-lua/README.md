@@ -33,5 +33,4 @@ When a key gives `Ask::Call`, pass its number to `Config::call`.
 | `vim.fn` | `line col getline mode strftime` |
 | Others | `vim.cmd`, `vim.notify`, `print`, Lua's `string table math utf8` and `os.date time clock difftime` |
 
-A file can't open others, start programs or load modules. What takes longer
-than half a second or 64 MB is ended with an error.
+What keeps a file from doing harm is in [veyveytool-lua](../lua).

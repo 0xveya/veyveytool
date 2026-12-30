@@ -1,10 +1,10 @@
 //! What `vim` has in Lua: Neovim's names for what makes sense in one text.
-use mlua::{Function, Lua, Result, Table, Value, Variadic};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
-    time::{Duration, Instant},
+    time::Duration,
 };
+use veyveytool_lua::mlua::{self, Function, Lua, Result, Table, Value, Variadic};
 use veyveytool_vim::{Clipboard, Does, Key, MapMode, Mapping, Mode, Vim};
 
 /// The clipboard for as long as a function runs.
@@ -54,8 +54,6 @@ pub struct Shared {
     pub functions: RefCell<Vec<Bound>>,
     pub timeout: Cell<Duration>,
     pub problems: RefCell<Vec<String>>,
-    /// When it has to be done.
-    pub end: Cell<Instant>,
 }
 
 impl Shared {
@@ -66,7 +64,6 @@ impl Shared {
             functions: RefCell::default(),
             timeout: Cell::new(Duration::from_secs(1)),
             problems: RefCell::default(),
-            end: Cell::new(Instant::now()),
         }
     }
 

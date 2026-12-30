@@ -186,6 +186,7 @@ members = [
     "crates/pane",
     "crates/status-code",
     "crates/vim",
+    "crates/lua",
     "crates/vim-lua",
     "crates/grep",
     "crates/theme",

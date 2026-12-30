@@ -8874,6 +8874,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-lua"
+version = "0.1.0"
+dependencies = [
+ "mlua",
+]
+
+[[package]]
 name = "veyveytool-luadec"
 version = "0.1.0"
 dependencies = [
@@ -9276,7 +9283,7 @@ dependencies = [
 name = "veyveytool-vim-lua"
 version = "0.1.0"
 dependencies = [
- "mlua",
+ "veyveytool-lua",
  "veyveytool-vim",
 ]
 
