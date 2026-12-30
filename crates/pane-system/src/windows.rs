@@ -1,7 +1,12 @@
-//! Windows: nothing yet but what it takes to build.
-use crate::{Asked, Description, Desktop, Event, Letters, Line, Next, Options, PathOptions};
+//! Windows: letters from DirectWrite, and no window yet.
+mod sys;
+mod text;
+
+pub use text::Fonts;
+
+use crate::{Asked, Description, Desktop, Event, Next, Options, PathOptions};
 use anyhow::{Result, bail};
-use veyveytool_pane_canvas::{Canvas, Mask, Rect};
+use veyveytool_pane_canvas::{Canvas, Rect};
 
 /// Gets the loop to look around, from any thread.
 #[derive(Clone, Default)]
@@ -61,22 +66,5 @@ impl Desktop for Native {
 
     fn ask_for_paths(&self, _: &PathOptions, _: Asked) {
         match *self {}
-    }
-}
-
-/// Without any font.
-pub struct Fonts(());
-
-impl Letters for Fonts {
-    fn new() -> Self {
-        Self(())
-    }
-
-    fn shape(&mut self, _: &str, _: f32, _: f32) -> Line {
-        Line::default()
-    }
-
-    fn mask(&mut self, _: u16, _: u16, _: f32, _: f32) -> Mask {
-        Mask::default()
     }
 }
