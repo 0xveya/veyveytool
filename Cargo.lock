@@ -8954,6 +8954,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-pane"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "taffy",
+ "unicode-linebreak",
+ "veyveytool-pane-canvas",
+ "veyveytool-pane-system",
+]
+
+[[package]]
 name = "veyveytool-pane-canvas"
 version = "0.1.0"
 dependencies = [

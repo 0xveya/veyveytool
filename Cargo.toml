@@ -179,6 +179,7 @@ members = [
     "crates/panel",
     "crates/pane-canvas",
     "crates/pane-system",
+    "crates/pane",
     "crates/vim",
     "crates/vim-lua",
     "crates/grep",

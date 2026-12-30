@@ -1,0 +1,17 @@
+[package]
+name = "veyveytool-pane"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "The part of GPUI that veyveytool-setup uses, as small as it goes: one window with buttons, lists, text, pictures and animations"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+taffy = { version = "0.15", default-features = false, features = ["std", "taffy_tree", "flexbox", "content_size", "block_layout"] }
+unicode-linebreak = "0.1"
+veyveytool-pane-canvas = { path = "../pane-canvas" }
+veyveytool-pane-system = { path = "../pane-system" }
