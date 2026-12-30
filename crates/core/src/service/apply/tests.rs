@@ -128,6 +128,19 @@ fn requests_that_need_a_game_are_refused_without_one() {
 }
 
 #[test]
+fn games_that_ended_are_no_longer_offered() {
+    let mut state = detached(Game::EldenRing);
+    assert!(!state.forget_closed());
+    state.snapshot.processes.push(crate::connection::Process {
+        pid: u32::MAX,
+        game: Game::EldenRing,
+        label: "Elden Ring".into(),
+    });
+    assert!(state.forget_closed());
+    assert!(state.snapshot.processes.is_empty());
+}
+
+#[test]
 fn an_attached_game_blocks_scanning_and_switching() {
     let mut state = attached(Game::DarkSouls3);
     refused(&mut state, Request::Scan, "Detach before scanning");

@@ -9,7 +9,6 @@ impl Desktop {
         let context = self.context();
         let size = window.viewport_size();
         let compact = size.width < dp(900.) || size.height < dp(600.);
-        let attached = self.snapshot.connection.is_some();
         let toolbar = self.practice_toolbar(context, window, cx);
         // The map and the boss have more to choose from than fits by the title.
         let below =
@@ -26,10 +25,8 @@ impl Desktop {
             .gap_3()
             .px_1()
             .pb_2()
-            .when(compact, |s| s.gap_2());
-        if self.snapshot.scanned && !attached {
-            page = page.child(self.attach_feedback(cx));
-        }
+            .when(compact, |s| s.gap_2())
+            .children(self.attach_feedback(cx));
         #[cfg(feature = "inspector")]
         let below = below.filter(|_| !self.picks_enemy(context));
         page = page.children(below.map(|toolbar| toolbar.px_3()));

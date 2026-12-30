@@ -14,7 +14,9 @@ impl State {
             Request::Scan => {
                 ensure!(self.snapshot.connection.is_none(), "Detach before scanning");
                 self.snapshot.processes = connection::scan();
-                self.snapshot.scanned = true;
+                if !(self.snapshot.processes.iter()).any(|process| process.game == self.game) {
+                    return Ok(format!("{} isn't running", self.game));
+                }
             }
             Request::Attach(pid) => self.attach(pid).await?,
             Request::Detach => self.detach()?,

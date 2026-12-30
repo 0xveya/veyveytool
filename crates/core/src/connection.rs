@@ -14,6 +14,13 @@ pub fn scan() -> Vec<Process> {
         .collect()
 }
 
+/// Whether a process that [`scan`] found is still there.
+pub(crate) fn is_running(pid: u32) -> bool {
+    attached::game_processes()
+        .iter()
+        .any(|process| process.pid.as_u32() == pid && process.exists())
+}
+
 /// Attaches, and says what of the attach options failed.
 pub async fn connect(game: Game, pid: u32) -> Result<(String, Option<ApplyAttachError>), String> {
     let result = async {

@@ -21,7 +21,6 @@ pub struct Snapshot {
     pub game: Option<Game>,
     pub connection: Option<String>,
     pub processes: Vec<connection::Process>,
-    pub scanned: bool,
     pub status: String,
     pub notification: Option<Notification>,
     pub values: Vec<(Section, Vec<Option<String>>)>,
@@ -409,7 +408,8 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                             state.poll_save_settings().await;
                         }
                         _ = settings_ticker.tick() => {
-                            let changed = state.reload_changed_files();
+                            let mut changed = state.reload_changed_files();
+                            changed |= state.forget_closed();
                             // It was reported when it failed first.
                             let _ = state.save_camera();
                             // Nothing to tell, so nothing is drawn again.
@@ -485,6 +485,14 @@ struct State {
     presets_modified: [Option<std::time::SystemTime>; 4],
 }
 impl State {
+    /// Processes that a scan found can't be attached to once they ended. Returns
+    /// whether there were any.
+    fn forget_closed(&mut self) -> bool {
+        let before = self.snapshot.processes.len();
+        (self.snapshot.processes).retain(|process| connection::is_running(process.pid));
+        self.snapshot.processes.len() != before
+    }
+
     /// Keeps the camera still through an entire operation, async warps
     /// included, so that they don't change the game against each other. Not
     /// for polling: it takes longer than a frame of the game, and the camera
@@ -815,6 +823,7 @@ impl State {
             self.publish_hits();
             self.snapshot
                 .notify("The game process closed.".into(), true);
+            self.forget_closed();
             return;
         }
         // One page cache per tick: the pages the last tick read are fetched

@@ -11,6 +11,10 @@ since your build.
 - Attacks, Boss and You have colors of their own in a theme. Boss stats, attack
   pictures and flowcharts use them.
 
+### Fixed
+
+- A game that was closed no longer stays at the top as one to attach to.
+
 ## 0.7.3 — 2026-12-30
 
 ### Added

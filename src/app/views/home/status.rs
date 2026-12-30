@@ -60,8 +60,12 @@ impl Desktop {
             .child(connect.small())
     }
 
-    pub(in crate::app::views) fn attach_feedback(&self, cx: &Context<Self>) -> AnyElement {
+    /// The processes that a scan found, to choose from.
+    pub(in crate::app::views) fn attach_feedback(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let processes = processes_of(&self.snapshot.processes, self.context().game);
+        if self.snapshot.connection.is_some() || processes.is_empty() {
+            return None;
+        }
         let mut view = row()
             .flex_wrap()
             .gap_3()
@@ -70,9 +74,6 @@ impl Desktop {
             .border_1()
             .border_color(BORDER.rgb())
             .rounded_md();
-        if processes.is_empty() {
-            view = view.child(muted("No matching process found"));
-        }
         for process in processes {
             view = view.child(self.button(
                 format!("process-{}", process.pid),
@@ -82,7 +83,7 @@ impl Desktop {
                 cx,
             ));
         }
-        view.into_any_element()
+        Some(view.into_any_element())
     }
 }
 
