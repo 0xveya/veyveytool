@@ -11,6 +11,11 @@ since your build.
 - Setup for Linux is a download of less than 1 MB instead of 18 MB, with the
   same window. Screen readers now read its titles, buttons and errors.
 
+### Fixed
+
+- On Windows, setup only loads libraries from Windows itself, never one that
+  lies next to it in the download folder.
+
 ## 0.7.7 — 2026-12-31
 
 ### Fixed
