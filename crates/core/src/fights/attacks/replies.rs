@@ -713,6 +713,22 @@ mod tests {
     }
 
     #[test]
+    fn a_hit_counts_for_one_punish_only() {
+        // What the first one shot lands in the moment that the second one begins.
+        let fight = [
+            (25, Moves(CHARGED_R2)),
+            (30, Moves(WALK)),
+            (35, Lands(1, 300)),
+            (35, Moves(CHARGED_R2)),
+            (45, Moves(WALK)),
+        ];
+        let singles = singles(&[attacked(&fight)], &moves(), &[]);
+        let replies = of(&singles.attacks, 3000).replies.iter();
+        let replies: Vec<_> = replies.map(|one| (one.hits, one.damage)).collect();
+        assert_eq!(replies, [(1, 300), (0, 0)]);
+    }
+
+    #[test]
     fn a_hit_before_the_player_is_free_catches_them() {
         let caught = |hit| {
             let hurt = [

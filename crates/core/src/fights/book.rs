@@ -215,9 +215,12 @@ impl Story {
     pub(super) fn combos(&self) -> impl Iterator<Item = Combo> {
         let bosses: HashSet<u32> = self.bosses().map(|(thing, _)| thing).collect();
         let mut later = &self.events[..];
+        let mut noted = 0;
         self.player.chains().into_iter().map(move |chain| {
-            // What was shot before can still land during the jump.
-            later = &later[later.partition_point(|timed| timed.at < chain.first)..];
+            // What was shot before can still land during the jump, and in the moment that this
+            // begins.
+            let from = chain.first + 1;
+            later = &later[later.partition_point(|timed| timed.at < from)..];
             let during = later.iter().take_while(|timed| timed.at <= chain.lands);
             let hits = during.filter_map(|timed| match &timed.event {
                 Event::Contact(contact)
@@ -234,9 +237,10 @@ impl Story {
                 thing,
                 last,
                 hits: hits.iter().filter(|(_, victim)| *victim == thing).count(),
-                damage: self.landed(thing, chain.first, last + 1),
-                stance: self.stance.lost(thing, chain.first, last + NOTED),
+                damage: self.landed(thing, from, last + 1),
+                stance: self.stance.lost(thing, from.max(noted), last + NOTED),
             });
+            noted = hit.as_ref().map_or(noted, |hit| hit.last + NOTED);
             Combo {
                 wielded: self.wielded(&chain),
                 chain,
