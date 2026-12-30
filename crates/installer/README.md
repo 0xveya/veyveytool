@@ -14,11 +14,11 @@ current user without administrator rights and removes it again.
   overwrite an existing installation that setup did not create, unless told to
   replace it. A failed installation puts back what was there.
 - **Window and CLI**: opens an animated setup window by default (respecting
-  reduced motion) with install, update/repair, uninstall and launch steps. GPUI
-  draws it on Windows, the much smaller [`veyveytool-pane`](../pane) on Linux.
-  Pass `--silent` for unattended runs (`--open`, `--desktop-shortcut`,
-  `--replace`, `--uninstall`); hidden `--api` and `--repository` flags override
-  GitHub for tests.
+  reduced motion) with install, update/repair, uninstall and launch steps.
+  [`veyveytool-pane`](../pane) draws it, which is much smaller than GPUI. Pass
+  `--silent` for unattended runs (`--open`, `--desktop-shortcut`, `--replace`,
+  `--uninstall`); hidden `--api` and `--repository` flags override GitHub for
+  tests.
 - **Import**: after a first installation, setup lists what the app found with
   `veyveytool import --json` (saves of other organizers, runs and hits of other
   hit counters, hotkeys, options, loadouts, graces and positions of other

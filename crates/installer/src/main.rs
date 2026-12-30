@@ -3,7 +3,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 /// Has what setup uses of GPUI under the same names, in a hundredth of its size.
-#[cfg(not(windows))]
 extern crate veyveytool_pane as gpui_kit;
 
 mod cli;

@@ -8,8 +8,9 @@ since your build.
 
 ### Changed
 
-- Setup for Linux is a download of less than 1 MB instead of 18 MB, with the
-  same window. Screen readers now read its titles, buttons and errors.
+- Setup is a download of less than 1 MB instead of 15 MB on Linux and 6 MB on
+  Windows, with the same window. Screen readers now read its titles, buttons and
+  errors.
 
 ### Fixed
 
