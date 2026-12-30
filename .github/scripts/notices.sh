@@ -40,7 +40,7 @@ bundled() {
 }
 
 {
-    echo "Third-party software and data in veyveytool"
+    echo "Third-party software and data in veyveytool, setup and veyveytool-unpack"
     rule
     part veyveytool-ds1 "SilkySouls - https://github.com/borgCode/SilkySouls" \
         crates/games/ds1/src/resources/LICENSE.SilkySouls

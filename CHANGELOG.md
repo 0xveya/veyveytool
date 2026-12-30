@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.7.14 — 2026-12-31
+
+### Added
+
+- Unpack game files from the command line with the standalone
+  `veyveytool-unpack` download for Linux and Windows.
+
 ## 0.7.13 — 2026-12-31
 
 ### Added

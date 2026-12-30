@@ -27,6 +27,9 @@ description = "Build the binary that releases publish, for this system, into tar
 env = { VEYVEYTOOL_INSTALL_KIND = "release", VEYVEYTOOL_REQUIRE_OVERLAY_DLL = "1", VEYVEYTOOL_REQUIRE_MOD_HOST = "1" }
 run = "cargo build --locked --profile dist --no-default-features --features distributable"
 
+[tasks."build:unpack"]
+run = "cargo build --locked --profile dist -p veyveytool-unpacker --bin veyveytool-unpack --no-default-features --features distributable"
+
 [tasks."build:setup"]
 description = "Build the installer that releases publish, for this system, into target/setup"
 # The outliner makes code that repeats a function, which saves a twentieth.

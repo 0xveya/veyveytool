@@ -10,13 +10,14 @@ description = "Cross-platform Rust port of nuxe: FromSoftware BHD5/BDT archives 
 workspace = true
 
 [features]
-default = ["bundled-keys"]
+default = ["distributable"]
 # Compile BinderKeys' RSA keys and gzip'd hash dictionaries (~1 MB) into the
 # binary. Without it, pass a BinderKeys checkout (`--keys`); DS2 still works
 # with the .pem files it ships.
 bundled-keys = []
+distributable = ["cli", "bundled-keys", "veyveytool-formats/oodle", "veyveytool-formats/zstd"]
 # The `veyveytool unpack ...` command line.
-cli = ["dep:clap", "dep:serde_json", "dep:ctrlc"]
+cli = ["dep:clap", "dep:serde_json", "dep:ctrlc", "dep:veyveytool-notices"]
 
 [dependencies]
 anyhow = "1"
@@ -30,6 +31,7 @@ aes = "0.8"
 num-bigint = "0.4"
 base64 = "0.22"
 veyveytool-arena = { path = "../arena" }
+veyveytool-notices = { path = "../notices", optional = true }
 veyveytool-formats = { path = "../formats", default-features = false }
 clap = { version = "4.6", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
@@ -38,6 +40,7 @@ ctrlc = { version = "3.4", optional = true }
 [dev-dependencies]
 tempfile = "3"
 
-[[example]]
-name = "nuxe"
+[[bin]]
+name = "veyveytool-unpack"
+path = "src/main.rs"
 required-features = ["cli"]

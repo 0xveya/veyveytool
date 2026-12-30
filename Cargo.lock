@@ -9200,6 +9200,7 @@ dependencies = [
  "tempfile",
  "veyveytool-arena",
  "veyveytool-formats",
+ "veyveytool-notices",
 ]
 
 [[package]]

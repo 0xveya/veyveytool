@@ -10,7 +10,9 @@ A cross-platform Rust port of [Nuxe](https://github.com/JKAnderson/Nuxe) for rea
 - **BHD5 & dictionaries:** zero-allocation `bhd5::hash`, single-pass `normalize`, inline `SmallVec<[(i64, i64); 2]>` AES ranges, `zlib-rs` dictionary decompression into scratch streaming arenas, `FxHashMap` hash index, and zero-allocation UTF-8 `glob_match`.
 - **Safe selective extraction (`unpack`, feature `cli`):** parallel workers with reusable read/decompress buffers, symlink-escape rejection, atomic temp-file writes, and `Ctrl+C` cancellation (`veyveytool unpack inspect|list|extract|unpack`).
 
-Example: `nuxe <game dir> ...`.
+Build the standalone CLI with `mise run build:unpack` or
+`cargo build -p veyveytool-unpacker --bin veyveytool-unpack`.
+Run `veyveytool-unpack unpack <game-dir> -o <output-dir>`.
 
 ## Credits
 

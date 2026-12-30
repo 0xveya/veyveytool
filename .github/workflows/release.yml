@@ -106,12 +106,19 @@ jobs:
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
           VEYVEYTOOL_NOTICES: ${{ github.workspace }}/target/${{ matrix.binary == 'app' && 'THIRD-PARTY-NOTICES.txt' || 'notices-setup.txt' }}
+      - run: mise run build:unpack
+        if: matrix.binary == 'app'
+        env:
+          RUSTFLAGS: ${{ matrix.rustflags }}
+          VEYVEYTOOL_NOTICES: ${{ github.workspace }}/target/THIRD-PARTY-NOTICES.txt
       - name: Check the binary
         shell: bash
         run: |
           mkdir dist
           if [[ ${{ matrix.binary }} == app ]]; then
             built=target/dist/veyveytool
+            cp target/dist/veyveytool-unpack${{ matrix.suffix }} "dist/veyveytool-unpack-${{ matrix.platform }}${{ matrix.suffix }}"
+            mise run check:release "dist/veyveytool-unpack-${{ matrix.platform }}${{ matrix.suffix }}" "$VERSION"
             file="dist/veyveytool-$VERSION-${{ matrix.platform }}${{ matrix.suffix }}"
           else
             built=target/setup/veyveytool-setup

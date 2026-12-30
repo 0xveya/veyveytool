@@ -50,6 +50,7 @@ fn checksums_are_read_in_text_and_binary_format() {
 
 fn release(version: &str, base: &str, binary: bool) -> Value {
     let mut assets = vec![json!({"name": "SHA256SUMS", "url": format!("{base}/sums/{version}")})];
+    assets.push(json!({"name": asset_name("unpack"), "url": format!("{base}/unpack"), "size": 1}));
     if binary {
         let name = asset_name(version).unwrap();
         assets.push(json!({

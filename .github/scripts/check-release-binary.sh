@@ -10,6 +10,10 @@ fail() {
 
 shown=$("$binary" --version | tr -d '\r')
 case $(basename "$binary") in
+veyveytool-unpack-*)
+    licenses=--licenses
+    [[ $shown == "veyveytool-unpack "* ]] || fail "reports \"$shown\""
+    ;;
 veyveytool-setup-*)
     licenses=--licenses
     [[ $shown == "veyveytool-setup "* ]] || fail "reports \"$shown\""

@@ -35,6 +35,7 @@ fn answer(stream: &mut TcpStream, base: &str, release: &Release) -> std::io::Res
         _ => serde_json::json!([{
             "tag_name": format!("v{version}"),
             "assets": [
+                {"name": name.replace(version, "unpack"), "url": format!("{base}/unpack"), "size": 1},
                 {"name": name, "url": format!("{base}/binary"), "size": binary.len()},
                 {"name": "SHA256SUMS", "url": format!("{base}/sums"), "size": 1},
             ],
