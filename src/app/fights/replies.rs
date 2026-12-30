@@ -7,7 +7,7 @@ use veyveytool_core::fights::{
         replies::{After, During, Following, Missed, Reply, Row, Shots, Spare},
         single::Single,
     },
-    choices::{Decided, What},
+    choices::{Chance, Decided, What},
     weapons,
 };
 use veyveytool_fights::uses::attack;
@@ -133,27 +133,101 @@ fn count(count: usize) -> Div {
 }
 
 /// What a boss could have done, as it is listed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Could {
     Attack(i32),
-    /// An act that can begin with several attacks, or isn't known.
+    /// One of several attacks. Nobody knows how likely each of them is.
+    AnyOf(BTreeSet<i32>),
+    /// An act whose attacks aren't known.
     Act(u8),
     Nothing,
 }
 
 impl Could {
-    /// `acts` are those of the boss with their attacks.
+    /// `acts` are those of the boss with the attacks that they can begin with.
     fn new(what: What, acts: &BTreeMap<u8, Vec<i32>>) -> Self {
         match what {
             What::Attack(number) => Self::Attack(number),
-            What::Act(act) => match acts.get(&act).map(Vec::as_slice) {
-                Some([one]) => attack(*one).map_or(Self::Act(act), Self::Attack),
+            What::Act(act) => match acts.get(&act) {
+                Some(all) => {
+                    let numbers = all.iter().filter_map(|one| attack(*one));
+                    Self::any_of(numbers.collect()).unwrap_or(Self::Act(act))
+                }
                 // It walks around.
                 None if !acts.is_empty() => Self::Nothing,
-                _ => Self::Act(act),
+                None => Self::Act(act),
             },
             What::NoAttack => Self::Nothing,
         }
+    }
+
+    /// `None` without any.
+    fn any_of(numbers: BTreeSet<i32>) -> Option<Self> {
+        match numbers.len() {
+            0 => None,
+            1 => numbers.first().copied().map(Self::Attack),
+            _ => Some(Self::AnyOf(numbers)),
+        }
+    }
+}
+
+/// How likely something was that isn't the chance of a single attack that came.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Share {
+    chance: f64,
+    /// The decisions that it is the chance of.
+    what: BTreeSet<What>,
+}
+
+/// How likely each of the attacks in `next` was, and everything else that the boss could have
+/// done. A chance that several attacks share isn't the one of any of them, so that each counts
+/// once.
+fn shares(
+    chances: &[Chance],
+    next: &[Following],
+    acts: &BTreeMap<u8, Vec<i32>>,
+) -> (Vec<f64>, BTreeMap<Could, Share>) {
+    let mut own = vec![0.; next.len()];
+    let mut left: BTreeMap<Could, Share> = BTreeMap::new();
+    let row = |number: i32| {
+        let mut next = next.iter();
+        next.position(|one| one.next == After::Attack(number))
+    };
+    for chance in chances {
+        let mut could = Could::new(chance.what, acts);
+        let is_listed = match &could {
+            Could::Attack(number) => row(*number).is_some(),
+            Could::AnyOf(_) | Could::Nothing => true,
+            Could::Act(_) => false,
+        };
+        // It can begin with something that never gets to a hit, so it is known by what came
+        // after that.
+        if !is_listed {
+            let led = next.iter().filter(|one| one.what.contains(&chance.what));
+            let led = led.filter_map(|one| match one.next {
+                After::Attack(number) => Some(number),
+                _ => None,
+            });
+            could = Could::any_of(led.collect()).unwrap_or(could);
+        }
+        match &could {
+            Could::Attack(number) if let Some(place) = row(*number) => own[place] += chance.chance,
+            _ => {
+                let share = left.entry(could).or_default();
+                share.chance += chance.chance;
+                share.what.insert(chance.what);
+            }
+        }
+    }
+    (own, left)
+}
+
+/// "3015, 3029 or 3033".
+fn either(mut names: Vec<String>) -> String {
+    let last = names.pop().unwrap_or_default();
+    match names.is_empty() {
+        true => last,
+        false => format!("{} or {last}", names.join(", ")),
     }
 }
 
@@ -573,17 +647,8 @@ impl Desktop {
             counts: [None, (!chances.is_empty()).then(|| caption("Chance")), None],
             ..Line::default()
         };
-        let could = |what: What| Could::new(what, &list.form.acts);
-        let mut left: BTreeMap<Could, f64> = BTreeMap::new();
-        for one in &chances {
-            *left.entry(could(one.what)).or_default() += one.chance;
-        }
-        let mut line = |next: &Following| {
-            let mut all: BTreeSet<Could> = next.what.iter().map(|what| could(*what)).collect();
-            if let After::Attack(number) = next.next {
-                all.insert(Could::Attack(number));
-            }
-            let chance = all.iter().filter_map(|one| left.remove(one)).sum::<f64>();
+        let (own, left) = shares(&chances, &one.next, &list.form.acts);
+        let line = |(next, chance): (&Following, f64)| {
             let line = Line {
                 bar: next.spare.map(|_| spare_bar(next.spare, next.missed)),
                 counts: [
@@ -604,7 +669,7 @@ impl Desktop {
             };
             columns.line(div().pl_3().child(name), line)
         };
-        let mut lines: Vec<Div> = one.next.iter().map(&mut line).collect();
+        let mut lines: Vec<Div> = one.next.iter().zip(own).map(line).collect();
         let is_shot = |next: &Following| next.next == After::Shot;
         // They all missed, so they are never what came next.
         if one.shots.came > 0 && !one.next.iter().any(is_shot) {
@@ -614,32 +679,31 @@ impl Desktop {
             };
             lines.push(columns.line(div().pl_3().child(shots_view(one.shots)), line));
         }
-        for what in one
-            .replies
-            .iter()
+        let decided = one.replies.iter();
+        let decided: BTreeSet<What> = decided
             .filter_map(|place| attack.replies[*place].what)
-        {
-            left.remove(&could(what));
-        }
-        let mut others: Vec<(String, f64)> = Vec::new();
+            .collect();
+        let mut others: Vec<(String, f64, bool)> = Vec::new();
         let mut rare = 0.;
-        for (could, chance) in left {
-            if chance < RARE {
-                rare += chance;
+        for (could, share) in left {
+            if share.chance < RARE {
+                rare += share.chance;
                 continue;
             }
             let name = match could {
                 Could::Attack(number) => attack_name(number),
+                Could::AnyOf(numbers) => either(numbers.into_iter().map(attack_name).collect()),
                 Could::Act(act) => act_name(act),
                 Could::Nothing => "No attack".into(),
             };
-            others.push((name, chance));
+            others.push((name, share.chance, !share.what.is_disjoint(&decided)));
         }
         others.sort_by(|a, b| b.1.total_cmp(&a.1));
-        others.extend((rare > 0.).then(|| ("Other".into(), rare)));
-        let others = others.into_iter().map(|(name, chance)| {
+        others.extend((rare > 0.).then(|| ("Other".into(), rare, false)));
+        let others = others.into_iter().map(|(name, chance, has_come)| {
             let line = Line {
-                counts: [Some(muted("–")), Some(likely(chance)), None],
+                // Other lines have the counts of what came.
+                counts: [(!has_come).then(|| muted("–")), Some(likely(chance)), None],
                 ..Line::default()
             };
             columns.line(muted(name).pl_3().truncate(), line)
@@ -655,19 +719,71 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Could, What, time};
+    use super::{After, Chance, Could, Following, What, shares, time};
     use std::collections::BTreeMap;
 
     #[test]
-    fn an_act_is_called_like_the_only_attack_it_can_begin_with() {
-        let acts = BTreeMap::from([(1, vec![1_003_000]), (2, vec![3001, 3002])]);
+    fn an_act_is_called_like_the_attacks_it_can_begin_with() {
+        let acts = BTreeMap::from([
+            (1, vec![1_003_000]),
+            (2, vec![3001, 3002]),
+            // The same one in two phases.
+            (4, vec![3001, 1_003_001]),
+        ]);
         let could = |act| Could::new(What::Act(act), &acts);
         assert_eq!(could(1), Could::Attack(3000));
-        assert_eq!(could(2), Could::Act(2));
+        assert_eq!(could(2), Could::AnyOf([3001, 3002].into()));
+        assert_eq!(could(4), Could::Attack(3001));
         // It has no attack.
         assert_eq!(could(3), Could::Nothing);
         // Nothing is known without the game's files.
         assert_eq!(Could::new(What::Act(3), &BTreeMap::new()), Could::Act(3));
+    }
+
+    #[test]
+    fn a_chance_that_attacks_share_is_not_the_one_of_any_of_them() {
+        let acts = BTreeMap::from([
+            (1, vec![3000]),
+            (2, vec![3001, 3002]),
+            // These two never get to a hit.
+            (3, vec![3010]),
+            (4, vec![3011]),
+            (5, vec![3020]),
+        ]);
+        let came = |number, acts: &[u8]| Following {
+            next: After::Attack(number),
+            what: acts.iter().map(|act| What::Act(*act)).collect(),
+            times: 1,
+            caught: 0,
+            spare: None,
+            missed: None,
+        };
+        let next = [
+            came(3000, &[1]),
+            came(3001, &[2]),
+            came(3012, &[3]),
+            came(3013, &[4]),
+            came(3014, &[4]),
+        ];
+        let chance = |act, chance| Chance {
+            what: What::Act(act),
+            chance,
+            walks: false,
+        };
+        let chances = [(1, 0.3), (2, 0.25), (3, 0.2), (4, 0.15), (5, 0.1)];
+        let chances = chances.map(|(act, one)| chance(act, one));
+        let (own, left) = shares(&chances, &next, &acts);
+        assert_eq!(own, [0.3, 0., 0.2, 0., 0.]);
+        let left = left.into_iter().map(|(could, one)| (could, one.chance));
+        let left: Vec<_> = left.collect();
+        assert_eq!(
+            left,
+            [
+                (Could::Attack(3020), 0.1),
+                (Could::AnyOf([3001, 3002].into()), 0.25),
+                (Could::AnyOf([3013, 3014].into()), 0.15),
+            ]
+        );
     }
 
     #[test]
