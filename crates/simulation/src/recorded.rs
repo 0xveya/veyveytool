@@ -2,13 +2,16 @@
 use crate::{
     body::{PARTS, Protection},
     capsule::Capsule,
-    courses::{Seen, together},
+    courses::{ORIGIN_STEP, Seen, together},
     moving::Stand,
     swings::{self, Figure, Files, Frame, Strike, striking, turn_on, unseen},
     turning::{Turn, Turning},
 };
 use glam::{Mat4, Vec2, Vec3};
-use std::{collections::HashSet, ops::RangeInclusive};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::RangeInclusive,
+};
 use veyveytool_fights::{
     Ticks,
     attacks::EARLIEST,
@@ -367,8 +370,72 @@ impl Walked {
         }
     }
 
-    pub fn is_near(&self, place: Vec3) -> bool {
-        self.squares.contains(&Self::square(place))
+    /// Whether a place that has to be moved by so many squares is close to it.
+    fn is_near(&self, place: Vec3, by: [i32; 2]) -> bool {
+        let [x, z] = Self::square(place);
+        self.squares.contains(&[x + by[0], z + by[1]])
+    }
+}
+
+/// Where a boss began something before it attacked first, by its NPC parameter and the
+/// animation. It enters most fights the same way.
+pub type Marks = HashMap<(u32, u32), Vec3>;
+
+/// The marks of a boss with this NPC parameter in `frames`, up to its first attack.
+pub fn marks(frames: &[Seen], param: u32, attacks: Ticks) -> Marks {
+    let mut marks = Marks::new();
+    for seen in frames.iter().take_while(|seen| seen.at <= attacks) {
+        let mark = marks.entry((param, seen.boss.animation));
+        mark.or_insert(seen.boss.place);
+    }
+    marks
+}
+
+/// The ground on which the player was in several fights in the same arena. The coordinates of
+/// each can begin somewhere else.
+#[derive(Clone, Debug, Default)]
+pub struct Arena {
+    /// Those of fights that are known to belong together.
+    grounds: Vec<(Marks, Walked)>,
+    /// Which of them a fight is in, and by how many squares it is moved there.
+    fights: HashMap<i64, (usize, [i32; 2])>,
+}
+
+impl Arena {
+    /// How far everything is moved from `marks` to `others`.
+    fn moved(marks: &Marks, others: &Marks) -> Option<Vec3> {
+        /// A boss is at most this far from where it was the other time, in metres.
+        const SAME: f32 = 0.05;
+        let mut both = marks.iter().filter_map(|(what, place)| {
+            let way = *others.get(what)? - *place;
+            let moved = (way / ORIGIN_STEP).round() * ORIGIN_STEP;
+            ((way - moved).abs().max_element() < SAME).then_some(moved)
+        });
+        both.next()
+    }
+
+    pub fn add(&mut self, fight: i64, marks: &Marks, walked: &Walked) {
+        let mut grounds = self.grounds.iter().enumerate();
+        let found = grounds.find_map(|(nth, (others, _))| Some((nth, Self::moved(marks, others)?)));
+        let (nth, moved) = found.unwrap_or_else(|| {
+            self.grounds.push(Default::default());
+            (self.grounds.len() - 1, Vec3::ZERO)
+        });
+        let by = [moved.x, moved.z].map(|along| (along / Walked::SIDE).round() as i32);
+        let (others, all) = &mut self.grounds[nth];
+        for (what, place) in marks {
+            others.entry(*what).or_insert(*place + moved);
+        }
+        let squares = walked.squares.iter();
+        let squares = squares.map(|square| [square[0] + by[0], square[1] + by[1]]);
+        all.squares.extend(squares);
+        self.fights.insert(fight, (nth, by));
+    }
+
+    /// Whether the player was close to a place of one of the fights, in any of them.
+    pub fn is_near(&self, fight: i64, place: Vec3) -> bool {
+        let found = self.fights.get(&fight);
+        found.is_some_and(|(nth, by)| self.grounds[*nth].1.is_near(place, *by))
     }
 }
 
@@ -549,14 +616,18 @@ mod tests {
         // They stood at (5, 5) there, which is (5, 5) here as well when it began at once.
         let mut known = Walked::default();
         known.add(Vec3::new(5., 0., 4.2));
-        assert!(one.fits(&track([5., 5.], 1., true), |place| known.is_near(place)));
-        assert!(!one.fits(&track([2., 5.], 1., true), |place| known.is_near(place)));
+        assert!(one.fits(&track([5., 5.], 1., true), |place| {
+            known.is_near(place, [0; 2])
+        }));
+        assert!(!one.fits(&track([2., 5.], 1., true), |place| {
+            known.is_near(place, [0; 2])
+        }));
         // The boss came 3 m closer to them there than here, where they had to go to (2, 2).
         let mut known = Walked::default();
         known.add(Vec3::new(2., 0., 5.));
-        assert!(!one.fits(&faster, |place| known.is_near(place)));
+        assert!(!one.fits(&faster, |place| known.is_near(place, [0; 2])));
         (2..5).for_each(|z| known.add(Vec3::new(2., 0., z as f32)));
-        assert!(one.fits(&faster, |place| known.is_near(place)));
+        assert!(one.fits(&faster, |place| known.is_near(place, [0; 2])));
         // Another one that is seen only later began where the boss is by then.
         let late = Track {
             first: 1,
@@ -565,6 +636,53 @@ mod tests {
             hits: Vec::new(),
         };
         assert!(apart(&late, 9.) < 1e-3);
+    }
+
+    #[test]
+    fn fights_share_their_ground_wherever_their_coordinates_begin() {
+        const ENTERS: u32 = 20_000;
+        let fight = |animation, boss: [f32; 2], player: [f32; 2]| {
+            let place = |[x, z]: [f32; 2]| Vec3::new(x, 1., z);
+            let seen = |at, animation, boss| Seen {
+                at,
+                boss: Figure {
+                    place: place(boss),
+                    animation,
+                    ..Figure::default()
+                },
+                player: Figure::default(),
+                moved: Vec3::ZERO,
+            };
+            // It attacks from where the player is, which is somewhere else each time.
+            let frames = [seen(0, animation, boss), seen(5, 3000, player)];
+            let mut walked = Walked::default();
+            walked.add(place(player));
+            (marks(&frames, 1, 4), walked)
+        };
+        let mut arena = Arena::default();
+        let all = [
+            fight(ENTERS, [8.57, -12.46], [0.7, -2.2]),
+            // The same place in coordinates that begin 32 m and 40 m away.
+            fight(ENTERS, [40.56, -52.47], [42., -60.]),
+            // Here the boss was somewhere else already.
+            fight(ENTERS, [3., 4.], [0.7, -2.2]),
+            // Nothing tells where this was.
+            fight(2002, [8.57, -12.46], [20., 20.]),
+        ];
+        for (id, (marks, walked)) in (0..).zip(&all) {
+            arena.add(id, marks, walked);
+        }
+        let is_near = |fight, x, z| arena.is_near(fight, Vec3::new(x, 0., z));
+        // Where they were in the first two, as each of them has it.
+        assert_eq!([is_near(0, 0.7, -2.2), is_near(1, 32.7, -42.2)], [true; 2]);
+        assert_eq!([is_near(0, 10., -20.), is_near(1, 42., -60.)], [true; 2]);
+        assert_eq!([is_near(1, 0.7, -2.2), is_near(0, 42., -60.)], [false; 2]);
+        assert_eq!(
+            [is_near(2, 0.7, -2.2), is_near(2, 10., -20.)],
+            [true, false]
+        );
+        assert_eq!([is_near(3, 20., 20.), is_near(0, 20., 20.)], [true, false]);
+        assert!(!is_near(9, 0.7, -2.2));
     }
 
     /// A boss that hits with a ball at its feet from 0.1 s on, and swings again at 0.5 s.

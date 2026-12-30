@@ -17,7 +17,7 @@ use veyveytool_fights::{
 use veyveytool_inspector::model::{Vec2, Vec3};
 use veyveytool_simulation::{
     courses::{Seen, together},
-    recorded::{Span, Track, Walked},
+    recorded::{Arena, Marks, Span, Track, Walked, marks},
 };
 
 mod ground;
@@ -96,13 +96,9 @@ pub(super) struct Attacked {
     pub zero: Ticks,
 }
 
-/// Where the player was in a fight.
-#[derive(Default)]
-struct Tracks {
-    /// During each attack, by the place of the use and when the animation was at 0.
-    attacks: HashMap<(usize, Ticks), Track>,
-    all: Walked,
-}
+/// Where the player was during each attack of a fight, by the place of the use and when the
+/// animation was at 0.
+type Tracks = HashMap<(usize, Ticks), Track>;
 
 #[derive(Default)]
 pub(super) struct Map {
@@ -110,6 +106,7 @@ pub(super) struct Map {
     boss: Option<String>,
     /// By the fights.
     tracks: HashMap<i64, Tracks>,
+    arena: Arena,
     is_reading: bool,
     /// What is in view, and for what that was worked out.
     view: Option<(ViewOf, View)>,
@@ -500,8 +497,16 @@ fn rings(view: &View) -> impl Iterator<Item = f32> + use<> {
     (1..=count).map(|ring| ring as f32)
 }
 
+/// What a movement file tells.
+#[derive(Default)]
+struct Went {
+    tracks: Tracks,
+    walked: Walked,
+    marks: Marks,
+}
+
 /// Where the player was in every attack of a fight, whose movement file this is.
-fn tracks(entry: &Entry, file: &std::path::Path) -> anyhow::Result<Tracks> {
+fn went(entry: &Entry, file: &std::path::Path) -> anyhow::Result<Went> {
     let bytes = std::fs::read(file).with_context(|| format!("Read {}", file.display()))?;
     let movement = movement::read(&bytes)?;
     // A grab touches them long before it does any damage.
@@ -510,13 +515,17 @@ fn tracks(entry: &Entry, file: &std::path::Path) -> anyhow::Result<Tracks> {
     );
     let hits: Vec<Ticks> = touches.map(|timed| timed.at).collect();
     let mut frames: HashMap<u32, Vec<Seen>> = HashMap::new();
-    let mut tracks = Tracks::default();
+    let mut went = Went::default();
     for (place, one) in entry.story.uses.iter().enumerate() {
         let frames = frames.entry(one.thing);
         let frames = frames.or_insert_with(|| {
             let frames = together(&movement, one.thing);
             let places = frames.iter().map(|seen| seen.player.place);
-            places.for_each(|place| tracks.all.add(place));
+            places.for_each(|place| went.walked.add(place));
+            let mut bosses = entry.story.bosses();
+            if let Some((_, param)) = bosses.find(|(thing, _)| *thing == one.thing) {
+                went.marks.extend(marks(&frames, param, one.at));
+            }
             frames
         });
         let attacks = one.animations.iter();
@@ -530,23 +539,23 @@ fn tracks(entry: &Entry, file: &std::path::Path) -> anyhow::Result<Tracks> {
                 over: until + IN_THE_AIR,
             };
             if let Some(track) = Track::new(frames, span, &hits) {
-                tracks.attacks.insert((place, played.zero()), track);
+                went.tracks.insert((place, played.zero()), track);
             }
         }
     }
-    Ok(tracks)
+    Ok(went)
 }
 
 impl Map {
     /// Where the player was during an attack.
     pub(super) fn track(&self, one: Attacked) -> Option<&Track> {
         let fight = self.tracks.get(&one.fight)?;
-        fight.attacks.get(&(one.place, one.zero))
+        fight.get(&(one.place, one.zero))
     }
 
-    /// Whether the player was close to a place in any of the fights.
-    pub(super) fn was_near(&self, place: Vec3) -> bool {
-        self.tracks.values().any(|fight| fight.all.is_near(place))
+    /// Whether the player was close to a place of a fight, in that or any other one.
+    pub(super) fn was_near(&self, fight: i64, place: Vec3) -> bool {
+        self.arena.is_near(fight, place)
     }
 
     /// In how many fights it is known where the player was.
@@ -650,7 +659,7 @@ impl Desktop {
                 let read = wanted.iter().map(|entry| {
                     let file = fights.movement_path(entry.id, entry.began_at);
                     // One that can't be read has no dots.
-                    (entry.id, tracks(entry, &file).unwrap_or_default())
+                    (entry.id, went(entry, &file).unwrap_or_default())
                 });
                 read.collect::<Vec<_>>()
             });
@@ -661,7 +670,10 @@ impl Desktop {
                 if map.boss != boss {
                     return;
                 }
-                map.tracks.extend(read);
+                for (fight, went) in read {
+                    map.arena.add(fight, &went.marks, &went.walked);
+                    map.tracks.insert(fight, went.tracks);
+                }
                 map.is_reading = false;
                 cx.notify();
                 cx.refresh_windows();

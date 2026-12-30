@@ -129,7 +129,8 @@ since your build.
 - The map in Boss stats keeps the ground of two bosses apart when you look at one right after
   the other, and doesn't mix up two that attack in the same moment.
 - The green path on the map in Boss stats only goes where you can stand. That was checked for
-  another path when the boss moved differently in both tries.
+  another path when the boss moved differently in both tries, and with the ground of fights
+  that is somewhere else in the coordinates of the game.
 - The map in Boss stats compares two tries at the same moment of the boss's animation. It
   went by how long ago the attack began, which can be another moment.
 - The map in Boss stats has all of a weapon that is swung level right above your head, not

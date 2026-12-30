@@ -76,14 +76,15 @@ pub fn together(movement: &Movement, thing: u32) -> Vec<Seen> {
     frames.collect()
 }
 
+/// The origin always moves by a multiple of this, in metres.
+pub(crate) const ORIGIN_STEP: f32 = 8.;
+
 /// How far the origin moved in a frame, in which these are the ways that the coordinates of
 /// both went.
 fn origin(boss: Vec3, player: Vec3) -> Vec3 {
-    /// It always moves by a multiple of this, in metres.
-    const STEP: f32 = 8.;
     /// Nobody goes further than this in a frame.
     const FAR: f32 = 2.;
-    let moved = ((boss + player) / 2. / STEP).round() * STEP;
+    let moved = ((boss + player) / 2. / ORIGIN_STEP).round() * ORIGIN_STEP;
     let is_moved = [boss, player].iter().all(|way| {
         let own = (way - moved).abs();
         own.x < FAR && own.z < FAR
