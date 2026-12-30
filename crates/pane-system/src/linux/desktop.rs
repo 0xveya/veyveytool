@@ -12,7 +12,7 @@ use std::path::PathBuf;
 const NO_DIALOG: &str =
     "Couldn't open file picker due to missing xdg-desktop-portal implementation.";
 const PORTAL: Call<'_> = Call {
-    to: "org.freedesktop.portal.Services",
+    to: "org.freedesktop.portal.Desktop",
     path: "/org/freedesktop/portal/desktop",
     interface: "org.freedesktop.portal.Settings",
     member: "Read",
