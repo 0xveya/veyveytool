@@ -41,7 +41,7 @@ pub(super) struct IconState {
     pub(super) all: Icons,
     picking: picker::Picking,
     #[cfg(feature = "emotes")]
-    pictures: pictures::Pictures,
+    pub(super) pictures: pictures::Pictures,
 }
 
 impl IconState {

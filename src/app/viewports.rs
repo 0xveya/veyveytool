@@ -124,10 +124,14 @@ impl Desktop {
         self.panes.views.begin_frame(id);
         #[cfg(feature = "inspector")]
         self.inspector.begin_frame(id);
+        #[cfg(feature = "emotes")]
+        self.icons.pictures.begin_frame(window.window_handle());
         let this = cx.entity().downgrade();
         cx.defer(move |cx| {
             let open: HashSet<_> = cx.windows().iter().map(|w| w.window_id()).collect();
             let _ = this.update(cx, |this, cx| {
+                #[cfg(feature = "emotes")]
+                this.icons.pictures.end_frame(&open, cx);
                 if this.panes.views.end_frame(id, |id| open.contains(&id)) {
                     cx.notify();
                     cx.refresh_windows();

@@ -7,7 +7,7 @@
 use gpui_kit::*;
 use std::{
     cell::RefCell,
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
@@ -20,9 +20,8 @@ use veyveytool_icons::PictureId;
 const REST_AFTER: Duration = Duration::from_secs(15);
 /// The least time between two drawings, whatever an emote asks for.
 const STEP: Duration = Duration::from_millis(33);
-/// Something that isn't drawn this long after its window was asked to is out of
-/// sight.
-const UNSEEN: Duration = Duration::from_secs(1);
+/// How long to wait for room to start another animation.
+const RETRY: Duration = Duration::from_secs(1);
 /// How long what's needed to play is kept once the clock stops.
 const KEEP: Duration = Duration::from_secs(30);
 /// How many frames a long animation is decoded ahead.
@@ -88,7 +87,7 @@ impl Moving {
             (Some(due), _) if self.reel.ahead() > 0 => due,
             (_, Supply::Working) => now + STEP,
             // It can't move, or there's no room for it now.
-            _ => now + UNSEEN,
+            _ => now + RETRY,
         }
     }
 
@@ -117,13 +116,8 @@ struct Slot {
     height: u32,
     /// When it was drawn last.
     drawn: Instant,
-    /// When its window was asked to draw it again, if it hasn't since.
-    asked: Option<Instant>,
-}
-
-/// Whether what was asked to be drawn again is still in sight.
-fn is_seen(asked: Option<Instant>, now: Instant) -> bool {
-    asked.is_none_or(|asked| now.saturating_duration_since(asked) < UNSEEN)
+    /// Windows that painted this picture, marked again on each draw.
+    windows: Vec<(AnyWindowHandle, bool)>,
 }
 
 impl Slot {
@@ -132,7 +126,16 @@ impl Slot {
             state: State::Loading,
             height,
             drawn: Instant::now(),
-            asked: None,
+            windows: Vec::new(),
+        }
+    }
+
+    fn painted(&mut self, handle: AnyWindowHandle) {
+        self.drawn = Instant::now();
+        if let Some((_, painted)) = self.windows.iter_mut().find(|(w, _)| *w == handle) {
+            *painted = true;
+        } else {
+            self.windows.push((handle, true));
         }
     }
 
@@ -154,9 +157,8 @@ impl Slot {
 struct Inner {
     shelf: Option<Shelf>,
     slots: HashMap<Key, Slot>,
-    /// The windows with pictures that move, and when they were asked to draw
-    /// them again.
-    windows: HashMap<AnyWindowHandle, Option<Instant>>,
+    /// Windows with moving pictures in their latest frame.
+    windows: HashSet<AnyWindowHandle>,
     /// When they stop. `None` while no window is in front.
     until: Option<Instant>,
     /// Has the windows drawn again; it ends by itself.
@@ -164,7 +166,7 @@ struct Inner {
 }
 
 #[derive(Clone)]
-pub(super) struct Pictures(Rc<RefCell<Inner>>);
+pub(in crate::app) struct Pictures(Rc<RefCell<Inner>>);
 
 impl Default for Pictures {
     fn default() -> Self {
@@ -223,10 +225,49 @@ impl Pictures {
         Self(Rc::new(RefCell::new(Inner {
             shelf,
             slots: HashMap::new(),
-            windows: HashMap::new(),
+            windows: HashSet::new(),
             until: None,
             clock: None,
         })))
+    }
+
+    pub(in crate::app) fn begin_frame(&self, window: AnyWindowHandle) {
+        let mut inner = self.0.borrow_mut();
+        inner.windows.remove(&window);
+        for slot in inner.slots.values_mut() {
+            for (handle, painted) in &mut slot.windows {
+                if *handle == window {
+                    *painted = false;
+                }
+            }
+        }
+    }
+
+    /// Keep a texture until its last window stops painting it.
+    pub(in crate::app) fn end_frame(&self, open: &HashSet<WindowId>, cx: &mut App) {
+        drop_images(self.unseen(open), cx);
+    }
+
+    fn unseen(&self, open: &HashSet<WindowId>) -> Vec<Shown> {
+        let mut inner = self.0.borrow_mut();
+        inner
+            .windows
+            .retain(|window| open.contains(&window.window_id()));
+        let mut old = Vec::new();
+        for slot in inner.slots.values_mut() {
+            if slot.windows.is_empty() {
+                continue;
+            }
+            slot.windows
+                .retain(|(window, painted)| *painted && open.contains(&window.window_id()));
+            if slot.windows.is_empty()
+                && let Some(picture) = slot.moving()
+            {
+                old.extend(picture.unload());
+                old.push(picture.reel.shown().clone());
+            }
+        }
+        old
     }
 
     pub(super) fn shelf(&self) -> anyhow::Result<Shelf> {
@@ -333,6 +374,10 @@ impl Pictures {
                         frame: bytes,
                     };
                     if let Some(frames) = frames
+                        && inner
+                            .slots
+                            .get(key)
+                            .is_some_and(|slot| !slot.windows.is_empty())
                         && !cx.reduce_motion()
                         && used + picture.playing() <= ROOM_TO_PLAY
                     {
@@ -358,7 +403,19 @@ impl Pictures {
         if keep_idle {
             self.stop(cx);
         }
-        cx.refresh_windows();
+        self.refresh(key, cx);
+    }
+
+    fn refresh(&self, key: &Key, cx: &mut App) {
+        let windows = self
+            .0
+            .borrow()
+            .slots
+            .get(key)
+            .map(|slot| slot.windows.clone());
+        for (window, _) in windows.into_iter().flatten() {
+            let _ = window.update(cx, |_, window, _| window.refresh());
+        }
     }
 
     /// Lets go of what wasn't in sight for the longest time, once it's too much.
@@ -367,7 +424,7 @@ impl Pictures {
         {
             let mut inner = self.0.borrow_mut();
             let mut unseen: Vec<_> = (inner.slots.iter())
-                .filter(|(_, slot)| slot.drawn.elapsed() > UNSEEN)
+                .filter(|(_, slot)| slot.windows.is_empty())
                 .map(|(key, slot)| (slot.drawn, slot.bytes(), key.clone()))
                 .collect();
             let mut all: usize = unseen.iter().map(|(_, bytes, _)| bytes).sum();
@@ -410,8 +467,7 @@ impl Pictures {
             wanted = shelf.clone();
             Slot::new(height)
         });
-        slot.drawn = Instant::now();
-        slot.asked = None;
+        slot.painted(window.window_handle());
         // It gets sharper once it's drawn larger than ever.
         let is_larger = height > slot.height;
         slot.height = slot.height.max(height);
@@ -439,13 +495,15 @@ impl Pictures {
 
     /// A picture that moves was drawn, so others have to follow.
     fn play(&self, window: &mut Window, cx: &mut App) {
+        if !self.0.borrow_mut().windows.insert(window.window_handle()) {
+            return;
+        }
         self.listen::<MouseMoveEvent>(window);
         self.listen::<ScrollEvent>(window);
         if !window.is_window_active() || cx.reduce_motion() {
             return;
         }
         let mut inner = self.0.borrow_mut();
-        inner.windows.insert(window.window_handle(), None);
         let now = Instant::now();
         // The window just came to the front, or is new.
         let until = *inner.until.get_or_insert(now + REST_AFTER);
@@ -486,18 +544,16 @@ impl Pictures {
     /// ones, or nothing if the clock stops.
     fn step(&self, cx: &mut App) -> Option<Duration> {
         let now = Instant::now();
-        let windows: Vec<_> = {
-            let windows = &mut self.0.borrow_mut().windows;
-            windows.retain(|_, asked| is_seen(*asked, now));
-            windows.keys().copied().collect()
-        };
-        let is_active = (windows.iter()).any(|window| {
-            let active = window.update(cx, |_, window, _| window.is_window_active());
-            active.unwrap_or(false)
+        let windows = self.0.borrow().windows.clone();
+        let active = windows.into_iter().find(|window| {
+            window
+                .update(cx, |_, window, _| window.is_window_active())
+                .unwrap_or(false)
         });
         let mut inner = self.0.borrow_mut();
-        let is_awake = is_active && inner.until.is_some_and(|until| now < until);
-        if !is_active {
+        let is_awake =
+            active.is_some() && !cx.reduce_motion() && inner.until.is_some_and(|until| now < until);
+        if active.is_none() {
             inner.until = None;
         }
         if !is_awake {
@@ -514,21 +570,24 @@ impl Pictures {
         let mut empty = Vec::new();
         let mut next = None;
         let mut room = ROOM_TO_PLAY;
-        let mut has_changed = false;
+        let mut changed = HashSet::new();
         for (key, slot) in &mut inner.slots {
-            let is_seen = is_seen(slot.asked, now);
-            let Some(picture) = slot.moving().filter(|picture| picture.avif.moves()) else {
+            let State::Ready(picture) = &mut slot.state else {
                 continue;
             };
-            if !is_seen {
-                old.extend(picture.unload());
-                continue;
-            }
             if picture.is_loaded() {
                 room = room.saturating_sub(picture.playing());
             }
-            if picture.reel.ahead() > 0 {
-                has_changed |= picture.reel.play(now, &mut old);
+            if !picture.avif.moves()
+                || !slot
+                    .windows
+                    .iter()
+                    .any(|(window, _)| Some(*window) == active)
+            {
+                continue;
+            }
+            if picture.reel.play(now, &mut old) {
+                changed.extend(slot.windows.iter().map(|(window, _)| *window));
             }
             let is_low = !picture.reel.is_whole() && picture.reel.ahead() <= AHEAD / 2;
             if is_low && !matches!(picture.supply, Supply::Working | Supply::Broken) {
@@ -558,21 +617,10 @@ impl Pictures {
             self.stop(cx);
             return None;
         };
-        if has_changed {
-            let slots = inner.slots.values_mut().map(|slot| &mut slot.asked);
-            for asked in slots {
-                asked.get_or_insert(now);
-            }
-            for asked in inner.windows.values_mut() {
-                asked.get_or_insert(now);
-            }
-        }
         drop(inner);
         drop_images(old, cx);
-        if has_changed {
-            for window in windows {
-                let _ = window.update(cx, |_, window, _| window.refresh());
-            }
+        for window in changed {
+            let _ = window.update(cx, |_, window, _| window.refresh());
         }
         Some(next.saturating_duration_since(now))
     }
@@ -634,7 +682,7 @@ impl Pictures {
             let Some(slot) = inner.slots.get_mut(key) else {
                 return;
             };
-            let is_seen = is_seen(slot.asked, Instant::now());
+            let is_seen = !slot.windows.is_empty();
             let Some(picture) = slot.moving() else {
                 return;
             };
@@ -668,7 +716,7 @@ impl Pictures {
         }
         if let Some(old) = old {
             drop_images([old.shown().clone()], cx);
-            cx.refresh_windows();
+            self.refresh(key, cx);
         }
     }
 }
@@ -698,12 +746,69 @@ fn forget(slot: Slot, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::{AHEAD, DECODER, Moving, Reel, STEP, Supply, UNSEEN, decode, first, image};
+    use super::{
+        AHEAD, DECODER, Key, Moving, Pictures, RETRY, Reel, STEP, Slot, State, Supply, decode,
+        first, image,
+    };
+    use gpui_kit::{AnyWindowHandle, WindowHandle, WindowId};
     use std::time::Instant;
     use veyveytool_avif::Avif;
+    use veyveytool_icons::PictureId;
 
     const MOVING: &[u8] = include_bytes!("../../../crates/avif/tests/files/moving.avif");
     const STILL: &[u8] = include_bytes!("../../../crates/avif/tests/files/still.avif");
+
+    #[test]
+    fn only_the_last_window_to_hide_a_loop_releases_its_images() {
+        let handle = |id: u64| -> AnyWindowHandle {
+            WindowHandle::<crate::app::Desktop>::new(WindowId::from(id)).into()
+        };
+        let (a, b) = (handle(1), handle(2));
+        let pictures = Pictures::on(None);
+        let avif = Avif::read(MOVING).unwrap();
+        let mut frames = avif.frames(16).unwrap();
+        let reel =
+            Reel::whole((0..avif.count()).map(|_| image(frames.next().unwrap()).unwrap())).unwrap();
+        let mut slot = Slot::new(16);
+        slot.state = State::Ready(Moving {
+            avif,
+            reel,
+            height: 16,
+            frame: 24 * 16 * 4,
+            supply: Supply::None,
+        });
+        slot.painted(a);
+        slot.painted(b);
+        let key = Key::Kept(PictureId::own(MOVING));
+        pictures.0.borrow_mut().slots.insert(key.clone(), slot);
+        let open = [a.window_id(), b.window_id()].into();
+        pictures.begin_frame(a);
+        assert!(pictures.unseen(&open).is_empty());
+        pictures.begin_frame(b);
+        pictures
+            .0
+            .borrow_mut()
+            .slots
+            .get_mut(&key)
+            .unwrap()
+            .painted(b);
+        assert!(pictures.unseen(&open).is_empty());
+        pictures.begin_frame(b);
+        assert_eq!(pictures.unseen(&open).len(), 3);
+        assert!(pictures.unseen(&open).is_empty());
+
+        // Closing the only window showing an icon also releases its texture.
+        pictures
+            .0
+            .borrow_mut()
+            .slots
+            .get_mut(&key)
+            .unwrap()
+            .painted(a);
+        let only_b = [b.window_id()].into();
+        assert_eq!(pictures.unseen(&only_b).len(), 1);
+        assert!(pictures.unseen(&only_b).is_empty());
+    }
 
     #[test]
     fn requesting_frames_wakes_on_the_next_step_not_after_a_second() {
@@ -719,8 +824,8 @@ mod tests {
             frame: bytes,
         };
         let now = Instant::now();
-        // Before refill starts, an empty reel backs off for `UNSEEN`.
-        assert_eq!(picture.wake_at(now), now + UNSEEN);
+        // Before refill starts, an empty reel backs off for `RETRY`.
+        assert_eq!(picture.wake_at(now), now + RETRY);
         // While a short loop is filling, both the decoder and frames count.
         assert_eq!(picture.playing(), DECODER + 3 * bytes);
         // Once refill is in flight, the clock wakes after `STEP`.
