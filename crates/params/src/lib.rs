@@ -828,13 +828,15 @@ impl GameParams {
         }
     }
 
-    /// A bullet and everything it leads to (child bullets, a few levels
-    /// deep), each with the attack it hits with and that attack's hits.
+    /// A bullet and everything it leads to, each with the attack it hits with
+    /// and that attack's hits. A bullet that comes up again is left out.
     pub fn bullet_tree(&self, bullet: i32) -> Vec<BulletNode> {
+        /// The longest chain in Elden Ring has 86.
+        const MOST: usize = 128;
         let mut out = Vec::new();
-        let mut queue = vec![(None, None, bullet, 0usize)];
-        while let Some((via, parent, id, depth)) = queue.pop() {
-            if out.iter().any(|n: &BulletNode| n.bullet == id) || out.len() >= 16 {
+        let mut queue = vec![(None, None, bullet)];
+        while let Some((via, parent, id)) = queue.pop() {
+            if out.iter().any(|n: &BulletNode| n.bullet == id) || out.len() >= MOST {
                 continue;
             }
             let (atk, hits) = self.bullet_hits(id);
@@ -851,11 +853,9 @@ impl GameParams {
                 flight: self.bullet_flight(id),
                 element: atk.and_then(|atk| self.atk_element(atk)),
             });
-            if depth < 4 {
-                let index = out.len() - 1;
-                for (kind, child) in self.bullet_children(id) {
-                    queue.push((Some(kind), Some(index), child, depth + 1));
-                }
+            let index = out.len() - 1;
+            for (kind, child) in self.bullet_children(id) {
+                queue.push((Some(kind), Some(index), child));
             }
         }
         out

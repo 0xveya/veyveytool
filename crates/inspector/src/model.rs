@@ -317,7 +317,7 @@ impl Model {
                         };
                         let mut volley = Volley::default();
                         let launch = Launch::new(p, dir);
-                        fly(&tree, 0, launch, aim, time - e.start, 0, &mut volley);
+                        fly(&tree, 0, launch, aim, time - e.start, &mut volley);
                         for (i, shot) in volley.shots.into_iter().enumerate() {
                             let mut b = shot.blast;
                             b.center = now.transform_point3(b.center);
@@ -482,7 +482,7 @@ mod tests {
         };
         let fired = Launch::new(Vec3::new(1.0, 2.0, -1.0), Vec3::NEG_Z);
         let mut out = Volley::default();
-        fly(&tree, 0, fired, aim, 0.2, 0, &mut out);
+        fly(&tree, 0, fired, aim, 0.2, &mut out);
         assert_eq!(out.shots.len(), 1);
         assert_eq!(out.shots[0].blast.radius, 3.5);
         assert!(out.shots[0].blast.center.y.abs() < 1e-4);
@@ -490,7 +490,7 @@ mod tests {
         assert_eq!(out.shots[0].blast.color, [255, 200, 80]);
         // Gone (and faded) after its life and the linger.
         out = Volley::default();
-        fly(&tree, 0, fired, aim, 1.0, 0, &mut out);
+        fly(&tree, 0, fired, aim, 1.0, &mut out);
         assert!(out.shots.is_empty());
         // A ring of 4 level bullets at 10 m/s for 0.5 s ends 5 m out.
         let ring = [node(
@@ -508,7 +508,7 @@ mod tests {
         )];
         out = Volley::default();
         let fired = Launch::new(Vec3::Y, Vec3::NEG_Z);
-        fly(&ring, 0, fired, aim, 0.5, 0, &mut out);
+        fly(&ring, 0, fired, aim, 0.5, &mut out);
         assert_eq!(out.shots.len(), 4);
         for shot in &out.shots {
             let flat = Vec3::new(shot.blast.center.x, 0.0, shot.blast.center.z).length();
@@ -536,7 +536,7 @@ mod tests {
         let launch = Launch::new(Vec3::Y, Vec3::NEG_Z);
         let hits = |age: f32| -> Vec<f32> {
             let mut out = Volley::default();
-            fly(&tree, 0, launch, aim, age, 0, &mut out);
+            fly(&tree, 0, launch, aim, age, &mut out);
             let shots = out.shots.iter().filter(|shot| shot.volume);
             shots.map(|shot| shot.blast.radius).collect()
         };
@@ -555,8 +555,8 @@ mod tests {
             ..Flight::default()
         };
         let mut tree = vec![node(1, None, None, 0.0, flight)];
-        // Deeper than bullets fly.
-        for parent in 0..6 {
+        // Each one drops the next one all along its way.
+        for parent in 0..15 {
             let along = Some(BulletChild::Along);
             tree.push(node(2, along, Some(parent), 0.0, flight));
         }
@@ -569,7 +569,7 @@ mod tests {
         };
         let launch = Launch::new(Vec3::Y, Vec3::NEG_Z);
         let mut out = Volley::default();
-        fly(&tree, 0, launch, aim, 15.0, 0, &mut out);
+        fly(&tree, 0, launch, aim, 15.0, &mut out);
         assert!(out.shots.is_empty() && out.full());
     }
 }

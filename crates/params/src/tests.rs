@@ -56,6 +56,36 @@ fn rows_with_the_same_name_do_not_multiply_it() {
 }
 
 #[test]
+fn a_projectile_is_followed_to_its_last_stage() {
+    const ROW: usize = 0x110;
+    const HIT_BULLET: usize = 0x68;
+    // Morgott's geysers: 2130060 to 2130065, of which only the last one stays.
+    let ids = 60..=65;
+    let first = 0x30 + 6 * 12;
+    let rows: Vec<(i32, u32)> = ids.clone().zip((first..).step_by(ROW)).collect();
+    let mut data = param(&rows, first as usize + 6 * ROW);
+    for (id, at) in &rows {
+        // The last one leads back to the first.
+        let next: i32 = if *id == 65 { 60 } else { id + 1 };
+        data[*at as usize + HIT_BULLET..][..4].copy_from_slice(&next.to_le_bytes());
+    }
+    let empty = || Param::parse(param(&[(1, 0x40)], 0x80)).unwrap();
+    let params = GameParams {
+        layout: Layout::Er,
+        atk: empty(),
+        own_atk: None,
+        behavior: empty(),
+        knockback: None,
+        npc: None,
+        bullet: Some(Param::parse(data).unwrap()),
+        think: None,
+    };
+    let tree = params.bullet_tree(60);
+    let found: Vec<i32> = tree.iter().map(|node| node.bullet).collect();
+    assert_eq!(found, ids.collect::<Vec<_>>());
+}
+
+#[test]
 fn a_hit_throws_as_long_as_its_level_says() {
     const ROW: usize = 456;
     const FIRST: usize = 0x50;

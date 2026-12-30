@@ -17,8 +17,9 @@ use veyveytool_inspector::{Catalog, Category, Enemy, EnemyData};
 use swing::{Attacks, Canvas};
 pub use swing::{Blade, HOT, Sweep, blades, steps, sweeps};
 
-/// Bump when rendering, framing, resolution or the background changes.
-pub const RENDERER_VERSION: u32 = 4;
+/// Bump when rendering, framing, resolution, the background or the way that projectiles fly
+/// changes.
+pub const RENDERER_VERSION: u32 = 5;
 /// What is drawn. A still is drawn finer and keeps only the part with the body.
 pub const WIDTH: u32 = 480;
 pub const HEIGHT: u32 = 300;

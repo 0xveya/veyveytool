@@ -19,7 +19,12 @@ fn element_color(element: Option<veyveytool_params::Element>) -> [u8; 3] {
 const LINGER: f32 = 0.3;
 
 pub(super) fn bullet_labels(tree: &[veyveytool_params::BulletNode]) -> Vec<String> {
+    /// Some leave dozens behind one after the other.
+    const SHOWN: usize = 8;
+    let more = tree.len().saturating_sub(SHOWN);
+    let more = (more > 0).then(|| format!("  and {more} more"));
     tree.iter()
+        .take(SHOWN)
         .map(|node| {
             let how = match node.via {
                 None => "bullet",
@@ -38,6 +43,7 @@ pub(super) fn bullet_labels(tree: &[veyveytool_params::BulletNode]) -> Vec<Strin
                 }
             )
         })
+        .chain(more)
         .collect()
 }
 
@@ -258,7 +264,6 @@ pub(super) fn fly(
     launch: Launch,
     aim: Aim,
     age: f32,
-    depth: usize,
     out: &mut Volley,
 ) {
     use veyveytool_params::BulletChild;
@@ -266,7 +271,7 @@ pub(super) fn fly(
     let f = node.flight;
     // A child that doesn't fly counts too: a tiny interval asks for many.
     out.work += 1;
-    if age < 0.0 || depth > 5 || out.full() {
+    if age < 0.0 || out.full() {
         return;
     }
     let harmless = is_harmless(node);
@@ -342,21 +347,13 @@ pub(super) fn fly(
         for (via, child) in &children {
             match via {
                 BulletChild::OnHit => {
-                    fly(
-                        tree,
-                        *child,
-                        leaves(ended),
-                        aim,
-                        age - ended,
-                        depth + 1,
-                        out,
-                    );
+                    fly(tree, *child, leaves(ended), aim, age - ended, out);
                 }
                 BulletChild::Along => {
                     let every = if f.interval > 0.0 { f.interval } else { 0.1 };
                     let mut when = every;
                     while when <= ended.min(age) && !out.full() {
-                        fly(tree, *child, leaves(when), aim, age - when, depth + 1, out);
+                        fly(tree, *child, leaves(when), aim, age - when, out);
                         when += every;
                     }
                 }
@@ -380,7 +377,7 @@ mod tests {
         };
         let launch = Launch::new(Vec3::Y * 3.0, Vec3::NEG_Z);
         let mut out = Volley::default();
-        fly(tree, 0, launch, aim, age, 0, &mut out);
+        fly(tree, 0, launch, aim, age, &mut out);
         out.shots
     }
 

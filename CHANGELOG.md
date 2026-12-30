@@ -85,6 +85,9 @@ since your build.
 - An explosion that waits on the ground for a while, like the marks that Morgott leaves in his
   second phase, counts in Boss stats for the attack that left it. The attack during which it
   went off got the blame.
+- Projectiles that go through many stages are there to the end in Boss stats and in the 3D
+  view of Bosses & AI, like the geysers of Morgott's slam in his second phase and the
+  lightning that the Ancient Dragons call down. Everything after the fifth stage was missing.
 - Boss stats knows how far the attacks of a later phase reach, so they no longer count as
   close when you were too far away for them. So far it only knew that for attacks that look
   different than in the first phase.
