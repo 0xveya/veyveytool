@@ -1,7 +1,7 @@
 //! The licences of the software and data inside the published binaries.
 use std::io::{self, Write};
 
-/// One text for the app and its setup, compressed as it is most of a megabyte.
+/// Compressed, as the one of the app is most of a megabyte.
 /// Builds without `VEYVEYTOOL_NOTICES` only say how to make it.
 const DEFLATED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/notices.deflate"));
 

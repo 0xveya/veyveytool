@@ -63,11 +63,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5
       - run: mise run notices
-      - run: mv target/notices.txt THIRD-PARTY-NOTICES.txt
+      - run: |
+          mv target/notices.txt THIRD-PARTY-NOTICES.txt
+          mv target/notices-setup.txt notices-setup.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: third-party-notices
-          path: THIRD-PARTY-NOTICES.txt
+          path: |
+            THIRD-PARTY-NOTICES.txt
+            notices-setup.txt
 
   build:
     name: Build (${{ matrix.binary }}, ${{ matrix.platform }})
@@ -108,7 +112,7 @@ jobs:
       - run: mise run build:${{ matrix.binary == 'app' && 'release' || 'setup' }}
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
-          VEYVEYTOOL_NOTICES: ${{ github.workspace }}/target/THIRD-PARTY-NOTICES.txt
+          VEYVEYTOOL_NOTICES: ${{ github.workspace }}/target/${{ matrix.binary == 'app' && 'THIRD-PARTY-NOTICES.txt' || 'notices-setup.txt' }}
       - name: Check the binary
         shell: bash
         run: |
@@ -148,7 +152,8 @@ jobs:
         with:
           path: files
           merge-multiple: true
-      - run: mv files/notes.md .
+      # The licences of the app include those of setup.
+      - run: mv files/notes.md . && rm files/notices-setup.txt
       # GitHub only stores these for public repositories.
       - if: ${{ !github.event.repository.private }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4

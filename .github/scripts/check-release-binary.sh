@@ -24,7 +24,7 @@ veyveytool-setup-*)
         fail "doesn't update from releases: built without VEYVEYTOOL_INSTALL_KIND=release"
     ;;
 esac
-[[ $("$binary" $licenses | wc -l) -gt 1000 ]] ||
+[[ $("$binary" $licenses | head -n1) == "Third-party software and data in veyveytool"* ]] ||
     fail "has no third-party notices: built without VEYVEYTOOL_NOTICES"
 
 case $binary in
