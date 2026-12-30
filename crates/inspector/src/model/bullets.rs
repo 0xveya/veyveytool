@@ -304,12 +304,13 @@ pub(super) fn fly(
             passed.saturating_sub(1)
         };
         let position = |when: f32| path[last(when)].1;
+        let moving = is_moving(&f);
         // What it leaves behind goes on the same way, also when it fell.
         let leaves = |when: f32| {
             let last = last(when).max(1);
             let ((before, from), (at, to)) = (path[last - 1], path[last]);
             let velocity = (to - from) / (at - before).max(1e-6);
-            let heading = if f.speed > 0.0 {
+            let heading = if moving {
                 velocity.normalize_or(dir)
             } else {
                 dir
@@ -322,7 +323,6 @@ pub(super) fn fly(
         };
         // Explosions linger a moment so short ones can be seen; projectiles
         // are gone when they land.
-        let moving = is_moving(&f);
         let linger = if moving { 0.0 } else { LINGER };
         if (!harmless || f.sfx > 0) && age <= ended + linger {
             out.shots.push(Shot {
@@ -497,7 +497,14 @@ mod tests {
             ..Flight::default()
         };
         assert_eq!(ways(&after(falls, level(true), 0.01)), [[0., 25.]]);
-        assert_eq!(ways(&after(falls, level(false), 0.01))[0][1], -65.);
+        // So do those of one that only begins to fall.
+        let dropped = Flight {
+            speed: 0.0,
+            ..falls
+        };
+        for parent in [falls, dropped] {
+            assert_eq!(ways(&after(parent, level(false), 0.01))[0][1], -65.);
+        }
         // Maliketh's 2110255 go on as fast as the 2110254 are after half a second, 12.5 m/s.
         let slows = |passes_speed| Flight {
             gravity: [15.0; 2],
