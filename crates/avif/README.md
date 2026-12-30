@@ -59,7 +59,17 @@ alpha) and the most memory the process had:
 | libavif 1.4.2 with dav1d 1.5.5 | 0.66 ms | 0.15 ms | 8.7 MB |
 | `image` 0.25.10, only the first frame | 3.39 ms | | 13.7 MB |
 
-`cargo run --release -p veyveytool-avif --example measure -- 44 *.avif` tells
-how long frames take and how much memory playing them needs.
+`cargo run --release -p veyveytool-avif --example measure -- 44 *.avif`
+reports first-picture time and the cost per frame for two loops. Repeat a
+path to play independent copies side by side. The first picture uses
+`still`, then each animation starts a fresh stream. File I/O and parsing
+are outside the timers. On Linux the example also reports peak process
+RSS and the increase in RSS per file, including the files, decoders,
+one output buffer per file and shared overhead. The app caches short
+loops separately and limits how many streams play at once.
+
+Set `AVIF_CORPUS_DIR` to a directory of 8-bit AVIF files when running
+`cargo test -p veyveytool-avif playback_matches_fresh_rav1d_decoders`
+to compare each frame of two loops against fresh decoders.
 
 Part of [veyveytool](../../README.md).

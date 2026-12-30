@@ -1,56 +1,65 @@
-//! How long decoding takes and how much memory it needs, for AVIF files:
-//! `cargo run --release -p veyveytool-avif --example measure -- 44 *.avif`.
-use anyhow::{Context, Result};
+//! Decode the files side by side for two loops. Repeat a path to measure
+//! multiple independent copies of the same emote.
+use anyhow::{Context, Result, ensure};
 use std::{hint::black_box, time::Instant};
 use veyveytool_avif::Avif;
 
-/// The memory this process has in use, in KB.
-fn memory() -> u64 {
-    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    let line = status.lines().find_map(|line| line.strip_prefix("VmRSS:"));
-    line.and_then(|line| line.split_whitespace().next()?.parse().ok())
-        .unwrap_or(0)
+/// Linux reports the resident set and its high water mark in KiB.
+fn memory(field: &str) -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let value = status.lines().find_map(|line| line.strip_prefix(field))?;
+    value.split_whitespace().next()?.parse().ok()
 }
 
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let height = args.next().context("a height")?.parse()?;
+    let before = memory("VmRSS:");
     let mut avifs = Vec::new();
     for path in args {
         avifs.push(Avif::read(std::fs::read(&path)?).with_context(|| path)?);
     }
+    ensure!(!avifs.is_empty(), "expected at least one AVIF file");
+    let start = Instant::now();
+    let mut shown = avifs
+        .iter()
+        .map(|file| file.still(height))
+        .collect::<Result<Vec<_>>>()?;
+    let first = start.elapsed().as_secs_f64() * 1e6 / avifs.len() as f64;
+    println!("{} files, first picture {first:.1} µs", avifs.len());
 
-    let before = memory();
-    let first = Instant::now();
-    for avif in &avifs {
-        black_box(avif.still(height)?);
-    }
-    let first = first.elapsed().as_secs_f64() * 1000. / avifs.len() as f64;
-
-    let moving: Vec<_> = avifs.iter().filter(|avif| avif.moves()).collect();
     let mut playing = Vec::new();
-    for avif in &moving {
-        let mut frames = avif.frames(height)?;
-        frames.next()?;
-        playing.push(frames);
-    }
-    let (mut count, start) = (0, Instant::now());
-    let mut longest = 0f64;
-    for frames in &mut playing {
-        for _ in 0..200 {
-            let one = Instant::now();
-            black_box(frames.next()?);
-            longest = longest.max(one.elapsed().as_secs_f64() * 1000.);
-            count += 1;
+    for (file, frame) in avifs.iter().zip(&mut shown) {
+        if file.moves() {
+            playing.push((file.frames(height)?, file.count(), &mut frame.pixels));
         }
     }
-    let each = start.elapsed().as_secs_f64() * 1000. / f64::from(count.max(1));
-    println!(
-        "{} files, {} of them move: first frame {first:.3} ms, others {each:.3} ms (at most \
-         {longest:.2}), {} KB for each that plays",
-        avifs.len(),
-        moving.len(),
-        memory().saturating_sub(before) / playing.len().max(1) as u64,
-    );
+    let longest = playing
+        .iter()
+        .map(|(_, count, _)| *count)
+        .max()
+        .unwrap_or(0);
+    if longest != 0 {
+        for pass in 1..=2 {
+            let start = Instant::now();
+            let mut decoded = 0;
+            for index in 0..longest {
+                for (frames, count, pixels) in &mut playing {
+                    if index < *count {
+                        frames.next_into(pixels)?;
+                        black_box(&**pixels);
+                        decoded += 1;
+                    }
+                }
+            }
+            let each = start.elapsed().as_secs_f64() * 1e6 / f64::from(decoded);
+            println!("loop {pass}, {decoded} frames, {each:.2} µs/frame");
+        }
+    }
+    if let (Some(before), Some(now), Some(peak)) = (before, memory("VmRSS:"), memory("VmHWM:")) {
+        let held = now.saturating_sub(before) * 1024 / avifs.len() as u64;
+        println!("{held} resident bytes/file, process peak {peak} KiB");
+    }
+    black_box((&avifs, &shown));
     Ok(())
 }

@@ -117,6 +117,7 @@ fn try_out(file: &[u8]) {
         return;
     };
     let _ = avif.check();
+    let _ = avif.still(32);
 }
 
 #[test]
@@ -143,5 +144,17 @@ fn damaged_files_end_nothing_but_themselves() {
             }
             damaged[at] = file[at];
         }
+    }
+}
+
+#[test]
+fn oversized_box_and_sample_counts_are_rejected() {
+    // Offsets from the box type to the size or count field.
+    for (kind, offset) in [(b"moov", -4), (b"stsz", 12), (b"stco", 8)] {
+        let mut file = MOVING.to_vec();
+        let at = file.windows(4).position(|bytes| bytes == kind).unwrap();
+        let start = at.checked_add_signed(offset).unwrap();
+        file[start..start + 4].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert!(Avif::read(file).is_err());
     }
 }

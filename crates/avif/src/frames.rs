@@ -383,6 +383,67 @@ impl Drop for Frames {
 mod tests {
     use super::*;
 
+    /// Decode from scratch on each loop, without the pool or the alpha cache.
+    fn compare(file: &[u8]) -> Result<()> {
+        let avif = Avif::read(file)?;
+        avif.check()?;
+        let height = 32;
+        let preview = avif.still(height)?;
+        let mut frames = avif.frames(height)?;
+        for _ in 0..2 {
+            let mut color = decoder()?;
+            let mut alpha = decoder()?;
+            let mut expected = Vec::new();
+            for (index, sample) in avif.samples.iter().enumerate() {
+                let picture = decode(&mut color, &file[sample.color.clone()])?;
+                let mask = sample
+                    .alpha
+                    .as_ref()
+                    .map(|range| decode(&mut alpha, &file[range.clone()]))
+                    .transpose()?;
+                let scaler = Scaler::new(&picture, height)?;
+                scaler.pixels_into(
+                    &picture,
+                    mask.as_ref().map(AlphaPlane::Picture),
+                    avif.colors.unwrap_or_else(|| Colors::of(&picture)),
+                    &mut expected,
+                )?;
+                let frame = frames.next()?;
+                assert_eq!((frame.width as usize, frame.height as usize), scaler.to);
+                assert_eq!(frame.lasts, sample.lasts);
+                assert!(frame.pixels == expected, "pixels differ at frame {index}");
+                if index == 0 {
+                    assert_eq!(preview, frame);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn playback_matches_fresh_rav1d_decoders() -> Result<()> {
+        for file in [
+            include_bytes!("../tests/files/still.avif").as_slice(),
+            include_bytes!("../tests/files/moving.avif"),
+            include_bytes!("../tests/files/limited-420.avif"),
+            include_bytes!("../tests/files/rgb.avif"),
+        ] {
+            compare(file)?;
+        }
+        if let Some(dir) = std::env::var_os("AVIF_CORPUS_DIR") {
+            let mut count = 0;
+            for entry in std::fs::read_dir(dir)? {
+                let path = entry?.path();
+                if path.extension().is_some_and(|ext| ext == "avif") {
+                    compare(&std::fs::read(&path)?).with_context(|| path.display().to_string())?;
+                    count += 1;
+                }
+            }
+            ensure!(count > 0, "no AVIF files in AVIF_CORPUS_DIR");
+        }
+        Ok(())
+    }
+
     #[test]
     fn constant_alpha_drops_alpha_decoder_after_first_loop() {
         let still = Avif::read(include_bytes!("../tests/files/still.avif").as_slice()).unwrap();
