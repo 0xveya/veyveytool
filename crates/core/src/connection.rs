@@ -23,6 +23,16 @@ pub(crate) fn is_running(pid: u32) -> bool {
 
 /// Attaches, and says what of the attach options failed.
 pub async fn connect(game: Game, pid: u32) -> Result<(String, Option<ApplyAttachError>), String> {
+    connect_with_options(game, pid, veyveytool_games::AttachOptions::default()).await
+}
+
+/// Attaches with launch-time [`AttachOptions`](veyveytool_games::AttachOptions),
+/// patching intro logos early before the normal boot wait when requested.
+pub async fn connect_with_options(
+    game: Game,
+    pid: u32,
+    options: veyveytool_games::AttachOptions,
+) -> Result<(String, Option<ApplyAttachError>), String> {
     let result = async {
         {
             attached::refresh_processes();
@@ -34,7 +44,7 @@ pub async fn connect(game: Game, pid: u32) -> Result<(String, Option<ApplyAttach
             process.attach()?;
         }
 
-        let failed = match veyveytool_games::attach(game).await {
+        let failed = match veyveytool_games::attach_with_options(game, options).await {
             Ok(()) => None,
             Err(error) => Some(error.downcast::<ApplyAttachError>()?),
         };

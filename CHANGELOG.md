@@ -6,6 +6,15 @@ since your build.
 
 ## 0.7.11 — 2026-12-31
 
+### Added
+
+- Dark Souls Remastered can skip the startup logos in memory (`Disable logos`).
+
+### Changed
+
+- Dark Souls II, Dark Souls III, and Elden Ring apply the startup logo skip during
+  startup when launched from veyveytool.
+
 ### Fixed
 
 - A global hotkey changed in `init.lua` counts at once on niri, Hyprland and

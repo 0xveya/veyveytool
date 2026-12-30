@@ -3,11 +3,46 @@ use {
     std::time::Duration,
     veyveytool_game::command::ToggleCommand,
     veyveytool_game::config::attach::{AttachEntry, apply_attach_entries},
-    veyveytool_memory::{attached, game_version::Game},
+    veyveytool_memory::{appdata::log_failed, attached, game_version::Game},
 };
 
 pub async fn attach() -> anyhow::Result<()> {
+    attach_with_options(None).await
+}
+
+/// Apply Elden Ring's `NoLogo` patch as soon as `.text` is unpacked (`74 53` -> `90 90`).
+pub fn try_skip_logos_early() -> bool {
+    if !matches!(attached::game(), Ok(Game::EldenRing)) {
+        return false;
+    }
+    let Ok(bytes) =
+        veyveytool_memory::sys::read::<[u8; 2]>(crate::offsets::module_offsets::Patch::NoLogo)
+    else {
+        return false;
+    };
+    if bytes == [0x90, 0x90] {
+        return true;
+    }
+    if bytes != [0x74, 0x53] {
+        return false;
+    }
+    utility::DisableLogos.set(true).is_ok()
+}
+
+pub async fn attach_with_options(skip_logos: Option<bool>) -> anyhow::Result<()> {
     crate::init();
+
+    let want_skip = skip_logos.unwrap_or_else(|| {
+        veyveytool_game::config::attach::read_config()
+            .elden_ring
+            .DisableLogos
+    });
+    if want_skip {
+        let deadline = std::time::Instant::now() + Duration::from_secs(4);
+        while !try_skip_logos_early() && std::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
 
     let time_to_wait = 5.0 - attached::uptime();
 
@@ -20,7 +55,19 @@ pub async fn attach() -> anyhow::Result<()> {
     }
 
     target::SaveTargetHook.set(true)?;
-    apply_attach_entries(&ELDEN_RING_ATTACH_ENTRIES)?;
+    if let Some(skip) = skip_logos {
+        let entries: Vec<_> = ELDEN_RING_ATTACH_ENTRIES
+            .iter()
+            .copied()
+            .filter(|entry| entry.name() != AttachEntry::name(&DisableLogos))
+            .collect();
+        if skip && !try_skip_logos_early() {
+            log_failed("Skip the logos", Err("the code for them wasn't found"));
+        }
+        apply_attach_entries(&entries)?;
+    } else {
+        apply_attach_entries(&ELDEN_RING_ATTACH_ENTRIES)?;
+    }
     Ok(())
 }
 

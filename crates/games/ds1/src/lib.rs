@@ -51,8 +51,15 @@ pub fn is_player_loaded() -> bool {
 }
 
 pub async fn attach() -> anyhow::Result<()> {
+    attach_with_options(None).await
+}
+
+pub async fn attach_with_options(skip_logos: Option<bool>) -> anyhow::Result<()> {
     mem::ensure_game()?;
     init();
+    if skip_logos == Some(true) {
+        let _ = utility::try_disable_logos_early();
+    }
     veyveytool_game::command::ToggleCommand::set(&target::SaveTargetHook, true)?;
     Ok(())
 }

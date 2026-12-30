@@ -26,7 +26,7 @@ pub mod travel;
 pub mod utility;
 pub mod utils;
 
-pub use attach::attach;
+pub use attach::{attach, attach_with_options, try_skip_logos_early};
 use {
     crate::{
         game_state::{GAME_STATE, STATE_FLAGS},

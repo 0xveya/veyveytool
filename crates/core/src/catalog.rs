@@ -130,6 +130,7 @@ mod darksouls1_controls {
         Command::Toggle(&darksouls1::utility::NoRoll),
         Command::Toggle(&darksouls1::utility::DeathCam),
         Command::Toggle(&darksouls1::utility::FastQuitout),
+        Command::Toggle(&darksouls1::utility::DisableLogos),
         Command::Toggle(&darksouls1::practice::NegateEnemyHits),
         Command::Toggle(&darksouls1::practice::HealEnemiesOnHit),
         Command::Toggle(&darksouls1::utility::WarpHomePose),

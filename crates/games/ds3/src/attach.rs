@@ -11,7 +11,38 @@ use {
 };
 
 pub async fn attach() -> anyhow::Result<()> {
+    attach_with_options(None).await
+}
+
+/// Apply DS3's logo-skip patch as soon as `.text` is unpacked (original call
+/// opcode `0xe8`, or already patched `0x48`).
+pub fn try_skip_logos_early() -> bool {
+    if !matches!(attached::game(), Ok(Game::DarkSouls3)) {
+        return false;
+    }
+    let Ok(first) =
+        veyveytool_memory::sys::read::<u8>(crate::offsets::module_offsets::Patch::DisableLogos)
+    else {
+        return false;
+    };
+    if first == 0x48 {
+        return true;
+    }
+    if first != 0xe8 {
+        return false;
+    }
+    utility::disable_logos().is_ok()
+}
+
+pub async fn attach_with_options(skip_logos: Option<bool>) -> anyhow::Result<()> {
     crate::init();
+
+    if skip_logos != Some(false) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while !try_skip_logos_early() && std::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
 
     let time_to_wait = 5.0 - attached::uptime();
 
@@ -23,7 +54,9 @@ pub async fn attach() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    log_failed("Skip the logos", utility::disable_logos());
+    if skip_logos != Some(false) {
+        log_failed("Skip the logos", utility::disable_logos());
+    }
 
     target::SaveTargetHook.set(true)?;
     apply_attach_entries(&DARK_SOULS_3_ATTACH_ENTRIES)?;

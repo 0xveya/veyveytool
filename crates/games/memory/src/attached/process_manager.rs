@@ -12,6 +12,9 @@ use {
 static GAME_PROCESSES: Mutex<Vec<GameProcess>> = Mutex::new(Vec::new());
 
 pub fn refresh_processes() {
+    // Wine may name the process before the executable is mapped. Retry
+    // incomplete parses on the next scan instead of caching them forever.
+    game_processes().retain(|p| p.module_base != 0);
     let known: Vec<u32> = game_processes().iter().map(|p| p.pid.as_u32()).collect();
     // Parse outside the lock: reading a PE or an emulator's memory is slow.
     let found: Vec<GameProcess> = system_processes()

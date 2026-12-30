@@ -108,16 +108,42 @@ pub fn lifecycle(game: Game) -> &'static Lifecycle {
     }]
 }
 
+/// Options controlling game-side attach work.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AttachOptions {
+    /// Override whether intro/title logos should be skipped on attach:
+    /// `Some(true)` forces early skip, `Some(false)` leaves logos untouched,
+    /// `None` keeps each game's existing attach behavior.
+    pub skip_logos: Option<bool>,
+}
+
+/// Non-blocking single attempt to apply the game's intro-logo skip patch right
+/// after process discovery, before full boot hooks are installed.
+pub fn try_skip_logos_early(game: Game) -> bool {
+    match game {
+        Game::DarkSouls1 => darksouls1::utility::try_disable_logos_early(),
+        Game::DarkSouls2 => darksouls2::try_skip_logos_early(),
+        Game::DarkSouls3 => darksouls3::try_skip_logos_early(),
+        Game::EldenRing => eldenring::try_skip_logos_early(),
+        Game::Bloodborne => false,
+    }
+}
+
 /// Game-side attach work for the process [`attached`] already points at:
 /// resets cached state, waits for the game to boot, installs caves and hooks.
 pub async fn attach(game: Game) -> anyhow::Result<()> {
+    attach_with_options(game, AttachOptions::default()).await
+}
+
+/// Like [`attach`], honoring launch-time [`AttachOptions`].
+pub async fn attach_with_options(game: Game, options: AttachOptions) -> anyhow::Result<()> {
     (lifecycle(game).reset)();
     match game {
-        Game::DarkSouls1 => darksouls1::attach().await,
-        Game::DarkSouls2 => darksouls2::attach().await,
-        Game::DarkSouls3 => darksouls3::attach().await,
+        Game::DarkSouls1 => darksouls1::attach_with_options(options.skip_logos).await,
+        Game::DarkSouls2 => darksouls2::attach_with_options(options.skip_logos).await,
+        Game::DarkSouls3 => darksouls3::attach_with_options(options.skip_logos).await,
         Game::Bloodborne => bloodborne::attach().await,
-        Game::EldenRing => eldenring::attach().await,
+        Game::EldenRing => eldenring::attach_with_options(options.skip_logos).await,
     }
 }
 

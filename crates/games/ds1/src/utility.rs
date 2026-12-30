@@ -4,7 +4,7 @@ use {
     veyveytool_memory::{
         address::{ChainReadExt, Pointer},
         aob_scanner::{
-            cached_scan,
+            AobScanner, cached_scan,
             pattern::{AddressingMode, AobScan},
         },
         game_version::Game,
@@ -231,3 +231,146 @@ hide_command!(HideMap, Shown::Map);
 hide_command!(HideObjects, Shown::Objects);
 hide_command!(HideCharacters, Shown::Characters);
 hide_command!(HideEffects, Shown::Effects);
+
+/// `FrpgMenuDlgLogo::Update`: initial 1-second black-screen delay branch (`jb +0x0f`).
+static LOGO_DELAY: AobScan = AobScan {
+    name: "Skip logos (delay)",
+    pattern: "24 02 00 00 ?? ?? F3 0F 11 8B 24 02 00 00 C6 83 1D 02 00 00 01",
+    scan_origin: 0,
+    offset: 4,
+    scan_mode: AddressingMode::Absolute,
+};
+
+/// `FrpgMenuDlgLogo::UpdateLogos`: first-logo branch (`je +0x13f` -> `je +0x52` close).
+static LOGO_START: AobScan = AobScan {
+    name: "Skip logos (sequence)",
+    pattern: "85 C9 0F 84 ?? ?? 00 00 83 E9 01 0F 84 CF 00 00 00 83 E9 01 74 68",
+    scan_origin: 0,
+    offset: 4,
+    scan_mode: AddressingMode::Absolute,
+};
+
+const LOGO_DELAY_ORIG: [u8; 2] = [0x72, 0x0f];
+const LOGO_DELAY_PATCH: [u8; 2] = [0x90, 0x90];
+const LOGO_START_ORIG: [u8; 2] = [0x3f, 0x01];
+const LOGO_START_PATCH: [u8; 2] = [0x52, 0x00];
+
+fn logo_sites(cached: bool) -> SysResult<(Pointer, Pointer)> {
+    mem::ensure_game()?;
+    let find = |scan: &'static AobScan| -> SysResult<Pointer> {
+        let addr = if cached {
+            cached_scan(scan)
+        } else {
+            AobScanner::memory(scan)
+                .and_then(|scanner| scanner.scan())
+                .map(|rva| veyveytool_memory::attached::module_base() + rva)
+                .map_err(anyhow::Error::from)
+        }
+        .map_err(|_| SysError::UnsupportedFeature {
+            feature: "Disable logos",
+        })?;
+        Ok(Pointer::new(addr, Some(Game::DarkSouls1)))
+    };
+    Ok((find(&LOGO_DELAY)?, find(&LOGO_START)?))
+}
+
+fn apply_logo_sites(delay: Pointer, start: Pointer, state: bool) -> anyhow::Result<()> {
+    let cur_delay = sys::read::<[u8; 2]>(delay)?;
+    let cur_start = sys::read::<[u8; 2]>(start)?;
+    anyhow::ensure!(
+        cur_delay == LOGO_DELAY_ORIG || cur_delay == LOGO_DELAY_PATCH,
+        "unexpected DSR logo delay instruction"
+    );
+    anyhow::ensure!(
+        cur_start == LOGO_START_ORIG || cur_start == LOGO_START_PATCH,
+        "unexpected DSR logo branch instruction"
+    );
+    sys::write(
+        delay,
+        if state {
+            LOGO_DELAY_PATCH
+        } else {
+            LOGO_DELAY_ORIG
+        },
+    )?;
+    sys::write(
+        start,
+        if state {
+            LOGO_START_PATCH
+        } else {
+            LOGO_START_ORIG
+        },
+    )?;
+    Ok(())
+}
+
+/// Non-caching probe used right after launch so a transient failure while the
+/// executable is still mapping never poisons the per-attachment AOB cache.
+pub fn try_disable_logos_early() -> bool {
+    let Ok((delay, start)) = logo_sites(false) else {
+        return false;
+    };
+    apply_logo_sites(delay, start, true).is_ok()
+}
+
+toggle_command!(DisableLogos {
+    is: {
+        let (_, start) = logo_sites(true)?;
+        Ok(sys::read::<[u8; 2]>(start)? == LOGO_START_PATCH)
+    }
+    set(state): {
+        let (delay, start) = logo_sites(true)?;
+        apply_logo_sites(delay, start, state)
+    }
+});
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use veyveytool_game::command::ToggleCommand;
+    use veyveytool_memory::{
+        game_version::{DarkSouls1Version, GameVersion},
+        testing::FakeGame,
+    };
+
+    #[test]
+    fn disable_logos_patches_and_restores_cleanly() {
+        let base = 0x1_4000_0000u64;
+        let mut fake = FakeGame::new(GameVersion::DarkSouls1(DarkSouls1Version::Version1_0_3_1));
+        let delay_bytes: [u8; 21] = [
+            0x24, 0x02, 0x00, 0x00, 0x72, 0x0f, 0xf3, 0x0f, 0x11, 0x8b, 0x24, 0x02, 0x00, 0x00,
+            0xc6, 0x83, 0x1d, 0x02, 0x00, 0x00, 0x01,
+        ];
+        let start_bytes: [u8; 22] = [
+            0x85, 0xc9, 0x0f, 0x84, 0x3f, 0x01, 0x00, 0x00, 0x83, 0xe9, 0x01, 0x0f, 0x84, 0xcf,
+            0x00, 0x00, 0x00, 0x83, 0xe9, 0x01, 0x74, 0x68,
+        ];
+        // Map the first scan chunk and place both signatures inside it.
+        fake.write(base, &[0u8; 0x10000]);
+        fake.write(base + 0x200, &delay_bytes);
+        fake.write(base + 0x400, &start_bytes);
+        fake.run(|| {
+            assert!(!DisableLogos.is().unwrap());
+            assert!(try_disable_logos_early());
+            assert!(DisableLogos.is().unwrap());
+            assert_eq!(
+                sys::read::<[u8; 2]>(Pointer::new(base + 0x204, Some(Game::DarkSouls1))).unwrap(),
+                LOGO_DELAY_PATCH
+            );
+            assert_eq!(
+                sys::read::<[u8; 2]>(Pointer::new(base + 0x404, Some(Game::DarkSouls1))).unwrap(),
+                LOGO_START_PATCH
+            );
+            DisableLogos.set(false).unwrap();
+            assert!(!DisableLogos.is().unwrap());
+            assert_eq!(
+                sys::read::<[u8; 2]>(Pointer::new(base + 0x204, Some(Game::DarkSouls1))).unwrap(),
+                LOGO_DELAY_ORIG
+            );
+            assert_eq!(
+                sys::read::<[u8; 2]>(Pointer::new(base + 0x404, Some(Game::DarkSouls1))).unwrap(),
+                LOGO_START_ORIG
+            );
+        });
+    }
+}

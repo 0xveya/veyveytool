@@ -31,7 +31,7 @@ use crate::{
     obj_refs::{PLAYER, TARGET},
     pointer_cache::pointer_cache,
 };
-pub use attach::attach;
+pub use attach::{attach, attach_with_options, try_skip_logos_early};
 
 mod mem {
     veyveytool_memory::declare_game_memory!(DarkSouls3);

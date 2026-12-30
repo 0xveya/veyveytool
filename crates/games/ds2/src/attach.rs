@@ -10,10 +10,26 @@ use {
 };
 
 pub async fn attach() -> anyhow::Result<()> {
+    attach_with_options(None).await
+}
+
+/// Apply the DS2 logo-skip byte as soon as game memory is readable.
+pub fn try_skip_logos_early() -> bool {
+    if !matches!(attached::game(), Ok(Game::DarkSouls2)) {
+        return false;
+    }
+    utility::enable_skip_logos().is_ok()
+}
+
+pub async fn attach_with_options(skip_logos: Option<bool>) -> anyhow::Result<()> {
     crate::init();
 
-    tokio::time::sleep(Duration::from_secs_f64(1.0)).await;
-    utility::enable_skip_logos()?;
+    if skip_logos != Some(false) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while !try_skip_logos_early() && std::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    }
 
     let time_to_wait = 6.0 - attached::uptime();
 
