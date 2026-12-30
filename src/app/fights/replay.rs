@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use veyveytool_core::fights::attacks::{
     recap::{self, Recap, Recorded},
     replies::During,
-    single::{Single, What},
+    single::{Single, Try, What},
 };
 use veyveytool_fights::{
     contact::PLAYER,
@@ -172,9 +172,8 @@ impl FightsState {
     /// Whether some try of the shown attack can be replayed.
     pub(super) fn has_replays(&self) -> bool {
         let tries = self.single().map(|attack| &attack.tries);
-        let is_recorded = |fight| self.recorded(fight).is_some();
-        let is_there = tries.is_some_and(|tries| tries.iter().any(|one| is_recorded(one.fight)));
-        self.film.is_shown() && is_there
+        let is_recorded = |one: &Try| self.recorded.contains(&one.fight);
+        self.film.is_shown() && tries.is_some_and(|tries| tries.iter().any(is_recorded))
     }
 
     /// A fight of which it is known where everyone was.

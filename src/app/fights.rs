@@ -152,6 +152,9 @@ pub(super) struct FightsState {
     /// The boss to show, or the last one fought.
     boss: Option<String>,
     book: Option<Arc<Book>>,
+    /// Those of its fights of which it is known where everyone was.
+    #[cfg(feature = "viewer3d")]
+    recorded: std::collections::HashSet<i64>,
     /// The day each fight of the book began on, where the player is.
     days: Vec<jiff::civil::Date>,
     problem: Option<String>,
@@ -440,6 +443,12 @@ impl FightsState {
         let is_there = |id: &i64| book.entries.iter().any(|entry| entry.id == *id);
         self.opened = self.opened.filter(is_there);
         (self.boss_keys, self.bosses) = book::choices(&book).into_iter().unzip();
+        #[cfg(feature = "viewer3d")]
+        {
+            let entries = book.entries.iter();
+            let recorded = entries.filter(|entry| entry.movement.is_some());
+            self.recorded = recorded.map(|entry| entry.id).collect();
+        }
         self.book = Some(Arc::new(book));
         self.days = days;
         self.problem = None;
