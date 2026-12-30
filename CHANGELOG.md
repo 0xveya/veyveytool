@@ -21,6 +21,11 @@ since your build.
 - Vim's keys for notes can be in `init.lua` as well, in the words Neovim has:
   `vim.keymap.set("i", "jk", "<Esc>")`. Your `notes.lua` still works, is read
   after it, and counts as soon as you save it.
+- Keys of the app for whatever you like in `init.lua`: another key, a command
+  that hotkeys have, or a function. `vt.keymap.set("<C-S-e>", "saves next")`,
+  `vt.keymap.del("<C-b>")`. `vt.palette.add` puts a row into Ctrl+K, and
+  `vt.on("split", …)`, `"attach"`, `"detach"` and `"theme"` run a function when
+  that happens. Settings → Shortcuts lists your keys.
 
 ## 0.7.9 — 2026-12-31
 

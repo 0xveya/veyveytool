@@ -238,6 +238,7 @@ impl Launch {
                 desktop.set_status(problem.clone(), true);
                 desktop.lua.problems.push(problem);
             }
+            desktop.tell_lua(cx);
         }
         desktop.open_storage(self.stored, cx);
         fights::keep_time(cx);

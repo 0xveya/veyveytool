@@ -187,6 +187,9 @@ enum Action {
     #[cfg(feature = "inspector")]
     FightLook(inspector::Setting),
     Theme(themes::ThemeEdit),
+    /// What a row of `init.lua` in Ctrl+K does.
+    #[cfg(feature = "lua")]
+    Lua(veyveytool_lua_config::Does),
     /// Opens `notes.lua`.
     #[cfg(feature = "lua")]
     EditNoteKeys,
@@ -573,6 +576,8 @@ impl Desktop {
         self.follow_fight(cx);
         self.follow_hits(cx);
         self.fill_panel(cx);
+        #[cfg(feature = "lua")]
+        self.tell_lua(cx);
         if ds1_hotkeys_changed {
             self.restart_hotkey_listener(cx);
         }

@@ -267,6 +267,8 @@ impl Desktop {
             let mut items = self.workspace_items();
             items.extend(self.save_items(true));
             items.push(Self::theme_item());
+            #[cfg(feature = "lua")]
+            items.extend(self.lua_items());
             items
         };
         let mut palette = Palette {

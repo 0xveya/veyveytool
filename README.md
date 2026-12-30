@@ -174,10 +174,19 @@ vt.workspaces.Malenia = {
 }
 
 vim.keymap.set("i", "jk", "<Esc>") -- in notes, as in Neovim
+
+vt.keymap.set("<C-S-e>", "saves next") -- what a hotkey can do
+vt.keymap.set("<C-S-t>", function()
+    vt.appearance.theme = vt.appearance.theme == "Nord" and "Blood Moon" or "Nord"
+end, { desc = "Other theme" })
+vt.palette.add("Start over", "hits reset")
+vt.on("split", function(e) vt.notify(e.split .. ": " .. e.hits) end)
 ```
 
 Every file is there by its name, with `_` for `-`. The app never writes what's
-set here into the TOML files, and reads `init.lua` again when it's saved.
+set here into the TOML files, and reads `init.lua` again when it's saved. What
+a function sets counts until then. Functions wait for `attach`, `detach`,
+`split` and `theme`, and `veyveytool command list` has the commands.
 
 ## Limits
 

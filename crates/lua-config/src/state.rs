@@ -130,9 +130,10 @@ impl State {
         }
     }
 
-    /// The names after `veyveytool.` that are parts of the settings.
+    /// The names after `veyveytool.`.
     pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.known.iter().map(|known| known.lua.as_str())
+        let parts = self.known.iter().map(|known| known.lua.as_str());
+        parts.chain(["keymap", "palette", "on", "cmd", "notify"])
     }
 
     fn known(&self, name: &str) -> Option<&Known> {

@@ -411,6 +411,8 @@ impl Desktop {
         self.show_split(ScrollStrategy::Center);
         self.feed_overlay();
         self.fill_panel(cx);
+        #[cfg(feature = "lua")]
+        self.tell_lua(cx);
         cx.notify();
     }
 

@@ -18,7 +18,7 @@ fn new() -> Script {
 
 fn read(source: &str) -> Read {
     let script = new();
-    let problems = script.run("init.lua", source).unwrap();
+    let problems = script.run("init.lua", source).unwrap().problems;
     Read {
         layer: script.layer(),
         problems,
@@ -156,7 +156,6 @@ fn every_setting_has_a_name_and_takes_its_own_value() {
         let known = shape::Shape::of(&schema);
         for (name, value) in &now {
             if schema["properties"][name]["x-lua"] == false {
-                assert!(known.field(name).is_none());
                 continue;
             }
             let field = known.field(name);
@@ -173,12 +172,145 @@ fn every_setting_has_a_name_and_takes_its_own_value() {
 fn a_second_file_goes_on_from_the_first() {
     let script = new();
     let set = "local step = 5\nvt.hits.apart_ms = 100 * step";
-    assert!(script.run("init.lua", set).unwrap().is_empty());
+    assert!(script.run("init.lua", set).unwrap().problems.is_empty());
     let more = "\nvt.hits.apart_ms = vt.hits.apart_ms + 1\nvt.hitz = 1";
-    let problems = script.run("notes.lua", more).unwrap();
+    let problems = script.run("notes.lua", more).unwrap().problems;
     assert!(problems[0].starts_with("notes.lua:3: "), "{problems:?}");
     let layer = script.layer();
     assert_eq!(layer.place("hits.apart-ms"), Some("notes.lua:2"));
     let set = layer.part("hits").unwrap()["apart-ms"].as_integer();
     assert_eq!(set, Some(501));
+}
+
+fn say(text: &str) -> Ask {
+    Ask::Say(text.to_owned())
+}
+
+#[test]
+fn keys_and_rows_run_functions() {
+    let script = new();
+    let source = r#"
+        local count = 0
+        vt.keymap.set("<C-S-e>", function()
+            count = count + 1
+            vt.cmd("saves next")
+            vt.appearance.theme = "Nord"
+            print("pressed", count)
+        end, { desc = "Next save" })
+        vt.keymap.set("Ctrl+Alt+P", "<C-k>")
+        vt.keymap.set("F9", "no-death on")
+        vt.keymap.set("F9", "no-death off")
+        vt.keymap.del("<C-b>")
+        vt.palette.add("Stream", function() vt.nope.x = 1 none() end, { detail = "Mine" })
+    "#;
+    let done = script.run("init.lua", source).unwrap();
+    assert_eq!((done.asks, done.problems), (vec![], vec![]));
+    let command = |name: &str, value: &str| Command {
+        name: name.into(),
+        value: Some(value.into()),
+    };
+    assert_eq!(script.key("Ctrl+Alt+P"), Some(Does::Key("Ctrl+K".into())));
+    let last = Does::Command(command("no-death", "off"));
+    assert_eq!(script.key("F9"), Some(last));
+    assert_eq!(script.key("Ctrl+B"), Some(Does::Nothing));
+    assert_eq!(script.key("Ctrl+K"), None);
+    assert_eq!(script.keys()[0].about, "Next save");
+    let Some(Does::Call(function)) = script.key("Ctrl+Shift+E") else {
+        panic!("no function");
+    };
+    script.call(function);
+    let done = script.call(function);
+    assert_eq!(
+        done.asks,
+        [Ask::Command(command("saves", "next")), say("pressed 2")]
+    );
+    assert_eq!(
+        script.layer().place("appearance.appearance"),
+        Some("init.lua:6")
+    );
+    let entry = script.entries().remove(0);
+    assert_eq!(
+        (entry.title.as_str(), entry.detail.as_str()),
+        ("Stream", "Mine")
+    );
+    let Does::Call(function) = entry.does else {
+        panic!("no function");
+    };
+    let done = script.call(function);
+    assert_eq!(done.problems.len(), 2, "{:?}", done.problems);
+    assert!(done.problems[0].starts_with("init.lua:13: There's no veyveytool.nope"));
+    assert!(done.problems[1].starts_with("init.lua:13: attempt to call"));
+}
+
+#[test]
+fn functions_wait_for_events() {
+    let script = new();
+    let source = r#"
+        vt.on("split", function(e) print(e.run, e.split, e.next, e.hits) end)
+        vt.on("theme", function(e) print(e.name) end)
+        vt.on("theme", function(e) while true do end end)
+    "#;
+    assert!(script.run("init.lua", source).unwrap().problems.is_empty());
+    let done = script.tell(&Event::Split {
+        run: "Any%".into(),
+        split: "Margit".into(),
+        next: None,
+        hits: 3,
+    });
+    assert_eq!(done.asks, [say("Any% Margit nil 3")]);
+    let done = script.tell(&Event::Theme {
+        name: "Nord".into(),
+    });
+    assert_eq!(done.asks, [say("Nord")]);
+    assert!(done.problems[0].contains("took too long"), "{done:?}");
+    let game = "elden-ring".into();
+    assert!(script.tell(&Event::Attach { game }).asks.is_empty());
+}
+
+#[test]
+fn mistakes_in_keys_are_told() {
+    let script = read(
+        r#"vt.cmd("saves next")
+vt.keymap.set("e", "saves next")
+vt.keymap.set("F5", "savs next")
+vt.keymap.set("F5", 3)
+vt.keymap.set("F5", "<C-nope>")
+vt.on("splits", function() end)
+vt.palette.add("Next", "nope")
+vt.on("split", 5)
+vt.palette.add({}, "saves next")
+vt.keymap.set(nil, "saves next")
+vt.keymap.del(5)
+vt.keymap.set("n", "<C-e>", "saves next")
+vt.hits.splitz = true"#,
+    );
+    let starts = [
+        "init.lua:1: cmd only works in a function",
+        "init.lua:2: e: E needs Ctrl, Alt or Super",
+        "init.lua:3: F5: There's no command \"savs\". Did you mean \"saves\"?",
+        "init.lua:4: F5: it needs a function",
+        "init.lua:5: F5: <C-nope>: ",
+        "init.lua:6: There's no event \"splits\". Did you mean \"split\"?",
+        "init.lua:7: Next: There's no command \"nope\".",
+        "init.lua:8: split: it needs a function to run, not 5",
+        "init.lua:9: vt.palette.add takes a title, not a table",
+        "init.lua:10: vt.keymap.set takes a key, not nothing",
+        "init.lua:11: vt.keymap.del takes a key, not 5",
+        "init.lua:12: vt.keymap.set takes a key, what it does",
+        "init.lua:13: There's no hits.splitz",
+    ];
+    assert_eq!(script.problems.len(), starts.len(), "{:?}", script.problems);
+    for (problem, start) in script.problems.iter().zip(starts) {
+        assert!(problem.starts_with(start), "{problem}");
+    }
+}
+
+#[test]
+fn a_setting_can_be_left_out() {
+    let schema = serde_json::json!({ "type": "object", "properties": {
+        "shown": { "type": "boolean" },
+        "always-there": { "type": "boolean", "x-lua": false },
+    }});
+    let shape = shape::Shape::of(&schema);
+    assert!(shape.field("shown").is_some() && shape.field("always_there").is_none());
 }

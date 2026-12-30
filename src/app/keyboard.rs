@@ -280,6 +280,11 @@ impl Desktop {
             cx.stop_propagation();
             return;
         }
+        #[cfg(feature = "lua")]
+        if self.lua_key(event, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         if self.saves_key(event, window, cx) {
             cx.stop_propagation();
             return;

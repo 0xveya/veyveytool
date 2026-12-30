@@ -628,6 +628,14 @@ impl Desktop {
         let Some(hotkey) = self.hotkeys.config.entries.get(index).cloned() else {
             return;
         };
+        self.run_hotkey(&hotkey, cx);
+    }
+
+    pub(super) fn run_hotkey(
+        &mut self,
+        hotkey: &veyveytool_core::desktop_hotkeys::Hotkey,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(own) = veyveytool_core::own::get(&hotkey.command) {
             return self.own_hotkey(own, &hotkey.targets(), hotkey.value.as_deref(), cx);
         }
@@ -652,7 +660,7 @@ impl Desktop {
             return;
         }
         if self.mock.is_some() {
-            self.fire_mock_hotkey(&hotkey);
+            self.fire_mock_hotkey(hotkey);
             return;
         }
         let attached = self

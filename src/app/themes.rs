@@ -113,6 +113,8 @@ impl Desktop {
         self.ui.look.is_leaving = false;
         colors::apply(self.ui.look.themes.current(), cx);
         self.schedule_save(saver::SaveTarget::Theme, cx);
+        #[cfg(feature = "lua")]
+        self.tell_lua(cx);
         cx.notify();
     }
 

@@ -1,5 +1,7 @@
 //! `init.lua`: settings that are on top of those in the files, and Vim's keys,
 //! which can also be in a `notes.lua`.
+mod acts;
+
 use super::*;
 use crate::settings::parts;
 use std::{
@@ -7,7 +9,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 use veyveytool_core::{appearance, config::Layer, custom, hits as core_hits};
-use veyveytool_lua_config::{Runtime, Script};
+use veyveytool_lua_config::{Ask, Runtime, Script};
 use veyveytool_vim_lua::Config as VimConfig;
 
 pub(crate) const NAME: &str = "init.lua";
@@ -34,6 +36,11 @@ pub(super) struct Scripts {
     pub(super) problems: Vec<String>,
     /// The first one, until the notes take it.
     keys: Option<VimConfig>,
+    seen: Option<acts::Seen>,
+    /// Functions are told about something right now.
+    is_telling: bool,
+    /// The key is one that another one stands for.
+    is_other_key: bool,
 }
 
 /// What the files came to. Without any, Lua isn't started.
@@ -42,6 +49,7 @@ struct Read {
     script: Option<Script>,
     keys: Option<VimConfig>,
     problems: Vec<String>,
+    said: Vec<String>,
     /// One of them couldn't be run at all.
     failed: bool,
 }
@@ -77,7 +85,14 @@ fn read() -> Read {
     };
     for (name, source) in sources {
         match script.run(name, &source) {
-            Ok(problems) => read.problems.extend(problems),
+            Ok(done) => {
+                read.problems.extend(done.problems);
+                read.said
+                    .extend(done.asks.into_iter().filter_map(|ask| match ask {
+                        Ask::Say(text) => Some(text),
+                        Ask::Command(_) => None,
+                    }));
+            }
             Err(problem) => read.fail(problem),
         }
         keys.take();
@@ -112,8 +127,12 @@ pub(crate) fn layer() -> Layer {
 pub(crate) fn check() -> anyhow::Result<()> {
     let dir = config::dir()?;
     let Read {
-        script, problems, ..
+        script,
+        problems,
+        said,
+        ..
     } = read();
+    said.iter().for_each(|text| println!("{text}"));
     anyhow::ensure!(problems.is_empty(), "{}", problems.join("\n"));
     anyhow::ensure!(script.is_some(), "There's no {}", dir.join(NAME).display());
     for path in FILES.map(|name| dir.join(name)) {
@@ -135,6 +154,7 @@ impl Scripts {
             read: times,
             problems: files.problems,
             keys: files.keys,
+            ..Self::default()
         }
     }
 
@@ -292,6 +312,7 @@ impl Desktop {
         let files = read();
         let layer = files.layer();
         self.lua.problems = files.problems;
+        let said = files.said.join("; ");
         if !files.failed {
             self.lua.script = files.script;
             self.take_note_keys(files.keys);
@@ -299,9 +320,13 @@ impl Desktop {
         }
         self.lua.problems.extend(self.unknown_theme());
         match self.lua.problems.as_slice() {
-            [] => self.set_status(format!("Read {}", changed.join(" and ")), false),
+            [] if said.is_empty() => {
+                self.set_status(format!("Read {}", changed.join(" and ")), false);
+            }
+            [] => self.set_status(said, false),
             problems => self.set_status(problems.join("; "), true),
         }
+        self.tell_lua(cx);
         cx.notify();
     }
 

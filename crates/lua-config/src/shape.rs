@@ -38,6 +38,18 @@ pub(crate) struct Field {
     pub shape: Shape,
 }
 
+/// A value in a message.
+pub(crate) fn shown(value: &LuaValue) -> String {
+    match value {
+        LuaValue::String(text) => format!("{:?}", text.to_string_lossy()),
+        LuaValue::Integer(number) => number.to_string(),
+        LuaValue::Number(number) => number.to_string(),
+        LuaValue::Boolean(on) => on.to_string(),
+        LuaValue::Nil => "nothing".into(),
+        value => format!("a {}", value.type_name()),
+    }
+}
+
 /// `apart-ms` can't be written after a dot in Lua, so it's `apart_ms`.
 pub(crate) fn lua_name(name: &str) -> String {
     name.replace('-', "_")
@@ -122,8 +134,8 @@ impl Shape {
             },
             "object" => match schema["properties"].as_object() {
                 Some(fields) => {
-                    let is_known = |it: &Value| it["x-lua"] != false;
-                    let fields = fields.iter().filter(|(_, it)| is_known(it));
+                    // What a file that's passed around must not decide.
+                    let fields = fields.iter().filter(|(_, it)| it["x-lua"] != false);
                     Self::Fields(
                         fields
                             .map(|(name, it)| Field::read(name, it, known))
@@ -271,14 +283,7 @@ impl Shape {
     }
 
     fn wrong(&self, value: &LuaValue, path: &str) -> String {
-        let is = match value {
-            LuaValue::String(text) => format!("{:?}", text.to_string_lossy()),
-            LuaValue::Integer(number) => number.to_string(),
-            LuaValue::Number(number) => number.to_string(),
-            LuaValue::Boolean(on) => on.to_string(),
-            value => format!("a {}", value.type_name()),
-        };
-        format!("{path} takes {}, not {is}", self.describe())
+        format!("{path} takes {}, not {}", self.describe(), shown(value))
     }
 
     /// That there's no such name in here.

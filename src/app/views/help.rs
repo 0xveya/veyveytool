@@ -51,6 +51,13 @@ impl Desktop {
                 groups[0].1.push((tab.label().into(), shortcut.to_string()));
             }
         }
+        #[cfg(feature = "lua")]
+        {
+            let own = self.lua_shortcuts();
+            if !own.is_empty() {
+                groups.insert(0, (lua::NAME, own));
+            }
+        }
         groups
     }
 
