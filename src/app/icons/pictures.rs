@@ -72,10 +72,23 @@ impl Moving {
     /// What it takes to play it.
     fn playing(&self) -> usize {
         let whole = self.avif.count() * self.frame;
-        if whole <= WHOLE {
+        if self.reel.is_whole() {
             whole
+        } else if whole <= WHOLE {
+            // While the loop fills, both its decoder and the frames are live.
+            DECODER + whole
         } else {
-            DECODER + AHEAD * self.frame
+            DECODER + (AHEAD + AHEAD / 2) * self.frame
+        }
+    }
+
+    /// When the clock should next check on this animation.
+    fn wake_at(&self, now: Instant) -> Instant {
+        match (self.reel.due(), &self.supply) {
+            (Some(due), _) if self.reel.ahead() > 0 => due,
+            (_, Supply::Working) => now + STEP,
+            // It can't move, or there's no room for it now.
+            _ => now + UNSEEN,
         }
     }
 
@@ -521,12 +534,7 @@ impl Pictures {
             if is_low && !matches!(picture.supply, Supply::Working | Supply::Broken) {
                 empty.push(key.clone());
             }
-            let due = match (picture.reel.due(), &picture.supply) {
-                (Some(due), _) if picture.reel.ahead() > 0 => due,
-                (_, Supply::Working) => now + STEP,
-                // It can't move, or there's no room for it now.
-                _ => now + UNSEEN,
-            };
+            let due = picture.wake_at(now);
             next = Some(next.map_or(due, |next: Instant| next.min(due)));
         }
         for key in empty {
@@ -540,6 +548,8 @@ impl Pictures {
                 room -= picture.playing();
             }
             self.supply(&key, picture, cx);
+            let due = picture.wake_at(now);
+            next = Some(next.map_or(due, |next: Instant| next.min(due)));
         }
         let Some(next) = next else {
             // None of them is in sight.
@@ -688,11 +698,43 @@ fn forget(slot: Slot, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::{AHEAD, decode, first};
+    use super::{AHEAD, DECODER, Moving, Reel, STEP, Supply, UNSEEN, decode, first, image};
+    use std::time::Instant;
     use veyveytool_avif::Avif;
 
     const MOVING: &[u8] = include_bytes!("../../../crates/avif/tests/files/moving.avif");
     const STILL: &[u8] = include_bytes!("../../../crates/avif/tests/files/still.avif");
+
+    #[test]
+    fn requesting_frames_wakes_on_the_next_step_not_after_a_second() {
+        let avif = Avif::read(MOVING).unwrap();
+        let (avif, frame0, _) = first(avif, 16).unwrap();
+        let bytes = frame0.pixels.len();
+        let (shown, lasts) = image(frame0).unwrap();
+        let mut picture = Moving {
+            avif,
+            reel: Reel::new(shown, lasts),
+            supply: Supply::None,
+            height: 16,
+            frame: bytes,
+        };
+        let now = Instant::now();
+        // Before refill starts, an empty reel backs off for `UNSEEN`.
+        assert_eq!(picture.wake_at(now), now + UNSEEN);
+        // While a short loop is filling, both the decoder and frames count.
+        assert_eq!(picture.playing(), DECODER + 3 * bytes);
+        // Once refill is in flight, the clock wakes after `STEP`.
+        picture.supply = Supply::Working;
+        assert_eq!(picture.wake_at(now), now + STEP);
+        // Once the whole loop is in memory, only the frames remain.
+        let mut frames = picture.avif.frames(16).unwrap();
+        let _ = frames.next().unwrap();
+        picture
+            .reel
+            .finish((1..3).map(|_| image(frames.next().unwrap()).unwrap()));
+        picture.supply = Supply::None;
+        assert_eq!(picture.playing(), 3 * bytes);
+    }
 
     #[test]
     fn first_and_decode_cover_every_frame_without_repeating_the_first() {
