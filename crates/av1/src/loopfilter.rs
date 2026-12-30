@@ -93,6 +93,12 @@ fn loop_filter<BD: BitDepth>(
     wd: c_int,
     bd: BD,
 ) {
+    if BD::BITDEPTH == 8 {
+        let mut plane = dst.data.borrow_all_mut();
+        crate::simd::loop_filter_8bit(&mut plane, dst.offset, e, i, h, stridea, strideb, wd);
+        return;
+    }
+
     let bitdepth_min_8 = bd.bitdepth() - 8;
     let [f, e, i, h] = [1, e, i, h].map(|n| (n as i32) << bitdepth_min_8);
 
@@ -353,6 +359,52 @@ fn loop_filter_sb128_rust<BD: BitDepth, const HV: usize, const YUV: usize>(
         YUV::Y => vmask[0] | vmask[1] | vmask[2],
         YUV::UV => vmask[0] | vmask[1],
     };
+    if vm == 0 {
+        return;
+    }
+    if BD::BITDEPTH == 8 {
+        let mut plane = dst.data.borrow_all_mut();
+        let lvl_slice = lvl.data.borrow_all();
+        let mut dst_off = dst.offset;
+        let mut lvl_off = lvl.offset;
+        let mut xy = 1u32;
+        while vm & !xy.wrapping_sub(1) != 0 {
+            if vm & xy != 0 {
+                let l = lvl_slice[lvl_off];
+                let l = if l != 0 {
+                    l
+                } else {
+                    lvl_slice[lvl_off - 4 * b4_strideb]
+                };
+                if l != 0 {
+                    let h = l >> 4;
+                    let e = lut.0.e[l as usize];
+                    let i = lut.0.i[l as usize];
+                    let idx = match yuv {
+                        YUV::Y => {
+                            let idx = if vmask[2] & xy != 0 {
+                                2
+                            } else {
+                                (vmask[1] & xy != 0) as c_int
+                            };
+                            4 << idx
+                        }
+                        YUV::UV => {
+                            let idx = (vmask[1] & xy != 0) as c_int;
+                            4 + 2 * idx
+                        }
+                    };
+                    crate::simd::loop_filter_8bit(
+                        &mut plane, dst_off, e, i, h, stridea, strideb, idx,
+                    );
+                }
+            }
+            xy <<= 1;
+            dst_off = dst_off.wrapping_add_signed(4 * stridea);
+            lvl_off += 4 * b4_stridea;
+        }
+        return;
+    }
     let mut xy = 1u32;
     while vm & !xy.wrapping_sub(1) != 0 {
         'block: {

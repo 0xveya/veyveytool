@@ -172,12 +172,26 @@ fn padding<BD: BitDepth>(
             tmp[x + (y + 2) * TMP_STRIDE] = left[y][x].as_::<i16>();
         }
     }
-    for y in 0..h {
-        let tmp = &mut tmp[(y + 2) * TMP_STRIDE..];
-        let src = src + (y as isize * stride);
-        let src = &*src.slice::<BD>(x_end - 2);
-        for x in 2..x_end {
-            tmp[x] = src[x - 2].as_::<i16>();
+    if BD::BITDEPTH == 8 {
+        let plane = src.data.borrow_all();
+        let mut row_off = src.offset;
+        let len = x_end - 2;
+        for y in 0..h {
+            let dst_row = &mut tmp[(y + 2) * TMP_STRIDE + 2..][..len];
+            let src_row = &plane[row_off..row_off + len];
+            for x in 0..len {
+                dst_row[x] = i16::from(src_row[x]);
+            }
+            row_off = row_off.wrapping_add_signed(stride);
+        }
+    } else {
+        for y in 0..h {
+            let tmp = &mut tmp[(y + 2) * TMP_STRIDE..];
+            let src = src + (y as isize * stride);
+            let src = &*src.slice::<BD>(x_end - 2);
+            for x in 2..x_end {
+                tmp[x] = src[x - 2].as_::<i16>();
+            }
         }
     }
     for (i, y) in (h + 2..y_end).enumerate() {
@@ -213,16 +227,86 @@ fn cdef_filter_block_rust<BD: BitDepth>(
     let dir = dir as usize;
 
     assert!((w == 4 || w == 8) && (h == 4 || h == 8));
-    let mut tmp = [0; TMP_STRIDE * TMP_STRIDE]; // `12 * 12` is the maximum value of `TMP_STRIDE * (h + 4)`.
-
-    padding::<BD>(&mut tmp, dst, left, top, bottom, w, h, edges);
-
     if BD::BITDEPTH == 8 {
+        let mut tmp = [i16::MIN; TMP_STRIDE * TMP_STRIDE];
+        let stride = dst.stride();
+        let x_start = if edges.contains(CdefEdgeFlags::HAVE_LEFT) {
+            0
+        } else {
+            2
+        };
+        let x_end = w + if edges.contains(CdefEdgeFlags::HAVE_RIGHT) {
+            4
+        } else {
+            2
+        };
+
         let mut plane = dst.data.borrow_all_mut();
+
+        if edges.contains(CdefEdgeFlags::HAVE_TOP) {
+            let top_buf = top.data.borrow_all();
+            let top_len = x_end - x_start;
+            let mut row_off = top.offset.wrapping_add_signed(x_start as isize - 2);
+            for y in 0..2 {
+                let dst_row = &mut tmp[y * TMP_STRIDE + x_start..][..top_len];
+                let src_row = &top_buf[row_off..row_off + top_len];
+                for x in 0..top_len {
+                    dst_row[x] = i16::from(src_row[x]);
+                }
+                row_off = row_off.wrapping_add_signed(stride);
+            }
+        }
+        if edges.contains(CdefEdgeFlags::HAVE_LEFT) {
+            for y in 0..h {
+                tmp[(y + 2) * TMP_STRIDE] = left[y][0].as_::<i16>();
+                tmp[(y + 2) * TMP_STRIDE + 1] = left[y][1].as_::<i16>();
+            }
+        }
+        {
+            let len = x_end - 2;
+            let mut row_off = dst.offset;
+            for y in 0..h {
+                let dst_row = &mut tmp[(y + 2) * TMP_STRIDE + 2..][..len];
+                let src_row = &plane[row_off..row_off + len];
+                for x in 0..len {
+                    dst_row[x] = i16::from(src_row[x]);
+                }
+                row_off = row_off.wrapping_add_signed(stride);
+            }
+        }
+        if edges.contains(CdefEdgeFlags::HAVE_BOTTOM) {
+            let bot_len = x_end - x_start;
+            let row_off = bottom.offset.wrapping_add_signed(x_start as isize - 2);
+            let copy_bot = |src: &[u8], tmp: &mut [i16; TMP_STRIDE * TMP_STRIDE]| {
+                let mut off = row_off;
+                for y in h + 2..h + 4 {
+                    let dst_row = &mut tmp[y * TMP_STRIDE + x_start..][..bot_len];
+                    let src_row = &src[off..off + bot_len];
+                    for x in 0..bot_len {
+                        dst_row[x] = i16::from(src_row[x]);
+                    }
+                    off = off.wrapping_add_signed(stride);
+                }
+            };
+            match bottom.data {
+                PicOrBuf::Pic(pic) if pic.ref_eq(dst.data) => {
+                    copy_bot(&plane, &mut tmp);
+                }
+                PicOrBuf::Pic(pic) => {
+                    let b = pic.borrow_all();
+                    copy_bot(&b, &mut tmp);
+                }
+                PicOrBuf::Buf(buf) => {
+                    let b = buf.borrow_all();
+                    copy_bot(&b, &mut tmp);
+                }
+            }
+        }
+
         crate::simd::cdef_filter_block_8bit(
             &mut plane,
             dst.offset,
-            dst.stride(),
+            stride,
             &tmp,
             pri_strength,
             sec_strength,
@@ -233,6 +317,10 @@ fn cdef_filter_block_rust<BD: BitDepth>(
         );
         return;
     }
+
+    let mut tmp = [0; TMP_STRIDE * TMP_STRIDE]; // `12 * 12` is the maximum value of `TMP_STRIDE * (h + 4)`.
+
+    padding::<BD>(&mut tmp, dst, left, top, bottom, w, h, edges);
 
     let tmp = tmp;
     let tmp_offset = 2 * TMP_STRIDE + 2;

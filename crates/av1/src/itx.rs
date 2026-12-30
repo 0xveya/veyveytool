@@ -309,6 +309,7 @@ fn inv_txfm_add_rust<const W: usize, const H: usize, const TYPE: TxfmType, BD: B
     };
     let has_dc_only = TYPE == DCT_DCT;
 
+    #[derive(Clone, Copy)]
     enum Type {
         Identity,
         Dct,
@@ -339,6 +340,27 @@ fn inv_txfm_add_rust<const W: usize, const H: usize, const TYPE: TxfmType, BD: B
 
         _ => unreachable!(),
     };
+
+    if BD::BITDEPTH == 8 && W <= 16 && H <= 16 && eob >= has_dc_only as i32 {
+        let to_tx1d = |t: Type| match t {
+            Identity => crate::simd_itx::Tx1d::Identity,
+            Dct => crate::simd_itx::Tx1d::Dct,
+            Adst => crate::simd_itx::Tx1d::Adst,
+            FlipAdst => crate::simd_itx::Tx1d::FlipAdst,
+        };
+        let mut plane = dst.data.borrow_all_mut();
+        if crate::simd_itx::inv_txfm_add_8bit::<W, H>(
+            &mut plane,
+            dst.offset,
+            dst.stride(),
+            BD::to_i16_coef_slice_mut(coeff),
+            shift,
+            to_tx1d(first),
+            to_tx1d(second),
+        ) {
+            return;
+        }
+    }
 
     fn resolve_1d_fn(r#type: Type, n: usize) -> Itx1dFn {
         match (r#type, n) {

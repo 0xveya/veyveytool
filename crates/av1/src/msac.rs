@@ -61,7 +61,8 @@ impl MsacContext {
     }
 }
 
-#[inline(always)]
+#[cold]
+#[inline(never)]
 pub(crate) fn ctx_refill(s: &mut MsacContext) {
     let mut c = (EC_WIN_SIZE as c_int) - 24 - s.cnt;
     let mut dif = s.dif;
@@ -70,7 +71,14 @@ pub(crate) fn ctx_refill(s: &mut MsacContext) {
         None => &[],
     };
     let mut pos = s.pos;
-    loop {
+    while c >= 24 && pos + 4 <= data.len() {
+        let word = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]])
+            ^ 0xffff_ffff;
+        dif |= (word as EcWin) << (c - 24);
+        pos += 4;
+        c -= 32;
+    }
+    while c >= 0 {
         if pos >= data.len() {
             dif |= !(!(0xff as EcWin) << c);
             break;
@@ -78,9 +86,6 @@ pub(crate) fn ctx_refill(s: &mut MsacContext) {
         dif |= ((data[pos] ^ 0xff) as EcWin) << c;
         pos += 1;
         c -= 8;
-        if c < 0 {
-            break;
-        }
     }
     s.pos = pos;
     s.dif = dif;
@@ -89,9 +94,9 @@ pub(crate) fn ctx_refill(s: &mut MsacContext) {
 
 #[inline(always)]
 pub(crate) fn ctx_norm(s: &mut MsacContext, dif: EcWin, rng: c_uint) {
-    let d = 15 ^ (31 ^ clz(rng));
+    let d = ((rng | 1).leading_zeros() as c_int) - 16;
     let cnt = s.cnt;
-    debug_assert!(rng <= 65535);
+    debug_assert!(rng > 0 && rng <= 65535);
     s.dif = dif << d;
     s.rng = rng << d;
     s.cnt = cnt - d;
@@ -259,18 +264,5 @@ pub fn rav1d_msac_decode_symbol_adapt16(s: &mut MsacContext, cdf: &mut [u16], n_
 
 #[inline(always)]
 pub fn rav1d_msac_decode_hi_tok(s: &mut MsacContext, cdf: &mut [u16; 4]) -> u8 {
-    let mut tok_br = rav1d_msac_decode_symbol_adapt4(s, cdf, 3);
-    let mut tok = 3 + tok_br;
-    if tok_br == 3 {
-        tok_br = rav1d_msac_decode_symbol_adapt4(s, cdf, 3);
-        tok = 6 + tok_br;
-        if tok_br == 3 {
-            tok_br = rav1d_msac_decode_symbol_adapt4(s, cdf, 3);
-            tok = 9 + tok_br;
-            if tok_br == 3 {
-                tok = 12 + rav1d_msac_decode_symbol_adapt4(s, cdf, 3);
-            }
-        }
-    }
-    tok
+    simd::msac_decode_hi_tok(s, cdf)
 }

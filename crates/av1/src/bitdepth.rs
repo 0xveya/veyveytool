@@ -208,6 +208,7 @@ pub trait BitDepth: Clone + Copy + 'static {
     fn to_u8_slice(p: &[Self::Pixel]) -> &[u8];
     fn to_u8_slice_mut(p: &mut [Self::Pixel]) -> &mut [u8];
     fn from_i16_slice_mut(c: &mut [i16]) -> &mut [Self::Coef];
+    fn to_i16_coef_slice_mut(c: &mut [Self::Coef]) -> &mut [i16];
     fn from_i16_array_mut<const N: usize>(c: &mut [i16; N]) -> &mut [Self::Coef; N];
     fn from_u8_array_ref<const N: usize>(b: &[u8; N]) -> &[Self::Pixel; N];
     fn from_u8_array_mut<const N: usize>(b: &mut [u8; N]) -> &mut [Self::Pixel; N];
@@ -282,6 +283,10 @@ impl BitDepth for BitDepth8 {
     }
     #[inline(always)]
     fn from_i16_slice_mut(c: &mut [i16]) -> &mut [i16] {
+        c
+    }
+    #[inline(always)]
+    fn to_i16_coef_slice_mut(c: &mut [i16]) -> &mut [i16] {
         c
     }
     #[inline(always)]

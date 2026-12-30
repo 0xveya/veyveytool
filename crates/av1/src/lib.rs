@@ -110,6 +110,8 @@ pub(crate) mod refmvs;
 pub(crate) mod scan;
 #[allow(unsafe_code)]
 pub(crate) mod simd;
+#[allow(unsafe_code)]
+pub(crate) mod simd_itx;
 pub(crate) mod tables;
 #[cfg(test)]
 mod tests;

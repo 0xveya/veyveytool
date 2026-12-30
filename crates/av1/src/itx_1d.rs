@@ -40,7 +40,7 @@ use std::num::NonZeroUsize;
 
 use crate::compat::intops::iclip;
 
-#[inline(never)]
+#[inline]
 fn inv_dct4_1d_internal_c(
     c: &mut [i32],
     stride: NonZeroUsize,
@@ -83,7 +83,7 @@ pub fn rav1d_inv_dct4_1d_c(c: &mut [i32], stride: NonZeroUsize, min: c_int, max:
     inv_dct4_1d_internal_c(c, stride, min, max, 0);
 }
 
-#[inline(never)]
+#[inline]
 fn inv_dct8_1d_internal_c(
     c: &mut [i32],
     stride: NonZeroUsize,
@@ -145,7 +145,7 @@ pub fn rav1d_inv_dct8_1d_c(c: &mut [i32], stride: NonZeroUsize, min: c_int, max:
     inv_dct8_1d_internal_c(c, stride, min, max, 0);
 }
 
-#[inline(never)]
+#[inline]
 fn inv_dct16_1d_internal_c(
     c: &mut [i32],
     stride: NonZeroUsize,
@@ -254,7 +254,7 @@ pub fn rav1d_inv_dct16_1d_c(c: &mut [i32], stride: NonZeroUsize, min: c_int, max
     inv_dct16_1d_internal_c(c, stride, min, max, 0);
 }
 
-#[inline(never)]
+#[inline]
 fn inv_dct32_1d_internal_c(
     c: &mut [i32],
     stride: NonZeroUsize,
@@ -825,7 +825,7 @@ pub fn rav1d_inv_dct64_1d_c(c: &mut [i32], stride: NonZeroUsize, min: c_int, max
     c[63 * stride] = clip(t0 - t63a);
 }
 
-#[inline(never)]
+#[inline]
 fn inv_adst4_1d_internal_c(
     c: &mut [i32],
     stride: NonZeroUsize,
@@ -869,7 +869,7 @@ fn inv_adst4_1d_internal_c(
             - in1;
 }
 
-#[inline(never)]
+#[inline]
 fn inv_adst8_1d_internal_c(
     c: &mut [i32],
     stride: NonZeroUsize,
@@ -938,7 +938,7 @@ fn inv_adst8_1d_internal_c(
     out[(out_off + 5 * out_s) as usize] = -((t6 - t7) * 181 + 128 >> 8);
 }
 
-#[inline(never)]
+#[inline]
 fn inv_adst16_1d_internal_c(
     c: &mut [i32],
     stride: NonZeroUsize,
