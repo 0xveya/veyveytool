@@ -38,8 +38,8 @@ mod timeline;
 
 use super::*;
 use anyhow::Context as _;
-use attacks::ListedFor;
 pub(super) use attacks::Shows;
+use attacks::{AttackNames, ListedFor};
 use attempts::{Began, Measure, Period, View};
 pub(super) use categories::Change;
 use record::Deletion;
@@ -1077,21 +1077,26 @@ impl Desktop {
         }
     }
 
-    /// The names given to single attacks of a form of the shown boss, by their numbers.
-    fn attack_names(&self, context: FeatureContext, param: u32) -> HashMap<i32, String> {
+    /// What the single attacks of a form of the shown boss are called.
+    fn attack_names(&self, context: FeatureContext, param: u32) -> AttackNames {
+        let book = self.fights.book.as_deref();
         #[cfg(feature = "inspector")]
-        {
-            let book = self.fights.book.as_deref();
+        let given = {
             let wanted = book.and_then(|book| self.wanted_boss(context, book));
             wanted.map_or(HashMap::new(), |wanted| {
                 self.boss_attack_names(wanted, param)
             })
-        }
+        };
         #[cfg(not(feature = "inspector"))]
-        {
-            let _ = (context, param);
+        let given = {
+            let _ = context;
             HashMap::new()
-        }
+        };
+        let list = self.fights.list_of(param);
+        let phases = book.map_or(&[][..], |book| &book.phases);
+        // Every attack is from the chosen one.
+        let phases = phases.iter().filter(|_| self.fights.phase.is_none());
+        AttackNames::new(given, list, &phases.map(String::as_str).collect::<Vec<_>>())
     }
 
     /// What the acts of a form of the shown boss are called.

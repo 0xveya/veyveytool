@@ -5,7 +5,7 @@ use super::{
 };
 use crate::fights::{
     book::{Book, Combo},
-    choices::{Chance, Decided, What},
+    choices::{Decided, What},
 };
 use std::{
     cmp::Reverse,
@@ -19,7 +19,7 @@ use veyveytool_fights::{
     player::{Chain, End},
     rules::Rule,
     side::Side,
-    uses::{Next, Played, Use},
+    uses::{Next, Played, Use, attack},
     weapons::Wielded,
 };
 
@@ -82,6 +82,8 @@ pub struct Reply {
     /// did something else than that.
     pub decided: Range<Ticks>,
     pub what: Option<What>,
+    /// The phase it was in then.
+    pub phase: usize,
 }
 
 /// Where a [`Single`] has an attack.
@@ -93,10 +95,19 @@ pub enum During {
     Broken(usize),
 }
 
+/// How likely it was that the boss decided on something in a phase.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Likely {
+    pub what: What,
+    pub phase: usize,
+    /// From 0 to 1, out of all phases.
+    pub chance: f64,
+}
+
 /// What followed a punish.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum After {
-    /// The attack with this number.
+    /// The attack that is told by this, see [`Single::number`].
     Attack(i32),
     /// Something that the boss had shot before. It is this one as well when that hit the player
     /// before they were free.
@@ -226,6 +237,7 @@ pub(super) struct Came {
     /// The place of its use, and its own in there.
     pub place: usize,
     pub nth: usize,
+    /// What it is told by, see [`Single::number`].
     pub number: i32,
     /// The NPC parameter that it is listed under, and where. `None` when it doesn't count.
     pub listed: Option<(u32, During)>,
@@ -233,7 +245,7 @@ pub(super) struct Came {
 
 /// An attack that the player answered.
 pub(super) struct Answered {
-    /// The NPC parameter and the number that it is listed under, and where.
+    /// The NPC parameter and the [number](Single::number) that it is listed under, and where.
     pub param: u32,
     pub number: i32,
     pub during: During,
@@ -319,6 +331,10 @@ pub(super) fn replies(
             },
             decided: later.decided(free),
             what: later.what(fight, forms.get(&param).map(Arc::as_ref), free),
+            phase: {
+                let next = later.next().map_or(free, |next| next.at.min(free + LATER));
+                fight.entry.phase(next)
+            },
             moves: Move {
                 names: combo.chain.moves,
                 wielded: combo.wielded,
@@ -404,7 +420,7 @@ impl<'a> Later<'a> {
     fn what(&self, fight: &Fought, form: Option<&Form>, free: Ticks) -> Option<What> {
         let next = self.next().filter(|next| next.at < free + LATER)?;
         if next.place == self.during.place {
-            return Some(What::Attack(next.number));
+            return attack(next.number).map(What::Attack);
         }
         let used = &fight.entry.story.uses[next.place];
         let is_picked = form.is_none_or(|form| form.is_picked(used));
@@ -671,8 +687,8 @@ impl Single {
     /// What the boss could have decided on after the attack for the punishes of a row, the
     /// most likely first, with how likely that was on average. `decided` goes by the IDs of
     /// the fights. Empty when nothing is known or it never decides anything then.
-    pub fn chances(&self, row: &Row, decided: &HashMap<i64, Decided>) -> Vec<Chance> {
-        let mut found: BTreeMap<What, Chance> = BTreeMap::new();
+    pub fn chances(&self, row: &Row, decided: &HashMap<i64, Decided>) -> Vec<Likely> {
+        let mut found: BTreeMap<(What, usize), f64> = BTreeMap::new();
         let mut times = 0;
         for reply in row.replies.iter().map(|place| &self.replies[*place]) {
             let known = decided.get(&self.during(reply.during).fight);
@@ -692,24 +708,20 @@ impl Single {
                         ends = option.chance;
                         continue;
                     }
-                    let same = found.entry(option.what);
-                    let same = same.or_insert(Chance {
-                        chance: 0.,
-                        ..*option
-                    });
-                    same.chance += left * option.chance;
-                    // Only when it does every time.
-                    same.walks &= option.walks;
+                    let same = found.entry((option.what, reply.phase));
+                    *same.or_default() += left * option.chance;
                 }
                 left *= ends;
             }
             times += usize::from(is_known);
         }
-        let mut found: Vec<Chance> = found.into_values().collect();
-        for one in &mut found {
-            one.chance /= times as f64;
-        }
-        found.sort_by(|a, b| b.chance.total_cmp(&a.chance).then(a.what.cmp(&b.what)));
+        let found = found.into_iter().map(|((what, phase), chance)| Likely {
+            what,
+            phase,
+            chance: chance / times as f64,
+        });
+        let mut found: Vec<Likely> = found.collect();
+        found.sort_by(|a, b| b.chance.total_cmp(&a.chance));
         found
     }
 }
@@ -718,7 +730,7 @@ impl Single {
 mod tests {
     use super::{
         super::{
-            super::choices::Choice,
+            super::choices::{Chance, Choice},
             single::tests::{ROLL, WALK, attacked, singles, window},
             tests::Does::{self, Away, Hits, Lands, Moves, Pick, Plays},
         },

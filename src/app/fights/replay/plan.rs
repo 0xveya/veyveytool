@@ -65,7 +65,8 @@ fn leg(
         false => there,
     };
     let time = |at: Ticks| seconds(recap.from, at);
-    let is_it = |frame: &&Posed| uses::attack(frame.boss.animation as i32) == Some(attack.number);
+    let number = uses::attack(attack.number);
+    let is_it = |frame: &&Posed| uses::attack(frame.boss.animation as i32) == number;
     let mut played = frames
         .iter()
         .find(is_it)

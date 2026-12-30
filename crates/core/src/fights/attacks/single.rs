@@ -2,6 +2,7 @@
 use super::{
     Form, Fought,
     replies::{Came, During, Recovery, Reply, replies},
+    told_by,
 };
 use crate::fights::{
     book::{Book, Combo, Entry},
@@ -35,8 +36,11 @@ const SAME_HIT: Ticks = 10_000_000;
 /// An attack of a boss with every time that it came.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Single {
-    /// The number of its animation, the same in every phase.
+    /// What it is told by: the number of its animation, which is the same in every phase, or
+    /// the whole animation for a version that is something else to avoid.
     pub number: i32,
+    /// What tells it from other versions of it. `None` when it is the only one.
+    pub version: Option<Version>,
     /// In the order in which they come.
     pub blows: Vec<Blow>,
     /// Those that count, oldest first. Empty for an attack that only the game's files have.
@@ -49,6 +53,15 @@ pub struct Single {
     pub hit: Share,
     /// How many attempts it made fail.
     pub ended: usize,
+}
+
+/// What tells one version of an attack from the others.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Version {
+    /// It came in these phases, by their places in [`Book::phases`], and no other version did.
+    Phases(Vec<usize>),
+    /// Several came in the same phase, so only its animation does.
+    Animation,
 }
 
 /// One of the times that an attack can hit, which the player has to avoid on its own. A swing
@@ -330,6 +343,47 @@ impl Singles {
         let attack = self.attacks.iter().find(|one| one.number == number);
         attack.map_or(number, Single::fullest)
     }
+
+    /// The version of the attack with this number that comes in a phase.
+    pub fn in_phase(&self, number: i32, phase: usize) -> i32 {
+        let mut all = self.attacks.iter();
+        let version = all.find(|one| match &one.version {
+            Some(Version::Phases(phases)) => {
+                attack(one.number) == Some(number) && phases.contains(&phase)
+            }
+            _ => false,
+        });
+        version.map_or(number, |one| one.number)
+    }
+}
+
+/// Tells the versions of each attack apart. `seen` has the phases in which each came, in all
+/// fights. Leaves out those that don't come in the phase in question.
+fn tell_versions(
+    attacks: &mut BTreeMap<i32, Single>,
+    seen: &BTreeMap<i32, BTreeSet<usize>>,
+    phase: Option<usize>,
+) {
+    let mut versions: BTreeMap<Option<i32>, Vec<i32>> = BTreeMap::new();
+    for number in seen.keys() {
+        versions.entry(attack(*number)).or_default().push(*number);
+    }
+    for all in versions.values().filter(|all| all.len() > 1) {
+        let phases = all.iter().map(|number| seen[number].len());
+        let different: BTreeSet<usize> = all.iter().flat_map(|one| &seen[one]).copied().collect();
+        let by_phase = phases.sum::<usize>() == different.len();
+        for number in all {
+            let phases = &seen[number];
+            if by_phase && phase.is_some_and(|phase| !phases.contains(&phase)) {
+                attacks.remove(number);
+            } else if let Some(single) = attacks.get_mut(number) {
+                single.version = Some(match by_phase {
+                    true => Version::Phases(phases.iter().copied().collect()),
+                    false => Version::Animation,
+                });
+            }
+        }
+    }
 }
 
 /// Those of every form in what `scope` has and of the `known` ones, by its NPC parameter.
@@ -345,6 +399,7 @@ pub(super) fn singles(
     let mut found: HashMap<u32, BTreeMap<i32, Single>> = known.collect();
     let mut pieces: HashMap<(u32, i32), Vec<Piece>> = HashMap::new();
     let mut others: HashMap<u32, usize> = HashMap::new();
+    let mut seen: HashMap<u32, BTreeMap<i32, BTreeSet<usize>>> = HashMap::new();
     let recovery = Recovery::new(book, rules);
     for fight in fights {
         let mut came: Vec<Came> = Vec::new();
@@ -367,12 +422,15 @@ pub(super) fn singles(
                     threats.filter(move |threat| threat.attack == nth)
                 };
                 let has_come = threats().next().is_some();
-                let moves = forms.get(&param).and_then(|form| form.moves.as_ref());
+                let form = forms.get(&param).map(Arc::as_ref);
+                let moves = form.and_then(|form| form.moves.as_ref());
                 let parts = moves.and_then(|moves| moves.parts(played.id));
                 let can_hit = has_come || parts.is_some_and(|parts| !parts.is_empty());
-                let Some(number) = attack(played.id).filter(|_| can_hit) else {
+                let Some(number) = told_by(form, played.id).filter(|_| can_hit) else {
                     continue;
                 };
+                let phases = seen.entry(param).or_default().entry(number).or_default();
+                phases.insert(fight.entry.phase(played.at));
                 let all = found.entry(param).or_default();
                 let single = all.entry(number).or_insert_with(|| Single {
                     number,
@@ -442,10 +500,17 @@ pub(super) fn singles(
     let lists = found.into_iter().map(|(param, mut attacks)| {
         let form = forms.get(&param);
         for number in form.into_iter().flat_map(|form| can_hit(form)) {
-            attacks.entry(number).or_insert_with(|| Single {
-                number,
-                ..Single::default()
-            });
+            // Another version of it can have come.
+            if !attacks.keys().any(|other| attack(*other) == Some(number)) {
+                let single = Single {
+                    number,
+                    ..Single::default()
+                };
+                attacks.insert(number, single);
+            }
+        }
+        if let Some(seen) = seen.get(&param) {
+            tell_versions(&mut attacks, seen, scope.phase);
         }
         for (number, single) in &mut attacks {
             let moves = form.and_then(|form| form.moves.as_ref());
@@ -1031,11 +1096,14 @@ pub mod tests {
         const LATER: i32 = 1_003_000;
         const LAST: i32 = 2_003_000;
         let blow = window(1., 1.2);
+        let explodes = Window {
+            is_melee: false,
+            ..window(2., 2.2)
+        };
         let moves = [
             (3000, vec![blow.clone()]),
             (LATER, vec![blow.clone()]),
-            // It explodes at the end.
-            (LAST, vec![blow, window(2., 2.2)]),
+            (LAST, vec![blow, explodes]),
         ];
         let fullest = |came: &[i32]| {
             let fights = came.iter().map(|animation| {

@@ -186,7 +186,7 @@ struct Column<'a> {
     chosen: Option<i32>,
     /// Whether to say how often each came instead of its share.
     counts: bool,
-    names: &'a HashMap<i32, String>,
+    names: &'a AttackNames,
     /// Where a line leads to.
     open: Box<dyn Fn(Beside) -> Option<Path> + 'a>,
 }
@@ -280,11 +280,11 @@ impl Desktop {
         context: FeatureContext,
         list: &Attacks,
         path: &Path,
-        names: &HashMap<i32, String>,
+        names: &AttackNames,
         cx: &Context<Self>,
     ) -> Div {
         let combos = &list.combos;
-        let called = path.attacks.iter().map(|number| called(names, *number));
+        let called = path.attacks.iter().map(|number| names.called(*number));
         let called = called.collect::<Vec<_>>().join(" › ");
         let times = match combos.went(path).count() {
             1 => "once".to_owned(),
@@ -293,7 +293,8 @@ impl Desktop {
         let hit = combos.hit(path);
         let param = list.param;
         let act = combos.act(path).map(|act| BossAct { param, act });
-        let inspect = act.and_then(|act| self.inspect_button(context, act, &path.attacks, cx));
+        let attacks: Vec<i32> = path.attacks.iter().map(|one| names.named(*one)).collect();
+        let inspect = act.and_then(|act| self.inspect_button(context, act, &attacks, cx));
         row()
             .flex_1()
             .min_w_0()
@@ -321,7 +322,7 @@ impl Desktop {
         context: FeatureContext,
         list: &Attacks,
         path: &Path,
-        names: &HashMap<i32, String>,
+        names: &AttackNames,
         cx: &mut Context<Self>,
     ) -> Div {
         let combos = &list.combos;
@@ -445,16 +446,21 @@ impl Desktop {
                 all,
             };
             let (name, picture) = match choice.what {
+                // Its phase comes after it.
                 Beside::Attack(number) => {
                     let animation = Some(list.singles.fullest(number));
                     let picture = self.attack_picture(context, list.param, animation, Shows::Swing);
-                    (called(names, number), picture)
+                    (names.name(number), picture)
                 }
                 Beside::Cut => ("Cut short".into(), None),
                 Beside::End if place == 0 => ("Combo start".into(), None),
                 Beside::End => ("Combo over".into(), None),
             };
             let is_attack = matches!(choice.what, Beside::Attack(_));
+            let (phase, called) = match choice.what {
+                Beside::Attack(number) => (names.phase_view(number), names.called(number)),
+                Beside::Cut | Beside::End => (None, name.clone()),
+            };
             let is_chosen = is_attack && choice.what == chosen.map_or(Beside::End, Beside::Attack);
             let numbers = match share.share() {
                 _ if counts => choice.times.to_string(),
@@ -467,7 +473,7 @@ impl Desktop {
             row()
                 .id(nth)
                 .role(Role::ListBoxOption)
-                .aria_label(format!("{name}, {about}"))
+                .aria_label(format!("{called}, {about}"))
                 .aria_selected(is_chosen)
                 .w_full()
                 .h(dp(LINE))
@@ -480,7 +486,14 @@ impl Desktop {
                 .when(is_chosen, |s| s.bg(rgba((accent << 8) | 0x1c)))
                 .when(!is_attack, |s| s.text_color(MUTED.rgb()))
                 .children(picture.map(|picture| picture.w(dp(48.)).h(dp(36.))))
-                .child(div().flex_1().min_w_0().truncate().child(name))
+                .child(
+                    row()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(dp(6.))
+                        .child(div().min_w_0().truncate().child(name))
+                        .children(phase),
+                )
                 .child(
                     div()
                         .id("share")
@@ -557,12 +570,6 @@ impl Desktop {
             );
         Some(view)
     }
-}
-
-/// The name of an attack, or its number if it has none.
-pub(super) fn called(names: &HashMap<i32, String>, number: i32) -> String {
-    let name = names.get(&number).cloned();
-    name.unwrap_or_else(|| number.to_string())
 }
 
 #[cfg(test)]

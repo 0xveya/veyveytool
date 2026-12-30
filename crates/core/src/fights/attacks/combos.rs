@@ -1,8 +1,9 @@
 //! The combos of a boss, which can be followed attack by attack.
 use super::{
-    Fought,
+    Form, Fought,
     recap::moves,
     single::{Singles, Try, What},
+    told_by,
 };
 use crate::fights::{
     behavior::{RINGS, Spot},
@@ -12,6 +13,7 @@ use crate::fights::{
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, HashMap},
+    sync::Arc,
 };
 use veyveytool_fights::{Ticks, share::Share, side::SIDES, uses::attack};
 
@@ -37,8 +39,8 @@ pub struct Combo {
 /// An attack in a combo.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Came {
-    /// The number of its animation, the same in every phase, and the one that it has in this
-    /// one.
+    /// What it is told by, see [`Single::number`](super::single::Single::number), and the
+    /// number of its animation in this phase.
     pub number: i32,
     pub animation: i32,
     /// When its animation is at 0, even if it began later in there.
@@ -103,7 +105,11 @@ pub struct Combos {
 }
 
 /// Those of every form in what `scope` has, by its NPC parameter.
-pub(super) fn combos(fights: &[Fought], scope: &Scope) -> HashMap<u32, Combos> {
+pub(super) fn combos(
+    fights: &[Fought],
+    scope: &Scope,
+    forms: &HashMap<u32, Arc<Form>>,
+) -> HashMap<u32, Combos> {
     let mut found: HashMap<u32, Combos> = HashMap::new();
     for fight in fights {
         let (entry, story) = (fight.entry, &fight.entry.story);
@@ -115,12 +121,13 @@ pub(super) fn combos(fights: &[Fought], scope: &Scope) -> HashMap<u32, Combos> {
             if tried.attacks.is_empty() || !scope.has(fight.place, entry, one.thing, one.at) {
                 continue;
             }
+            let form = forms.get(param).map(Arc::as_ref);
             let attacks = tried.attacks.iter().enumerate().map(|(nth, played)| {
                 let threats = tried.threats.iter().filter(|threat| threat.attack == nth);
                 let hits = threats.clone().filter_map(|threat| threat.hit);
                 let counts = until.is_some_and(|until| played.at <= until);
                 Came {
-                    number: attack(played.id).unwrap_or(played.id),
+                    number: told_by(form, played.id).unwrap_or(played.id),
                     animation: played.id,
                     zero: played.zero(),
                     at: played.at,
@@ -225,9 +232,20 @@ impl Combos {
     }
 
     /// As much of a path as any combo went, or the most common attack if that is nothing. It
-    /// only has no attack when there is no combo.
+    /// only has no attack when there is no combo. An attack that isn't there can be there as
+    /// another version of it.
     pub fn known(&self, path: &Path) -> Path {
         let mut path = path.clone();
+        let there = || {
+            let attacks = self.all.iter().flat_map(|one| &one.attacks);
+            attacks.map(|came| came.number)
+        };
+        for number in &mut path.attacks {
+            if !there().any(|other| other == *number) {
+                let version = there().find(|other| attack(*other) == attack(*number));
+                *number = version.unwrap_or(*number);
+            }
+        }
         while !path.attacks.is_empty() && self.went(&path).next().is_none() {
             path.attacks.pop();
         }

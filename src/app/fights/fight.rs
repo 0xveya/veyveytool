@@ -173,7 +173,7 @@ impl Desktop {
         moments: &[Moment],
     ) -> HashMap<usize, String> {
         let bosses: HashMap<u32, u32> = entry.story.bosses().collect();
-        let mut names: HashMap<u32, HashMap<i32, String>> = HashMap::new();
+        let mut names: HashMap<u32, AttackNames> = HashMap::new();
         let mut called = HashMap::new();
         for (place, moment) in moments.iter().enumerate() {
             let What::Attack(animation) = moment.what else {
@@ -187,7 +187,7 @@ impl Desktop {
             let names = names
                 .entry(param)
                 .or_insert_with(|| self.attack_names(context, param));
-            called.insert(place, attacks::attack_name(names, animation));
+            called.insert(place, names.of_animation(animation));
         }
         called
     }

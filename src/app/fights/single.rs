@@ -11,7 +11,7 @@ use veyveytool_core::fights::attacks::{
     replies::During,
     single::{self, Blow, Fair, Row, Single, Singles, Sort, What},
 };
-use veyveytool_fights::share::Share;
+use veyveytool_fights::{share::Share, uses::attack};
 
 /// Every order with its name.
 const SORTS: [(Sort, &str); 4] = [
@@ -32,7 +32,7 @@ const TRIES: f32 = 44.;
 const HITS: f32 = 52.;
 
 /// "1st", "2nd" and so on, for the place of something.
-fn nth(place: usize) -> String {
+pub(super) fn nth(place: usize) -> String {
     let number = place + 1;
     let ending = match (number % 10, number % 100) {
         (_, 11..=13) => "th",
@@ -236,9 +236,12 @@ impl FightsState {
     /// The attack that the details are about.
     pub(super) fn single(&self) -> Option<&Single> {
         let mut all = self.singles()?.attacks.iter();
-        let chosen = self
-            .single
-            .and_then(|number| all.find(|one| one.number == number));
+        let chosen = self.single.and_then(|number| {
+            // In another phase it can be another version of it.
+            let is_like = |one: &&Single| attack(one.number) == attack(number);
+            let exactly = all.clone().find(|one| one.number == number);
+            exactly.or_else(|| all.find(is_like))
+        });
         chosen.or_else(|| self.listed_singles().into_iter().flatten().next())
     }
 
@@ -395,9 +398,7 @@ impl Desktop {
         let others = self.fights.singles().map_or(0, |one| one.others);
         let line = |attack: &Single| {
             let is_chosen = chosen == Some(attack.number);
-            let name = names.get(&attack.number);
-            let name = name.map_or_else(|| attack.number.to_string(), String::clone);
-            let line = self.single_line((context, param), attack, name, is_chosen, is_roomy, cx);
+            let line = self.single_line((context, param), attack, &names, is_chosen, is_roomy, cx);
             (is_chosen, line.into_any_element())
         };
         let mut lines: Vec<(bool, AnyElement)> = sorted.into_iter().map(line).collect();
@@ -474,12 +475,13 @@ impl Desktop {
         &self,
         (context, param): (FeatureContext, u32),
         attack: &Single,
-        name: String,
+        names: &AttackNames,
         chosen: bool,
         is_roomy: bool,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let (number, animation) = (attack.number, attack.fullest());
+        let name = names.called(number);
         let (width, height) = if is_roomy { (60., 45.) } else { (48., 36.) };
         let pictures = [Shows::WindUp, Shows::Swing]
             .into_iter()
@@ -542,7 +544,17 @@ impl Desktop {
                 column()
                     .flex_1()
                     .min_w_0()
-                    .child(label(name).text_size(dp(14.)).truncate())
+                    .child(
+                        row()
+                            .gap(dp(6.))
+                            .child(
+                                label(names.name(number))
+                                    .min_w_0()
+                                    .text_size(dp(14.))
+                                    .truncate(),
+                            )
+                            .children(names.phase_view(number)),
+                    )
                     .children(mostly.map(|text| muted(text).text_size(dp(12.)).truncate())),
             )
             .children(failed)
@@ -573,13 +585,15 @@ impl Desktop {
             return div().into_any_element();
         };
         let number = attack.number;
+        let names = self.attack_names(context, list.param);
+        let named = names.named(number);
         let back = self.fights.one_pane.then(|| {
             let back = Action::Fights(Edit::Back);
             self.icon_button("fights-back", "back", "Back to the attacks", back, true, cx)
         });
         let known = || {
             let mut acts = list.form.acts.iter();
-            let (act, _) = acts.find(|(_, attacks)| attacks.contains(&number))?;
+            let (act, _) = acts.find(|(_, attacks)| attacks.contains(&named))?;
             Some(*act)
         };
         let inspect = self
@@ -588,7 +602,7 @@ impl Desktop {
             .or_else(known)
             .and_then(|act| {
                 let param = list.param;
-                self.inspect_button(context, BossAct { param, act }, &[number], cx)
+                self.inspect_button(context, BossAct { param, act }, &[named], cx)
             });
         let hit = attack.hit;
         let title = row()
@@ -599,7 +613,7 @@ impl Desktop {
             .pt_2()
             .gap_2()
             .children(back)
-            .child(self.single_name(context, list.param, number, cx))
+            .child(self.single_name((context, list.param), number, &names, cx))
             .children((hit.all > 0).then(|| details::hit_view(hit)))
             .children(inspect);
         let bounds = (self.ui.bounds)
@@ -627,13 +641,12 @@ impl Desktop {
     /// What an attack is called, which can be changed right there.
     fn single_name(
         &self,
-        context: FeatureContext,
-        param: u32,
+        (context, param): (FeatureContext, u32),
         number: i32,
+        names: &AttackNames,
         cx: &Context<Self>,
     ) -> Div {
-        let mut names = self.attack_names(context, param);
-        let name = names.remove(&number);
+        let named = names.named(number);
         let title = |text: String| {
             let title = label(text).truncate().text_size(dp(16.));
             title.font_weight(FontWeight::SEMIBOLD)
@@ -647,7 +660,7 @@ impl Desktop {
             let book = self.fights.book.as_deref();
             let wanted = book.and_then(|book| self.wanted_boss(context, book));
             let edit = wanted
-                .and_then(|wanted| self.name_boss_attack(wanted, param, number, row_id))
+                .and_then(|wanted| self.name_boss_attack(wanted, param, named, row_id))
                 .map(Action::Inspector);
             edit.map(|edit| {
                 let id = "fights-name-attack";
@@ -657,16 +670,21 @@ impl Desktop {
         };
         #[cfg(not(feature = "inspector"))]
         let edit: Option<Button> = {
-            let _ = cx;
+            let _ = (context, param, cx);
             None
         };
-        let named = name.is_some();
+        let has_name = names.given(number).is_some();
         row()
             .flex_1()
             .min_w_0()
             .gap_2()
-            .child(title(name.unwrap_or_else(|| number.to_string())))
-            .children(named.then(|| muted(number.to_string()).flex_shrink_0().text_size(dp(13.))))
+            .child(title(names.name(number)))
+            .children(has_name.then(|| muted(named.to_string()).flex_shrink_0().text_size(dp(13.))))
+            .children(
+                names
+                    .phase_view(number)
+                    .map(|phase| phase.text_size(dp(13.))),
+            )
             .children(edit)
     }
 
@@ -867,8 +885,7 @@ fn short_share_view(share: Share) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{attacks::attack_name, nth};
-    use std::collections::HashMap;
+    use super::nth;
 
     #[test]
     fn places_end_like_people_say_them() {
@@ -877,12 +894,5 @@ mod tests {
             "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "111th",
         ];
         assert_eq!(said, right);
-    }
-
-    #[test]
-    fn an_attack_has_its_name_in_every_phase() {
-        let names = HashMap::from([(3039, "Riposte".to_owned())]);
-        assert_eq!(attack_name(&names, 1_003_039), "Riposte");
-        assert_eq!(attack_name(&names, 1_003_000), "Attack 3000");
     }
 }

@@ -31,6 +31,15 @@ pub struct Form {
     pub acts: BTreeMap<u8, Vec<i32>>,
 }
 
+/// What an attack is told by, see [`Moves::told_by`]. Without the game's files that is its
+/// number.
+fn told_by(form: Option<&Form>, animation: i32) -> Option<i32> {
+    match form.and_then(|form| form.moves.as_ref()) {
+        Some(moves) => moves.told_by(animation),
+        None => attack(animation),
+    }
+}
+
 impl Form {
     /// Whether a use began with an attack of the act that was picked. It is one as well when
     /// nothing is known about the acts.
@@ -77,6 +86,13 @@ pub struct Attacks {
     pub combos: combos::Combos,
 }
 
+impl Attacks {
+    /// Whether these are the attacks of a boss with this NPC parameter.
+    pub fn is_of(&self, param: u32) -> bool {
+        self.param == param || self.also.contains(&param)
+    }
+}
+
 /// What every form of the boss that ever did something did in what `scope` has. `forms` has
 /// what is known about each from the game's files, by NPC parameter. The one that hit most
 /// often comes first. Without any fight these are all known forms. Those with the same
@@ -99,7 +115,7 @@ pub fn list(
     let known = known.map(|param| same.get(param).unwrap_or(param));
     let known: BTreeSet<u32> = known.copied().collect();
     let mut singles = single::singles(book, &fights, scope, (forms, &known), rules);
-    let mut combos = combos::combos(&fights, scope);
+    let mut combos = combos::combos(&fights, scope, forms);
     let met = fights.iter().flat_map(Fought::met);
     let params: BTreeSet<u32> = met.chain(known).collect();
     let lists = params.into_iter().map(|param| Attacks {
@@ -845,11 +861,78 @@ pub(super) mod tests {
         assert_eq!(ended.collect::<Vec<_>>(), [(3000, 1, 1), (3001, 0, 0)]);
     }
 
+    /// Morgott, and the effect that he gets when the second phase begins.
+    const MORGOTT: (&str, [u32; 2]) = ("11000800", [21_300_534, OTHER]);
+    const CHANGED: i64 = 16_208;
+
+    #[test]
+    fn a_version_that_is_avoided_in_another_way_is_listed_by_itself() {
+        use single::Version::{self, Animation, Phases};
+        let swing = |from| vec![part(from, true, Vec::new())];
+        let moves = Moves::new([
+            (3000, swing(0.5)),
+            (3001, swing(0.5)),
+            (1_003_000, swing(1.5)),
+            // This one is the same.
+            (1_003_001, swing(0.5)),
+        ]);
+        let form = Form {
+            moves: Some(moves),
+            acts: BTreeMap::from([(7, vec![3000, 3001])]),
+            ..Form::default()
+        };
+        let forms = HashMap::from([(MORGOTT.1[0], Arc::new(form))]);
+        let plays = |at, first| {
+            [
+                (at, Pick(1, 7)),
+                (at, Plays(1, first)),
+                (at + 20, Plays(1, first + 1)),
+                (at + 40, Plays(1, 0)),
+            ]
+        };
+        let listed = |second: &[(Ticks, Does)], phase| {
+            let changes = [(100, Does::Gets(1, CHANGED))];
+            let fight = [&plays(10, 3000)[..], &changes, second].concat();
+            let book = book_against(MORGOTT.0, MORGOTT.1, &[&fight]);
+            let scope = Scope {
+                phase,
+                ..all_of(&[true])
+            };
+            let list = list(&book, &scope, &forms, &[]).0.remove(0);
+            let singles = list.singles.attacks.iter();
+            let singles = singles.map(|one| (one.number, one.version.clone(), one.tries.len()));
+            let singles: Vec<(i32, Option<Version>, usize)> = singles.collect();
+            let combos = list.combos.all.iter();
+            let combos = combos.map(|one| one.attacks.iter().map(|came| came.number).collect());
+            let combos: Vec<Vec<i32>> = combos.collect();
+            let versions = [0, 1].map(|phase| list.singles.in_phase(3000, phase));
+            (singles, combos, versions)
+        };
+        let later = &plays(110, 1_003_000);
+        let first = || (3000, Some(Phases(vec![0])), 1);
+        let second = || (1_003_000, Some(Phases(vec![1])), 1);
+        let (all, combos, versions) = listed(later, None);
+        assert_eq!(all, [first(), (3001, None, 2), second()]);
+        assert_eq!(combos, [[3000, 3001], [1_003_000, 3001]]);
+        assert_eq!(versions, [3000, 1_003_000]);
+        // The other one never comes in the phase.
+        assert_eq!(listed(later, Some(0)).0, [first(), (3001, None, 1)]);
+        assert_eq!(listed(later, Some(1)).0, [(3001, None, 1), second()]);
+        // Both came in the first phase.
+        let (all, ..) = listed(&plays(60, 1_003_000), None);
+        let own = |number| (number, Some(Animation), 1);
+        assert_eq!(all, [own(3000), (3001, None, 2), own(1_003_000)]);
+        // Only the second one ever came, so nothing else has its number.
+        let only = plays(60, 1_003_000);
+        let book = book_against(MORGOTT.0, MORGOTT.1, &[&only]);
+        let list = list(&book, &all_of(&[true]), &forms, &[]).0.remove(0);
+        let all = list.singles.attacks.iter();
+        let all: Vec<_> = all.map(|one| (one.number, one.version.clone())).collect();
+        assert_eq!(all, [(3001, None), (1_003_000, None)]);
+    }
+
     #[test]
     fn phases_have_their_own_combos() {
-        // Morgott, and the effect that he gets when the second phase begins.
-        const MORGOTT: (&str, [u32; 2]) = ("11000800", [21_300_534, OTHER]);
-        const CHANGED: i64 = 16_208;
         let mut fight = Vec::new();
         for (at, act) in (1..).map(|turn| turn * 20).zip([7, 7, 9, 7, 8, 8]) {
             if at == 80 {

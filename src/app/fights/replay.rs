@@ -1,7 +1,6 @@
 //! Recorded tries of an attack, replayed in 3D with the whole combo that each was a part of,
 //! or combos that went the same way.
 use super::{
-    combos::called,
     film::Film,
     map::Leg,
     replies::{Tries, tries_of},
@@ -415,7 +414,7 @@ impl Desktop {
         let called = replay.shown().map(|take| {
             let names = self.attack_names(context, param);
             let about = take.recap.attacks.iter().filter(|one| one.is_it);
-            let called = about.map(|one| called(&names, one.number));
+            let called = about.map(|one| names.called(one.number));
             let called: Vec<_> = called
                 .take(if are_combos { usize::MAX } else { 1 })
                 .collect();
@@ -523,12 +522,12 @@ impl Desktop {
         };
         let mut marks: Vec<AnyElement> = Vec::new();
         for (nth, one) in recap.attacks.iter().enumerate() {
-            let name = called(&names, one.number);
+            let (short, name) = (names.name(one.number), names.called(one.number));
             let color = match one.is_it {
                 true => rgba((ACCENT.get() << 8) | 0x50),
                 false => POPUP_HOVER.rgb(),
             };
-            let text = (&*name.clone(), name, &TEXT);
+            let text = (&*short, name, &TEXT);
             let section = block(("film-attack", nth), 2., text, (one.from, one.until));
             marks.push(section.bg(color).into_any_element());
         }

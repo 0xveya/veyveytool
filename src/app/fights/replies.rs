@@ -4,10 +4,10 @@ use gpui::component::{ElementExt as _, tooltip::Tooltip};
 use std::collections::{BTreeMap, BTreeSet};
 use veyveytool_core::fights::{
     attacks::{
-        replies::{After, During, Following, Missed, Reply, Row, Shots, Spare},
+        replies::{After, During, Following, Likely, Missed, Reply, Row, Shots, Spare},
         single::Single,
     },
-    choices::{Chance, Decided, What},
+    choices::{Decided, What},
     weapons,
 };
 use veyveytool_fights::uses::attack;
@@ -132,7 +132,8 @@ fn count(count: usize) -> Div {
     }
 }
 
-/// What a boss could have done, as it is listed.
+/// What a boss could have done, as it is listed. Attacks go by what they are told by, see
+/// [`Single::number`].
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Could {
     Attack(i32),
@@ -144,14 +145,16 @@ enum Could {
 }
 
 impl Could {
-    /// `acts` are those of the boss with the attacks that they can begin with.
-    fn new(what: What, acts: &BTreeMap<u8, Vec<i32>>) -> Self {
+    /// `acts` are those of the boss with the attacks that they can begin with, and `version`
+    /// tells which version of an attack it would be.
+    fn new(what: What, acts: &BTreeMap<u8, Vec<i32>>, version: impl Fn(i32) -> i32) -> Self {
         match what {
-            What::Attack(number) => Self::Attack(number),
+            What::Attack(number) => Self::Attack(version(number)),
             What::Act(act) => match acts.get(&act) {
                 Some(all) => {
                     let numbers = all.iter().filter_map(|one| attack(*one));
-                    Self::any_of(numbers.collect()).unwrap_or(Self::Act(act))
+                    let versions = numbers.map(version).collect();
+                    Self::any_of(versions).unwrap_or(Self::Act(act))
                 }
                 // It walks around.
                 None if !acts.is_empty() => Self::Nothing,
@@ -181,11 +184,12 @@ struct Share {
 
 /// How likely each of the attacks in `next` was, and everything else that the boss could have
 /// done. A chance that several attacks share isn't the one of any of them, so that each counts
-/// once.
+/// once. `in_phase` tells which version of an attack a phase has.
 fn shares(
-    chances: &[Chance],
+    chances: &[Likely],
     next: &[Following],
     acts: &BTreeMap<u8, Vec<i32>>,
+    in_phase: impl Fn(i32, usize) -> i32,
 ) -> (Vec<f64>, BTreeMap<Could, Share>) {
     let mut own = vec![0.; next.len()];
     let mut left: BTreeMap<Could, Share> = BTreeMap::new();
@@ -194,7 +198,8 @@ fn shares(
         next.position(|one| one.next == After::Attack(number))
     };
     for chance in chances {
-        let mut could = Could::new(chance.what, acts);
+        let version = |number| in_phase(number, chance.phase);
+        let mut could = Could::new(chance.what, acts, version);
         let is_listed = match &could {
             Could::Attack(number) => row(*number).is_some(),
             Could::AnyOf(_) | Could::Nothing => true,
@@ -208,6 +213,8 @@ fn shares(
                 After::Attack(number) => Some(number),
                 _ => None,
             });
+            // The other version is from another phase.
+            let led = led.filter(|led| attack(*led).is_none_or(|one| version(one) == *led));
             could = Could::any_of(led.collect()).unwrap_or(could);
         }
         match &could {
@@ -636,10 +643,6 @@ impl Desktop {
     ) -> Div {
         let names = self.attack_names(context, list.param);
         let act_name = self.act_names(context, list.param);
-        let attack_name = |number: i32| match names.get(&number) {
-            Some(name) => name.clone(),
-            None => number.to_string(),
-        };
         let chances = attack.chances(one, self.fights.decided());
         let likely = |chance: f64| muted(attempts::percent(chance as f32));
         let caption = |name: &'static str| muted(name).text_size(dp(12.));
@@ -647,7 +650,8 @@ impl Desktop {
             counts: [None, (!chances.is_empty()).then(|| caption("Chance")), None],
             ..Line::default()
         };
-        let (own, left) = shares(&chances, &one.next, &list.form.acts);
+        let in_phase = |number, phase| list.singles.in_phase(number, phase);
+        let (own, left) = shares(&chances, &one.next, &list.form.acts, in_phase);
         let line = |(next, chance): (&Following, f64)| {
             let line = Line {
                 bar: next.spare.map(|_| spare_bar(next.spare, next.missed)),
@@ -661,7 +665,11 @@ impl Desktop {
             };
             let text = |name: Div| name.truncate().into_any_element();
             let name = match next.next {
-                After::Attack(number) => text(label(attack_name(number))),
+                After::Attack(number) => row()
+                    .gap(dp(6.))
+                    .child(label(names.name(number)).min_w_0().truncate())
+                    .children(names.phase_view(number))
+                    .into_any_element(),
                 After::Shot => shots_view(one.shots).into_any_element(),
                 After::OtherBoss => text(label("Other boss")),
                 After::Stagger => text(muted("Staggered")),
@@ -691,8 +699,10 @@ impl Desktop {
                 continue;
             }
             let name = match could {
-                Could::Attack(number) => attack_name(number),
-                Could::AnyOf(numbers) => either(numbers.into_iter().map(attack_name).collect()),
+                Could::Attack(number) => names.called(number),
+                Could::AnyOf(numbers) => {
+                    either(numbers.into_iter().map(|one| names.called(one)).collect())
+                }
                 Could::Act(act) => act_name(act),
                 Could::Nothing => "No attack".into(),
             };
@@ -719,7 +729,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{After, Chance, Could, Following, What, shares, time};
+    use super::{After, Could, Following, Likely, What, shares, time};
     use std::collections::BTreeMap;
 
     #[test]
@@ -730,14 +740,16 @@ mod tests {
             // The same one in two phases.
             (4, vec![3001, 1_003_001]),
         ]);
-        let could = |act| Could::new(What::Act(act), &acts);
+        let same = |number| number;
+        let could = |act| Could::new(What::Act(act), &acts, same);
         assert_eq!(could(1), Could::Attack(3000));
         assert_eq!(could(2), Could::AnyOf([3001, 3002].into()));
         assert_eq!(could(4), Could::Attack(3001));
         // It has no attack.
         assert_eq!(could(3), Could::Nothing);
         // Nothing is known without the game's files.
-        assert_eq!(Could::new(What::Act(3), &BTreeMap::new()), Could::Act(3));
+        let unknown = Could::new(What::Act(3), &BTreeMap::new(), same);
+        assert_eq!(unknown, Could::Act(3));
     }
 
     #[test]
@@ -765,14 +777,14 @@ mod tests {
             came(3013, &[4]),
             came(3014, &[4]),
         ];
-        let chance = |act, chance| Chance {
+        let chance = |act, chance| Likely {
             what: What::Act(act),
+            phase: 0,
             chance,
-            walks: false,
         };
         let chances = [(1, 0.3), (2, 0.25), (3, 0.2), (4, 0.15), (5, 0.1)];
         let chances = chances.map(|(act, one)| chance(act, one));
-        let (own, left) = shares(&chances, &next, &acts);
+        let (own, left) = shares(&chances, &next, &acts, |number, _| number);
         assert_eq!(own, [0.3, 0., 0.2, 0., 0.]);
         let left = left.into_iter().map(|(could, one)| (could, one.chance));
         let left: Vec<_> = left.collect();
@@ -784,6 +796,42 @@ mod tests {
                 (Could::AnyOf([3013, 3014].into()), 0.15),
             ]
         );
+    }
+
+    #[test]
+    fn each_phase_has_the_chance_of_its_own_version() {
+        const SECOND: i32 = 1_000_000;
+        // Act 3 begins with something that never gets to a hit.
+        let acts = BTreeMap::from([(1, vec![3000]), (3, vec![3010])]);
+        let came = |number, act| Following {
+            next: After::Attack(number),
+            what: [What::Act(act)].into(),
+            times: 1,
+            caught: 0,
+            spare: None,
+            missed: None,
+        };
+        let next = [
+            came(3000, 1),
+            came(SECOND + 3000, 1),
+            came(3012, 3),
+            came(SECOND + 3012, 3),
+        ];
+        let chance = |act, phase, chance| Likely {
+            what: What::Act(act),
+            phase,
+            chance,
+        };
+        let chances = [
+            chance(1, 0, 0.1),
+            chance(1, 1, 0.2),
+            chance(3, 0, 0.3),
+            chance(3, 1, 0.4),
+        ];
+        let version = |number, phase| number + phase as i32 * SECOND;
+        let (own, left) = shares(&chances, &next, &acts, version);
+        assert_eq!(own, [0.1, 0.2, 0.3, 0.4]);
+        assert!(left.is_empty());
     }
 
     #[test]

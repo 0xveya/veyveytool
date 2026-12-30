@@ -8,7 +8,10 @@ use crate::{
     track::Track,
     uses::{Played, Use, attack, can_be_link, during},
 };
-use std::collections::HashMap;
+use std::{
+    collections::{BTreeMap, HashMap},
+    ops::Range,
+};
 
 const SECOND: f32 = 10_000_000.;
 /// Stretches in which an attack can hit belong to the same part when they start to
@@ -100,10 +103,96 @@ impl Window {
     }
 }
 
+/// How an animation lets a boss go after the player, on top of how it moves by itself.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Chase {
+    /// How many degrees it can turn in a second, each from this moment on until the next one.
+    pub turns: Vec<(f32, f32)>,
+    /// When it lunges, and how many metres far at most.
+    pub lunges: Vec<(f32, f32)>,
+}
+
+/// A swing of an attack, with what the boss can do to get to the player before it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Swing {
+    /// Seconds into the animation.
+    pub at: f32,
+    /// How many degrees far it can turn from the swing before on. It never needs more than half
+    /// a turn.
+    pub turns: f32,
+    /// How many metres far it can lunge in that time. `None` when it doesn't.
+    pub lunges: Option<f32>,
+}
+
+/// What makes one version of an attack something else to avoid than another. Swings are told by
+/// their place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Differs {
+    /// How many swings there are.
+    Count,
+    /// When a swing comes.
+    Time(usize),
+    /// How far the boss can turn before a swing.
+    Turns(usize),
+    /// How far it can lunge before a swing.
+    Lunges(usize),
+}
+
+impl Differs {
+    /// All that is clearly different, each with the first swing at which it is.
+    pub fn between(one: &[Swing], other: &[Swing]) -> Vec<Self> {
+        const SECONDS: f32 = 0.2;
+        const DEGREES: f32 = 30.;
+        const METRES: f32 = 0.5;
+        if one.len() != other.len() {
+            return vec![Self::Count];
+        }
+        let first = |is_other: fn(&Swing, &Swing) -> bool| {
+            let mut both = one.iter().zip(other);
+            both.position(|(one, other)| is_other(one, other))
+        };
+        let time = first(|one, other| (one.at - other.at).abs() > SECONDS);
+        let turns = first(|one, other| (one.turns - other.turns).abs() >= DEGREES);
+        let lunges = first(|one, other| match (one.lunges, other.lunges) {
+            (Some(one), Some(other)) => (one - other).abs() >= METRES,
+            (one, other) => one != other,
+        });
+        let time = time.map(Self::Time);
+        let turns = turns.map(Self::Turns);
+        let lunges = lunges.map(Self::Lunges);
+        time.into_iter().chain(turns).chain(lunges).collect()
+    }
+}
+
 /// When every animation of a boss can hit, from the game's files.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Moves {
     parts: HashMap<i32, Vec<Window>>,
+    chases: HashMap<i32, Chase>,
+    /// The attacks that aren't told by their number, as another version of them has it, with
+    /// the first version that is like them.
+    apart: HashMap<i32, i32>,
+}
+
+impl Chase {
+    /// How many degrees it can turn in this time.
+    fn turns_in(&self, during: &Range<f32>) -> f32 {
+        const HALF: f32 = 180.;
+        let ends = self.turns.iter().skip(1).map(|(from, _)| *from);
+        let turns = self.turns.iter().zip(ends.chain([f32::INFINITY]));
+        let turns = turns.map(|(&(from, speed), until)| {
+            let time = until.min(during.end) - from.max(during.start);
+            time.max(0.) * speed
+        });
+        turns.sum::<f32>().min(HALF)
+    }
+
+    /// The farthest lunge that begins in this time.
+    fn lunges_in(&self, during: &Range<f32>) -> Option<f32> {
+        let lunges = self.lunges.iter();
+        let lunges = lunges.filter(|(from, _)| during.contains(from));
+        lunges.map(|(_, most)| *most).reduce(f32::max)
+    }
 }
 
 impl Moves {
@@ -113,7 +202,75 @@ impl Moves {
         let parts = parts.map(|(animation, windows)| (animation, join(windows)));
         Self {
             parts: parts.collect(),
+            ..Self::default()
         }
+        .tell_apart()
+    }
+
+    /// The same with how the boss goes after the player in its animations.
+    pub fn with_chases(self, chases: impl IntoIterator<Item = (i32, Chase)>) -> Self {
+        Self {
+            chases: chases.into_iter().collect(),
+            ..self
+        }
+        .tell_apart()
+    }
+
+    /// Finds the versions of each attack that are something else to avoid than its first one.
+    fn tell_apart(mut self) -> Self {
+        let mut versions: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
+        for (animation, parts) in &self.parts {
+            if let Some(number) = attack(*animation).filter(|_| !parts.is_empty()) {
+                versions.entry(number).or_default().push(*animation);
+            }
+        }
+        self.apart.clear();
+        for mut all in versions.into_values() {
+            all.sort_unstable();
+            let mut known: Vec<(i32, Vec<Swing>)> = Vec::new();
+            for animation in all {
+                let swings = self.swings(animation);
+                let is_like =
+                    |(_, other): &&(i32, Vec<Swing>)| Differs::between(&swings, other).is_empty();
+                let like = known.iter().position(|one| is_like(&one));
+                let place = like.unwrap_or_else(|| {
+                    known.push((animation, swings));
+                    known.len() - 1
+                });
+                if place > 0 {
+                    self.apart.insert(animation, known[place].0);
+                }
+            }
+        }
+        self
+    }
+
+    /// What an attack is told by among those of the boss: its number, which is the same in every
+    /// phase, or an animation of its own if it is something else to avoid than what has that
+    /// number. `None` for anything that isn't an attack.
+    pub fn told_by(&self, animation: i32) -> Option<i32> {
+        let number = attack(animation)?;
+        Some(self.apart.get(&animation).copied().unwrap_or(number))
+    }
+
+    /// The swings of an animation, or what it shoots if it has none.
+    pub fn swings(&self, animation: i32) -> Vec<Swing> {
+        let parts = self.parts(animation).unwrap_or_default();
+        let has_melee = parts.iter().any(|part| part.is_melee);
+        let parts = parts.iter().filter(|part| part.is_melee == has_melee);
+        let chase = self.version(animation);
+        let chase = chase.and_then(|version| self.chases.get(&version));
+        let mut before = 0.;
+        let swings = parts.map(|part| {
+            let during = before..part.from;
+            before = part.from;
+            Swing {
+                at: part.from,
+                turns: chase.map_or(0., |chase| chase.turns_in(&during)),
+                lunges: chase.and_then(|chase| chase.lunges_in(&during)),
+            }
+        });
+        swings.collect()
     }
 
     /// The parts of an animation: separate threats, each with something to avoid.
@@ -565,6 +722,55 @@ mod tests {
             (3002, vec![projectile]),
             (3003, vec![]),
         ])
+    }
+
+    #[test]
+    fn a_version_that_is_avoided_in_another_way_is_told_apart() {
+        let shot = Window {
+            is_melee: false,
+            ..window(2.5, 2.6, 20)
+        };
+        let swings = |at: [f32; 2]| at.map(|at| window(at, at + 0.1, 10)).to_vec();
+        let chase = |speed, most| Chase {
+            turns: vec![(0., 0.), (0.5, speed)],
+            lunges: vec![(1., most)],
+        };
+        let usual = swings([0.5, 1.5]);
+        let versions = [
+            (usual.clone(), chase(120., 4.)),
+            // Almost the same, and something shot after it.
+            (
+                [&swings([0.6, 1.6])[..], &[shot]].concat(),
+                chase(100., 3.8),
+            ),
+            (swings([0.5, 1.72]), chase(120., 4.)),
+            (vec![window(0.5, 0.6, 10)], chase(120., 4.)),
+            (usual.clone(), chase(50., 4.)),
+            (usual.clone(), chase(120., 3.)),
+            // Like the one that turns slowly.
+            (usual, chase(60., 4.)),
+        ];
+        let versions = (0..).map(|phase| 3000 + phase * 1_000_000).zip(versions);
+        let (windows, chases): (Vec<_>, Vec<_>) = versions
+            .map(|(id, (windows, chase))| ((id, windows), (id, chase)))
+            .unzip();
+        let moves = Moves::new(windows).with_chases(chases);
+        let told = (0..7).map(|phase| moves.told_by(3000 + phase * 1_000_000));
+        let own = |phase| Some(3000 + phase * 1_000_000);
+        assert_eq!(
+            told.collect::<Vec<_>>(),
+            [own(0), own(0), own(2), own(3), own(4), own(5), own(4)]
+        );
+        // What it only has in the first phase is the same in all of them.
+        assert_eq!(moves.told_by(9_003_000), Some(3000));
+        let between = |phase| {
+            let swings = [3000, 3000 + phase * 1_000_000].map(|id| moves.swings(id));
+            Differs::between(&swings[0], &swings[1])
+        };
+        assert_eq!(between(2), [Differs::Time(1)]);
+        assert_eq!(between(3), [Differs::Count]);
+        assert_eq!(between(4), [Differs::Turns(1)]);
+        assert_eq!(between(5), [Differs::Lunges(1)]);
     }
 
     /// A fight in which the player isn't looked at.

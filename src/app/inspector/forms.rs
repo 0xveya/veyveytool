@@ -8,10 +8,10 @@ use veyveytool_core::fights::{
     attacks::Form,
     book::{BossAct, Met},
 };
-use veyveytool_fights::attacks::{Moves, Window as Stretch};
-use veyveytool_inspector::Enemy;
+use veyveytool_fights::attacks::{Chase, Moves, Window as Stretch};
 #[cfg(feature = "viewer3d")]
 use veyveytool_inspector::model;
+use veyveytool_inspector::{Chase as Turning, Enemy};
 #[cfg(feature = "viewer3d")]
 use veyveytool_thumbnails::Moment;
 
@@ -70,6 +70,10 @@ fn form(catalog: &Catalog, data: &EnemyData) -> Form {
                 is_melee: window.is_melee,
             });
             Some((i32::try_from(id).ok()?, windows.collect()))
+        }))
+        .with_chases(catalog.chases(data).into_iter().filter_map(|(id, chase)| {
+            let Turning { turns, lunges } = chase;
+            Some((i32::try_from(id).ok()?, Chase { turns, lunges }))
         }))
     });
     let mut acts = BTreeMap::new();

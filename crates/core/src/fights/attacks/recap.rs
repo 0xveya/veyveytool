@@ -1,16 +1,13 @@
 //! A recorded try of an attack in the whole combo that it was a part of, or of some attacks of
 //! one.
 use super::{
-    Attacks, Outcomes,
+    Attacks, Form, Outcomes,
     replies::{After, Reply},
     single::{Try, What},
+    told_by,
 };
 use crate::fights::book::{Book, Story};
-use veyveytool_fights::{
-    Ticks,
-    attacks::Tried,
-    uses::{Use, attack},
-};
+use veyveytool_fights::{Ticks, attacks::Tried, uses::Use};
 
 /// What is shown before the combo began and after it was over.
 const BEFORE: Ticks = 5_000_000;
@@ -54,7 +51,7 @@ pub struct Recap {
 /// An attack of the boss.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Section {
-    /// The number of its animation, the same in every phase.
+    /// What it is told by, see [`Single::number`](super::single::Single::number).
     pub number: i32,
     pub from: Ticks,
     pub until: Ticks,
@@ -72,13 +69,13 @@ pub struct Did {
 }
 
 /// `about` has the attacks that this is about, by when they began.
-fn sections(one: &Use, tried: &Tried, about: &[Ticks]) -> Vec<Section> {
+fn sections(one: &Use, tried: &Tried, form: Option<&Form>, about: &[Ticks]) -> Vec<Section> {
     let sections = one.attacks().filter_map(|played| {
         let nth = tried.attacks.iter().position(|other| other.at == played.at);
         let threats = tried.threats.iter();
         let blows = threats.filter(|threat| Some(threat.attack) == nth);
         Some(Section {
-            number: attack(played.id)?,
+            number: told_by(form, played.id)?,
             from: played.at,
             until: one.over(played).min(played.end()),
             blows: blows.map(|threat| threat.span()).collect(),
@@ -167,7 +164,10 @@ pub fn recap(
     let about: Vec<Ticks> = about.iter().map(|played| played.at).collect();
     let uses = story.uses.iter().zip(outcomes);
     let uses = uses.filter(|(other, _)| other.thing == one.thing);
-    let attacks = uses.flat_map(|(one, outcome)| sections(one, &outcome.tried, &about));
+    let param = story.bosses().find(|(thing, _)| *thing == one.thing);
+    let list = param.and_then(|(_, param)| lists.iter().find(|list| list.is_of(param)));
+    let form = list.map(|list| &*list.form);
+    let attacks = uses.flat_map(|(one, outcome)| sections(one, &outcome.tried, form, &about));
     let is_during = |section: &Section| section.from < until && section.until > from;
     let taken = story.taken().map(|(at, _)| at);
     Some(Recap {

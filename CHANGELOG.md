@@ -17,7 +17,9 @@ since your build.
 - Boss stats lists every attack of a boss on its own, no matter which combo it
   comes in: how often it came and hit you, and which of its hits mostly does.
   Open one to see what you were doing at each of its hits and how often that
-  worked. Click something you did to see how only those tries went on.
+  worked. Click something you did to see how only those tries went on. An attack
+  that swings, tracks or lunges differently in another phase is listed once for
+  each, like Morgott's 3035. Hover the phase to see what is different.
 - "Punishes" beside "What you did" lists everything you did to the boss after
   that attack: how often it landed, how often something hit you before you were
   free again, and how much time was left until the next attack could hit. Click
