@@ -208,6 +208,10 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if self.fights.one_pane || self.fights.is_whole {
+            // This takes the place of the details.
+            self.fights.film.hide();
+        }
         if self.fights.opened.is_some() {
             return self.recorded_fight_view(context, cx);
         }
