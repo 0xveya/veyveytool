@@ -171,9 +171,13 @@ impl FightsState {
 
     /// Whether some try of the shown attack can be replayed.
     pub(super) fn has_replays(&self) -> bool {
-        let tries = self.single().map(|attack| &attack.tries);
         let is_recorded = |one: &Try| self.recorded.contains(&one.fight);
-        self.film.is_shown() && tries.is_some_and(|tries| tries.iter().any(is_recorded))
+        let has_any = |attack: &Single| {
+            // Those that never got to a hit can have been punished.
+            let mut all = attack.tries.iter().chain(&attack.broken);
+            all.any(is_recorded)
+        };
+        self.film.is_shown() && self.single().is_some_and(has_any)
     }
 
     /// A fight of which it is known where everyone was.
