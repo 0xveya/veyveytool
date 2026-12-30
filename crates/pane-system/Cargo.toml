@@ -1,0 +1,19 @@
+[package]
+name = "veyveytool-pane-system"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "One window, its input, dialogs, screen readers and fonts, straight from Linux and Windows"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+veyveytool-pane-canvas = { path = "../pane-canvas" }
+
+[target.'cfg(not(windows))'.dependencies]
+harfrust = { version = "0.5", default-features = false, features = ["std"] }
+libc = "0.2"
+unicode-linebreak = "0.1"
