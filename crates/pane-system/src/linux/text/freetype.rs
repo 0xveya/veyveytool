@@ -124,6 +124,14 @@ unsafe extern "C" {
         x_dpi: c_uint,
         y_dpi: c_uint,
     ) -> c_int;
+    fn FT_Get_Sfnt_Table(face: *mut FaceRec, table: c_uint) -> *const c_void;
+    fn FT_Get_Kerning(
+        face: *mut FaceRec,
+        left: c_uint,
+        right: c_uint,
+        mode: c_uint,
+        kerning: *mut Vector,
+    ) -> c_int;
     fn FT_Select_Size(face: *mut FaceRec, index: c_int) -> c_int;
     fn FT_Load_Glyph(face: *mut FaceRec, glyph: c_uint, flags: c_int) -> c_int;
     fn FT_Outline_Decompose(
@@ -131,6 +139,22 @@ unsafe extern "C" {
         funcs: *const OutlineFuncs,
         user: *mut c_void,
     ) -> c_int;
+}
+
+/// The start of the table `head`.
+#[repr(C)]
+struct Head {
+    before: [c_long; 4],
+    flags: c_ushort,
+    units: c_ushort,
+}
+
+/// The start of the table `hhea`.
+#[repr(C)]
+struct Lines {
+    version: c_long,
+    ascender: c_short,
+    descender: c_short,
 }
 
 /// Lengths of FreeType are in this much of a pixel.
@@ -172,7 +196,7 @@ pub struct Metrics {
     pub descent: f32,
 }
 
-type Lines = Vec<((f32, f32), (f32, f32))>;
+type Outlined = Vec<((f32, f32), (f32, f32))>;
 
 /// An open font, which is never closed.
 pub struct Face(*mut FaceRec);
@@ -190,21 +214,53 @@ impl Face {
     pub fn metrics(&self) -> Metrics {
         // SAFETY: the face stays open, and only `load` changes parts of it.
         let face = unsafe { &*self.0 };
+        let (mut units, mut ascent, mut descent) = (face.units, face.ascender, face.descender);
+        if units == 0 {
+            // Fonts that only have pictures say it in their tables alone.
+            const HEAD: c_uint = 0;
+            const HHEA: c_uint = 2;
+            // SAFETY: the tables are null or have the layout of FreeType's
+            // headers, with whole parts before the ones read here, and stay as
+            // long as the face.
+            unsafe {
+                let head = FT_Get_Sfnt_Table(self.0, HEAD).cast::<Head>();
+                let lines = FT_Get_Sfnt_Table(self.0, HHEA).cast::<Lines>();
+                if let (Some(head), Some(lines)) = (head.as_ref(), lines.as_ref()) {
+                    units = head.units;
+                    (ascent, descent) = (lines.ascender, lines.descender);
+                }
+            }
+        }
         Metrics {
-            units: f32::from(face.units.max(1)),
-            ascent: f32::from(face.ascender),
-            descent: -f32::from(face.descender),
+            units: f32::from(units.max(1)),
+            ascent: f32::from(ascent),
+            descent: -f32::from(descent),
+        }
+    }
+
+    /// How wide a glyph is and how much closer it is to the one before, in the
+    /// font's own units.
+    pub fn advance(&self, before: u16, glyph: u16) -> (i32, i32) {
+        const NO_SCALE: c_int = 1;
+        const UNSCALED: c_uint = 2;
+        let mut closer = Vector { x: 0, y: 0 };
+        let (before, glyph) = (c_uint::from(before), c_uint::from(glyph));
+        // SAFETY: the face stays open, and its glyph until the next is loaded.
+        unsafe {
+            if FT_Load_Glyph(self.0, glyph, NO_SCALE) != 0 {
+                return (0, 0);
+            }
+            FT_Get_Kerning(self.0, before, glyph, UNSCALED, &raw mut closer);
+            ((*(*self.0).glyph).metrics[4] as i32, closer.x as i32)
         }
     }
 
     /// The outline of a glyph as straight lines, with y going down. It is fitted
-    /// to the rows of pixels if the font says how.
-    pub fn outline(&self, glyph: u16, size: f32) -> Lines {
-        /// Letters are made for pixels with three parts beside each other, and
-        /// only by the font's own rules.
-        const FLAGS: c_int = NO_BITMAP | NO_AUTOHINT | FOR_LCD;
+    /// to the rows of pixels by the font's own rules or else by FreeType's, for
+    /// pixels with three parts beside each other.
+    pub fn outline(&self, glyph: u16, size: f32) -> Outlined {
+        const FLAGS: c_int = NO_BITMAP | FOR_LCD;
         const NO_BITMAP: c_int = 1 << 3;
-        const NO_AUTOHINT: c_int = 1 << 15;
         const FOR_LCD: c_int = 3 << 16;
         const IS_OUTLINE: c_uint = u32::from_be_bytes(*b"outl");
         const FUNCS: OutlineFuncs = OutlineFuncs {
@@ -309,7 +365,7 @@ fn smaller(
 struct Pen {
     start: (f32, f32),
     at: (f32, f32),
-    lines: Lines,
+    lines: Outlined,
 }
 
 impl Pen {

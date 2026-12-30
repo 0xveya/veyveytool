@@ -14,6 +14,8 @@ anyhow = "1"
 veyveytool-pane-canvas = { path = "../pane-canvas" }
 
 [target.'cfg(not(windows))'.dependencies]
-harfrust = { version = "0.5", default-features = false, features = ["std"] }
 libc = "0.2"
 unicode-linebreak = "0.1"
+
+[dev-dependencies]
+unicode-bidi = "0.3"

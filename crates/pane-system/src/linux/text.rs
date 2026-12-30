@@ -1,15 +1,23 @@
-//! Fonts on Linux: fontconfig says which there are, harfrust puts the glyphs of
+//! Fonts on Linux: fontconfig says which there are, HarfBuzz puts the glyphs of
 //! a word together and FreeType draws them. fontconfig needs FreeType itself,
 //! so it is there wherever fontconfig is.
+//!
+//! GPUI leaves this to cosmic-text. Which font a letter comes from and in which
+//! order words stand is the same here.
+mod bidi;
 mod coverage;
+mod fallback;
 mod fontconfig;
 mod freetype;
+mod harfbuzz;
 
 use crate::{Glyph, Letters, Line};
 use coverage::Coverage;
-use fontconfig::{Face, Installed};
+use fontconfig::Face;
 use freetype::FreeType;
-use harfrust::{Direction, FontRef, ShapePlan, Shaper, ShaperData, UnicodeBuffer};
+use harfbuzz::{HarfBuzz, Shaped};
+use std::ops::Range;
+use std::path::PathBuf;
 use unicode_linebreak::linebreaks;
 use veyveytool_pane_canvas::Mask;
 
@@ -30,27 +38,37 @@ const FAMILIES: [&str; 10] = [
 
 struct Font {
     face: freetype::Face,
-    shaper: Shaper<'static>,
-    /// How to shape text of a script, once worked out.
-    plans: Vec<(harfrust::Script, Direction, ShapePlan)>,
-    file: Face,
+    data: &'static [u8],
+    /// For HarfBuzz, once by weight.
+    shapers: Vec<(u16, harfbuzz::Font)>,
+    /// Its place in the list of faces.
+    listed: usize,
+}
+
+/// A glyph of a word and what it takes to place it, as shares of its size.
+#[derive(Clone, Copy)]
+struct Part {
+    glyph: Glyph,
+    advance: f32,
 }
 
 pub struct Fonts {
-    installed: Installed,
+    faces: Vec<Face>,
     freetype: FreeType,
+    harfbuzz: Option<HarfBuzz>,
     open: Vec<Font>,
     /// Which font a weight has.
     weights: Vec<(f32, u16)>,
-    /// Which font has what the first one doesn't, or none.
-    others: Vec<(char, Option<u16>)>,
+    /// The faces that have a letter the first font doesn't.
+    others: Vec<(char, Vec<(PathBuf, u32)>)>,
 }
 
 impl Letters for Fonts {
     fn new() -> Self {
         Self {
-            installed: Installed::new(),
+            faces: fontconfig::installed(),
             freetype: FreeType::new(),
+            harfbuzz: HarfBuzz::open(),
             open: Vec::new(),
             weights: Vec::new(),
             others: Vec::new(),
@@ -62,47 +80,37 @@ impl Letters for Fonts {
         let Some(font) = self.of_weight(weight) else {
             return line;
         };
-        let mut words = Vec::new();
-        let mut start = 0;
-        for (end, _) in linebreaks(text) {
-            if end < text.len() && self.is_ligature(font, text, end) {
-                continue;
+        let (own, levels) = bidi::levels(text).unwrap_or_else(|| (0, vec![0; text.len()]));
+        // Parts that are read one way, in the order of the text.
+        let mut runs: Vec<(u8, Range<usize>)> = Vec::new();
+        for (at, level) in levels.iter().enumerate() {
+            match runs.last_mut() {
+                Some((last, range)) if last == level => range.end = at + 1,
+                _ => runs.push((*level, at..at + 1)),
             }
-            let word = text[start..end].trim_end();
-            if !word.is_empty() {
-                words.push(start..start + word.len());
-            }
-            // Every space is a word of its own.
-            let spaces = text[start + word.len()..end].char_indices();
-            words.extend(spaces.map(|(at, space)| {
-                let at = start + word.len() + at;
-                at..at + space.len_utf8()
-            }));
-            start = end;
         }
-        // Words that read from right to left stand in that order too.
-        let is_backwards = |word: &str| word.chars().any(reads_left);
-        let mut rest = &words[..];
-        while let Some(first) = rest.first() {
-            if !is_backwards(&text[first.clone()]) {
-                self.word(&mut line, font, text, first.clone(), size);
-                rest = &rest[1..];
-                continue;
+        let levels: Vec<u8> = runs.iter().map(|(level, _)| *level).collect();
+        for place in bidi::visual_order(&levels) {
+            let (level, range) = runs[place].clone();
+            let is_backwards = level % 2 == 1;
+            let mut words = self.words(font, text, range);
+            if is_backwards {
+                words.reverse();
             }
-            let last = (rest.iter())
-                .take_while(|word| {
-                    is_backwards(&text[(*word).clone()]) || text[(*word).clone()].trim().is_empty()
-                })
-                .count();
-            let run = &rest[..last];
-            let spaces = (run.iter().rev())
-                .take_while(|word| text[(*word).clone()].trim().is_empty())
-                .count();
-            let (run, after) = rest.split_at(last - spaces);
-            for word in run.iter().rev() {
-                self.word(&mut line, font, text, word.clone(), size);
+            for word in words {
+                self.word(
+                    &mut line,
+                    font,
+                    &text[word.clone()],
+                    word.start,
+                    size,
+                    is_backwards,
+                );
             }
-            rest = after;
+        }
+        // GPUI looks for places to break a line from where it begins.
+        if own == 1 {
+            line.glyphs.reverse();
         }
         line
     }
@@ -123,18 +131,24 @@ impl Letters for Fonts {
         if left >= end || top >= bottom {
             return Mask::default();
         }
-        let (left, top) = ((left + right - 0.3).floor(), top.floor());
-        let width = ((end + right + 0.3).ceil() - left) as usize;
+        // What the parts of a pixel bring in from beside it is left out, as GPUI
+        // does.
+        let (left, top) = ((left + right).floor(), top.floor());
+        let width = ((end + right).ceil() - left) as usize;
         let height = (bottom.ceil() - top) as usize;
         let mut covered = vec![[0; 3]; width * height];
         for (part, shift) in PARTS.iter().enumerate() {
-            let mut coverage = Coverage::new(width, height);
-            let at = |(x, y): (f32, f32)| (x + right + shift - left, y - top);
+            // With a column more on both sides for what is left out.
+            let mut coverage = Coverage::new(width + 2, height);
+            let at = |(x, y): (f32, f32)| (x + right + shift - left + 1., y - top);
             for (from, to) in &lines {
                 coverage.line(at(*from), at(*to));
             }
-            for (pixel, value) in covered.iter_mut().zip(coverage.values()) {
-                pixel[part] = value;
+            let values: Vec<u8> = coverage.values().collect();
+            let rows = values.chunks_exact(width + 2);
+            let values = rows.flat_map(|row| &row[1..=width]);
+            for (pixel, value) in covered.iter_mut().zip(values) {
+                pixel[part] = *value;
             }
         }
         Mask {
@@ -148,22 +162,20 @@ impl Letters for Fonts {
 }
 
 impl Fonts {
-    fn open(&mut self, face: &Face) -> Option<u16> {
-        if let Some(index) = self.open.iter().position(|font| font.file == *face) {
+    fn open(&mut self, listed: usize) -> Option<u16> {
+        if let Some(index) = self.open.iter().position(|font| font.listed == listed) {
             return Some(index as u16);
         }
+        let Face { file, index, .. } = self.faces.get(listed)?;
         // Text is drawn until the program ends.
-        let data: &'static [u8] = std::fs::read(&face.file).ok()?.leak();
-        let font = FontRef::from_index(data, face.index).ok()?;
-        let shared: &'static ShaperData = Box::leak(Box::new(ShaperData::new(&font)));
-        let index = self.open.len() as u16;
+        let data: &'static [u8] = std::fs::read(file).ok()?.leak();
         self.open.push(Font {
-            face: self.freetype.open(data, face.index)?,
-            shaper: shared.shaper(&font).build(),
-            plans: Vec::new(),
-            file: face.clone(),
+            face: self.freetype.open(data, *index)?,
+            data,
+            shapers: Vec::new(),
+            listed,
         });
-        Some(index)
+        Some(self.open.len() as u16 - 1)
     }
 
     /// The font for text of this weight, or `None` without any font.
@@ -173,40 +185,49 @@ impl Fonts {
         }
         let mut found = None;
         for (place, family) in FAMILIES.iter().enumerate() {
-            let weight = if place == 0 { weight } else { 400. };
-            let mut faces = self.installed.family(family);
-            faces.sort_by_key(|face| {
-                let away = (i32::from(face.weight) - weight as i32).abs();
-                away + if face.is_italic { 1000 } else { 0 }
-            });
-            found = faces.iter().find_map(|face| {
-                let font = self.open(face)?;
-                self.open[usize::from(font)].face.has('m').then_some(font)
-            });
+            let wanted = if place == 0 { weight as u16 } else { 400 };
+            let faces = self.faces.iter().enumerate();
+            let faces = faces.filter(|(_, face)| face.family == *family);
+            let mut faces: Vec<_> = faces.map(|(at, face)| (away(face, wanted), at)).collect();
+            faces.sort_unstable();
+            found = faces.iter().find_map(|(_, at)| self.open_with(*at, 'm'));
             if found.is_some() {
                 break;
             }
         }
-        let font = found.or_else(|| self.with('m'))?;
+        // GPUI doesn't start without any of them.
+        let font = found.or_else(|| {
+            let faces = 0..self.faces.len();
+            faces.into_iter().find_map(|at| self.open_with(at, 'm'))
+        })?;
         self.weights.push((weight, font));
         Some(font)
     }
 
-    /// The first font of the system that has `letter`.
-    fn with(&mut self, letter: char) -> Option<u16> {
-        if let Some((_, font)) = self.others.iter().find(|(known, _)| *known == letter) {
-            return *font;
+    fn open_with(&mut self, listed: usize, letter: char) -> Option<u16> {
+        let font = self.open(listed)?;
+        let has = self.open[usize::from(font)].face.has(letter);
+        has.then_some(font)
+    }
+
+    /// The words of a part, with every space as one of its own.
+    fn words(&mut self, font: u16, text: &str, part: Range<usize>) -> Vec<Range<usize>> {
+        let mut words = Vec::new();
+        let mut start = part.start;
+        for (end, _) in linebreaks(&text[part.clone()]) {
+            let end = part.start + end;
+            if end < part.end && self.is_ligature(font, &text[part.clone()], end - part.start) {
+                continue;
+            }
+            let word = start + text[start..end].trim_end().len();
+            if start < word {
+                words.push(start..word);
+            }
+            let spaces = text[word..end].char_indices();
+            words.extend(spaces.map(|(at, space)| word + at..word + at + space.len_utf8()));
+            start = end;
         }
-        let faces = self.installed.with(letter);
-        let font = faces.iter().find_map(|face| {
-            let font = self.open(face)?;
-            self.open[usize::from(font)]
-                .face
-                .has(letter)
-                .then_some(font)
-        });
-        self.others.push((letter, font));
-        font
+        words
     }
 
     /// Whether the two signs around `at` are drawn as one, like an arrow.
@@ -219,83 +240,162 @@ impl Fonts {
         if !before.is_ascii_punctuation() || !after.is_ascii_punctuation() {
             return false;
         }
-        let mut both = Line::default();
         let signs = String::from_iter([before, after]);
-        self.run(&mut both, font, &signs, 0, 1.);
+        let both = self.run(font, 400, &signs, false);
         let face = &self.open[usize::from(font)].face;
         let plain = [before, after].map(|sign| face.glyph(sign));
-        both.glyphs.iter().map(|glyph| glyph.id).ne(plain)
+        both.iter().map(|shaped| shaped.glyph).ne(plain)
     }
 
-    /// Splits a word where another font has to help out.
+    /// Adds a word to the line, which starts at `start` in the text. What the
+    /// font doesn't have comes from others.
     fn word(
         &mut self,
         line: &mut Line,
         font: u16,
-        text: &str,
-        range: std::ops::Range<usize>,
+        word: &str,
+        start: usize,
         size: f32,
+        is_backwards: bool,
     ) {
-        let mut runs: Vec<(u16, usize)> = Vec::new();
-        for (at, letter) in text[range.clone()].char_indices() {
-            let known = self.open[usize::from(font)].face.has(letter);
-            // Marks and joiners belong to the letter before them.
-            let joins = matches!(letter as u32, 0x300..=0x36f | 0x200d | 0xfe00..=0xfe0f | 0x1f3fb..=0x1f3ff);
-            let of = match runs.last() {
-                Some((last, _)) if joins => *last,
-                _ if known || letter.is_control() => font,
-                _ => self.with(letter).unwrap_or(font),
+        let word = &*word.replace('\t', " ");
+        let weight = self.faces[self.open[usize::from(font)].listed].weight;
+        let shaped = self.run(font, weight, word, is_backwards);
+        let mut parts = self.parts(font, &shaped);
+        let mut missing: Vec<usize> = (shaped.iter())
+            .filter(|shaped| shaped.glyph == 0)
+            .map(|shaped| shaped.index)
+            .collect();
+        missing.dedup();
+        for at in missing {
+            // Until another font brought a glyph for it with one before.
+            let Some(first) = parts.iter().position(|part| part.glyph.index == at) else {
+                continue;
             };
-            if runs.last().is_none_or(|(last, _)| *last != of) {
-                runs.push((of, range.start + at));
-            }
+            let is_it = |part: &Part| part.glyph.index == at;
+            let count = parts[first..].iter().take_while(|part| is_it(part)).count();
+            let Some((other, shaped)) = self.other(word, at, weight, is_backwards) else {
+                continue;
+            };
+            let new = self.parts(other, &shaped);
+            parts.splice(first..first + count, new);
         }
-        for (place, (font, start)) in runs.iter().enumerate() {
-            let end = runs.get(place + 1).map_or(range.end, |(_, start)| *start);
-            self.run(line, *font, &text[..end], *start, size);
+        for Part { mut glyph, advance } in parts {
+            let metrics = self.open[usize::from(glyph.font)].face.metrics();
+            line.ascent = line.ascent.max(metrics.ascent / metrics.units * size);
+            line.descent = line.descent.max(metrics.descent / metrics.units * size);
+            let listed = self.open[usize::from(glyph.font)].listed;
+            // GPUI leaves out the marks that only say how an emoji should look.
+            if glyph.id != 3 || self.faces[listed].name != "NotoColorEmoji" {
+                glyph.index += start;
+                glyph.x = line.width + glyph.x * size;
+                glyph.y *= size;
+                line.glyphs.push(glyph);
+            }
+            line.width += advance * size;
         }
     }
 
-    /// Adds `text[start..]` in one font to the line.
-    fn run(&mut self, line: &mut Line, font: u16, text: &str, start: usize, size: f32) {
-        let mut buffer = UnicodeBuffer::new();
-        buffer.push_str(&text[start..].replace('\t', " "));
-        buffer.guess_segment_properties();
-        let index = usize::from(font);
-        let font_ = &mut self.open[index];
-        let (script, direction) = (buffer.script(), buffer.direction());
-        let is_it = |plan: &(_, _, _)| (plan.0, plan.1) == (script, direction);
-        let plan = match font_.plans.iter().position(is_it) {
-            Some(known) => known,
-            None => {
-                let shaper = &font_.shaper;
-                let plan = ShapePlan::new(shaper, direction, Some(script), None, &[]);
-                font_.plans.push((script, direction, plan));
-                font_.plans.len() - 1
-            }
-        };
-        let shaped = font_
-            .shaper
-            .shape_with_plan(&font_.plans[plan].2, buffer, &[]);
-        let metrics = font_.face.metrics();
-        let per_unit = 1. / metrics.units;
-        line.ascent = line.ascent.max(metrics.ascent * per_unit * size);
-        line.descent = line.descent.max(metrics.descent * per_unit * size);
-        for (info, at) in shaped.glyph_infos().iter().zip(shaped.glyph_positions()) {
-            let length = |units: i32| units as f32 * per_unit * size;
-            line.glyphs.push(Glyph {
-                index: start + info.cluster as usize,
-                font,
-                id: info.glyph_id as u16,
-                x: line.width + length(at.x_offset),
-                y: length(at.y_offset),
-            });
-            line.width += length(at.x_advance);
+    /// The first other font that has all of what stands at `at` in a word, with
+    /// its glyphs for that.
+    fn other(
+        &mut self,
+        word: &str,
+        at: usize,
+        weight: u16,
+        is_backwards: bool,
+    ) -> Option<(u16, Vec<Shaped>)> {
+        let letter = word[at..].chars().next()?;
+        if !self.others.iter().any(|(known, _)| *known == letter) {
+            self.others.push((letter, fontconfig::with(letter)));
         }
+        let known = self.others.iter().find(|(known, _)| *known == letter)?;
+        let has = |face: &Face| {
+            let mut others = known.1.iter();
+            others.any(|(file, index)| (file, *index) == (&face.file, face.index))
+        };
+        let faces = fallback::order(&self.faces, word, weight, has);
+        faces.into_iter().find_map(|listed| {
+            let font = self.open(listed)?;
+            let mut shaped = self.run(font, weight, word, is_backwards);
+            shaped.retain(|shaped| shaped.index == at);
+            let has_all = !shaped.is_empty() && shaped.iter().all(|shaped| shaped.glyph != 0);
+            has_all.then_some((font, shaped))
+        })
+    }
+
+    fn parts(&self, font: u16, shaped: &[Shaped]) -> Vec<Part> {
+        let units = self.open[usize::from(font)].face.metrics().units;
+        let parts = shaped.iter().map(|shaped| Part {
+            glyph: Glyph {
+                index: shaped.index,
+                font,
+                id: shaped.glyph,
+                x: shaped.x as f32 / units,
+                y: shaped.y as f32 / units,
+            },
+            advance: shaped.advance as f32 / units,
+        });
+        parts.collect()
+    }
+
+    /// The glyphs of a word in one font, from left to right.
+    fn run(&mut self, font: u16, weight: u16, word: &str, is_backwards: bool) -> Vec<Shaped> {
+        let font = &mut self.open[usize::from(font)];
+        let Some(harfbuzz) = &self.harfbuzz else {
+            return plain(&font.face, word, is_backwards);
+        };
+        let known = font.shapers.iter().find(|(known, _)| *known == weight);
+        let shaper = if let Some((_, shaper)) = known {
+            *shaper
+        } else {
+            let index = self.faces[font.listed].index;
+            let shaper = harfbuzz.font(font.data, index, weight);
+            font.shapers.push((weight, shaper));
+            shaper
+        };
+        harfbuzz.shape(shaper, word, is_backwards)
     }
 }
 
-/// Letters of Hebrew, Arabic and their relatives.
-fn reads_left(letter: char) -> bool {
-    matches!(letter as u32, 0x590..=0x8ff | 0xfb1d..=0xfdff | 0xfe70..=0xfeff | 0x10800..=0x10fff | 0x1e800..=0x1efff)
+/// Every letter as it is, for systems without HarfBuzz.
+fn plain(face: &freetype::Face, word: &str, is_backwards: bool) -> Vec<Shaped> {
+    let mut before = 0;
+    let mut glyphs: Vec<Shaped> = Vec::new();
+    for (index, letter) in word.char_indices() {
+        // They only say how to draw the letters around them.
+        if matches!(letter as u32, 0x200b..=0x200f | 0xfe00..=0xfe0f) {
+            continue;
+        }
+        let glyph = face.glyph(letter);
+        let (advance, closer) = face.advance(before, glyph);
+        if let Some(last) = glyphs.last_mut() {
+            last.advance += closer;
+        }
+        glyphs.push(Shaped {
+            glyph,
+            index,
+            advance,
+            x: 0,
+            y: 0,
+        });
+        before = glyph;
+    }
+    if is_backwards {
+        glyphs.reverse();
+    }
+    glyphs
+}
+
+/// How far a face is from what is wanted, by the rules of CSS for upright text.
+fn away(face: &Face, wanted: u16) -> (u16, bool, u16) {
+    let weight = face.weight;
+    let away = match (wanted, weight) {
+        _ if weight == wanted => 0,
+        (..=500, 500) => 1,
+        (..=500, _) if weight < wanted => 10 + wanted - weight,
+        (501.., _) if weight > wanted => weight - wanted,
+        _ => 1000 + weight.abs_diff(wanted),
+    };
+    (face.width.abs_diff(100), face.is_italic, away)
 }

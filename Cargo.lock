@@ -8976,8 +8976,8 @@ name = "veyveytool-pane-system"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "harfrust",
  "libc",
+ "unicode-bidi",
  "unicode-linebreak",
  "veyveytool-pane-canvas",
 ]

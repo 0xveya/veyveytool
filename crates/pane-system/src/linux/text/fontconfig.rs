@@ -1,6 +1,7 @@
 //! The installed fonts. fontconfig keeps what it knows about them in a cache,
 //! so no font has to be opened to choose one.
-use std::ffi::{CStr, CString, c_char, c_int, c_uint};
+use std::collections::BTreeSet;
+use std::ffi::{CStr, c_char, c_int, c_uint};
 use std::path::PathBuf;
 
 #[repr(C)]
@@ -13,12 +14,12 @@ struct FcFontSet {
 type FcPattern = std::ffi::c_void;
 type FcObjectSet = std::ffi::c_void;
 type FcCharSet = std::ffi::c_void;
+type FcRange = std::ffi::c_void;
 
 #[link(name = "fontconfig")]
 unsafe extern "C" {
     fn FcPatternCreate() -> *mut FcPattern;
     fn FcPatternDestroy(pattern: *mut FcPattern);
-    fn FcPatternAddString(pattern: *mut FcPattern, name: *const c_char, text: *const u8) -> c_int;
     fn FcPatternAddCharSet(
         pattern: *mut FcPattern,
         name: *const c_char,
@@ -47,23 +48,20 @@ unsafe extern "C" {
         pattern: *mut FcPattern,
         wanted: *mut FcObjectSet,
     ) -> *mut FcFontSet;
-    fn FcFontSort(
-        config: *mut std::ffi::c_void,
-        pattern: *mut FcPattern,
-        trim: c_int,
-        letters: *mut *mut FcCharSet,
-        result: *mut c_int,
-    ) -> *mut FcFontSet;
-    fn FcConfigSubstitute(
-        config: *mut std::ffi::c_void,
-        pattern: *mut FcPattern,
-        kind: c_int,
+    fn FcPatternGetRange(
+        pattern: *const FcPattern,
+        name: *const c_char,
+        at: c_int,
+        range: *mut *const FcRange,
     ) -> c_int;
-    fn FcDefaultSubstitute(pattern: *mut FcPattern);
+    fn FcRangeGetDouble(range: *const FcRange, least: *mut f64, most: *mut f64) -> c_int;
+    fn FcWeightToOpenTypeDouble(weight: f64) -> f64;
     fn FcFontSetDestroy(fonts: *mut FcFontSet);
 }
 
 const FAMILY: &CStr = c"family";
+const NAME: &CStr = c"postscriptname";
+const WIDTH: &CStr = c"width";
 const FILE: &CStr = c"file";
 const INDEX: &CStr = c"index";
 const WEIGHT: &CStr = c"weight";
@@ -76,86 +74,67 @@ pub struct Face {
     pub file: PathBuf,
     /// Which one of the file.
     pub index: u32,
+    pub family: String,
+    pub name: String,
     /// As in OpenType, where 400 is regular.
     pub weight: u16,
+    /// The least and the most it can be, if that is up to whoever uses it.
+    pub weights: Option<(f32, f32)>,
+    /// In percent.
+    pub width: u16,
     pub is_italic: bool,
 }
 
-/// Asks fontconfig, which loads its settings the first time.
-pub struct Installed;
-
-impl Installed {
-    pub fn new() -> Self {
-        Self
-    }
-
-    /// The faces of a family, none of them if it isn't installed.
-    pub fn family(&self, name: &str) -> Vec<Face> {
-        let text = CString::new(name).unwrap_or_default();
-        let wanted = [FAMILY, FILE, INDEX, WEIGHT, SLANT];
-        // SAFETY: every object is made here, used by this thread only and
-        // destroyed once. The strings are null-terminated and copied. A null
-        // configuration means the current one.
-        unsafe {
-            let pattern = FcPatternCreate();
-            FcPatternAddString(pattern, FAMILY.as_ptr(), text.as_ptr().cast());
-            let set = FcObjectSetCreate();
-            for name in wanted {
-                FcObjectSetAdd(set, name.as_ptr());
-            }
-            let fonts = FcFontList(std::ptr::null_mut(), pattern, set);
-            // Any of its names matched, also one in another case.
-            let faces = faces(fonts, |font| string(font, FAMILY).as_deref() == Some(name));
-            FcObjectSetDestroy(set);
-            FcPatternDestroy(pattern);
-            faces
-        }
-    }
-
-    /// Fonts that may have `letter`, the most fitting first.
-    pub fn with(&self, letter: char) -> Vec<Face> {
-        const FOR_FONTS: c_int = 0;
-        // SAFETY: as above. The pattern keeps its own hold on the letters.
-        unsafe {
-            let letters = FcCharSetCreate();
-            FcCharSetAddChar(letters, letter as c_uint);
-            let pattern = FcPatternCreate();
-            FcPatternAddString(pattern, FAMILY.as_ptr(), c"sans-serif".as_ptr().cast());
-            FcPatternAddCharSet(pattern, CHARSET.as_ptr(), letters);
-            FcConfigSubstitute(std::ptr::null_mut(), pattern, FOR_FONTS);
-            FcDefaultSubstitute(pattern);
-            let mut result = 0;
-            let trim = 1;
-            let none = std::ptr::null_mut();
-            let fonts = FcFontSort(none, pattern, trim, std::ptr::null_mut(), &raw mut result);
-            let faces = faces(fonts, |_| true);
-            FcPatternDestroy(pattern);
-            FcCharSetDestroy(letters);
-            faces
-        }
-    }
+/// The faces fontconfig knows, in its order, which is also that of the app. It
+/// loads its settings the first time.
+pub fn installed() -> Vec<Face> {
+    let mut seen = BTreeSet::new();
+    let faces = list(&[FAMILY, NAME, FILE, INDEX, WEIGHT, WIDTH, SLANT], None);
+    let is_new = |face: &Face| seen.insert((face.file.clone(), face.index));
+    faces.into_iter().filter(is_new).collect()
 }
 
-/// Those of the fonts that `is_wanted`, and destroys the set.
-///
-/// # Safety
-/// `fonts` is null or a set nobody else uses.
-unsafe fn faces(fonts: *mut FcFontSet, is_wanted: impl Fn(*const FcPattern) -> bool) -> Vec<Face> {
-    if fonts.is_null() {
-        return Vec::new();
-    }
-    // SAFETY: the set has `count` fonts, and no reference to one leaves this
-    // function.
+/// The file and place in it of those that have `letter`.
+pub fn with(letter: char) -> Vec<(PathBuf, u32)> {
+    let faces = list(&[FAMILY, FILE, INDEX], Some(letter));
+    faces
+        .into_iter()
+        .map(|face| (face.file, face.index))
+        .collect()
+}
+
+/// All faces, or those that have `letter`.
+fn list(wanted: &[&CStr], letter: Option<char>) -> Vec<Face> {
+    // SAFETY: every object is made here, used by this thread only and destroyed
+    // once. The names are null-terminated, and the pattern keeps its own hold on
+    // the letters. A null configuration means the current one. The set of fonts
+    // has `count` of them, and no reference to one leaves this function.
     unsafe {
+        let pattern = FcPatternCreate();
+        if let Some(letter) = letter {
+            let letters = FcCharSetCreate();
+            FcCharSetAddChar(letters, letter as c_uint);
+            FcPatternAddCharSet(pattern, CHARSET.as_ptr(), letters);
+            FcCharSetDestroy(letters);
+        }
+        let set = FcObjectSetCreate();
+        for name in wanted {
+            FcObjectSetAdd(set, name.as_ptr());
+        }
+        let fonts = FcFontList(std::ptr::null_mut(), pattern, set);
+        FcObjectSetDestroy(set);
+        FcPatternDestroy(pattern);
+        if fonts.is_null() {
+            return Vec::new();
+        }
         let count = (*fonts).count.max(0) as usize;
         let list = if count == 0 {
             &[]
         } else {
             std::slice::from_raw_parts((*fonts).fonts, count)
         };
-        let list = list.iter().map(|font| font.cast_const());
-        let faces = list.filter(|font| is_wanted(*font));
-        let faces = faces.filter_map(|font| face(font)).collect();
+        let faces = list.iter().filter_map(|font| face(font.cast_const()));
+        let faces = faces.collect();
         FcFontSetDestroy(fonts);
         faces
     }
@@ -165,11 +144,14 @@ unsafe fn faces(fonts: *mut FcFontSet, is_wanted: impl Fn(*const FcPattern) -> b
 /// `font` is a pattern of fontconfig.
 unsafe fn face(font: *const FcPattern) -> Option<Face> {
     // SAFETY: passed on.
-    let (file, number) = unsafe {
+    let (file, family, name, numbers, weights) = unsafe {
         let number = |name| integer(font, name);
         (
             string(font, FILE)?,
-            [number(INDEX), number(WEIGHT), number(SLANT)],
+            string(font, FAMILY)?,
+            string(font, NAME).unwrap_or_default(),
+            [INDEX, WEIGHT, WIDTH, SLANT].map(number),
+            range(font, WEIGHT),
         )
     };
     let file = PathBuf::from(file);
@@ -177,9 +159,10 @@ unsafe fn face(font: *const FcPattern) -> Option<Face> {
     if !["ttf", "ttc", "otf", "otc"].contains(&kind.as_str()) {
         return None;
     }
-    let index = number[0].unwrap_or(0).cast_unsigned();
     // Variable fonts are listed as a whole and with each named weight. A whole
     // one has a range of weights, so it has none here and counts as regular.
+    let [index, weight, width, slant] = numbers;
+    let index = index.unwrap_or(0).cast_unsigned();
     let index = match index >> 16 {
         0 | 0x8000 => index & 0xffff,
         _ => return None,
@@ -187,8 +170,12 @@ unsafe fn face(font: *const FcPattern) -> Option<Face> {
     Some(Face {
         file,
         index,
-        weight: open_type_weight(number[1].unwrap_or(80)),
-        is_italic: number[2].unwrap_or(0) != 0,
+        family,
+        name,
+        weight: open_type_weight(weight.unwrap_or(80)),
+        weights,
+        width: width.unwrap_or(100).clamp(0, 1000) as u16,
+        is_italic: slant.unwrap_or(0) != 0,
     })
 }
 
@@ -211,6 +198,24 @@ unsafe fn integer(font: *const FcPattern, name: &CStr) -> Option<c_int> {
     // SAFETY: `number` outlives the call, which writes it on success (0).
     let found = unsafe { FcPatternGetInteger(font, name.as_ptr(), 0, &raw mut number) } == 0;
     found.then_some(number)
+}
+
+/// # Safety
+/// `font` is a pattern of fontconfig.
+unsafe fn range(font: *const FcPattern, name: &CStr) -> Option<(f32, f32)> {
+    let mut range = std::ptr::null();
+    let (mut least, mut most) = (0., 0.);
+    // SAFETY: on success (0), `range` belongs to the pattern. The numbers
+    // outlive the calls that write them.
+    unsafe {
+        if FcPatternGetRange(font, name.as_ptr(), 0, &raw mut range) != 0
+            || FcRangeGetDouble(range, &raw mut least, &raw mut most) == 0
+        {
+            return None;
+        }
+        let weight = |weight| FcWeightToOpenTypeDouble(weight) as f32;
+        (least < most).then(|| (weight(least), weight(most)))
+    }
 }
 
 /// fontconfig's weights go from 0 to 215 with regular at 80.
@@ -237,7 +242,7 @@ fn open_type_weight(weight: c_int) -> u16 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Installed, open_type_weight};
+    use super::{installed, open_type_weight, with};
 
     #[test]
     fn weights_are_translated() {
@@ -249,8 +254,9 @@ mod tests {
 
     #[test]
     fn some_font_has_plain_letters() {
-        assert!(Installed::new().family("No Such Font").is_empty());
-        let faces = Installed::new().with('m');
+        let faces = installed();
         assert!(faces.iter().any(|face| face.file.is_file()), "{faces:?}");
+        let with = with('m');
+        assert!(!with.is_empty() && with.len() <= faces.len());
     }
 }
