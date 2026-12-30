@@ -130,12 +130,13 @@ struct ViewOf {
     /// Where that is from.
     lists: Weak<Vec<Attacks>>,
     fights: usize,
-    has_ground: bool,
+    /// Where the ground of the attack by itself is.
+    area: Option<[Vec2; 2]>,
 }
 
 impl PartialEq for ViewOf {
     fn eq(&self, other: &Self) -> bool {
-        let of = |one: &Self| (one.param, one.fights, one.has_ground);
+        let of = |one: &Self| (one.param, one.fights, one.area);
         of(self) == of(other) && self.subject == other.subject && self.lists.ptr_eq(&other.lists)
     }
 }
@@ -700,14 +701,14 @@ impl Desktop {
             None => self.fights.chosen_tries(),
         };
         let film = &mut self.fights.film;
+        let area = ground.as_deref().map(Ground::area);
         let of = ViewOf {
             param,
             subject: Subject::Attack(attack.number),
             lists,
             fights: film.map.tracks.len(),
-            has_ground: ground.is_some(),
+            area,
         };
-        let area = ground.as_deref().map(Ground::area);
         let mut view = film.map.view(of, area, |map| {
             let tries = (0..attack.tries.len()).map(During::Try);
             let tries = tries.map(|during| Passing::of_try(attack, during));
@@ -796,7 +797,7 @@ impl Desktop {
                 subject: Subject::Combos(played.path.clone()),
                 lists: (self.fights.lists.as_ref()).map_or_else(Weak::new, Arc::downgrade),
                 fights: film.map.tracks.len(),
-                has_ground: true,
+                area: None,
             };
             let view = film.map.view(of, area, |map| {
                 let all = all.iter().flat_map(|(combo, attacks)| {

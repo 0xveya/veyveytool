@@ -101,7 +101,10 @@ struct Reel {
     id: u64,
     model: Weak<Model>,
     animation: Weak<Animation>,
-    /// `None` until it was worked out.
+    /// How many seconds of it are shown, and who it is shot at. Both are from the tries that
+    /// count, so they can change.
+    about: (f32, Target),
+    /// `None` until it was worked out, and what it was for the ones before until then.
     cut: Option<Arc<Cut>>,
 }
 
@@ -435,6 +438,19 @@ impl Film {
         }
     }
 
+    /// Goes on with what was worked out for the attack that is shown. The camera stays where
+    /// it was moved to.
+    fn take_cut(&mut self, cut: Cut) {
+        let Some(reel) = &mut self.reel else {
+            return;
+        };
+        let is_moved = (reel.cut.as_ref()).is_some_and(|before| before.camera != self.stage.camera);
+        if self.replay.is_none() && !is_moved {
+            self.stage.camera = cut.camera;
+        }
+        reel.cut = Some(Arc::new(cut));
+    }
+
     /// Plays or stops, or goes to the frame before or after this one. Says whether the key
     /// does any of that.
     pub(super) fn key(&mut self, key: &str, plays: bool) -> bool {
@@ -731,20 +747,29 @@ impl Desktop {
         marks.collect()
     }
 
-    /// Works out what it takes to show an attack, if it is another one than before.
+    /// Works out what it takes to show an attack, unless that is known.
     fn cut_film(&mut self, motion: &Motion, length: f32, target: Target, cx: &mut Context<Self>) {
         let film = &mut self.fights.film;
-        if film.reel.as_ref().is_some_and(|reel| reel.is_of(motion)) {
-            return;
-        }
-        film.put_in(Reel {
-            id: motion.id,
-            model: Arc::downgrade(&motion.model),
-            animation: Arc::downgrade(&motion.animation),
-            cut: None,
-        });
+        let about = (length, target);
+        let before = match film.reel.as_mut().filter(|reel| reel.is_of(motion)) {
+            Some(reel) if reel.about == about => return,
+            Some(reel) => {
+                reel.about = about;
+                reel.cut.as_ref().map(|cut| cut.camera)
+            }
+            None => {
+                film.put_in(Reel {
+                    id: motion.id,
+                    model: Arc::downgrade(&motion.model),
+                    animation: Arc::downgrade(&motion.animation),
+                    about,
+                    cut: None,
+                });
+                None
+            }
+        };
         let motion = motion.clone();
-        let camera = film.stage.camera;
+        let camera = before.unwrap_or(film.stage.camera);
         cx.spawn(async move |this, cx| {
             let (motion, cut) = cx
                 .background_executor()
@@ -755,11 +780,10 @@ impl Desktop {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 let film = &mut this.fights.film;
-                if let Some(reel) = film.reel.as_mut().filter(|reel| reel.is_of(&motion)) {
-                    if film.replay.is_none() {
-                        film.stage.camera = cut.camera;
-                    }
-                    reel.cut = Some(Arc::new(cut));
+                let reel = film.reel.as_ref();
+                // Another one can be wanted meanwhile.
+                if reel.is_some_and(|reel| reel.is_of(&motion) && reel.about == about) {
+                    film.take_cut(cut);
                     cx.notify();
                 }
             });
@@ -969,8 +993,18 @@ impl Film {
 
 #[cfg(test)]
 mod tests {
-    use super::{Film, Reel, after, height};
+    use super::{Camera, Cut, Film, Reel, Target, after, at_first, height};
     use std::sync::Weak;
+
+    fn reel(id: u64) -> Reel {
+        Reel {
+            id,
+            model: Weak::new(),
+            animation: Weak::new(),
+            about: (1., Target::USUAL),
+            cut: None,
+        }
+    }
 
     #[test]
     fn it_starts_over_after_the_end_stayed_for_a_moment() {
@@ -1000,12 +1034,6 @@ mod tests {
 
     #[test]
     fn a_moment_that_was_picked_only_stays_in_its_attack() {
-        let reel = |id| Reel {
-            id,
-            model: Weak::new(),
-            animation: Weak::new(),
-            cut: None,
-        };
         let mut film = Film {
             length: 3.,
             ..Film::default()
@@ -1018,6 +1046,30 @@ mod tests {
         film.set_playing(false);
         film.put_in(reel(3002));
         assert_eq!(film.plays, Some(false));
+    }
+
+    #[test]
+    fn a_camera_that_was_moved_stays_when_the_same_attack_is_worked_out_again() {
+        let from = |distance| Camera {
+            distance,
+            ..at_first()
+        };
+        let cut = |distance| Cut {
+            hits: Vec::new(),
+            target: Target::USUAL,
+            weapons: Vec::new(),
+            sweeps: Vec::new(),
+            ground: None,
+            camera: from(distance),
+        };
+        let mut film = Film::default();
+        film.put_in(reel(3000));
+        film.take_cut(cut(5.));
+        film.take_cut(cut(6.));
+        assert_eq!(film.camera(), from(6.));
+        film.stage.camera = from(2.);
+        film.take_cut(cut(7.));
+        assert_eq!(film.camera(), from(2.));
     }
 
     #[test]
