@@ -1,6 +1,6 @@
 //! What the player does to a boss after its attacks, and how much time that leaves them.
 use super::{
-    Fought,
+    Form, Fought,
     single::{Bad, Single, Try, is_shot},
 };
 use crate::fights::{
@@ -11,6 +11,7 @@ use std::{
     cmp::Reverse,
     collections::{BTreeMap, BTreeSet, HashMap},
     ops::{Range, RangeInclusive},
+    sync::Arc,
 };
 use veyveytool_fights::{
     Ticks, attacks,
@@ -77,7 +78,8 @@ pub struct Reply {
     pub threat: Option<Threat>,
     /// What was shot before the punish and got to the player before they were free.
     pub shots: Shots,
-    /// While the boss could decide on its next attack, and what it decided on.
+    /// While the boss could decide on its next attack, and what it decided on. `None` when it
+    /// did something else than that.
     pub decided: Range<Ticks>,
     pub what: Option<What>,
 }
@@ -240,9 +242,10 @@ pub(super) struct Answered {
 }
 
 /// The replies in a fight. `came` are the attacks by time, and `counts` says which rows of
-/// attacks of the player are in question.
+/// attacks of the player are in question. `forms` are those of the bosses, by the NPC
+/// parameter.
 pub(super) fn replies(
-    fight: &Fought,
+    (fight, forms): (&Fought, &HashMap<u32, Arc<Form>>),
     came: &[Came],
     recovery: &Recovery,
     bad: &Bad,
@@ -315,7 +318,7 @@ pub(super) fn replies(
                 hits: landed.filter(|shot| shot.threat.hit.is_some()).count(),
             },
             decided: later.decided(free),
-            what: later.what(fight, free),
+            what: later.what(fight, forms.get(&param).map(Arc::as_ref), free),
             moves: Move {
                 names: combo.chain.moves,
                 wielded: combo.wielded,
@@ -396,13 +399,16 @@ impl<'a> Later<'a> {
         self.during.at + 1..over.min(latest)
     }
 
-    /// What it decided on then.
-    fn what(&self, fight: &Fought, free: Ticks) -> Option<What> {
+    /// What it decided on then. A boss can drop the act that it picked and react to the player
+    /// with an attack of its own, which leaves nothing that tells what it was.
+    fn what(&self, fight: &Fought, form: Option<&Form>, free: Ticks) -> Option<What> {
         let next = self.next().filter(|next| next.at < free + LATER)?;
-        match next.place == self.during.place {
-            true => Some(What::Attack(next.number)),
-            false => fight.entry.story.uses[next.place].act().map(What::Act),
+        if next.place == self.during.place {
+            return Some(What::Attack(next.number));
         }
+        let used = &fight.entry.story.uses[next.place];
+        let is_picked = form.is_none_or(|form| form.is_picked(used));
+        used.act().filter(|_| is_picked).map(What::Act)
     }
 
     /// What came first after a punish from `at` until `free`. `shots` are from before it.
@@ -522,7 +528,7 @@ pub struct Spare {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Following {
     pub next: After,
-    /// What the boss decided on when that is an attack.
+    /// What the boss decided on when that is an attack, unless it did something else then.
     pub what: BTreeSet<What>,
     pub times: usize,
     pub caught: usize,
@@ -1122,6 +1128,22 @@ mod tests {
         assert_eq!(missed(900, false), Some(Missed(None)));
         assert_eq!(missed(200, false), None, "nobody knows why it didn't hit");
         assert_eq!(missed(200, true), None);
+    }
+
+    #[test]
+    fn an_attack_instead_of_the_picked_act_was_not_decided_on() {
+        // Act 7 can begin with 3001, but not with 3009, and act 8 isn't known to attack.
+        let what = |act, attack| {
+            let next = [(60, Pick(1, act)), (60, Plays(1, attack))];
+            let fight = [&charged_r2(25, 35, WALK)[..], &next].concat();
+            let singles = singles(&[attacked(&fight)], &moves(), &[]);
+            let next = &of(&singles.attacks, 3000).punishes()[0].next[0];
+            assert_eq!(next.next, After::Attack(attack));
+            next.what.clone()
+        };
+        assert_eq!(what(7, 3001), BTreeSet::from([What::Act(7)]));
+        assert_eq!(what(7, 3009), BTreeSet::new());
+        assert_eq!(what(8, 3001), BTreeSet::new());
     }
 
     #[test]

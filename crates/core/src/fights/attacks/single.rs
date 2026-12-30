@@ -425,7 +425,7 @@ pub(super) fn singles(
             scope.filters.has_wielded(combo.wielded)
                 && until.is_some_and(|until| combo.chain.at <= until)
         };
-        for answered in replies(fight, &came, &recovery, &bad, counts) {
+        for answered in replies((fight, forms), &came, &recovery, &bad, counts) {
             let all = found.entry(answered.param).or_default();
             let Some(single) = all.get_mut(&answered.number) else {
                 continue;

@@ -19,7 +19,7 @@ use veyveytool_fights::{
     gaps::Stroke,
     openings::{self, Opening},
     rules::Rule,
-    uses::Played,
+    uses::{Played, Use, attack},
 };
 
 /// What the game's files say about one form of a boss.
@@ -27,11 +27,22 @@ use veyveytool_fights::{
 pub struct Form {
     pub name: Option<String>,
     pub moves: Option<Moves>,
-    /// Its acts with the attacks that they can use.
+    /// Its acts with the attacks that they can begin with. Those without any aren't there.
     pub acts: BTreeMap<u8, Vec<i32>>,
 }
 
 impl Form {
+    /// Whether a use began with an attack of the act that was picked. It is one as well when
+    /// nothing is known about the acts.
+    fn is_picked(&self, used: &Use) -> bool {
+        let is_link = |id| self.moves.as_ref().is_some_and(|moves| moves.is_link(id));
+        let first = used.attacks().find(|one| !is_link(one.id));
+        let first = first.and_then(|one| attack(one.id));
+        let attacks = used.act().and_then(|act| self.acts.get(&act));
+        let mut attacks = attacks.into_iter().flatten();
+        self.acts.is_empty() || attacks.any(|one| attack(*one) == first)
+    }
+
     /// Whether everything that is known about the attacks of both is the same.
     fn attacks_like(&self, other: &Self) -> bool {
         (self.moves.is_some() || !self.acts.is_empty())
