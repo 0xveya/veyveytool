@@ -10,7 +10,7 @@ use crate::fights::{
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, BTreeSet, HashMap},
-    ops::Range,
+    ops::{Range, RangeInclusive},
 };
 use veyveytool_fights::{
     Ticks, attacks,
@@ -99,6 +99,8 @@ pub enum After {
     /// Something that the boss had shot before. It is this one as well when that hit the player
     /// before they were free.
     Shot,
+    /// Another boss of the fight, which hit the player before they were free.
+    OtherBoss,
     /// The boss was staggered.
     Stagger,
     /// Nothing for a while, or the fight was over.
@@ -417,9 +419,6 @@ impl<'a> Later<'a> {
             (attacks::Came::Unknown, Some(hit)) => (hit.at, threat),
             _ => (threat.span().0, threat),
         });
-        let swing = swings.min_by_key(|(at, _)| *at);
-        let swing = swing.zip(self.next());
-        let swing = swing.map(|((at, threat), next)| (After::Attack(next.number), at, threat));
         let is_hit = |threat: &attacks::Threat| threat.hit.is_some_and(|hit| hit.at <= free);
         // What misses the player during the punish takes no time from them.
         let shots = shots.iter().filter(|shot| match shot.at <= free {
@@ -428,12 +427,24 @@ impl<'a> Later<'a> {
         });
         let shot = shots.min_by_key(|shot| shot.at);
         let shot = shot.map(|shot| (After::Shot, shot.at, shot.threat));
-        // They were hit by the shot, whatever else came before that.
-        let swing = swing.filter(|(_, _, threat)| {
-            is_hit(threat) || !shot.is_some_and(|(_, _, shot)| is_hit(shot))
-        });
+        let other = self.other_boss(fight, at..=free);
+        // They were hit by one of these, whatever else came before that.
+        let is_struck = other.is_some() || shot.is_some_and(|(_, _, shot)| is_hit(shot));
+        let swings = swings.filter(|(_, threat)| is_hit(threat) || !is_struck);
+        let swing = swings.min_by_key(|(at, _)| *at).zip(self.next());
+        let swing = swing.map(|((at, threat), next)| (After::Attack(next.number), at, threat));
+        let spare = |at: Ticks| (at as f64 - free as f64) as f32 / SECOND;
         let all = swing.into_iter().chain(shot);
         let all = all.filter(|(_, at, _)| *at <= latest);
+        if let Some(other) = other
+            && all.clone().all(|(_, at, _)| other < at)
+        {
+            let threat = Threat {
+                spare: spare(other),
+                passed: Passed::Other,
+            };
+            return (After::OtherBoss, Some(threat));
+        }
         let Some((after, at, threat)) = all.min_by_key(|(_, at, _)| *at) else {
             let is_stagger = |one: &&Use| one.next == Next::Stagger && one.until <= latest;
             return match self.broken.filter(is_stagger) {
@@ -451,8 +462,18 @@ impl<'a> Later<'a> {
             None if !threat.could_hit() => Passed::Missed(None),
             _ => Passed::Other,
         };
-        let spare = (at as f64 - free as f64) as f32 / SECOND;
+        let spare = spare(at);
         (after, Some(Threat { spare, passed }))
+    }
+
+    /// When another boss hit the player first.
+    fn other_boss(&self, fight: &Fought, during: RangeInclusive<Ticks>) -> Option<Ticks> {
+        let taken = fight.entry.story.taken();
+        let mut others = taken.filter(|(at, contact)| {
+            let is_other = |who| who != self.during.thing && fight.bosses.contains_key(&who);
+            during.contains(at) && contact.attacker.is_some_and(is_other)
+        });
+        others.next().map(|(at, _)| at)
     }
 }
 
@@ -1009,6 +1030,39 @@ mod tests {
         // The next attack got to them before the shot, but didn't hit.
         let early = [(26, Pick(1, 8)), (26, Plays(1, 3001)), (33, Hits(1, 900))];
         assert_eq!(after(&early), (After::Shot, Some((-2, -2)), (1, 1)));
+    }
+
+    #[test]
+    fn another_boss_only_matters_during_a_punish_when_it_hits() {
+        let after = |with: &[(Ticks, Does)]| {
+            let mut moves = moves();
+            // The attack is over before the punish.
+            moves[0].1.pop();
+            moves[1].1 = vec![window(0.1, 0.2)];
+            moves[2].1 = vec![window(0.2, 0.4)];
+            let fight = [&charged_r2(25, 35, WALK)[..], with].concat();
+            let singles = singles(&[attacked(&fight)], &moves, &[]);
+            let row = &of(&singles.attacks, 3000).punishes()[0];
+            (row.next[0].next, spare(row), row.caught)
+        };
+        let attack = After::Attack(3001);
+        // An attack of its own, and a hit once they are free.
+        for with in [
+            &[(26, Pick(2, 8)), (26, Plays(2, 3001))][..],
+            &[(45, Hits(2, 900))],
+        ] {
+            let both = [with, &next(50)].concat();
+            assert_eq!(after(&both), (attack, Some((16, 16)), 0));
+        }
+        let hit = [(33, Hits(2, 900))];
+        let both = [&hit[..], &next(50)].concat();
+        assert_eq!(after(&both), (After::OtherBoss, Some((-2, -2)), 1));
+        // Two attacks got to them before that. The first one never hits, and the second one
+        // only in the last case.
+        let early = [&hit[..], &next(26), &[(29, Plays(1, 3002))]].concat();
+        assert_eq!(after(&early), (After::OtherBoss, Some((-2, -2)), 1));
+        let first = [&[(32, Hits(1, 900))][..], &early].concat();
+        assert_eq!(after(&first), (attack, Some((-4, -4)), 1));
     }
 
     #[test]

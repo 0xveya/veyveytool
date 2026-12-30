@@ -598,6 +598,7 @@ impl Desktop {
             let name = match next.next {
                 After::Attack(number) => text(label(attack_name(number))),
                 After::Shot => shots_view(one.shots).into_any_element(),
+                After::OtherBoss => text(label("Other boss")),
                 After::Stagger => text(muted("Staggered")),
                 After::Nothing => text(muted("Nothing within 5 s")),
             };
