@@ -90,6 +90,9 @@ since your build.
   lightning that the Ancient Dragons call down. Everything after the fifth stage was missing.
 - An explosion can only hit you in Boss stats while it is there. It counted for 0.3 seconds
   longer, as it fades out in the 3D view.
+- What erupts later in Boss stats is a danger of its own, at the time when it goes off, even
+  if you stand right at the boss when it is left behind. The mark of one of Morgott's attacks
+  counted as part of the fire that comes out with it.
 - Boss stats knows how far the attacks of a later phase reach, so they no longer count as
   close when you were too far away for them. So far it only knew that for attacks that look
   different than in the first phase.
