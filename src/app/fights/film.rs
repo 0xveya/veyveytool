@@ -316,10 +316,18 @@ impl Cut {
     }
 }
 
+/// From where everything is seen at first.
+fn at_first() -> Camera {
+    Camera {
+        pitch: PITCH,
+        ..Camera::fit((Vec3::ZERO, Vec3::ZERO))
+    }
+}
+
 impl Default for Film {
     fn default() -> Self {
         let mut stage = Stage::default();
-        stage.camera.pitch = PITCH;
+        stage.camera = at_first();
         stage.overlay.rings.clear();
         stage.overlay.front_cone = false;
         stage.corners = Corners::all(px(6.));
@@ -892,7 +900,7 @@ impl Film {
         match &self.replay {
             Some(replay) => self.stage.camera = replay.camera().unwrap_or(self.stage.camera),
             None => {
-                self.stage.camera = Self::default().stage.camera;
+                self.stage.camera = at_first();
                 self.reel = None;
             }
         }
