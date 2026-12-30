@@ -210,9 +210,17 @@ impl Desktop {
         });
     }
 
-    pub(super) fn themes_view(&self, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn themes_view(&self, cx: &Context<Self>) -> SettingsSection {
         let current = &self.ui.look.themes.current().name;
         let act = Action::Theme;
+        let names: Vec<_> = self
+            .ui
+            .look
+            .themes
+            .all()
+            .map(|theme| theme.name.as_str())
+            .collect();
+        let names = names.join(" ");
         let cards = self.ui.look.themes.all().map(|theme| {
             let is_current = theme.name == *current;
             self.button(
@@ -263,9 +271,7 @@ impl Desktop {
                 "Show the theme files",
                 ThemeEdit::ShowFiles,
             ))
-            .child(row().flex_wrap().gap_2().children(cards))
-            .view()
-            .into_any_element()
+            .found_by(names, row().flex_wrap().gap_2().children(cards))
     }
 
     /// The colors of the theme in use, which can all be changed.
@@ -273,7 +279,7 @@ impl Desktop {
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> SettingsSection {
         let theme = self.ui.look.themes.current().clone();
         let is_own = self.ui.look.themes.is_own();
         let weak = theme.hard_to_read();
@@ -319,9 +325,9 @@ impl Desktop {
                     })
                     .into_any_element()
             });
-            section = section.child(self.color_line(Swatch::Theme(role), name, hint, cx));
+            section = section.named(name, self.color_line(Swatch::Theme(role), name, hint, cx));
         }
-        section.view().into_any_element()
+        section
     }
 }
 

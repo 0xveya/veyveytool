@@ -456,7 +456,7 @@ impl Desktop {
     pub(super) fn save_settings_shown(&mut self) {
         let in_settings = self.workspace.location.tab == Tab::Settings
             && self.workspaces.open.is_none()
-            && self.settings.page.is_about_saves();
+            && (self.settings.page.is_about_saves() || self.settings.is_searched());
         if (self.saves_shown() || in_settings) && self.saves.worker.is_some() {
             self.read_save_settings();
         }

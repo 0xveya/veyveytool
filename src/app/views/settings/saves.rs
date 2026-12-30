@@ -94,54 +94,29 @@ fn setting(change: Change) -> Action {
 }
 
 impl Desktop {
-    pub(super) fn saves_settings(
-        &mut self,
-        scroll: &ScrollHandle,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    pub(super) fn saves_settings(&mut self, cx: &mut Context<Self>) -> Vec<SettingsSection> {
         self.start_saves(cx);
         let mut sections = vec![
-            (self.shared_settings(cx).view())
-                .id("settings-saves")
-                .on_prepaint(self.settings_anchor("Saves", scroll.clone(), cx))
-                .into_any_element(),
-            self.save_hotkeys(cx).view().into_any_element(),
-            self.own_settings(cx).view().into_any_element(),
+            self.shared_settings(cx).alias("Saves"),
+            self.save_hotkeys(cx),
+            self.own_settings(cx),
         ];
-        sections.extend(
-            self.source_settings(cx)
-                .map(|sources| sources.view().into_any_element()),
-        );
+        sections.extend(self.source_settings(cx));
         sections
     }
 
-    pub(super) fn save_keys_settings(
-        &mut self,
-        scroll: &ScrollHandle,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    pub(super) fn save_keys_settings(&mut self, cx: &mut Context<Self>) -> SettingsSection {
         self.start_saves(cx);
-        let anchor = self.settings_anchor("Saves keys", scroll.clone(), cx);
-        let heading = self.shared_section(cx);
-        let keys = match &self.saves.config_problem {
-            Some(problem) => self.broken_config(heading, problem, cx).view(),
-            None => {
-                let groups = keys().into_iter().map(|(heading, bounds)| {
-                    let rows =
-                        (bounds.into_iter()).map(|bound| self.save_key_row(heading, bound, cx));
-                    SettingsSection::new(heading).minor().children(rows).view()
-                });
-                column()
-                    .gap_4()
-                    .child(heading.heading())
-                    .children(groups.collect::<Vec<_>>())
-            }
-        };
-        vec![
-            keys.id("settings-saves-keys")
-                .on_prepaint(anchor)
-                .into_any_element(),
-        ]
+        let section = self.shared_section(cx).alias("Saves keys");
+        if let Some(problem) = &self.saves.config_problem {
+            return self.broken_config(section, problem, cx);
+        }
+        let groups = keys().into_iter().map(|(heading, bounds)| {
+            (bounds.into_iter()).fold(SettingsSection::new(heading), |group, bound| {
+                group.named(bound.label(), self.save_key_row(heading, bound, cx))
+            })
+        });
+        section.parts(groups.collect::<Vec<_>>())
     }
 
     /// Everything under this heading is written to bawa's config.

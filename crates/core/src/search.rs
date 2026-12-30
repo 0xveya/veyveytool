@@ -18,6 +18,11 @@ pub enum Destination {
     Detach,
     Copy(String),
     Settings(&'static str),
+    /// A single setting, in a section of a page.
+    Setting {
+        page: &'static str,
+        section: String,
+    },
     EventLog,
     /// Taking over what other tools have.
     Import,
@@ -35,6 +40,10 @@ pub struct Entry {
     search_detail: String,
 }
 impl Entry {
+    pub fn setting(name: String, page: &'static str, section: String) -> Self {
+        let detail = format!("Settings · {page} · {section}");
+        Self::new(name, detail, Destination::Setting { page, section }, ' ')
+    }
     fn new(label: String, detail: String, destination: Destination, scope: char) -> Self {
         let search_detail = detail.clone();
         Self {
@@ -51,10 +60,17 @@ impl Entry {
         }
     }
 }
+#[derive(Default)]
 pub struct Index {
     pub entries: Vec<Entry>,
 }
 impl Index {
+    /// These entries and more.
+    pub fn with(&self, more: &[Entry]) -> Self {
+        Self {
+            entries: [self.entries.as_slice(), more].concat(),
+        }
+    }
     pub fn empty() -> Self {
         Self {
             entries: Vec::new(),

@@ -1,6 +1,7 @@
 use super::*;
 use widgets::SettingsSection;
 
+mod found;
 mod hits;
 mod hotkeys;
 mod saves;
@@ -23,7 +24,7 @@ pub(in crate::app) enum SettingsPage {
 }
 
 impl SettingsPage {
-    const ALL: [Self; 10] = [
+    pub(in crate::app) const ALL: [Self; 10] = [
         Self::General,
         Self::Appearance,
         Self::Saves,
@@ -44,9 +45,9 @@ impl SettingsPage {
             "Saves keys" => Self::SaveKeys,
             "Hits" => Self::Hits,
             "Game panel" => Self::Panel,
-            "Game folders" | "Startup spawn" | "DS1 shortcuts" => Self::Games,
+            "Games" | "Game folders" | "Startup spawn" | "DS1 shortcuts" => Self::Games,
             "Global hotkeys" => Self::Hotkeys,
-            "Navigation" | "Practice" => Self::Shortcuts,
+            "Shortcuts" | "Navigation" | "Practice" => Self::Shortcuts,
             "Updates" => Self::Updates,
             _ => Self::General,
         }
@@ -56,7 +57,7 @@ impl SettingsPage {
         matches!(self, Self::Saves | Self::SaveKeys)
     }
 
-    fn label(self) -> &'static str {
+    pub(in crate::app) fn label(self) -> &'static str {
         match self {
             Self::General => "General",
             Self::Appearance => "Appearance",
@@ -87,139 +88,34 @@ impl SettingsPage {
     }
 }
 
-const PAGE_WIDTH: f32 = 760.;
-const NAV_WIDTH: f32 = 190.;
-
 impl Desktop {
-    pub(super) fn settings_view(
+    pub(in crate::app) fn open_settings_page(
         &mut self,
-        window: &mut Window,
+        page: SettingsPage,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let page = self.settings.page;
-        let scroll = self
-            .ui
-            .scrolls
-            .entry(format!("settings-{page:?}"))
-            .or_default()
-            .clone();
-        let sections: Vec<AnyElement> = match page {
-            SettingsPage::General => {
-                #[cfg(feature = "inspector")]
-                self.ensure_labels(cx);
-                vec![
-                    self.home_settings(cx),
-                    #[cfg(feature = "inspector")]
-                    self.fight_settings(cx),
-                    self.notes_settings(cx),
-                    self.setup_settings(cx),
-                ]
-            }
-            SettingsPage::Appearance => vec![
-                self.themes_view(cx),
-                self.theme_colors_view(window, cx),
-                self.size_settings(window, cx),
-            ],
-            SettingsPage::Saves => self.saves_settings(&scroll, cx),
-            SettingsPage::SaveKeys => self.save_keys_settings(&scroll, cx),
-            SettingsPage::Hits => self.hits_settings(&scroll, cx),
-            SettingsPage::Panel => self.panel_settings(&scroll, cx),
-            SettingsPage::Games => {
-                vec![
-                    #[cfg(feature = "inspector")]
-                    self.game_folders_view(scroll.clone(), cx),
-                    self.startup_spawn_view(scroll.clone(), cx)
-                        .into_any_element(),
-                    self.ds1_shortcuts_view(scroll.clone(), window, cx),
-                ]
-            }
-            SettingsPage::Hotkeys => vec![self.hotkeys_view(window, cx)],
-            SettingsPage::Shortcuts => self.shortcuts_view(&scroll, cx),
-            SettingsPage::Updates => vec![
-                self.updates_view(scroll.clone(), window, cx)
-                    .into_any_element(),
-            ],
-        };
-        let room = scale::units(window.viewport_size().width) - self.sidebar_width(window);
-        let beside = room > PAGE_WIDTH;
-        let nav = SettingsPage::ALL.map(|other| {
-            let updates = other == SettingsPage::Updates && self.updates.available();
-            Button::new(SharedString::from(format!("settings-page-{other:?}")))
-                .ghost()
-                .selected(other == page)
-                .when(beside, |button| button.w_full())
-                .accessibility_label(other.label())
-                .child(
-                    row()
-                        .w_full()
-                        .gap_3()
-                        .when(other == page, |line| line.text_color(ACCENT.rgb()))
-                        .child(icon(other.icon()))
-                        .child(label(other.label()))
-                        .when(updates, |line| {
-                            line.child(div().flex_1())
-                                .child(div().size(dp(7.)).rounded_full().bg(ACCENT.rgb()))
-                        }),
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.action(Action::SettingsPage(other), window, cx)
-                }))
-        });
-        let nav = if beside {
-            column()
-                .w(dp(NAV_WIDTH))
-                .flex_shrink_0()
-                .gap_1()
-                .p_3()
-                .border_r_1()
-                .border_color(BORDER.rgb())
-                .children(nav)
-        } else {
-            row()
-                .flex_shrink_0()
-                .flex_wrap()
-                .gap_1()
-                .px_3()
-                .py_2()
-                .border_b_1()
-                .border_color(BORDER.rgb())
-                .children(nav)
-        };
-        column()
-            .flex_1()
-            .child(page_header().child(page_title("Settings")))
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .when(!beside, |line| line.flex_col())
-                    .child(nav)
-                    .child(
-                        div()
-                            .id("settings-page")
-                            .flex_1()
-                            .min_h_0()
-                            .min_w_0()
-                            .overflow_y_scroll()
-                            .track_scroll(&scroll)
-                            .vertical_scrollbar(&scroll)
-                            .child(
-                                column().items_center().px_6().py_6().child(
-                                    column()
-                                        .w_full()
-                                        .max_w(dp(PAGE_WIDTH))
-                                        .gap_8()
-                                        .children(sections),
-                                ),
-                            ),
-                    ),
-            )
-            .into_any_element()
+    ) {
+        if self.settings.page == page
+            && !self.settings.is_searched()
+            && let Some(scroll) = self.ui.scrolls.get(&format!("settings-{page:?}"))
+        {
+            scroll.set_offset(point(px(0.), px(0.)));
+        }
+        self.settings.page = page;
+        self.settings.query.clear();
+        self.save_settings_shown();
+        self.set_capture(None, cx);
+        self.hotkeys.capture_error = None;
+    }
+
+    pub(in crate::app) fn show_settings(&mut self, page: SettingsPage, section: SharedString) {
+        self.settings.page = page;
+        self.settings.query.clear();
+        self.settings.target = Some(section);
+        self.save_settings_shown();
     }
 
     /// How large the app is, and its icon.
-    fn size_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn size_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) -> SettingsSection {
         let mut section = SettingsSection::new("App")
             .setting("Size", self.scale_setting(cx))
             .setting(
@@ -299,10 +195,10 @@ impl Desktop {
                     ),
             );
         }
-        section.view().into_any_element()
+        section
     }
 
-    fn notes_settings(&self, cx: &Context<Self>) -> AnyElement {
+    fn notes_settings(&self, cx: &Context<Self>) -> SettingsSection {
         let (name, vim) = ("Vim's keys", self.notes.settings.vim);
         let section = SettingsSection::new("Notes").setting(
             name,
@@ -332,44 +228,34 @@ impl Desktop {
                     .tooltip("Mappings, options and functions in Lua, as in Neovim"),
                 ),
         );
-        section.view().into_any_element()
+        section
     }
 
-    fn setup_settings(&self, cx: &Context<Self>) -> AnyElement {
+    fn setup_settings(&self, cx: &Context<Self>) -> SettingsSection {
         let import = Action::Go(Destination::Import);
         let button = self.button("settings-import", "Import…", import, true, cx);
-        (SettingsSection::new("Setup"))
-            .setting(
-                "Other tools",
-                (button.small()).tooltip("Saves, splits, hotkeys and overlays"),
-            )
-            .view()
-            .into_any_element()
+        SettingsSection::new("Setup").setting(
+            "Other tools",
+            (button.small()).tooltip("Saves, splits, hotkeys and overlays"),
+        )
     }
 
     /// The app's own shortcuts, which can't be changed.
-    fn shortcuts_view(&self, scroll: &ScrollHandle, cx: &Context<Self>) -> Vec<AnyElement> {
+    fn shortcuts_view(&self) -> Vec<SettingsSection> {
         (self.shortcut_groups().into_iter())
             .map(|(heading, shortcuts)| {
                 let mut section = SettingsSection::new(heading);
                 for (name, shortcut) in shortcuts {
                     section = section.setting(name, kbd(shortcut));
                 }
-                (section.view())
-                    .id(SharedString::from(format!("settings-{heading}")))
-                    .on_prepaint(self.settings_anchor(heading, scroll.clone(), cx))
-                    .into_any_element()
+                section
             })
             .collect()
     }
 
     /// Every game's new-game item spawn in one place, whichever game is
     /// selected, so a spawn can always be found and switched off.
-    pub(super) fn startup_spawn_view(
-        &mut self,
-        scroll: ScrollHandle,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    pub(super) fn startup_spawn_view(&mut self, cx: &mut Context<Self>) -> SettingsSection {
         let mut content = SettingsSection::new("Startup spawn");
         for game in veyveytool_core::custom::GAMES {
             let entry = self.snapshot.startup_spawn.get(game);
@@ -377,7 +263,8 @@ impl Desktop {
             {
                 continue;
             }
-            content = content.child(
+            content = content.found_by(
+                format!("{game} {}", veyveytool_core::custom::game_label(game)),
                 row()
                     .gap_3()
                     .child(
@@ -393,30 +280,6 @@ impl Desktop {
                     ),
             );
         }
-        (content.view())
-            .id("settings-startup-spawn")
-            .on_prepaint(self.settings_anchor("Startup spawn", scroll, cx))
-    }
-
-    pub(in crate::app) fn settings_anchor(
-        &self,
-        name: &'static str,
-        scroll: ScrollHandle,
-        cx: &Context<Self>,
-    ) -> impl Fn(Bounds<Pixels>, &mut Window, &mut App) + 'static {
-        let entity = cx.weak_entity();
-        move |bounds, _, cx| {
-            let _ = entity.update(cx, |this, cx| {
-                if this.settings.target == Some(name) {
-                    this.settings.target = None;
-                    let offset = scroll.offset();
-                    scroll.set_offset(point(
-                        px(0.),
-                        (offset.y + scroll.bounds().origin.y - bounds.origin.y).min(px(0.)),
-                    ));
-                    cx.notify();
-                }
-            });
-        }
+        content
     }
 }

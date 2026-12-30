@@ -275,6 +275,7 @@ enum Field {
     HitRuns,
     /// The bosses on Home.
     HomeBosses,
+    Settings,
     Launcher,
 }
 struct NotesEntry {
@@ -1087,12 +1088,17 @@ impl Desktop {
 }
 
 impl Desktop {
-    fn has_local_search(&self) -> bool {
-        self.workspace.location.tab == Tab::Practice
-            && !matches!(
+    /// The search of the page that's open, if it has one.
+    fn local_search(&self) -> Option<Field> {
+        match self.workspace.location.tab {
+            Tab::Settings => Some(Field::Settings),
+            Tab::Practice => (!matches!(
                 self.context().section,
                 Section::Diagnostics | Section::Help | Section::Fights
-            )
+            ))
+            .then_some(Field::Filter),
+            _ => None,
+        }
     }
 
     fn open_history(&mut self, index: usize) {

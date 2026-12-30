@@ -2,7 +2,6 @@
 mod view;
 
 use super::*;
-use gpui::component::ElementExt as _;
 use veyveytool_update::{Change, SelfTestReport, Status, Step, UpdateConfig, UpdateMode};
 use widgets::card_title;
 

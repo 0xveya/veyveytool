@@ -4,10 +4,9 @@ use veyveytool_update::Provenance;
 impl Desktop {
     pub(in crate::app) fn updates_view(
         &mut self,
-        scroll: ScrollHandle,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> widgets::SettingsSection {
         self.ensure_update_config();
         let provenance = provenance();
         self.ensure_update_inputs(window, cx);
@@ -20,7 +19,6 @@ impl Desktop {
         let (title, action) = state.primary_action();
         let enabled =
             !state.checking && !state.installing && !state.testing && unsupported_reason.is_none();
-        let anchor = self.settings_anchor("Updates", scroll, cx);
         let show_test = state.testing
             || state.install_error.is_some()
             || state.status.as_ref().is_some_and(Result::is_err);
@@ -53,14 +51,10 @@ impl Desktop {
         );
         let installed = installed_version_label(env!("CARGO_PKG_VERSION"), &provenance);
         view = view
-            .child(
-                row()
-                    .gap_4()
-                    .child(label("Installed").flex_1())
-                    .child(muted(installed)),
-            )
-            .child(self.updates_mode_row(mode, busy, cx))
-            .child(
+            .setting("Installed", muted(installed))
+            .named("Mode", self.updates_mode_row(mode, busy, cx))
+            .named(
+                "Auto-update and restart",
                 row()
                     .gap_2()
                     .items_center()
@@ -77,7 +71,7 @@ impl Desktop {
                     ),
             );
         if let Some(source_row) = self.updates_source_row(busy, cx) {
-            view = view.child(source_row);
+            view = view.named("Repo folder", source_row);
         }
         if let Some(reason) = &unsupported_reason {
             view = view.child(muted(reason.clone()));
@@ -107,7 +101,7 @@ impl Desktop {
         if let Some(report) = &self.updates.test_report {
             view = view.child(self.updates_test_report(report, cx));
         }
-        view.view().id("settings-updates").on_prepaint(anchor)
+        view
     }
 
     fn ensure_update_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {

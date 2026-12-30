@@ -269,8 +269,17 @@ pub(super) struct ActState {
 /// Settings tab navigation state.
 #[derive(Default)]
 pub(super) struct SettingsState {
-    pub(super) target: Option<&'static str>,
+    /// The section to scroll to.
+    pub(super) target: Option<SharedString>,
     pub(super) page: views::SettingsPage,
+    /// What's looked for on every page.
+    pub(super) query: String,
+}
+
+impl SettingsState {
+    pub(super) fn is_searched(&self) -> bool {
+        !self.query.trim().is_empty()
+    }
 }
 
 /// Active game practice request tracking, confirmations, skin picker, and scope edits.

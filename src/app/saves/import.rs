@@ -242,9 +242,11 @@ impl Desktop {
         if sources.is_empty() {
             return None;
         }
-        let rows = (sources.iter().enumerate())
-            .map(|(index, source)| self.offer(index, source, true, false, cx));
-        Some(widgets::SettingsSection::new("Other organizers").children(rows))
+        let section = widgets::SettingsSection::new("Other organizers");
+        let rows = sources.iter().enumerate();
+        Some(rows.fold(section, |section, (index, source)| {
+            section.child(self.offer(index, source, true, false, cx))
+        }))
     }
 
     fn import_all(&self, ready: &[&Source], cx: &Context<Self>) -> Button {

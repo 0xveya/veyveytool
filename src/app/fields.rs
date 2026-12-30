@@ -183,6 +183,7 @@ impl Desktop {
                 .map(|picker| picker.query.clone())
                 .unwrap_or_default(),
             Field::HomeBosses => self.home.boss_filter.clone(),
+            Field::Settings => self.settings.query.clone(),
             Field::Launcher => self.home.launcher.query.clone(),
             Field::WorkspaceName(id) => self
                 .workspaces
@@ -259,6 +260,11 @@ impl Desktop {
                 if let Some(picker) = &mut self.hits.picker {
                     picker.search(value);
                 }
+                return;
+            }
+            Field::Settings => {
+                self.settings.query = value;
+                self.save_settings_shown();
                 return;
             }
             Field::HomeBosses => {

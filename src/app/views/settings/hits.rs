@@ -7,42 +7,22 @@ use veyveytool_core::{hits::Preferences, own::Own};
 type Part = fn(&mut Preferences) -> &mut bool;
 
 impl Desktop {
-    pub(super) fn hits_settings(
-        &mut self,
-        scroll: &ScrollHandle,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    pub(super) fn hits_settings(&mut self, cx: &mut Context<Self>) -> Vec<SettingsSection> {
         let hotkeys = self.own_hotkeys(&veyveytool_core::own::HITS, cx);
         let on_screen = "Show what a hotkey did over the game";
         let hotkeys = hotkeys.setting(
             on_screen,
             self.hit_switch(on_screen, |to| &mut to.on_screen, cx),
         );
-        vec![
-            (self.counting_settings(cx).view())
-                .id("settings-hits")
-                .on_prepaint(self.settings_anchor("Hits", scroll.clone(), cx))
-                .into_any_element(),
-            hotkeys.view().into_any_element(),
-        ]
+        vec![self.counting_settings(cx).alias("Hits"), hotkeys]
     }
 
-    pub(super) fn panel_settings(
-        &mut self,
-        scroll: &ScrollHandle,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    pub(super) fn panel_settings(&mut self, cx: &mut Context<Self>) -> Vec<SettingsSection> {
         let hotkeys = self.own_hotkeys(&veyveytool_core::own::PANEL, cx);
         let corner = "Split and hits in the corner";
         let closed = SettingsSection::new("While it's closed")
             .setting(corner, self.hit_switch(corner, |to| &mut to.in_game, cx));
-        vec![
-            (hotkeys.view())
-                .id("settings-panel")
-                .on_prepaint(self.settings_anchor("Game panel", scroll.clone(), cx))
-                .into_any_element(),
-            closed.view().into_any_element(),
-        ]
+        vec![hotkeys.alias("Game panel"), closed]
     }
 
     fn hit_switch(

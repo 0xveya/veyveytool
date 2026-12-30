@@ -344,8 +344,8 @@ impl Desktop {
             KeyCommand::Find if let Some(in_text) = self.finds_notes() => {
                 Action::FindNote { in_text: !in_text }
             }
-            KeyCommand::Find if self.has_local_search() => {
-                self.focus_field(Field::Filter, window, cx);
+            KeyCommand::Find if let Some(field) = self.local_search() => {
+                self.focus_field(field, window, cx);
                 return true;
             }
             KeyCommand::Find => Action::Palette(String::new()),
@@ -457,6 +457,9 @@ impl Desktop {
             window.focus(&self.ui.focus, cx);
         } else if self.let_go_of_wheel(window, cx) || self.hits.close_wheel() {
             window.focus(&self.ui.focus, cx);
+        } else if self.settings.is_searched() {
+            self.settings.query.clear();
+            window.focus(&self.ui.focus, cx);
         } else {
             let location = self.workspace.settings_return.take().unwrap_or(Location {
                 tab: Tab::Home,
@@ -522,10 +525,9 @@ impl Desktop {
             key => key,
         };
         if key == "/" {
-            if self.has_local_search() {
-                self.focus_field(Field::Filter, window, cx);
-            } else {
-                self.open_palette("", false, window, cx);
+            match self.local_search() {
+                Some(field) => self.focus_field(field, window, cx),
+                None => self.open_palette("", false, window, cx),
             }
             cx.stop_propagation();
             return;

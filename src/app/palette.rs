@@ -23,7 +23,10 @@ pub(super) enum Chosen {
 }
 
 pub(super) struct Palette {
+    /// What the service offers, and that with every setting.
+    known: std::sync::Arc<search::Index>,
     pub(super) index: std::sync::Arc<search::Index>,
+    settings: Vec<search::Entry>,
     pub(super) query: String,
     pub(super) matched: Vec<usize>,
     pub(super) selected: usize,
@@ -102,8 +105,9 @@ impl Palette {
     /// Search a new index, unless it's the one already used or the palette
     /// shows something else.
     pub(super) fn use_index(&mut self, index: &std::sync::Arc<search::Index>) {
-        if !self.history && !self.only_items && !std::sync::Arc::ptr_eq(index, &self.index) {
-            self.index = index.clone();
+        if !self.history && !self.only_items && !std::sync::Arc::ptr_eq(index, &self.known) {
+            self.known = index.clone();
+            self.index = index.with(&self.settings).into();
             self.matched = self.index.search(&self.query);
         }
     }
@@ -186,6 +190,22 @@ impl Palette {
 }
 
 impl Desktop {
+    fn setting_entries(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<search::Entry> {
+        (self.named_settings(window, cx).into_iter())
+            .map(|(page, setting)| {
+                search::Entry::setting(
+                    setting.name.to_string(),
+                    page.label(),
+                    setting.section.to_string(),
+                )
+            })
+            .collect()
+    }
+
     pub(super) fn open_palette(
         &mut self,
         query: &str,
@@ -193,11 +213,17 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let index = self
+        let known = self
             .snapshot
             .search
             .clone()
             .unwrap_or_else(|| std::sync::Arc::new(search::Index::empty()));
+        let settings = if history {
+            Vec::new()
+        } else {
+            self.setting_entries(window, cx)
+        };
+        let index = std::sync::Arc::new(known.with(&settings));
         let matched = if history {
             (0..self.workspace.history.len()).rev().collect()
         } else {
@@ -212,7 +238,9 @@ impl Desktop {
             items
         };
         let mut palette = Palette {
+            known,
             index,
+            settings,
             query: query.into(),
             matched,
             selected: 0,
@@ -254,7 +282,9 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         let mut palette = Palette {
-            index: std::sync::Arc::new(search::Index::empty()),
+            known: Default::default(),
+            index: Default::default(),
+            settings: Vec::new(),
             query: String::new(),
             matched: Vec::new(),
             selected: 0,
@@ -388,7 +418,9 @@ mod tests {
 
     fn palette(titles: &[&str], index: Arc<search::Index>) -> Palette {
         Palette {
+            known: index.clone(),
             index,
+            settings: Vec::new(),
             query: String::new(),
             matched: Vec::new(),
             selected: 0,

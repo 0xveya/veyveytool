@@ -30,10 +30,13 @@ impl Desktop {
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> SettingsSection {
         let desktop = self.hotkeys.desktop_kind;
         let rows: Vec<_> = (0..self.hotkeys.config.entries.len())
-            .map(|index| self.hotkey_row(index, window, cx))
+            .map(|index| {
+                let name = self.hotkeys.config.entries[index].label();
+                (name, self.hotkey_row(index, window, cx))
+            })
             .collect();
         let some = !rows.is_empty();
         let mut section = SettingsSection::new("Global hotkeys");
@@ -62,14 +65,15 @@ impl Desktop {
                 .small(),
             );
         }
-        section = section
-            .action(
-                self.button("hotkey-add", "Add hotkey", Action::AddHotkey, true, cx)
-                    .small()
-                    .icon(icon("add"))
-                    .tooltip("Run a command from anywhere, even with the game focused"),
-            )
-            .children(rows);
+        section = section.action(
+            self.button("hotkey-add", "Add hotkey", Action::AddHotkey, true, cx)
+                .small()
+                .icon(icon("add"))
+                .tooltip("Run a command from anywhere, even with the game focused"),
+        );
+        for (name, line) in rows {
+            section = section.named(name, line);
+        }
         if some {
             section = section.setting(
                 "Flash the control when a hotkey runs",
@@ -121,9 +125,6 @@ impl Desktop {
             section = section.child(self.apply_hotkeys_row(desktop, cx));
         }
         section
-            .view()
-            .id("settings-global-hotkeys")
-            .into_any_element()
     }
 
     fn hotkey_row(
@@ -279,16 +280,17 @@ impl Desktop {
 
     pub(super) fn ds1_shortcuts_view(
         &mut self,
-        scroll: ScrollHandle,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> SettingsSection {
         use veyveytool_core::{
             ds1_practice::{Action as Practice, Preference},
             hotkey::SHORTCUTS,
         };
         let context = self.context();
-        let mut content = SettingsSection::new("Dark Souls Remastered shortcuts").setting(
+        let mut content = (SettingsSection::new("Dark Souls Remastered shortcuts")
+            .alias("DS1 shortcuts"))
+        .setting(
             "Run while the game is in front",
             scale::switch("ds1-shortcut-enable")
                 .accessibility_label("Run DS1 shortcuts while the game is in front")
@@ -349,7 +351,7 @@ impl Desktop {
                                     format!("copy-hotkey-{index}"),
                                     "terminal",
                                     "Copy CLI command",
-                                    Action::Go(Destination::Copy(search::cli(
+                                    Action::Go(Destination::Copy(veyveytool_core::search::cli(
                                         Game::DarkSouls1,
                                         name,
                                         argument,
@@ -375,7 +377,7 @@ impl Desktop {
                         ),
                     );
             }
-            content = content.child(line);
+            content = content.named(*title, line);
         }
         if self.hotkeys.desktop_kind == veyveytool_core::desktop_hotkeys::Desktop::Niri {
             content = content.child(row().gap_3().flex_wrap()
@@ -385,9 +387,6 @@ impl Desktop {
                     .tooltip("Installs one managed Niri include and keeps a backup. Existing desktop bindings take precedence. Reapply after edits; disabling global hotkeys takes effect immediately."))
                 .child(self.button("ds1-remove-hotkeys", "Remove Niri include", Action::Ds1Practice(Practice::ApplyNiri { remove: true }), self.practice.pending.is_none(), cx)));
         }
-        (content.view())
-            .id("settings-ds1-shortcuts")
-            .on_prepaint(self.settings_anchor("DS1 shortcuts", scroll, cx))
-            .into_any_element()
+        content
     }
 }

@@ -26,7 +26,7 @@ fn location_of(destination: &Destination, from: Location) -> Option<Location> {
     };
     Some(match destination {
         Destination::Tab(tab) => Location { tab: *tab, ..from },
-        Destination::Settings(_) => Location {
+        Destination::Settings(_) | Destination::Setting { .. } => Location {
             tab: Tab::Settings,
             ..from
         },
@@ -220,17 +220,7 @@ impl Desktop {
             }
             #[cfg(feature = "inspector")]
             Action::GameFolder(action) => self.folder_action(action, window, cx),
-            Action::SettingsPage(page) => {
-                if self.settings.page == page
-                    && let Some(scroll) = self.ui.scrolls.get(&format!("settings-{page:?}"))
-                {
-                    scroll.set_offset(point(px(0.), px(0.)));
-                }
-                self.settings.page = page;
-                self.save_settings_shown();
-                self.set_capture(None, cx);
-                self.hotkeys.capture_error = None;
-            }
+            Action::SettingsPage(page) => self.open_settings_page(page, cx),
             Action::Map(action) => return self.map_action(action, window, cx),
             #[cfg(feature = "viewer3d")]
             Action::Map3d(action) => return self.map3d_action(action, cx),
@@ -301,9 +291,10 @@ impl Desktop {
                 self.set_status("Copied CLI command".into(), false);
             }
             Destination::Settings(section) => {
-                self.settings.page = views::SettingsPage::with(section);
-                self.save_settings_shown();
-                self.settings.target = Some(section);
+                self.show_settings(views::SettingsPage::with(section), section.into());
+            }
+            Destination::Setting { page, section } => {
+                self.show_settings(views::SettingsPage::with(page), section.into());
             }
             Destination::EventLog => {
                 self.workspace.feature_mut().focused =

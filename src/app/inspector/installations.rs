@@ -278,14 +278,12 @@ impl Desktop {
 
     pub(in crate::app) fn game_folders_view(
         &mut self,
-        scroll: ScrollHandle,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> widgets::SettingsSection {
         self.ensure_installations(cx);
         let desktop = cx.entity();
         let edition = self.inspector.installations.edition;
         let chosen = edition;
-        let anchor = self.settings_anchor("Game folders", scroll, cx);
         let mut view = widgets::SettingsSection::new("Game folders")
             .action(
                 Button::new("folder-edition")
@@ -338,7 +336,8 @@ impl Desktop {
             let selected = self
                 .chosen_installation(install.edition)
                 .is_some_and(|chosen| chosen.id == install.id);
-            view = view.child(
+            view = view.found_by(
+                install.label.clone(),
                 column()
                     .gap_1()
                     .child(
@@ -427,10 +426,7 @@ impl Desktop {
                 .small(),
             );
         }
-        (view.view())
-            .id("settings-game-folders")
-            .on_prepaint(anchor)
-            .into_any_element()
+        view
     }
 
     pub(super) fn installation_selector(&self, title: Title, cx: &Context<Self>) -> AnyElement {

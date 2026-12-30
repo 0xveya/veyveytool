@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.7.6 — 2026-12-30
+
+### Added
+
+- Settings has a search, `Ctrl+F` or `/`. It goes through every page and shows
+  what it finds ready to change. Ctrl+K finds single settings as well.
+
 ## 0.7.5 — 2026-12-30
 
 ### Added
