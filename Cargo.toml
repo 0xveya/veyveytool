@@ -218,6 +218,10 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
+# Draws every frame on the CPU: a third of the work for 6 KB.
+[profile.setup.package.veyveytool-pane-canvas]
+opt-level = 2
+
 # GPUI layout, text shaping and painting are extremely slow without
 # optimizations; keep our own crates quick to rebuild but optimize dependencies
 # so `cargo run` stays responsive (60+ fps while dragging panes).

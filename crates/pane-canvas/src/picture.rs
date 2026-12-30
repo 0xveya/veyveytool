@@ -379,6 +379,7 @@ impl Canvas {
     fn paint(&mut self, shape: &Shape, area: Rect) {
         let mut line = vec![0f32; area.width() as usize];
         let left = area.left as usize;
+        let mut points = Points::default();
         for y in area.top as usize..area.bottom as usize {
             let row = y * self.width + left;
             let pixels = &mut self.pixels[row..row + line.len()];
@@ -411,7 +412,7 @@ impl Canvas {
                     blend(pixels, &line, parts(*color));
                 }
                 Shape::Shadow(blurred, color) => {
-                    shadow(&mut line, at, blurred, color.a);
+                    shadow(&mut line, at, blurred, color.a, &mut points);
                     blend(pixels, &line, parts(*color));
                 }
                 Shape::Image {
@@ -452,18 +453,29 @@ impl Canvas {
     }
 }
 
+/// Everything that moves is drawn anew for every frame, so this is in whole
+/// numbers: 1/256 for colors and 1/32768 for `alpha`.
+#[inline]
 fn mix(pixel: &mut u32, color: Parts, alpha: [f32; 3]) {
-    let part = |shift: u32, index: usize| {
-        let below = (*pixel >> shift & 0xff) as f32;
-        let mixed = below + (color[index] - below) * alpha[index] + 0.5;
-        (mixed as i32 as u32) << shift
-    };
-    *pixel = part(16, 0) | part(8, 1) | part(0, 2);
+    let mut mixed = 0;
+    for ((shift, color), alpha) in [16, 8, 0].into_iter().zip(color).zip(alpha) {
+        let below = (*pixel >> shift & 0xff) as i32;
+        let more = (color * 256.) as i32 - (below << 8);
+        let part = (below << 8) + ((more * (alpha * 32768.) as i32) >> 15);
+        mixed |= (((part + 128) >> 8) << shift) as u32;
+    }
+    *pixel = mixed;
 }
 
 fn blend(pixels: &mut [u32], line: &[f32], color: Parts) {
+    let mut opaque = 0;
+    mix(&mut opaque, color, [1.; 3]);
     for (pixel, alpha) in pixels.iter_mut().zip(line) {
-        mix(pixel, color, [*alpha; 3]);
+        if *alpha >= 1. {
+            *pixel = opaque;
+        } else if *alpha > 0. {
+            mix(pixel, color, [*alpha; 3]);
+        }
     }
 }
 
@@ -517,9 +529,23 @@ fn border(
     }
 }
 
+/// Points of a blur above and below a line of pixels, kept for the next line.
+#[derive(Default)]
+struct Points {
+    row: Option<i32>,
+    above: Vec<f32>,
+    below: Vec<f32>,
+}
+
 /// A blur is so smooth that a few points of it are enough, with straight lines
 /// in between.
-fn shadow(line: &mut [f32], (x, y): (f32, f32), blurred: &Blurred, alpha: f32) {
+fn shadow(
+    line: &mut [f32],
+    (x, y): (f32, f32),
+    blurred: &Blurred,
+    alpha: f32,
+    points: &mut Points,
+) {
     let middle = blurred.middle();
     let step = (blurred.sigma / 8.).floor().max(1.);
     if step == 1. {
@@ -528,27 +554,38 @@ fn shadow(line: &mut [f32], (x, y): (f32, f32), blurred: &Blurred, alpha: f32) {
         }
         return;
     }
-    let row = (y / step).floor();
-    let down = y / step - row;
-    let point = |column: f32| {
-        let x = column * step - middle.0;
-        let above = blurred.at(x, row * step - middle.1);
-        let below = blurred.at(x, (row + 1.) * step - middle.1);
-        alpha * (above + (below - above) * down)
+    let (row, first) = ((y / step).floor() as i32, (x / step).floor() as i32);
+    let last = ((x + line.len() as f32) / step).floor() as i32 + 1;
+    if points.row != Some(row) {
+        let points_of = |row: i32| {
+            let y = row as f32 * step - middle.1;
+            let across = (first..=last).map(|column| column as f32 * step - middle.0);
+            across.map(|x| alpha * blurred.at(x, y)).collect()
+        };
+        points.above = if points.row == Some(row - 1) {
+            std::mem::take(&mut points.below)
+        } else {
+            points_of(row)
+        };
+        points.below = points_of(row + 1);
+        points.row = Some(row);
+    }
+    let down = y / step - row as f32;
+    let mut across = points.above.iter().zip(&points.below);
+    let mut next = || {
+        let (above, below) = across.next().expect("one more than there are gaps");
+        above + (below - above) * down
     };
-    let mut index = 0;
-    let mut column = (x / step).floor();
-    let mut from = point(column);
-    while index < line.len() {
-        let to = point(column + 1.);
-        let start = (x + index as f32) / step - column;
-        let slope = (to - from) / step;
-        let count = ((1. - start) * step).ceil().max(1.) as usize;
-        let end = (index + count).min(line.len());
-        for (offset, value) in line[index..end].iter_mut().enumerate() {
-            *value = from + (to - from) * start + slope * offset as f32;
+    let (mut from, mut to) = (next(), next());
+    // Between the two.
+    let mut at = x / step - first as f32;
+    for value in line {
+        if at >= 1. {
+            at -= 1.;
+            (from, to) = (to, next());
         }
-        (index, column, from) = (end, column + 1., to);
+        *value = from + (to - from) * at;
+        at += 1. / step;
     }
 }
 
@@ -695,7 +732,7 @@ fn glyph(pixels: &mut [u32], covered: &[[u8; 3]], is_bgr: bool, color: Rgba) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Blurred, Canvas, Item, Mask, Shape, shadow};
+    use super::{Blurred, Canvas, Item, Mask, Points, Shape, shadow};
     use crate::color::{Background, rgb};
     use crate::geometry::Rect;
     use std::rc::Rc;
@@ -759,10 +796,11 @@ mod tests {
     fn a_wide_blur_is_close_to_the_exact_one() {
         let blurred = Blurred::new(Rect::new(150., 100., 282., 232.), 30., 70.);
         let middle = blurred.middle();
-        for y in 0..60 {
-            let y = y as f32 * 6. + 0.5;
+        let mut points = Points::default();
+        for y in 0..360 {
+            let y = y as f32 + 0.5;
             let mut line = [0.; 440];
-            shadow(&mut line, (0.5, y), &blurred, 0.28);
+            shadow(&mut line, (0.5, y), &blurred, 0.28, &mut points);
             for (x, value) in line.iter().enumerate() {
                 let exact = 0.28 * blurred.at(x as f32 + 0.5 - middle.0, y - middle.1);
                 assert!((value - exact).abs() < 0.4 / 255., "{x} {y}");
