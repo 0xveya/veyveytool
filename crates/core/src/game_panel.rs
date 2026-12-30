@@ -38,6 +38,7 @@ pub struct Line {
 pub struct Shown<A> {
     pub pages: Vec<Page<A>>,
     pub line: Option<Line>,
+    pub status: Vec<String>,
     pub colors: draw::Colors,
 }
 
@@ -176,7 +177,8 @@ impl<A: Clone> Worker<A> {
             let is_idle = !state.is_open
                 && self.open.is_none()
                 && self.letting_go.is_none()
-                && state.shown.line.is_none();
+                && state.shown.line.is_none()
+                && state.shown.status.is_empty();
             if is_idle {
                 if self.drawn.take().is_some() {
                     lock(&self.overlay).release(Layer::Panel);
@@ -191,10 +193,11 @@ impl<A: Clone> Worker<A> {
             }
             self.follow(&mut state);
             let line = state.shown.line.clone();
+            let entries = state.shown.status.clone();
             let colors = state.shown.colors;
             // The window never waits for the game.
             drop(state);
-            let event = self.tick(line.as_ref(), &colors);
+            let event = self.tick(line.as_ref(), &entries, &colors);
             if let Some(event) = event {
                 if matches!(event, Event::Closed | Event::Failed(_)) {
                     if let Event::Failed(problem) = &event
@@ -257,7 +260,12 @@ impl<A: Clone> Worker<A> {
         }
     }
 
-    fn tick(&mut self, line: Option<&Line>, colors: &draw::Colors) -> Option<Event<A>> {
+    fn tick(
+        &mut self,
+        line: Option<&Line>,
+        entries: &[String],
+        colors: &draw::Colors,
+    ) -> Option<Event<A>> {
         let mut overlay = lock(&self.overlay);
         let Some(status) = overlay.render_status() else {
             let problem = overlay.problem().map(ToOwned::to_owned);
@@ -283,7 +291,11 @@ impl<A: Clone> Worker<A> {
                 )));
             }
         }
-        let sample = overlay.sample(Layer::Panel);
+        let sample = if self.open.is_some() || self.letting_go.is_some() {
+            overlay.sample(Layer::Panel)
+        } else {
+            None
+        };
         if let Some(since) = self.letting_go {
             let is_held = sample.is_some_and(|(input, _)| Keys::is_held(&input));
             if !is_held || since.elapsed() > LET_GO {
@@ -333,6 +345,7 @@ impl<A: Clone> Worker<A> {
                 colors,
             );
         }
+        draw::status(&mut frame, display, entries, colors);
         let bytes = frame.encode();
         let is_due = (self.drawn.as_ref())
             .is_none_or(|(last, at)| *last != bytes || at.elapsed() >= KEEPALIVE);
@@ -352,6 +365,7 @@ mod tests {
         let shown = Shown {
             pages: Vec::new(),
             line: None,
+            status: Vec::new(),
             colors: (&veyveytool_theme::Theme::default().palette()).into(),
         };
         let (panel, _events) = GamePanel::<()>::start(Game::DarkSouls2, shown).unwrap();

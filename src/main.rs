@@ -6,6 +6,7 @@ mod app;
 mod import;
 mod import_cli;
 mod saves_cli;
+mod status_code;
 #[cfg(feature = "inspector")]
 mod tools;
 mod update_cli;
@@ -57,6 +58,8 @@ struct Open {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Read the practice tools shown in a V1 status code.
+    Decode { code: String },
     /// Open the app.
     Open(Open),
     /// Run a practice command, for example from a desktop hotkey.
@@ -263,6 +266,14 @@ fn main() -> anyhow::Result<()> {
         Some(Command::Hotkeys {
             action: HotkeysCommand::Listen,
         }) => veyveytool_core::desktop_hotkeys::listen_blocking(),
+        Some(Command::Decode { code }) => {
+            let (game, entries) = status_code::read(&code).map_err(anyhow::Error::msg)?;
+            println!("{game}");
+            for (name, state) in entries {
+                println!("{name}  {state}");
+            }
+            Ok(())
+        }
         Some(Command::Agent { step }) => agent(step),
         #[cfg(feature = "unpacker")]
         Some(Command::Unpack { action }) => {

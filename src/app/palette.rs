@@ -33,6 +33,7 @@ pub(super) struct Palette {
     pub(super) history: bool,
     /// Extra rows shown before index results.
     pub(super) items: Vec<PickItem>,
+    decoded: usize,
     pub(super) picked: Vec<usize>,
     /// Ranks `items`, once something is typed.
     pub(super) finder: Option<veyveytool_fuzzy::Finder>,
@@ -113,6 +114,37 @@ impl Palette {
     }
 
     pub(super) fn pick(&mut self) {
+        self.items
+            .truncate(self.items.len().saturating_sub(self.decoded));
+        self.decoded = 0;
+        if !self.only_items
+            && !self.history
+            && self
+                .query
+                .trim()
+                .starts_with(veyveytool_status_code::PREFIX)
+        {
+            let start = self.items.len();
+            let row = |title: String, detail: String| PickItem {
+                title,
+                detail,
+                action: Action::ClosePalette,
+                game: None,
+            };
+            const WHAT: &str = "Practice status";
+            match crate::status_code::read(&self.query) {
+                Ok((game, entries)) => {
+                    self.items.push(row(game, WHAT.into()));
+                    let entries = entries.into_iter();
+                    (self.items).extend(entries.map(|(name, state)| row(name, state.into())));
+                }
+                Err(problem) => self.items.push(row(problem.into(), WHAT.into())),
+            }
+            self.decoded = self.items.len() - start;
+            self.picked = (start..self.items.len()).collect();
+            self.matched.clear();
+            return;
+        }
         // `@game` narrows rows to a game, the same syntax as Ctrl+K.
         let typed = self.query.clone();
         let (games, words): (Vec<_>, Vec<_>) = typed
@@ -247,6 +279,7 @@ impl Desktop {
             history,
             items,
             picked: Vec::new(),
+            decoded: 0,
             finder: None,
             only_items: false,
             placeholder: "Search features, games, commands, workspaces, saves…",
@@ -291,6 +324,7 @@ impl Desktop {
             history: false,
             items,
             picked: Vec::new(),
+            decoded: 0,
             finder: None,
             only_items: true,
             placeholder,
@@ -434,6 +468,7 @@ mod tests {
                 })
                 .collect(),
             picked: Vec::new(),
+            decoded: 0,
             finder: None,
             only_items: false,
             placeholder: "",

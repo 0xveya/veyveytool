@@ -8364,6 +8364,7 @@ dependencies = [
  "veyveytool-simulation",
  "veyveytool-storage",
  "veyveytool-stream",
+ "veyveytool-status-code",
  "veyveytool-theme",
  "veyveytool-thumbnails",
  "veyveytool-unpacker",
@@ -9172,6 +9173,14 @@ dependencies = [
  "rayon",
  "texture2ddecoder",
  "veyveytool-formats",
+]
+
+[[package]]
+name = "veyveytool-status-code"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "crc32fast",
 ]
 
 [[package]]

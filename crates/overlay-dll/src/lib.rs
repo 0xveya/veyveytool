@@ -329,6 +329,16 @@ impl Overlay {
                 state.flags |= p::INPUT_FOREGROUND;
             }
         }
+        if control & p::CONTROL_SAMPLE_INPUT == 0 {
+            let module = HINSTANCE(self.module as _);
+            self.mouse.follow(module, false);
+            self.blocker.block(module, 0);
+            self.last_cursor = None;
+            write_input(&mut self.input_seq, &state, |offset, bytes| {
+                write(p::INPUT_OFFSET + offset, bytes)
+            });
+            return;
+        }
         let cursor = io.mouse_pos;
         let cursor = (cursor[0].is_finite() && cursor[0] > -1e6).then_some(cursor);
         state.cursor = cursor.unwrap_or([-1., -1.]);
@@ -360,23 +370,21 @@ impl Overlay {
             WHEEL.swap(0, Ordering::Relaxed) as f32 / 120.,
             HWHEEL.swap(0, Ordering::Relaxed) as f32 / 120.,
         ];
-        if control & p::CONTROL_SAMPLE_INPUT != 0 {
-            state.flags |= p::INPUT_SAMPLED;
-            for vk in 1..=254u8 {
-                // SAFETY: plain call.
-                let held = block::unblocked(|| unsafe { GetAsyncKeyState(vk as i32) });
-                if held as u16 & 0x8000 != 0 {
-                    state.set_key(vk, true);
-                }
+        state.flags |= p::INPUT_SAMPLED;
+        for vk in 1..=254u8 {
+            // SAFETY: plain call.
+            let held = block::unblocked(|| unsafe { GetAsyncKeyState(vk as i32) });
+            if held as u16 & 0x8000 != 0 {
+                state.set_key(vk, true);
             }
-            // VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2.
-            for (bit, vk) in [1u8, 2, 4, 5, 6].into_iter().enumerate() {
-                if state.key(vk) {
-                    state.mouse_buttons |= 1 << bit;
-                }
-            }
-            state.pad = self.sample_pad();
         }
+        // VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2.
+        for (bit, vk) in [1u8, 2, 4, 5, 6].into_iter().enumerate() {
+            if state.key(vk) {
+                state.mouse_buttons |= 1 << bit;
+            }
+        }
+        state.pad = self.sample_pad();
         write_input(&mut self.input_seq, &state, |offset, bytes| {
             write(p::INPUT_OFFSET + offset, bytes)
         });
@@ -542,6 +550,9 @@ impl ImguiRenderLoop for Overlay {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> hudhook::BeforeWndProc {
+        if read_u32(header::CONTROL) & p::CONTROL_SAMPLE_INPUT == 0 {
+            return hudhook::BeforeWndProc::Continue;
+        }
         match umsg {
             WM_INPUT => {
                 let mut data = RAWINPUT::default();

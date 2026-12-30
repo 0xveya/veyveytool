@@ -128,6 +128,8 @@ impl Desktop {
                                     });
                                 },
                             );
+                            #[cfg(feature = "overlay")]
+                            Desktop::observe_panel_window(desktop.downgrade(), window);
                             let active = cx.observe_window_activation(
                                 window,
                                 |this: &mut PaneWindow, window, cx| {

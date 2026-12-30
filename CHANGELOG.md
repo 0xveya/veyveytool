@@ -4,6 +4,14 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.7.9 — 2026-12-31
+
+### Added
+
+- The game shows active practice changes and which viewers are in view,
+  in the background or minimized. Paste the short code into Ctrl+K or run
+  `veyveytool decode` with it to read the list from a screenshot.
+
 ## 0.7.8 — 2026-12-31
 
 ### Changed

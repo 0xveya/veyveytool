@@ -477,3 +477,48 @@ pub fn line(
         x -= width + gap;
     }
 }
+
+/// Draw last, including while the interactive panel is open.
+pub fn status(frame: &mut Frame, display: [f32; 2], entries: &[String], colors: &Colors) {
+    let Some((code, rows)) = entries.split_last() else {
+        return;
+    };
+    let size = (display[1] / 60.).clamp(16., 32.);
+    let pad = size * 0.65;
+    let step = size * 1.35;
+    let per_column = ((display[1] - pad * 4.) / step - 1.).max(1.) as usize;
+    let width = rows
+        .iter()
+        .map(|text| width_of(text, size))
+        .fold(0., f32::max)
+        + pad * 2.;
+    let columns = rows.len().div_ceil(per_column).max(1);
+    let width = width.min((display[0] - pad * 2.) / columns as f32);
+    let total = (width * columns as f32)
+        .max(width_of(code, size) + pad * 2.)
+        .min(display[0] - pad * 2.);
+    let height = step * (rows.len().min(per_column) + 1) as f32 + 2. * pad;
+    let x = display[0] - total - pad;
+    let y = display[1] - height - pad;
+    frame.fill_rect([x, y], [x + total, y + height], colors.back, ROUND);
+    for (i, text) in rows.iter().enumerate() {
+        let at = [
+            x + pad + (i / per_column) as f32 * width,
+            y + pad + (i % per_column) as f32 * step,
+        ];
+        frame.text_with(
+            at,
+            &cut(text, size, width - 2. * pad),
+            colors.ink,
+            size,
+            p::PLAIN,
+        );
+    }
+    frame.text_with(
+        [x + pad, y + height - pad - step],
+        code,
+        colors.accent,
+        size,
+        p::PLAIN,
+    );
+}

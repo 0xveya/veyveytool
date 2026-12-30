@@ -159,7 +159,7 @@ impl CameraOverlay {
             Some(Device::Gamepad) => p::CONTROL_BLOCK_GAMEPAD,
             Some(Device::Both) => BLOCK_ALL,
         };
-        lock(&self.overlay).block(Layer::Camera, flags);
+        lock(&self.overlay).block(Layer::Camera, flags | p::CONTROL_SAMPLE_INPUT);
     }
 
     /// Add the game window's keyboard and mouse to `input`, which has the pad.

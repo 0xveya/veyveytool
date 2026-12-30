@@ -215,9 +215,9 @@ impl Resize {
     }
 }
 pub(super) struct Detached {
-    context: FeatureContext,
-    pane: Pane,
-    handle: AnyWindowHandle,
+    pub(super) context: FeatureContext,
+    pub(super) pane: Pane,
+    pub(super) handle: AnyWindowHandle,
     size: Size<Pixels>,
     position: Option<Point<Pixels>>,
 }

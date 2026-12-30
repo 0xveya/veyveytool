@@ -1,5 +1,7 @@
 //! The pages of the panel, filled from what the app knows.
 use super::{saves::runs::summary, *};
+#[path = "status.rs"]
+mod status;
 use veyveytool_core::{
     game::Command,
     game_panel::{Button, Event, GamePanel, Line, Page, Row, Shown},
@@ -60,6 +62,7 @@ pub(in crate::app) struct PanelState {
     panel: Option<(Game, GamePanel<Act>)>,
     /// It was opened, and the library may still be at another game.
     wants_saves: bool,
+    pub(in crate::app) hidden: std::collections::HashSet<gpui::WindowId>,
 }
 
 fn button(label: &str, action: Act) -> Button<Act> {
@@ -271,6 +274,7 @@ impl Desktop {
                 Vec::new()
             },
             line: line(at, self.hits.preferences),
+            status: self.practice_status(game),
             colors: (&self.ui.look.themes.current().palette()).into(),
         }
     }
@@ -315,7 +319,7 @@ impl Desktop {
         match &self.game_panel.panel {
             Some((_, panel)) => panel.show(shown),
             // Nothing is loaded into a game that isn't asked for.
-            None if shown.line.is_some() => {
+            None if shown.line.is_some() || !shown.status.is_empty() => {
                 if let Err(problem) = self.start_panel(game, shown, cx) {
                     self.set_status(problem, true);
                 }

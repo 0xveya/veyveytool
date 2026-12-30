@@ -60,6 +60,7 @@ name = "build_skin"
 required-features = ["inspector"]
 
 [dependencies]
+veyveytool-status-code = { path = "crates/status-code" }
 anyhow = "1"
 clap = { version = "4.6", features = ["derive"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net"] }
@@ -183,6 +184,7 @@ members = [
     "crates/pane-canvas",
     "crates/pane-system",
     "crates/pane",
+    "crates/status-code",
     "crates/vim",
     "crates/vim-lua",
     "crates/grep",

@@ -94,7 +94,7 @@ impl GameOverlay {
             link: Link::Idle(None),
             status: "Not loaded".into(),
             layers: Default::default(),
-            control: p::CONTROL_SAMPLE_INPUT,
+            control: 0,
             beat: None,
         }
     }
@@ -242,8 +242,11 @@ impl GameOverlay {
     pub fn block(&mut self, layer: Layer, flags: u32) {
         self.layers[layer as usize].blocks = flags;
         let blocks = (self.layers.iter()).fold(0, |all, layer| all | layer.blocks);
-        // Always sampled, so that keys can turn things on again.
-        let control = blocks | p::CONTROL_SAMPLE_INPUT;
+        let control = if blocks == 0 {
+            0
+        } else {
+            blocks | p::CONTROL_SAMPLE_INPUT
+        };
         if control == self.control {
             return;
         }
@@ -261,7 +264,7 @@ impl GameOverlay {
     /// Whether no layer above takes the input.
     pub fn is_free(&self, layer: Layer) -> bool {
         let above = &self.layers[layer as usize + 1..];
-        above.iter().all(|above| above.blocks == 0)
+        above.iter().all(|above| above.blocks & BLOCK_ALL == 0)
     }
 
     /// What the game's window sees of keyboard, mouse and pad, and whether
@@ -378,6 +381,6 @@ mod tests {
             p::CONTROL_BLOCK_MOUSE | p::CONTROL_SAMPLE_INPUT
         );
         overlay.release(Layer::Camera);
-        assert_eq!(overlay.control, p::CONTROL_SAMPLE_INPUT);
+        assert_eq!(overlay.control, 0);
     }
 }

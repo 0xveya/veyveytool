@@ -194,6 +194,8 @@ impl Launch {
             window.focus(&this.ui.focus, cx);
         })
         .detach();
+        #[cfg(feature = "overlay")]
+        Desktop::observe_panel_window(cx.weak_entity(), window);
         cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.save_settings_shown();
