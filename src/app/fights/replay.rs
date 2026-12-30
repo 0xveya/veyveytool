@@ -181,6 +181,14 @@ impl FightsState {
         self.film.is_shown() && self.single().is_some_and(has_any)
     }
 
+    /// Which fight something was in, and when on its clock.
+    pub(super) fn when_in(&self, fight: i64, at: Ticks) -> Option<String> {
+        let mut entries = self.book.as_ref()?.entries.iter();
+        let entry = entries.find(|entry| entry.id == fight)?;
+        let time = clock(entry.played(at));
+        Some(format!("Fight {} at {time}", entry.number))
+    }
+
     /// A fight of which it is known where everyone was.
     fn recorded(&self, fight: i64) -> Option<&Entry> {
         let mut entries = self.book.as_ref()?.entries.iter();
@@ -391,12 +399,10 @@ impl Desktop {
     ) -> Option<Div> {
         let replay = self.fights.film.replay.as_ref()?;
         let (place, count) = (replay.place, replay.tries.len());
-        let entry = self.fights.recorded(replay.wanted().fight);
-        let about = entry.map(|entry| {
-            let shown = replay.shown().map(|take| take.recap.begun);
-            let when = shown.map_or(String::new(), |at| format!(" at {}", clock(at)));
-            format!("Fight {}{when}", entry.number)
-        });
+        let about = match &replay.read {
+            Some((which, Ok(take))) => self.fights.when_in(which.fight, take.recap.begun),
+            _ => None,
+        };
         let wanted = replay.wanted();
         let moment = Moment {
             fight: wanted.fight,

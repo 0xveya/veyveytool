@@ -848,9 +848,7 @@ impl Desktop {
                 (combo.fight, attacks.first()?.zero)
             }
         };
-        let mut entries = self.fights.book.as_ref()?.entries.iter();
-        let entry = entries.find(|entry| entry.id == fight)?;
-        Some(format!("Fight {} at {}", entry.number, clock(zero)))
+        self.fights.when_in(fight, zero)
     }
 
     /// A map as high as the 3D beside it, at some time of what that shows. `compared` is over

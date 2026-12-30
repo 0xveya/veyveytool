@@ -158,8 +158,8 @@ impl Desktop {
         let other = replay.other()?;
         let compared = replay.compared.as_ref()?;
         let (place, count) = (compared.place, compared.others.len());
-        let number = self.fights.recorded(other.attacked.fight)?.number;
-        let about = format!("Fight {number} at {}", clock(other.attacked.zero));
+        let attacked = other.attacked;
+        let about = self.fights.when_in(attacked.fight, attacked.zero)?;
         let step = |id: &'static str, name: &'static str, by, enabled| {
             let action = Action::Fights(Edit::Film(film::Change::Compare(by)));
             let button = self.icon_button(id, "chevron", name, action, enabled, cx);
