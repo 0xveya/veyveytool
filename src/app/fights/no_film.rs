@@ -23,6 +23,8 @@ impl Film {
 
 impl FightsState {
     pub(super) fn replay_on(&mut self) {}
+
+    pub(super) fn renew_replay(&mut self) {}
 }
 
 impl Desktop {

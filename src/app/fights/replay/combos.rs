@@ -74,6 +74,7 @@ impl FightsState {
             self.film.replay = (!tries.is_empty()).then(|| Replay {
                 tries,
                 place: shown.unwrap_or(0),
+                is_chosen: false,
                 is_reading: before.as_ref().is_some_and(|before| before.is_reading),
                 read: before.and_then(|before| before.read),
                 compared: None,

@@ -101,6 +101,7 @@ impl FightsState {
     /// Shows new numbers.
     pub(super) fn take_lists(&mut self, lists: Vec<Attacks>) {
         self.lists = Some(Arc::new(lists));
+        self.renew_replay();
         self.find_act();
     }
 

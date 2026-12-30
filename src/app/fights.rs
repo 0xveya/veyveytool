@@ -1144,7 +1144,7 @@ mod tests {
     use veyveytool_core::fights::attacks::combos::{Came, Combo, Combos};
     use veyveytool_storage::FoughtBoss;
 
-    fn invented() -> Book {
+    pub(super) fn invented() -> Book {
         let folder = tempfile::tempdir().unwrap();
         let fights = Fights::open(folder.path()).unwrap();
         veyveytool_core::fights::sample::invent(&fights, 1_800_000_000_000).unwrap();

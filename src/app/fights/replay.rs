@@ -44,6 +44,8 @@ fn seconds(from: Ticks, until: Ticks) -> f32 {
 pub(super) struct Replay {
     tries: Vec<Recorded>,
     place: usize,
+    /// Whether they are those that are chosen in the table.
+    is_chosen: bool,
     /// The one that was read last, which stays until the next one is there.
     read: Option<(Recorded, Result<Arc<Take>, String>)>,
     is_reading: bool,
@@ -192,6 +194,7 @@ impl FightsState {
         let Some(attack) = self.single() else {
             return false;
         };
+        let is_chosen = *tries == self.chosen_tries();
         let tries = tries.iter().rev().filter_map(|&(during, until)| {
             let one = attack.during(during);
             self.recorded(one.fight)?;
@@ -213,6 +216,7 @@ impl FightsState {
         self.film.replay = Some(Replay {
             tries,
             place: place.unwrap_or(0),
+            is_chosen,
             is_reading: before.as_ref().is_some_and(|before| before.is_reading),
             read: before.and_then(|before| before.read),
             compared: None,
@@ -227,6 +231,41 @@ impl FightsState {
     /// Goes on with what was chosen now, if something is replayed.
     pub(super) fn replay_on(&mut self) {
         if self.film.replay.is_some() && !self.replay_chosen() {
+            self.film.leave_replay();
+        }
+    }
+
+    /// Goes on with the same tries of an attack in new lists, together with those that are
+    /// chosen now.
+    pub(super) fn renew_replay(&mut self) {
+        // Combos are found again when they are drawn.
+        let replay = self.film.replay.as_ref();
+        let Some(replay) = replay.filter(|_| self.film.combos.is_none()) else {
+            return;
+        };
+        let still = self.single().map(|attack| {
+            let during = |which: &Recorded| {
+                let is_it = |one: &Try| {
+                    (one.fight, one.place, one.nth) == (which.fight, which.place, which.nth)
+                };
+                let came = attack.tries.iter().position(is_it).map(During::Try);
+                came.or_else(|| attack.broken.iter().position(is_it).map(During::Broken))
+            };
+            let shown = during(&replay.wanted());
+            let chosen = replay.is_chosen.then(|| self.chosen_tries());
+            // Another row can be the chosen one now.
+            let has_it = |tries: &Tries| {
+                shown.is_none_or(|shown| tries.iter().any(|(during, _)| *during == shown))
+            };
+            let same = || {
+                // The newest one is the first of them.
+                let tries = replay.tries.iter().rev();
+                let tries = tries.filter_map(|which| Some((during(which)?, which.until)));
+                tries.collect()
+            };
+            (chosen.filter(has_it).unwrap_or_else(same), shown)
+        });
+        if !still.is_some_and(|(tries, shown)| self.replay(&tries, shown)) {
             self.film.leave_replay();
         }
     }
@@ -530,5 +569,57 @@ impl Desktop {
         marks.extend(titles);
         marks.extend(hits);
         marks
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{During, FightsState, Recorded, Tries};
+    use crate::app::fights::tests::invented;
+    use std::collections::HashMap;
+    use veyveytool_core::fights::attacks;
+
+    /// All but the last few fights of a boss, in all of which it is known where everyone was.
+    fn show(state: &mut FightsState, without: usize) {
+        let mut book = invented();
+        book.entries.truncate(book.entries.len() - without);
+        for entry in &mut book.entries {
+            entry.movement = Some(1);
+        }
+        let scope = state.scope(&book);
+        let (lists, _) = attacks::list(&book, &scope, &HashMap::new(), &[]);
+        state.take_book(book, Vec::new());
+        state.take_lists(lists);
+    }
+
+    fn replayed(state: &FightsState) -> Option<(Recorded, usize)> {
+        let replay = state.film.replay.as_ref()?;
+        Some((replay.wanted(), replay.tries.len()))
+    }
+
+    #[test]
+    fn a_replay_goes_on_when_another_fight_came() {
+        let mut state = FightsState::default();
+        show(&mut state, 5);
+        // What is chosen has the new tries too.
+        let chosen = state.chosen_tries();
+        assert!(state.replay(&chosen, None));
+        state.film.step_replay(1);
+        let (shown, count) = replayed(&state).unwrap();
+        show(&mut state, 0);
+        let (still, now) = replayed(&state).unwrap();
+        assert_eq!(still, shown);
+        assert!(now > count);
+        // Others stay the same ones.
+        let picked: Tries = vec![(During::Try(0), 0), (During::Try(1), 0)];
+        assert!(state.replay(&picked, Some(During::Try(0))));
+        let before = replayed(&state);
+        show(&mut state, 5);
+        assert_eq!(replayed(&state), before);
+        // One without any of them.
+        state.single = Some(1);
+        state.lists = Some(Vec::new().into());
+        state.renew_replay();
+        assert_eq!(replayed(&state), None);
     }
 }
