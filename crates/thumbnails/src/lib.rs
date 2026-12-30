@@ -15,7 +15,7 @@ use veyveytool_inspector::model::{
 use veyveytool_inspector::{Catalog, Category, Enemy, EnemyData};
 
 use swing::{Attacks, Canvas};
-pub use swing::{Blade, HOT, Sweep, blades, steps, sweeps};
+pub use swing::{Blade, Sweep, blades, recolor, steps, sweeps};
 
 /// Bump when rendering, framing, resolution, the background or the way that projectiles fly
 /// changes.

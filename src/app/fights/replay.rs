@@ -4,7 +4,7 @@ use super::{
     film::Film,
     map::Leg,
     replies::{Tries, tries_of},
-    single::{BLOW, hit_mark, stretch},
+    single::{hit_mark, stretch},
     strats::{Moment, Spot},
     *,
 };
@@ -159,20 +159,17 @@ impl Replay {
         overlay: &mut Overlay,
     ) -> Option<Pose> {
         let take = self.shown()?;
-        let color = |color: u32| {
-            let [_, r, g, b] = color.to_be_bytes();
-            [r, g, b]
-        };
         let colors = Colors {
-            player: color(ACCENT.get()),
-            hurt: color(BAD.get()),
+            player: ACCENT.bytes(),
+            hurt: BAD.bytes(),
+            hits: ATTACK.bytes(),
         };
         let at = take.recap.from + (time * SECOND) as Ticks;
         let pose = take.scene.show(at, &take.recap, &colors, overlay);
         overlay.ghost = None;
         let mut versions = take.scene.versions.iter();
         if let Some(version) = versions.find(|one| Some(one.number) == against) {
-            version.show(at, color(INFO.get()), &pose.root, overlay);
+            version.show(at, INFO.bytes(), &pose.root, overlay);
         }
         Some(pose)
     }
@@ -573,7 +570,7 @@ impl Desktop {
         let blows = recap.attacks.iter().flat_map(|one| &one.blows);
         for (from, until) in blows {
             let blow = stretch(place(*from, *until)).top(dp(2.)).h(dp(20.));
-            marks.push(blow.bg(rgba((BLOW << 8) | 0xb0)).into_any_element());
+            marks.push(blow.bg(ATTACK.alpha(0xb0)).into_any_element());
         }
         let mut did = |id: (&'static str, usize), top: f32, what: What, when, color: &Shade| {
             let mark = match what.doing.is_timed() {

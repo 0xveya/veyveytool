@@ -2,12 +2,24 @@
 use super::*;
 use std::{cell::RefCell, collections::VecDeque, rc::Rc, time::Instant};
 use veyveytool_inspector::Enemy;
-use veyveytool_thumbnails::{Key, Moment, Source, Status, Thumbnail, Worker, representative};
+use veyveytool_theme::Color;
+use veyveytool_thumbnails::{
+    Key, Moment, Source, Status, Thumbnail, Worker, recolor, representative,
+};
 
 /// A picture in every size, the largest first, each half as wide and high as the one
 /// before. Shrinking the large one while painting would skip most of its pixels.
 type Sizes = Vec<Arc<RenderImage>>;
-type Images = Rc<RefCell<VecDeque<(Key, Sizes, [u32; 4])>>>;
+type Images = Rc<RefCell<VecDeque<Picture>>>;
+
+struct Picture {
+    key: Key,
+    /// The color of what hits, if there is such a thing in it.
+    color: Option<[u8; 3]>,
+    sizes: Sizes,
+    subject: [u32; 4],
+}
+
 /// The smallest is still larger than a picture in a list.
 const SIZES: usize = 3;
 const CAPACITY: usize = 256;
@@ -81,7 +93,7 @@ fn live_image(
     let frame = worker.play(playing.key.clone(), catalog.clone(), elapsed)?;
     playing.started.get_or_insert_with(Instant::now);
     let new = (playing.shown.as_ref()).is_none_or(|(shown, _)| !Arc::ptr_eq(shown, &frame));
-    if new && let Some(sizes) = sizes_of(&frame) {
+    if new && let Some(sizes) = sizes_of(&frame, color_in(&playing.key)) {
         let old = playing.shown.replace((frame, sizes));
         if let Some((_, old)) = old {
             forget(old, window);
@@ -117,9 +129,23 @@ fn sizes(largest: image::RgbaImage) -> Sizes {
         .collect()
 }
 
-fn sizes_of(thumbnail: &Thumbnail) -> Option<Sizes> {
+/// The color of what hits, for a picture that shows it. The pictures are dark in
+/// every theme, where the one for a light panel would be hard to see.
+fn color_in(key: &Key) -> Option<[u8; 3]> {
+    key.attack?;
+    let [r, g, b] = veyveytool_thumbnails::BACKGROUND;
+    let back = Color(u32::from_be_bytes([0, r, g, b]));
+    let [_, r, g, b] = (Color(ATTACK.get()).readable_on(back, 4.5).0).to_be_bytes();
+    Some([r, g, b])
+}
+
+fn sizes_of(thumbnail: &Thumbnail, color: Option<[u8; 3]>) -> Option<Sizes> {
     let Thumbnail { width, height, .. } = *thumbnail;
-    image::RgbaImage::from_raw(width, height, thumbnail.bgra.clone()).map(sizes)
+    let mut bgra = thumbnail.bgra.clone();
+    if let Some(color) = color {
+        recolor(&mut bgra, color);
+    }
+    image::RgbaImage::from_raw(width, height, bgra).map(sizes)
 }
 
 /// The smallest size that still has a pixel for each of `width` on the screen, or
@@ -131,29 +157,39 @@ fn fitting(sizes: &Sizes, width: f32) -> Option<Arc<RenderImage>> {
 }
 
 fn cached_image(
-    images: &mut VecDeque<(Key, Sizes, [u32; 4])>,
+    images: &mut VecDeque<Picture>,
     key: &Key,
     worker: &Worker,
     source: &Source,
     window: &mut Window,
 ) -> Option<(Sizes, [u32; 4])> {
-    if let Some(i) = images.iter().position(|(k, _, _)| k == key) {
-        let entry = images.remove(i)?;
-        let found = (entry.1.clone(), entry.2);
-        images.push_back(entry);
-        return Some(found);
+    let color = color_in(key);
+    if let Some(i) = images.iter().position(|picture| picture.key == *key) {
+        let picture = images.remove(i)?;
+        if picture.color == color {
+            let found = (picture.sizes.clone(), picture.subject);
+            images.push_back(picture);
+            return Some(found);
+        }
+        forget(picture.sizes, window);
     }
     let Status::Ready(thumbnail) = worker.request(key.clone(), source.clone()) else {
         return None;
     };
-    let sizes = sizes_of(&thumbnail)?;
-    images.push_back((key.clone(), sizes.clone(), thumbnail.subject));
+    let sizes = sizes_of(&thumbnail, color)?;
+    let subject = thumbnail.subject;
+    images.push_back(Picture {
+        key: key.clone(),
+        color,
+        sizes: sizes.clone(),
+        subject,
+    });
     if images.len() > CAPACITY
-        && let Some((_, old, _)) = images.pop_front()
+        && let Some(old) = images.pop_front()
     {
-        forget(old, window);
+        forget(old.sizes, window);
     }
-    Some((sizes, thumbnail.subject))
+    Some((sizes, subject))
 }
 
 #[derive(Default)]

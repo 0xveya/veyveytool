@@ -10,7 +10,26 @@ use veyveytool_inspector::{Catalog, EnemyData, Event, FirstHit};
 use crate::{BACKGROUND, share_of_body};
 
 /// What hits, in RGB.
-pub const HOT: [u8; 3] = [255, 150, 60];
+const HOT: [u8; 3] = [255, 150, 60];
+
+/// Gives what hits another color in a picture where all else is grey.
+pub fn recolor(bgra: &mut [u8], color: [u8; 3]) {
+    if color == HOT {
+        return;
+    }
+    let [red, _, blue] = HOT.map(f32::from);
+    let changes: [f32; 3] =
+        std::array::from_fn(|place| f32::from(color[place]) - f32::from(HOT[place]));
+    for pixel in bgra.as_chunks_mut::<4>().0 {
+        // Only that has more red than blue.
+        let heat = (f32::from(pixel[2]) - f32::from(pixel[0])) / (red - blue);
+        if heat > 0. {
+            for (value, change) in pixel[..3].iter_mut().rev().zip(changes) {
+                *value = (f32::from(*value) + change * heat).round() as u8;
+            }
+        }
+    }
+}
 /// How bright the body is on average, at least. It has no colors, so that they stay for
 /// what hits.
 const BRIGHT: f32 = 100.;
@@ -624,5 +643,20 @@ mod tests {
         let [blue, _, red, _] = pixel(46, 10).unwrap();
         assert!(red > 100 && blue < 60, "swept above the middle");
         assert_eq!(pixel(80, 10).unwrap(), [b, g, r, 255]);
+    }
+
+    #[test]
+    fn what_hits_can_have_another_color() {
+        let [r, g, b] = BACKGROUND;
+        let mut picture = [[60, 150, 255, 255], [80, 80, 80, 255], [b, g, r, 255]].concat();
+        // Half of it over grey.
+        picture.extend([70, 115, 168, 255]);
+        let before = picture.clone();
+        recolor(&mut picture, HOT);
+        assert_eq!(picture, before);
+        recolor(&mut picture, [0, 100, 200]);
+        assert_eq!(picture[..4], [200, 100, 0, 255]);
+        assert_eq!(picture[4..12], before[4..12]);
+        assert_eq!(picture[12..], [140, 90, 40, 255]);
     }
 }

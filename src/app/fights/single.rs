@@ -25,8 +25,6 @@ const SORTS: [(Sort, &str); 4] = [
 const LIST: std::ops::RangeInclusive<f32> = 300. ..=420.;
 /// Where the list is at least this wide, its pictures are larger and it has percentages.
 const ROOMY: f32 = 380.;
-/// The weapon has this color in the pictures.
-pub(super) const BLOW: u32 = 0xff_963c;
 /// How wide the numbers of what the player did are.
 const TRIES: f32 = 44.;
 const HITS: f32 = 52.;
@@ -106,7 +104,7 @@ pub(super) fn blow_marks(attack: &Single) -> impl Iterator<Item = Stateful<Div>>
                 false => format!("Hits at {from:.2} s"),
             };
             let shape = stretch(scale?.place(from, until))
-                .bg(rgb(BLOW))
+                .bg(ATTACK.rgb())
                 // Those right after each other stay apart.
                 .border_l_1()
                 .border_color(BG.rgb())
@@ -702,9 +700,9 @@ impl Desktop {
         // The blow that something is about stands out.
         let blows = |about: usize| {
             stretches(&attack.blows).filter_map(move |(place, (from, until))| {
-                let color = if about == place { 0x8c } else { 0x38 };
+                let strength = if about == place { 0x8c } else { 0x38 };
                 let blow = stretch(scale?.place(from, until));
-                Some(blow.bg(rgba((BLOW << 8) | color)))
+                Some(blow.bg(ATTACK.alpha(strength)))
             })
         };
         let now = self.fights.film.part_of_attack();

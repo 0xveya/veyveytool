@@ -22,7 +22,7 @@ use veyveytool_simulation::{
     capsule::Capsule,
     recorded::{Posed, Weapon, posed},
 };
-use veyveytool_thumbnails::{HOT, steps};
+use veyveytool_thumbnails::steps;
 
 const SECOND: f32 = 10_000_000.;
 /// How long the player's body shows that they were hit, in seconds.
@@ -90,6 +90,8 @@ pub(super) struct Recording<'a> {
 pub(super) struct Colors {
     pub player: [u8; 3],
     pub hurt: [u8; 3],
+    /// What hits.
+    pub hits: [u8; 3],
 }
 
 fn part(capsule: &Capsule, home: &Mat4) -> ([Vec3; 2], f32) {
@@ -365,7 +367,7 @@ impl Scene {
             parts: moment.player.clone(),
         };
         let weapons = Figure {
-            color: HOT,
+            color: colors.hits,
             is_solid: false,
             parts: moment.weapons.clone(),
         };
@@ -378,7 +380,7 @@ impl Scene {
             is_there.then_some((*corners, STRENGTH * (1. - age / FADES)))
         });
         overlay.trail = Trail {
-            color: HOT,
+            color: colors.hits,
             parts: trail.collect(),
         };
         Pose {

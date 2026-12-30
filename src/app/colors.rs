@@ -20,6 +20,13 @@ impl Shade {
         rgb(self.get())
     }
 
+    /// Its red, green and blue.
+    #[cfg(feature = "viewer3d")]
+    pub(super) fn bytes(&self) -> [u8; 3] {
+        let [_, red, green, blue] = self.get().to_be_bytes();
+        [red, green, blue]
+    }
+
     /// With this much of it to see, from 0 to 255.
     pub(super) fn alpha(&self, alpha: u8) -> Rgba {
         rgba((self.get() << 8) | u32::from(alpha))
@@ -54,12 +61,13 @@ pub(super) static GOOD: Shade = Shade::new(0x5cc98a);
 pub(super) static WARNING: Shade = Shade::new(0xf0c27a);
 pub(super) static BAD: Shade = Shade::new(0xf85149);
 pub(super) static INFO: Shade = Shade::new(0x6cb6ff);
-
-// What isn't the theme's to choose, but has to be readable in it.
-pub(super) static ATTACK: Shade = Shade::new(0xf0a04b);
-pub(super) static DECISION: Shade = Shade::new(0xe0c35c);
+/// What hits, and how likely that is.
+pub(super) static ATTACK: Shade = Shade::new(0xff963c);
 pub(super) static BOSS: Shade = Shade::new(0xd97757);
 pub(super) static YOU: Shade = Shade::new(0x6cb4ee);
+
+// What isn't the theme's to choose, but has to be readable in it.
+pub(super) static DECISION: Shade = Shade::new(0xe0c35c);
 /// Behind a decision, a grab and a move that doesn't hit.
 pub(super) static CHECK: Shade = Shade::new(0x432f4f);
 pub(super) static GRAB_BACK: Shade = Shade::new(0x331a26);
@@ -168,17 +176,13 @@ fn take(colors: &Colors) {
         (&WARNING, colors.warning),
         (&BAD, colors.bad),
         (&INFO, colors.info),
+        (&ATTACK, colors.attack),
+        (&BOSS, colors.boss),
+        (&YOU, colors.you),
     ] {
         shade.set(color);
     }
-    for (shade, color) in [
-        (&ATTACK, 0xf0a04b),
-        (&DECISION, 0xe0c35c),
-        (&BOSS, 0xd97757),
-        (&YOU, 0x6cb4ee),
-    ] {
-        shade.set(Color(ink(color)));
-    }
+    DECISION.set(Color(ink(0xe0c35c)));
     for (shade, color, share) in [
         (&CHECK, 0xa86cc8, 0.33),
         (&GRAB_BACK, 0xf472b6, 0.15),

@@ -27,10 +27,15 @@ pub enum Role {
     Warning,
     Bad,
     Info,
+    /// What hits: the ways of weapons, the times of hits and the odds of attacks.
+    Attack,
+    Boss,
+    /// The player.
+    You,
 }
 
 impl Role {
-    pub const ALL: [(Self, &str); 11] = [
+    pub const ALL: [(Self, &str); 14] = [
         (Self::Accent, "Accent"),
         (Self::Background, "Background"),
         (Self::Surface, "Panels"),
@@ -42,14 +47,17 @@ impl Role {
         (Self::Warning, "Warning"),
         (Self::Bad, "Bad"),
         (Self::Info, "Info"),
+        (Self::Attack, "Attacks"),
+        (Self::Boss, "Boss"),
+        (Self::You, "You"),
     ];
 
     /// How much it has to stand out from the background to be read.
     fn least_contrast(self) -> Option<f32> {
         match self {
             Self::Text | Self::Muted => Some(4.5),
-            Self::Accent | Self::Good | Self::Warning | Self::Bad | Self::Info => Some(3.),
-            _ => None,
+            Self::Background | Self::Surface | Self::Popup | Self::Border => None,
+            _ => Some(3.),
         }
     }
 }
@@ -93,6 +101,9 @@ pub struct Palette {
     pub warning: Color,
     pub bad: Color,
     pub info: Color,
+    pub attack: Color,
+    pub boss: Color,
+    pub you: Color,
 }
 
 const BACKGROUND: Color = Color(0x09_090b);
@@ -173,6 +184,9 @@ impl Theme {
             warning: signal(Role::Warning, Color(0xf0_c27a)),
             bad: signal(Role::Bad, Color(0xf8_5149)),
             info: signal(Role::Info, Color(0x6c_b6ff)),
+            attack: signal(Role::Attack, Color(0xff_963c)),
+            boss: signal(Role::Boss, Color(0xd9_7757)),
+            you: signal(Role::You, Color(0x6c_b4ee)),
         }
     }
 
@@ -208,6 +222,9 @@ impl Palette {
             Role::Warning => self.warning,
             Role::Bad => self.bad,
             Role::Info => self.info,
+            Role::Attack => self.attack,
+            Role::Boss => self.boss,
+            Role::You => self.you,
         }
     }
 }

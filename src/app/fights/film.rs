@@ -18,7 +18,7 @@ use veyveytool_inspector::{
     model::{Animation, Camera, HitShape, Mat4, Model, Overlay, Target, Trail, Vec3, root_motion},
 };
 use veyveytool_simulation::swings::seen;
-use veyveytool_thumbnails::{HOT, Sweep, blades, sweeps};
+use veyveytool_thumbnails::{Sweep, blades, sweeps};
 
 /// How wide it is for its height.
 pub(super) const SHAPE: f32 = 4. / 3.;
@@ -235,7 +235,7 @@ impl Cut {
                 .hitboxes;
             let line = |shape: HitShape| HitShape {
                 radius: LINE,
-                color: HOT,
+                color: ATTACK.bytes(),
                 ..shape
             };
             (hit.start, hit.end, shapes.into_iter().map(line).collect())
@@ -317,7 +317,7 @@ impl Cut {
             is_there.then_some((sweep.corners, STRENGTH * (1. - age / FADES)))
         });
         Trail {
-            color: HOT,
+            color: ATTACK.bytes(),
             parts: parts.collect(),
         }
     }
@@ -943,17 +943,13 @@ impl Film {
     }
 
     fn picture(&mut self, motion: &Motion, is_playing: bool) -> Option<AnyElement> {
-        let color = |color: u32| {
-            let [_, r, g, b] = color.to_be_bytes();
-            [r, g, b]
-        };
         let first = self.first_camera()?;
         let overlay = &mut self.stage.overlay;
         // Something large has more ground around it.
         overlay.floor = (first.distance * GROUND).max(Overlay::default().floor);
-        overlay.background = color(SURFACE.get());
-        overlay.line = color(BORDER_STRONG.get());
-        overlay.accent = color(ACCENT.get());
+        overlay.background = SURFACE.bytes();
+        overlay.line = BORDER_STRONG.bytes();
+        overlay.accent = ACCENT.bytes();
         overlay.masks.clear();
         overlay
             .masks
@@ -986,11 +982,12 @@ impl Film {
         let hits = Hits::Of(&cut.hits);
         stage.show_active(&motion.data, &motion.model, &clip, None, hits, cut.target);
         let overlay = &mut stage.overlay;
-        for hit in &mut overlay.hitboxes {
-            hit.color = HOT;
-        }
         if let Some(next) = cut.next(time) {
             overlay.hitboxes.clone_from(next);
+        }
+        // The theme can have changed since.
+        for hit in &mut overlay.hitboxes {
+            hit.color = ATTACK.bytes();
         }
         overlay.trail = cut.trail(time);
         Some(Pose {

@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.7.4 — 2026-12-30
+
+### Added
+
+- Attacks, Boss and You have colors of their own in a theme. Boss stats, attack
+  pictures and flowcharts use them.
+
 ## 0.7.3 — 2026-12-30
 
 ### Added

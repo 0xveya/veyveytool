@@ -1,5 +1,5 @@
 //! Where the player was around the boss during an attack, seen from above. The boss looks up.
-use super::{single::BLOW, *};
+use super::*;
 use gpui::component::{ElementExt as _, tooltip::Tooltip};
 use std::{
     cell::{Cell, RefCell},
@@ -146,7 +146,8 @@ impl PartialEq for ViewOf {
 /// The picture of the ground that is shown.
 #[derive(Default)]
 struct Shown {
-    of: Option<(Weak<Ground>, Until)>,
+    /// What it is of, and the color of what hits.
+    of: Option<(Weak<Ground>, Until, u32)>,
     picture: Option<Arc<RenderImage>>,
 }
 
@@ -419,13 +420,16 @@ impl Brush<'_> {
 
     fn ground(&mut self, ground: &Arc<Ground>, until: &Until, shown: &mut Shown) {
         let of = Arc::downgrade(ground);
-        let is_there = |(other, shown): &(Weak<Ground>, Until)| other.ptr_eq(&of) && shown == until;
+        let color = ATTACK.get();
+        let is_there = |(other, shown, was): &(Weak<Ground>, Until, u32)| {
+            other.ptr_eq(&of) && shown == until && *was == color
+        };
         if !shown.of.as_ref().is_some_and(is_there) {
-            let picture = ground.picture(until, BLOW);
+            let picture = ground.picture(until, color);
             if let Some(old) = std::mem::replace(&mut shown.picture, picture) {
                 let _ = self.window.drop_image(old);
             }
-            shown.of = Some((of, until.clone()));
+            shown.of = Some((of, until.clone(), color));
         }
         if let Some(picture) = &shown.picture {
             let [low, high] = ground.area();
