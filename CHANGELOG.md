@@ -126,6 +126,8 @@ since your build.
   that came before the first one of the strat.
 - The map in Boss stats shows where you were in every try that hit you. Grabs were missing,
   and so were hits right at the start of an attack and those of something that flies for long.
+- The map in Boss stats has all of a weapon that is swung level right above your head, not
+  only its lower end.
 - Boss stats knows how far the attacks of a later phase reach, so they no longer count as
   close when you were too far away for them. So far it only knew that for attacks that look
   different than in the first phase.

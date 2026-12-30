@@ -39,16 +39,21 @@ impl Print {
         if above >= radius {
             return None;
         }
-        let (end, radius) = match () {
-            // Only the bottom of the lower end.
-            () if above >= 0. => (low, (radius * radius - above * above).sqrt()),
-            () if top > LOW => (low.lerp(high, -above / (top - height)), radius),
-            () => (high, radius),
+        // How wide it is where it is low enough, if only its bottom is.
+        let wide = (radius * radius - above.max(0.).powi(2)).sqrt();
+        // It goes on until its bottom is over the player.
+        let end = match top - LOW < radius {
+            true => high,
+            false => {
+                let along = (high - low) * (radius - above) / (top - height);
+                let long = along.length();
+                low + along.normalize_or_zero() * (long - wide).max(0.)
+            }
         };
         Some(Self {
             at,
             ends: [low, end],
-            radius,
+            radius: wide,
         })
     }
 
@@ -241,12 +246,19 @@ mod tests {
             let ends = [(Vec2::ZERO, near), (Vec2::new(0., 4.), far)];
             Print::new(0., ends, 0.5).map(|print| (print.ends[1].y, print.radius))
         };
-        assert_eq!(blade([1., 2.]), Some((4., 0.5)));
+        // The other end of the line, and how far around it.
+        let is = |heights, end: f32, radius: f32| {
+            let (seen_end, seen_radius) = blade(heights).unwrap();
+            let is_it = (seen_end - end).abs() < 1e-3 && (seen_radius - radius).abs() < 1e-3;
+            assert!(is_it, "{heights:?}: {seen_end} {seen_radius}");
+        };
+        is([1., 2.], 4., 0.5);
         assert_eq!(blade([3., 5.]), None);
-        // It goes up from the hand, so that only its first half can hit.
-        assert_eq!(blade([1.3, 3.3]), Some((2., 0.5)));
-        // A ball right above touches them with its bottom.
-        let (end, radius) = blade([2.6, 3.6]).unwrap();
-        assert!(end == 0. && (radius - 0.4).abs() < 1e-4, "{end} {radius}");
+        // It goes up from the hand. 3 m ahead even its bottom is over them.
+        is([1.3, 3.3], 2.5, 0.5);
+        is([2.6, 3.6], 0.4, 0.4);
+        // Level above them, all of it touches them with its bottom.
+        is([2.6, 2.6], 4., 0.4);
+        is([1.8, 2.6], 4., 0.5);
     }
 }
