@@ -30,6 +30,7 @@ flate2 = { version = "1", default-features = false, features = ["zlib-rs"], opti
 memchr = "2"
 rayon = "1"
 rustc-hash = "2"
+schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", optional = true }
 veyveytool-arena = { path = "../arena" }

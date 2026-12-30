@@ -3,7 +3,7 @@ use super::*;
 use gpui::component::menu::DropdownMenu as _;
 use veyveytool_inspector::{Discovery, Installation, InstallationConfig, InstallationSource};
 
-const FILE: &str = "installations.toml";
+const FILE: &str = crate::settings::INSTALLATIONS.file;
 
 pub(super) struct State {
     started: bool,

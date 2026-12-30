@@ -2,7 +2,7 @@ use crate::config;
 use serde::{Deserialize, Serialize};
 
 /// How large the interface is, in percent.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(from = "u16", into = "u16")]
 pub struct Scale(u16);
 
@@ -57,10 +57,11 @@ impl From<Scale> for u16 {
 
 pub(crate) const FILE: &str = "appearance.toml";
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Default, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(default)]
 pub(crate) struct Settings {
     /// The name of the theme.
+    #[schemars(extend("x-lua" = "theme"))]
     appearance: String,
     scale: Scale,
 }

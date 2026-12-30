@@ -81,7 +81,7 @@ impl MarkerIcon {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum GameEdition {
     DarkSoulsRemastered,
@@ -163,7 +163,7 @@ impl MapPack {
 }
 
 /// How well a position in the game is known.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Accuracy {
     Schematic,
@@ -171,7 +171,7 @@ pub enum Accuracy {
     Calibrated,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Position {
     pub space_id: String,
     pub coordinates: [f64; 3],
@@ -179,7 +179,9 @@ pub struct Position {
 }
 
 /// A persistent pack/place reference shared by map pins, notes and goals.
-#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+#[derive(
+    Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize, schemars::JsonSchema,
+)]
 pub struct PlaceRef {
     pub pack_id: String,
     pub place_id: String,
@@ -196,7 +198,7 @@ pub enum ProgressState {
     Locked,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum AnnotationTarget {
     Place {

@@ -9,9 +9,9 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub(crate) const FILE: &str = "pages.toml";
+pub const FILE: &str = "pages.toml";
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct Arrangement {
     /// Groups in the user's order. Those it doesn't name stay behind the one
@@ -99,7 +99,7 @@ impl Arrangement {
 }
 
 /// The arrangement of every page that isn't as it comes.
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct Arrangements {
     pages: BTreeMap<String, Arrangement>,

@@ -1,5 +1,6 @@
 //! Moving the 3D map camera with the mouse, and the saved preferences for it.
 use super::*;
+use crate::settings;
 
 impl Desktop {
     /// Load the saved navigation preferences once.
@@ -11,12 +12,12 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             let loaded = cx
                 .background_executor()
-                .spawn(async { config::load::<serde_json::Value>("map3d.toml") })
+                .spawn(async { config::load::<MapNavigation>(settings::MAP3D.file) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.maps.map3d.nav_state = NavLoad::Loaded;
                 match loaded {
-                    Ok(value) => this.maps.map3d.nav = MapNavigation::from_json(&value),
+                    Ok(nav) => this.maps.map3d.nav = nav.checked(),
                     Err(error) => this.feedback.status = format!("Load 3D map settings: {error:#}"),
                 }
                 cx.notify();
@@ -26,11 +27,11 @@ impl Desktop {
     }
 
     pub(super) fn save_map3d_navigation(&mut self, cx: &mut Context<Self>) {
-        let value = self.maps.map3d.nav.to_json();
+        let nav = self.maps.map3d.nav;
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { config::save("map3d.toml", &value) })
+                .spawn(async move { config::save(settings::MAP3D.file, &nav) })
                 .await;
             if let Err(error) = result {
                 let _ = this.update(cx, |this, _| {

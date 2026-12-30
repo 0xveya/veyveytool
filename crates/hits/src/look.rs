@@ -3,7 +3,9 @@ use std::collections::BTreeMap;
 pub use veyveytool_theme::Color;
 
 /// What a color is for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum Paint {
     /// Every other row.
@@ -31,7 +33,7 @@ impl Paint {
 }
 
 /// A column with numbers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Column {
     Time,
@@ -59,7 +61,9 @@ impl Column {
 }
 
 /// Where a run's areas are named.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum Areas {
     /// Beside the first split of each.
@@ -71,7 +75,7 @@ pub enum Areas {
 }
 
 /// A number about the whole run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Total {
     Hits,
@@ -96,7 +100,7 @@ impl Total {
 }
 
 /// How the splits of a run are shown.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Look {
     /// Every other row has another color.
@@ -109,6 +113,7 @@ pub struct Look {
     pub columns: Vec<Column>,
     pub totals: Vec<Total>,
     /// Those that aren't the theme's.
+    #[schemars(schema_with = "veyveytool_theme::colors_by::<Paint>")]
     pub colors: BTreeMap<Paint, Color>,
 }
 

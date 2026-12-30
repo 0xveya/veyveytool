@@ -86,7 +86,9 @@ pub fn next_split<'a>(run: &'a Run, alive: &[String]) -> Option<&'a veyveytool_r
 }
 
 /// What the Saves tab does that bawa has no setting for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize, schemars::JsonSchema,
+)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Preferences {
     /// Ask the attached game what a save is about when it's imported.
@@ -108,7 +110,7 @@ impl Default for Preferences {
 }
 
 impl Preferences {
-    pub(crate) const FILE: &str = "saves.toml";
+    pub const FILE: &str = "saves.toml";
 
     pub fn load() -> anyhow::Result<Self> {
         crate::config::load(Self::FILE)

@@ -15,7 +15,7 @@ pub const COMMAND: &str = "hits";
 pub const ARGUMENT: &str = "add|remove|add-on-the-way|remove-on-the-way|next|previous|undo|reset|save-best|pause|timer|start-timer|pause-timer|next-run|previous-run|run NAME";
 
 /// What is counted on its own, and how.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Preferences {
     /// Count hits the player takes.
@@ -53,7 +53,7 @@ impl Default for Preferences {
 }
 
 impl Preferences {
-    const FILE: &str = "hits.toml";
+    pub const FILE: &str = "hits.toml";
 
     pub fn load() -> Result<Self> {
         crate::config::load(Self::FILE)
@@ -74,7 +74,7 @@ impl Preferences {
 }
 
 /// The page for streaming software.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Overlay {
     pub local: bool,
@@ -87,7 +87,7 @@ pub struct Overlay {
 }
 
 impl Overlay {
-    const FILE: &str = "overlay.toml";
+    pub const FILE: &str = "overlay.toml";
 
     pub fn load() -> Result<Self> {
         crate::config::load(Self::FILE)
@@ -135,7 +135,7 @@ pub struct Kept {
     pub imported: BTreeMap<String, String>,
 }
 
-const LOOK: &str = "hits-look.toml";
+pub const LOOK: &str = "hits-look.toml";
 
 pub fn load_look() -> Result<Look> {
     Ok(crate::config::load::<Look>(LOOK)?.checked())

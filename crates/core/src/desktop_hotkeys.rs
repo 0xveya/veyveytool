@@ -15,11 +15,12 @@ pub use veyveytool_hotkeys::{Listener, listen, set_recording, start_recording};
 #[cfg(target_os = "linux")]
 pub use veyveytool_hotkeys::{Listener, listen_alone};
 
-const FILE: &str = "global-hotkeys.toml";
+pub const FILE: &str = "global-hotkeys.toml";
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Hotkey {
     /// Game the command was picked for.
+    #[schemars(schema_with = "crate::settings::game")]
     pub game: String,
     /// Games the hotkey runs in; empty means only `game`. The command runs
     /// in whichever listed game is running and is skipped where missing.
@@ -41,6 +42,31 @@ impl Hotkey {
         crate::custom::GAMES
             .into_iter()
             .find(|game| game_id(*game) == self.game)
+    }
+
+    fn check(&self) -> Result<()> {
+        let targets = self.targets();
+        for id in &targets {
+            let is_known = crate::custom::GAMES
+                .into_iter()
+                .any(|game| game_id(game) == *id);
+            anyhow::ensure!(is_known, "There's no game {id:?}");
+        }
+        let is_command = crate::own::get(&self.command).is_some()
+            || self.command == crate::startup_spawn::COMMAND
+            || (crate::custom::GAMES.into_iter())
+                .filter(|game| targets.iter().any(|id| id == game_id(*game)))
+                .any(|game| {
+                    veyveytool_games::commands(game)
+                        .get_command(&self.command)
+                        .is_some()
+                });
+        anyhow::ensure!(is_command, "None of its games has this command");
+        combination(&self.combo)?;
+        if !self.pad.trim().is_empty() {
+            self.pad.parse::<Gesture>().map_err(anyhow::Error::msg)?;
+        }
+        Ok(())
     }
 
     /// Every game this hotkey targets.
@@ -107,7 +133,7 @@ impl Hotkey {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Hotkeys {
     #[serde(default)]
     pub entries: Vec<Hotkey>,
@@ -127,6 +153,16 @@ pub struct Hotkeys {
     /// The game panel got its key. Whoever takes it away doesn't get it again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_panel_key: bool,
+}
+
+/// What's wrong with hotkeys, if anything.
+pub(crate) fn check(settings: toml::Table) -> Result<(), String> {
+    let hotkeys: Hotkeys =
+        (settings.try_into()).map_err(|error: toml::de::Error| error.message().to_owned())?;
+    (hotkeys.entries.iter()).try_for_each(|hotkey| {
+        let wrong = |error| format!("{}: {error:#}", hotkey.command);
+        hotkey.check().map_err(wrong)
+    })
 }
 
 fn yes() -> bool {

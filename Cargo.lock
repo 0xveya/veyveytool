@@ -8334,6 +8334,7 @@ dependencies = [
  "image",
  "jiff",
  "lsp-types",
+ "schemars",
  "serde",
  "serde_json",
  "tempfile",
@@ -8457,6 +8458,7 @@ dependencies = [
  "dirs 6.0.0",
  "evdev",
  "fastrand",
+ "schemars",
  "serde",
  "serde_json",
  "tempfile",
@@ -8735,6 +8737,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "roxmltree 0.21.2",
+ "schemars",
  "serde",
  "serde_json",
  "tempfile",
@@ -8776,6 +8779,7 @@ dependencies = [
  "memchr",
  "rayon",
  "rustc-hash 2.1.3",
+ "schemars",
  "serde",
  "serde_json",
  "tempfile",
@@ -9014,6 +9018,7 @@ dependencies = [
 name = "veyveytool-panel"
 version = "0.1.0"
 dependencies = [
+ "schemars",
  "serde",
  "veyveytool-overlay",
  "veyveytool-theme",
@@ -9197,7 +9202,9 @@ dependencies = [
 name = "veyveytool-theme"
 version = "0.1.0"
 dependencies = [
+ "schemars",
  "serde",
+ "serde_json",
  "toml 1.2.2+spec-1.1.0",
 ]
 

@@ -63,7 +63,9 @@ pub fn item_name(game: Game, id: u32) -> Option<&'static str> {
 }
 
 /// The startup spawn for one game.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(default)]
 pub struct Entry {
     /// The checkbox. Off means nothing spawns, whatever `item` holds.
@@ -108,10 +110,11 @@ impl Change {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct Settings {
     /// Keyed by [`route::game_id`].
+    #[schemars(schema_with = "crate::settings::by_game::<Entry>")]
     games: BTreeMap<String, Entry>,
 }
 

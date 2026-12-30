@@ -6,6 +6,7 @@ mod app;
 mod import;
 mod import_cli;
 mod saves_cli;
+mod settings;
 mod status_code;
 #[cfg(feature = "inspector")]
 mod tools;

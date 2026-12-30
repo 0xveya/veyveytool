@@ -5,11 +5,14 @@ mod given;
 pub use color::Color;
 pub use given::given;
 
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// What a color of a theme is for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum Role {
     Background,
@@ -64,7 +67,7 @@ impl Role {
 
 /// A theme as it's kept. Colors that aren't there are the ones of `base`, or
 /// come from the others.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Theme {
     pub name: String,
@@ -72,7 +75,34 @@ pub struct Theme {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[schemars(schema_with = "colors_by::<Role>")]
     pub colors: BTreeMap<Role, Color>,
+}
+
+/// What a table with a color for some of `K` looks like. The derived one
+/// doesn't list names that have a comment.
+pub fn colors_by<K: JsonSchema>(generator: &mut SchemaGenerator) -> Schema {
+    let names = K::json_schema(generator).to_value();
+    let color = generator.subschema_for::<Color>().to_value();
+    let each = names["oneOf"].as_array().cloned().unwrap_or(vec![names]);
+    let mut properties = serde_json::Map::new();
+    for name in &each {
+        let list = name["enum"].as_array().into_iter().flatten();
+        for known in list
+            .chain(name.get("const"))
+            .filter_map(|name| name.as_str())
+        {
+            let mut color = color.clone();
+            if let Some(description) = name
+                .get("description")
+                .filter(|_| name.get("const").is_some())
+            {
+                color["description"] = description.clone();
+            }
+            properties.insert(known.to_owned(), color);
+        }
+    }
+    json_schema!({ "type": "object", "properties": properties, "additionalProperties": false })
 }
 
 /// Every color of the interface.

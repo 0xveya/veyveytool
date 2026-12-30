@@ -12,12 +12,32 @@ pub use veyveytool_viewport::{
 };
 
 /// Maximum decoded albedo mip size, independent of the frame resolution.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 pub enum TextureQuality {
     Low,
     #[default]
     High,
     Full,
+}
+
+/// Settings of the 3D viewer.
+#[derive(
+    Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(default)]
+pub struct ViewerSettings {
+    pub texture_quality: TextureQuality,
 }
 
 impl TextureQuality {

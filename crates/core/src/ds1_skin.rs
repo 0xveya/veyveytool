@@ -16,7 +16,9 @@ use veyveytool_games::darksouls1::{
 /// Colors that characters had before their first change, to go back to.
 const ORIGINALS: &str = "darksouls1-skin-originals.toml";
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum Hue {
     Red,
@@ -77,7 +79,7 @@ impl Hue {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct Settings {
     /// A new random color for every loading screen.

@@ -8,7 +8,7 @@ pub(crate) const FILE: &str = "darksouls1-practice.toml";
 pub(crate) const WINDOW_FILE: &str = "darksouls1-window.toml";
 pub const HEAL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(64);
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct WindowGeometry {
     pub width: f32,
@@ -44,7 +44,9 @@ impl WindowGeometry {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum Meter {
     Health,
@@ -74,7 +76,7 @@ impl Meter {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct Settings {
     pub heal_over_time: bool,
@@ -83,6 +85,7 @@ pub struct Settings {
     /// off besides clearing it. It now lives in [`crate::startup_spawn`];
     /// [`Settings::load`] moves it there and saving drops it from this file.
     #[serde(rename = "auto_weapon", skip_serializing)]
+    #[schemars(skip)]
     legacy_auto_weapon: Option<u32>,
     pub include_vitals: bool,
     pub target_polling: bool,
@@ -94,11 +97,17 @@ pub struct Settings {
     /// of the keyboard (Q, after focusing the game).
     #[serde(default)]
     pub gamepad_lock_on: bool,
+    #[schemars(schema_with = "by_shortcut")]
     pub hotkeys: std::collections::BTreeMap<String, String>,
     pub act_names: std::collections::BTreeMap<String, String>,
     pub meters: BTreeSet<Meter>,
     pub sticky_flags: BTreeSet<String>,
     pub skin: crate::ds1_skin::Settings,
+}
+
+fn by_shortcut(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    let names = crate::hotkey::SHORTCUTS.iter().map(|(name, _)| *name);
+    crate::settings::by_name::<String>(names, generator)
 }
 
 impl Default for Settings {

@@ -227,8 +227,12 @@ pub(super) struct Map3dState {
 }
 
 /// Blender-style navigation preferences, saved in `map3d.toml`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct MapNavigation {
+#[derive(
+    Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(default)]
+pub(crate) struct MapNavigation {
+    /// From 0.1 to 10.
     pub zoom_speed: f32,
     pub invert_zoom: bool,
     /// Zoom toward the surface under the cursor instead of the view center.
@@ -246,23 +250,10 @@ impl Default for MapNavigation {
 }
 
 impl MapNavigation {
-    fn from_json(value: &serde_json::Value) -> Self {
-        let d = Self::default();
-        Self {
-            zoom_speed: value["zoom_speed"]
-                .as_f64()
-                .map_or(d.zoom_speed, |v| (v as f32).clamp(0.1, 10.0)),
-            invert_zoom: value["invert_zoom"].as_bool().unwrap_or(d.invert_zoom),
-            zoom_to_mouse: value["zoom_to_mouse"].as_bool().unwrap_or(d.zoom_to_mouse),
-        }
-    }
-
-    fn to_json(self) -> serde_json::Value {
-        serde_json::json!({
-            "zoom_speed": self.zoom_speed,
-            "invert_zoom": self.invert_zoom,
-            "zoom_to_mouse": self.zoom_to_mouse,
-        })
+    /// Whatever the file says, within what can be used.
+    fn checked(mut self) -> Self {
+        self.zoom_speed = self.zoom_speed.clamp(0.1, 10.);
+        self
     }
 }
 

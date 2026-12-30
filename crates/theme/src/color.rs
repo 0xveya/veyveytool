@@ -1,4 +1,6 @@
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::borrow::Cow;
 
 /// `0xrrggbb`, kept as `#rrggbb`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,6 +86,16 @@ impl<'de> Deserialize<'de> for Color {
         let text = String::deserialize(from)?;
         Self::parse(&text)
             .ok_or_else(|| serde::de::Error::custom(format!("{text:?} isn't #rrggbb")))
+    }
+}
+
+impl JsonSchema for Color {
+    fn schema_name() -> Cow<'static, str> {
+        "Color".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": "string", "format": "color", "description": "`#rrggbb`" })
     }
 }
 

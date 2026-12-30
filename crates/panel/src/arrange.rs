@@ -1,4 +1,5 @@
 //! Where windows and pieces are, for pictures of any size.
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -19,7 +20,7 @@ pub(crate) fn unit(display: [f32; 2]) -> f32 {
 
 /// What an offset counts from, so that it stays there when the picture or the
 /// content gets another size.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Side {
     #[default]
@@ -28,7 +29,7 @@ pub enum Side {
     End,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct Along {
     pub side: Side,
@@ -79,7 +80,7 @@ fn one() -> f32 {
     1.
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Place {
     #[serde(default)]
     pub x: Along,
@@ -127,7 +128,7 @@ impl Place {
 }
 
 /// Everything that isn't where it is by default, by name.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct Arrangement {
     pub windows: BTreeMap<String, Place>,

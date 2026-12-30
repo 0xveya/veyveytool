@@ -6,9 +6,11 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub(crate) const FILE: &str = "home.toml";
+pub const FILE: &str = "home.toml";
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum Screen {
     /// A run to pick, with everything set up for it.
@@ -44,7 +46,7 @@ impl Screen {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Home {
     pub screen: Screen,
@@ -52,6 +54,7 @@ pub struct Home {
     pub loads_save: bool,
     /// The workspaces that are Home, by the id of the game.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[schemars(schema_with = "crate::settings::by_game::<u64>")]
     pub workspaces: BTreeMap<String, u64>,
     /// What is always at the top of the launcher.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -88,7 +91,7 @@ impl Home {
 }
 
 /// A save by where it is, as its number is another one after a restart.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct SavePlace {
     /// Id of the game.
     pub game: String,
@@ -96,7 +99,7 @@ pub struct SavePlace {
     pub path: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Note {
     Workspace(u64),
@@ -111,7 +114,7 @@ pub enum Note {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Thing {
     Run(String),

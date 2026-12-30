@@ -2,7 +2,17 @@
 use std::path::{Path, PathBuf};
 
 #[derive(
-    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
 pub enum Title {
     DarkSoulsRemastered,
@@ -151,7 +161,9 @@ fn steam_roots() -> Vec<PathBuf> {
     roots
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 pub enum InstallationSource {
     Steam,
     Manual,
@@ -165,7 +177,9 @@ impl InstallationSource {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 pub struct Installation {
     pub id: String,
     pub edition: Title,
@@ -215,9 +229,10 @@ pub fn validate(edition: Title, root: &Path) -> anyhow::Result<()> {
     anyhow::bail!("No {} in that folder", edition.exe())
 }
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct InstallationConfig {
+    #[schemars(skip)]
     pub version: u32,
     pub manual: Vec<Installation>,
     pub hidden: Vec<String>,

@@ -52,6 +52,8 @@ use gpui::component::{
 use gpui::prelude::*;
 use gpui_kit::{self as gpui, *};
 pub use launch::run;
+#[cfg(feature = "viewer3d")]
+pub(crate) use map3d::MapNavigation;
 use std::{borrow::Cow, collections::HashMap, time::Instant};
 #[cfg(feature = "inspector")]
 use veyveytool_core::config;

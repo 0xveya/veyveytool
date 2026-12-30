@@ -129,7 +129,7 @@ fn it_opens_where_it_was_or_where_it_should() {
     panel.open(None);
     assert_eq!(panel.page(), Some("Saves"));
     panel.open(Some("Practice"));
-    assert_eq!(press(&mut panel, &[Up, Accept, Down]), [], "folded");
+    assert!(press(&mut panel, &[Up, Accept, Down]).is_empty(), "folded");
     assert!(panel.take_moved().unwrap().windows["Practice"].is_folded);
     // Whoever asks for a window wants to see it.
     panel.open(None);

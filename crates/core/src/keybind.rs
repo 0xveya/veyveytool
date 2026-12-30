@@ -109,10 +109,24 @@ impl fmt::Display for Shortcut {
     }
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub(crate) struct Config {
     #[serde(default)]
+    #[schemars(schema_with = "by_tab")]
     bindings: BTreeMap<String, String>,
+}
+
+fn by_tab(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    let tabs = Tab::value_variants().iter().map(|tab| tab_id(*tab));
+    crate::settings::by_name::<String>(tabs, generator)
+}
+
+/// What's wrong with the shortcuts, if anything.
+pub(crate) fn check(settings: toml::Table) -> Result<(), String> {
+    let config: Config =
+        (settings.try_into()).map_err(|error: toml::de::Error| error.message().to_owned())?;
+    let bindings = Bindings::resolve(&config).map(|_| ());
+    bindings.map_err(|error| format!("{error:#}"))
 }
 
 pub struct Bindings(Vec<(Tab, Shortcut)>);

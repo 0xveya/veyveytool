@@ -32,7 +32,7 @@ pub fn catalog(game: &str) -> Result<Catalog> {
     }
     let mut title = Title::from_short(game).with_context(|| format!("unknown game {game:?}"))?;
     let config: veyveytool_inspector::InstallationConfig =
-        veyveytool_core::config::load("installations.toml")?;
+        veyveytool_core::config::load(crate::settings::INSTALLATIONS.file)?;
     anyhow::ensure!(
         config.version == 1,
         "Unsupported installations.toml version {}",

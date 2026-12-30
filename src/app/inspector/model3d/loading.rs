@@ -1,5 +1,7 @@
 //! Background loads for the viewer: its settings, models, effects and clips.
 use super::*;
+use crate::settings::VIEWER;
+use veyveytool_inspector::model::ViewerSettings;
 
 impl View3d {
     pub(in crate::app::inspector) fn has_settings(&self) -> bool {
@@ -41,7 +43,7 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async { config::load::<serde_json::Value>("viewer.toml") })
+                .spawn(async { config::load::<ViewerSettings>(VIEWER.file) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if this.inspector.generation != generation {
@@ -51,12 +53,7 @@ impl Desktop {
                 v.settings_loaded = true;
                 v.settings_loading = false;
                 match result {
-                    Ok(value) => {
-                        v.quality = TextureQuality::ALL
-                            .into_iter()
-                            .find(|q| Some(q.label()) == value["texture_quality"].as_str())
-                            .unwrap_or_default();
-                    }
+                    Ok(settings) => v.quality = settings.texture_quality,
                     Err(e) => this.feedback.status = format!("Load viewer settings: {e:#}"),
                 }
                 cx.notify();
@@ -265,8 +262,10 @@ impl Desktop {
                 .background_executor()
                 .spawn(async move {
                     config::save(
-                        "viewer.toml",
-                        &serde_json::json!({"texture_quality": quality.label()}),
+                        VIEWER.file,
+                        &ViewerSettings {
+                            texture_quality: quality,
+                        },
                     )
                 })
                 .await;

@@ -33,14 +33,14 @@ impl Location {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize, schemars::JsonSchema)]
 pub enum TargetPanel {
     Overview,
     Poise,
     Activity,
     Resistances,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize, schemars::JsonSchema)]
 pub enum ControlPane {
     Empty,
     Modifiers,
@@ -55,7 +55,7 @@ pub enum ControlPane {
     /// The event log.
     Log,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize, schemars::JsonSchema)]
 pub enum BrowserPane {
     Empty,
     List,
@@ -66,13 +66,13 @@ pub enum BrowserPane {
     Positions,
 }
 /// The two halves of the Map feature; both also work in custom workspaces.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize, schemars::JsonSchema)]
 pub enum MapPane {
     Canvas,
     Detail,
 }
 /// Panes of the boss/enemy inspector.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize, schemars::JsonSchema)]
 pub enum InspectorPane {
     Enemies,
     Ai,
@@ -82,7 +82,7 @@ pub enum InspectorPane {
     Model,
 }
 /// Panes of the recorded boss fights.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize, schemars::JsonSchema)]
 pub enum FightsPane {
     /// Every fight against the boss.
     Attempts,
@@ -91,7 +91,7 @@ pub enum FightsPane {
     /// One of the attacks.
     Details,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize, schemars::JsonSchema)]
 pub enum CameraPane {
     Controls,
     Paths,
@@ -99,7 +99,7 @@ pub enum CameraPane {
     /// Transport, value tracks and the curve editor.
     Timeline,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize, schemars::JsonSchema)]
 pub enum Pane {
     Camera(CameraPane),
     Control(ControlPane),

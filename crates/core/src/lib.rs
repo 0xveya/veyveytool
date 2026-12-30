@@ -55,6 +55,7 @@ pub mod fights;
 pub mod keybind;
 pub mod search;
 pub mod service;
+pub mod settings;
 pub mod sidebar;
 pub mod startup_spawn;
 pub mod step;

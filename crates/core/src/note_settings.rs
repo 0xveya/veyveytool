@@ -2,9 +2,11 @@
 use crate::config;
 use serde::{Deserialize, Serialize};
 
-pub(crate) const FILE: &str = "notes.toml";
+pub const FILE: &str = "notes.toml";
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema,
+)]
 #[serde(default)]
 pub struct NoteSettings {
     /// Vim's keys in the text boxes of notes.

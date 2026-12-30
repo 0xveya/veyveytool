@@ -8,7 +8,9 @@ use veyveytool_games::Game;
 pub(crate) const FILE: &str = "game-panel.toml";
 
 /// Something the game knows that can be shown all the time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum Value {
     PlayTime,
@@ -104,7 +106,7 @@ pub type Places = veyveytool_panel::Arrangement;
 #[cfg(not(feature = "overlay"))]
 pub type Places = toml::Table;
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct Hud {
     /// Show the splits around the one the run is at.
@@ -113,13 +115,14 @@ pub struct Hud {
     pub list: bool,
     pub values: BTreeSet<Value>,
     #[serde(flatten)]
+    #[cfg_attr(not(feature = "overlay"), schemars(skip))]
     pub places: Places,
 }
 
 /// One for each game, by its id.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(transparent)]
-pub struct Huds(BTreeMap<String, Hud>);
+pub struct Huds(#[schemars(schema_with = "crate::settings::by_game::<Hud>")] BTreeMap<String, Hud>);
 
 impl Huds {
     pub fn load() -> Result<Self> {

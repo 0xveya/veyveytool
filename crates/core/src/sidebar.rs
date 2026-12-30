@@ -18,7 +18,7 @@ pub enum Edit {
 }
 
 /// The parts of the sidebar that fold.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Group {
     /// The pages of Practice.
@@ -31,7 +31,7 @@ pub enum Group {
     Workspaces,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct Sidebar {
     /// Every page in the user's order.
