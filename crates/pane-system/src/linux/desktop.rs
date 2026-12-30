@@ -75,6 +75,8 @@ impl Services {
         bus.listen(&rule)?;
         let rule = format!("type='signal',member='PropertiesChanged',arg0='{ACCESS_STATUS}'");
         bus.listen(&rule)?;
+        // Not every portal sends the answer of a dialog only to who asked.
+        bus.listen("type='signal',interface='org.freedesktop.portal.Request',member='Response'")?;
         let body = Body::default().text(APPEARANCE).text(REDUCED_MOTION);
         let serial = bus.call(PORTAL, "ss", body)?;
         self.questions.push((serial, Question::ReduceMotion));
