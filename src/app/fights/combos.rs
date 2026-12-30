@@ -379,7 +379,7 @@ impl Desktop {
         let last = columns.len() - 1;
         let steps = columns
             .into_iter()
-            .map(|one| self.step_view((context, list.param), one, reveal, cx));
+            .map(|one| self.step_view((context, list), one, reveal, cx));
         let steps: Vec<Div> = steps.collect();
         let map = match path.attacks[..] {
             [first] if path.is_start => self.opener_view(list, first),
@@ -414,7 +414,7 @@ impl Desktop {
 
     fn step_view(
         &mut self,
-        (context, param): (FeatureContext, u32),
+        (context, list): (FeatureContext, &Attacks),
         shown: Column,
         reveal: bool,
         cx: &mut Context<Self>,
@@ -446,7 +446,8 @@ impl Desktop {
             };
             let (name, picture) = match choice.what {
                 Beside::Attack(number) => {
-                    let picture = self.attack_picture(context, param, Some(number), Shows::Swing);
+                    let animation = Some(list.singles.fullest(number));
+                    let picture = self.attack_picture(context, list.param, animation, Shows::Swing);
                     (called(names, number), picture)
                 }
                 Beside::Cut => ("Cut short".into(), None),

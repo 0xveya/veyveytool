@@ -619,9 +619,7 @@ impl Desktop {
             return Some(framed(muted("No recording to replay")).into_any_element());
         }
         let param = list.param;
-        let first = path.attacks.first()?;
-        let single = (list.singles.attacks.iter()).find(|one| one.number == *first);
-        let animation = single.map_or(*first, Single::fullest);
+        let animation = list.singles.fullest(*path.attacks.first()?);
         let motion = match self.film_motion((context, param), animation, height, window, cx)? {
             Shown::Motion(motion) => motion,
             Shown::Loading => {

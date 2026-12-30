@@ -324,6 +324,14 @@ pub struct Singles {
     pub others: usize,
 }
 
+impl Singles {
+    /// The number of the animation that shows an attack best, see [`Single::fullest`].
+    pub fn fullest(&self, number: i32) -> i32 {
+        let attack = self.attacks.iter().find(|one| one.number == number);
+        attack.map_or(number, Single::fullest)
+    }
+}
+
 /// Those of every form in what `scope` has and of the `known` ones, by its NPC parameter.
 /// `rules` are what the player may not do.
 pub(super) fn singles(

@@ -479,12 +479,12 @@ impl Desktop {
         is_roomy: bool,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let number = attack.number;
+        let (number, animation) = (attack.number, attack.fullest());
         let (width, height) = if is_roomy { (60., 45.) } else { (48., 36.) };
         let pictures = [Shows::WindUp, Shows::Swing]
             .into_iter()
             .filter_map(|shows| {
-                let picture = self.attack_picture(context, param, Some(number), shows)?;
+                let picture = self.attack_picture(context, param, Some(animation), shows)?;
                 Some(picture.w(dp(width)).h(dp(height)))
             });
         let pictures: Vec<_> = pictures.collect();
