@@ -186,12 +186,16 @@ fn reach(
                 .flat_map(|dummy| model.rig.dummies(&bones, dummy % 1000))
                 .map(|at| at.xz().length() + hit.radius)
         });
-        let shot = out
-            .blasts
-            .iter()
-            .map(|blast| blast.center.xz().length() + blast.radius);
-        body.chain(shot).fold(0., f32::max)
+        body.chain(shot(&out.blasts)).fold(0., f32::max)
     })
+}
+
+/// How far from the enemy each projectile and explosion can hit.
+#[cfg(feature = "viewer3d")]
+fn shot(blasts: &[veyveytool_viewport::Blast]) -> impl Iterator<Item = f32> {
+    use veyveytool_viewport::glam::Vec3Swizzles;
+    let blasts = blasts.iter().filter(|blast| blast.is_there());
+    blasts.map(|blast| blast.center.xz().length() + blast.radius)
 }
 
 /// What `at` says about each step from `from` on, until nothing comes anymore. It can pause,
@@ -255,6 +259,20 @@ mod tests {
         let first = reach.iter().position(|metres| *metres > 0.);
         assert_eq!((first, reach.len()), (Some(29), 35));
         assert!(reaches(1., |_| 0.).is_empty());
+    }
+
+    #[cfg(feature = "viewer3d")]
+    #[test]
+    fn an_explosion_that_only_fades_reaches_nobody() {
+        let blast = |x, alpha| veyveytool_viewport::Blast {
+            center: veyveytool_viewport::glam::Vec3::new(x, 5., 0.),
+            radius: 2.,
+            color: [0; 3],
+            alpha,
+            from: None,
+        };
+        let reach: Vec<f32> = shot(&[blast(3., 1.), blast(6., 0.9)]).collect();
+        assert_eq!(reach, [5.]);
     }
 
     #[test]

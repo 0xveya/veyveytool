@@ -149,7 +149,7 @@ fn ground(motion: &Motion, hits: &[Event], length: f32, target: Target) -> Optio
         let inside = root.inverse();
         let place = |place: Vec3| (seen(&inside, place), place.y);
         // Those that are gone fade.
-        let blasts = out.blasts.iter().filter(|blast| blast.alpha >= 1.);
+        let blasts = out.blasts.iter().filter(|blast| blast.is_there());
         let now = blasts.map(|blast| {
             let center = root.transform_point3(blast.center);
             let from = blast.from.map(|from| root.transform_point3(from));

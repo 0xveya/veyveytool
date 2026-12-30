@@ -187,6 +187,13 @@ pub struct Blast {
     pub from: Option<Vec3>,
 }
 
+impl Blast {
+    /// Whether it is still there and isn't only fading.
+    pub fn is_there(&self) -> bool {
+        self.alpha >= 1.
+    }
+}
+
 /// Something made of capsules.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Figure {

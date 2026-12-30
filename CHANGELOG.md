@@ -88,6 +88,8 @@ since your build.
 - Projectiles that go through many stages are there to the end in Boss stats and in the 3D
   view of Bosses & AI, like the geysers of Morgott's slam in his second phase and the
   lightning that the Ancient Dragons call down. Everything after the fifth stage was missing.
+- An explosion can only hit you in Boss stats while it is there. It counted for 0.3 seconds
+  longer, as it fades out in the 3D view.
 - Boss stats knows how far the attacks of a later phase reach, so they no longer count as
   close when you were too far away for them. So far it only knew that for attacks that look
   different than in the first phase.
