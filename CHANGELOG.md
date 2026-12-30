@@ -27,7 +27,8 @@ since your build.
   manual timer beside Split. You can turn on the in-game counter there too.
 - When a save could belong to more than one game, setup leaves each guess
   unticked so you can pick the right one.
-- Setup is a smaller download, with the same mascot and animations.
+- Setup is a smaller download on Linux and Windows, with the same mascot
+  and animations.
 
 ### Fixed
 

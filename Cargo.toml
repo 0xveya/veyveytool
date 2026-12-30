@@ -207,7 +207,7 @@ strip = "symbols"
 # The installer (`mise run build:setup`) is a download before the download.
 [profile.setup]
 inherits = "release"
-opt-level = "s"
+opt-level = "z"
 lto = "fat"
 codegen-units = 1
 panic = "abort"
