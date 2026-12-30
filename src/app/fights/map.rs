@@ -42,8 +42,9 @@ pub(super) struct Leg {
     pub ground: Option<Arc<Ground>>,
     /// When the player was hit and where.
     pub hits: Vec<(f32, Vec2)>,
-    /// When the attack began.
+    /// When the attack began, and when it was over in seconds.
     pub begun: Ticks,
+    pub over: f32,
     /// Whether the replay is about it.
     pub is_it: bool,
 }
@@ -64,9 +65,10 @@ pub(super) struct Step {
 
 impl Leg {
     /// Where the player would have been from moment to moment if they had stood to the boss as
-    /// in another try, in which the attack ended at `until`.
+    /// in another try, in which the attack ended at `until`. It ends when either attack does.
     fn beside(&self, other: &Track, until: f32) -> Vec<(f32, Vec2)> {
-        let steps = self.steps.iter().filter(|step| step.clock <= until);
+        let is_there = |step: &&Step| step.clock <= until && step.at <= self.over;
+        let steps = self.steps.iter().filter(is_there);
         let places = steps.filter_map(|step| {
             let place = other.at(step.clock)?;
             let front = step.front.normalize_or(Vec2::Y);
@@ -960,11 +962,12 @@ mod tests {
             front: Vec2::X,
             player: Vec2::ZERO,
         });
-        let leg = Leg {
+        let mut leg = Leg {
             steps: steps.to_vec(),
             ground: None,
             hits: Vec::new(),
             begun: 0,
+            over: 9.9,
             is_it: true,
         };
         let beside = leg.beside(&other, 0.35);
@@ -976,6 +979,9 @@ mod tests {
             beside.iter().all(|(_, place)| is_there(place)),
             "{beside:?}"
         );
+        // The boss does something else from then on.
+        leg.over = 9.15;
+        assert_eq!(leg.beside(&other, 0.35).len(), 1);
     }
 
     #[test]

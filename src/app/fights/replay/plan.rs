@@ -124,6 +124,7 @@ fn leg(
         ground: Ground::new(prints).map(Into::into),
         hits: hits.collect(),
         begun: attack.from,
+        over: time(attack.until),
         is_it: attack.is_it,
     })
 }

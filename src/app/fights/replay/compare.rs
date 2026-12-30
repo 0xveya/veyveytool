@@ -84,7 +84,7 @@ fn others<'a>(attack: &'a Single, hit: &Try, map: &Map) -> Vec<(&'a Try, Option<
     let rivals = attack.rivals(hit).into_iter().filter_map(|rival| {
         let one = &attack.tries[rival.place];
         let other = map.track(one.fight, one.zero)?;
-        // A wall can be in the way here.
+        // The green way on the map, where a wall can be here.
         if !track.fits(other, |place| map.was_near(place)) {
             return None;
         }

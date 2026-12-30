@@ -274,38 +274,41 @@ impl Track {
         steps.take_while(move |(step, ..)| *step as f32 <= until * STEPS)
     }
 
-    /// Goes from the world of `other` to that of this one, so that the boss begins the attack at
-    /// the same place in both.
-    fn joined(&self, other: &Self) -> Option<Mat4> {
-        let [own, other] = [self, other].map(|track| Some(track.boss.first()?.matrix()));
-        Some(own? * other?.inverse())
+    /// The steps that both have until some time of the attack, first of this one and then of the
+    /// other.
+    fn shared(&self, other: &Self, until: f32) -> impl Iterator<Item = [(Stand, Vec2); 2]> {
+        let mut others = other.steps(until).peekable();
+        self.steps(until).filter_map(move |(step, boss, place)| {
+            while others.next_if(|(other, ..)| *other < step).is_some() {}
+            let (_, other, there) = others.next_if(|(other, ..)| *other == step)?;
+            Some([(boss, place), (other, there)])
+        })
     }
 
     /// How far the ways in two tries of an attack are apart until some time of it, in metres on
     /// average: those of the player as the boss sees them, and those of the boss itself.
     /// `None` when they never go on at the same time.
     pub fn apart(&self, other: &Self, until: f32) -> Option<f32> {
-        let joined = self.joined(other)?;
-        let mut others = other.steps(until).peekable();
-        let both = self.steps(until).filter_map(|(step, boss, place)| {
-            while others.next_if(|(other, ..)| *other < step).is_some() {}
-            let (_, other, there) = others.next_if(|(other, ..)| *other == step)?;
+        let mut shared = self.shared(other, until).peekable();
+        // As if the boss was at the same place in both at first.
+        let [(own, _), (there, _)] = shared.peek()?;
+        let joined = own.matrix() * there.matrix().inverse();
+        let both = shared.map(|[(boss, place), (other, there)]| {
             let way = joined.transform_point3(other.place) - boss.place;
-            Some(place.distance(there) + way.x.hypot(way.z))
+            place.distance(there) + way.x.hypot(way.z)
         });
         let (count, all) = both.fold((0, 0.), |(count, all), one| (count + 1, all + one));
         (count > 0).then_some(all / count as f32)
     }
 
-    /// Whether the player could have gone the way of `other` here, too: whether `is_known` says
-    /// of each place on it that they once were there.
+    /// Whether the player could have stood to the boss here as in `other` all the time: whether
+    /// `is_known` says of each of these places that they once were there.
     pub fn fits(&self, other: &Self, is_known: impl Fn(Vec3) -> bool) -> bool {
-        self.joined(other).is_some_and(|joined| {
-            other.steps(f32::INFINITY).all(|(_, boss, place)| {
-                let place = boss.matrix().transform_point3(unseen(place));
-                is_known(joined.transform_point3(place))
+        let mut shared = self.shared(other, f32::INFINITY).peekable();
+        shared.peek().is_some()
+            && shared.all(|[(boss, _), (_, place)]| {
+                is_known(boss.matrix().transform_point3(unseen(place)))
             })
-        })
     }
 
     /// Where the player was at some time of the animation. `None` before and after all that
@@ -548,6 +551,20 @@ mod tests {
         known.add(Vec3::new(5., 0., 4.2));
         assert!(one.fits(&track([5., 5.], 1., true), |place| known.is_near(place)));
         assert!(!one.fits(&track([2., 5.], 1., true), |place| known.is_near(place)));
+        // The boss came 3 m closer to them there than here, where they had to go to (2, 2).
+        let mut known = Walked::default();
+        known.add(Vec3::new(2., 0., 5.));
+        assert!(!one.fits(&faster, |place| known.is_near(place)));
+        (2..5).for_each(|z| known.add(Vec3::new(2., 0., z as f32)));
+        assert!(one.fits(&faster, |place| known.is_near(place)));
+        // Another one that is seen only later began where the boss is by then.
+        let late = Track {
+            first: 1,
+            places: one.places[1..].to_vec(),
+            boss: one.boss[1..].to_vec(),
+            hits: Vec::new(),
+        };
+        assert!(apart(&late, 9.) < 1e-3);
     }
 
     /// A boss that hits with a ball at its feet from 0.1 s on, and swings again at 0.5 s.

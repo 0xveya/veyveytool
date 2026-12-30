@@ -126,6 +126,8 @@ since your build.
   that came before the first one of the strat.
 - The map in Boss stats shows where you were in every try that hit you. Grabs were missing,
   and so were hits right at the start of an attack and those of something that flies for long.
+- The green path on the map in Boss stats only goes where you can stand. That was checked for
+  another path when the boss moved differently in both tries.
 - The map in Boss stats compares two tries at the same moment of the boss's animation. It
   went by how long ago the attack began, which can be another moment.
 - The map in Boss stats has all of a weapon that is swung level right above your head, not
