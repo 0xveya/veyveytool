@@ -1,5 +1,6 @@
-//! Windows: a Win32 window that shows a picture from memory and letters from
-//! DirectWrite.
+//! Windows: a Win32 window that shows a picture from memory, the system's file
+//! dialog, and letters from DirectWrite.
+mod dialog;
 mod sys;
 mod text;
 
@@ -9,7 +10,7 @@ use crate::{
     Asked, Description, Desktop, Event, Keystroke, Modifiers, Next, Options, PathOptions,
     WHEEL_STEP,
 };
-use anyhow::{Context as _, Result, anyhow};
+use anyhow::{Context as _, Result};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::io;
@@ -229,6 +230,7 @@ struct State {
 }
 
 pub struct Native {
+    dialogs: dialog::Dialogs,
     timer: Timer,
     waker: Waker,
     state: Rc<State>,
@@ -276,6 +278,7 @@ impl Desktop for Native {
         let window = state.create(options, monitor_info(monitor).work)?;
         waker.set(Some(window));
         Ok(Self {
+            dialogs: dialog::Dialogs::default(),
             timer: Timer::new(),
             waker,
             state,
@@ -410,8 +413,8 @@ impl Desktop for Native {
         self.state.is_bgr.get()
     }
 
-    fn ask_for_paths(&self, _: &PathOptions, asked: Asked) {
-        asked(Err(anyhow!("There is no file dialog on Windows yet")));
+    fn ask_for_paths(&self, options: &PathOptions, asked: Asked) {
+        self.dialogs.ask(self.state.window.get(), options, asked);
     }
 }
 
@@ -436,6 +439,7 @@ impl Native {
 
 impl Drop for Native {
     fn drop(&mut self) {
+        self.dialogs.close();
         self.waker.set(None);
         // SAFETY: the window is ours and nothing uses it after this. Its
         // procedure needs `state`, which is still there.

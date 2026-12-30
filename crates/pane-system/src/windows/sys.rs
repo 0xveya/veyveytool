@@ -114,6 +114,27 @@ impl<V> Drop for ComPtr<V> {
     }
 }
 
+/// COM on this thread, for as long as it lives.
+pub struct Com(std::marker::PhantomData<*const ()>);
+
+impl Com {
+    pub fn start() -> io::Result<Self> {
+        const APARTMENT_THREADED: u32 = 2;
+        const DISABLE_OLE1DDE: u32 = 4;
+        // SAFETY: no pointer is passed. `drop` ends it on the same thread, as
+        // this can't be sent to another.
+        check(unsafe { CoInitializeEx(ptr::null(), APARTMENT_THREADED | DISABLE_OLE1DDE) })?;
+        Ok(Self(std::marker::PhantomData))
+    }
+}
+
+impl Drop for Com {
+    fn drop(&mut self) {
+        // SAFETY: balances the `CoInitializeEx` that succeeded.
+        unsafe { CoUninitialize() };
+    }
+}
+
 pub const WS_CAPTION: u32 = 0x00C0_0000;
 pub const WS_SYSMENU: u32 = 0x0008_0000;
 pub const WS_THICKFRAME: u32 = 0x0004_0000;
@@ -126,6 +147,7 @@ pub const SW_RESTORE: i32 = 9;
 pub const SWP_NOZORDER: u32 = 0x0004;
 pub const SWP_NOACTIVATE: u32 = 0x0010;
 pub const GWLP_USERDATA: i32 = -21;
+pub const GCW_ATOM: i32 = -32;
 
 pub const IMAGE_ICON: u32 = 1;
 pub const IMAGE_CURSOR: u32 = 2;
@@ -326,6 +348,7 @@ unsafe extern "system" {
         argument: *const c_void,
         resume: Bool,
     ) -> Bool;
+    pub fn GetThreadId(thread: Handle) -> u32;
     pub fn GetUserDefaultLocaleName(name: *mut u16, length: i32) -> i32;
 }
 
@@ -350,6 +373,7 @@ unsafe extern "system" {
     pub fn DefWindowProcW(window: Handle, message: u32, wparam: usize, lparam: isize) -> isize;
     pub fn GetWindowLongPtrW(window: Handle, index: i32) -> isize;
     pub fn SetWindowLongPtrW(window: Handle, index: i32, value: isize) -> isize;
+    pub fn GetClassLongW(window: Handle, index: i32) -> u32;
     pub fn ShowWindow(window: Handle, how: i32) -> Bool;
     pub fn IsIconic(window: Handle) -> Bool;
     pub fn SetForegroundWindow(window: Handle) -> Bool;
@@ -419,6 +443,11 @@ unsafe extern "system" {
     pub fn MonitorFromWindow(window: Handle, flags: u32) -> Handle;
     pub fn GetMonitorInfoW(monitor: Handle, info: *mut MonitorInfo) -> Bool;
     pub fn EnumDisplaySettingsW(device: *const u16, mode: u32, to: *mut DisplayMode) -> Bool;
+    pub fn EnumThreadWindows(
+        thread: u32,
+        call: unsafe extern "system" fn(Handle, isize) -> Bool,
+        parameter: isize,
+    ) -> Bool;
 }
 
 #[link(name = "gdi32")]
@@ -451,6 +480,20 @@ unsafe extern "system" {
         value: *mut c_void,
         size: *mut u32,
     ) -> i32;
+}
+
+#[link(name = "ole32")]
+unsafe extern "system" {
+    fn CoInitializeEx(reserved: *const c_void, how: u32) -> Hresult;
+    fn CoUninitialize();
+    pub fn CoCreateInstance(
+        class: *const Guid,
+        outer: Handle,
+        context: u32,
+        iid: *const Guid,
+        to: *mut Handle,
+    ) -> Hresult;
+    pub fn CoTaskMemFree(memory: *const c_void);
 }
 
 // Not every toolchain comes with something to link these with.
