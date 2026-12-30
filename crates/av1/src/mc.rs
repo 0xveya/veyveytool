@@ -569,27 +569,29 @@ fn put_8tap_rust<BD: BitDepth>(
                 }
             }
         } else {
+            let mut row = [0.into(); MID_STRIDE];
             for y in 0..h {
                 let src = src + y as isize * src.pixel_stride::<BD>();
-                let dst = dst + y as isize * dst.pixel_stride::<BD>();
-                let dst = &mut *dst.slice_mut::<BD>(w);
                 for x in 0..w {
-                    dst[x] = filter_8tap::<BD>(src, x, fh, 1)
+                    row[x] = filter_8tap::<BD>(src, x, fh, 1)
                         .rnd2(6, intermediate_rnd)
                         .clip(bd);
                 }
+                let dst = dst + y as isize * dst.pixel_stride::<BD>();
+                dst.slice_mut::<BD>(w).copy_from_slice(&row[..w]);
             }
         }
     } else if let Some(fv) = fv {
+        let mut row = [0.into(); MID_STRIDE];
         for y in 0..h {
             let src = src + y as isize * src.pixel_stride::<BD>();
-            let dst = dst + y as isize * dst.pixel_stride::<BD>();
-            let dst = &mut *dst.slice_mut::<BD>(w);
             for x in 0..w {
-                dst[x] = filter_8tap::<BD>(src, x, fv, src.pixel_stride::<BD>())
+                row[x] = filter_8tap::<BD>(src, x, fv, src.pixel_stride::<BD>())
                     .rnd(6)
                     .clip(bd);
             }
+            let dst = dst + y as isize * dst.pixel_stride::<BD>();
+            dst.slice_mut::<BD>(w).copy_from_slice(&row[..w]);
         }
     } else {
         put_rust::<BD>(dst, src, w, h);
@@ -833,28 +835,30 @@ fn put_bilin_rust<BD: BitDepth>(
                 }
             }
         } else {
+            let mut row = [0.into(); MID_STRIDE];
             for y in 0..h {
                 let src = src + y as isize * src.pixel_stride::<BD>();
-                let dst = dst + y as isize * dst.pixel_stride::<BD>();
-                let dst = &mut *dst.slice_mut::<BD>(w);
                 for x in 0..w {
-                    dst[x] = filter_bilin::<BD>(src, x, mx, 1)
+                    row[x] = filter_bilin::<BD>(src, x, mx, 1)
                         .rnd(4 - intermediate_bits)
                         .apply(|px| (px + intermediate_rnd) >> intermediate_bits)
                         .clip(bd);
                 }
+                let dst = dst + y as isize * dst.pixel_stride::<BD>();
+                dst.slice_mut::<BD>(w).copy_from_slice(&row[..w]);
             }
         }
     } else if my != 0 {
+        let mut row = [0.into(); MID_STRIDE];
         for y in 0..h {
             let src = src + y as isize * src.pixel_stride::<BD>();
-            let dst = dst + y as isize * dst.pixel_stride::<BD>();
-            let dst = &mut *dst.slice_mut::<BD>(w);
             for x in 0..w {
-                dst[x] = filter_bilin::<BD>(src, x, my, src.pixel_stride::<BD>())
+                row[x] = filter_bilin::<BD>(src, x, my, src.pixel_stride::<BD>())
                     .rnd(4)
-                    .clip(bd)
+                    .clip(bd);
             }
+            let dst = dst + y as isize * dst.pixel_stride::<BD>();
+            dst.slice_mut::<BD>(w).copy_from_slice(&row[..w]);
         }
     } else {
         put_rust::<BD>(dst, src, w, h);

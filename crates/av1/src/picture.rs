@@ -33,14 +33,23 @@ pub struct Rav1dPictureParameters {
 
 impl Rav1dPictureParameters {
     /// Compact plane sizes aligned to the largest block that can be decoded
-    /// along each axis (32 for `<= 32`, 64 for `<= 64`, otherwise the
-    /// superblock size 64 or 128), avoiding rav1d's unconditional 128x128
-    /// padding on small emotes while guaranteeing all edge blocks fit.
+    /// along each axis, avoiding rav1d's unconditional 128x128 padding on
+    /// small emotes while guaranteeing all overhanging edge blocks fit.
+    ///
+    /// When `sb128` is set and either dimension exceeds 64, a `128x128`
+    /// superblock can choose `PARTITION_H` (`128x64`) or `PARTITION_V`
+    /// (`64x128`), so the shorter axis must still be at least 64 pixels tall
+    /// or wide.
     pub fn compact_strides_and_lens(&self, sb128: bool) -> ([isize; 2], [usize; 2]) {
         let sb: usize = if sb128 { 128 } else { 64 };
+        let min_axis: usize = if sb128 && (self.w > 64 || self.h > 64) {
+            64
+        } else {
+            32
+        };
         let align_axis = |n: usize| -> usize {
-            if n <= 32 {
-                32
+            if n <= min_axis {
+                min_axis
             } else if n <= 64 {
                 64
             } else {

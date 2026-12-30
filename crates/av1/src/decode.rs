@@ -4576,6 +4576,9 @@ pub(crate) fn rav1d_decode_frame_init_cdf(
             };
 
             let (cur_data, rest_data) = CArc::split_at(data, tile_sz);
+            if tile_row >= rows || tile_col >= cols {
+                return Err(Rav1dError::InvalidArgument);
+            }
             setup_tile(
                 c,
                 ts,

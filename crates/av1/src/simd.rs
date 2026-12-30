@@ -1224,7 +1224,7 @@ mod x86 {
         t
     };
 
-    #[inline(always)]
+    #[inline]
     #[target_feature(enable = "avx2")]
     fn update_cdf_vec(cdf_v: __m128i, gt_mask: __m128i, active: __m128i, rate: u16) -> __m128i {
         let rate_v = _mm_cvtsi32_si128(i32::from(rate));
@@ -2730,7 +2730,7 @@ mod x86 {
         _mm_min_epi16(_mm_max_epi16(v, _mm_setzero_si128()), _mm_set1_epi16(255))
     }
 
-    #[inline(always)]
+    #[inline]
     #[target_feature(enable = "sse4.1")]
     fn lf_core<const WIDE8: bool, F: FnMut(&mut [__m128i; 14])>(
         px: &mut [__m128i; 14],

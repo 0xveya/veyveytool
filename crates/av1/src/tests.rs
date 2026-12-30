@@ -192,3 +192,39 @@ fn truncated_and_bitflipped_packets_never_panic() {
         }
     }
 }
+
+#[test]
+fn sb128_narrow_rectangular_frame_does_not_panic() {
+    // Regression from fuzzing: 233x4 frame with `sb128 = 1` where a 128x128
+    // superblock chooses `PARTITION_H` (128x64), requiring `min_axis >= 64`.
+    const PACKET: &[u8] = &[
+        0x12, 0x00, 0x0a, 0x0a, 0x00, 0x00, 0x00, 0x03, 0xa7, 0x40, 0xda, 0xf9, 0x80, 0x40, 0x32,
+        0x36, 0x10, 0x00, 0xb7, 0x80, 0x00, 0x02, 0x40, 0x00, 0x00, 0xb1, 0x4b, 0x7b, 0xb5, 0x2f,
+        0x24, 0x4c, 0x6a, 0x2a, 0x41, 0x9f, 0xd5, 0xab, 0x59, 0x4b, 0x5f, 0xd0, 0xf7, 0xa4, 0x9c,
+        0xf4, 0x75, 0xd0, 0x4d, 0x7b, 0xf8, 0x6f, 0x0f, 0xd8, 0x9a, 0x0d, 0x23, 0x32, 0xa7, 0x01,
+        0xb2, 0x8a, 0x30, 0x9d, 0x30, 0xd9, 0x4d, 0xaf, 0xfe, 0xc0,
+    ];
+    let mut scratch = DecoderScratch::new();
+    let mut stream = Stream::new(1024 * 1024);
+    let arc: Arc<[u8]> = Arc::from(PACKET);
+    let _ = stream.decode(&mut scratch, arc, 0..PACKET.len());
+}
+
+#[test]
+fn partial_frame_does_not_poison_following_frame_tiles() {
+    // Regression from stateful fuzzing: feeding a truncated/damaged packet
+    // followed by a valid frame on the same `Stream` must clear pending
+    // `state.tiles` instead of overflowing `f.a[t.a]`.
+    let data = include_bytes!("../tests/vectors/odd-51x39-yuv420p.ivf");
+    let frames = ivf_frames(data);
+    let valid = &data[frames[0].clone()];
+    let mut scratch = DecoderScratch::new();
+    let mut stream = Stream::new(1024 * 1024);
+    for cut in 1..valid.len().min(64) {
+        let bad: Arc<[u8]> = Arc::from(&valid[..cut]);
+        let _ = stream.decode(&mut scratch, bad, 0..cut);
+        let good: Arc<[u8]> = Arc::from(valid);
+        let pic = stream.decode(&mut scratch, good, 0..valid.len()).unwrap();
+        assert_eq!((pic.width(), pic.height()), (51, 39));
+    }
+}

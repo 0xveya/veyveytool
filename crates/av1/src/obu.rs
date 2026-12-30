@@ -2275,6 +2275,8 @@ fn parse_obus(
         Some(Rav1dObuType::RedundantFrameHdr) if state.frame_hdr.is_some() => {}
         Some(Rav1dObuType::RedundantFrameHdr | Rav1dObuType::Frame | Rav1dObuType::FrameHdr) => {
             state.frame_hdr = None;
+            state.tiles.clear();
+            state.n_tiles = 0;
             // TODO(kkysen) C originally re-used this allocation,
             // but it was also pooling, which we've dropped for now.
 
@@ -2319,7 +2321,12 @@ fn parse_obus(
                 return Err(Rav1dError::InvalidArgument);
             }
         }
-        Some(Rav1dObuType::Td) => state.frame_flags |= PictureFlags::NEW_TEMPORAL_UNIT,
+        Some(Rav1dObuType::Td) => {
+            state.frame_hdr = None;
+            state.tiles.clear();
+            state.n_tiles = 0;
+            state.frame_flags |= PictureFlags::NEW_TEMPORAL_UNIT;
+        }
         Some(Rav1dObuType::Padding) | None => {}
     }
 
@@ -2375,12 +2382,15 @@ fn parse_obus(
             state.frame_hdr = None;
         } else if state.n_tiles == frame_hdr.tiling.cols as c_int * frame_hdr.tiling.rows as c_int {
             if state.tiles.is_empty() {
+                state.frame_hdr = None;
+                state.n_tiles = 0;
                 return Err(Rav1dError::InvalidArgument);
             }
-            rav1d_submit_frame(c, state)?;
-            assert!(state.tiles.is_empty());
+            let res = rav1d_submit_frame(c, state);
             state.frame_hdr = None;
+            state.tiles.clear();
             state.n_tiles = 0;
+            res?;
         }
     }
 
