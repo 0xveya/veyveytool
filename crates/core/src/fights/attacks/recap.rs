@@ -154,6 +154,11 @@ pub fn recap(
             (one.at, over)
         }
     };
+    // What it shot can still hit long after that.
+    let threats = outcomes.get(which.place)?.tried.threats.iter();
+    let threats = threats.filter(|threat| (which.nth..=last).contains(&threat.attack));
+    let ends = threats.map(|threat| threat.span().1.max(threat.when()));
+    let over = ends.fold(over, Ticks::max);
     let from = from.saturating_sub(BEFORE);
     let mut until = (over + AFTER).max(which.until);
     if let Some((_, end)) = spare.last().filter(|_| which.last.is_some()) {
@@ -193,6 +198,7 @@ mod tests {
         collections::{BTreeMap, HashMap},
         sync::Arc,
     };
+    use veyveytool_fights::attacks::Window;
 
     #[test]
     fn a_try_has_its_whole_combo_and_what_came_right_after() {
@@ -253,6 +259,41 @@ mod tests {
         let longer = of(91_000_000);
         assert_eq!(tenths(longer.until), 91);
         assert_eq!(longer.attacks.len(), 3);
+    }
+
+    #[test]
+    fn a_try_goes_on_until_what_the_attack_shot_is_over() {
+        let fight = [
+            (10, Pick(1, 7)),
+            (10, Plays(1, 3000)),
+            (20, Plays(1, 0)),
+            (62, Hits(1, 900)),
+        ];
+        let book = book_of(&[&fight]);
+        // It flies for 5 s.
+        let shot = Window {
+            is_melee: false,
+            reach: vec![30.; 150],
+            ..window(0.3, 0.5)
+        };
+        let form = Form {
+            moves: Some(attacks::Moves::new([(3000, vec![shot])])),
+            ..Form::default()
+        };
+        let forms = HashMap::from([(ONE, Arc::new(form))]);
+        let (lists, outcomes) = attacks::list(&book, &all_of(&[true]), &forms, &[]);
+        for last in [None, Some(0)] {
+            let which = Recorded {
+                fight: book.entries[0].id,
+                place: 0,
+                nth: 0,
+                last,
+                until: 0,
+            };
+            let found = recap(&book, (&lists, &outcomes), which).unwrap();
+            // It is dangerous for 0.1 s where it lands, and then there are 1.5 s more.
+            assert_eq!(found.until / 1_000_000, 78);
+        }
     }
 
     #[test]
