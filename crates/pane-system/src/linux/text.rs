@@ -18,7 +18,7 @@ use freetype::FreeType;
 use harfbuzz::{HarfBuzz, Shaped};
 use std::ops::Range;
 use std::path::PathBuf;
-use unicode_linebreak::linebreaks;
+use veyveytool_line_breaks::line_breaks;
 use veyveytool_pane_canvas::Mask;
 
 /// GPUI's fonts in the order it tries them. It only looks for the weight of a
@@ -214,7 +214,7 @@ impl Fonts {
     fn words(&mut self, font: u16, text: &str, part: Range<usize>) -> Vec<Range<usize>> {
         let mut words = Vec::new();
         let mut start = part.start;
-        for (end, _) in linebreaks(&text[part.clone()]) {
+        for end in line_breaks(&text[part.clone()]) {
             let end = part.start + end;
             if end < part.end && self.is_ligature(font, &text[part.clone()], end - part.start) {
                 continue;

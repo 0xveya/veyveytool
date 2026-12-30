@@ -11,7 +11,7 @@ workspace = true
 
 [dependencies]
 anyhow = "1"
-unicode-linebreak = "0.1"
+veyveytool-line-breaks = { path = "../line-breaks" }
 veyveytool-pane-canvas = { path = "../pane-canvas" }
 veyveytool-pane-system = { path = "../pane-system" }
 

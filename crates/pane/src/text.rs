@@ -3,7 +3,7 @@
 use crate::element::SharedString;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use unicode_linebreak::linebreaks;
+use veyveytool_line_breaks::line_breaks;
 use veyveytool_pane_canvas::{Mask, snap};
 use veyveytool_pane_system::{Fonts, Glyph, Letters as _, Line};
 
@@ -159,8 +159,7 @@ fn breaks(line: &Line, text: &str, width: f32) -> Vec<usize> {
     }
     // Not inside of what became one glyph.
     let starts = |index: &usize| line.glyphs.iter().any(|glyph| glyph.index == *index);
-    let chances = linebreaks(text).map(|(index, _)| index);
-    let chances: Vec<usize> = chances.filter(starts).collect();
+    let chances: Vec<usize> = line_breaks(text).filter(starts).collect();
     let mut breaks = Vec::new();
     // The part between two chances it is in.
     let mut part = None;

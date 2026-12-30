@@ -1,0 +1,14 @@
+[package]
+name = "veyveytool-line-breaks"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later AND Unicode-3.0"
+description = "Finds where a line of text may break, by Unicode's rules, in a few kilobytes"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+icu_properties = "2"
+icu_segmenter = { version = "2", default-features = false, features = ["compiled_data"] }

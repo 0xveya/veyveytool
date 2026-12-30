@@ -8853,6 +8853,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-line-breaks"
+version = "0.1.0"
+dependencies = [
+ "icu_properties",
+ "icu_segmenter",
+]
+
+[[package]]
 name = "veyveytool-links"
 version = "0.1.0"
 dependencies = [
@@ -8966,7 +8974,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "taffy",
- "unicode-linebreak",
+ "veyveytool-line-breaks",
  "veyveytool-pane-canvas",
  "veyveytool-pane-system",
 ]
@@ -8985,7 +8993,7 @@ dependencies = [
  "anyhow",
  "libc",
  "unicode-bidi",
- "unicode-linebreak",
+ "veyveytool-line-breaks",
  "veyveytool-pane-canvas",
 ]
 

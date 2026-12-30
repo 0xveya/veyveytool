@@ -37,6 +37,7 @@ bundled() {
         crates/games/er/src/resources/LICENSE.TarnishedTool
     part "BinderKeys - https://github.com/JKAnderson/BinderKeys" \
         crates/unpacker/data/binder-keys/LICENSE
+    part "Line breaks of Unicode - https://www.unicode.org" crates/line-breaks/LICENSE-UNICODE
     part "Material Symbols - https://fonts.google.com/icons" assets/icons/LICENSE
     part "$(cat crates/names/data/SOURCE)
 and other GPL-3.0 projects named in https://github.com/0xveya/veyveytool#credits" LICENSE

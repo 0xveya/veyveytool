@@ -15,7 +15,7 @@ veyveytool-pane-canvas = { path = "../pane-canvas" }
 
 [target.'cfg(not(windows))'.dependencies]
 libc = "0.2"
-unicode-linebreak = "0.1"
+veyveytool-line-breaks = { path = "../line-breaks" }
 
 [dev-dependencies]
 unicode-bidi = "0.3"
