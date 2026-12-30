@@ -48,7 +48,6 @@ pub(super) struct Replay {
     is_chosen: bool,
     /// The one that was read last, which stays until the next one is there.
     read: Option<(Recorded, Result<Arc<Take>, String>)>,
-    is_reading: bool,
     compared: Option<Compared>,
 }
 
@@ -217,7 +216,6 @@ impl FightsState {
             tries,
             place: place.unwrap_or(0),
             is_chosen,
-            is_reading: before.as_ref().is_some_and(|before| before.is_reading),
             read: before.and_then(|before| before.read),
             compared: None,
         });
@@ -319,7 +317,7 @@ impl Desktop {
         };
         let which = replay.wanted();
         let is_there = (replay.read.as_ref()).is_some_and(|(read, _)| *read == which);
-        if is_there || replay.is_reading {
+        if is_there || self.fights.film.is_reading {
             return;
         }
         let outcomes = Arc::clone(&self.fights.outcomes);
@@ -343,7 +341,7 @@ impl Desktop {
             replay.read = Some((which, Err("The recording is gone".into())));
             return;
         };
-        replay.is_reading = true;
+        self.fights.film.is_reading = true;
         cx.spawn(async move |this, cx| {
             let job = Job {
                 which,
@@ -364,8 +362,8 @@ impl Desktop {
             let _ = this.update(cx, |this, cx| {
                 let film = &mut this.fights.film;
                 film.bodies = Some((name, bodies));
+                film.is_reading = false;
                 if let Some(replay) = &mut film.replay {
-                    replay.is_reading = false;
                     // Another one can be wanted meanwhile.
                     if replay.wanted() == which {
                         let take = read.as_ref().ok().cloned();

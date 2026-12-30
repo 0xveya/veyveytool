@@ -74,6 +74,8 @@ pub(in crate::app) struct Film {
     pub(super) combos: Option<Played>,
     /// What poses the boss with this name and the player in a replay.
     pub(super) bodies: Option<(String, Bodies)>,
+    /// Whether they are away to read a replay.
+    pub(super) is_reading: bool,
     /// What is beside it.
     pub(super) map: Map,
     /// Seconds into what is shown, a bit more than there are while its end stays.
@@ -328,6 +330,7 @@ impl Default for Film {
             replay: None,
             combos: None,
             bodies: None,
+            is_reading: false,
             map: Map::default(),
             at: 0.,
             length: 0.,
