@@ -12,48 +12,55 @@ since your build.
   and Maliketh: their times, and what the boss does in each, like Malenia's
   second phase or Fire Giant's 1.5. Fights that were recorded before have them
   too.
-- An opened fight in Boss stats shows how long you had after each attack of the boss and
-  while its stance was broken.
-- Boss stats lists every attack of a boss on its own, no matter which combo it comes in:
-  how often it came and hit you, and which of its hits mostly does. Open one to see what
-  you were doing at each of its hits and how often that worked. Click something you did
-  to see how only those tries went on.
-- "Combos" in Boss stats follows a boss attack by attack: choose how a combo begins, and
-  the next column has what came then and how often, until the combo is over. "Anywhere"
-  finds an attack inside of combos, with what came before it. What you chose is replayed
-  with your most typical try first, and shows how much time each punish had left.
+- An opened fight in Boss stats shows how long you had after each attack of the
+  boss and while its stance was broken.
+- Boss stats lists every attack of a boss on its own, no matter which combo it
+  comes in: how often it came and hit you, and which of its hits mostly does.
+  Open one to see what you were doing at each of its hits and how often that
+  worked. Click something you did to see how only those tries went on.
+- "Punishes" beside "What you did" lists everything you did to the boss after
+  that attack: how often it landed, how often something hit you before you were
+  free again, and how much time was left until the next attack could hit. Click
+  a punish to see what the boss did next, how likely that was and what else it
+  could have done. "Didn't reach you" is for the ones that only work because the
+  next attack misses you there.
+- "Combos" in Boss stats follows a boss attack by attack: choose how a combo
+  begins, and the next column has what came then and how often, until the combo
+  is over. "Anywhere" finds an attack inside of combos, with what came before
+  it. What you chose is replayed with your most typical try first, and shows how
+  much time each punish had left.
 - Click a line of an opened fight in Boss stats to replay its combo.
-- "Punishes" next to it lists everything you did to the boss after that attack: how often
-  it landed, how often something hit you before you were free again, and how much time was
-  left until the next attack could hit. Click a punish to see what the boss did next, how
-  likely that was and what else it could have done. "Didn't reach you" is for the ones that
-  only work because the next attack misses you there.
-- Attacks in Boss stats can have names, like "Tail slam" instead of 3020. They are the
-  names from Bosses & AI, so what you name on one page has its name on the other.
-- Two pictures of each attack in the list of Boss stats: how the boss winds up for it,
-  at the moment that looks the least like its other attacks, and its first hit with the
-  path of the weapon or of what is thrown.
-- Boss stats plays an attack in 3D when you open it, with the path of the weapon and
-  what erupts drawn in, and a time bar with the moment of each hit. Drag to look from
-  another side, click or drag the time bar or use Space, "," and "." to stop at a moment.
-- Click a number of tries in Boss stats to replay exactly those in 3D, newest first: where
-  you and the boss were, its weapon and what it shot, through the whole combo and what
-  came right after. The time bar shows its attacks, what you did and when you were hit.
-  Enter replays the chosen line, Esc goes back. It needs the recorded positions.
-- A map beside the 3D in Boss stats: the ground the boss's weapon goes over, where you
-  stood during each of the chosen tries, and where it hit you. Hover a dot to see which
-  fight it is from, click it to replay that try.
-- Replaying a try that hit you in Boss stats also shows one that began the same way and
-  didn't, in green: where you were on the map, what you did under the time bar, and how
-  close it was, like "Missed you by 12 cm". The arrows go to the next one.
-- `veyveytool agent paths er "Fire Giant"` calculates where Elden Ring lets a boss
-  and you go during its attacks, and tells how far that is from your fights.
+- Attacks in Boss stats can have names, like "Tail slam" instead of 3020. They
+  are the names from Bosses & AI, so what you name on one page has its name on
+  the other.
+- Two pictures of each attack in the list of Boss stats: how the boss winds up
+  for it, at the moment that looks the least like its other attacks, and its
+  first hit with the path of the weapon or of what is thrown.
+- Boss stats plays an attack in 3D when you open it, with the path of the weapon
+  and what erupts drawn in, and a time bar with the moment of each hit. Drag to
+  look from another side, click or drag the time bar or use Space, "," and "."
+  to stop at a moment.
+- Click a number of tries in Boss stats to replay exactly those in 3D, newest
+  first: where you and the boss were, its weapon and what it shot, through the
+  whole combo and what came right after. The time bar shows its attacks, what
+  you did and when you were hit. Enter replays the chosen line, Esc goes back.
+  It needs the recorded positions.
+- A map beside the 3D in Boss stats: the ground the boss's weapon goes over,
+  where you stood during each of the chosen tries, and where it hit you. Hover a
+  dot to see which fight it is from, click it to replay that try.
+- Replaying a try that hit you in Boss stats also shows one that began the same
+  way and didn't, in green: where you were on the map, what you did under the
+  time bar, and how close it was, like "Missed you by 12 cm". The arrows go to
+  the next one.
+- `veyveytool agent paths er "Fire Giant"` calculates where Elden Ring lets a
+  boss and you go during its attacks, and tells how far that is from your
+  fights.
 
 ### Changed
 
-- "Attacks" and "Combos" replace the list of acts in Boss stats with its dodges, punishes
-  and openings. How long openings usually are and what makes the next attack more likely
-  are gone with it.
+- "Attacks" and "Combos" replace the list of acts in Boss stats with its dodges,
+  punishes and openings. How long openings usually are and what makes the next
+  attack more likely are gone with it.
 - "Weapons" under Filters in Boss stats lists each weapon on its own instead of
   what was in both hands.
 - An opened fight in Boss stats is shown as one strip with a mark for each of
@@ -65,99 +72,68 @@ since your build.
 ### Fixed
 
 - Punishes in Boss stats tell which weapon attacked, and whether you held it in
-  both hands, like "Iron Ball, two-handed". An R1 with a dagger in one hand and one
-  with the weapon in the other hand counted as the same attack, which mixed their
-  damage and speed.
+  both hands, like "Iron Ball, two-handed". An R1 with a dagger in one hand and
+  one with the weapon in the other hand counted as the same attack, which mixed
+  their damage and speed.
 - Boss stats counts the attacks of the first form of the Fire Giant. The same
   goes for other bosses whose health bar belongs to someone else, like the
   Godskin Duo, and for the serpents of Messmer.
-- Boss stats tells a swing apart from what the boss shoots with it, like the clone that
-  follows one of Malenia's slashes a second later. Both counted as one part of the
-  attack, at the time of only one of them.
-- Boss stats knows when something erupts a while after the attack that left it behind,
-  like Morgott's fire or the rocks of the Fire Giant, also before it ever hit you.
-- What an Elden Ring boss shoots flies the same in Boss stats and in the 3D view of Bosses
-  & AI as in the game: it falls, speeds up and stops when it does there. Malenia's flower
+- Boss stats tells a swing apart from what the boss shoots with it, like the
+  clone that follows one of Malenia's slashes a second later. Both counted as
+  one part of the attack, at the time of only one of them.
+- Boss stats knows when something erupts a while after the attack that left it
+  behind, like Morgott's fire or the rocks of the Fire Giant, also before it
+  ever hit you.
+- What an Elden Ring boss shoots falls, speeds up and stops by the game's own
+  numbers, in Boss stats and in the 3D view of Bosses & AI. Malenia's flower
   wasn't shown at all, and the Fire Giant's fireballs raced off at once.
-- What an Elden Ring boss shoots goes at the player, as far as it can be turned, in Boss stats
-  and in the 3D view of Bosses & AI, where that is the one you put there. It went wherever
-  the hand of the boss pointed. Volleys spread like in the game, too.
-- An explosion that waits on the ground for a while, like the marks that Morgott leaves in his
-  second phase, counts in Boss stats for the attack that left it. The attack during which it
-  went off got the blame.
-- Projectiles that go through many stages are there to the end in Boss stats and in the 3D
-  view of Bosses & AI, like the geysers of Morgott's slam in his second phase and the
-  lightning that the Ancient Dragons call down. Everything after the fifth stage was missing.
-- An explosion can only hit you in Boss stats while it is there. It counted for 0.3 seconds
-  longer, as it fades out in the 3D view.
-- What erupts later in Boss stats is a danger of its own, at the time when it goes off, even
-  if you stand right at the boss when it is left behind. The mark of one of Morgott's attacks
-  counted as part of the fire that comes out with it.
-- Boss stats works out when a projectile gets to you from where you stand. It took the time
-  that it usually needed before, also when you were much closer, and mixed up the attacks of
-  two phases when the later one shoots something in between.
-- "What you did" in Boss stats keeps every try when a phase has a hit of its own, like fire
-  between two swings. Those without it are under "Didn't come" there and were missing from
-  that hit and all later ones.
-- Something else that hits you during an attack no longer lets that attack count as avoided
-  in Boss stats. Those tries are listed apart, and replays don't show them as an example.
-- "Punishes" in Boss stats leaves out those with a move that the category forbids, like a
-  jumping R2 with No Jump.
-- "No punish" in Boss stats doesn't list tries that you punished with another weapon than the
-  one under Filters.
-- Filters in Boss stats go by what was the case when an attack began, and not the combo that
-  it is part of: which weapon you held, the phase, and whether the other boss was alive.
-- A hit that lands in the moment you begin another attack counts for one punish in Boss
-  stats, no longer for both.
-- The time that a punish leaves in Boss stats ends with the first thing that can hit you,
-  also when the next attack only leaves something behind that goes off later.
-- Boss stats leaves the time after a punish open when it can't know when the next attack
-  hits, like for the first form of the Fire Giant. It took the start of that attack.
-- "Projectile" under a punish in Boss stats tells how many of the boss's earlier shots came
-  before you were free, and how many hit you. When one hit, you had no time left; that was
-  blamed on the next attack.
-- Boss stats knows for each attack of yours when you are free after it. All of a chain
-  counted as the quickest one with that name, like every R1 as the first.
-- A roll that the category forbids doesn't tell how quickly you are free after a punish in
-  Boss stats, also when you always ended that punish with one.
-- An attack that a boss picked and never began, as it was staggered or fell first, no longer
-  counts for what it does next in Boss stats.
-- Strats of 0.7.1 and older still lead to their fight when Boss stats now knows of an attack
-  that came before the first one of the strat.
-- The map in Boss stats shows where you were in every try that hit you. Grabs were missing,
-  and so were hits right at the start of an attack and those of something that flies for long.
-- The map in Boss stats keeps the ground of two bosses apart when you look at one right after
-  the other, and doesn't mix up two that attack in the same moment.
-- The green path on the map in Boss stats only goes where you can stand. That was checked for
-  another path when the boss moved differently in both tries, and with the ground of fights
-  that is somewhere else in the coordinates of the game.
-- The map in Boss stats compares two tries at the same moment of the boss's animation. It
-  went by how long ago the attack began, which can be another moment.
-- The map in Boss stats has all of a weapon that is swung level right above your head, not
-  only its lower end.
-- Boss stats knows how far the attacks of a later phase reach, so they no longer count as
-  close when you were too far away for them. So far it only knew that for attacks that look
-  different than in the first phase.
-- Boss stats blamed some hits that came right at the start of a swing on what the boss
-  did before it.
-- Boss stats counts attacks that it took for the link between two others, like three
-  of Morgott's. Their hits went to the attack before, and what you did about that one
-  was looked up seconds too late: a charged R2 could be listed as walking.
-- Boss stats counts what a boss does right after you parried or staggered it, like
-  Malenia's answer to a parry, and the dive that begins her second phase. The time you
-  had after a parry ends when she attacks again.
+- What an Elden Ring boss shoots goes at the player, as far as it can be turned,
+  in Boss stats and in the 3D view of Bosses & AI, where that is the one you put
+  there. It went wherever the hand of the boss pointed. Volleys spread like in
+  the game, too.
+- An explosion that waits on the ground for a while, like the marks that Morgott
+  leaves in his second phase, counts in Boss stats for the attack that left it.
+  The attack during which it went off got the blame.
+- Projectiles that go through many stages are there to the end in Boss stats and
+  in the 3D view of Bosses & AI, like the geysers of Morgott's slam in his
+  second phase and the lightning that the Ancient Dragons call down. Everything
+  after the fifth stage was missing.
+- An explosion can only hit you in Boss stats while it is there. It counted for
+  0.3 seconds longer, as it fades out in the 3D view.
+- Boss stats works out when a projectile gets to you from where you stand. It
+  took the time that it usually needed before, also when you were much closer,
+  and mixed up the attacks of two phases when the later one shoots something in
+  between.
+- "Punishes" in Boss stats leaves out those with a move that the category
+  forbids, like a jumping R2 with No Jump.
+- A hit that lands in the moment you begin another attack counts for one punish
+  in Boss stats, no longer for both.
+- An attack that a boss picked and never began, as it was staggered or fell
+  first, no longer counts for what it does next in Boss stats.
+- Boss stats knows how far the attacks of a later phase reach, so they no longer
+  count as close when you were too far away for them. So far it only knew that
+  for attacks that look different than in the first phase.
+- Boss stats blamed some hits that came right at the start of a swing on what
+  the boss did before it.
+- Boss stats counts attacks that it took for the link between two others, like
+  three of Morgott's. Their hits went to the attack before, and what you did
+  about that one was looked up seconds too late: a charged R2 could be listed as
+  walking.
+- Boss stats counts what a boss does right after you parried or staggered it,
+  like Malenia's answer to a parry, and the dive that begins her second phase.
+  The time you had after a parry ends when she attacks again.
 - A jumping attack in Boss stats takes from the jump until you can act after the
   landing. With some weapons it was cut in two and looked as quick as 0.1 s.
-- What you did about a grab in Boss stats is what you did when it caught you, not when
-  it hurt you.
-- "No buffs" knows which effects come from consumables, greases, the physick
-  and buff spells, instead of guessing by how long they last. A buff that is
-  still on when the fight begins breaks it too, and so does a physick whose
-  tears are over at once.
+- What you did about a grab in Boss stats is what you did when it caught you,
+  not when it hurt you.
+- "No buffs" knows which effects come from consumables, greases, the physick and
+  buff spells, instead of guessing by how long they last. A buff that is still
+  on when the fight begins breaks it too, and so does a physick whose tears are
+  over at once.
 - The flowcharts leave out no more values that a script works out once and uses
   in several places, such as the odds behind some of Malenia's follow-ups.
-- The flowcharts of Dark Souls III and Elden Ring know how big a boss is, so
-  the distances of large ones like the Fire Giant are right.
+- The flowcharts of Dark Souls III and Elden Ring know how big a boss is, so the
+  distances of large ones like the Fire Giant are right.
 - An act tells how close the boss walks up to you for more bosses, as "Closes in
   to".
 
