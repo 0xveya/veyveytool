@@ -322,41 +322,66 @@ impl Face {
     }
 }
 
-/// Averages the pixels that become one. They are blue, green, red and alpha,
-/// which is multiplied in.
+/// Resizes a picture as GPUI does, whole pixels cut off. The pixels are blue,
+/// green, red and alpha, which is multiplied in.
 fn smaller(
     pixels: &[[u8; 4]],
     (width, height): (usize, usize),
     (left, top): (c_int, c_int),
     by: f32,
 ) -> Mask {
-    let new = |length: usize| ((length as f32 * by).round() as usize).max(1);
+    let new = |length: usize| ((length as f32 * by) as usize).max(1);
     let (columns, rows) = (new(width), new(height));
-    let mut colors = Vec::with_capacity(columns * rows);
-    for row in 0..rows {
-        let lines = row * height / rows..((row + 1) * height).div_ceil(rows);
-        for column in 0..columns {
-            let across = column * width / columns..((column + 1) * width).div_ceil(columns);
-            let mut sum = [0u32; 4];
-            for y in lines.clone() {
-                for pixel in &pixels[y * width..][across.clone()] {
-                    for (sum, part) in sum.iter_mut().zip(pixel) {
-                        *sum += u32::from(*part);
-                    }
-                }
-            }
-            let [b, g, r, a] = sum;
-            let count = (lines.len() * across.len()) as u32;
-            let color = [r, g, b].map(|part| (part * 255 / a.max(1)).min(255) as u8);
-            colors.push([color[0], color[1], color[2], (a / count) as u8]);
-        }
-    }
+    let pixels: Vec<_> = pixels.iter().map(|pixel| pixel.map(f32::from)).collect();
+    let pixels = resample(&resample(&pixels, width, columns), height, rows);
+    let colors = pixels.into_iter().map(|[b, g, r, a]| {
+        let [r, g, b] = [r, g, b].map(|part| (part * 255. / a.max(1.)) as u8);
+        [r, g, b, a as u8]
+    });
     Mask {
-        left: (left as f32 * by).round() as i32,
-        top: (-top as f32 * by).round() as i32,
+        left: (left as f32 * by) as i32,
+        top: -((top as f32 * by) as i32),
         width: columns,
         covered: Vec::new(),
-        colors,
+        colors: colors.collect(),
+    }
+}
+
+/// Gives every line of `width` pixels the new width. Lines come out as columns,
+/// so that a second time does the same for those.
+fn resample(pixels: &[[f32; 4]], width: usize, new_width: usize) -> Vec<[f32; 4]> {
+    let ratio = width as f32 / new_width as f32;
+    let reach = ratio.max(1.);
+    let mut out = Vec::with_capacity(new_width * pixels.len() / width);
+    for column in 0..new_width {
+        let middle = (column as f32 + 0.5) * ratio;
+        let first = (middle - 2. * reach).floor() as usize;
+        let last = ((middle + 2. * reach).ceil() as usize).min(width);
+        let weights = (first..last).map(|x| mitchell((x as f32 + 0.5 - middle) / reach));
+        let weights: Vec<f32> = weights.collect();
+        let all: f32 = weights.iter().sum();
+        for line in pixels.chunks_exact(width) {
+            let mut sums = [0.; 4];
+            for (pixel, weight) in line[first..].iter().zip(&weights) {
+                for (sum, part) in sums.iter_mut().zip(pixel) {
+                    *sum += part * weight;
+                }
+            }
+            out.push(sums.map(|sum| sum / all));
+        }
+    }
+    out
+}
+
+/// The filter of Mitchell and Netravali, but never below 0 as in GPUI.
+fn mitchell(x: f32) -> f32 {
+    let x = x.abs();
+    if x < 1. {
+        (16. + x * x * (21. * x - 36.)) / 18.
+    } else if x < 2. {
+        ((32. + x * (-60. + x * (36. - 7. * x))) / 18.).abs()
+    } else {
+        0.
     }
 }
 
@@ -449,4 +474,32 @@ unsafe extern "C" fn cubic_to(
         (part(a.0, b.0, c.0, d.0), part(a.1, b.1, c.1, d.1))
     });
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::smaller;
+
+    #[test]
+    fn pictures_get_smaller_without_changing_color() {
+        let (width, height) = (136, 128);
+        // The right half is gone, the rest half see-through red.
+        let pixels: Vec<_> = (0..width * height)
+            .map(|i| {
+                if i % width < 68 {
+                    [0, 0, 100, 128]
+                } else {
+                    [0; 4]
+                }
+            })
+            .collect();
+        let mask = smaller(&pixels, (width, height), (0, 101), 14. / 109.);
+        assert_eq!((mask.width, mask.colors.len()), (17, 17 * 16));
+        assert_eq!((mask.left, mask.top), (0, -12));
+        for line in mask.colors.as_chunks::<17>().0 {
+            assert_eq!(line[0], [199, 0, 0, 128]);
+            assert_eq!(line[16][3], 0);
+            assert!(line.is_sorted_by_key(|color| std::cmp::Reverse(color[3])));
+        }
+    }
 }
