@@ -162,6 +162,17 @@ Good to know:
 line, `--vanilla` without one, and `veyveytool launch --list-mods` shows what's
 there.
 
+### Unpack game files
+
+Open **Unpack** and choose a game and a separate output folder. Expand a folder
+to unpack individual files, or select archives and enter a path or glob such as
+`/chr/*.dcx`. The main button restores missing files and replaces those that
+differ. Extra files stay in place. Scan again after cancelling or updating the
+game. The game folder and executable stay untouched.
+
+The standalone [veyveytool-unpack](crates/unpacker/README.md) download runs
+the same commands as `veyveytool unpack` without the desktop app.
+
 ### Which cheats are on
 
 While a cheat is on, the game shows a small code in its bottom right corner. It

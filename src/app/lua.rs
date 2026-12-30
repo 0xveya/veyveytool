@@ -298,6 +298,7 @@ const TAKES: &[(&str, Take)] = &[
     #[cfg(feature = "launch")]
     ("launch", |_, _, _| Ok(())),
     // For the next start.
+    ("unpack", |_, _, _| Ok(())),
     ("darksouls1-window", |_, _, _| Ok(())),
     #[cfg(feature = "inspector")]
     ("bosses", |this, before, _| {

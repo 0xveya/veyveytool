@@ -8228,6 +8228,7 @@ dependencies = [
  "veyveytool-arena",
  "veyveytool-avif",
  "veyveytool-camera",
+ "veyveytool-clone",
  "veyveytool-controller",
  "veyveytool-core",
  "veyveytool-emotes",

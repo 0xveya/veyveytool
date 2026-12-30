@@ -78,6 +78,17 @@ impl Desktop {
         {
             window.request_animation_frame();
         }
+        #[cfg(feature = "unpacker")]
+        {
+            nav = nav.child(self.nav(
+                "nav-Unpack",
+                "Unpack",
+                "folder",
+                Action::Go(Destination::Tab(Tab::Unpack)),
+                location.tab == Tab::Unpack && !open,
+                cx,
+            ));
+        }
         nav = nav.child(self.workspaces_group(cx));
         let toggle = self
             .icon_button(
@@ -169,6 +180,8 @@ impl Desktop {
             Tab::Settings => self.settings_view(window, cx),
             Tab::Saves => self.saves_view(window, cx),
             Tab::Hits => self.hits_view(window, cx),
+            #[cfg(feature = "unpacker")]
+            Tab::Unpack => self.unpack_view(window, cx),
             Tab::Practice => self.practice_view(window, cx),
         };
         row()

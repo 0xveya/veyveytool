@@ -33,7 +33,12 @@ pub fn parts() -> Vec<Part> {
 #[cfg(feature = "lua")]
 pub fn to_export() -> Vec<Part> {
     let mut parts = parts();
-    parts.retain(|part| !matches!(part.name(), "installations" | "darksouls1-window"));
+    parts.retain(|part| {
+        !matches!(
+            part.name(),
+            "installations" | "unpack" | "darksouls1-window"
+        )
+    });
     parts
 }
 

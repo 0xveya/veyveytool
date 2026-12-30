@@ -285,6 +285,8 @@ fn tab_id(tab: Tab) -> &'static str {
         Tab::Practice => "practice",
         Tab::Saves => "saves",
         Tab::Hits => "hits",
+        #[cfg(feature = "unpacker")]
+        Tab::Unpack => "unpack",
         Tab::Settings => "settings",
     }
 }

@@ -48,6 +48,37 @@ pub(in crate::app) enum FolderAction {
 }
 
 impl Desktop {
+    #[cfg(all(feature = "unpacker", not(feature = "launch")))]
+    pub(in crate::app) fn unpack_installs(&self) -> Option<Vec<(String, String)>> {
+        if !self.inspector.installations.ready {
+            return None;
+        }
+        Some(
+            self.inspector
+                .installations
+                .found
+                .installations
+                .iter()
+                .filter(|install| install.edition != Title::DarkSoulsRemastered)
+                .map(|install| {
+                    (
+                        format!("{} · {}", install.edition.label(), install.source.label()),
+                        install.root.display().to_string(),
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    #[cfg(all(feature = "unpacker", not(feature = "launch")))]
+    pub(in crate::app) fn attached_install(&self) -> Option<String> {
+        let title = title_of(self.snapshot.game?)?;
+        if title == Title::DarkSoulsRemastered || !self.plays(title) {
+            return None;
+        }
+        Some(self.chosen_installation(title)?.root.display().to_string())
+    }
+
     pub(in crate::app) fn ensure_installations(&mut self, cx: &mut Context<Self>) {
         if self.inspector.installations.started {
             return;

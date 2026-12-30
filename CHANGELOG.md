@@ -12,6 +12,10 @@ since your build.
   `veyveytool-unpack` download for Linux and Windows.
 - Check a folder with `unpack status` and restore only missing or changed files
   with `unpack update`. Extra files stay in place.
+- The Unpack tab compares game archives with a separate folder. Select archives
+  or paths, pause extraction and resume by scanning again.
+- Browse folders and see how much needs unpacking before you start. The tab
+  remembers the last game and output folder and flags changed files.
 
 ## 0.7.13 — 2026-12-31
 

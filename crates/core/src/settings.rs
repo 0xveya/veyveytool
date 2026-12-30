@@ -202,7 +202,22 @@ pub(crate) fn game(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "type": "string", "enum": games })
 }
 
+/// The previous scan is local to this game installation and output folder.
+#[derive(Default, PartialEq, serde::Serialize, serde::Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct Unpack {
+    pub game: std::path::PathBuf,
+    pub output: std::path::PathBuf,
+    pub archives: Vec<u64>,
+    pub different: std::collections::BTreeSet<std::path::PathBuf>,
+    /// When all files were last compared, in milliseconds since 1970, 0 if never.
+    pub compared: u64,
+}
+
+pub const UNPACK: Part = Part::of::<Unpack>("unpack.toml", Group::Games);
+
 pub const ALL: &[Part] = &[
+    UNPACK,
     Part::of::<crate::appearance::Settings>(crate::appearance::FILE, Group::Look)
         .exported(crate::appearance::to_export),
     Part::of::<crate::sidebar::Sidebar>(crate::sidebar::FILE, Group::Home)

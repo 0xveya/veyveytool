@@ -41,6 +41,8 @@ mod scope;
 mod stage;
 mod state;
 mod themes;
+#[cfg(feature = "unpacker")]
+mod unpack;
 mod updates;
 mod viewports;
 mod views;
@@ -338,6 +340,8 @@ pub(super) struct Desktop {
     maps: map::MapState,
     saves: saves::Saves,
     hits: hits::Hits,
+    #[cfg(feature = "unpacker")]
+    unpack: unpack::Page,
     home: home::HomeState,
     notes: notes::NoteEditors,
     icons: icons::IconState,
@@ -460,6 +464,8 @@ impl Desktop {
             maps: Default::default(),
             saves: Default::default(),
             hits: Default::default(),
+            #[cfg(feature = "unpacker")]
+            unpack: Default::default(),
             home: home::HomeState::new(home),
             notes: notes::NoteEditors::new(notes, keys),
             icons: Default::default(),

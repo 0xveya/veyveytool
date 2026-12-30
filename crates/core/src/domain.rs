@@ -10,16 +10,20 @@ pub enum Tab {
     Practice,
     Saves,
     Hits,
+    #[cfg(feature = "unpacker")]
+    Unpack,
     Settings,
 }
 
 impl Tab {
     /// As they are listed.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; Self::Settings as usize + 1] = [
         Self::Home,
         Self::Practice,
         Self::Saves,
         Self::Hits,
+        #[cfg(feature = "unpacker")]
+        Self::Unpack,
         Self::Settings,
     ];
 
@@ -29,6 +33,8 @@ impl Tab {
             Self::Practice => "Practice",
             Self::Saves => "Saves",
             Self::Hits => "Hits",
+            #[cfg(feature = "unpacker")]
+            Self::Unpack => "Unpack",
             Self::Settings => "Settings",
         }
     }

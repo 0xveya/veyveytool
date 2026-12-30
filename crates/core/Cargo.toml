@@ -12,6 +12,7 @@ workspace = true
 default = ["inspector"]
 # The boss/enemy inspector section (AI flowcharts, timelines, notes).
 inspector = []
+unpacker = []
 # `agent overlay`: load the in-game overlay DLL and draw test patterns.
 overlay = [
     "dep:veyveytool-overlay-host",

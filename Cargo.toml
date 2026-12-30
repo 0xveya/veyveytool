@@ -30,7 +30,7 @@ inspector = [
 viewer3d = ["inspector", "veyveytool-inspector?/viewer3d", "dep:image", "dep:veyveytool-thumbnails", "dep:veyveytool-gpu", "dep:veyveytool-simulation"]
 # `veyveytool unpack` and archived games (DS2, DS3, Sekiro, Elden Ring) in
 # the inspector. Without it only loose installs (Dark Souls Remastered).
-unpacker = ["dep:veyveytool-unpacker", "veyveytool-inspector?/archives"]
+unpacker = ["dep:veyveytool-clone", "veyveytool-core/unpacker", "dep:veyveytool-unpacker", "veyveytool-inspector?/archives"]
 # Pure-Rust Oodle Kraken decompression for Sekiro/Elden Ring files.
 oodle = [
     "dep:veyveytool-formats",
@@ -69,6 +69,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net"] }
 veyveytool-arena = { path = "crates/arena", optional = true }
 veyveytool-avif = { path = "crates/avif", optional = true }
 veyveytool-camera = { path = "crates/camera" }
+veyveytool-clone = { path = "crates/clone", optional = true }
 veyveytool-core = { path = "crates/core", default-features = false }
 veyveytool-update = { path = "crates/update" }
 veyveytool-fights = { path = "crates/fights" }
