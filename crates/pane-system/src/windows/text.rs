@@ -1,6 +1,7 @@
 //! Letters from DirectWrite, set up the way GPUI does it.
 use super::sys::{self, Bool, ComPtr, Guid, Handle, Hresult, Rect, S_OK, Unknown, Unused};
 use crate::{Glyph, Letters, Line};
+use anyhow::{Context as _, Result, ensure};
 use std::io;
 use std::ptr;
 use veyveytool_pane_canvas::Mask;
@@ -276,6 +277,33 @@ impl Letters for Fonts {
             .and_then(|fonts| fonts.mask(font, glyph, size, right).ok())
             .unwrap_or_default()
     }
+}
+
+/// Says what is wrong if there is nothing to write with.
+pub fn check() -> Result<()> {
+    let factory = factory().context("Can't start DirectWrite, which draws text")?;
+    let fonts = system_fonts(&factory).context("Can't read the fonts of Windows")?;
+    // SAFETY: `fonts` is alive.
+    let count = unsafe { (fonts.get_font_family_count)(fonts.this()) };
+    ensure!(count > 0, "Windows has no fonts to write with");
+    Ok(())
+}
+
+/// Whether the parts of a pixel of `monitor` go from blue to red.
+pub fn is_bgr(monitor: Handle) -> bool {
+    const BGR: u32 = 2;
+    let Ok(factory) = factory() else {
+        return false;
+    };
+    // SAFETY: `factory` is alive, and makes the interface that is expected. The
+    // method that others don't have isn't called.
+    let params = unsafe {
+        ComPtr::<RenderingParams>::made(|to| {
+            (factory.create_monitor_rendering_params)(factory.this(), monitor, to)
+        })
+    };
+    // SAFETY: `params` is alive.
+    params.is_ok_and(|params| unsafe { (params.get_pixel_geometry)(params.this()) } == BGR)
 }
 
 fn factory() -> io::Result<ComPtr<Factory>> {
