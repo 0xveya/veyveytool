@@ -178,6 +178,7 @@ members = [
     "crates/notices",
     "crates/runs",
     "crates/saves",
+    "crates/av1",
     "crates/avif",
     "crates/icons",
     "crates/emotes",
@@ -250,6 +251,8 @@ opt-level = 3
 [profile.dev.package.veyveytool-morpheme]
 opt-level = 3
 [profile.dev.package.veyveytool-flver]
+opt-level = 3
+[profile.dev.package.veyveytool-av1]
 opt-level = 3
 [profile.dev.package.veyveytool-avif]
 opt-level = 3

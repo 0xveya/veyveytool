@@ -8391,6 +8391,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-av1"
+version = "0.1.0"
+
+[[package]]
 name = "veyveytool-avif"
 version = "0.1.0"
 dependencies = [

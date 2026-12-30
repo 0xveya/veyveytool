@@ -1,0 +1,12 @@
+[package]
+name = "veyveytool-av1"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Single-threaded 8-bit AV1 decoder for small pictures and animations"
+
+[lints]
+workspace = true
+
+[dependencies]
