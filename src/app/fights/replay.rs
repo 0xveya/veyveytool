@@ -189,6 +189,14 @@ impl FightsState {
         Some(format!("Fight {} at {time}", entry.number))
     }
 
+    /// Whether the boss picked an act then.
+    fn is_act(&self, moment: Moment) -> bool {
+        let entries = self.book.iter().flat_map(|book| &book.entries);
+        let entry = entries.into_iter().find(|entry| entry.id == moment.fight);
+        let one = entry.and_then(|entry| entry.story.uses.get(moment.place));
+        one.is_some_and(|one| one.act().is_some())
+    }
+
     /// A fight of which it is known where everyone was.
     fn recorded(&self, fight: i64) -> Option<&Entry> {
         let mut entries = self.book.as_ref()?.entries.iter();
@@ -403,11 +411,6 @@ impl Desktop {
             Some((which, Ok(take))) => self.fights.when_in(which.fight, take.recap.begun),
             _ => None,
         };
-        let wanted = replay.wanted();
-        let moment = Moment {
-            fight: wanted.fight,
-            place: wanted.place,
-        };
         let are_combos = self.fights.film.combos.is_some();
         let called = replay.shown().map(|take| {
             let names = self.attack_names(context, param);
@@ -418,7 +421,14 @@ impl Desktop {
                 .collect();
             called.join(" › ")
         });
-        let star = called.and_then(|called| {
+        // The wanted one can still be loading.
+        let moment = replay.read.as_ref().map(|(which, _)| Moment {
+            fight: which.fight,
+            place: which.place,
+        });
+        // Strats are against acts.
+        let moment = moment.filter(|moment| self.fights.is_act(*moment));
+        let star = called.zip(moment).and_then(|(called, moment)| {
             let at = (Spot::Replay, moment);
             self.star(&self.saved(), at, called, cx)
         });
