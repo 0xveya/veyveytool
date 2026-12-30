@@ -1,6 +1,6 @@
 //! In-game drawing for agents and tests: `veyveytool agent overlay <game> …`.
 //! Runs inside the game worker, which owns the game attachment.
-use anyhow::{Result, bail};
+use anyhow::{Result, bail, ensure};
 use serde_json::{Value, json};
 use std::time::Duration;
 use veyveytool_games::Game;
@@ -9,6 +9,9 @@ use veyveytool_overlay_host::overlay::{
     Color, Frame, Overlay, Projection, RemoteCamera, protocol as p,
 };
 use veyveytool_overlay_host::{GameMemory, connect, wait_rendering};
+
+/// How long a game may take to show the next picture.
+const RENDERS_WITHIN: Duration = Duration::from_secs(3);
 
 /// Where the game keeps its live camera, when known: Elden Ring's
 /// `CSCameraImp` → current `CSPersCam` at +0x08,
@@ -147,16 +150,47 @@ fn explicit_camera(address: &str, fov: Option<&str>) -> Result<RemoteCamera> {
     })
 }
 
-/// `test [seconds] [camera ADDRESS [FOV]]`, `status`, `clear`, `input`, `block keyboard|mouse|all|off`, `eject`.
+/// Loads the overlay and says in one line what keeps it from drawing.
+fn check(game: Game) -> Result<Value> {
+    let embedded = check_bundle();
+    if std::env::var_os("VEYVEYTOOL_OVERLAY_DLL").is_none() {
+        embedded
+            .as_ref()
+            .map_err(|error| anyhow::anyhow!("{error:#}"))?;
+    }
+    let overlay = connect(game)?;
+    let is_rendering = wait_rendering(&overlay, RENDERS_WITHIN)?;
+    let status = overlay.status()?;
+    ensure!(
+        status.frames != 0,
+        "The overlay is loaded, but its hooks never saw the game draw a picture"
+    );
+    let [width, height] = status.display;
+    ensure!(
+        is_rendering,
+        "The overlay is loaded, but the game stopped drawing ({:?}, {width}×{height}, frame {})",
+        status.backend,
+        status.frames
+    );
+    let mut out = status_json(&overlay)?;
+    out["embedded"] = json!(embedded.is_ok());
+    out["foreground"] = json!(overlay.input()?.map(|input| input.foreground()));
+    Ok(out)
+}
+
+/// `check`, `test [seconds] [camera ADDRESS [FOV]]`, `status`, `clear`, `input`, `block keyboard|mouse|all|off`, `eject`.
 pub fn agent(game: Game, args: &str, player_fallback: Option<[f32; 3]>) -> Result<Value> {
     let mut words = args.split_whitespace();
     let action = words.next().unwrap_or("status");
+    if action == "check" {
+        return check(game);
+    }
     let mut overlay = connect(game)?;
     Ok(match action {
         "status" => status_json(&overlay)?,
         "test" => {
             let seconds: f32 = words.next().map_or(Ok(0.), str::parse)?;
-            let rendering = wait_rendering(&overlay, Duration::from_secs(3))?;
+            let rendering = wait_rendering(&overlay, RENDERS_WITHIN)?;
             let display = overlay.status()?.display;
             let camera = match (words.next(), words.next(), words.next()) {
                 (Some("camera"), Some(address), fov) => Some(explicit_camera(address, fov)?),
@@ -223,6 +257,6 @@ pub fn agent(game: Game, args: &str, player_fallback: Option<[f32; 3]>) -> Resul
             overlay.eject()?;
             json!({ "ejected": true })
         }
-        other => bail!("overlay {other}: use test, status, clear, input, block or eject"),
+        other => bail!("overlay {other}: use check, test, status, clear, input, block or eject"),
     })
 }

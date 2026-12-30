@@ -177,6 +177,7 @@ Batch steps, one per line (# starts a comment):
                                     (a b x y lb rb lt rt back start ls rs up down
                                     left right ls-up/down/left/right rs-…)
   overlay bundled                   check the DLL in this build, without a game
+  overlay <game> check              load the in-game overlay and say what is wrong with it
   overlay <game> test [seconds] [camera ADDRESS [FOV]]
                                     load the in-game overlay and draw a test pattern
                                     (also: status, clear, input, block keyboard|mouse|all|off, eject)
@@ -389,8 +390,11 @@ pub fn parse_words(words: &[String]) -> Result<Step> {
             action: {
                 let action = words.get(2).map_or("status", String::as_str);
                 ensure!(
-                    ["test", "status", "clear", "input", "block", "eject"].contains(&action),
-                    "overlay {action}: use test, status, clear, input, block or eject"
+                    [
+                        "check", "test", "status", "clear", "input", "block", "eject"
+                    ]
+                    .contains(&action),
+                    "overlay {action}: use check, test, status, clear, input, block or eject"
                 );
                 words[2..].join(" ")
             },
