@@ -122,7 +122,7 @@ impl Desktop {
             return Err("Wait for the game catalog to load before exporting a GIF");
         };
         let chr = data.enemy.chr;
-        let mut overlay = v.overlay.clone();
+        let mut overlay = v.stage.overlay.clone();
         let player = &self.inspector.encounters[title].player;
         overlay.player = Some((player.distance, player.angle));
         overlay.background = hex3(SURFACE.get());
@@ -140,7 +140,7 @@ impl Desktop {
         } else {
             GifEffects::Off
         };
-        let size = v.bounds.borrow().size;
+        let size = v.stage.bounds().size;
         Ok(GifJob {
             catalog: catalog.clone(),
             model: match v.models.get(&(title, chr)) {
@@ -148,10 +148,10 @@ impl Desktop {
                 _ => None,
             },
             quality: v.quality,
-            camera: (v.view_of == Some((title, chr))).then_some(v.camera),
+            camera: (v.view_of == Some((title, chr))).then_some(v.stage.camera),
             overlay,
             effects,
-            follow: v.follow,
+            follow: v.stage.follow,
             show_hitboxes: v.show_hitboxes,
             height: gif_height(f32::from(size.width), f32::from(size.height)),
             data,

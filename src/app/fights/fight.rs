@@ -3,24 +3,65 @@ use super::*;
 use gpui::component::menu::DropdownMenu as _;
 use strats::Spot;
 use veyveytool_core::fights::{
-    behavior::RINGS,
     book::{Moment, What},
+    course,
 };
+use veyveytool_fights::openings::Opening;
+
+/// How wide the length of an opening is.
+const OPENING: f32 = 56.;
+
+/// How long the player had, muted when they were on the ground at first. "≥ 1.20 s" when
+/// something else than an attack ended it.
+fn opening_view(openings: &[Opening]) -> AnyElement {
+    let length: Ticks = openings.iter().map(|one| one.length()).sum();
+    if length == 0 {
+        return muted("").into_any_element();
+    }
+    let has = |is: fn(&Opening) -> bool| openings.iter().any(is);
+    let (cut, down, far) = (has(|one| one.cut), has(|one| one.down), has(|one| one.far));
+    let length = attacks::seconds(length);
+    let length = if cut { format!("≥ {length}") } else { length };
+    let about = [
+        (down, "Began once you were up"),
+        (far, "Ended by an attack out of reach"),
+    ];
+    let about = about
+        .into_iter()
+        .filter_map(|(is, text)| is.then_some(text));
+    let about = SharedString::from(about.collect::<Vec<_>>().join("\n"));
+    label(length)
+        .text_color(if down { MUTED.rgb() } else { GOOD.rgb() })
+        .id("opening")
+        .when(!about.is_empty(), |s| {
+            s.tooltip(move |window, cx| {
+                gpui::component::tooltip::Tooltip::new(about.clone()).build(window, cx)
+            })
+        })
+        .into_any_element()
+}
 
 /// Rows with something the boss or the player did, and the lines between them.
 ///
-/// `boss` names who did it, in a fight against several. `star` saves it.
+/// `boss` names who did it, in a fight against several. `openings` are those that it
+/// left. `star` saves it. `attack` is what an attack without an act is called.
 fn moment_view(
     moment: &Moment,
-    act_name: &impl Fn(BossAct) -> String,
+    phases: &[String],
+    (act_name, attack): (&impl Fn(BossAct) -> String, Option<&str>),
     boss: Option<&str>,
+    openings: &[Opening],
     star: Option<Div>,
 ) -> Div {
     let (text, color) = match moment.what {
         What::Act(act) => (act_name(act), TEXT.get()),
-        What::Stagger => ("Staggered".into(), MUTED.get()),
+        What::Attack(_) => (attack.unwrap_or_default().to_owned(), TEXT.get()),
+        What::Stagger(_) => ("Staggered".into(), MUTED.get()),
         What::Pause => ("No attack".into(), MUTED.get()),
-        What::Phase(phase) => (format!("Phase {phase}"), MUTED.get()),
+        What::Phase(phase) => {
+            let name = phases.get(phase).cloned();
+            (name.unwrap_or_default(), MUTED.get())
+        }
         What::Failed(fatal) => (
             format!("Failed · {}", fatal_name(fatal, act_name)),
             BAD.get(),
@@ -29,7 +70,10 @@ fn moment_view(
         What::Killed => ("Killed".into(), GOOD.get()),
         What::Left => ("Left".into(), WARNING.get()),
     };
-    let is_event = !matches!(moment.what, What::Act(_) | What::Stagger | What::Pause);
+    let is_event = !matches!(
+        moment.what,
+        What::Act(_) | What::Attack(_) | What::Stagger(_) | What::Pause
+    );
     let taken = match &moment.taken[..] {
         [] => String::new(),
         [one] => one.to_string(),
@@ -46,7 +90,11 @@ fn moment_view(
         let text = text.font_weight(FontWeight::SEMIBOLD);
         return fight_row(muted(clock(moment.at)), text, None);
     }
-    let numbers = [label(taken).text_color(BAD.rgb()), label(landed)];
+    let numbers = [
+        opening_view(openings),
+        label(taken).text_color(BAD.rgb()).into_any_element(),
+        label(landed).into_any_element(),
+    ];
     let boss = boss.map(|boss| muted(boss.to_owned()).min_w_0().truncate());
     let what = row().min_w_0().gap_2();
     let what = match boss {
@@ -60,8 +108,8 @@ fn moment_view(
     fight_row(muted(clock(moment.at)), what, Some(numbers))
 }
 
-fn fight_row(at: Div, what: Div, numbers: Option<[Div; 2]>) -> Div {
-    let numbers = numbers.into_iter().flatten();
+fn fight_row(at: Div, what: Div, numbers: Option<[AnyElement; 3]>) -> Div {
+    let numbers = numbers.into_iter().flatten().zip([OPENING, 64., 64.]);
     row()
         .w_full()
         .px_3()
@@ -70,7 +118,14 @@ fn fight_row(at: Div, what: Div, numbers: Option<[Div; 2]>) -> Div {
         .text_size(dp(13.))
         .child(at.w(dp(40.)).flex_shrink_0())
         .child(what.flex_1())
-        .children(numbers.map(|number| number.w(dp(64.)).flex_shrink_0().text_right()))
+        .children(numbers.map(|(number, width)| {
+            let number = div()
+                .w(dp(width))
+                .flex_shrink_0()
+                .text_right()
+                .child(number);
+            number.whitespace_nowrap()
+        }))
 }
 
 impl Desktop {
@@ -110,6 +165,33 @@ impl Desktop {
         )
     }
 
+    /// What the attacks without an act are called, by the places of their moments.
+    fn lone_attacks(
+        &self,
+        context: FeatureContext,
+        entry: &Entry,
+        moments: &[Moment],
+    ) -> HashMap<usize, String> {
+        let bosses: HashMap<u32, u32> = entry.story.bosses().collect();
+        let mut names: HashMap<u32, AttackNames> = HashMap::new();
+        let mut called = HashMap::new();
+        for (place, moment) in moments.iter().enumerate() {
+            let What::Attack(animation) = moment.what else {
+                continue;
+            };
+            let by = moment.used.and_then(|used| entry.story.uses.get(used));
+            let param = by.and_then(|by| bosses.get(&by.thing)).copied();
+            let param = param.unwrap_or_default();
+            let list = self.fights.list_of(param);
+            let param = list.map_or(param, |list| list.param);
+            let names = names
+                .entry(param)
+                .or_insert_with(|| self.attack_names(context, param));
+            called.insert(place, names.of_animation(animation));
+        }
+        called
+    }
+
     pub(super) fn recorded_fight_view(
         &mut self,
         context: FeatureContext,
@@ -127,6 +209,7 @@ impl Desktop {
             return div().into_any_element();
         };
         let act_name = self.all_act_names(context);
+        let attacks = self.lone_attacks(context, &entry, &fight.moments);
         let bosses: HashMap<u32, String> = self.boss_names().into_iter().collect();
         let boss = move |state: &FightsState, param| {
             let list = state.list_of(param).filter(|_| bosses.len() > 1)?;
@@ -138,15 +221,17 @@ impl Desktop {
             .entry(format!("fight-{}", entry.id))
             .or_default()
             .clone();
-        let asked = self.fights.opened_at;
-        if asked.is_some()
-            && std::mem::take(&mut self.fights.reveal_use)
-            && let Some(row) = fight.moments.iter().position(|one| one.used == asked)
+        let used = self.fights.opened_at;
+        let asked = used.and_then(|_| fight.moments.iter().position(|one| one.used == used));
+        let asked = asked.or(self.fights.opened_line);
+        if let Some(line) = asked
+            && std::mem::take(&mut self.fights.reveal_line)
         {
-            scroll.scroll_to_item(row, ScrollStrategy::Center);
+            scroll.scroll_to_item(line, ScrollStrategy::Center);
         }
-        let [taken, landed] = ["Hit you", "You hit"].map(|name| muted(name).text_size(dp(12.)));
-        let header = fight_row(div(), div(), Some([taken, landed]))
+        let names = ["Opening", "Hit you", "You hit"];
+        let names = names.map(|name| muted(name).text_size(dp(12.)).into_any_element());
+        let header = fight_row(div(), div(), Some(names))
             .h(dp(24.))
             .border_b_1()
             .border_color(BORDER.rgb());
@@ -160,15 +245,18 @@ impl Desktop {
         );
         let book = self.fights.book.as_deref();
         let broken = book.map(|book| categories::broken_names(book, &entry));
-        let summary = fight_summary(&entry, &fight, broken.unwrap_or_default(), back);
-        let chosen = self.fights.attack;
+        let phases = book.map_or(Vec::new(), |book| book.phases.clone());
+        let broken = broken.unwrap_or_default();
+        let summary = fight_summary(&entry, &fight, (&phases, broken), back);
+        let strip = self.course_strip(&fight, &phases, cx);
+        let chosen = self.fights.went_in(entry.id);
         let accent = ACCENT.get();
         let saved = self.saved();
+        let outcomes = Arc::clone(&self.fights.outcomes);
         let list = uniform_list(
             "fight-moments",
             fight.moments.len(),
             cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                let listed = this.fights.form();
                 range
                     .map(|place| {
                         let moment = &fight.moments[place];
@@ -177,15 +265,15 @@ impl Desktop {
                             _ => None,
                         };
                         let boss = act.and_then(|act| boss(&this.fights, act.param));
-                        let is_chosen = act.is_some_and(|act| {
-                            let list = this.fights.list_of(act.param);
-                            Some(act.act) == chosen
-                                && list.map(|list| list.param) == listed.map(|list| list.param)
-                        });
-                        let used = act.and(moment.used).map(|used| strats::Moment {
+                        let attacked = matches!(moment.what, What::Act(_) | What::Attack(_));
+                        let attacked = moment.used.filter(|_| attacked);
+                        let is_chosen = attacked.is_some_and(|used| chosen.contains(&used));
+                        let outcome = |place: usize| outcomes.get(&fight.id)?.get(place);
+                        let used = act.and(moment.used);
+                        let used = used.filter(|used| outcome(*used).is_some());
+                        let used = used.map(|used| strats::Moment {
                             fight: fight.id,
                             place: used,
-                            punish: None,
                         });
                         let star = used.and_then(|one| {
                             let star = this.star(&saved, (Spot::Fight, one), "{act}".into(), cx)?;
@@ -193,30 +281,39 @@ impl Desktop {
                             let star = div().child(star).when(!always, |s| {
                                 s.opacity(0.).group_hover("fight-moment", |s| s.opacity(1.))
                             });
-                            // The rest of the line opens the attack.
+                            // The rest of the line opens the combo.
                             let star = star.id("star").on_click(|_, _, cx| cx.stop_propagation());
                             Some(div().child(star))
                         });
-                        moment_view(moment, &act_name, boss.as_deref(), star)
-                            .group("fight-moment")
-                            .id(place)
-                            .h(dp(28.))
-                            .when(place % 2 == 1, |s| s.bg(SURFACE.rgb()))
-                            .when(is_chosen, |s| s.bg(rgba((accent << 8) | 0x1c)))
-                            .when(asked.is_some() && moment.used == asked, |s| {
-                                s.bg(rgba((accent << 8) | 0x40))
-                            })
-                            .when_some(act, |s, act| {
-                                s.cursor_pointer().hover(|s| s.bg(HOVER.rgb())).on_click(
-                                    cx.listener(move |this, _, window, cx| {
-                                        this.action(
-                                            Action::Fights(Edit::AttackOf(act)),
-                                            window,
-                                            cx,
-                                        );
-                                    }),
-                                )
-                            })
+                        let openings = match moment.what {
+                            What::Act(_) | What::Attack(_) => {
+                                let outcome = moment.used.and_then(outcome);
+                                outcome.map_or(&[][..], |one| one.after.as_slice())
+                            }
+                            What::Stagger(place) => {
+                                outcome(place).map_or(&[][..], |one| &one.stance_breaks)
+                            }
+                            _ => &[],
+                        };
+                        {
+                            let attack = attacks.get(&place).map(String::as_str);
+                            let names = (&act_name, attack);
+                            moment_view(moment, &phases, names, boss.as_deref(), openings, star)
+                        }
+                        .group("fight-moment")
+                        .id(place)
+                        .h(dp(28.))
+                        .when(place % 2 == 1, |s| s.bg(SURFACE.rgb()))
+                        .when(is_chosen, |s| s.bg(rgba((accent << 8) | 0x1c)))
+                        .when(asked == Some(place), |s| s.bg(rgba((accent << 8) | 0x40)))
+                        .when_some(attacked, |s, used| {
+                            let combo = Edit::ComboOf(fight.id, used, act);
+                            s.cursor_pointer()
+                                .hover(|s| s.bg(HOVER.rgb()))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.action(Action::Fights(combo.clone()), window, cx);
+                                }))
+                        })
                     })
                     .collect::<Vec<_>>()
             }),
@@ -226,14 +323,116 @@ impl Desktop {
         column()
             .flex_1()
             .child(summary)
+            .child(strip)
             .child(header)
             .child(list)
             .into_any_element()
     }
+
+    /// The whole fight, with a mark for each hit on a boss. The times between them lead
+    /// to where they begin.
+    fn course_strip(&self, fight: &Fight, phases: &[String], cx: &Context<Self>) -> Div {
+        const HEIGHT: f32 = 20.;
+        let course = &fight.course;
+        let whole = course.length.max(1) as f32;
+        let share = |at: Ticks| relative(at as f32 / whole);
+        let longest = course.longest_gap();
+        let opens = |gap: &std::ops::Range<Ticks>| {
+            let line = line_at(&fight.moments, gap.start);
+            cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.action(Action::Fights(Edit::Line(line)), window, cx);
+            })
+        };
+        let gaps = course.gaps().enumerate().map(|(place, gap)| {
+            let phase = course.phases.partition_point(|(at, _)| *at <= gap.start);
+            let phase = phase.checked_sub(1).map(|place| course.phases[place].1);
+            let phase = phase.filter(|_| course.phases.len() > 1);
+            let phase = phase.and_then(|phase| phases.get(phase));
+            let about = format!("{} without a hit", clock(course::length(&gap)));
+            let about = match phase {
+                Some(phase) => format!("{about} · {phase}"),
+                None => about,
+            };
+            let about = SharedString::from(about);
+            let is_longest = longest.as_ref() == Some(&gap);
+            div()
+                .id(("gap", place))
+                .role(Role::Button)
+                .aria_label(about.clone())
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(share(gap.start))
+                .w(share(course::length(&gap)))
+                .cursor_pointer()
+                .when(is_longest, |s| s.bg(WARNING.alpha(0x40)))
+                .hover(|s| s.bg(POPUP_HOVER.rgb()))
+                .tooltip(move |window, cx| {
+                    gpui::component::tooltip::Tooltip::new(about.clone()).build(window, cx)
+                })
+                .on_click(opens(&gap))
+        });
+        let mark = |at: Ticks, color: u32| {
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(share(at))
+                .w(px(1.))
+                .bg(rgb(color))
+        };
+        let hits = course.hits.iter().map(|at| mark(*at, YOU.get()));
+        let begins = course.phases.iter().skip(1);
+        let begins = begins.map(|(at, _)| mark(*at, TEXT.get()).w(px(2.)));
+        let strip = div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h(dp(HEIGHT))
+            .rounded(dp(3.))
+            .overflow_hidden()
+            .bg(HOVER.rgb())
+            .children(gaps.collect::<Vec<_>>())
+            .children(hits)
+            .children(begins);
+        let longest = longest.map(|gap| {
+            row()
+                .id("longest-gap")
+                .role(Role::Button)
+                .flex_shrink_0()
+                .gap(dp(6.))
+                .cursor_pointer()
+                .on_click(opens(&gap))
+                .child(muted("Longest gap"))
+                .child(
+                    label(clock(course::length(&gap)))
+                        .text_size(dp(13.))
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+        });
+        row()
+            .flex_shrink_0()
+            .px_3()
+            .pb_2()
+            .gap_3()
+            .child(strip)
+            .children(longest)
+    }
+}
+
+/// The line of a fight in which something at this time is.
+fn line_at(moments: &[Moment], at: Ticks) -> usize {
+    let begun = moments.partition_point(|moment| moment.at <= at);
+    begun.saturating_sub(1)
 }
 
 /// How long it took, how it went and what the player fought with.
-fn fight_summary(entry: &Entry, fight: &Fight, broken: Vec<String>, back: impl IntoElement) -> Div {
+fn fight_summary(
+    entry: &Entry,
+    fight: &Fight,
+    (phases, broken): (&[String], Vec<String>),
+    back: impl IntoElement,
+) -> Div {
     let fact = |name: String, value: String| {
         row().flex_shrink_0().gap(dp(6.)).child(muted(name)).child(
             label(value)
@@ -242,51 +441,16 @@ fn fight_summary(entry: &Entry, fight: &Fight, broken: Vec<String>, back: impl I
         )
     };
     let summary = &entry.summary;
-    let phases = &summary.verdict.phases;
     let mut facts = vec![fact("Total".into(), clock(entry.time()))];
-    if phases.len() > 1 {
-        facts.extend(
-            phases
-                .iter()
-                .enumerate()
-                .map(|(place, phase)| fact(format!("Phase {}", place + 1), clock(phase.length))),
-        );
+    if entry.phases.len() > 1 {
+        let named = (entry.phases.iter())
+            .filter_map(|phase| Some((phases.get(phase.place)?.clone(), clock(phase.length))));
+        facts.extend(named.map(|(name, length)| fact(name, length)));
     }
     if let Some(left) = summary.boss_left.filter(|left| *left > 0.) {
         facts.push(fact("Boss left".into(), attempts::percent(left)));
     }
     facts.push(fact("Hits taken".into(), entry.hits.to_string()));
-    let mut facts: Vec<AnyElement> = facts
-        .into_iter()
-        .map(IntoElement::into_any_element)
-        .collect();
-    if let Some(spent) = fight.spent {
-        let spent = [
-            (
-                "Hitting",
-                spent.hitting,
-                "Attacking, whether it landed or not".to_owned(),
-            ),
-            (
-                "Chasing",
-                spent.chasing,
-                format!("Walking up to a boss more than {} m away", RINGS[0]),
-            ),
-            (
-                "Waiting",
-                spent.waiting,
-                "Everything else, such as dodging".into(),
-            ),
-        ];
-        facts.extend(spent.map(|(name, ticks, about)| {
-            fact(name.into(), clock(ticks))
-                .id(name)
-                .tooltip(move |window, cx| {
-                    gpui::component::tooltip::Tooltip::new(about.clone()).build(window, cx)
-                })
-                .into_any_element()
-        }));
-    }
     let setup = &fight.setup;
     let mut with = Vec::new();
     if setup.level > 0 {

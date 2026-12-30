@@ -4,15 +4,34 @@ use crate::{
     record::{Event, Timed, Value},
     recorder::OFTEN,
 };
-use std::collections::HashMap;
+use std::{collections::HashMap, f32::consts::TAU};
 
-/// One value of each character, by their number, that is kept in hundredths:
-/// how far they are from the player in metres, or how much stance they have left.
+/// One value of each character, by their number, such as how far they are from the player
+/// in metres.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Track(HashMap<u32, Vec<(Ticks, f32)>>);
 
 impl Track {
+    /// Of a value that is recorded in hundredths.
     pub fn new(events: &[Timed], wanted: Value) -> Self {
+        Self::of(events, wanted, 100.)
+    }
+
+    /// Where the player is, in radians from where each character faces, positive to their
+    /// right. A whole turn more or less is the same direction.
+    pub fn angles(events: &[Timed]) -> Self {
+        let mut track = Self::of(events, Value::Angle, 1000.);
+        for seen in track.0.values_mut() {
+            // Behind them it jumps by a turn, and nothing in between was ever the case.
+            for place in 1..seen.len() {
+                let step = seen[place].1 - seen[place - 1].1;
+                seen[place].1 -= (step / TAU).round() * TAU;
+            }
+        }
+        track
+    }
+
+    fn of(events: &[Timed], wanted: Value, scale: f32) -> Self {
         let mut seen: HashMap<u32, Vec<(Ticks, f32)>> = HashMap::new();
         for timed in events {
             if let Event::Changed {
@@ -20,7 +39,7 @@ impl Track {
             } = timed.event
                 && value == wanted
             {
-                let now = now as f32 / 100.;
+                let now = now as f32 / scale;
                 seen.entry(thing).or_default().push((timed.at, now));
             }
         }
@@ -92,5 +111,22 @@ mod tests {
         assert_eq!(stance.lost(1, 5 * OFTEN, 25 * OFTEN), 25.);
         assert_eq!(stance.lost(1, 11 * OFTEN, 13 * OFTEN), 0.);
         assert_eq!(stance.lost(2, 0, 100 * OFTEN), 0.);
+    }
+
+    #[test]
+    fn a_direction_changes_the_short_way() {
+        // From behind on the right to behind on the left.
+        let looks = [(0, 3000), (2 * OFTEN, -3000)];
+        let events = looks.map(|(at, now)| Timed {
+            at,
+            event: Event::Changed {
+                thing: 1,
+                value: Value::Angle,
+                detail: 0,
+                now,
+            },
+        });
+        let angle = Track::angles(&events).at(1, OFTEN).unwrap();
+        assert!((angle.abs() - std::f32::consts::PI).abs() < 0.01, "{angle}");
     }
 }

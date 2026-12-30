@@ -224,6 +224,7 @@ mod tests {
                 animations_from: None,
                 parts: None,
                 effects: vec![],
+                radius: None,
                 notes: Vec::new(),
             };
             data.use_own_set();

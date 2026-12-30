@@ -15,6 +15,7 @@ use veyveytool_fights::{
     Ticks,
     attempt::{FailsOn, Mark, Noted},
     contact::{Contact, PLAYER},
+    gaps::Passed,
     health::BossHealth,
     record::{Category, Event, Header, Kind, Mode, Thing, Timed, Value},
     rules::Rule,
@@ -26,7 +27,7 @@ const MOVEMENT_DIR: &str = "fights";
 /// fail at once when someone else wrote in between.
 const WRITE: &str = "BEGIN IMMEDIATE";
 
-const FIGHTS_MIGRATIONS: &[(i64, &str, &str)] = &[
+pub(crate) const FIGHTS_MIGRATIONS: &[(i64, &str, &str)] = &[
     (
         1,
         "fights",
@@ -36,6 +37,21 @@ const FIGHTS_MIGRATIONS: &[(i64, &str, &str)] = &[
         2,
         "rules",
         include_str!("../migrations/fights/0002_rules.sql"),
+    ),
+    (
+        3,
+        "passed",
+        include_str!("../migrations/fights/0003_passed.sql"),
+    ),
+    (
+        4,
+        "undodged",
+        include_str!("../migrations/fights/0004_undodged.sql"),
+    ),
+    (
+        5,
+        "angle",
+        include_str!("../migrations/fights/0005_angle.sql"),
     ),
 ];
 
@@ -58,6 +74,10 @@ pub struct Attempt {
     /// Contacts with the player, without the game's record of them.
     pub contacts: Vec<(Ticks, Contact)>,
     pub health: Vec<BossHealth>,
+    /// How close the swings of bosses came, by when they began.
+    pub passed: Vec<Passed>,
+    /// The version of the rules that this was worked out by, `None` when it wasn't yet.
+    pub passed_by: Option<i64>,
     /// Size of the movement file, `None` when it is gone.
     pub movement: Option<u64>,
 }
@@ -330,6 +350,47 @@ impl Fights {
         )
     }
 
+    /// Keeps how close the swings of bosses came in an attempt, in place of what was
+    /// worked out before. `by` is the version of the rules. An attempt that was deleted
+    /// meanwhile stays deleted.
+    pub fn save_passed(&self, attempt: i64, by: i64, swings: Vec<Passed>) -> Result<()> {
+        let pool = self.pool.clone();
+        self.runtime.run(async move {
+            let mut tx = pool.begin_with(WRITE).await?;
+            let kept = sqlx::query("UPDATE attempt SET passed_by = ? WHERE id = ?")
+                .bind(by)
+                .bind(attempt);
+            if kept.execute(&mut *tx).await?.rows_affected() == 0 {
+                return Ok(());
+            }
+            sqlx::query("DELETE FROM passed WHERE attempt = ?")
+                .bind(attempt)
+                .execute(&mut *tx)
+                .await?;
+            for (seq, one) in (0_i64..).zip(&swings) {
+                sqlx::query(
+                    "INSERT INTO passed (attempt, seq, thing, starts, ends, animation, attack, \
+                     gap, gap_to_all, gap_undodged, angle) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                )
+                .bind(attempt)
+                .bind(seq)
+                .bind(one.thing)
+                .bind(to_i64(one.from, "time")?)
+                .bind(to_i64(one.until, "time")?)
+                .bind(one.animation)
+                .bind(one.attack)
+                .bind(one.gap)
+                .bind(one.gap_to_all)
+                .bind(one.gap_undodged)
+                .bind(one.angle)
+                .execute(&mut *tx)
+                .await?;
+            }
+            tx.commit().await?;
+            Ok(())
+        })
+    }
+
     pub fn set_mode(&self, attempt: i64, mode: Mode) -> Result<()> {
         let sql = match mode {
             Mode::Attempt => "UPDATE attempt SET mode = 'attempt' WHERE id = ?",
@@ -394,6 +455,8 @@ impl Fights {
                     marks: Vec::new(),
                     contacts: Vec::new(),
                     health: Vec::new(),
+                    passed: Vec::new(),
+                    passed_by: row.try_get("passed_by")?,
                     movement: None,
                 });
             }
@@ -474,6 +537,18 @@ impl Fights {
                     health.max = health.max.max(now);
                 }
             }
+            for row in sqlx::query(
+                "SELECT passed.* FROM passed JOIN attempt ON attempt.id = passed.attempt \
+                 WHERE game = ? AND boss = ? ORDER BY passed.attempt, seq",
+            )
+            .bind(&game)
+            .bind(&boss)
+            .fetch_all(&mut *tx)
+            .await?
+            {
+                let place = places[&row.try_get("attempt")?];
+                attempts[place].passed.push(passed(&row)?);
+            }
             Ok(attempts)
         })?;
         for attempt in &mut attempts {
@@ -487,28 +562,38 @@ impl Fights {
 
     /// Everything that happened in an attempt, by time.
     pub fn events(&self, attempt: i64) -> Result<Vec<Timed>> {
-        self.read_events(attempt, TABLES)
+        self.read_events(attempt, TABLES, &[])
     }
 
     /// What everyone did to each other in an attempt, by time: who took part, its
     /// marks, animations, contacts and acts, without the game's own records and what
     /// the AI remembered, and what is looked at to tell why things went as they did.
+    /// Of the effects on everyone but the player, it only has `effects`.
     /// Far quicker than all [`events`](Self::events).
-    pub fn outline(&self, attempt: i64) -> Result<Vec<Timed>> {
-        self.read_events(attempt, OUTLINE)
+    pub fn outline(&self, attempt: i64, effects: &[u32]) -> Result<Vec<Timed>> {
+        self.read_events(attempt, OUTLINE, effects)
+    }
+
+    /// What was shot in an attempt and by whom, which the [`outline`](Self::outline) doesn't
+    /// have.
+    pub fn projectiles(&self, attempt: i64) -> Result<Vec<Timed>> {
+        self.read_events(attempt, PROJECTILES, &[])
     }
 
     fn read_events(
         &self,
         attempt: i64,
         tables: &'static [(&'static str, ReadEvent)],
+        effects: &[u32],
     ) -> Result<Vec<Timed>> {
         let pool = self.pool.clone();
+        let effects = format!("{effects:?}");
         self.runtime.run(async move {
             let mut tx = pool.begin().await?;
             let mut events: Vec<(i64, Timed)> = Vec::new();
             for (sql, read) in tables {
-                for row in sqlx::query(*sql).bind(attempt).fetch_all(&mut *tx).await? {
+                let query = sqlx::query(*sql).bind(attempt).bind(&effects);
+                for row in query.fetch_all(&mut *tx).await? {
                     events.push((
                         row.try_get("seq")?,
                         Timed {
@@ -759,13 +844,14 @@ const OUTLINE: &[(&str, ReadEvent)] = &[
         act,
     ),
     MISSED,
-    // Equipment, stamina and distance, the stance of everyone else, which weapon is
-    // in each hand, whether a Great Rune is active, No Death, the act that a boss is
-    // made to pick, and the status effects that build up on bosses. See [`Value`],
+    // Equipment, stamina and distance, the health and stance of everyone else and where
+    // the player is from them, which weapon is in each hand and how they are held, whether a
+    // Great Rune is active, No Death, the act that a boss is made to pick, and the status
+    // effects that build up on bosses. See [`Value`],
     // [`veyveytool_fights::record::Setup`] and [`veyveytool_fights::record::Tool`].
     (
         "SELECT * FROM changed WHERE attempt = ? AND (value IN (9, 17, 18) \
-         OR value IN (4, 20) AND thing <> 0 OR value = 14 AND detail IN (13, 17, 18) \
+         OR value IN (1, 2, 4, 19, 20) AND thing <> 0 OR value = 14 AND detail IN (13, 16, 17, 18) \
          OR value = 12 AND detail IN (1, 12))",
         changed,
     ),
@@ -777,7 +863,18 @@ const OUTLINE: &[(&str, ReadEvent)] = &[
          AND thing = 0 GROUP BY detail HAVING count(*) <= 40)",
         changed,
     ),
+    // The effects on bosses that were asked for, as JSON.
+    (
+        "SELECT * FROM changed WHERE attempt = ?1 AND value = 5 AND thing <> 0 \
+         AND detail IN (SELECT value FROM json_each(?2))",
+        changed,
+    ),
 ];
+
+const PROJECTILES: &[(&str, ReadEvent)] = &[(
+    "SELECT * FROM thing WHERE attempt = ? AND kind = 'projectile'",
+    thing,
+)];
 
 /// How to load each kind of event of one attempt.
 const TABLES: &[(&str, ReadEvent)] = &[
@@ -923,6 +1020,24 @@ fn at(row: &SqliteRow) -> Result<Ticks> {
 
 fn number(row: &SqliteRow, column: &str) -> Result<u32> {
     to_u32(row.try_get(column)?, column)
+}
+
+fn passed(row: &SqliteRow) -> Result<Passed> {
+    let ticks = |column| -> Result<Ticks> {
+        let ticks: i64 = row.try_get(column)?;
+        Ok(ticks.max(0) as Ticks)
+    };
+    Ok(Passed {
+        thing: number(row, "thing")?,
+        from: ticks("starts")?,
+        until: ticks("ends")?,
+        animation: number(row, "animation")?,
+        attack: number(row, "attack")?,
+        gap: row.try_get("gap")?,
+        gap_to_all: row.try_get("gap_to_all")?,
+        gap_undodged: row.try_get("gap_undodged")?,
+        angle: row.try_get("angle")?,
+    })
 }
 
 fn optional_number(row: &SqliteRow, column: &str) -> Result<Option<u32>> {

@@ -91,6 +91,17 @@ pub enum Step {
     Fight {
         id: i64,
     },
+    /// Where the calculated distances of a boss's swings disagree with the hits that
+    /// were recorded.
+    Gaps {
+        game: Game,
+        boss: String,
+    },
+    /// How far the calculated ways of a boss and the player are from the recorded ones.
+    Paths {
+        game: Game,
+        boss: String,
+    },
     /// Map places, optionally filtered.
     Places {
         game: Game,
@@ -155,6 +166,9 @@ Batch steps, one per line (# starts a comment):
                                     `agent serve` stays attached, as attempts or practice
   fights <game> [boss]              bosses with recorded fights, or the attempts at one
   fight <number>                    everything noted in one attempt
+  gaps <game> <boss>                where calculated distances and recorded hits disagree
+  paths <game> <boss>               how far the calculated ways of both are from the
+                                    recorded ones, for every attack
   places <game> [--kind K] [--query Q] [--limit N]
   wait <game> attached|loaded [seconds]
   focus <game>
@@ -311,6 +325,15 @@ pub fn parse_words(words: &[String]) -> Result<Step> {
         "fight" => Step::Fight {
             id: arg(1, "the number of an attempt")?.parse()?,
         },
+        "gaps" | "paths" => {
+            let game = game()?;
+            arg(2, "a boss")?;
+            let boss = words[2..].join(" ");
+            match words[0].as_str() {
+                "gaps" => Step::Gaps { game, boss },
+                _ => Step::Paths { game, boss },
+            }
+        }
         "places" => {
             let game = game()?;
             let mut kind = None;
@@ -451,9 +474,21 @@ impl Local {
 #[derive(Default)]
 pub struct Session {
     local: Option<Local>,
+    paths: Option<Paths>,
 }
 
+/// Compares the calculated ways in the fights against a boss with the recorded ones.
+pub type Paths = fn(Game, &str) -> Result<Value>;
+
 impl Session {
+    /// Answers `paths` with this. It needs the game's files, which this crate doesn't read.
+    pub fn with_paths(self, paths: Paths) -> Self {
+        Self {
+            paths: Some(paths),
+            ..self
+        }
+    }
+
     fn command(&mut self, game: Game, name: &str, value: Option<String>) -> Result<String> {
         if let Some(local) = &self.local {
             ensure!(
@@ -598,6 +633,11 @@ impl Session {
             }
             Step::Fights { game, boss } => crate::fights::report::list(*game, boss.as_deref())?,
             Step::Fight { id } => crate::fights::report::timeline(*id)?,
+            Step::Gaps { game, boss } => crate::fights::report::gaps(*game, boss)?,
+            Step::Paths { game, boss } => {
+                let paths = self.paths.context("This build can't calculate ways")?;
+                paths(*game, boss)?
+            }
             Step::Places {
                 game,
                 kind,
@@ -800,8 +840,12 @@ fn focus(game: Game) -> Result<Value> {
 
 /// Run `text` as a batch, printing one JSON line per step. Returns whether
 /// every step succeeded. Stops at the first failure unless `keep_going`.
-pub fn batch(text: &str, keep_going: bool, mut out: impl std::io::Write) -> Result<bool> {
-    let mut session = Session::default();
+pub fn batch(
+    mut session: Session,
+    text: &str,
+    keep_going: bool,
+    mut out: impl std::io::Write,
+) -> Result<bool> {
     let mut ok = true;
     for (index, line) in text.lines().enumerate() {
         let result = parse(line).and_then(|step| match step {

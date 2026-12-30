@@ -1,13 +1,21 @@
 //! Recorded fights as JSON, for `veyveytool agent`.
-use super::{State, Status, summary};
+use super::{
+    State, Status,
+    attacks::doubts,
+    book::{self, Book},
+    cast, summary,
+};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashMap};
 use veyveytool_fights::{
     Ticks,
-    attempt::Cause,
-    record::{Event, Mode, Timed},
+    attempt::{self, Cause, Verdict},
+    record::{Event, Mode, Timed, for_judging},
+    share::Share,
 };
 use veyveytool_games::Game;
+use veyveytool_storage::{Fights, FoughtBoss};
 
 fn mode(mode: Mode) -> &'static str {
     match mode {
@@ -16,7 +24,7 @@ fn mode(mode: Mode) -> &'static str {
     }
 }
 
-fn seconds(ticks: Ticks) -> f64 {
+pub fn seconds(ticks: Ticks) -> f64 {
     // To the millisecond, which is far finer than a frame.
     (ticks as f64 / 10_000.).round() / 1000.
 }
@@ -55,11 +63,23 @@ pub(crate) fn list(game: Game, boss: Option<&str>) -> Result<Value> {
             .collect();
         return Ok(json!({ "bosses": bosses }));
     };
-    let boss = bosses
-        .iter()
-        .find(|boss| boss.key == wanted || boss.name.eq_ignore_ascii_case(wanted))
-        .with_context(|| format!("No recorded fights against {wanted:?}"))?;
+    let boss = find(&bosses, wanted)?;
     let categories = fights.categories()?;
+    let cast = cast::of(game, &boss.key);
+    let names = cast.phases();
+    let signs = cast.effects();
+    let phases = |id, verdict: &Verdict| -> Result<Vec<Value>> {
+        if names.is_empty() {
+            return Ok(Vec::new());
+        }
+        let events = fights.outline(id, &signs)?;
+        let begins = cast::begins(&cast, &events);
+        let phases = attempt::phases(&for_judging(&events).0, &begins, verdict.over);
+        let named = phases
+            .iter()
+            .map(|phase| json!({ "name": names[phase.place], "length": seconds(phase.length) }));
+        Ok(named.collect())
+    };
     let attempts = fights.attempts(game, &boss.key)?;
     let attempts = attempts
         .iter()
@@ -87,13 +107,80 @@ pub(crate) fn list(game: Game, boss: Option<&str>) -> Result<Value> {
                 "boss_left": summary.boss_left,
                 "boss_left_failed": summary.boss_left_failed,
                 "hits": summary.hits,
-                "phases": verdict.phases.len(),
+                "phases": phases(attempt.id, verdict)?,
                 "complete": attempt.complete,
                 "movement_bytes": attempt.movement,
             }))
         })
         .collect::<Result<Vec<_>>>()?;
     Ok(json!({ "boss": boss.key, "name": boss.name, "attempts": attempts }))
+}
+
+fn find<'a>(bosses: &'a [FoughtBoss], wanted: &str) -> Result<&'a FoughtBoss> {
+    let mut bosses = bosses.iter();
+    bosses
+        .find(|boss| boss.key == wanted || boss.name.eq_ignore_ascii_case(wanted))
+        .with_context(|| format!("No recorded fights against {wanted:?}"))
+}
+
+/// Where the calculated distances of a boss's swings and the recorded hits disagree.
+pub(crate) fn gaps(game: Game, boss: &str) -> Result<Value> {
+    let (_, book) = book(game, boss)?;
+    Ok(disagreements(&book))
+}
+
+/// Every recorded fight against a boss, by its key or name.
+pub fn book(game: Game, boss: &str) -> Result<(&'static Fights, Book)> {
+    let game = crate::route::game_id(game);
+    let fights = veyveytool_storage::fights_if_any()?.context("No fights were recorded")?;
+    let bosses = fights.bosses(game)?;
+    let boss = find(&bosses, boss)?;
+    let book = book::load(fights, game, Some(&boss.key), None, None)?;
+    Ok((fights, book))
+}
+
+fn disagreements(book: &Book) -> Value {
+    let doubtful = doubts::doubtful(book.entries.iter());
+    let mut unclear = Vec::new();
+    // How many swings each animation of each form has, and how many of them are unclear.
+    let mut attacks: BTreeMap<(u32, u32), Share> = BTreeMap::new();
+    for entry in &book.entries {
+        let params: HashMap<u32, u32> = entry.story.bosses().collect();
+        for stroke in entry.strokes.iter() {
+            let param = params.get(&stroke.thing).copied().unwrap_or_default();
+            let share = attacks.entry((param, stroke.animation)).or_default();
+            share.add(!stroke.is_clear());
+            if !stroke.is_clear() {
+                unclear.push(json!({
+                    "fight": entry.id,
+                    "at": seconds(stroke.from),
+                    "param": param,
+                    "animation": stroke.animation,
+                    "attacks": stroke.attacks,
+                    "hit": stroke.hit,
+                    "gap": stroke.gap,
+                    "gap_to_all": stroke.gap_to_all,
+                }));
+            }
+        }
+    }
+    let attacks = attacks.into_iter().filter(|(_, share)| share.some > 0);
+    let attacks = attacks.map(|(of, share)| {
+        json!({
+            "param": of.0,
+            "animation": of.1,
+            "swings": share.all,
+            "unclear": share.some,
+            "left_out": doubtful.contains(&of),
+        })
+    });
+    json!({
+        "boss": book.boss.as_ref().map(|boss| &boss.name),
+        "swings": book.entries.iter().map(|entry| entry.strokes.len()).sum::<usize>(),
+        "unmeasured_fights": book.entries.iter().filter(|entry| entry.is_unmeasured).count(),
+        "attacks": attacks.collect::<Vec<_>>(),
+        "unclear": unclear,
+    })
 }
 
 /// Everything noted in one attempt, in order.

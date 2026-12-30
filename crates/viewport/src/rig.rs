@@ -21,6 +21,28 @@ pub struct Rig {
     pub light: f32,
 }
 
+/// Bones that follow each other, turned on top of an animation. Each turns by the same
+/// part of the angle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BoneTurn {
+    /// Bones of the skeleton.
+    pub first: usize,
+    pub last: usize,
+    /// In the space of the model.
+    pub axis: Vec3,
+    /// In degrees.
+    pub angle: f32,
+}
+
+/// How the game poses a character differently from what its animation says.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Posing<'a> {
+    pub turns: &'a [BoneTurn],
+    /// Between two frames, moves bones straight from place to place in the model, not
+    /// around the bone they hang on.
+    pub mixes_places: bool,
+}
+
 /// The light on a model that is bright enough by itself.
 const LIGHT: f32 = 1.3;
 /// How bright the textures of such a model are on average, at least.
@@ -355,21 +377,55 @@ impl Rig {
     /// Model-space matrices of the FLVER bones at `time` (bind pose without
     /// an animation). Root motion is not included.
     pub fn bones_at(&self, anim: Option<&Animation>, time: f32) -> Vec<Mat4> {
+        self.bones_posed(anim, time, Posing::default())
+    }
+
+    /// The same, posed like the game does it.
+    pub fn bones_posed(&self, anim: Option<&Animation>, time: f32, posing: Posing) -> Vec<Mat4> {
         // The bind pose is the model's own: some skeletons keep their
         // reference pose elsewhere (Dark Souls III's Ancient Wyvern).
         let (Some(a), Some(s)) = (anim, &self.skeleton) else {
             // Computed once in `Rig::new` (same as `flver.bind_pose()`).
             return self.bind.clone();
         };
-        scratch_frame(|arena| self.animated(a, s, time, arena))
+        scratch_frame(|arena| self.animated(a, s, time, posing, arena))
     }
 
-    fn animated(&self, a: &Animation, s: &Skeleton, time: f32, arena: &Arena) -> Vec<Mat4> {
+    fn animated(
+        &self,
+        a: &Animation,
+        s: &Skeleton,
+        time: f32,
+        posing: Posing,
+        arena: &Arena,
+    ) -> Vec<Mat4> {
         let nb = s.bones.len();
         let mut pose = filled(arena, veyveytool_havok::Transform::IDENTITY, nb);
-        a.pose_into(s, time, &mut pose);
+        let mut place = |time: f32, bones: &mut [Mat4]| {
+            a.pose_into(s, time, &mut pose);
+            for turn in posing.turns {
+                turn_bones(s, turn, &mut pose);
+            }
+            s.world_into(&pose, bones);
+        };
         let mut hk = filled(arena, Mat4::IDENTITY, nb);
-        s.world_into(&pose, &mut hk);
+        match frames_around(a, time).filter(|_| posing.mixes_places) {
+            Some(([before, after], part)) => {
+                let mut next = filled(arena, Mat4::IDENTITY, nb);
+                place(before, &mut hk);
+                place(after, &mut next);
+                for (bone, next) in hk.iter_mut().zip(&*next) {
+                    let (scale, turn, at) = bone.to_scale_rotation_translation();
+                    let (next_scale, next_turn, next_at) = next.to_scale_rotation_translation();
+                    *bone = Mat4::from_scale_rotation_translation(
+                        scale.lerp(next_scale, part),
+                        turn.slerp(next_turn, part),
+                        at.lerp(next_at, part),
+                    );
+                }
+            }
+            None => place(time, &mut hk),
+        }
         // Bones the skeleton drives take its matrices; the rest follow their
         // FLVER parent with their own local transform.
         let fixed = self
@@ -405,6 +461,23 @@ impl Rig {
             .collect()
     }
 
+    /// Every `nth` vertex of the meshes drawn with these mask groups, posed by `bones` and
+    /// moved by `root`.
+    pub fn posed(&self, masks: &[u8], bones: &[Mat4], root: Mat4, nth: usize) -> Vec<Vec3> {
+        let overlay = Overlay {
+            masks: masks.to_vec(),
+            ..Overlay::default()
+        };
+        let skin = self.skin(bones);
+        let meshes = self.flver.meshes.iter();
+        let mut posed = Vec::new();
+        for mesh in meshes.filter(|mesh| visible(mesh, &overlay)) {
+            let vertices = mesh.vertices.iter().step_by(nth);
+            posed.extend(vertices.map(|vertex| skinned(vertex, &skin, root)));
+        }
+        posed
+    }
+
     /// Bind-pose bounds of the meshes drawn with these mask groups.
     pub fn bounds(&self, masks: &[u8]) -> (Vec3, Vec3) {
         let mut lo = Vec3::splat(f32::MAX);
@@ -422,6 +495,56 @@ impl Rig {
             return self.flver.bounds;
         }
         (lo, hi)
+    }
+}
+
+/// The times of the frames before and after `time`, with how far it is from the first to
+/// the second one. `None` on a frame, and after the last one.
+fn frames_around(a: &Animation, time: f32) -> Option<([f32; 2], f32)> {
+    /// Closer than this is on the frame.
+    const ON_IT: f32 = 1e-3;
+    let length = match a.frame_duration {
+        length if length > 0. => length,
+        _ => 1. / 30.,
+    };
+    let frame = time.max(0.) / length;
+    let part = frame.fract();
+    let is_between = part > ON_IT && part < 1. - ON_IT && frame.ceil() < a.frame_count() as f32;
+    is_between.then(|| {
+        (
+            [frame.floor(), frame.ceil()].map(|frame| frame * length),
+            part,
+        )
+    })
+}
+
+/// Turns some bones of a local pose. Nothing happens when the last one doesn't hang on
+/// the first one.
+fn turn_bones(s: &Skeleton, turn: &BoneTurn, pose: &mut [veyveytool_havok::Transform]) {
+    let parent = |bone: usize| {
+        let parent = usize::try_from(s.bones[bone].parent).ok();
+        parent.filter(|parent| *parent < pose.len())
+    };
+    // A broken skeleton can have a loop.
+    let above =
+        |bone: usize| std::iter::successors(Some(bone), |bone| parent(*bone)).take(pose.len());
+    if turn.first.max(turn.last) >= pose.len() {
+        return;
+    }
+    let mut chain: Vec<usize> = above(turn.last).collect();
+    let Some(length) = chain.iter().position(|bone| *bone == turn.first) else {
+        return;
+    };
+    let base = chain.split_off(length + 1);
+    let mut above = base.iter().rfold(glam::Quat::IDENTITY, |above, bone| {
+        above * pose[*bone].rotation
+    });
+    let angle = turn.angle.to_radians() / chain.len() as f32;
+    let by = glam::Quat::from_axis_angle(turn.axis, angle);
+    for bone in chain.into_iter().rev() {
+        let turned = above.inverse() * by * above * pose[bone].rotation;
+        pose[bone].rotation = turned.normalize();
+        above *= pose[bone].rotation;
     }
 }
 
@@ -466,7 +589,51 @@ pub fn root_motion(anim: Option<&Animation>, time: f32) -> Mat4 {
 
 #[cfg(test)]
 mod tests {
-    use super::{LIGHT, MOST_LIGHT, first_form, light_for};
+    use super::{BoneTurn, LIGHT, MOST_LIGHT, first_form, light_for, turn_bones};
+    use glam::{Quat, Vec3};
+    use veyveytool_havok::{Bone, Skeleton, Transform};
+
+    #[test]
+    fn a_turn_is_shared_by_a_chain_and_goes_around_an_axis_of_the_model() {
+        // Four bones of 1 m, each on the end of the one before. The first one lies on its
+        // side, so the axes of the others aren't those of the model.
+        let side = Quat::from_rotation_z(-std::f32::consts::FRAC_PI_2);
+        let bone = |parent: i32| Bone {
+            name: String::new(),
+            parent,
+            reference: Transform {
+                translation: Vec3::Y * if parent < 0 { 0. } else { 1. },
+                rotation: if parent < 0 { side } else { Quat::IDENTITY },
+                scale: Vec3::ONE,
+            },
+        };
+        let skeleton = Skeleton {
+            name: String::new(),
+            bones: (-1..3).map(bone).collect(),
+        };
+        let place = |first, last| {
+            let mut pose: Vec<Transform> = skeleton.bones.iter().map(|one| one.reference).collect();
+            let turn = BoneTurn {
+                first,
+                last,
+                axis: Vec3::Y,
+                angle: 90.,
+            };
+            turn_bones(&skeleton, &turn, &mut pose);
+            let mut bones = [glam::Mat4::IDENTITY; 4];
+            skeleton.world_into(&pose, &mut bones);
+            bones.map(|bone| bone.transform_point3(Vec3::ZERO))
+        };
+        // The second and the third bone turn by 45° each, from `x` towards `-z`.
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        let second = Vec3::X + Vec3::new(half, 0., -half);
+        let expected = [Vec3::ZERO, Vec3::X, second, second + Vec3::NEG_Z];
+        for (found, expected) in place(1, 2).into_iter().zip(expected) {
+            assert!(found.distance(expected) < 1e-4, "{found} isn't {expected}");
+        }
+        // The first one isn't below the last one.
+        assert!(place(3, 1)[3].distance(Vec3::X * 3.) < 1e-4);
+    }
 
     #[test]
     fn only_dark_models_get_more_light() {

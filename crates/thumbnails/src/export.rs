@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail, ensure};
 use image::codecs::gif::{GifEncoder, Repeat};
 use veyveytool_inspector::EnemyData;
-use veyveytool_inspector::model::{Animation, Camera, Mat4, Model, Overlay, Renderer, root_motion};
+use veyveytool_inspector::model::{
+    Animation, Camera, Mat4, Model, Overlay, Renderer, Target, player_position, root_motion,
+};
 
 pub const FPS: u32 = 25;
 pub const WIDTH: u32 = 480;
@@ -129,11 +131,16 @@ pub fn render(
                 settings.camera
             };
             if settings.show_hitboxes || settings.effects.is_some() {
+                let player = settings.overlay.player.map(|(away, angle)| {
+                    let place = player_position(away, angle);
+                    Target::At(root.inverse().transform_point3(place))
+                });
                 let active = model.active_at(
                     events,
                     Some(animation),
                     time,
                     data.enemy.behavior_variation,
+                    player.unwrap_or(Target::USUAL),
                     settings.effects.as_deref(),
                 );
                 if settings.show_hitboxes {

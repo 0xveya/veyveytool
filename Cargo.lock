@@ -8361,6 +8361,7 @@ dependencies = [
  "veyveytool-practice-tools",
  "veyveytool-runs",
  "veyveytool-saves",
+ "veyveytool-simulation",
  "veyveytool-storage",
  "veyveytool-stream",
  "veyveytool-theme",
@@ -8462,6 +8463,7 @@ dependencies = [
  "toml 1.2.2+spec-1.1.0",
  "veyveytool-camera",
  "veyveytool-controller",
+ "veyveytool-fight",
  "veyveytool-fights",
  "veyveytool-fuzzy",
  "veyveytool-game",
@@ -8470,6 +8472,7 @@ dependencies = [
  "veyveytool-hotkeys",
  "veyveytool-icons",
  "veyveytool-ipc",
+ "veyveytool-luadec",
  "veyveytool-map-macros",
  "veyveytool-memory",
  "veyveytool-names",
@@ -8772,6 +8775,7 @@ dependencies = [
  "veyveytool-arena",
  "veyveytool-esd",
  "veyveytool-fight",
+ "veyveytool-fights",
  "veyveytool-formats",
  "veyveytool-fxr",
  "veyveytool-havok",
@@ -8780,6 +8784,7 @@ dependencies = [
  "veyveytool-names",
  "veyveytool-params",
  "veyveytool-sfx",
+ "veyveytool-simulation",
  "veyveytool-statefight",
  "veyveytool-storage",
  "veyveytool-tae",
@@ -9021,6 +9026,15 @@ dependencies = [
  "flate2",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "veyveytool-simulation"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "veyveytool-fights",
+ "veyveytool-havok",
 ]
 
 [[package]]

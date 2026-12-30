@@ -91,6 +91,12 @@ fn an_attempt_comes_back_as_it_was_added() {
         detail,
         now,
     };
+    let on_boss = |detail| Event::Changed {
+        thing: 1,
+        value: Value::Effect,
+        detail,
+        now: 1,
+    };
     // One that could be a buff, and one that comes and goes with every step.
     let effects = [effect(7, 1), effect(7, 0)].into_iter();
     let effects = effects.chain((0..50).map(|turn| effect(8, 1 - turn % 2)));
@@ -126,7 +132,14 @@ fn an_attempt_comes_back_as_it_was_added() {
             detail: 3,
             now: -7,
         },
+        hp(1, Value::Hp, 900),
+        hp(PLAYER, Value::Hp, 400),
+        // One that is asked for, and one that isn't.
+        on_boss(16_208),
+        on_boss(5025),
         hp(1, Value::Distance, 350),
+        hp(1, Value::Angle, -500),
+        hp(PLAYER, Value::Angle, 0),
         hp(PLAYER, Value::Stamina, 90),
         hp(1, Value::Stance, 8000),
         hp(PLAYER, Value::Stance, 5000),
@@ -177,9 +190,10 @@ fn an_attempt_comes_back_as_it_was_added() {
                     ..
                 } => match value {
                     Value::Distance | Value::Stamina | Value::Equipment => {}
-                    Value::Stance | Value::Buildup if *thing != PLAYER => {}
-                    Value::Effect if *detail == 7 => {}
-                    Value::Setup if [13, 17, 18].contains(detail) => {}
+                    Value::Hp | Value::Angle | Value::Stance | Value::Buildup
+                        if *thing != PLAYER => {}
+                    Value::Effect if [7, 16_208].contains(detail) => {}
+                    Value::Setup if [13, 16, 17, 18].contains(detail) => {}
                     Value::Tool if [1, 12].contains(detail) => {}
                     _ => return None,
                 },
@@ -189,7 +203,10 @@ fn an_attempt_comes_back_as_it_was_added() {
             Some(timed)
         })
         .collect();
-    assert_eq!(fights.outline(id).unwrap(), outline);
+    assert_eq!(fights.outline(id, &[16_208]).unwrap(), outline);
+    let mut projectiles = events;
+    projectiles.retain(|timed| timed.event == thing(2, Kind::Projectile, Some(1)));
+    assert_eq!(fights.projectiles(id).unwrap(), projectiles);
     let listed = fights.attempts("er", "11000800").unwrap();
     assert_eq!(listed[0].header, a_fight("11000800", 5));
     assert!(!listed[0].complete, "it was never finished");
@@ -375,4 +392,39 @@ fn a_category_changes_for_all_of_its_fights_and_goes_only_without_any() {
     let categories = fights.attempts("er", "1").unwrap();
     let categories: Vec<i64> = categories.iter().map(|one| one.header.category).collect();
     assert_eq!(categories, [1, 1]);
+}
+
+#[test]
+fn what_was_worked_out_replaces_what_was_before_and_outlives_the_movement() {
+    let dir = tempfile::tempdir().unwrap();
+    let fights = Fights::open(dir.path()).unwrap();
+    let (id, _) = fights.begin(&a_fight("1", 1)).unwrap();
+    let (other, _) = fights.begin(&a_fight("1", 2)).unwrap();
+    let swing = |from, gap| Passed {
+        thing: 1,
+        from,
+        until: from + SECOND,
+        animation: 1_003_028,
+        attack: 2_130_050,
+        gap,
+        gap_to_all: 0.25,
+        gap_undodged: 0.5,
+        angle: -1.5,
+    };
+    let kept = || {
+        let attempts = fights.attempts("er", "1").unwrap().into_iter();
+        let kept = attempts.map(|one| (one.passed_by, one.passed));
+        kept.collect::<Vec<_>>()
+    };
+    let never = (None, Vec::new());
+    assert_eq!(kept(), [never.clone(), never.clone()]);
+    let first = vec![swing(0, None), swing(SECOND, Some(-0.5))];
+    fights.save_passed(id, 1, first).unwrap();
+    let better = vec![swing(3, Some(1.5))];
+    fights.save_passed(id, 2, better.clone()).unwrap();
+    fights.delete_movement(&[id]).unwrap();
+    assert_eq!(kept(), [(Some(2), better), never.clone()]);
+    fights.delete(&[id, other]).unwrap();
+    fights.save_passed(other, 2, vec![swing(0, None)]).unwrap();
+    assert_eq!(kept(), []);
 }

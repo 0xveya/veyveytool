@@ -15,8 +15,6 @@ impl Saved {
 
 #[derive(Clone, Copy, Debug)]
 pub(in crate::app) enum Spot {
-    Try,
-    Punish,
     Fight,
 }
 

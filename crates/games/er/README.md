@@ -15,9 +15,9 @@ Elden Ring (1.02 and newer).
   warps, event flags, EMEVD commands and item, Ash of War and affinity spawns.
 - **Camera (`camera`, `camera.tsv`)**: free camera, pause, HUD toggle, time of
   day and sun angle.
-- **Boss stats (`fight`, `damage`, `motion`)**: what a recorder of boss fights
-  reads once per frame, every hit the game works out, and what the player's
-  animations are. Only for 1.17.2.
+- **Boss stats (`fight`, `damage`, `motion`, `casts`)**: what a recorder of boss
+  fights reads once per frame, every hit the game works out, what the player's
+  animations are, and who belongs to a boss in which phase. Only for 1.17.2.
 - **Counting hits (`hits`)**: which places in the game to hook so that hits on
   the player are counted, for 1.02 to 1.17.2 (`src/hits.tsv`, routines in
   `src/resources/asm_hits`).

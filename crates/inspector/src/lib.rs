@@ -9,6 +9,7 @@
 //! - Animations: the character's TAE events via `veyveytool-tae`.
 pub mod blows;
 mod catalog;
+mod chases;
 #[cfg(feature = "viewer3d")]
 mod common_effects;
 #[cfg(feature = "viewer3d")]
@@ -22,12 +23,15 @@ pub mod movement;
 mod msb;
 mod params;
 mod signals;
+#[cfg(feature = "viewer3d")]
+pub mod simulation;
 pub mod source;
 mod states;
 mod title;
 mod windows;
 
 pub use catalog::{Act, Catalog, Enemy, EnemyData, Script, SearchMatch, act_number};
+pub use chases::Chase;
 pub use signals::{Started, tie_follow_ups};
 pub use source::Source;
 pub use title::{
@@ -39,4 +43,4 @@ pub use veyveytool_luadec::{self as luadec, Attack, FunctionView, Graph};
 pub use veyveytool_params::overworld::{self, Overworld};
 pub use veyveytool_tae::{self as tae, describe};
 pub use veyveytool_tae::{Animation, Category, Event, Flavor, Tae};
-pub use windows::{HitWindow, REACH_RATE};
+pub use windows::{FirstHit, HitWindow, REACH_RATE};

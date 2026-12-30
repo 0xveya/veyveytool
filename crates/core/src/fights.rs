@@ -7,15 +7,17 @@
 pub mod attacks;
 pub mod behavior;
 pub mod book;
+pub mod cast;
+pub mod choices;
+pub mod course;
 pub mod hotkey;
-pub mod punishes;
-pub(crate) mod report;
+pub mod report;
 pub mod sample;
 mod sampler;
 pub mod scope;
-pub mod spent;
 pub mod strats;
 pub mod summary;
+pub mod weapons;
 mod writer;
 
 use anyhow::{Context, Result};

@@ -11,9 +11,9 @@ The fight as a player sees it, from a decompiled battle script:
   and phase indices point to candidate gates, not inferred game state.
   `Chart::inline_acts` links acts written inside Activate to their entry blocks.
 - `Fight::odds`: act odds for a `Situation` (distance, angle, boss HP, AI
-  memory, assumed flags), by running `Activate` over its control-flow graph
-  with probabilities; random rolls narrow per branch, so chained roll checks
-  are exact.
+  memory, the size of the boss, how long ago things were, assumed flags), by
+  running `Activate` over its control-flow graph with probabilities; random
+  rolls narrow per branch, so chained roll checks are exact.
 - `bands`, `plan`, `after_plan`, `follow_up`: odds by distance, what each act
   does (approach, attacks, combo odds), what runs after an act and which act
   follows when AI memory changes.
@@ -26,6 +26,7 @@ The fight as a player sees it, from a decompiled battle script:
   (distance and angle spans with their odds) for the ground overlay.
 - `combo`: Interrupt follow-ups when an act's watched effect appears (the
   tree lists them per state, by distance, chained).
+- `timers`: the script's timers that an act sets, and for how long.
 - `flowchart`: any function rewritten in plain English for the Script view.
 
 Reads Common_Battle_Activate tables, older scripts that roll and call

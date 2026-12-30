@@ -8,12 +8,21 @@ use crate::{
 
 /// The same attack in another phase differs by this in its number.
 const PHASE: i32 = 1_000_000;
+const FIRST_LINK: i32 = 20_000;
 
-/// The number of an attack animation without the phase it belongs to, `None`
-/// for anything else, such as walking, hopping or the swings between attacks.
+/// The number of an attack animation without the phase it belongs to, `None` for
+/// anything else, such as walking or hopping.
+///
+/// Some of those from 20000 on only link two attacks. Which ones is up to the game's
+/// files, see [`Moves::is_link`](crate::attacks::Moves::is_link).
 pub fn attack(animation: i32) -> Option<i32> {
     let number = animation.rem_euclid(PHASE);
-    (animation >= 0 && (3000..4000).contains(&number)).then_some(number)
+    (animation >= 0 && matches!(number, 3000..4000 | FIRST_LINK..21_000)).then_some(number)
+}
+
+/// Whether an attack is one of those that can be there only to link two others.
+pub fn can_be_link(animation: i32) -> bool {
+    attack(animation).is_some_and(|number| number >= FIRST_LINK)
 }
 
 /// An animation that was played as part of a use.
@@ -25,6 +34,18 @@ pub struct Played {
     pub from: f32,
     /// Seconds, when nothing cuts it short.
     pub length: f32,
+}
+
+impl Played {
+    /// When it was at 0, which can be before it was seen.
+    pub fn zero(&self) -> Ticks {
+        self.at.saturating_sub((self.from * SECOND) as Ticks)
+    }
+
+    /// When it is over if nothing cuts it short.
+    pub fn end(&self) -> Ticks {
+        self.at + ((self.length - self.from).max(0.) * SECOND) as Ticks
+    }
 }
 
 /// What began when a use was over.
@@ -39,14 +60,25 @@ pub enum Next {
     Nothing,
 }
 
+/// An act that a boss picked.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pick {
+    pub act: u8,
+    pub at: Ticks,
+    /// Between the player and the boss then, in metres.
+    pub distance: f32,
+    /// Where the player was then, in radians from where the boss faced.
+    pub angle: f32,
+}
+
 /// One act from its first attack until the boss does something else.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Use {
     /// Who does it.
     pub thing: u32,
-    pub act: u8,
-    /// When the boss picked it.
-    pub picked: Ticks,
+    /// `None` for attacks that the boss did without picking an act, such as right after it
+    /// was parried.
+    pub pick: Option<Pick>,
     /// When its first attack began.
     pub at: Ticks,
     /// When `next` began.
@@ -55,20 +87,27 @@ pub struct Use {
     /// Whether an attack was cut short by something other than the next one, so
     /// more could have followed.
     pub interrupted: bool,
-    /// Between the player and the boss when the act was picked, in metres.
-    pub distance: f32,
-    /// Where the player was then, in radians from where the boss faced.
-    pub angle: f32,
-    /// Its attacks and what linked them, in order.
+    /// Its attacks and what came between them, in order.
     pub animations: Vec<Played>,
 }
 
 impl Use {
-    /// Its attacks, without what linked them.
+    pub fn act(&self) -> Option<u8> {
+        self.pick.map(|pick| pick.act)
+    }
+
+    /// Its attacks, with those that may only link others.
     pub fn attacks(&self) -> impl Iterator<Item = &Played> {
         self.animations
             .iter()
             .filter(|played| attack(played.id).is_some())
+    }
+
+    /// When something else than one of its animations began.
+    pub fn over(&self, played: &Played) -> Ticks {
+        let mut later = self.animations.iter();
+        let next = later.find(|next| next.at > played.at);
+        next.map_or(self.until, |next| next.at)
     }
 
     fn close(&mut self, at: Ticks, next: Next) {
@@ -77,7 +116,7 @@ impl Use {
         self.interrupted = next != Next::Attack
             && self.animations.last().is_some_and(|last| {
                 let seen = at.saturating_sub(last.at) as f32 / SECOND;
-                is_part_of_attacks(last.id) && last.from + seen < last.length - A_FRAME
+                attack(last.id).is_some() && last.from + seen < last.length - A_FRAME
             });
     }
 }
@@ -96,7 +135,7 @@ pub fn during(uses: &[Use], thing: u32, at: Ticks) -> Option<usize> {
 
 /// Animations in which a boss can't go on: stance breaks, critical hits and
 /// getting up from them.
-fn is_helpless(animation: i32) -> bool {
+pub(crate) fn is_helpless(animation: i32) -> bool {
     matches!(animation.rem_euclid(PHASE), 8000..9000 | 11000..12000)
 }
 
@@ -104,14 +143,20 @@ fn is_helpless(animation: i32) -> bool {
 ///
 /// The boss picks acts again and again until one can start, and walks up to the
 /// player for some. So a use begins with the first attack after a pick, and
-/// belongs to the last act that was picked before it.
+/// belongs to the last act that was picked before it. An attack that nothing was
+/// picked for goes on with the use before it, or begins one of its own when that was
+/// over.
 pub fn uses(events: &[Timed]) -> Vec<Use> {
     struct Boss {
         thing: u32,
-        /// The last pick that no attack followed yet.
-        picked: Option<(Ticks, u8, f32, f32)>,
+        /// The last pick that no attack followed yet. What stops the boss ends it, too.
+        picked: Option<Pick>,
         /// Where its unfinished use is in the list.
         open: Option<usize>,
+        /// Whether it attacked before.
+        attacked: bool,
+        /// Whether it has no health left.
+        down: bool,
     }
     fn boss(bosses: &mut Vec<Boss>, thing: u32) -> &mut Boss {
         let place = bosses
@@ -122,6 +167,8 @@ pub fn uses(events: &[Timed]) -> Vec<Use> {
                     thing,
                     picked: None,
                     open: None,
+                    attacked: false,
+                    down: false,
                 });
                 bosses.len() - 1
             });
@@ -140,7 +187,9 @@ pub fn uses(events: &[Timed]) -> Vec<Use> {
         if let Some(ended) = over {
             if *event == Event::Mark(Mark::Began) {
                 for boss in &mut bosses {
+                    boss.picked = None;
                     close(&mut uses, boss.open.take(), ended, Next::Cutscene);
+                    boss.down = false;
                 }
                 over = None;
             }
@@ -153,7 +202,14 @@ pub fn uses(events: &[Timed]) -> Vec<Use> {
                 distance,
                 angle,
                 ..
-            } => boss(&mut bosses, thing).picked = Some((*at, act, distance, angle)),
+            } => {
+                boss(&mut bosses, thing).picked = Some(Pick {
+                    act,
+                    at: *at,
+                    distance,
+                    angle,
+                });
+            }
             Event::Animation {
                 thing,
                 id,
@@ -170,24 +226,24 @@ pub fn uses(events: &[Timed]) -> Vec<Use> {
                     length,
                 };
                 if is_helpless(id) {
+                    boss.picked = None;
                     close(&mut uses, boss.open.take(), *at, Next::Stagger);
                     continue;
                 }
-                if attack(id).is_some()
-                    && let Some((picked, act, distance, angle)) = boss.picked.take()
-                {
+                // Some enter the fight with an animation of the numbers that link attacks.
+                let enters = !boss.attacked && can_be_link(id);
+                let by_itself = boss.open.is_none() && !boss.down && !enters;
+                if attack(id).is_some() && (boss.picked.is_some() || by_itself) {
+                    boss.attacked = true;
                     close(&mut uses, boss.open.take(), *at, Next::Attack);
                     boss.open = Some(uses.len());
                     uses.push(Use {
                         thing,
-                        act,
-                        picked,
+                        pick: boss.picked.take(),
                         at: *at,
                         until: *at,
                         next: Next::Nothing,
                         interrupted: false,
-                        distance,
-                        angle,
                         animations: Vec::new(),
                     });
                 }
@@ -195,12 +251,17 @@ pub fn uses(events: &[Timed]) -> Vec<Use> {
                     uses[open].animations.push(played);
                 }
             }
-            Event::Mark(Mark::Down { thing, down: true }) => {
-                let open = boss(&mut bosses, thing).open.take();
-                close(&mut uses, open, *at, Next::Nothing);
+            Event::Mark(Mark::Down { thing, down }) => {
+                let boss = boss(&mut bosses, thing);
+                boss.down = down;
+                if down {
+                    boss.picked = None;
+                    close(&mut uses, boss.open.take(), *at, Next::Nothing);
+                }
             }
             Event::Mark(Mark::Cutscene { on: true }) => {
                 for boss in &mut bosses {
+                    boss.picked = None;
                     close(&mut uses, boss.open.take(), *at, Next::Cutscene);
                 }
             }
@@ -220,17 +281,12 @@ pub fn uses(events: &[Timed]) -> Vec<Use> {
         while one
             .animations
             .last()
-            .is_some_and(|last| !is_part_of_attacks(last.id))
+            .is_some_and(|last| attack(last.id).is_none())
         {
             one.animations.pop();
         }
     }
     uses
-}
-
-/// Attacks, and the swings that link them.
-fn is_part_of_attacks(animation: i32) -> bool {
-    attack(animation).is_some() || (20_000..21_000).contains(&animation.rem_euclid(PHASE))
 }
 
 #[cfg(test)]
@@ -289,30 +345,48 @@ mod tests {
             .iter()
             .map(|one| {
                 let ids: Vec<i32> = one.animations.iter().map(|played| played.id).collect();
-                (one.act, one.at, one.until, one.next, one.interrupted, ids)
+                (one.act(), one.at, one.until, one.next, one.interrupted, ids)
             })
             .collect();
         assert_eq!(
             seen,
             [
                 (
-                    20,
+                    Some(20),
                     3,
                     8,
                     Next::Attack,
                     false,
                     vec![3028, 1_020_006, 1_003_004]
                 ),
-                // Without a pick, the attack after a stance break is nobody's.
-                (20, 8, 9, Next::Stagger, true, vec![3028]),
-                (1, 12, 13, Next::Nothing, true, vec![3000]),
+                (Some(20), 8, 9, Next::Stagger, true, vec![3028]),
+                (None, 10, 12, Next::Attack, false, vec![3011]),
+                (Some(1), 12, 13, Next::Nothing, true, vec![3000]),
             ]
         );
-        assert_eq!(uses[0].attacks().count(), 2);
+        assert_eq!(uses[0].attacks().count(), 3);
         assert_eq!(during(&uses, 1, 4), Some(0));
-        assert_eq!(during(&uses, 1, 13), Some(2), "the hit that ended it");
-        assert_eq!(during(&uses, 1, 11), None);
+        assert_eq!(during(&uses, 1, 13), Some(3), "the hit that ended it");
         assert_eq!(during(&uses, 2, 4), None);
+    }
+
+    #[test]
+    fn what_stops_a_boss_ends_the_act_that_it_picked() {
+        let act_after = |stopped: Vec<Event>| {
+            let mut all = vec![pick(1), plays(3000), pick(2)];
+            all.extend(stopped);
+            all.push(plays(3001));
+            let uses = uses(&events((0..).zip(all).collect()));
+            uses.last().unwrap().act()
+        };
+        let mark = |mark| Event::Mark(mark);
+        let down = |down| mark(Mark::Down { thing: 1, down });
+        assert_eq!(act_after(vec![plays(2000)]), Some(2));
+        assert_eq!(act_after(vec![plays(8700)]), None);
+        assert_eq!(act_after(vec![down(true), down(false)]), None);
+        assert_eq!(act_after(vec![mark(Mark::Cutscene { on: true })]), None);
+        let next_phase = vec![mark(Mark::Ended), mark(Mark::Began)];
+        assert_eq!(act_after(next_phase), None);
     }
 
     #[test]
@@ -403,7 +477,25 @@ mod tests {
             (10, plays(3002)),
             (12, Event::Mark(Mark::PlayerDied)),
         ]));
-        let seen: Vec<_> = uses.iter().map(|one| (one.act, one.until)).collect();
-        assert_eq!(seen, [(1, 5), (2, 12)]);
+        let seen: Vec<_> = uses.iter().map(|one| (one.act(), one.until)).collect();
+        assert_eq!(seen, [(Some(1), 5), (Some(2), 12)]);
+    }
+
+    #[test]
+    fn neither_entering_nor_falling_is_an_attack() {
+        let down = |down| Event::Mark(Mark::Down { thing: 1, down });
+        let uses = uses(&events(vec![
+            // Morgott draws his weapon.
+            (0, plays(20_000)),
+            (1, pick(1)),
+            (2, plays(3000)),
+            (3, down(true)),
+            (4, plays(3001)),
+            // It gets up again and attacks right away.
+            (5, down(false)),
+            (6, plays(3002)),
+        ]));
+        let seen: Vec<_> = uses.iter().map(|one| (one.act(), one.at)).collect();
+        assert_eq!(seen, [(Some(1), 2), (None, 6)]);
     }
 }

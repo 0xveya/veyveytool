@@ -2,13 +2,18 @@
 use super::attacks::act_keys;
 use super::state::{Counted, KEPT};
 use super::*;
+use fights::Shows;
 use std::collections::HashSet;
 use veyveytool_core::fights::{
     attacks::Form,
     book::{BossAct, Met},
 };
-use veyveytool_fights::attacks::{Moves, Window as Stretch};
-use veyveytool_inspector::Enemy;
+use veyveytool_fights::attacks::{Chase, Moves, Window as Stretch};
+#[cfg(feature = "viewer3d")]
+use veyveytool_inspector::model;
+use veyveytool_inspector::{Chase as Turning, Enemy};
+#[cfg(feature = "viewer3d")]
+use veyveytool_thumbnails::Moment;
 
 /// The boss of the page.
 #[derive(Clone, Copy)]
@@ -20,7 +25,22 @@ pub(in crate::app) struct Wanted<'a> {
     pub seen: bool,
 }
 
-fn enemy<'a>(catalog: &'a Catalog, wanted: Wanted, param: u32) -> Option<&'a Enemy> {
+/// An attack of a boss, ready to be played.
+#[cfg(feature = "viewer3d")]
+#[derive(Clone)]
+pub(in crate::app) struct Motion {
+    pub catalog: Arc<Catalog>,
+    pub data: Arc<EnemyData>,
+    pub model: Arc<model::Model>,
+    /// The animation, and the one whose motion it plays.
+    pub id: u64,
+    pub motion: u64,
+    pub animation: Arc<model::Animation>,
+    /// Where the body is when it begins.
+    pub rest: model::Vec3,
+}
+
+pub(super) fn enemy<'a>(catalog: &'a Catalog, wanted: Wanted, param: u32) -> Option<&'a Enemy> {
     let has_param = |enemy: &&Enemy| enemy.npc_param == i32::try_from(param).ok();
     let has_name = |enemy: &&Enemy| enemy.names.iter().any(|name| name == wanted.name);
     let find = |fits: &dyn Fn(&&Enemy) -> bool| catalog.enemies.iter().find(fits);
@@ -47,13 +67,14 @@ fn form(catalog: &Catalog, data: &EnemyData) -> Form {
                     .filter_map(|attack| u32::try_from(*attack).ok())
                     .collect(),
                 reach: window.reach,
+                is_melee: window.is_melee,
             });
             Some((i32::try_from(id).ok()?, windows.collect()))
         }))
-        .with_ends(
-            data.next_acts()
-                .filter_map(|(id, from)| Some((i32::try_from(id).ok()?, from))),
-        )
+        .with_chases(catalog.chases(data).into_iter().filter_map(|(id, chase)| {
+            let Turning { turns, lunges } = chase;
+            Some((i32::try_from(id).ok()?, Chase { turns, lunges }))
+        }))
     });
     let mut acts = BTreeMap::new();
     for act in data.scripts.iter().flat_map(|script| &script.acts) {
@@ -62,7 +83,12 @@ fn form(catalog: &Catalog, data: &EnemyData) -> Form {
             .attacks
             .iter()
             .filter_map(|attack| i32::try_from(attack.animation).ok())
-            .filter(|animation| veyveytool_fights::uses::attack(*animation).is_some())
+            .filter(|animation| {
+                let is_link = moves
+                    .as_ref()
+                    .is_some_and(|one: &Moves| one.is_link(*animation));
+                veyveytool_fights::uses::attack(*animation).is_some() && !is_link
+            })
             .filter(|animation| met.insert(*animation))
             .collect();
         // The boss's own script comes before those it shares with others.
@@ -202,6 +228,46 @@ impl Desktop {
         }
     }
 
+    /// The names given to single attacks of a form of the boss.
+    pub(in crate::app) fn boss_attack_names(
+        &self,
+        wanted: Wanted,
+        param: u32,
+    ) -> HashMap<i32, String> {
+        let Some((title, data)) = self.boss_data(wanted, param) else {
+            return HashMap::new();
+        };
+        let scripts = (0..data.scripts.len()).rev();
+        let scripts = scripts.map(|place| labels::scope(title, data, place, None).script);
+        let mut names = HashMap::new();
+        for script in scripts {
+            let given = self.inspector.labels.book.entries.iter().filter(|entry| {
+                entry.key.kind == veyveytool_labels::Kind::Attack
+                    && entry.key.game == title.short()
+                    && entry.key.script == script
+            });
+            // The first script counts when they differ.
+            names.extend(
+                given.filter_map(|entry| Some((entry.key.raw.parse().ok()?, entry.name.clone()))),
+            );
+        }
+        names
+    }
+
+    /// What names one of its attacks, in the row with this name.
+    pub(in crate::app) fn name_boss_attack(
+        &self,
+        wanted: Wanted,
+        param: u32,
+        attack: i32,
+        row: String,
+    ) -> Option<InspectorAction> {
+        let (title, data) = self.boss_data(wanted, param)?;
+        let keys = self.attack_keys(title, data, u32::try_from(attack).ok()?);
+        let rename = labels::Edit::RenameIn(keys, row);
+        Some(InspectorAction::Label(rename))
+    }
+
     /// What shows an act of a form of the boss with these attacks.
     pub(in crate::app) fn boss_link(
         &self,
@@ -283,13 +349,61 @@ impl Desktop {
         Action::Fights(fights::Edit::ShowBoss(met.boss.clone(), act))
     }
 
-    /// The boss some seconds into an animation, small enough for a row of a list.
+    /// What it takes to play an attack of a form of the boss. `None` when the game's files
+    /// don't have it.
+    #[cfg(feature = "viewer3d")]
+    pub(in crate::app) fn boss_motion(
+        &mut self,
+        wanted: Wanted,
+        param: u32,
+        attack: i32,
+        cx: &mut Context<Self>,
+    ) -> Option<Load<Motion>> {
+        let (title, data) = self.boss_data(wanted, param)?;
+        let data = data.clone();
+        let id = u64::try_from(attack).ok()?;
+        self.ensure_viewer_settings(cx);
+        if !self.inspector.view3d.has_settings() {
+            return Some(Load::Loading);
+        }
+        let chr = data.enemy.chr;
+        self.ensure_model(title, chr, cx);
+        let model = match self.inspector.view3d.model(title, chr)? {
+            Load::Ready(model) => model.clone(),
+            Load::Failed(error) => return Some(Load::Failed(error.clone())),
+            Load::Loading => return Some(Load::Loading),
+        };
+        let motion = data.motion(id);
+        if !model.has_animation(motion) {
+            return None;
+        }
+        self.animation_3d(title, chr, &model, motion, cx);
+        let Some(Load::Ready(catalog)) = self.inspector.enemies.catalogs.get(&title) else {
+            return None;
+        };
+        let (animation, rest) = match self.inspector.view3d.animation(title, chr, motion)? {
+            Load::Ready(ready) => ready,
+            Load::Failed(error) => return Some(Load::Failed(error)),
+            Load::Loading => return Some(Load::Loading),
+        };
+        Some(Load::Ready(Motion {
+            catalog: catalog.clone(),
+            data,
+            model,
+            id,
+            motion,
+            animation,
+            rest,
+        }))
+    }
+
+    /// The boss during an attack, small enough for a row of a list.
     pub(in crate::app) fn boss_picture(
         &self,
         wanted: Wanted,
         param: u32,
         animation: Option<i32>,
-        seconds: Option<f32>,
+        shows: Shows,
     ) -> Option<Stateful<Div>> {
         #[cfg(feature = "viewer3d")]
         {
@@ -301,11 +415,14 @@ impl Desktop {
                 .into_iter()
                 .filter_map(|id| u64::try_from(id?).ok())
                 .collect();
-            Some(self.moment_preview(title, data, &animations, seconds))
+            Some(match shows {
+                Shows::WindUp => self.attack_preview(title, data, &animations, Moment::WindUp),
+                Shows::Swing => self.attack_preview(title, data, &animations, Moment::Swing),
+            })
         }
         #[cfg(not(feature = "viewer3d"))]
         {
-            let _ = (wanted, param, animation, seconds);
+            let _ = (wanted, param, animation, shows);
             None
         }
     }

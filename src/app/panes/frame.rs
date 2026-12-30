@@ -10,6 +10,8 @@ pub(super) struct PaneFrame {
     pub(super) scope: Scope,
     pub(super) slot: Slot,
     pub(super) title: SharedString,
+    /// What a page shows in the place of the title, and a workspace after it.
+    pub(super) lead: Option<AnyElement>,
     /// Buttons of the pane itself, at the end of the header.
     pub(super) controls: Option<AnyElement>,
     /// The feature's pane that clicking in it focuses.
@@ -74,8 +76,9 @@ impl Desktop {
         let headings = has_headings(&frame);
         let zoomed = self.panes.zoomed == Some((scope, slot));
         let controls = frame.controls.take();
+        let lead = frame.lead.take();
         let header = (!headings || arranging || zoomed)
-            .then(|| self.pane_header(&frame, controls, &key, focused, cx));
+            .then(|| self.pane_header(&frame, (lead, controls), &key, focused, cx));
         // While its layout is edited a pane is a card that moves as a whole;
         // tiles are in cards of their own.
         let body = if arranging && !headings {
@@ -188,7 +191,7 @@ impl Desktop {
     fn pane_header(
         &self,
         frame: &PaneFrame,
-        controls: Option<AnyElement>,
+        (lead, controls): (Option<AnyElement>, Option<AnyElement>),
         key: &str,
         focused: bool,
         cx: &Context<Self>,
@@ -197,6 +200,11 @@ impl Desktop {
         let is_card = matches!(host, Host::Custom(_));
         let arranging =
             (frame.focus).is_some_and(|(context, pane)| self.is_arranging(scope, context, pane));
+        // In a workspace the name also tells where a pane is from, so it stays there.
+        let (title, before, after) = match lead {
+            Some(lead) if !is_card => (SharedString::default(), Some(lead), None),
+            lead => (frame.title.clone(), None, lead),
+        };
         let header = row()
             .id(SharedString::from(format!("header-{key}")))
             .group("pane-header")
@@ -208,6 +216,7 @@ impl Desktop {
             .when(is_card, |s| {
                 s.bg(SURFACE.rgb()).border_b_1().border_color(BORDER.rgb())
             })
+            .children(before)
             .child(
                 row()
                     .id(SharedString::from(format!("title-{key}")))
@@ -217,7 +226,7 @@ impl Desktop {
                     // The title moves the pane.
                     .when(host != Host::Detached, |s| self.grab_pane(s, frame, cx))
                     .child(
-                        label(frame.title.clone())
+                        label(title)
                             .text_size(dp(13.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .when(!is_card, |s| s.text_color(MUTED.rgb()))
@@ -226,6 +235,7 @@ impl Desktop {
                     )
                     .children(self.pane_hint(frame).map(kbd)),
             )
+            .children(after)
             .child(self.zoom_button(frame, key, cx))
             .children(window_action(frame).map(|(action, glyph, tip)| {
                 div()
@@ -266,6 +276,7 @@ impl Desktop {
             scope,
             slot,
             title: SharedString::default(),
+            lead: None,
             controls: None,
             focus: None,
             host: Host::Custom(id),
@@ -484,6 +495,7 @@ mod tests {
                 scope: Scope::Feature(context),
                 slot,
                 title: "".into(),
+                lead: None,
                 controls: None,
                 focus,
                 host,

@@ -109,7 +109,12 @@ pub(super) fn paren((text, prec): (String, u8), min: u8) -> String {
 }
 
 impl<'a, 'arena> Ctx<'a, 'arena> {
-    pub(super) fn new(f: &'a Function, decoder: Decoder, arena: &'arena Arena) -> Self {
+    pub(super) fn new(
+        f: &'a Function,
+        layout: &Layout,
+        decoder: Decoder,
+        arena: &'arena Arena,
+    ) -> Self {
         let stripped = if f.locals.is_empty() {
             (0..f.params as usize).map(|i| format!("arg{i}")).collect()
         } else {
@@ -130,10 +135,13 @@ impl<'a, 'arena> Ctx<'a, 'arena> {
         let flow_bits = arena.alloc_slice_zeroed::<u64>(flow_words);
         simd::decode_batch_and_flow_mask(&f.code, &decoder, ins.as_mut_slice(), flow_bits);
         let locals_sorted = f.locals.windows(2).all(|w| w[0].start <= w[1].start);
+        let code = Code::new(f, layout, &decoder);
         Self {
             f,
             ins,
             flow_bits,
+            live: Live::new(&code),
+            code,
             locals_sorted,
             stripped,
         }
@@ -227,42 +235,23 @@ impl<'a, 'arena> Ctx<'a, 'arena> {
         }
     }
 
-    /// Whether register `reg` is read after `pc` before anything writes it.
-    pub(super) fn read_later(&self, reg: usize, pc: usize) -> bool {
-        let rk = |x: usize| x < MAXSTACK && x == reg;
-        for ins in self.ins.iter().skip(pc + 1) {
-            let (a, b, c) = (usize::from(ins.a), usize::from(ins.b), usize::from(ins.c));
-            let (reads, writes) = match Op::from(u32::from(ins.op)) {
-                Op::Move | Op::Unm | Op::Not => (b == reg, a == reg),
-                Op::LoadK
-                | Op::LoadBool
-                | Op::GetUpval
-                | Op::GetGlobal
-                | Op::NewTable
-                | Op::Closure => (false, a == reg),
-                Op::LoadNil => (false, (a..=b).contains(&reg)),
-                Op::GetTable => (b == reg || rk(c), a == reg),
-                Op::SetGlobal | Op::SetUpval => (a == reg, false),
-                Op::SetTable => (a == reg || rk(b) || rk(c), false),
-                Op::SelfOp => (b == reg, a == reg || a + 1 == reg),
-                Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow => (rk(b) || rk(c), a == reg),
-                Op::Concat => ((b..=c).contains(&reg), a == reg),
-                Op::Eq | Op::Lt | Op::Le => (rk(b) || rk(c), false),
-                Op::Test => (b == reg, false),
-                Op::Call | Op::TailCall => (reg >= a && (b == 0 || reg < a + b), reg >= a),
-                Op::Return => (reg >= a && (b == 0 || reg + 1 < a + b), false),
-                Op::ForLoop => ((a..=a + 2).contains(&reg), (a..=a + 2).contains(&reg)),
-                Op::SetList | Op::SetListO => (reg >= a, false),
-                _ => (false, false),
-            };
-            if reads {
-                return true;
-            }
-            if writes {
+    /// Whether what `reg` holds before the instruction at `pc` is read after it.
+    pub(super) fn keeps(&self, reg: usize, pc: usize) -> bool {
+        self.live.keeps(&self.code.ins, pc, reg)
+    }
+
+    /// Whether what `reg` holds before the instruction at `pc` is still read
+    /// once the block that ends at `end` is over.
+    pub(super) fn outlives(&self, reg: usize, pc: usize, end: usize) -> bool {
+        for at in pc..end {
+            if !self.keeps(reg, at) {
                 return false;
             }
+            if self.flow(at).is_some() {
+                return true;
+            }
         }
-        false
+        self.live.at(end, reg)
     }
 
     pub(super) fn graph(
@@ -323,6 +312,7 @@ impl<'a, 'arena> Ctx<'a, 'arena> {
             }
             let mut sim = Sim {
                 ctx: self,
+                end,
                 regs: &mut regs,
                 stmts: Vec::new(),
                 multret: None,

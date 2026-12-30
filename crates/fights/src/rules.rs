@@ -6,19 +6,18 @@ use crate::{
     player::{Did, Doing, History},
     record::{self, Event, Kind, Setup, Timed, Value},
 };
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// What attacks of a weapon skill are called, also those that roll. Parries are
 /// called something else, because everyone may parry.
 pub const SKILL: &str = "Skill";
 /// What drinking from a flask for HP or FP is called. It is always allowed.
 pub const FLASK: &str = "Flask";
+/// What drinking the wondrous physick is called. It is a buff.
+pub const PHYSICK: &str = "Physick";
 /// What casting anything is called.
 pub const SPELL: &str = "Spell";
 
-/// An effect that an item or a spell gave the player is a buff when it lasted at
-/// least this long. Shorter ones belong to the item itself, such as throwing it.
-const LASTING: Ticks = 80_000_000;
 /// An effect can be noted a frame after what gave it was over.
 const LATE: Ticks = 500_000;
 
@@ -49,8 +48,8 @@ pub enum Rule {
     NoAow,
     /// No status effect may trigger on a boss.
     NoAux,
-    /// No Great Rune, and nothing from an item or a spell that stays on the player
-    /// for a while.
+    /// No Great Rune, no physick, and nothing from an item or a spell that stays on
+    /// the player for a while.
     NoBuffs,
     NoTalismans,
 }
@@ -103,13 +102,14 @@ pub type Broken = BTreeMap<Rule, Vec<Ticks>>;
 
 /// Finds out when the player broke which rule, from the first health bar until the
 /// fight was won or lost. What they wore or had on them by then counts as well.
-pub fn broken(events: &[Timed], player: &History) -> Broken {
+/// `buff` is whether an effect on the player is a buff from an item or a spell.
+pub fn broken(events: &[Timed], player: &History, buff: impl Fn(i64) -> bool) -> Broken {
     let (marks, _) = record::for_judging(events);
     let bar = |noted: &&attempt::Noted| matches!(noted.mark, Mark::Bar { .. });
     let Some(start) = marks.iter().find(bar).map(|noted| noted.at) else {
         return Broken::new();
     };
-    let over = attempt::judge(&marks, &[], None, false).over;
+    let over = attempt::judge(&marks, &[], None).over;
     let mut broken = Broken::new();
     let mut add = |rule: Rule, times: Vec<Ticks>| {
         if !times.is_empty() {
@@ -122,7 +122,7 @@ pub fn broken(events: &[Timed], player: &History) -> Broken {
     add(Rule::NoAux, triggered(events, start..=over));
     let rune = |value, detail| value == Value::Setup && detail == Setup::GreatRune as i64;
     let mut buffs = worn(events, start..=over, rune);
-    buffs.extend(buffed(events, player, start..=over));
+    buffs.extend(buffed(events, player, buff, start..=over));
     buffs.sort_unstable();
     add(Rule::NoBuffs, buffs);
     let talisman = |value, detail| value == Value::Equipment && TALISMANS.contains(&detail);
@@ -232,15 +232,14 @@ fn triggered(events: &[Timed], during: Span) -> Vec<Ticks> {
     times
 }
 
-/// When an item or a spell gave the player something that lasts. Which effects do
-/// that isn't known, so it is told by effects that never began at any other time.
-fn buffed(events: &[Timed], player: &History, during: Span) -> Vec<Ticks> {
-    #[derive(Default)]
-    struct Effect {
-        /// When it began and ended, each time.
-        on: Vec<(Ticks, Ticks)>,
-        otherwise: bool,
-    }
+/// When the player gave themselves a buff, or drank the physick, whose tears can be
+/// over at once. `buff` is whether an effect is one that items and spells give.
+fn buffed(
+    events: &[Timed],
+    player: &History,
+    buff: impl Fn(i64) -> bool,
+    during: Span,
+) -> Vec<Ticks> {
     let given = |at: Ticks| {
         let uses = |did: &Did| match did.doing {
             Doing::UsingItem => did.name != Some(FLASK),
@@ -251,7 +250,11 @@ fn buffed(events: &[Timed], player: &History, during: Span) -> Vec<Ticks> {
             .find_map(|at| player.at(at).filter(|did| uses(did)))
             .map(|did| did.at)
     };
-    let mut effects: HashMap<i64, Effect> = HashMap::new();
+    let drinks = player.all().iter();
+    let drinks = drinks.filter(|did| did.name == Some(PHYSICK) && during.contains(&did.at));
+    // One item can give several, so they are told apart by when it was used.
+    let mut times: BTreeSet<Ticks> = drinks.map(|did| did.at).collect();
+    let mut already = HashSet::new();
     for timed in events {
         let Event::Changed {
             thing: PLAYER,
@@ -262,25 +265,38 @@ fn buffed(events: &[Timed], player: &History, during: Span) -> Vec<Ticks> {
         else {
             continue;
         };
-        let effect = effects.entry(detail).or_default();
-        if now > 0 {
-            effect.on.push((timed.at, *during.end()));
-            effect.otherwise |= given(timed.at).is_none();
-        } else if let Some((_, ends)) = effect.on.last_mut() {
-            *ends = timed.at;
+        if !buff(detail) || timed.at > *during.end() {
+            continue;
+        }
+        if timed.at <= *during.start() {
+            if now > 0 {
+                already.insert(detail);
+            } else {
+                already.remove(&detail);
+            }
+        } else if now > 0 {
+            match given(timed.at) {
+                Some(used) => {
+                    let used = if during.contains(&used) {
+                        used
+                    } else {
+                        timed.at
+                    };
+                    times.insert(used);
+                }
+                // Some buffs come and go by themselves until they are over, such as
+                // next to a Warming Stone.
+                None if times.is_empty() && already.is_empty() => {
+                    times.insert(timed.at);
+                }
+                None => {}
+            }
         }
     }
-    // One item can give several.
-    let mut times: Vec<Ticks> = effects
-        .into_values()
-        .filter(|effect| !effect.otherwise)
-        .flat_map(|effect| effect.on)
-        .filter(|(at, ends)| ends.saturating_sub(*at) >= LASTING && during.contains(at))
-        .filter_map(|(at, _)| given(at))
-        .collect();
-    times.sort_unstable();
-    times.dedup();
-    times
+    if !already.is_empty() {
+        times.insert(*during.start());
+    }
+    times.into_iter().collect()
 }
 
 #[cfg(test)]
@@ -303,6 +319,7 @@ mod tests {
             7 => (Doing::Attacking, Some("Running R1")),
             8 => (Doing::UsingItem, None),
             9 => (Doing::UsingItem, Some(FLASK)),
+            10 => (Doing::UsingItem, Some(PHYSICK)),
             _ => return None,
         };
         Some(Motion {
@@ -367,7 +384,8 @@ mod tests {
                 event,
             })
             .collect();
-        let broken = broken(&events, &History::new(&events, motion));
+        let buff = |effect| (100..200).contains(&effect);
+        let broken = broken(&events, &History::new(&events, motion), buff);
         let seconds = |times: Vec<Ticks>| times.into_iter().map(|at| at / SECOND).collect();
         let broken = broken.into_iter();
         broken.map(|(rule, times)| (rule, seconds(times))).collect()
@@ -433,26 +451,57 @@ mod tests {
     }
 
     #[test]
-    fn what_an_item_gives_for_a_while_is_a_buff() {
+    fn a_buff_counts_once_for_each_use_and_from_before_the_fight() {
         let effect = |at, id, now| (at, Changes(PLAYER, Value::Effect, id, now));
-        let events = vec![
+        let buffs = |list| match broken_in(list).as_slice() {
+            [] => vec![],
+            [(Rule::NoBuffs, times)] => times.clone(),
+            other => panic!("{other:?}"),
+        };
+        let item = vec![
             (20, Moves(8)),
-            // Two effects of one item, and one that only belongs to using it.
+            // Two buffs of one item, and an effect that isn't one.
             effect(21, 100, 1),
             effect(21, 101, 1),
-            effect(21, 102, 1),
+            effect(21, 200, 1),
             (23, Moves(1)),
-            effect(23, 102, 0),
-            effect(60, 100, 0),
-            // Something else gives this one as well.
-            effect(22, 103, 1),
-            effect(40, 103, 0),
-            effect(50, 103, 1),
-            // From a flask.
-            (70, Moves(9)),
-            effect(71, 104, 1),
+            // It comes and goes by itself.
+            effect(30, 101, 0),
+            effect(31, 101, 1),
+            (50, Moves(8)),
+            effect(50, 102, 1),
         ];
-        assert_eq!(broken_in(events), [(Rule::NoBuffs, vec![20])]);
+        assert_eq!(buffs(item), [20, 50]);
+        assert_eq!(
+            buffs(vec![(20, Moves(8)), effect(21, 200, 1)]),
+            [],
+            "something else that an item does"
+        );
+        assert_eq!(
+            buffs(vec![effect(2, 100, 1), effect(15, 100, 0)]),
+            [10],
+            "still on when the fight begins"
+        );
+        assert_eq!(
+            buffs(vec![effect(2, 100, 1), effect(9, 100, 0)]),
+            [],
+            "over by then"
+        );
+        assert_eq!(
+            buffs(vec![(5, Moves(8)), (7, Moves(1)), effect(25, 100, 1)]),
+            [25],
+            "from something that was put down before the fight"
+        );
+        assert_eq!(
+            buffs(vec![(20, Moves(9)), (30, Moves(10)), effect(31, 100, 1)]),
+            [30],
+            "a flask, and the physick"
+        );
+        assert_eq!(
+            buffs(vec![(30, Moves(10))]),
+            [30],
+            "tears that are over at once"
+        );
     }
 
     #[test]

@@ -125,6 +125,7 @@ fn main() -> anyhow::Result<()> {
         let meshes = MeshPass {
             color: &color,
             depth: &depth,
+            ghost: None,
         };
         mixed.draw_over(&scene, meshes);
     }
@@ -138,6 +139,7 @@ fn main() -> anyhow::Result<()> {
         let meshes = MeshPass {
             color: &color,
             depth: &depth,
+            ghost: None,
         };
         mixed.draw_over(&scene, meshes);
         pass += (t1 - t0).as_secs_f64();

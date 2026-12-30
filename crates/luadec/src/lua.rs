@@ -9,8 +9,8 @@ use anyhow::Result;
 use std::ops::Range;
 use std::sync::Arc;
 
-mod lift;
-mod live;
+pub(crate) mod lift;
+pub(crate) mod live;
 mod locals;
 mod marks;
 mod names;

@@ -29,7 +29,8 @@ ship.
     are listed in `unwanted_file` and removed the next time.
 - **Location:** `<data dir>/veyveytool/data.sqlite`, which is
   `~/.local/share/veyveytool` on Linux and `%APPDATA%\veyveytool` on Windows.
-  Backups go in `backups/` next to it.
+  Backups go in `backups/` next to it. Tests that start all of veyveytool call
+  `use_data_dir` first, so that they leave it alone.
 - **Tables:** strategy notes (`note` with ordered `note_target`, `note_media`
   and `note_tag`; `note.strat` is JSON, set for notes about a recorded moment
   of a boss fight), AI symbol names (`symbol_label`), act names (`act_name`),

@@ -1,3 +1,5 @@
+mod common;
+
 use std::collections::BTreeSet;
 use veyveytool_core::maps::{GameEdition, warp::*};
 
@@ -143,6 +145,7 @@ fn every_game_has_unique_working_catalog_and_point_requests() {
 
 #[test]
 fn map_warp_requires_the_requested_attached_process() {
+    common::use_own_data();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

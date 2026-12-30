@@ -676,6 +676,7 @@ mod tests {
             start,
             end,
             params: 5i32.to_le_bytes().as_slice().into(),
+            place: 0,
         };
         let anim = Animation {
             id: 3000,

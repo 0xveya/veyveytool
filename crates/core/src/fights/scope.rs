@@ -1,15 +1,13 @@
 //! Which of the recorded fights the numbers are about, and what in them.
-use super::{
-    book::{Book, Entry},
-    punishes::Hands,
-};
-use veyveytool_fights::{Ticks, record::Mode, uses::Use};
+use super::book::{Book, Entry};
+use veyveytool_fights::{Ticks, record::Mode, weapons::Wielded};
 
 /// What the reader leaves out. At first that is nothing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Filters {
-    /// Only what happened while the player held these.
-    pub hands: Option<Hands>,
+    /// Only what happened while the player held this in a hand, and only their attacks with
+    /// it.
+    pub weapon: Option<i64>,
     /// Only what the player did until an attempt failed, so nothing of practice. What
     /// the boss does by itself counts from everything.
     pub before_failing: bool,
@@ -45,9 +43,9 @@ impl Filters {
     /// Whether anything of a fight counts.
     pub fn has(&self, entry: &Entry) -> bool {
         let story = &entry.story;
-        let held = |hands: Hands| story.weapons.contains(&hands);
+        let held = |weapon: i64| story.weapons.contains(&weapon);
         !(self.no_death && story.no_death || self.missing && story.missing)
-            && self.hands.is_none_or(held)
+            && self.weapon.is_none_or(held)
     }
 
     /// Until when it counts what the player did in a fight, if anything of that does.
@@ -63,23 +61,37 @@ impl Filters {
         }
     }
 
-    /// Whether an attack that began at `at` counts.
+    /// Whether something counts that the boss did at `at`.
     pub(super) fn has_use(&self, entry: &Entry, at: Ticks) -> bool {
-        self.has(entry) && self.hands.is_none_or(|hands| entry.story.held(at) == hands)
+        let is_held = |weapon| entry.story.held(at).weapons().any(|one| one == weapon);
+        self.has(entry) && self.weapon.is_none_or(is_held)
+    }
+
+    /// Whether attacks with this count.
+    pub(super) fn has_wielded(&self, wielded: Wielded) -> bool {
+        self.weapon.is_none_or(|weapon| wielded.has(weapon))
     }
 }
 
 impl Scope {
-    /// Whether an attack of one of the fights counts.
-    pub(super) fn has(&self, place: usize, entry: &Entry, one: &Use) -> bool {
+    /// Whether what a boss began at `at` counts in one of the fights.
+    pub(super) fn has(&self, place: usize, entry: &Entry, thing: u32, at: Ticks) -> bool {
         self.fights.get(place) == Some(&true)
-            && self.filters.has_use(entry, one.at)
-            && self.phase.is_none_or(|phase| phase == entry.phase(one.at))
+            && self.filters.has_use(entry, at)
+            && self.phase.is_none_or(|phase| phase == entry.phase(at))
             && match self.company {
                 Company::Any => true,
-                Company::Together => entry.story.has_company(one),
-                Company::Alone => !entry.story.has_company(one),
+                Company::Together => entry.story.has_company(thing, at),
+                Company::Alone => !entry.story.has_company(thing, at),
             }
+    }
+
+    /// Whether being hit at `at` counts in one of the fights.
+    pub(super) fn has_hit(&self, place: usize, entry: &Entry, at: Ticks) -> bool {
+        self.fights.get(place) == Some(&true)
+            && self.filters.until(entry).is_some_and(|until| at <= until)
+            && self.filters.has_use(entry, at)
+            && self.phase.is_none_or(|phase| phase == entry.phase(at))
     }
 
     /// How many attacks there are for which it counts what the player did.

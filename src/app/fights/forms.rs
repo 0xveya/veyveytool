@@ -2,10 +2,8 @@
 use super::*;
 use gpui::component::menu::DropdownMenu as _;
 
-const PHASES: [&str; 5] = ["Phase 1", "Phase 2", "Phase 3", "Phase 4", "Phase 5"];
-
-/// About how wide the header of the pane is without the names of the bosses, how wide
-/// a letter of those is, and what a button has around its name.
+/// About how wide the header of the pane is without the names of the bosses and
+/// phases, how wide a letter of those is, and what a button has around its name.
 /// The button that lists the strats is only there when there are any.
 const REST: f32 = 200.;
 const STRATS: f32 = 44.;
@@ -52,30 +50,62 @@ fn short(names: &[String]) -> Vec<String> {
     counted.collect()
 }
 
+/// How wide buttons with these names are next to each other.
+pub(super) fn width(choices: &[(String, bool, Edit)]) -> f32 {
+    let one = |name: &str| name.chars().count() as f32 * LETTER + AROUND;
+    choices.iter().map(|(name, ..)| one(name)).sum()
+}
+
 impl Desktop {
-    /// Switches between the phases of the boss. Where it has another form in each, it
-    /// shows the attacks of that one.
-    pub(super) fn phase_switch(&self, cx: &Context<Self>) -> Option<Div> {
+    /// The phases of the boss. Where it has another form in each, choosing one shows
+    /// the attacks of that form.
+    fn phase_choices(&self) -> Vec<(String, bool, Edit)> {
         let state = &self.fights;
-        let book = state.book.as_ref().filter(|book| book.phases > 1)?;
-        let names = PHASES.into_iter().enumerate().take(book.phases);
-        if let Some(forms) = &book.phase_forms {
-            let shown = state.form()?.param;
-            let names = names.zip(forms);
-            let choices = names.map(|((_, name), form)| (name, *form == shown, Edit::Form(*form)));
-            return Some(self.segments("fights-phase", choices, cx));
+        let Some(book) = state.book.as_ref().filter(|book| book.phases.len() > 1) else {
+            return Vec::new();
+        };
+        let names = book.phases.iter().cloned();
+        if let Some(forms) = book.phase_forms() {
+            let shown = state.form().map(|list| list.param);
+            let choices = names.zip(forms);
+            let choices = choices.map(|(name, form)| (name, Some(form) == shown, Edit::Form(form)));
+            return choices.collect();
         }
         let choice = |name, phase| (name, state.phase == phase, Edit::Phase(phase));
-        let each = names.map(|(phase, name)| choice(name, Some(phase)));
-        let choices = [choice("All", None)].into_iter().chain(each);
-        Some(self.segments("fights-phase", choices, cx))
+        let each = names.enumerate();
+        let each = each.map(|(phase, name)| choice(name, Some(phase)));
+        [choice("All".into(), None)]
+            .into_iter()
+            .chain(each)
+            .collect()
+    }
+
+    /// How wide everything that switches between bosses and phases can be.
+    fn switch_room(&self, cx: &Context<Self>) -> f32 {
+        let bounds = self.ui.bounds.get("fights-attacks");
+        let room = bounds.map_or(0., |bounds| scale::units(bounds.get().size.width));
+        room - REST - self.strats_button(cx).map_or(0., |_| STRATS)
+    }
+
+    /// Switches between the phases of the boss.
+    pub(super) fn phase_switch(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let choices = self.phase_choices();
+        if choices.is_empty() {
+            return None;
+        }
+        Some(if width(&choices) <= self.switch_room(cx) {
+            self.segments("fights-phase", choices, cx)
+                .into_any_element()
+        } else {
+            self.choice_menu("fights-phase", "Phase", choices, cx)
+        })
     }
 
     /// What the bosses of one fight are called, or the forms that phases don't tell
     /// apart, by their NPC parameters.
     pub(super) fn boss_names(&self) -> Vec<(u32, String)> {
         let state = &self.fights;
-        if (state.book.as_ref()).is_some_and(|book| book.phase_forms.is_some()) {
+        if (state.book.as_ref()).is_some_and(|book| book.phase_forms().is_some()) {
             return Vec::new();
         }
         let lists = state.lists.as_deref().map_or(&[][..], Vec::as_slice);
@@ -97,27 +127,22 @@ impl Desktop {
     pub(super) fn form_switch(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let forms = self.boss_names();
         let shown = self.fights.form().filter(|_| forms.len() > 1)?.param;
-        let needed: f32 = forms
-            .iter()
-            .map(|(_, name)| name.chars().count() as f32 * LETTER + AROUND)
-            .sum();
-        let bounds = self.ui.bounds.get("fights-attacks");
-        let room = bounds.map_or(0., |bounds| scale::units(bounds.get().size.width));
-        let room = match self.strats_button(cx) {
-            Some(_) => room - STRATS,
-            None => room,
-        };
         let choices = forms
             .into_iter()
             .map(|(param, name)| (name, param == shown, Edit::Form(param)));
-        Some(if needed + REST <= room {
+        let choices: Vec<(String, bool, Edit)> = choices.collect();
+        let room = self.switch_room(cx);
+        // Phases take what they need first, or as much as the widest of them.
+        let phases = self.phase_choices();
+        let room = match width(&phases) {
+            all if all <= room => room - all,
+            _ => room - phases.chunks(1).map(width).fold(0., f32::max),
+        };
+        Some(if width(&choices) <= room {
             self.segments("fights-form", choices, cx).into_any_element()
         } else {
             let menu = self.choice_menu("fights-form", "Boss", choices, cx);
-            let menu = div()
-                .min_w_0()
-                .max_w(dp((room - REST).max(60.)))
-                .child(menu);
+            let menu = div().min_w_0().max_w(dp(room.max(60.))).child(menu);
             menu.into_any_element()
         })
     }
@@ -126,7 +151,7 @@ impl Desktop {
     pub(super) fn company_menu(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let state = &self.fights;
         let book = state.book.as_ref()?;
-        if book.together < 2 || book.phase_forms.is_some() {
+        if book.together < 2 || book.phase_forms().is_some() {
             return None;
         }
         let together = match book.together {
@@ -146,7 +171,7 @@ impl Desktop {
     }
 
     /// A menu that is called like what was chosen in it.
-    fn choice_menu(
+    pub(super) fn choice_menu(
         &self,
         id: &'static str,
         what: &str,

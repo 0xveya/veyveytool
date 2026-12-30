@@ -1,5 +1,6 @@
 //! Posed attack stills, rendered off-thread and shared by every act using them.
 pub mod export;
+mod swing;
 
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -8,11 +9,17 @@ use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 pub use veyveytool_gpu::Frames;
-use veyveytool_inspector::model::{Animation, Camera, Model, Overlay, Renderer, Vec3, root_motion};
+use veyveytool_inspector::model::{
+    Animation, Camera, Model, Overlay, Renderer, Vec2, Vec3, root_motion,
+};
 use veyveytool_inspector::{Catalog, Category, Enemy, EnemyData};
 
-/// Bump when rendering, framing, resolution or the background changes.
-pub const RENDERER_VERSION: u32 = 4;
+use swing::{Attacks, Canvas};
+pub use swing::{Blade, HOT, Sweep, blades, steps, sweeps};
+
+/// Bump when rendering, framing, resolution, the background or the way that projectiles fly
+/// changes.
+pub const RENDERER_VERSION: u32 = 5;
 /// What is drawn. A still is drawn finer and keeps only the part with the body.
 pub const WIDTH: u32 = 480;
 pub const HEIGHT: u32 = 300;
@@ -33,6 +40,10 @@ pub enum Moment {
     Permille(u16),
     /// Standing there, seen from the front.
     Portrait,
+    /// Before an attack hits, when it looks the least like the other attacks.
+    WindUp,
+    /// While an attack hits for the first time, with the path of what hits.
+    Swing,
 }
 
 /// Poses looked at to find the part of the picture a whole clip needs.
@@ -43,7 +54,7 @@ impl Moment {
         match self {
             Self::Milliseconds(ms) => ms as f32 / 1000.,
             Self::Permille(p) => duration * f32::from(p) / 1000.,
-            Self::Portrait => 0.,
+            Self::Portrait | Self::WindUp | Self::Swing => 0.,
         }
         .clamp(0., duration.max(0.))
     }
@@ -86,6 +97,9 @@ pub struct Key {
     pub moment: Moment,
     /// The parts of the model that show, if not its usual ones.
     pub parts: Option<Vec<u8>>,
+    /// The number of the enemy and of the attack whose hit is drawn. Two attacks can
+    /// play the same motion and hit differently.
+    pub attack: Option<(u32, u64)>,
 }
 
 impl Key {
@@ -97,6 +111,8 @@ impl Key {
             animation: data.motion(animation),
             moment,
             parts: data.parts.clone(),
+            attack: matches!(moment, Moment::WindUp | Moment::Swing)
+                .then_some((data.enemy.id, animation)),
         }
     }
 
@@ -108,6 +124,7 @@ impl Key {
             animation: 0,
             moment: Moment::Portrait,
             parts: catalog.own_parts(enemy),
+            attack: None,
         }
     }
 
@@ -130,6 +147,12 @@ impl Key {
                 hash.update(t.to_le_bytes());
             }
             Moment::Portrait => hash.update([3]),
+            Moment::WindUp => hash.update([4]),
+            Moment::Swing => hash.update([5]),
+        }
+        if let Some((enemy, attack)) = self.attack {
+            hash.update(enemy.to_le_bytes());
+            hash.update(attack.to_le_bytes());
         }
         hash.update(self.root.as_os_str().as_encoded_bytes());
         if let Some(parts) = &self.parts {
@@ -166,6 +189,14 @@ pub fn draw_frame(
     );
 }
 
+/// Where a picture is drawn from.
+#[derive(Clone)]
+pub struct Source {
+    pub catalog: Arc<Catalog>,
+    /// The enemy of a [`Key`] with an attack, which can't be drawn without.
+    pub enemy: Option<Arc<EnemyData>>,
+}
+
 /// Pixels use the viewport renderer's BGRA order.
 pub struct Thumbnail {
     pub width: u32,
@@ -179,6 +210,12 @@ pub struct Thumbnail {
 impl Thumbnail {
     /// Only the body of a drawn picture, no bigger than a tile needs it.
     fn still(bgra: &[u8]) -> Option<Self> {
+        let mut body = Self::cut_out(bgra)?;
+        brighten(&mut body);
+        Some(Self::whole(body))
+    }
+
+    fn cut_out(bgra: &[u8]) -> Option<image::RgbaImage> {
         let [all, high] = [WIDTH, HEIGHT].map(|side| side * FINER);
         let [x, y, width, height] = subject_bounds(bgra, all, high);
         let rows = bgra.chunks_exact(all as usize * 4);
@@ -192,8 +229,7 @@ impl Thumbnail {
             let height = (height * STILL_WIDTH / width).max(1);
             body = image::imageops::thumbnail(&body, STILL_WIDTH, height);
         }
-        brighten(&mut body);
-        Some(Self::whole(body))
+        Some(body)
     }
 
     fn whole(image: image::RgbaImage) -> Self {
@@ -244,23 +280,55 @@ fn brighten(bgra: &mut [u8]) {
 
 /// This camera, moved so that `subject` of its picture fills the picture.
 fn closer(camera: &Camera, [x, y, w, h]: [u32; 4]) -> Camera {
-    let mut camera = *camera;
     if w >= WIDTH || h >= HEIGHT {
         // It may go on outside of the picture.
+        let mut camera = *camera;
         camera.distance *= 1.6;
         return camera;
     }
+    let place = |x: u32, y: u32| {
+        let share = Vec2::new(x as f32 / WIDTH as f32, y as f32 / HEIGHT as f32);
+        Vec2::new(share.x * 2. - 1., 1. - share.y * 2.)
+    };
+    filled(camera, place(x, y + h), place(x + w, y))
+}
+
+/// This camera, moved so that what is between two corners of its picture fills it. They go
+/// from -1 to 1 in the picture, to the right and up.
+fn filled(camera: &Camera, low: Vec2, high: Vec2) -> Camera {
+    let mut camera = *camera;
     let forward = (camera.target - camera.eye()).normalize_or_zero();
     let right = forward.cross(Vec3::Y).normalize_or_zero();
     let up = right.cross(forward);
     // Half of the picture's height, where the target is.
     let half = (camera.fov * 0.5).tan() * camera.distance;
-    let middle = |at: u32, size: u32, all: u32| {
-        (at as f32 + (size as f32 - all as f32) / 2.) / (HEIGHT as f32 / 2.) * half
-    };
-    camera.target += right * middle(x, w, WIDTH) - up * middle(y, h, HEIGHT);
-    camera.distance *= (w as f32 / WIDTH as f32).max(h as f32 / HEIGHT as f32);
+    let middle = (low + high) / 2. * half;
+    camera.target += right * middle.x * (WIDTH as f32 / HEIGHT as f32) + up * middle.y;
+    camera.distance *= ((high - low) / 2.).max_element();
     camera
+}
+
+/// This camera, moved so that a body in a box of its picture fills it together with the
+/// places in `shown`, which can be outside of the picture.
+fn wide_enough(
+    camera: &Camera,
+    [x, y, w, h]: [u32; 4],
+    shown: impl Iterator<Item = Vec2>,
+) -> Camera {
+    /// What goes farther than this out of the picture is cut off.
+    const FARTHEST: f32 = 2.5;
+    let size = Vec2::new(WIDTH as f32, HEIGHT as f32);
+    let corner = |x: u32, y: u32| {
+        let share = Vec2::new(x as f32, y as f32) / size * 2. - 1.;
+        Vec2::new(share.x, -share.y)
+    };
+    let body = (corner(x, y + h), corner(x + w, y));
+    let limit = Vec2::splat(FARTHEST);
+    let (low, high) = shown.fold(body, |(low, high), at| {
+        let at = at.clamp(-limit, limit);
+        (low.min(at), high.max(at))
+    });
+    filled(camera, low, high)
 }
 
 /// The smallest box around both `[x, y, w, h]` boxes.
@@ -386,6 +454,8 @@ struct Studio {
     frames: Frames,
     /// The clip played last, with the box all of it fits in.
     clip: Option<(Key, Posed, Animation, [u32; 4])>,
+    /// The attacks of the enemy that was drawn last, with its number.
+    attacks: Option<((PathBuf, u32), Attacks)>,
 }
 
 impl Studio {
@@ -436,7 +506,82 @@ impl Studio {
         );
     }
 
-    fn still(&mut self, key: &Key, catalog: &Catalog) -> Option<Thumbnail> {
+    fn still(&mut self, key: &Key, source: &Source) -> Option<Thumbnail> {
+        match key.attack {
+            Some(attack) => self.attack(key, attack, source),
+            None => self.pose(key, &source.catalog),
+        }
+    }
+
+    /// An attack before or while it hits, with what hits.
+    fn attack(
+        &mut self,
+        key: &Key,
+        (enemy, animation): (u32, u64),
+        source: &Source,
+    ) -> Option<Thumbnail> {
+        let data = source.enemy.as_deref()?;
+        let posed = self.model(key, &source.catalog)?;
+        let (model, fit) = &*posed;
+        let known = (key.root.clone(), enemy);
+        if self.attacks.as_ref().is_none_or(|(of, _)| *of != known) {
+            self.attacks = Some((known, Attacks::new(&source.catalog, data)));
+        }
+        let (_, attacks) = self.attacks.as_mut()?;
+        attacks.hit(animation)?;
+        let motion = model.animation(key.animation).ok().flatten()?;
+        let (time, path) = match key.moment {
+            Moment::WindUp => (attacks.wind_up(model, data, animation)?, None),
+            _ => {
+                let path = attacks.path(model, &motion, animation)?;
+                (path.time, Some(path))
+            }
+        };
+        let weapon = attacks.weapon(model, &motion, animation, time);
+        let parts = key.parts.as_ref();
+        let moved = {
+            let bones = model.rig.bones_at(Some(&motion), time);
+            let focus = model.rig.focus(&bones, root_motion(Some(&motion), time));
+            focus - model.rig.rest_focus(Some(&motion))
+        };
+        // Nearly level, so that the path isn't seen from above.
+        let mut camera = Camera {
+            pitch: 0.22,
+            ..*fit
+        };
+        let shown: Vec<Vec3> = weapon
+            .iter()
+            .flatten()
+            .copied()
+            .chain(path.iter().flat_map(|path| path.points()))
+            .collect();
+        for _ in 0..4 {
+            self.draw((model, &camera), parts, Some(&motion), time);
+            let body = subject_bounds(&self.renderer.color, WIDTH, HEIGHT);
+            let view = camera
+                .following(moved)
+                .view_proj(WIDTH as f32 / HEIGHT as f32);
+            let shown = shown.iter().filter_map(|at| swing::seen(&view, *at));
+            camera = wide_enough(&camera, body, shown);
+            let (nearest, farthest) = (fit.distance * 0.3, fit.distance * 1.7);
+            camera.distance = camera.distance.clamp(nearest, farthest);
+        }
+        self.size(FINER);
+        self.draw((model, &camera), parts, Some(&motion), time);
+        let [width, height] = [WIDTH, HEIGHT].map(|side| (side * FINER) as usize);
+        let mut canvas = Canvas::new(&camera.following(moved), width, height);
+        if let Some(path) = &path {
+            canvas.draw_path(path);
+        }
+        canvas.draw_weapon(&weapon);
+        canvas.finish(&mut self.renderer.color);
+        let still = Thumbnail::cut_out(&self.renderer.color).map(Thumbnail::whole);
+        self.size(1);
+        still.filter(|still| !is_empty(&still.bgra))
+    }
+
+    /// The body at a moment of an animation.
+    fn pose(&mut self, key: &Key, catalog: &Catalog) -> Option<Thumbnail> {
         let posed = self.model(key, catalog)?;
         let (model, camera) = &*posed;
         let animation = model.animation(key.animation).ok().flatten();
@@ -529,7 +674,7 @@ pub struct Worker {
     state: Arc<Mutex<State>>,
     live: Arc<Mutex<Live>>,
     /// Stills to draw. `None` only wakes the worker for a live frame.
-    sender: mpsc::SyncSender<Option<(Key, Arc<Catalog>)>>,
+    sender: mpsc::SyncSender<Option<(Key, Source)>>,
     completed: async_channel::Receiver<()>,
 }
 
@@ -544,7 +689,7 @@ impl Worker {
             cache: Cache::new(capacity),
             pending: HashSet::new(),
         }));
-        let (sender, receiver) = mpsc::sync_channel::<Option<(Key, Arc<Catalog>)>>(64);
+        let (sender, receiver) = mpsc::sync_channel::<Option<(Key, Source)>>(64);
         let (notify, completed) = async_channel::bounded(1);
         let shared = state.clone();
         let live = Arc::new(Mutex::new(Live::default()));
@@ -560,6 +705,7 @@ impl Worker {
                     renderer: Renderer::new(WIDTH as usize, HEIGHT as usize),
                     frames: Frames::new("Attack thumbnails"),
                     clip: None,
+                    attacks: None,
                 };
                 loop {
                     let still = match receiver.recv_timeout(IDLE) {
@@ -567,6 +713,7 @@ impl Worker {
                         Err(mpsc::RecvTimeoutError::Timeout) => {
                             studio.models.entries.clear();
                             studio.clip = None;
+                            studio.attacks = None;
                             // Nothing more to give back until somebody asks.
                             match receiver.recv() {
                                 Ok(still) => still,
@@ -585,7 +732,7 @@ impl Worker {
                         }
                         let _ = notify.try_send(());
                     }
-                    let Some((key, catalog)) = still else {
+                    let Some((key, source)) = still else {
                         continue;
                     };
                     let started = Instant::now();
@@ -593,7 +740,7 @@ impl Worker {
                     let cached = disk.as_ref().and_then(|p| read_png(p));
                     let disk_hit = cached.is_some();
                     let value = cached.or_else(|| {
-                        let image = studio.still(&key, &catalog)?;
+                        let image = studio.still(&key, &source)?;
                         if let Some(path) = &disk {
                             write_png(path, &image);
                         }
@@ -635,14 +782,14 @@ impl Worker {
     }
 
     /// A still, which is only given once.
-    pub fn request(&self, key: Key, catalog: Arc<Catalog>) -> Status {
+    pub fn request(&self, key: Key, source: Source) -> Status {
         let Ok(mut state) = self.state.lock() else {
             return Status::Failed;
         };
         if let Some(value) = state.take(&key) {
             return value;
         }
-        if state.begin(&key) && self.sender.try_send(Some((key.clone(), catalog))).is_err() {
+        if state.begin(&key) && self.sender.try_send(Some((key.clone(), source))).is_err() {
             state.pending.remove(&key);
         }
         Status::Pending
@@ -726,6 +873,7 @@ mod tests {
             animation: 3020,
             moment: Moment::Permille(400),
             parts: None,
+            attack: None,
         }
     }
 
@@ -748,6 +896,12 @@ mod tests {
         other = base.clone();
         other.parts = Some(vec![1]);
         assert_ne!(base.filename(), other.filename());
+        let attack = |enemy, attack| Key {
+            attack: Some((enemy, attack)),
+            ..key()
+        };
+        assert_ne!(attack(1, 3000).filename(), attack(2, 3000).filename());
+        assert_ne!(attack(1, 3000).filename(), attack(1, 3001).filename());
         assert_ne!(base.filename_version(1), base.filename_version(2));
     }
 
@@ -873,6 +1027,18 @@ mod tests {
         let (x, y) = place(&near, body);
         assert!((x - WIDTH as f32 / 2.).abs() < 40., "{x}");
         assert!((y - HEIGHT as f32 / 2.).abs() < 40., "{y}");
+        // What hits is far to the side of the body, outside of the picture.
+        let sword = camera.target + Vec3::new(0., 0.7, 12.);
+        let (x, y) = place(&camera, sword);
+        assert!(!(0. ..=WIDTH as f32).contains(&x));
+        let shown = Vec2::new(x / WIDTH as f32 * 2. - 1., 1. - y / HEIGHT as f32 * 2.);
+        let wide = wide_enough(&camera, subject, [shown].into_iter());
+        for at in [body, sword] {
+            let (x, _) = place(&wide, at);
+            // What is nearer to the camera looks larger, so it is only about right.
+            let edge = WIDTH as f32 / 10.;
+            assert!((-edge..=WIDTH as f32 + edge).contains(&x), "{x}");
+        }
         let whole = closer(&camera, [0, 0, WIDTH, 100]);
         assert!(whole.distance > camera.distance);
     }
@@ -935,6 +1101,7 @@ mod tests {
             start,
             end,
             params: Default::default(),
+            place: 0,
         };
         let mut data = EnemyData {
             goal_scripts: Default::default(),
@@ -954,6 +1121,7 @@ mod tests {
             animations_from: None,
             parts: None,
             effects: vec![],
+            radius: None,
             blows: Default::default(),
             notes: Vec::new(),
         };

@@ -2,12 +2,11 @@
 use anyhow::{Context, Result};
 use veyveytool_fights::{
     Ticks,
-    attempt::{self, Mark, Outcome, Verdict},
+    attempt::{self, Outcome, Verdict},
     contact::Contact,
     health::Health,
     record::{Category, Mode},
 };
-use veyveytool_games::{Game, eldenring};
 use veyveytool_storage::Attempt;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -27,11 +26,6 @@ pub struct Summary {
     pub boss_left_failed: Option<f32>,
     /// Contacts that count as the player being hit.
     pub hits: usize,
-}
-
-/// Whether bars tell the phases of this boss apart.
-pub fn tells_phases_apart(game: &str, boss: &str) -> bool {
-    game == crate::route::game_id(Game::EldenRing) && eldenring::fight::tells_phases_apart(boss)
 }
 
 /// Sums up attempts at one boss. An attempt that never reached one of its
@@ -63,14 +57,9 @@ fn sum_up(
 ) -> Summary {
     let header = &attempt.header;
     let fails_on = (header.mode == Mode::Attempt).then_some(category.fails_on);
-    let split = tells_phases_apart(&header.game, &header.boss);
-    let verdict = attempt::judge(&attempt.marks, &attempt.contacts, fails_on, split);
+    let verdict = attempt::judge(&attempt.marks, &attempt.contacts, fails_on);
     let over = verdict.over;
-    let start = attempt
-        .marks
-        .iter()
-        .find(|noted| matches!(noted.mark, Mark::Bar { .. }))
-        .map_or(over, |noted| noted.at);
+    let start = attempt::first_bar(&attempt.marks).unwrap_or(over);
     let since_start = |at| attempt::played(&attempt.marks, start, at);
     Summary {
         outcome: verdict.outcome(),
@@ -96,7 +85,7 @@ fn sum_up(
 mod tests {
     use super::*;
     use veyveytool_fights::{
-        attempt::{FailsOn, Noted},
+        attempt::{FailsOn, Mark, Noted},
         health::BossHealth,
         record::Header,
     };
@@ -138,6 +127,8 @@ mod tests {
                     changes: vec![(30_000_000, max), (60_000_000, last)],
                 })
                 .to_vec(),
+            passed: Vec::new(),
+            passed_by: None,
             movement: None,
         }
     }

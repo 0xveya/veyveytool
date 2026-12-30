@@ -305,14 +305,18 @@ impl Desktop {
             _ => muted("Pane opened in a separate window.").into_any_element(),
         };
         let slot = Slot::pane(context, pane);
-        let (named, controls) = match pane {
+        let (named, lead, controls) = match pane {
             Pane::Fights(kind) => {
                 let controls = self.fights_controls(kind, cx);
                 // Unless the next pane is told otherwise.
                 self.fights.set_foldable(false);
-                (self.fights_title(kind), controls)
+                (
+                    self.fights_title(kind),
+                    self.fights_lead(kind, cx),
+                    controls,
+                )
             }
-            _ => (None, None),
+            _ => (None, None, None),
         };
         let (scope, title): (Scope, SharedString) = match host {
             Host::Custom(id) => {
@@ -342,6 +346,7 @@ impl Desktop {
             scope,
             slot,
             title,
+            lead,
             controls,
             focus: Some((context, pane)),
             host,

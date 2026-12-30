@@ -131,6 +131,8 @@ pub struct EnemyData {
     pub parts: Option<Vec<u8>>,
     /// Special effects it starts with.
     pub effects: Vec<i64>,
+    /// How far its body reaches around its middle.
+    pub radius: Option<f32>,
     /// How each attack hits.
     #[serde(skip)]
     pub blows: crate::blows::Blows,
@@ -142,6 +144,7 @@ impl EnemyData {
     pub fn at_the_start(&self) -> crate::Situation {
         crate::Situation {
             effects: self.effects.iter().copied().collect(),
+            radius: self.radius,
             ..Default::default()
         }
     }
@@ -520,12 +523,15 @@ impl Catalog {
         let effects = (self.params().zip(enemy.npc_param))
             .map(|(params, npc)| params.starting_effects(npc))
             .unwrap_or_default();
+        let radius =
+            (self.params().zip(enemy.npc_param)).and_then(|(params, npc)| params.hit_radius(npc));
         let parts = self.own_parts(&enemy);
         let mut data = EnemyData {
             enemy,
             blows: Default::default(),
             parts,
             effects,
+            radius,
             scripts,
             goal_scripts,
             tae,

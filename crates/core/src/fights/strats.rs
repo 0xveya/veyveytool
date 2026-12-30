@@ -1,8 +1,8 @@
 //! Moments of recorded fights that are kept as strategies.
 use super::{
-    attacks::{self, Attacks},
-    book::{self, Book, BossAct, Entry},
-    punishes::Move,
+    attacks::{Outcomes, replies},
+    book::{Book, BossAct, Entry},
+    weapons,
 };
 use veyveytool_fights::{
     Ticks,
@@ -20,8 +20,6 @@ pub struct Moment {
     pub fight: i64,
     /// The place of the use in its story.
     pub place: usize,
-    /// When the punish began that this is about.
-    pub punish: Option<Ticks>,
 }
 
 impl Moment {
@@ -34,43 +32,28 @@ impl Moment {
             act: strat.act,
         };
         let story = &entry.story;
-        let is_it = |one: &uses::Use| one.at == strat.at && story.act(one) == act;
+        // It was the first attack that was known then, and more can be by now.
+        let begins = |one: &uses::Use| one.attacks().any(|played| played.at == strat.at);
+        let is_it = |one: &uses::Use| story.act(one) == Some(act) && begins(one);
         Some(Self {
             fight: entry.id,
             place: story.uses.iter().position(is_it)?,
-            punish: None,
         })
     }
 
-    /// Whether both are about the same attack.
-    pub fn is_with(self, other: Self) -> bool {
-        (self.fight, self.place) == (other.fight, other.place)
-    }
-
-    /// All there is to show about it, and what a note about it belongs to. `lists` has
-    /// what is known about the attacks.
-    pub fn strat(self, book: &Book, lists: &[Attacks]) -> Option<(Strat, Vec<Target>)> {
-        let nth = (book.entries.iter()).position(|entry| entry.id == self.fight)?;
-        let entry = &book.entries[nth];
+    /// All there is to show about it, and what a note about it belongs to.
+    pub fn strat(self, book: &Book, outcomes: &Outcomes) -> Option<(Strat, Vec<Target>)> {
+        let entry = book.entries.iter().find(|entry| entry.id == self.fight)?;
         let story = &entry.story;
         let one = story.uses.get(self.place)?;
-        let (tried, opening) = attacks::outcome(book, (nth, self.place), lists)?;
-        let punish = self.punish.and_then(|at| {
-            let mut chains = story.player.chains().into_iter();
-            chains.find(|chain| chain.at == at)
-        });
+        let outcome = outcomes.get(&self.fight)?.get(self.place)?;
+        let (tried, opening) = (&outcome.tried, outcome.after);
         let over = story.events.last().map_or(one.until, |last| last.at);
-        let until = match (&punish, opening) {
-            (Some(chain), _) => chain.until,
-            (None, Some(opening)) => opening.until,
-            (None, None) => one.until,
-        };
-        let until = until.min(over);
+        let until = opening.map_or(one.until, |opening| opening.until).min(over);
         let deeds = deeds(story.player.all(), (one.at, until), over);
         let ends = deeds.last().map_or(until, |last| last.2).max(until);
-        // What the player shot can land later, but nothing does once the fight is over.
-        let lands = punish.as_ref().map_or(ends, |chain| chain.lands.max(ends));
-        let lands = lands.min(over);
+        let mut punishes = story.player.chains().into_iter();
+        let punish = punishes.find(|chain| (one.at..until).contains(&chain.at));
         let time = |at: Ticks| (at as f64 - one.at as f64) as f32 / 1e7;
         let parts = tried.threats.iter().map(|threat| {
             let (from, until) = threat.span();
@@ -85,8 +68,8 @@ impl Moment {
                 hit: threat.hit.is_some(),
             }
         });
-        let BossAct { param, act } = story.act(one);
-        let attacks: Vec<i32> = one.attacks().map(|played| played.id).collect();
+        let BossAct { param, act } = story.act(one)?;
+        let attacks: Vec<i32> = tried.attacks.iter().map(|played| played.id).collect();
         let targets = targets(entry, one.thing, &attacks);
         let category = book.categories.iter().find(|one| one.id == entry.category);
         let strat = Strat {
@@ -95,7 +78,10 @@ impl Moment {
             act,
             attacks,
             category: category.map_or(String::new(), |one| one.name.clone()),
-            weapon: book::weapons_name(story.held(self.punish.unwrap_or(one.at))),
+            weapon: weapons::wielded_name(match &punish {
+                Some(chain) => story.wielded(chain),
+                None => story.held(one.at).wielded(None),
+            }),
             parts: parts.collect(),
             opening: opening.map(|opening| (time(opening.from), time(opening.until))),
             deeds: deeds
@@ -107,7 +93,7 @@ impl Moment {
                     attack: matches!(what, What::Attacks(_)),
                 })
                 .collect(),
-            damage: story.landed(one.thing, one.at, lands + 1),
+            damage: story.landed(one.thing, one.at, ends + 1),
             began_at: entry.began_at,
             at: one.at,
         };
@@ -125,13 +111,7 @@ impl What {
     fn name(&self) -> String {
         match self {
             Self::Did(did) => did.name.unwrap_or(did.doing.name()).into(),
-            Self::Attacks(names) => {
-                let moves = Move {
-                    names: names.clone(),
-                    hands: [0; 2],
-                };
-                moves.name()
-            }
+            Self::Attacks(names) => replies::joined(names),
         }
     }
 }
@@ -203,8 +183,8 @@ mod tests {
     use super::*;
     use crate::fights::{
         attacks::{
-            Form,
-            tests::{Does, ONE, TENTH, book_of},
+            self, Form,
+            tests::{Does, ONE, book_of},
         },
         scope::Scope,
     };
@@ -212,7 +192,7 @@ mod tests {
     use veyveytool_fights::attacks::{Moves, Window};
 
     #[test]
-    fn a_strat_has_what_was_done_about_the_attack_until_the_punish_ended() {
+    fn a_strat_has_what_was_done_about_the_attack_until_the_next_one() {
         let book = book_of(&[&[
             // Walks before the attack already, rolls, and hits twice in a row.
             (0, Does::Moves(20_100)),
@@ -236,23 +216,19 @@ mod tests {
             until: 0.6,
             attacks: Vec::new(),
             reach: Vec::new(),
+            is_melee: true,
         };
         let form = Arc::new(Form {
             moves: Some(Moves::new([(3000, vec![window])])),
             ..Form::default()
         });
         let forms = HashMap::from([(ONE, form)]);
-        let scope = Scope {
-            fights: vec![true],
-            ..Scope::default()
-        };
-        let lists = attacks::list(&book, &scope, &forms, &[]);
+        let (_, outcomes) = attacks::list(&book, &Scope::default(), &forms, &[]);
         let moment = Moment {
             fight: book.entries[0].id,
             place: 0,
-            punish: Some(20 * TENTH),
         };
-        let (strat, targets) = moment.strat(&book, &lists).unwrap();
+        let (strat, targets) = moment.strat(&book, &outcomes).unwrap();
         let deeds: Vec<_> = strat.deeds.iter().collect();
         let deeds = deeds
             .into_iter()
@@ -262,7 +238,8 @@ mod tests {
             [
                 ("Walked", 0., 0.4),
                 ("Rolled", 0.4, 1.),
-                ("R1 × 2", 1., 2.2)
+                ("R1 × 2", 1., 2.2),
+                ("Walked", 2.2, 5.6)
             ]
         );
         assert_eq!((strat.param, strat.act, strat.damage), (ONE, 7, 175));
@@ -275,24 +252,28 @@ mod tests {
             }
         );
         // It finds back to where it came from.
-        assert!(Moment::of(&strat, &book).unwrap().is_with(moment));
+        assert_eq!(Moment::of(&strat, &book), Some(moment));
     }
 
     #[test]
-    fn the_last_blow_of_a_fight_is_all_that_a_strat_of_it_landed() {
+    fn a_strat_is_found_when_the_combo_turns_out_to_begin_earlier() {
         let book = book_of(&[&[
             (10, Does::Pick(1, 7)),
             (10, Does::Plays(1, 3000)),
-            (20, Does::Moves(42_030_000)),
-            (22, Does::Lands(1, 90)),
+            (30, Does::Pick(1, 7)),
+            (30, Does::Plays(1, 3001)),
+            (38, Does::Plays(1, 3002)),
+            (50, Does::Plays(1, 0)),
         ]]);
+        let (_, outcomes) = attacks::list(&book, &Scope::default(), &HashMap::new(), &[]);
         let moment = Moment {
             fight: book.entries[0].id,
-            place: 0,
-            punish: Some(20 * TENTH),
+            place: 1,
         };
-        let (strat, _) = moment.strat(&book, &[]).unwrap();
-        assert_eq!(strat.damage, 90);
+        let (mut strat, _) = moment.strat(&book, &outcomes).unwrap();
+        // From when 3001 wasn't known to be an attack.
+        strat.at = book.entries[0].story.uses[1].animations[1].at;
+        assert_eq!(Moment::of(&strat, &book), Some(moment));
     }
 
     #[test]
@@ -305,22 +286,18 @@ mod tests {
             until: 0.6,
             attacks: Vec::new(),
             reach: Vec::new(),
+            is_melee: true,
         };
         let form = Form {
             moves: Some(Moves::new([(3000, vec![window])])),
             ..Form::default()
         };
         let forms = HashMap::from([(ONE, Arc::new(form))]);
-        let scope = Scope {
-            fights: vec![true; 2],
-            ..Scope::default()
-        };
-        let before = attacks::list(&book, &scope, &forms, &[]);
+        let (_, before) = attacks::list(&book, &Scope::default(), &forms, &[]);
         book.entries.remove(0);
         let moment = Moment {
             fight: book.entries[0].id,
             place: 0,
-            punish: None,
         };
         let (strat, _) = moment.strat(&book, &before).unwrap();
         assert!(!strat.parts[0].hit);
@@ -347,6 +324,7 @@ mod tests {
             until: 1.2,
             attacks: vec![1],
             reach: vec![4.; 6],
+            is_melee: true,
         };
         let form = Form {
             moves: Some(Moves::new([(3000, vec![window])])),
@@ -356,17 +334,10 @@ mod tests {
         let moment = Moment {
             fight: book.entries[1].id,
             place: 0,
-            punish: None,
         };
         // Also when the page leaves that fight out.
-        for counts in [true, false] {
-            let scope = Scope {
-                fights: vec![true, counts],
-                ..Scope::default()
-            };
-            let lists = attacks::list(&book, &scope, &forms, &[]);
-            let (strat, _) = moment.strat(&book, &lists).unwrap();
-            assert_eq!(strat.parts[0].did, "Rolled");
-        }
+        let (_, outcomes) = attacks::list(&book, &Scope::default(), &forms, &[]);
+        let (strat, _) = moment.strat(&book, &outcomes).unwrap();
+        assert_eq!(strat.parts[0].did, "Rolled");
     }
 }

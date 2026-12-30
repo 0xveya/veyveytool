@@ -6,13 +6,11 @@
 //! and spells have their own versions of an animation, a multiple of a million higher.
 use veyveytool_fights::{
     player::{Doing, Motion},
-    rules::{FLASK, SKILL, SPELL},
+    rules::{FLASK, PHYSICK, SKILL, SPELL},
+    weapons::With,
 };
 
 const VERSION: i32 = 1_000_000;
-
-/// What drinking the wondrous physick is called.
-pub const PHYSICK: &str = "Physick";
 
 /// The versions of the skills that parry: Parry, Buckler Parry, Carian Retaliation,
 /// Storm Wall, Golden Parry and Thops's Barrier. They are the only ones with a time in
@@ -90,6 +88,18 @@ pub fn motion(animation: i32) -> Option<Motion> {
         // Standing up again while standing, walking, running and sprinting.
         390_001 | 390_200..=390_299 | 390_400..=390_499 | 390_600..=390_699 => does(Standing),
         390_000..=390_999 => does(Crouching),
+        _ => None,
+    }
+}
+
+/// Which hands an attack is done with. `None` when its animation doesn't tell, such as that of
+/// a skill or a shot.
+pub fn with(animation: i32) -> Option<With> {
+    match animation.rem_euclid(VERSION) / 1000 {
+        30 | 31 => Some(With::Right),
+        32 | 33 => Some(With::TwoHanded),
+        34 => Some(With::Each),
+        35 => Some(With::Left),
         _ => None,
     }
 }
@@ -184,6 +194,9 @@ mod tests {
         assert_eq!(name(23_030_010), Some("R1"));
         assert_eq!(name(23_032_310), Some("Crouch R1"));
         assert_eq!(name(23_034_000), Some("L1"));
+        let hands = [23_030_010, 23_032_310, 23_034_000].map(with);
+        let wanted = [With::Right, With::TwoHanded, With::Each].map(Some);
+        assert_eq!(hands, wanted);
         // JumpAttack_F_Hard_Both, and landing with it.
         assert_eq!(name(42_033_240), Some("Jumping R2"));
         assert_eq!(name(42_033_270), Some("Jumping R2"));

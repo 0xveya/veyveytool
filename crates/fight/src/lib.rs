@@ -14,6 +14,7 @@
 //! decompiled by `veyveytool-luadec`.
 pub mod chart;
 mod eval;
+pub use eval::PLAYER_RADIUS;
 pub mod expr;
 pub mod human;
 pub mod outline;
@@ -33,8 +34,11 @@ use veyveytool_luadec::{Exit, FunctionView};
 /// Where the player is and what the AI can see.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Situation {
-    /// Meters from the boss.
+    /// Meters between you and the boss, from edge to edge as the script
+    /// measures it.
     pub distance: f32,
+    /// How far the boss's body reaches around its middle, where that is known.
+    pub radius: Option<f32>,
     /// Degrees clockwise from the boss's front (180 = behind it).
     pub angle: f32,
     /// Boss HP, 0–1.
@@ -42,26 +46,46 @@ pub struct Situation {
     pub player_hp: f32,
     /// AI memory (`GetNumber`) at the start of the pick.
     pub numbers: BTreeMap<i64, f64>,
+    /// The same for the memory with names (`GetStringIndexedNumber`).
+    pub named: BTreeMap<String, f64>,
+    /// How long ago things were. Without it every timer has run out and every
+    /// attack is long over.
+    pub clocks: Option<Clocks>,
     /// Answers to questions the overview cannot know (special effects,
     /// places, timers), keyed as in [`Odds::assumptions`].
     pub flags: BTreeMap<String, bool>,
     /// Special effects on the boss: the ones it starts with. An answer in
     /// `flags` counts more.
     pub effects: BTreeSet<i64>,
+    /// Special effects on you, where they are known.
+    pub player_effects: Option<BTreeSet<i64>>,
     /// The watched effect that just started on it, in [`Fight::combo`].
     pub signal: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Clocks {
+    /// Seconds since each attack last began, by its animation. The others were
+    /// never used.
+    pub since: BTreeMap<i64, f64>,
+    /// Seconds left on each of the script's timers. The others have run out.
+    pub timers: BTreeMap<i64, f64>,
 }
 
 impl Default for Situation {
     fn default() -> Self {
         Self {
             distance: 3.0,
+            radius: None,
             angle: 0.0,
             hp: 1.0,
             player_hp: 1.0,
             numbers: BTreeMap::new(),
+            named: BTreeMap::new(),
+            clocks: None,
             flags: BTreeMap::new(),
             effects: BTreeSet::new(),
+            player_effects: None,
             signal: None,
         }
     }
@@ -136,6 +160,13 @@ impl Step {
             return Step::Move {
                 goal: short.to_owned(),
                 anim: safe_step(anim, rest),
+            };
+        }
+        if short == "ApproachTarget" {
+            return Step::Approach {
+                stop: rest.first().and_then(Val::num),
+                run_from: None,
+                guard: None,
             };
         }
         Step::Move {
@@ -572,6 +603,21 @@ impl Fight {
         Vec::new()
     }
 
+    /// The timers that act `act` sets where you stand, with the seconds they
+    /// run, in its most likely outcome.
+    pub fn timers(&self, act: u32, sit: &Situation) -> BTreeMap<i64, f64> {
+        let Some(function) = self.act_index(act) else {
+            return BTreeMap::new();
+        };
+        let run = Interp::new(sit).run(&self.programs[function], self.globals.clone());
+        let likeliest = (run.paths.into_iter()).max_by(|a, b| a.weight.total_cmp(&b.weight));
+        let mut timers = likeliest.map_or_else(BTreeMap::new, |path| path.timers);
+        let before = sit.clocks.as_ref().map(|clocks| &clocks.timers);
+        timers
+            .retain(|timer, seconds| before.and_then(|before| before.get(timer)) != Some(seconds));
+        timers
+    }
+
     /// The after-act function (`…_ActAfter_AdjustSpace`) that runs once an
     /// act finishes: spacing, steps and strafes before the next pick.
     /// The goal's Interrupt function (follow-ups when watched effects
@@ -713,6 +759,10 @@ mod tests {
         let attack = Step::from_goal("GOAL_COMMON_AttackTunableSpin", Some(3021.), &[]);
         assert_eq!(attack.preview_label(), "AttackTunableSpin");
         assert_eq!(attack.describe(), "AttackTunableSpin 3021");
+        // The distance comes after who it walks up to.
+        let walk = Step::from_goal("GOAL_COMMON_ApproachTarget", None, &[Val::Num(2.5)]);
+        assert_eq!(walk.preview_label(), "ApproachTarget");
+        assert_eq!(walk.describe(), "ApproachTarget to 2.5 m");
     }
 
     #[test]

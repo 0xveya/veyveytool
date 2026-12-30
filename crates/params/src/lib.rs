@@ -230,6 +230,9 @@ pub struct BulletNode {
     /// Index of the bullet that created it in the same tree.
     pub parent: Option<usize>,
     pub atk: Option<i32>,
+    /// `false` when that attack does nothing to who it touches, see [`GameParams::can_hurt`].
+    /// Those only carry other bullets.
+    pub can_hurt: bool,
     pub hits: Vec<Hit>,
     /// The bullet's own hit radius and the radius it grows to (Elden Ring:
     /// BulletParam `hitRadius` / `hitRadiusMax`; 0 when unknown).
@@ -256,22 +259,45 @@ pub enum Element {
 pub struct Flight {
     /// Seconds it exists (`life`); 0 when unknown.
     pub life: f32,
-    /// Meters before it ends (`dist`); 0 = no limit.
-    pub dist: f32,
-    /// `initVellocity` and `maxVellocity` (m/s), reached over `accel_time` s.
+    /// The speed it is fired with (`initVellocity`), in m/s. It never is outside of
+    /// `speed_min` and `speed_max` (`minVellocity`, `maxVellocity`), not even while it is fired
+    /// or falls.
     pub speed: f32,
+    pub speed_min: f32,
     pub speed_max: f32,
-    pub accel_time: f32,
+    /// Meters that it flies in range (`dist`), after which it is out of range.
+    pub range: f32,
+    /// How much faster it gets, in m/s², in range and out of it (`accelInRange`,
+    /// `accelOutRange`), from `accel_after` seconds on (`accelTime`).
+    pub accel: [f32; 2],
+    pub accel_after: f32,
+    /// How it falls, in m/s², in range and out of it (`gravityInRange`, `gravityOutRange`).
+    pub gravity: [f32; 2],
+    /// Whether it goes on through walls and the ground (`isPenetrateMap`).
+    pub is_ghost: bool,
     /// Seconds to grow from `radius` to `radius_max` (`spreadTime`).
     pub spread_time: f32,
-    /// Bullets fired at once (`numShoot`), fanned `angle + i * angle_step`
-    /// degrees around the vertical.
+    /// Whether it is fired level, whatever the direction it comes from (an `EmittePosType` of
+    /// 2).
+    pub is_level: bool,
+    /// It is fired at the target, but at most this many degrees away from the direction it
+    /// comes from (`lockShootLimitAng`). At 0 it isn't aimed.
+    pub aim_limit: f32,
+    /// How far above the chest of the target it aims, in meters (`targetYOffsetRange`).
+    pub aim_above: f32,
+    /// Bullets fired at once (`numShoot`). They are turned to the right by `angle` (`shootAngle`)
+    /// and up by `pitch` (`shootAngleXZ`), and each of them by another `angle_step` and
+    /// `pitch_step` (`shootAngleInterval`, `shootAngleXInterval`), in degrees.
     pub count: u16,
     pub angle: f32,
     pub angle_step: f32,
-    /// Degrees up from level it is fired at (`shootAngleXZ`, negative is
-    /// down); 0 keeps the dummy poly's own direction.
     pub pitch: f32,
+    pub pitch_step: f32,
+    /// How many degrees there are between the outermost directions that chance can turn it to,
+    /// to the side and up (`shootAngleYMaxRandom`, `shootAngleXMaxRandom`).
+    pub scatter: [f32; 2],
+    /// Whether what it leaves behind starts as fast as it was (`isInheritSpeedToChild`).
+    pub passes_speed: bool,
     /// Seconds between bullets created along the flight (mean of
     /// `intervalCreateTimeMin/Max`); 0 = none.
     pub interval: f32,
@@ -283,15 +309,25 @@ impl Default for Flight {
     fn default() -> Self {
         Self {
             life: 0.0,
-            dist: 0.0,
             speed: 0.0,
-            speed_max: 0.0,
-            accel_time: 0.0,
+            speed_min: 0.0,
+            speed_max: f32::INFINITY,
+            range: 0.0,
+            accel: [0.0; 2],
+            accel_after: 0.0,
+            gravity: [0.0; 2],
+            is_ghost: false,
             spread_time: 0.0,
+            is_level: false,
+            aim_limit: 0.0,
+            aim_above: 0.0,
             count: 1,
             angle: 0.0,
             angle_step: 0.0,
             pitch: 0.0,
+            pitch_step: 0.0,
+            scatter: [0.0; 2],
+            passes_speed: false,
             interval: 0.0,
             sfx: 0,
         }
@@ -314,6 +350,29 @@ pub enum Behavior {
     Other(u8, i32),
 }
 
+/// How an enemy moves among others.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stature {
+    /// How fast it turns while its animation doesn't say, in degrees per second.
+    pub turns: f32,
+    /// The room it takes up among other characters, in metres.
+    pub height: f32,
+    pub radius: f32,
+    /// Whether it is stopped by other characters as a whole. The others have a body for each
+    /// limb.
+    pub is_one_body: bool,
+}
+
+/// How far a hit throws whoever it hits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Knockback {
+    /// In metres, when the attacker looks straight at them.
+    pub distance: f32,
+    /// How many seconds they go at an even speed, and how many they slow down for.
+    pub holds: f32,
+    pub slows: f32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NpcBinding {
     pub row: i32,
@@ -329,7 +388,10 @@ pub struct NpcBinding {
 pub struct GameParams {
     pub layout: Layout,
     atk: Param,
+    /// The attacks of players.
+    own_atk: Option<Param>,
     behavior: Param,
+    knockback: Option<Param>,
     npc: Option<Param>,
     bullet: Option<Param>,
     think: Option<Param>,
@@ -360,6 +422,8 @@ impl GameParams {
                 layout,
                 atk: load(b"atkparam_npc.param", b"atkparam_npc", false)?
                     .context("no AtkParam_Npc in the parameters")?,
+                own_atk: load(b"atkparam_pc.param", b"atkparam_pc", false)?,
+                knockback: load(b"knockbackparam.param", b"knockbackparam", false)?,
                 behavior: load(b"behaviorparam.param", b"behaviorparam", false)?
                     .context("no BehaviorParam in the parameters")?,
                 npc: load(b"npcparam.param", b"npcparam", true)?,
@@ -437,6 +501,38 @@ impl GameParams {
         };
         let ids = self.npc.as_ref()?.ids().iter().copied();
         self.draw_mask_of(ids.filter(|id| *id as u32 / div == chr).min()?)
+    }
+
+    /// How far an enemy's body reaches around its middle, in meters. Its script
+    /// measures from there.
+    pub fn hit_radius(&self, npc: i32) -> Option<f32> {
+        let start = match self.layout {
+            Layout::Ds1 => return None,
+            Layout::Ds3 => 0,
+            Layout::Er => 4,
+        };
+        let row = self.npc.as_ref()?.row(npc)?;
+        f32_at(row, start + 0x14).filter(|radius| radius.is_finite() && *radius > 0.)
+    }
+
+    /// How an enemy moves among others (Elden Ring only).
+    pub fn stature(&self, npc: i32) -> Option<Stature> {
+        const TURNS: usize = 0x10;
+        const BODIES: usize = 0x3C;
+        const HEIGHT: usize = 0x154;
+        const RADIUS: usize = 0x158;
+        /// Of the values of the field, the one that stands for a single body.
+        const ONE: u8 = 0;
+        if self.layout != Layout::Er {
+            return None;
+        }
+        let row = self.npc.as_ref()?.row(npc)?;
+        Some(Stature {
+            turns: f32_at(row, TURNS)?,
+            height: f32_at(row, HEIGHT)?,
+            radius: f32_at(row, RADIUS)?,
+            is_one_body: *row.get(BODIES)? == ONE,
+        })
     }
 
     /// The special effects an enemy starts with.
@@ -570,6 +666,70 @@ impl GameParams {
             || i16_at(row, THROW_TYPE).is_some_and(|kind| kind != 0)
     }
 
+    /// Whether an AtkParam_Npc row also hits whoever is dodging. False when the layout is
+    /// unknown.
+    pub fn ignores_dodges(&self, atk: i32) -> bool {
+        self.atk_flag(atk, 0x7E, 7)
+    }
+
+    /// Whether an AtkParam_Npc row goes through whoever is in the air. False when the
+    /// layout is unknown.
+    pub fn spares_jumps(&self, atk: i32) -> bool {
+        self.atk_flag(atk, 0x18A, 3)
+    }
+
+    /// How far an AtkParam_Npc row throws who it hits (Elden Ring only). `None` when it
+    /// doesn't.
+    pub fn knockback(&self, atk: i32) -> Option<Knockback> {
+        /// The row of the times that the game goes by.
+        const TIMES: i32 = 1;
+        const SLOWS: usize = 0x3C;
+        const DAMAGE_LEVEL: usize = 0x72;
+        let distance = self.knockback_distance(&self.atk, atk)?;
+        // The times stand in another order than the levels of damage.
+        let column = match self.atk.row(atk)?[DAMAGE_LEVEL] {
+            level @ 1..=3 => usize::from(level),
+            4 => 5,
+            5 => 8,
+            6 => 6,
+            7 => 4,
+            8 => 0,
+            9 => 7,
+            11 => 9,
+            _ => return None,
+        };
+        let times = self.knockback.as_ref()?.row(TIMES)?;
+        let (holds, slows) = (
+            f32_at(times, column * 4)?,
+            f32_at(times, SLOWS + column * 4)?,
+        );
+        (holds + slows > 0.).then_some(Knockback {
+            distance,
+            holds,
+            slows,
+        })
+    }
+
+    /// How far an AtkParam_Pc row pushes the player back from what it hits, in metres
+    /// (Elden Ring only).
+    pub fn own_knockback(&self, atk: i32) -> Option<f32> {
+        self.knockback_distance(self.own_atk.as_ref()?, atk)
+    }
+
+    fn knockback_distance(&self, attacks: &Param, atk: i32) -> Option<f32> {
+        const DISTANCE: usize = 0x10;
+        let row = attacks.row(atk);
+        let row = row.filter(|row| self.layout == Layout::Er && row.len() == 456)?;
+        f32_at(row, DISTANCE).filter(|distance| *distance > 0.)
+    }
+
+    fn atk_flag(&self, atk: i32, byte: usize, bit: u8) -> bool {
+        let row = self.atk.row(atk);
+        row.is_some_and(|row| {
+            self.layout == Layout::Er && row.len() == 456 && row[byte] >> bit & 1 != 0
+        })
+    }
+
     /// A BulletParam row's raw bytes, for diagnostics.
     pub fn bullet_row(&self, bullet: i32) -> Option<&[u8]> {
         self.bullet.as_ref().and_then(|b| b.row(bullet))
@@ -636,31 +796,47 @@ impl GameParams {
                 .filter(|v| v.is_finite() && *v > 0.0)
                 .unwrap_or(0.0)
         };
+        let signed = |at| f32_at(row, at).filter(|v| v.is_finite()).unwrap_or(0.0);
         let angle = |at| i16_at(row, at).unwrap_or(0) as f32;
-        let dist = get(0x14);
+        // `EmittePosType`, where it is created. Only what comes from a point of the shooter's
+        // body or from around the target is aimed.
+        let place = row[0x9A] >> 3 & 7;
+        let is_aimed = matches!(place, 0 | 2 | 4);
         Flight {
             life: get(0x10),
-            dist: if dist >= 999.0 { 0.0 } else { dist },
             speed: get(0x28),
+            speed_min: get(0x38),
             speed_max: get(0x34),
-            accel_time: get(0x3C),
+            range: get(0x14),
+            accel: [signed(0x2C), signed(0x30)],
+            accel_after: get(0x3C),
+            gravity: [signed(0x1C), signed(0x20)],
+            is_ghost: row[0x9B] & 1 != 0,
             spread_time: get(0x4C),
+            is_level: place == 2,
+            aim_limit: if is_aimed { f32::from(row[0x91]) } else { 0.0 },
+            aim_above: signed(0xA0),
             count: (i16_at(row, 0x80).unwrap_or(1) as u16).clamp(1, 64),
             angle: angle(0x84),
             angle_step: angle(0x86),
-            pitch: row.get(0x90).map_or(0.0, |b| *b as i8 as f32),
+            pitch: f32::from(row[0x90] as i8),
+            pitch_step: angle(0x88),
+            scatter: [get(0xA4), get(0xA8)],
+            passes_speed: row[0xC3] & 1 != 0,
             interval: (get(0xB0) + get(0xB4)) / 2.0,
             sfx: i32_at(row, 0x04).filter(|id| *id > 0).unwrap_or(0),
         }
     }
 
-    /// A bullet and everything it leads to (child bullets, a few levels
-    /// deep), each with the attack it hits with and that attack's hits.
+    /// A bullet and everything it leads to, each with the attack it hits with
+    /// and that attack's hits. A bullet that comes up again is left out.
     pub fn bullet_tree(&self, bullet: i32) -> Vec<BulletNode> {
+        /// The longest chain in Elden Ring has 86.
+        const MOST: usize = 128;
         let mut out = Vec::new();
-        let mut queue = vec![(None, None, bullet, 0usize)];
-        while let Some((via, parent, id, depth)) = queue.pop() {
-            if out.iter().any(|n: &BulletNode| n.bullet == id) || out.len() >= 16 {
+        let mut queue = vec![(None, None, bullet)];
+        while let Some((via, parent, id)) = queue.pop() {
+            if out.iter().any(|n: &BulletNode| n.bullet == id) || out.len() >= MOST {
                 continue;
             }
             let (atk, hits) = self.bullet_hits(id);
@@ -670,17 +846,16 @@ impl GameParams {
                 via,
                 parent,
                 atk,
+                can_hurt: atk.is_none_or(|atk| self.can_hurt(atk)),
                 hits,
                 radius,
                 radius_max,
                 flight: self.bullet_flight(id),
                 element: atk.and_then(|atk| self.atk_element(atk)),
             });
-            if depth < 4 {
-                let index = out.len() - 1;
-                for (kind, child) in self.bullet_children(id) {
-                    queue.push((Some(kind), Some(index), child, depth + 1));
-                }
+            let index = out.len() - 1;
+            for (kind, child) in self.bullet_children(id) {
+                queue.push((Some(kind), Some(index), child));
             }
         }
         out

@@ -38,7 +38,7 @@ pub(super) fn is_test(op: Op) -> bool {
 
 /// A function's instructions. What tells a closure where its upvalues come
 /// from is kept apart.
-pub(super) struct Code<'f> {
+pub(crate) struct Code<'f> {
     pub function: &'f chunk::Function,
     pub ins: Vec<Ins>,
     /// Per closure: whether each upvalue is a register here, and which.
@@ -55,7 +55,7 @@ pub(super) struct Code<'f> {
 }
 
 impl<'f> Code<'f> {
-    fn new(function: &'f chunk::Function, layout: &Layout, decoder: &Decoder) -> Self {
+    pub fn new(function: &'f chunk::Function, layout: &Layout, decoder: &Decoder) -> Self {
         let mut ins: Vec<Ins> = function.code.iter().map(|w| decoder.decode(*w)).collect();
         let mut captures = Vec::new();
         let mut pc = 0;

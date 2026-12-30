@@ -55,6 +55,8 @@ fn jump_target(ins: &CompactIns, pc: usize) -> usize {
 
 pub(super) struct Sim<'a, 'b, 'arena> {
     pub(super) ctx: &'b Ctx<'a, 'arena>,
+    /// Where the block ends.
+    pub(super) end: usize,
     pub(super) regs: &'b mut ArenaVec<'arena, Option<Slot>>,
     pub(super) stmts: Vec<Stmt>,
     /// First register of a call that returned every result it had.
@@ -148,6 +150,7 @@ impl<'arena> Sim<'_, '_, 'arena> {
         if let Some(name) = self.ctx.local_at(reg, pc) {
             return (name.to_owned(), ATOM);
         }
+        self.bind_live(reg, pc);
         if let Some(slot) = self.reg_get_mut(reg) {
             slot.used = true;
             // Borrow immutably via re-get after setting `used` so we skip cloning `Val`!
@@ -216,28 +219,33 @@ impl<'arena> Sim<'_, '_, 'arena> {
         );
     }
 
-    /// A call result a condition reads that later code reads again:
-    /// name it first, so both see one value.
+    /// Name what `reg` holds before its first read, when it is read again and
+    /// repeating it would lose or change something: a later block only knows
+    /// registers by name, a call would run twice.
     fn bind_live(&mut self, reg: usize, pc: usize) {
-        if reg >= MAXSTACK || self.ctx.local_at(reg, pc).is_some() {
-            return;
-        }
-        let Some(slot) = self.reg_get(reg) else {
+        let Some(slot) = self.reg_get(reg).filter(|slot| !slot.used) else {
             return;
         };
-        if !slot.call || !self.ctx.read_later(reg, pc) {
+        let repeats = match &slot.val {
+            Val::Expr(_, prec) => !slot.call && *prec == ATOM,
+            Val::Table(_) => false,
+            Val::Method(..) | Val::Closure(_) => return,
+        };
+        if !self.ctx.keeps(reg, pc) || (repeats && !self.ctx.outlives(reg, pc, self.end)) {
             return;
         }
         let text = self.render(&slot.val).0;
         self.emit(format!("R{reg} = {text}"));
-        self.reg_set(
-            reg,
-            Slot {
-                val: Val::Expr(format!("R{reg}"), ATOM),
-                used: true,
-                call: false,
-            },
-        );
+        if !repeats {
+            self.reg_set(
+                reg,
+                Slot {
+                    val: Val::Expr(format!("R{reg}"), ATOM),
+                    used: true,
+                    call: false,
+                },
+            );
+        }
     }
 
     /// An unread call result that is about to be lost still ran.
@@ -375,7 +383,6 @@ impl<'arena> Sim<'_, '_, 'arena> {
                     return self.branch(cond, pc);
                 }
                 Op::Test => {
-                    self.bind_live(b, pc);
                     let v = self.read(b, pc);
                     let cond = if c == 0 {
                         v.0
@@ -534,8 +541,6 @@ impl<'arena> Sim<'_, '_, 'arena> {
     /// takes that jump when the result equals `a`, so `a != 0` reads inverted.
     fn comparison(&mut self, op: Op, ins: &CompactIns, pc: usize) -> String {
         let (a, b, c) = operands(ins);
-        self.bind_live(b, pc);
-        self.bind_live(c, pc);
         let l = paren(self.rk(b, pc), CMP + 1);
         let r = paren(self.rk(c, pc), CMP + 1);
         let sym = match (op, a != 0) {

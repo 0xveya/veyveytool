@@ -28,6 +28,8 @@ pub struct MeshPass<'a> {
     pub color: &'a [u8],
     /// NDC z, `INFINITY` where empty.
     pub depth: &'a [f32],
+    /// The color and depth of [`Ghost::scene`](super::Ghost::scene), if there is a ghost.
+    pub ghost: Option<(&'a [u8], &'a [f32])>,
 }
 
 pub struct Renderer {
@@ -104,6 +106,20 @@ impl Renderer {
     fn render(&mut self, scene: &Scene, meshes: Option<MeshPass>, effects: Option<EffectPass>) {
         self.begin(scene.overlay.background, meshes);
         let light = light_dir(scene.camera);
+        let drawn = match (meshes, &scene.overlay.ghost) {
+            (None, Some(ghost)) => {
+                let mut alone = Self::new(self.width, self.height);
+                let bare = scene.overlay.bare();
+                let ghost = ghost.scene(scene.rig, scene.camera, &bare);
+                alone.render(&ghost, None, None);
+                Some(alone)
+            }
+            _ => None,
+        };
+        let drawn = drawn
+            .as_ref()
+            .map(|alone| (&alone.color[..], &alone.depth[..]));
+        let ghost = drawn.or(meshes.and_then(|meshes| meshes.ghost));
         let mut painter = Painter {
             scene,
             vp: scene
@@ -124,11 +140,16 @@ impl Renderer {
         painter.zone_outlines();
         painter.front_cone();
         painter.stand_in_player(light);
+        painter.figures(light);
         if meshes.is_none() {
             painter.model(light, &mut self.skinned);
         }
         painter.skeleton();
         painter.dummies();
+        painter.trail();
+        if let (Some(ghost), Some(picture)) = (&scene.overlay.ghost, ghost) {
+            painter.target.haunt(ghost.color, picture);
+        }
         painter.hitboxes();
         painter.blasts();
         painter.effects(effects);
@@ -155,17 +176,15 @@ impl Renderer {
     }
 }
 
-/// The corners of the floor in meters: around the middle as far as the zones
-/// `reach`, and below the model wherever its attack takes it. In steps, so it
-/// doesn't grow line by line.
+/// The corners of the floor in meters: as far around the middle as it has to `reach`, and
+/// below the model wherever its attack takes it. In steps, so it doesn't grow line by line.
 fn floor(model: Vec3, reach: f32) -> ([i32; 2], [i32; 2]) {
     const STEP: f32 = 5.0;
     const AROUND: f32 = 7.0;
     const FARTHEST: f32 = 60.0;
-    let half = reach.max(10.0);
     let sides = |at: f32| {
-        let low = (at - AROUND).min(-half).max(-FARTHEST);
-        let high = (at + AROUND).max(half).min(FARTHEST);
+        let low = (at - AROUND).min(-reach).max(-FARTHEST);
+        let high = (at + AROUND).max(reach).min(FARTHEST);
         let step = |meters: f32| (meters * STEP) as i32;
         (step((low / STEP).floor()), step((high / STEP).ceil()))
     };
@@ -199,7 +218,8 @@ impl Painter<'_> {
     fn grid_and_rings(&mut self) {
         let overlay = self.scene.overlay;
         if overlay.grid {
-            let (low, high) = floor(self.scene.root.w_axis.xyz(), overlay.guide_reach());
+            let reach = overlay.guide_reach().max(overlay.floor);
+            let (low, high) = floor(self.scene.root.w_axis.xyz(), reach);
             let color = |i: i32| match i {
                 0 => shade(overlay.line, 1.4),
                 _ => overlay.line,
@@ -306,6 +326,32 @@ impl Painter<'_> {
         }
     }
 
+    fn figures(&mut self, light: Vec3) {
+        let (t, vp) = (&mut self.target, &self.vp);
+        for figure in &self.scene.overlay.figures {
+            for (ends @ [from, to], radius) in &figure.parts {
+                if !figure.is_solid {
+                    t.sphere(vp, *from, *radius, figure.color);
+                    if from != to {
+                        t.sphere(vp, *to, *radius, figure.color);
+                        t.capsule_sides(vp, *from, *to, *radius, figure.color);
+                    }
+                    continue;
+                }
+                for (corners, normal) in capsule(*ends, *radius) {
+                    let color = shade(figure.color, 0.45 + 0.55 * normal.dot(light).max(0.0));
+                    let [Some(a), Some(b), Some(c), Some(d)] =
+                        corners.map(|corner| t.project(vp, corner))
+                    else {
+                        continue;
+                    };
+                    t.triangle(a, b, c, color);
+                    t.triangle(a, c, d, color);
+                }
+            }
+        }
+    }
+
     /// The model's visible meshes; `skinned` is scratch kept between frames.
     fn model(&mut self, light: Vec3, skinned: &mut Vec<Vec3>) {
         scratch_frame(|arena| self.model_in(light, skinned, arena));
@@ -406,6 +452,25 @@ impl Painter<'_> {
                 self.line(p - half, p + half, [90, 200, 255], 1.0);
             }
         }
+    }
+
+    /// What a weapon went over, without covering what is behind it.
+    fn trail(&mut self) {
+        let super::Trail { color, parts } = &self.scene.overlay.trail;
+        if parts.is_empty() {
+            return;
+        }
+        let mut strengths = vec![0.0; self.target.depth.len()];
+        for (corners, strength) in parts {
+            let corners = corners.map(|corner| self.target.project(&self.vp, corner));
+            let [Some(a), Some(b), Some(c), Some(d)] = corners else {
+                continue;
+            };
+            for triangle in [[a, b, c], [a, c, d]] {
+                (self.target).cover(triangle, *strength, &mut strengths);
+            }
+        }
+        self.target.tint(*color, &strengths);
     }
 
     fn hitboxes(&mut self) {
@@ -512,6 +577,41 @@ impl Painter<'_> {
     }
 }
 
+/// The surface of a capsule in four-sided pieces, each with the direction it faces.
+fn capsule([from, to]: [Vec3; 2], radius: f32) -> impl Iterator<Item = ([Vec3; 4], Vec3)> {
+    use std::f32::consts::{FRAC_PI_2, TAU};
+    /// Pieces around it, and from the edge of each round end to its tip.
+    const AROUND: usize = 12;
+    const UP: usize = 3;
+    let axis = (to - from).normalize_or(Vec3::Y);
+    let side = axis.any_orthonormal_vector();
+    let other = axis.cross(side);
+    // Each ring is around one of the ends: how far along the axis, and how wide.
+    let rings = (0..=2 * UP + 1).map(move |ring| {
+        let (end, step) = match ring <= UP {
+            true => (from, ring as f32 - UP as f32),
+            false => (to, (ring - UP - 1) as f32),
+        };
+        let (along, wide) = (step / UP as f32 * FRAC_PI_2).sin_cos();
+        (end + axis * along * radius, along, wide)
+    });
+    let rings: Vec<(Vec3, f32, f32)> = rings.collect();
+    (0..2 * UP + 1).flat_map(move |ring| {
+        let (low, high) = (rings[ring], rings[ring + 1]);
+        (0..AROUND).map(move |nth| {
+            let out = |nth: f32| {
+                let (sin, cos) = (nth / AROUND as f32 * TAU).sin_cos();
+                side * cos + other * sin
+            };
+            let [here, next] = [nth, nth + 1].map(|nth| out(nth as f32));
+            let at = |(middle, _, wide): (Vec3, f32, f32), out: Vec3| middle + out * wide * radius;
+            let corners = [at(low, here), at(low, next), at(high, next), at(high, here)];
+            let normal = out(nth as f32 + 0.5) * (low.2 + high.2) + axis * (low.1 + high.1);
+            (corners, normal.normalize_or(axis))
+        })
+    })
+}
+
 /// A 1.75 m low-poly mannequin standing at `feet`, facing `facing`.
 fn mannequin(feet: Vec3, facing: Vec3) -> Vec<(Vec3, Vec3, Vec3)> {
     let fwd = Vec3::new(facing.x, 0.0, facing.z).normalize_or(Vec3::Z);
@@ -561,4 +661,85 @@ fn mannequin(feet: Vec3, facing: Vec3) -> Vec<(Vec3, Vec3, Vec3)> {
     boxy(Vec3::new(0.3, 1.2, 0.08), Vec3::new(0.06, 0.3, 0.07));
     boxy(Vec3::new(-0.3, 0.92, 0.45), Vec3::new(0.03, 0.03, 0.4)); // sword
     tris
+}
+
+/// The picture with each square of `samples` by `samples` pixels as one, and its size.
+pub fn shrink(pixels: &[u8], [width, height]: [usize; 2], samples: usize) -> ([usize; 2], Vec<u8>) {
+    if samples < 2 {
+        return ([width, height], pixels.to_vec());
+    }
+    let size = [width / samples, height / samples];
+    let mut out = Vec::with_capacity(size[0] * size[1] * 4);
+    let mut sums = vec![0_u16; width * 4];
+    let all = (samples * samples) as u16;
+    for rows in pixels.chunks_exact(width * 4 * samples) {
+        // Down first and then across, which is much faster than square by square.
+        sums.fill(0);
+        for row in rows.chunks_exact(width * 4) {
+            for (sum, value) in sums.iter_mut().zip(row) {
+                *sum += u16::from(*value);
+            }
+        }
+        for square in sums.as_chunks::<4>().0.chunks_exact(samples) {
+            let mut one = [0; 4];
+            for pixel in square {
+                for (sum, value) in one.iter_mut().zip(pixel) {
+                    *sum += value;
+                }
+            }
+            out.extend_from_slice(&one.map(|sum| (sum / all) as u8));
+        }
+    }
+    (size, out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{capsule, shrink};
+    use glam::Vec3;
+
+    #[test]
+    fn a_capsule_is_round_and_closed() {
+        let ends = [Vec3::new(1., 2., 3.), Vec3::new(1., 6., 0.)];
+        let radius = 0.5;
+        // Where the line between its ends is closest.
+        let middle = |at: Vec3| {
+            let along = ends[1] - ends[0];
+            let part = (at - ends[0]).dot(along) / along.length_squared();
+            ends[0] + along * part.clamp(0., 1.)
+        };
+        let axis = (ends[1] - ends[0]).normalize();
+        let mut reach = (f32::MAX, f32::MIN);
+        for (corners, faces) in capsule(ends, radius) {
+            for corner in corners {
+                assert!((corner.distance(middle(corner)) - radius).abs() < 1e-4);
+                let along = (corner - ends[0]).dot(axis);
+                reach = (reach.0.min(along), reach.1.max(along));
+            }
+            let center = corners.iter().sum::<Vec3>() / 4.;
+            assert!(faces.dot((center - middle(center)).normalize()) > 0.95);
+        }
+        // The ends are 5 apart, and each tip is further out by the radius.
+        assert!((reach.0 + 0.5).abs() < 1e-4 && (reach.1 - 5.5).abs() < 1e-4);
+        // Something round has no axis.
+        for (corners, _) in capsule([Vec3::ONE; 2], radius) {
+            assert!((corners[0].distance(Vec3::ONE) - radius).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn each_square_becomes_its_average() {
+        // Five wide, so the last column is no whole square.
+        let row = |reds: [u8; 5]| reds.map(|red| [red, 0, 0, 255]).concat();
+        let pixels = [
+            row([0, 100, 10, 10, 99]),
+            row([100, 200, 10, 30, 99]),
+            row([255, 255, 0, 0, 99]),
+            row([255, 255, 0, 0, 99]),
+        ];
+        let (size, small) = shrink(&pixels.concat(), [5, 4], 2);
+        assert_eq!(size, [2, 2]);
+        let small = small.as_chunks::<4>().0;
+        assert_eq!(small, [100, 15, 255, 0].map(|red| [red, 0, 0, 255]));
+    }
 }

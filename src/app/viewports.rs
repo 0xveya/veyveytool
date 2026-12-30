@@ -1,6 +1,7 @@
 //! Which pane shows a 3D view. A game's panes can be open in several windows
 //! and more than once in a workspace, but there is one camera and one picture
-//! of the 3D map and of the 3D model, so one pane at a time has them.
+//! of the 3D map, of the 3D model and of the attack in Boss stats, so one pane
+//! at a time has them.
 use super::*;
 use gpui::WindowId;
 use std::collections::HashSet;
@@ -13,6 +14,9 @@ pub(super) enum Viewport {
     Map3d(Game),
     #[cfg(feature = "viewer3d")]
     Model(Game),
+    /// An attack in Boss stats.
+    #[cfg(feature = "viewer3d")]
+    Attack(Game),
 }
 
 /// A pane on screen: the `nth` one with its view in its window.
@@ -38,6 +42,8 @@ pub(super) struct Viewports {
     map3d: Option<Place>,
     #[cfg(feature = "viewer3d")]
     model: Option<Place>,
+    #[cfg(feature = "viewer3d")]
+    attack: Option<Place>,
 }
 
 impl Viewports {
@@ -59,6 +65,7 @@ impl Viewports {
     fn holder(&mut self, view: Viewport) -> &mut Option<Place> {
         match view {
             Viewport::Model(_) => &mut self.model,
+            Viewport::Attack(_) => &mut self.attack,
             Viewport::Map(_) | Viewport::Map3d(_) => &mut self.map3d,
         }
     }
@@ -96,9 +103,12 @@ impl Viewports {
                 let drawn = self.windows.get(&place.window);
                 drawn.is_some_and(|drawn| place.window != window || drawn.now.contains(place))
             };
-            let (map3d, model) = (self.map3d.filter(kept), self.model.filter(kept));
-            let freed = (map3d, model) != (self.map3d, self.model);
-            (self.map3d, self.model) = (map3d, model);
+            let mut freed = false;
+            for holder in [&mut self.map3d, &mut self.model, &mut self.attack] {
+                let still = holder.filter(kept);
+                freed |= still != *holder;
+                *holder = still;
+            }
             freed
         }
         #[cfg(not(feature = "viewer3d"))]
@@ -143,6 +153,7 @@ impl Desktop {
         }
         let what = match view {
             Viewport::Model(_) => "The 3D model",
+            Viewport::Attack(_) => "The attack",
             Viewport::Map(_) | Viewport::Map3d(_) => "The 3D map",
         };
         Err(column()

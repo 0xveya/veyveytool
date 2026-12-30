@@ -1,6 +1,8 @@
 //! Symbolic decompilation of Lua 5.0 functions into a control-flow graph,
 //! plus a goto-tolerant structurer that turns the graph into pseudo-Lua.
-use crate::chunk::{Chunk, Constant, Function};
+use crate::chunk::{Chunk, Constant, Function, Layout};
+use crate::lua::lift::Code;
+use crate::lua::live::Live;
 use crate::op::{Decoder, Op};
 use crate::simd::{self, CompactIns};
 use anyhow::Result;
@@ -147,7 +149,7 @@ pub fn all(chunk: &Chunk) -> Result<Vec<FunctionView>> {
     let text = Budget::new(MAX_TEXT);
     walk(
         &chunk.main,
-        decoder,
+        (&chunk.layout, decoder),
         &text,
         "main chunk".into(),
         0,
@@ -158,14 +160,14 @@ pub fn all(chunk: &Chunk) -> Result<Vec<FunctionView>> {
 
 fn walk(
     f: &Function,
-    decoder: Decoder,
+    (layout, decoder): (&Layout, Decoder),
     text: &Budget,
     name: String,
     depth: usize,
     out: &mut Vec<FunctionView>,
 ) -> Result<()> {
     let (graph, names) = veyveytool_arena::scratch_parser(|arena| {
-        let ctx = Ctx::new(f, decoder, arena);
+        let ctx = Ctx::new(f, layout, decoder, arena);
         ctx.graph(text, arena)
     })?;
     let mut attacks = Vec::new();
@@ -194,7 +196,7 @@ fn walk(
             .get(&i)
             .cloned()
             .unwrap_or_else(|| format!("function@{}", child.line));
-        walk(child, decoder, text, name, depth + 1, out)?;
+        walk(child, (layout, decoder), text, name, depth + 1, out)?;
     }
     Ok(())
 }
@@ -221,6 +223,9 @@ struct Ctx<'a, 'arena> {
     f: &'a Function,
     ins: ArenaVec<'arena, CompactIns>,
     flow_bits: &'arena [u64],
+    /// The same instructions, and which registers are read after each.
+    code: Code<'a>,
+    live: Live,
     locals_sorted: bool,
     /// `arg0..` for parameters when debug names were stripped (DS3, ER).
     stripped: Vec<String>,

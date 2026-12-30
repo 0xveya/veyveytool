@@ -12,13 +12,25 @@ pub(super) use decisions::Look;
 pub(super) use pictures::{Pictures, Setting};
 mod notes;
 mod part;
+#[cfg(feature = "viewer3d")]
+mod paths;
+#[cfg(feature = "viewer3d")]
+pub(crate) use paths::report as paths;
 mod pictures;
 
 mod fight;
 mod forms;
+#[cfg(feature = "viewer3d")]
+pub(super) use forms::Motion;
 pub(super) use forms::Wanted;
+#[cfg(feature = "viewer3d")]
+mod gaps;
+#[cfg(feature = "viewer3d")]
+pub(super) use gaps::Bodies;
 mod home;
 pub(super) use home::Bosses;
+mod minds;
+pub(super) use minds::Minds;
 mod installations;
 pub(super) use installations::FolderAction;
 mod graph;

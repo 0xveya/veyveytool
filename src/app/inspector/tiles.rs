@@ -564,6 +564,7 @@ mod tests {
             start: 0.,
             end: 1.,
             params: param.to_le_bytes().as_slice().into(),
+            place: 0,
         };
         let animation = |id, events| tae::Animation {
             id,
@@ -599,6 +600,7 @@ mod tests {
             animations_from: None,
             parts: None,
             effects: vec![],
+            radius: None,
             blows: [(3002, vec![throw])].into(),
             notes: vec![],
         };

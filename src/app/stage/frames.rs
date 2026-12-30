@@ -2,18 +2,45 @@
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use veyveytool_inspector::model::{
-    Animation, Camera, Mat4, Model, Overlay, Renderer, Vec3, root_motion,
+    Animation, Camera, Mat4, Model, Overlay, Renderer, Vec3, root_motion, shrink,
 };
 
-/// The animation of a frame, compared by identity.
+/// Where the bones of a model are.
 #[derive(Clone)]
-pub(super) struct Played(pub Option<Arc<Animation>>);
+pub(in crate::app) enum Bones {
+    /// Where an animation has them some seconds into it. It moves the whole model too.
+    Played(Option<Arc<Animation>>, f32),
+    /// In the space of the model.
+    Placed(Arc<Vec<Mat4>>),
+}
 
-impl PartialEq for Played {
+impl Bones {
+    /// With where the animation has moved the model.
+    fn at(&self, model: &Model) -> (Arc<Vec<Mat4>>, Mat4) {
+        match self {
+            Self::Played(animation, time) => {
+                let animation = animation.as_deref();
+                let bones = model.rig.bones_at(animation, *time);
+                (Arc::new(bones), root_motion(animation, *time))
+            }
+            Self::Placed(bones) => (bones.clone(), Mat4::IDENTITY),
+        }
+    }
+}
+
+/// Goes by identity, not by what is in them.
+impl PartialEq for Bones {
     fn eq(&self, other: &Self) -> bool {
-        match (&self.0, &other.0) {
-            (Some(ours), Some(theirs)) => Arc::ptr_eq(ours, theirs),
-            (ours, theirs) => ours.is_none() && theirs.is_none(),
+        match (self, other) {
+            (Self::Played(ours, our_time), Self::Played(theirs, their_time)) => {
+                let same = match (ours, theirs) {
+                    (Some(ours), Some(theirs)) => Arc::ptr_eq(ours, theirs),
+                    (ours, theirs) => ours.is_none() && theirs.is_none(),
+                };
+                same && our_time == their_time
+            }
+            (Self::Placed(ours), Self::Placed(theirs)) => Arc::ptr_eq(ours, theirs),
+            _ => false,
         }
     }
 }
@@ -21,14 +48,15 @@ impl PartialEq for Played {
 #[derive(Clone, PartialEq)]
 pub(super) struct Key {
     pub scene: u64,
-    pub animation: Played,
-    pub time: f32,
+    pub bones: Bones,
     pub root: Mat4,
     pub rest: Vec3,
     pub camera: Camera,
     pub overlay: Overlay,
     pub follow: bool,
     pub size: [usize; 2],
+    /// How many pixels each one of the picture is made of, across and down.
+    pub samples: usize,
     pub interactive: bool,
 }
 
@@ -105,9 +133,8 @@ impl Default for Pipeline {
                         (key.size[0] as f32 * scale) as usize,
                         (key.size[1] as f32 * scale) as usize,
                     );
-                    let animation = key.animation.0.as_deref();
-                    let bones = request.model.rig.bones_at(animation, key.time);
-                    let root = key.root * root_motion(animation, key.time);
+                    let (bones, moved) = key.bones.at(&request.model);
+                    let root = key.root * moved;
                     let camera = if key.follow {
                         let now = request.model.rig.focus(&bones, root);
                         key.camera.following(now - key.rest)
@@ -118,6 +145,8 @@ impl Default for Pipeline {
                     let on_gpu =
                         frames.draw(&mut renderer, rig, &bones, root, &camera, &key.overlay);
                     GPU_ACTIVE.store(on_gpu, std::sync::atomic::Ordering::Relaxed);
+                    let size = [renderer.width, renderer.height];
+                    let (size, pixels) = shrink(&renderer.color, size, key.samples);
                     let rendered = started.elapsed();
                     render_ms = if render_ms == 0.0 {
                         rendered.as_secs_f32() * 1000.0
@@ -126,8 +155,8 @@ impl Default for Pipeline {
                     };
                     let frame = Frame {
                         key,
-                        size: [renderer.width as u32, renderer.height as u32],
-                        pixels: renderer.color.clone(),
+                        size: size.map(|side| side as u32),
+                        pixels,
                         requested: request.requested,
                         input: request.input,
                         queued,

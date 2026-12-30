@@ -107,7 +107,9 @@ pub struct Path {
     pub env: HashMap<String, Val>,
     ranges: Vec<(f64, f64, bool)>,
     numbers: BTreeMap<i64, f64>,
-    strings: BTreeMap<String, f64>,
+    named: BTreeMap<String, f64>,
+    /// Seconds left on each timer.
+    pub timers: BTreeMap<i64, f64>,
     pub steps: Vec<Step>,
     visits: HashMap<usize, u8>,
     pub battle: Option<Battle>,
@@ -187,6 +189,13 @@ impl Program {
     }
 }
 
+/// Seconds since an attack that was never used, which is long enough for any
+/// script.
+const NEVER: f64 = 9999.0;
+
+/// How far your body reaches around its middle. Read off recorded fights.
+pub const PLAYER_RADIUS: f32 = 0.4;
+
 fn dir_center(name: &str) -> Option<f32> {
     Some(match name {
         "AI_DIR_TYPE_F" => 0.0,
@@ -226,7 +235,8 @@ impl<'a> Interp<'a> {
             env,
             ranges: Vec::new(),
             numbers: self.sit.numbers.clone(),
-            strings: BTreeMap::new(),
+            named: self.sit.named.clone(),
+            timers: (self.sit.clocks.as_ref()).map_or_else(BTreeMap::new, |c| c.timers.clone()),
             steps: Vec::new(),
             visits: HashMap::new(),
             battle: None,
@@ -492,6 +502,11 @@ impl<'a> Interp<'a> {
         }
     }
 
+    /// Seconds since `attack` began, when that is known.
+    fn since(&self, attack: i64) -> Option<f64> {
+        self.sit.clocks.as_ref()?.since.get(&attack).copied()
+    }
+
     fn num_arg(&mut self, args: &[Expr], i: usize, path: &mut Path) -> Option<f64> {
         let a = args.get(i)?;
         self.eval(a, path).num()
@@ -543,7 +558,9 @@ impl<'a> Interp<'a> {
                 if diff > 180.0 {
                     diff = 360.0 - diff;
                 }
-                let inside = diff <= width / 2.0 && dist.is_none_or(|d| sit.distance as f64 <= d);
+                // Unlike every other question, this one is from middle to middle.
+                let apart = sit.distance + sit.radius.map_or(0.0, |boss| boss + PLAYER_RADIUS);
+                let inside = diff <= width / 2.0 && dist.is_none_or(|d| f64::from(apart) <= d);
                 Val::Bool(inside)
             }
             "GetNumber" => {
@@ -558,13 +575,13 @@ impl<'a> Interp<'a> {
                 Val::Nil
             }
             "GetStringIndexedNumber" => match args.first() {
-                Some(Expr::Str(s)) => Val::Num(path.strings.get(s).copied().unwrap_or(0.0)),
+                Some(Expr::Str(s)) => Val::Num(path.named.get(s).copied().unwrap_or(0.0)),
                 _ => Val::Num(0.0),
             },
             "SetStringIndexedNumber" => {
                 if let Some(Expr::Str(s)) = args.first() {
                     let v = self.num_arg(args, 1, path).unwrap_or(0.0);
-                    path.strings.insert(s.clone(), v);
+                    path.named.insert(s.clone(), v);
                 }
                 Val::Nil
             }
@@ -573,6 +590,31 @@ impl<'a> Interp<'a> {
                     path.steps.push(Step::Observe(n as i64));
                 }
                 Val::Nil
+            }
+            "SetTimer" => {
+                let timer = self.num_arg(args, 0, path).unwrap_or(0.0) as i64;
+                let seconds = self.num_arg(args, 1, path).unwrap_or(0.0);
+                path.timers.insert(timer, seconds);
+                Val::Nil
+            }
+            "GetTimer" | "IsFinishTimer" if sit.clocks.is_some() => {
+                let timer = self.num_arg(args, 0, path).unwrap_or(0.0) as i64;
+                let left = path.timers.get(&timer).copied().unwrap_or(0.0);
+                match name {
+                    "GetTimer" => Val::Num(left),
+                    _ => Val::Bool(left <= 0.0),
+                }
+            }
+            "GetAttackPassedTime" if sit.clocks.is_some() => {
+                let attack = self.num_arg(args, 0, path).unwrap_or(0.0) as i64;
+                Val::Num(self.since(attack).unwrap_or(NEVER))
+            }
+            "HasSpecialEffectId"
+                if sit.player_effects.is_some() && args.first().is_some_and(is_player) =>
+            {
+                let effect = self.num_arg(args, 1, path).map(|n| n as i64);
+                let on = sit.player_effects.iter().flatten();
+                Val::Bool(effect.is_some_and(|effect| on.into_iter().any(|on| *on == effect)))
             }
             "GetExcelParam" => Val::Num(0.0),
             "GetEventRequest" | "GetTimer" | "GetIdTimer" | "GetRemainingAttackCoolTime" => {
@@ -601,9 +643,11 @@ impl<'a> Interp<'a> {
                 path.steps.push(Step::Replan);
                 Val::Nil
             }
-            // Seconds: long enough ago for any script.
-            "GetAttackPassedTime" => Val::Usually(call_text(), 9999.0),
-            "GetMapHitRadius" => Val::Num(0.6),
+            "GetAttackPassedTime" => Val::Usually(call_text(), NEVER),
+            "GetMapHitRadius" if args.first().is_some_and(is_player) => {
+                Val::Num(f64::from(PLAYER_RADIUS))
+            }
+            "GetMapHitRadius" => Val::Num(f64::from(sit.radius.unwrap_or(0.6))),
             "HasSpecialEffectId" if args.first().is_some_and(is_self) => {
                 let effect = self.num_arg(args, 1, path).map(|n| n as i64);
                 let has = effect.is_some_and(|effect| sit.effects.contains(&effect));
@@ -659,7 +703,13 @@ impl<'a> Interp<'a> {
                         format!("not within {}s after {}", expr::num(secs), expr::num(anim)),
                     );
                 }
-                weight
+                // `SetCoolTime(ai, goal, attack, seconds, weight, weight until then)`
+                let ready = self.since(anim as i64).is_none_or(|since| since > secs);
+                if ready || weight.num().is_some_and(|weight| weight <= 0.0) {
+                    weight
+                } else {
+                    arg(5, path, self)
+                }
             }
             n if n.ends_with("Battle_Activate") && args.len() >= 4 => {
                 let w = arg(2, path, self);
@@ -904,6 +954,7 @@ fn compare(op: Bin, a: &Val, b: &Val) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Clocks;
     use crate::human;
     use veyveytool_luadec::Stmt as Line;
 
@@ -979,6 +1030,73 @@ mod tests {
         assert!(run.paths.len() <= MAX_PATHS + 1, "{}", run.paths.len());
         let all: f64 = run.paths.iter().map(|path| path.weight).sum();
         assert!((all - 1.0).abs() < 1e-3, "{all}");
+    }
+
+    /// Runs `line` for `sit` and says what it leaves in `x`.
+    fn left_in_x(line: &str, sit: &Situation) -> Val {
+        let graph = Graph {
+            blocks: vec![Block {
+                id: 0,
+                start: 0,
+                end: 1,
+                stmts: line
+                    .split("; ")
+                    .map(|text| Line {
+                        text: text.into(),
+                        attacks: Vec::new(),
+                    })
+                    .collect(),
+                exit: Exit::Return,
+            }],
+        };
+        let mut run = Interp::new(sit).run(&Program::new(&graph), HashMap::new());
+        run.paths[0].env.remove("x").unwrap()
+    }
+
+    /// The boss reaches 2.5 m around its middle and you 0.4 m.
+    #[test]
+    fn a_direction_is_asked_from_middle_to_middle_and_the_rest_from_edge_to_edge() {
+        let sit = Situation {
+            distance: 2.0,
+            radius: Some(2.5),
+            ..Situation::default()
+        };
+        let at = |line: &str| left_in_x(line, &sit);
+        assert_eq!(at("x = ai:GetDist(TARGET_ENE_0)"), Val::Num(2.0));
+        assert_eq!(at("x = ai:GetMapHitRadius(TARGET_SELF)"), Val::Num(2.5));
+        let front = |far: &str| {
+            let ask = "TARGET_SELF, TARGET_ENE_0, AI_DIR_TYPE_F, 90, 90";
+            at(&format!("x = ai:IsInsideTargetCustom({ask}, {far})"))
+        };
+        assert_eq!(front("4.8"), Val::Bool(false));
+        assert_eq!(front("5"), Val::Bool(true));
+    }
+
+    #[test]
+    fn a_cooldown_and_a_timer_go_by_the_clocks() {
+        let clocks = Clocks {
+            since: [(3005, 4.0)].into(),
+            timers: [(1, 6.5)].into(),
+        };
+        let sit = Situation {
+            clocks: Some(clocks),
+            ..Situation::default()
+        };
+        let at = |line: &str| left_in_x(line, &sit);
+        let weight = |attack, seconds, usual| {
+            at(&format!(
+                "x = SetCoolTime(ai, goal, {attack}, {seconds}, {usual}, 1)"
+            ))
+        };
+        assert_eq!(weight(3005, 10, 50), Val::Num(1.0), "used 4 s ago");
+        assert_eq!(weight(3005, 3, 50), Val::Num(50.0), "ready again");
+        assert_eq!(weight(3006, 10, 50), Val::Num(50.0), "never used");
+        assert_eq!(weight(3005, 10, 0), Val::Num(0.0), "never picked");
+        assert_eq!(at("x = ai:GetTimer(1)"), Val::Num(6.5));
+        assert_eq!(at("x = ai:IsFinishTimer(1)"), Val::Bool(false));
+        assert_eq!(at("x = ai:IsFinishTimer(2)"), Val::Bool(true));
+        let set = "ai:SetTimer(2, 9); x = ai:GetTimer(2)";
+        assert_eq!(at(set), Val::Num(9.0));
     }
 
     #[test]

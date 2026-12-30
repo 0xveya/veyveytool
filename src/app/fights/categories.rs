@@ -237,12 +237,12 @@ impl Desktop {
         let state = &mut self.fights;
         if !state.one_pane {
             // Another one can be the first of the list there.
-            state.attack = state.attack().map(|attack| attack.act);
+            state.keep_path();
+            state.single = state.single().map(|attack| attack.number);
             state.form = state.form().map(|list| list.param);
         }
         state.categories = categories;
         state.to_newest = true;
-        state.tried = None;
         let shown = state.shown_categories();
         if state
             .shown()

@@ -175,13 +175,15 @@ impl Desktop {
 
     /// The attacks and the details of recorded fights take turns in a narrow
     /// window. Beside each other, there would be no room for the names of attacks.
+    /// Combos have the room of both.
     fn take_turns(&mut self, layout: Layout<Slot>, is_narrow: bool) -> Layout<Slot> {
-        if !is_narrow {
-            self.fights.set_one_pane(false);
+        let is_whole = self.lists_combos();
+        if !is_narrow && !is_whole {
+            self.fights.set_shared(false, false);
             return layout;
         }
-        let mut one_pane = false;
-        let shows_details = self.fights.has_chosen_attack();
+        let mut is_shared = false;
+        let shows_details = !is_whole && self.fights.has_chosen_attack();
         let layout = layout.one_instead(&mut |a, b| {
             let pane = |slot: Slot| slot.context().map(|(_, pane)| pane);
             let is = |slot, kind| pane(slot) == Some(Pane::Fights(kind));
@@ -190,10 +192,11 @@ impl Desktop {
                 () if is(b, FightsPane::Attacks) && is(a, FightsPane::Details) => (b, a),
                 () => return None,
             };
-            one_pane = true;
+            is_shared = true;
             Some(if shows_details { details } else { attacks })
         });
-        self.fights.set_one_pane(one_pane);
+        self.fights
+            .set_shared(is_shared && is_narrow, is_shared && is_whole);
         layout
     }
 
@@ -232,6 +235,7 @@ impl Desktop {
             scope,
             slot,
             title: title.into(),
+            lead: None,
             controls: None,
             focus: None,
             host,
@@ -302,6 +306,15 @@ impl Desktop {
                 };
                 let (folded, below_folded) = (folds(self, &a), folds(self, &b));
                 self.fights.set_foldable(horizontal);
+                // The list of attacks has no use for more than some of the room.
+                let is = |layout: &Layout<Slot>, kind| {
+                    let pane = |value: &Slot| value.context().map(|(_, pane)| pane);
+                    matches!(layout, Layout::Pane { value } if pane(value) == Some(Pane::Fights(kind)))
+                };
+                let beside =
+                    !horizontal && is(&a, FightsPane::Attacks) && is(&b, FightsPane::Details);
+                let room = Some(bounds.get().size.width).filter(|room| beside && *room > px(0.));
+                let most = room.and_then(|room| self.attacks_width(room));
                 let a = self.split_view(scope, *a, a_path, window, cx);
                 self.fights.set_foldable(horizontal);
                 let b = self.split_view(scope, *b, b_path, window, cx);
@@ -356,6 +369,7 @@ impl Desktop {
                                 (_, true) => s.flex_1(),
                                 _ => s.flex_basis(relative(ratio)).flex_shrink_0(),
                             })
+                            .when_some(most, |s, most| s.max_w(most))
                             .when(enemy_list, |d| d.min_h(dp(260.)))
                             .overflow_hidden()
                             .child(a),

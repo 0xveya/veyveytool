@@ -3,8 +3,8 @@ use super::categories::{pop_line, tick};
 use super::*;
 use gpui::component::popover::Popover;
 use veyveytool_core::fights::{
-    punishes::Hands,
     scope::{Filters, Scope},
+    weapons,
 };
 
 /// How wide the line above the panes needs the picker of the boss to be at least, and
@@ -17,12 +17,12 @@ const MORE: f32 = 36.;
 
 /// What is different from the beginning, by its name and without it.
 fn changed(filters: Filters) -> Vec<(String, Filters)> {
-    let weapons = filters.hands.map(|hands| {
+    let weapon = filters.weapon.map(|weapon| {
         let without = Filters {
-            hands: None,
+            weapon: None,
             ..filters
         };
-        (weapons_name(hands), without)
+        (weapons::name(weapon), without)
     });
     let before_failing = Filters {
         before_failing: false,
@@ -42,15 +42,8 @@ fn changed(filters: Filters) -> Vec<(String, Filters)> {
         ("No missing hits", missing),
     ];
     let others = others.map(|(name, without)| (name.to_owned(), without));
-    let all = weapons.into_iter().chain(others);
+    let all = weapon.into_iter().chain(others);
     all.filter(|(_, without)| *without != filters).collect()
-}
-
-fn weapons_name(hands: Hands) -> String {
-    match book::weapons_name(hands) {
-        name if name.is_empty() => "Unarmed".into(),
-        name => name,
-    }
 }
 
 /// How many of the filters fit into `room`, given how wide each is, when a button
@@ -73,7 +66,7 @@ fn fitting(widths: &[f32], room: f32) -> usize {
 /// What there is to choose from, with how many fights or uses each has.
 struct Choices {
     fights: usize,
-    weapons: Vec<(Hands, usize)>,
+    weapons: Vec<(i64, usize)>,
     /// Of all play, and until attempts failed.
     uses: [usize; 2],
     no_death: usize,
@@ -87,14 +80,14 @@ impl Choices {
         let entries: Vec<&Entry> = chosen
             .filter_map(|(one, chosen)| chosen.then_some(one))
             .collect();
-        let mut weapons: Vec<(Hands, usize)> = Vec::new();
-        for &hands in entries.iter().flat_map(|entry| &entry.story.weapons) {
-            match weapons.iter_mut().find(|(one, _)| *one == hands) {
+        let mut weapons: Vec<(i64, usize)> = Vec::new();
+        for &weapon in entries.iter().flat_map(|entry| &entry.story.weapons) {
+            match weapons.iter_mut().find(|(one, _)| *one == weapon) {
                 Some((_, count)) => *count += 1,
-                None => weapons.push((hands, 1)),
+                None => weapons.push((weapon, 1)),
             }
         }
-        weapons.sort_by_key(|(hands, count)| (std::cmp::Reverse(*count), *hands));
+        weapons.sort_by_key(|(weapon, count)| (std::cmp::Reverse(*count), *weapon));
         let mut scope = Scope {
             fights,
             ..Scope::default()
@@ -234,15 +227,15 @@ impl Desktop {
                 };
                 let separator = || div().h(px(1.)).mx_1().my_1().bg(BORDER.rgb());
                 let fights = choices.fights;
-                let weapon = |name: String, hands: Option<Hands>, count: usize| {
-                    let on = filters.hands == hands;
-                    let to = Filters { hands, ..filters };
+                let weapon = |name: String, weapon: Option<i64>, count: usize| {
+                    let on = filters.weapon == weapon;
+                    let to = Filters { weapon, ..filters };
                     line(name, on, false, count.to_string(), to)
                 };
-                let mut weapons = vec![weapon("All weapons".into(), None, fights)];
+                let mut each_weapon = vec![weapon("All weapons".into(), None, fights)];
                 let each = choices.weapons.iter();
-                weapons.extend(
-                    each.map(|(hands, count)| weapon(weapons_name(*hands), Some(*hands), *count)),
+                each_weapon.extend(
+                    each.map(|(one, count)| weapon(weapons::name(*one), Some(*one), *count)),
                 );
                 let play = |name: &str, before_failing: bool| {
                     let on = filters.before_failing == before_failing;
@@ -279,7 +272,7 @@ impl Desktop {
                             .id("filter-weapons")
                             .max_h(dp(240.))
                             .overflow_y_scroll()
-                            .children(weapons),
+                            .children(each_weapon),
                     )
                     .child(separator())
                     .child(play("All play", false))

@@ -179,8 +179,7 @@ impl Desktop {
         let base = Situation {
             numbers: player.memory.clone(),
             flags: player.flags.clone(),
-            effects: script.data.effects.iter().copied().collect(),
-            ..Situation::default()
+            ..script.data.at_the_start()
         };
         let key = format!("{}/{base:?}", self.inspector.source_key(script));
         if let Some((k, tree)) = &self.inspector.encounters[title].tree.cache
@@ -991,9 +990,10 @@ mod tests {
         };
         let walk = Outcome {
             chance: 0.1,
-            steps: vec![Step::Move {
-                goal: "ApproachTarget".into(),
-                anim: None,
+            steps: vec![Step::Approach {
+                stop: Some(2.),
+                run_from: None,
+                guard: None,
             }],
         };
         let plans = [step(6003), step(6002), step(6003), walk];

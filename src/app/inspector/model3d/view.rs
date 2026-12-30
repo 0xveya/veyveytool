@@ -1,41 +1,8 @@
 //! The pane itself: gathers what is on screen this frame and lays the menus
 //! and labels over it.
-use super::scene::{Clip, Scene, clip_length, timing_log};
 use super::*;
-use std::sync::Weak;
-use veyveytool_inspector::model::{Active, Mat4, SpriteTextures, root_motion};
-
-/// Everything the hitboxes and effects on the overlay depend on. While nothing
-/// of it changes (a paused clip under a turning camera) they stay as they are.
-pub(super) struct ActiveAt {
-    data: Weak<EnemyData>,
-    model: Weak<Model>,
-    animation: Option<Weak<Animation>>,
-    effects: Option<Weak<Effects>>,
-    clip: Option<u64>,
-    time: f32,
-    hitboxes: bool,
-    label: Option<String>,
-}
-
-impl ActiveAt {
-    fn is_same(&self, other: &Self) -> bool {
-        fn same<T>(a: &Option<Weak<T>>, b: &Option<Weak<T>>) -> bool {
-            match (a, b) {
-                (Some(a), Some(b)) => a.ptr_eq(b),
-                (None, None) => true,
-                _ => false,
-            }
-        }
-        self.data.ptr_eq(&other.data)
-            && self.model.ptr_eq(&other.model)
-            && same(&self.animation, &other.animation)
-            && same(&self.effects, &other.effects)
-            && self.clip == other.clip
-            && self.time.to_bits() == other.time.to_bits()
-            && self.hitboxes == other.hitboxes
-    }
-}
+use crate::app::stage::{Bones, Clip, Hits, Pose, clip_length, is_on_gpu};
+use veyveytool_inspector::model::{Mat4, Target, player_position, root_motion};
 
 fn notice(text: String) -> AnyElement {
     column().p_4().child(muted(text)).into_any_element()
@@ -49,23 +16,10 @@ impl View3d {
             return;
         }
         let masks = model.parts(data).to_vec();
-        self.camera = Camera::fit(model.rig.bounds(&masks));
-        self.overlay.masks = masks;
+        self.stage.camera = Camera::fit(model.rig.bounds(&masks));
+        self.stage.overlay.masks = masks;
         self.view_of = Some(enemy);
         self.encounter = data.enemy.id;
-    }
-
-    /// Bumped whenever another model is drawn, so its old frames are dropped.
-    fn generation_of(&mut self, model: &Arc<Model>) -> u64 {
-        if !self
-            .scene_model
-            .upgrade()
-            .is_some_and(|previous| Arc::ptr_eq(&previous, model))
-        {
-            self.scene_generation += 1;
-            self.scene_model = Arc::downgrade(model);
-        }
-        self.scene_generation
     }
 
     /// Where the model rests; bind-pose focus is cheap (no posing), clips
@@ -103,14 +57,13 @@ impl Desktop {
         self.inspector.view3d.show_enemy(title, &data, &model);
         let clip = self.shown_clip(title, &data, &model, window, cx);
         let hit_label = self.update_overlay(title, &data, &model, &clip, cx);
-        let scene = self.scene((title, chr), &model, &clip, cx);
-        let focus = self
-            .inspector
-            .view3d
-            .focus
-            .get_or_insert_with(|| cx.focus_handle())
-            .clone();
-        let animation_label = match clip.selected {
+        let pose = self.pose((title, chr), &model, &clip, cx);
+        let playback = &self.inspector.encounters[title].playback;
+        let (selected, is_playing) = (playback.animation, playback.playing.is_some());
+        let stage = &mut self.inspector.view3d.stage;
+        let picture = stage.picture(&model, pose, is_playing);
+        let focus = stage.focus_handle(cx);
+        let animation_label = match selected {
             Some(id) => format!("{} · a{id}", self.attack_label(title, &data, id)),
             None => "Idle".into(),
         };
@@ -121,19 +74,20 @@ impl Desktop {
             .relative()
             .overflow_hidden()
             .cursor_grab()
-            .child(self.viewport(scene))
+            .child(picture)
             .children(self.fps_label())
             .children(
                 self.inspector
                     .view3d
-                    .frames
-                    .error
-                    .clone()
+                    .stage
+                    .error()
+                    .cloned()
                     .map(|e| muted(e).absolute().bottom_2().left_2()),
             )
             .track_focus(&focus);
         let player = &self.inspector.encounters[title].player;
-        Self::viewport_input(surface, cx)
+        let surface = Self::stage_input(surface, |this| &mut this.inspector.view3d.stage, cx);
+        Self::viewer_input(surface, cx)
             .child(self.viewer_toolbar(title, &model, player.distance, player.angle, cx))
             .child(self.navigation_gizmo(cx))
             .child(
@@ -144,7 +98,7 @@ impl Desktop {
                     .right(dp(100.))
                     .child(label(animation_label).text_size(dp(12.)))
                     .children(
-                        self.clip_status((title, chr), &clip)
+                        self.clip_status((title, chr), selected, &clip)
                             .map(|s| muted(s).text_size(dp(10.))),
                     )
                     .children(hit_label.map(|s| muted(s).text_size(dp(10.)).text_color(BAD.rgb()))),
@@ -180,7 +134,6 @@ impl Desktop {
                 .min(animation.duration);
         }
         Clip {
-            selected,
             id,
             motion,
             animation,
@@ -203,84 +156,43 @@ impl Desktop {
         } else {
             None
         };
-        let show_hitboxes = self.inspector.view3d.show_hitboxes;
-        let mut at = ActiveAt {
-            data: Arc::downgrade(data),
-            model: Arc::downgrade(model),
-            animation: clip.animation.as_ref().map(Arc::downgrade),
-            effects: effects.as_ref().map(Arc::downgrade),
-            clip: clip.id,
-            time: clip.time,
-            hitboxes: show_hitboxes,
-            label: None,
+        let player = &self.inspector.encounters[title].player;
+        let player = player_position(player.distance, player.angle);
+        let (root, _) = self.chain_start((title, data.enemy.chr), model, clip, cx);
+        let target = Target::At(root.inverse().transform_point3(player));
+        let view = &mut self.inspector.view3d;
+        let hits = if view.show_hitboxes {
+            Hits::All
+        } else {
+            Hits::Hidden
         };
-        let shown = self.inspector.view3d.active.as_ref();
-        if !shown.is_some_and(|shown| shown.is_same(&at)) {
-            let mut active = if show_hitboxes || effects.is_some() {
-                active_at(data, model, clip, effects.as_deref())
-            } else {
-                Active::default()
-            };
-            if !show_hitboxes {
-                active = Active {
-                    sprites: active.sprites,
-                    ..Active::default()
-                };
-            }
-            at.label = (!active.labels.is_empty()).then(|| active.labels.join(" · "));
-            let view = &mut self.inspector.view3d;
-            view.overlay.hitboxes = active.hitboxes;
-            view.overlay.blasts = active.blasts;
-            view.overlay.sprites = active.sprites;
-            view.active = Some(at);
-        }
+        let effects = effects.as_ref();
+        let label = (view.stage).show_active(data, model, clip, effects, hits, target);
         // Where the act on screen can be picked: the act chosen in the fight
         // tree, else the one whose attack is playing.
         let zones = self.ground_zones(title, self.inspector.encounters[title].tree.focus, clip.id);
         let player = &self.inspector.encounters[title].player;
-        let overlay = &mut self.inspector.view3d.overlay;
-        if let Some(effects) = &effects
-            && !Arc::ptr_eq(&overlay.sprite_textures.0, &effects.textures)
-        {
-            overlay.sprite_textures = SpriteTextures(effects.textures.clone());
-        }
+        let overlay = &mut self.inspector.view3d.stage.overlay;
         overlay.zones = zones;
         overlay.player = Some((player.distance, player.angle));
         overlay.background = hex3(SURFACE.get());
         overlay.line = hex3(BORDER_STRONG.get());
         overlay.accent = hex3(ACCENT.get());
-        self.inspector.view3d.active.as_ref()?.label.clone()
+        label
     }
 
-    fn scene(
+    fn pose(
         &mut self,
         enemy: (Title, u32),
         model: &Arc<Model>,
         clip: &Clip,
         cx: &mut Context<Self>,
-    ) -> Scene {
+    ) -> Pose {
         let (root, rest) = self.chain_start(enemy, model, clip, cx);
-        let playing = self.inspector.encounters[enemy.0]
-            .playback
-            .playing
-            .is_some();
-        let v = &mut self.inspector.view3d;
-        let settling = v
-            .last_input
-            .is_some_and(|at| at.elapsed().as_millis() < 150);
-        Scene {
-            generation: v.generation_of(model),
-            model: model.clone(),
-            animation: clip.animation.clone(),
-            time: clip.time,
+        Pose {
+            bones: Bones::Played(clip.animation.clone(), clip.time),
             root,
             rest,
-            camera: v.camera,
-            overlay: v.overlay.clone(),
-            follow: v.follow,
-            interactive: playing || v.drag.is_some() || settling,
-            settling,
-            input: v.last_input,
         }
     }
 
@@ -316,52 +228,35 @@ impl Desktop {
         (root, rest)
     }
 
-    fn viewport(&self, scene: Scene) -> impl IntoElement + use<> {
-        let v = &self.inspector.view3d;
-        let frames = v.frames.clone();
-        let presentation = v.presentation.clone();
-        let painted = v.bounds.clone();
-        canvas(
-            move |bounds, _, _| bounds,
-            move |bounds, _, window, _| {
-                *painted.borrow_mut() = bounds;
-                scene.paint(&frames, &mut presentation.borrow_mut(), bounds, window);
-            },
-        )
-        .size_full()
-    }
-
     /// Frame rate and renderer, where there is room for them.
     fn fps_label(&self) -> Option<Div> {
-        let v = &self.inspector.view3d;
-        let size = v.bounds.borrow().size;
+        let stage = &self.inspector.view3d.stage;
+        let size = stage.bounds().size;
         if size.width < dp(420.) || size.height < dp(300.) {
             return None;
         }
-        let renderer = if frames::GPU_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
-            "GPU"
-        } else {
-            "CPU"
-        };
+        let renderer = if is_on_gpu() { "GPU" } else { "CPU" };
         Some(
-            muted(format!(
-                "{:.0} FPS · {renderer}",
-                v.presentation.borrow().fps()
-            ))
-            .text_size(dp(10.))
-            .absolute()
-            .top_2()
-            .right(dp(110.)),
+            muted(format!("{:.0} FPS · {renderer}", stage.fps()))
+                .text_size(dp(10.))
+                .absolute()
+                .top_2()
+                .right(dp(110.)),
         )
     }
 
     /// Why the model isn't posed by the selected animation, if it isn't.
-    fn clip_status(&self, (title, chr): (Title, u32), clip: &Clip) -> Option<String> {
+    fn clip_status(
+        &self,
+        (title, chr): (Title, u32),
+        selected: Option<u64>,
+        clip: &Clip,
+    ) -> Option<String> {
         if clip.animation.is_some() {
             return None;
         }
         let Some(id) = clip.motion else {
-            return clip.selected.map(|_| "No animation file".into());
+            return selected.map(|_| "No animation file".into());
         };
         Some(match self.inspector.view3d.anims.get(&(title, chr, id)) {
             Some(Load::Failed(e)) => format!("Animation a{id}: {e}"),
@@ -369,31 +264,4 @@ impl Desktop {
             _ => format!("No animation data for a{id}"),
         })
     }
-}
-
-/// Hitboxes active at the playhead: attacks, projectiles and common behaviors
-/// (TAE events -> BehaviorParam -> AtkParam / BulletParam), and the effects
-/// they show.
-fn active_at(data: &EnemyData, model: &Model, clip: &Clip, effects: Option<&Effects>) -> Active {
-    let events = data
-        .tae
-        .as_ref()
-        .and_then(|tae| tae.animations.iter().find(|a| Some(a.id) == clip.id))
-        .map_or(&[][..], |animation| &animation.events);
-    let started = std::time::Instant::now();
-    let active = model.active_at(
-        events,
-        clip.animation.as_deref(),
-        clip.time,
-        data.enemy.behavior_variation,
-        effects,
-    );
-    if timing_log() {
-        eprintln!(
-            "active_at {:.1} ms, {} sprites",
-            started.elapsed().as_secs_f64() * 1000.0,
-            active.sprites.len()
-        );
-    }
-    active
 }

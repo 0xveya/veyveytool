@@ -20,6 +20,8 @@ mod home;
 mod icons;
 #[cfg(feature = "inspector")]
 mod inspector;
+#[cfg(feature = "viewer3d")]
+pub(crate) use inspector::paths;
 mod map;
 #[cfg(feature = "viewer3d")]
 mod map3d;
@@ -31,6 +33,8 @@ mod saver;
 mod saves;
 mod scale;
 mod scope;
+#[cfg(feature = "viewer3d")]
+mod stage;
 mod state;
 mod themes;
 mod updates;

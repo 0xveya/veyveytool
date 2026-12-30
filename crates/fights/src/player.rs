@@ -85,6 +85,10 @@ pub struct Did {
     pub at: Ticks,
     pub doing: Doing,
     pub name: Option<&'static str>,
+    /// The game's number of the animation that it began with.
+    pub animation: i32,
+    /// Whether it is an attack that began during the jump before it.
+    pub in_air: bool,
 }
 
 /// How a row of attacks ended.
@@ -105,9 +109,13 @@ const IN_THE_AIR: Ticks = 50_000_000;
 /// Attacks of the player, each right after the one before.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Chain {
+    /// When the first one began, or the jump that it was done in.
     pub at: Ticks,
-    /// When the last attack of them began.
+    /// When the first and the last attack of them began.
+    pub first: Ticks,
     pub last: Ticks,
+    /// The animation of the last one.
+    pub animation: i32,
     /// When something else began.
     pub until: Ticks,
     /// Until when a hit of the player can only come from these attacks.
@@ -128,6 +136,8 @@ impl History {
         // What the body does while a guard may be up.
         let mut body = Doing::Standing;
         let mut guarding = false;
+        // Whether the arms attack while the legs still jump.
+        let mut in_air = false;
         for Timed { at, event } in events {
             let Event::Animation {
                 thing: PLAYER,
@@ -144,7 +154,12 @@ impl History {
             // The arms can guard while the legs walk.
             if over && matches!(motion.doing, Doing::Guarding | Doing::Standing) {
                 guarding = motion.doing == Doing::Guarding;
+            } else if in_air && motion.doing == Doing::Jumping {
+                // The legs go on with the same jump.
+                continue;
             } else {
+                let jumps = in_air || body == Doing::Jumping;
+                in_air = over && jumps && motion.doing == Doing::Attacking;
                 body = motion.doing;
                 guarding &= !body.is_timed();
             }
@@ -158,6 +173,8 @@ impl History {
                     at: *at,
                     doing,
                     name: motion.name,
+                    animation: id,
+                    in_air,
                 }),
             }
         }
@@ -175,35 +192,25 @@ impl History {
         self.0[..begun].last()
     }
 
-    /// Whether the player did something at any moment in between.
-    pub fn did(&self, doing: Doing, from: Ticks, until: Ticks) -> bool {
-        let begun = self.0.partition_point(|did| did.at <= from);
-        let mut during = self.0[begun.saturating_sub(1)..].iter();
-        during.any(|did| did.doing == doing && did.at < until)
-    }
-
-    /// Whether something that is called `name` began in between.
-    pub fn began(&self, name: &str, from: Ticks, until: Ticks) -> bool {
-        let earlier = self.0.partition_point(|did| did.at < from);
-        let mut during = self.0[earlier..].iter().take_while(|did| did.at < until);
-        during.any(|did| did.name == Some(name))
-    }
-
     /// Every row of attacks.
     pub fn chains(&self) -> Vec<Chain> {
         let mut chains = Vec::new();
         let mut open: Option<Chain> = None;
         for (place, did) in self.0.iter().enumerate() {
             if did.doing == Doing::Attacking {
+                let jump = || place.checked_sub(1).map(|before| self.0[before].at);
                 let chain = open.get_or_insert(Chain {
-                    at: did.at,
+                    at: did.in_air.then(jump).flatten().unwrap_or(did.at),
+                    first: did.at,
                     last: did.at,
+                    animation: did.animation,
                     until: Ticks::MAX,
                     lands: Ticks::MAX,
                     end: End::Cut,
                     moves: Vec::new(),
                 });
                 chain.last = did.at;
+                chain.animation = did.animation;
                 chain.moves.push(did.name.unwrap_or("Attack"));
             } else if let Some(chain) = open.take() {
                 // Items can be thrown.
@@ -255,6 +262,9 @@ mod tests {
             5 => (Doing::Guarding, None, false),
             6 => (Doing::Standing, None, false),
             7 => (Doing::Reeling, None, false),
+            8 => (Doing::Jumping, None, false),
+            9 => (Doing::Attacking, Some("Jumping R2"), false),
+            10 => (Doing::Attacking, Some("Jumping R2"), true),
             _ => return None,
         };
         Some(Motion {
@@ -335,6 +345,35 @@ mod tests {
                 (30, Doing::Walking, None),
             ]
         );
+    }
+
+    #[test]
+    fn a_jumping_attack_lasts_from_the_jump_until_after_the_landing() {
+        let history = moves(&[
+            (0, 1, false),
+            (10, 8, false),
+            // The legs go on with the jump while the arms attack.
+            (13, 9, true),
+            (15, 8, false),
+            (18, 10, false),
+            (25, 1, false),
+        ]);
+        let chain = |chain: &Chain| (chain.at, chain.first, chain.last, chain.until);
+        let chains = history.chains();
+        assert_eq!(
+            chains.iter().map(chain).collect::<Vec<_>>(),
+            [(10, 13, 13, 25)]
+        );
+        assert_eq!(chains[0].moves, ["Jumping R2"]);
+        // An attack after the landing doesn't need the jump, and the next jump is
+        // one of its own.
+        let history = moves(&[(10, 8, false), (15, 4, false), (20, 8, false)]);
+        let chains = history.chains();
+        assert_eq!(
+            chains.iter().map(chain).collect::<Vec<_>>(),
+            [(15, 15, 15, 20)]
+        );
+        assert_eq!(chains[0].end, End::Dodge(Doing::Jumping));
     }
 
     #[test]

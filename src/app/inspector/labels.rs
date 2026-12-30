@@ -19,7 +19,8 @@ pub(super) struct State {
 
 /// The name that is being typed.
 pub(super) struct Editing {
-    pub key: Key,
+    /// What gets the name, which can be the same thing in several scripts.
+    pub keys: Vec<Key>,
     input: Entity<InputState>,
     /// The row it is typed in, else the bar above the page. One of them only:
     /// an input can't be in two places.
@@ -30,7 +31,7 @@ pub(super) struct Editing {
 pub(in crate::app) enum Edit {
     Rename(Key),
     /// In the row with this name.
-    RenameIn(Key, String),
+    RenameIn(Vec<Key>, String),
     Reset(Key),
     Save,
     Cancel,
@@ -179,9 +180,9 @@ impl Desktop {
     pub(super) fn label_edit(&mut self, edit: Edit, window: &mut Window, cx: &mut Context<Self>) {
         match edit {
             Edit::Rename(_) | Edit::RenameIn(..) => {
-                let (key, row) = match edit {
-                    Edit::RenameIn(key, row) => (key, Some(row)),
-                    Edit::Rename(key) => (key, None),
+                let (keys, row) = match edit {
+                    Edit::RenameIn(keys, row) => (keys, Some(row)),
+                    Edit::Rename(key) => (vec![key], None),
                     _ => return,
                 };
                 if !self.inspector.labels.writable {
@@ -192,13 +193,9 @@ impl Desktop {
                     );
                     return;
                 }
-                let value = self
-                    .inspector
-                    .labels
-                    .book
-                    .name(&key)
-                    .unwrap_or_default()
-                    .to_owned();
+                let book = &self.inspector.labels.book;
+                let value = keys.iter().find_map(|key| book.name(key));
+                let value = value.unwrap_or_default().to_owned();
                 let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
                 input.update(cx, |input, cx| {
                     input.focus(window, cx);
@@ -210,19 +207,20 @@ impl Desktop {
                     }
                 })
                 .detach();
-                self.inspector.labels.edit = Some(Editing { key, input, row });
+                self.inspector.labels.edit = Some(Editing { keys, input, row });
             }
             Edit::Save => {
-                let Some(Editing { key, input, .. }) = &self.inspector.labels.edit else {
+                let Some(Editing { keys, input, .. }) = &self.inspector.labels.edit else {
                     return;
                 };
                 let name = input.read(cx).value();
-                match self.inspector.labels.book.set(key.clone(), &name) {
+                let book = &mut self.inspector.labels.book;
+                match keys.iter().try_for_each(|key| book.set(key.clone(), &name)) {
                     Ok(()) => {
                         self.inspector.labels.edit = None;
                         self.labels_changed();
                         self.save_labels(cx);
-                        self.set_status("Saved symbol name".into(), false);
+                        self.set_status("Saved name".into(), false);
                     }
                     Err(error) => self.set_status(format!("Rename: {error:#}"), true),
                 }
@@ -327,7 +325,8 @@ impl Desktop {
 
     pub(super) fn label_editor(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let edit = self.inspector.labels.edit.as_ref();
-        let Editing { key, input, .. } = edit.filter(|edit| edit.row.is_none())?;
+        let Editing { keys, input, .. } = edit.filter(|edit| edit.row.is_none())?;
+        let key = keys.first()?;
         Some(
             row()
                 .gap_2()
@@ -370,6 +369,27 @@ impl Desktop {
         )
     }
 
+    /// Where a name is typed, when that is in the row with this name.
+    pub(in crate::app) fn label_input(&self, row_id: &str, cx: &Context<Self>) -> Option<Div> {
+        let edit = self.inspector.labels.edit.as_ref();
+        let Editing { input, .. } = edit.filter(|edit| edit.row.as_deref() == Some(row_id))?;
+        let save = InspectorAction::Label(Edit::Save);
+        let save = self.chip(format!("save-{row_id}"), "Save", save, false, cx);
+        Some(
+            row()
+                .flex_1()
+                .gap_1()
+                .child(div().flex_1().min_w_0().child(Input::new(input).small()))
+                .child(save.xsmall()),
+        )
+    }
+
+    /// Stops typing a name in a row. Says whether one was typed.
+    pub(in crate::app) fn cancel_name(&mut self) -> bool {
+        let edit = &mut self.inspector.labels.edit;
+        edit.take_if(|edit| edit.row.is_some()).is_some()
+    }
+
     /// A special effect of a character by its name, which can be changed
     /// right there, or its number.
     pub(in crate::app) fn effect_name(
@@ -384,26 +404,10 @@ impl Desktop {
             return row().child(label(number));
         };
         let key = Key::effect(title.short(), id);
-        let labels = &self.inspector.labels;
-        let edited = labels.edit.as_ref();
-        let here = |edit: &&Editing| edit.key == key && edit.row.as_ref() == Some(&row_id);
-        if let Some(Editing { input, .. }) = edited.filter(here) {
-            return row()
-                .flex_1()
-                .gap_1()
-                .child(div().flex_1().min_w_0().child(Input::new(input).small()))
-                .child(
-                    self.chip(
-                        format!("save-{row_id}"),
-                        "Save",
-                        InspectorAction::Label(Edit::Save),
-                        false,
-                        cx,
-                    )
-                    .xsmall(),
-                );
+        if let Some(input) = self.label_input(&row_id, cx) {
+            return input;
         }
-        let name = labels.book.name(&key).map(str::to_owned);
+        let name = self.inspector.labels.book.name(&key).map(str::to_owned);
         row()
             .flex_1()
             .min_w_0()
@@ -415,7 +419,7 @@ impl Desktop {
                     format!("name-{row_id}"),
                     "edit",
                     "Rename",
-                    Action::Inspector(InspectorAction::Label(Edit::RenameIn(key, row_id))),
+                    Action::Inspector(InspectorAction::Label(Edit::RenameIn(vec![key], row_id))),
                     true,
                     cx,
                 )

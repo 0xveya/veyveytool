@@ -1,75 +1,13 @@
 //! What the boss can do, and how often each of it hit the player.
 use super::*;
-use gpui::component::{
-    ElementExt as _,
-    menu::{DropdownMenu as _, PopupMenuItem},
+use gpui::component::tooltip::Tooltip;
+use veyveytool_core::fights::attacks::{self, Attacks, single as singles};
+use veyveytool_fights::{
+    Ticks,
+    attacks::{Differs, Swing},
+    share::Share,
+    uses::attack,
 };
-use veyveytool_core::fights::attacks::{self, Attack, Attacks, Sort};
-use veyveytool_fights::{Ticks, lengths::Usual, share::Share};
-
-/// Every order with its name.
-const SORTS: [(Sort, &str); 6] = [
-    (Sort::TimesHit, "Times hit"),
-    (Sort::ShareHit, "Share hit"),
-    (Sort::Opening, "Opening"),
-    (Sort::Landed, "Most damage landed"),
-    (Sort::Uses, "Uses"),
-    (Sort::Ended, "Failed attempts"),
-];
-
-/// Something about an attack that is listed beside how often it hit.
-#[derive(Clone, Copy)]
-enum Value {
-    Opening,
-    Landed,
-    Uses,
-    Ended,
-}
-
-/// What is listed: how long the opening usually is, or what the list is sorted by.
-/// Everything where there is room for it.
-fn columns(sort: Sort, room: f32) -> Vec<Value> {
-    if room >= 620. {
-        return vec![Value::Opening, Value::Landed, Value::Uses, Value::Ended];
-    }
-    vec![match sort {
-        Sort::TimesHit | Sort::ShareHit | Sort::Opening => Value::Opening,
-        Sort::Landed => Value::Landed,
-        Sort::Uses => Value::Uses,
-        Sort::Ended => Value::Ended,
-    }]
-}
-
-impl Value {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Opening => "Opening",
-            Self::Landed => "Landed",
-            Self::Uses => "Uses",
-            Self::Ended => "Failed",
-        }
-    }
-
-    fn width(self) -> f32 {
-        match self {
-            Self::Opening => 60.,
-            _ => 44.,
-        }
-    }
-
-    fn value(self, attack: &Attack) -> String {
-        let count = |count: String| if count == "0" { "–".into() } else { count };
-        match self {
-            Self::Opening => {
-                let usual = attack.openings(Which::All, None).usual();
-                usual.map_or("–".into(), usual_name)
-            }
-            Self::Landed => count(attack.most.to_string()),
-            Self::Uses => count(attack.uses.len().to_string()),
-            Self::Ended => count(attack.ended.to_string()),
-        }
-    }
-}
 
 /// What the attacks were worked out for.
 #[derive(Clone, PartialEq)]
@@ -91,15 +29,6 @@ pub(super) fn seconds(ticks: Ticks) -> String {
     format!("{:.2} s", ticks as f64 / 1e7)
 }
 
-/// How long something usually is, "≥ 1.20 s" when it is only known that it is
-/// longer than that.
-pub(super) fn usual_name(usual: Usual) -> String {
-    match usual {
-        Usual::Is(ticks) => seconds(ticks),
-        Usual::AtLeast(ticks) => format!("≥ {}", seconds(ticks)),
-    }
-}
-
 /// "68 of 360 19%" over a bar, or only the numbers when there are too few to
 /// tell.
 pub(super) fn share_view(share: Share, width: f32) -> Div {
@@ -118,20 +47,185 @@ pub(super) fn share_view(share: Share, width: f32) -> Div {
         .flex_shrink_0()
         .gap(dp(5.))
         .child(numbers)
-        .children(share.share().map(|part| {
-            div()
-                .h(dp(3.))
-                .w_full()
-                .rounded_full()
-                .bg(POPUP_HOVER.rgb())
-                .child(
-                    div()
-                        .h_full()
-                        .w(relative(part))
-                        .rounded_full()
-                        .bg(BAD.rgb()),
-                )
+        .children(share.share().map(share_bar))
+}
+
+/// What the attacks of a form of the boss are called. They go by what they are told by, see
+/// [`Single::number`](attacks::single::Single::number).
+#[derive(Default)]
+pub(super) struct AttackNames {
+    /// The names that someone gave them, by the number of the animation.
+    given: HashMap<i32, String>,
+    versions: HashMap<i32, Told>,
+}
+
+/// How a version of an attack is told from the others.
+#[derive(Clone, Default)]
+struct Told {
+    /// The phases that it is from. `None` when its number has to tell it.
+    phase: Option<String>,
+    /// What is different about it.
+    about: Vec<String>,
+}
+
+impl AttackNames {
+    /// `phases` has the names of the phases, or is empty when they don't need to be told.
+    pub(super) fn new(
+        given: HashMap<i32, String>,
+        list: Option<&Attacks>,
+        phases: &[&str],
+    ) -> Self {
+        let singles = list.map_or(&[][..], |list| &list.singles.attacks);
+        let versions = singles.iter().filter_map(|one| {
+            let phase = match one.version.as_ref()? {
+                singles::Version::Animation => None,
+                singles::Version::Phases(places) => {
+                    let names = places
+                        .iter()
+                        .filter_map(|place| phases.get(*place).copied());
+                    Some(names.collect::<Vec<_>>().join(", "))
+                }
+            };
+            Some((one, phase))
+        });
+        let versions: Vec<_> = versions.collect();
+        let moves = list.and_then(|list| list.form.moves.as_ref());
+        let told = versions.iter().map(|(one, phase)| {
+            let others = versions.iter().filter(|(other, _)| {
+                other.number != one.number && attack(other.number) == attack(one.number)
+            });
+            let about = others.flat_map(|(other, phase)| {
+                let swings = |animation| moves.map_or(Vec::new(), |moves| moves.swings(animation));
+                let there = match phase {
+                    Some(phase) => format!("in {phase}"),
+                    None => format!("as {}", other.number),
+                };
+                let (own, other) = (swings(one.fullest()), swings(other.fullest()));
+                let differs = Differs::between(&own, &other).into_iter();
+                let about = differs.map(|differs| difference(differs, &own, &other, &there));
+                about.collect::<Vec<_>>()
+            });
+            let told = Told {
+                phase: phase.clone(),
+                about: about.collect(),
+            };
+            (one.number, told)
+        });
+        Self {
+            given,
+            versions: told.collect(),
+        }
+    }
+
+    /// The number that names are given to, which is the same for the versions from other phases.
+    pub(super) fn named(&self, number: i32) -> i32 {
+        match self.versions.get(&number) {
+            Some(Told { phase: None, .. }) => number,
+            _ => attack(number).unwrap_or(number),
+        }
+    }
+
+    /// The name that someone gave it.
+    pub(super) fn given(&self, number: i32) -> Option<&str> {
+        self.given.get(&self.named(number)).map(String::as_str)
+    }
+
+    /// The name of a version that its number tells from the others, even if it isn't listed.
+    #[cfg(feature = "viewer3d")]
+    pub(super) fn name_by_number(&self, number: i32) -> String {
+        let given = self.given.get(&number).cloned();
+        given.unwrap_or_else(|| number.to_string())
+    }
+
+    /// Its name, or its number.
+    pub(super) fn name(&self, number: i32) -> String {
+        let given = self.given(number).map(str::to_owned);
+        given.unwrap_or_else(|| self.named(number).to_string())
+    }
+
+    /// The phase that tells it from other versions.
+    fn phase(&self, number: i32) -> Option<&str> {
+        let phase = self.versions.get(&number)?.phase.as_deref();
+        phase.filter(|phase| !phase.is_empty())
+    }
+
+    /// Its name with the phase if other versions have the same one.
+    pub(super) fn called(&self, number: i32) -> String {
+        match self.phase(number) {
+            Some(phase) => format!("{} · {phase}", self.name(number)),
+            None => self.name(number),
+        }
+    }
+
+    /// Its phase, to be shown after its name. What is different then is in the tooltip.
+    pub(super) fn phase_view(&self, number: i32) -> Option<Stateful<Div>> {
+        let phase = self.phase(number)?.to_owned();
+        let about = self.versions[&number].about.join("\n");
+        let view = muted(phase).flex_shrink_0().text_size(dp(12.));
+        let view = view.whitespace_nowrap().id(("version", number as usize));
+        Some(view.when(!about.is_empty(), |view| {
+            view.tooltip(move |window, cx| Tooltip::new(about.clone()).build(window, cx))
         }))
+    }
+
+    /// What an animation is called among others that aren't attacks: its name, or
+    /// "Attack 3000".
+    pub(super) fn of_animation(&self, animation: i32) -> String {
+        let number = attack(animation).unwrap_or(animation);
+        let given = self.given.get(&animation).or(self.given.get(&number));
+        given.cloned().unwrap_or_else(|| format!("Attack {number}"))
+    }
+}
+
+/// What is different about a version of an attack, next to how it is `there`.
+fn difference(differs: Differs, own: &[Swing], other: &[Swing], there: &str) -> String {
+    let nth = single::nth;
+    let metres = |metres: f32| format!("{} m", (metres * 10.).round() / 10.);
+    match differs {
+        Differs::Count => {
+            let swings = match own.len() {
+                1 => "1 swing".to_owned(),
+                count => format!("{count} swings"),
+            };
+            format!("{swings}, {} {there}", other.len())
+        }
+        Differs::Time(place) => {
+            let [own, other] = [own, other].map(|all| all[place].at);
+            format!(
+                "{} swing after {own:.2} s, {other:.2} s {there}",
+                nth(place)
+            )
+        }
+        Differs::Turns(place) => {
+            let [own, other] = [own, other].map(|all| all[place].turns);
+            let swing = nth(place);
+            format!("Turns up to {own:.0}° before the {swing} swing, {other:.0}° {there}")
+        }
+        Differs::Lunges(place) => {
+            let [own, other] = [own, other].map(|all| all[place].lunges);
+            let own = match own {
+                Some(most) => format!("Lunges up to {}", metres(most)),
+                None => "Doesn't lunge".to_owned(),
+            };
+            let other = other.map_or("not".to_owned(), metres);
+            format!("{own} before the {} swing, {other} {there}", nth(place))
+        }
+    }
+}
+
+pub(super) fn share_bar(part: f32) -> Div {
+    div()
+        .h(dp(3.))
+        .w_full()
+        .rounded_full()
+        .bg(POPUP_HOVER.rgb())
+        .child(
+            div()
+                .h_full()
+                .w(relative(part))
+                .rounded_full()
+                .bg(BAD.rgb()),
+        )
 }
 
 /// Where the real share most likely is, such as "Likely 19–51%".
@@ -139,16 +233,6 @@ pub(super) fn likely_name(share: Share) -> String {
     match share.likely() {
         Some((low, high)) => format!("Likely {:.0}–{:.0}%", low * 100., high * 100.),
         None => "Too few to tell".into(),
-    }
-}
-
-/// How many parts there are, such as "2–3 parts".
-pub(super) fn parts_name(fewest: usize, most: usize) -> String {
-    match (fewest, most) {
-        (0, 0) => "Can't hit".into(),
-        (1, 1) => "1 part".into(),
-        (fewest, most) if fewest == most => format!("{most} parts"),
-        (fewest, most) => format!("{fewest}–{most} parts"),
     }
 }
 
@@ -162,89 +246,17 @@ impl FightsState {
     /// The list that has the attacks of the boss with these NPC parameters.
     pub(super) fn list_of(&self, param: u32) -> Option<&Attacks> {
         let mut lists = self.lists.as_deref()?.iter();
-        lists.find(|list| list.param == param || list.also.contains(&param))
+        lists.find(|list| list.is_of(param))
     }
+}
 
-    /// The attacks in the order in which they are listed: those that can be
-    /// compared, those that can't, and those that were never met.
-    fn listed(&self) -> [Vec<&Attack>; 3] {
-        let Some(list) = self.form() else {
-            return Default::default();
-        };
-        let (sorted, few) = attacks::sorted(&list.met, self.sort);
-        let met = |places: Vec<usize>| places.into_iter().map(|place| &list.met[place]).collect();
-        let unseen = if self.unseen || list.met.is_empty() {
-            list.unseen.iter().collect()
-        } else {
-            Vec::new()
-        };
-        [met(sorted), met(few), unseen]
-    }
-
-    /// The attack that the details are about.
-    pub(super) fn attack(&self) -> Option<&Attack> {
-        let list = self.form()?;
-        let chosen = self.attack.and_then(|act| {
-            let mut all = list.met.iter().chain(&list.unseen);
-            all.find(|attack| attack.act == act)
-        });
-        chosen.or_else(|| self.listed().into_iter().flatten().next())
-    }
-
-    /// Shows new numbers, for the same version of the attack as before, which can now
-    /// be more or less common than others.
-    pub(super) fn take_lists(&mut self, lists: Vec<Attacks>) {
-        let chosen = match (self.attack(), self.which) {
-            (Some(attack), Some(Which::Version(place))) => attack.versions.get(place),
-            _ => None,
-        };
-        let chosen = chosen.map(|version| version.attacks.clone());
-        self.lists = Some(Arc::new(lists));
-        let wanted = if self.is_read() {
-            self.wanted_version.take()
-        } else {
-            None
-        };
-        if let Some(chosen) = wanted.or(chosen) {
-            self.which = self.version(&chosen);
-        }
-    }
-
-    /// The version of the shown attack that has these attacks.
-    fn version(&self, attacks: &[i32]) -> Option<Which> {
-        let mut versions = self.attack()?.versions.iter();
-        let place = versions.position(|one| one.is(attacks));
-        place.map(Which::Version)
-    }
-
-    /// Shows a version of an act, or does so once the boss was read.
-    #[cfg(feature = "inspector")]
-    pub(super) fn show_version(&mut self, BossAct { param, act }: BossAct, attacks: Vec<i32>) {
-        // Another boss can have the same parameters.
-        let is_shown = self.is_read() && self.list_of(param).is_some();
-        if is_shown && self.attack().is_some_and(|attack| attack.act == act) {
-            self.which = self.version(&attacks);
-        } else {
-            self.wanted_version = Some(attacks);
-        }
-    }
-
-    /// Chooses the attack that is `by` places further down the list.
-    pub(super) fn step_attack(&mut self, by: isize) {
-        let acts: Vec<u8> = self
-            .listed()
-            .into_iter()
-            .flatten()
-            .map(|one| one.act)
-            .collect();
-        let now = self.attack().map(|attack| attack.act);
-        let now = acts.iter().position(|act| Some(*act) == now);
-        let next = now.map_or(0, |now| now.saturating_add_signed(by).min(acts.len() - 1));
-        if let Some(act) = acts.get(next) {
-            self.attack = Some(*act);
-            self.forget_choices();
-        }
-    }
+/// What a picture of an attack shows.
+#[derive(Clone, Copy)]
+pub(in crate::app) enum Shows {
+    /// How the boss winds up for it.
+    WindUp,
+    /// The path of what hits first.
+    Swing,
 }
 
 impl Desktop {
@@ -262,23 +274,23 @@ impl Desktop {
         })
     }
 
-    /// The boss some seconds into an animation, or when it first hits.
+    /// The boss during an attack.
     pub(super) fn attack_picture(
         &self,
         context: FeatureContext,
         param: u32,
         animation: Option<i32>,
-        seconds: Option<f32>,
+        shows: Shows,
     ) -> Option<Stateful<Div>> {
         #[cfg(feature = "inspector")]
         {
             let book = self.fights.book.as_deref()?;
             let wanted = self.wanted_boss(context, book)?;
-            self.boss_picture(wanted, param, animation, seconds)
+            self.boss_picture(wanted, param, animation, shows)
         }
         #[cfg(not(feature = "inspector"))]
         {
-            let _ = (context, param, animation, seconds);
+            let _ = (context, param, animation, shows);
             None
         }
     }
@@ -326,12 +338,12 @@ impl Desktop {
         let rules = book.rules(&wanted.categories);
         self.fights.listed_for = Some(wanted.clone());
         cx.spawn(async move |this, cx| {
-            let (lists, learned) = cx
+            let (lists, outcomes, learned) = cx
                 .background_executor()
                 .spawn(async move {
-                    let lists = attacks::list(&book, &scope, &forms, &rules);
+                    let (lists, outcomes) = attacks::list(&book, &scope, &forms, &rules);
                     let mut book = Book::clone(&book);
-                    (lists, book.learn(&forms).then_some(book))
+                    (lists, outcomes, book.learn(&forms).then_some(book))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -342,6 +354,7 @@ impl Desktop {
                         this.fights.book = Some(Arc::new(book));
                         this.fights.learned += 1;
                     }
+                    this.fights.outcomes = Arc::new(outcomes);
                     this.fights.take_lists(lists);
                     cx.notify();
                     cx.refresh_windows();
@@ -351,33 +364,16 @@ impl Desktop {
         .detach();
     }
 
-    fn sort_menu(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let sort = self.fights.sort;
-        let desktop = cx.entity();
-        let name = SORTS.iter().find(|(other, _)| *other == sort);
-        let name = name.map_or("", |(_, name)| *name);
-        Button::new("fights-sort")
-            .ghost()
-            .xsmall()
-            .label(name)
-            .accessibility_label(format!("Sorted by {}", name.to_lowercase()))
-            .dropdown_caret(true)
-            .dropdown_menu(move |mut menu, _, _| {
-                for (other, name) in SORTS {
-                    let action = Action::Fights(Edit::Sort(other));
-                    let item: PopupMenuItem = Desktop::menu_action(&desktop, name, action);
-                    menu = menu.item(item.checked(other == sort));
-                }
-                menu
-            })
-    }
-
     pub(super) fn attacks_view(
         &mut self,
         context: FeatureContext,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if self.fights.one_pane || self.fights.is_whole {
+            // This takes the place of the details.
+            self.fights.film.hide();
+        }
         if self.fights.opened.is_some() {
             return self.recorded_fight_view(context, cx);
         }
@@ -387,202 +383,120 @@ impl Desktop {
         let Some(list) = self.fights.form() else {
             let nothing = match (&self.fights.book, &self.fights.lists) {
                 (Some(book), _) if book.boss.is_none() => "No attempts yet",
+                (_, Some(_)) if self.fights.combos => "No combos yet",
                 (_, Some(_)) => "No attacks yet",
                 _ => "Loading…",
             };
             return column().p_3().child(muted(nothing)).into_any_element();
         };
         let param = list.param;
-        let (met, unseen) = (!list.met.is_empty(), list.unseen.len());
-        let act_name = self.act_names(context, param);
-        let chosen = match self.fights.one_pane {
-            // The details aren't there to show the first one.
-            true => self.fights.attack,
-            false => self.fights.attack().map(|attack| attack.act),
-        };
-        let bounds = self
-            .ui
-            .bounds
-            .get("fights-attacks")
-            .cloned()
-            .unwrap_or_default();
-        let columns = match met {
-            true => columns(self.fights.sort, scale::units(bounds.get().size.width)),
-            false => Vec::new(),
-        };
-        let [sorted, few, hidden] = self.fights.listed();
-        let line = |attack: &Attack| {
-            let name = act_name(attack.act);
-            let chosen = chosen == Some(attack.act);
-            self.attack_line((context, param), attack, name, chosen, &columns, cx)
-                .into_any_element()
-        };
-        let mut lines: Vec<AnyElement> = sorted.into_iter().map(line).collect();
-        if !few.is_empty() {
-            let caption = muted("Too few to tell")
-                .text_size(dp(12.))
-                .px_3()
-                .pt_3()
-                .pb_1();
-            lines.push(caption.into_any_element());
-            lines.extend(few.into_iter().map(line));
+        if !self.fights.combos {
+            return self.singles_view(context, param, cx);
         }
-        if met && unseen > 0 {
-            let open = self.fights.unseen;
-            lines.push(
-                row()
-                    .id("fights-unseen")
-                    .role(Role::Button)
-                    .aria_label("Attacks not seen here")
-                    .aria_expanded(open)
-                    .px_3()
-                    .pt_3()
-                    .pb_1()
-                    .gap_1()
-                    .cursor_pointer()
-                    .text_size(dp(12.))
-                    .text_color(MUTED.rgb())
-                    .hover(|s| s.text_color(TEXT.rgb()))
-                    .child(icon(if open { "expand" } else { "chevron" }).size(dp(14.)))
-                    .child(format!("Not seen here · {unseen}"))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.action(Action::Fights(Edit::Unseen), window, cx);
-                    }))
-                    .into_any_element(),
-            );
-        }
-        lines.extend(hidden.into_iter().map(line));
-        let header = row()
-            .h(dp(28.))
-            .flex_shrink_0()
-            .pl_2()
-            .pr_3()
-            .gap_3()
-            .border_b_1()
-            .border_color(BORDER.rgb())
-            .child(self.sort_menu(cx))
-            .child(div().flex_1())
-            .child(muted("Hit you").text_size(dp(12.)))
-            .children(columns.iter().map(|column| {
-                muted(column.name())
-                    .w(dp(column.width()))
-                    .flex_shrink_0()
-                    .text_right()
-                    .text_size(dp(12.))
-            }));
-        let scroll = self
-            .ui
-            .scrolls
-            .entry("fights-attacks".into())
-            .or_default()
-            .clone();
-        self.ui
-            .bounds
-            .insert("fights-attacks".into(), bounds.clone());
-        column()
-            .flex_1()
-            .on_prepaint(move |now, window, _| {
-                if bounds.replace(now).size.width != now.size.width {
-                    window.request_animation_frame();
-                }
-            })
-            .children(met.then_some(header))
-            .child(
-                div()
-                    .id("fights-attacks")
-                    .role(Role::ListBox)
-                    .aria_label("Attacks")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&scroll)
-                    .children(lines),
-            )
-            .into_any_element()
+        self.combos_view(context, FightsPane::Attacks, window, cx)
     }
 
-    fn attack_line(
-        &self,
-        (context, param): (FeatureContext, u32),
-        attack: &Attack,
-        name: String,
-        chosen: bool,
-        columns: &[Value],
-        cx: &Context<Self>,
-    ) -> Stateful<Div> {
-        let act = attack.act;
-        let mut about: Vec<String> = Vec::new();
-        about.extend(
-            attack
-                .parts()
-                .map(|(fewest, most)| parts_name(fewest, most)),
-        );
-        let phase = attack.phase.filter(|_| self.fights.phase.is_none());
-        about.extend(phase.map(|phase| format!("phase {}", phase + 1)));
-        // The last part of a combo tells it from others that begin the same.
-        let last = match attack.versions.first() {
-            Some(version) => version.attacks.last(),
-            None => attack.known.last(),
-        };
-        let accent = ACCENT.get();
-        let values = columns.iter().map(|column| {
-            muted(column.value(attack))
-                .w(dp(column.width()))
-                .flex_shrink_0()
-                .text_right()
-                .text_size(dp(13.))
-        });
-        let hit = attack.hit;
-        let (about_it, numbers) = match attack.uses.len() {
-            0 => (name.clone(), None),
-            // It can't hit, or was always out of reach.
-            uses if hit.all == 0 || !attack.can_hit() => {
-                let uses = match uses {
-                    1 => "1 use".to_owned(),
-                    uses => format!("{uses} uses"),
-                };
-                (
-                    format!("{name}, {uses}"),
-                    Some(muted(uses).into_any_element()),
-                )
-            }
-            _ => {
-                let about = format!("{name}, hit you {} of {}", hit.some, hit.all);
-                let numbers = share_view(hit, 104.).id("hit");
-                let numbers = numbers.tooltip(move |window, cx| {
-                    gpui::component::tooltip::Tooltip::new(likely_name(hit)).build(window, cx)
-                });
-                (about, Some(numbers.into_any_element()))
-            }
-        };
+    /// Lists the attacks that never came, or hides them.
+    pub(super) fn unseen_caption(&self, count: usize, cx: &Context<Self>) -> Stateful<Div> {
+        let open = self.fights.unseen;
         row()
-            .id(("attack", usize::from(act)))
-            .role(Role::ListBoxOption)
-            .aria_label(about_it)
-            .aria_selected(chosen)
-            .w_full()
-            .h(dp(48.))
+            .id("fights-unseen")
+            .role(Role::Button)
+            .aria_label("Attacks not seen here")
+            .aria_expanded(open)
             .px_3()
-            .gap_3()
-            .border_b_1()
-            .border_color(DIVIDER.rgb())
+            .pt_3()
+            .pb_1()
+            .gap_1()
             .cursor_pointer()
-            .hover(|s| s.bg(HOVER.rgb()))
-            .when(chosen, |s| s.bg(rgba((accent << 8) | 0x1c)))
-            .children(self.attack_picture(context, param, last.copied(), None))
-            .child(
-                column()
-                    .flex_1()
-                    .child(label(name).text_size(dp(14.)).truncate())
-                    .children(
-                        (!about.is_empty())
-                            .then(|| muted(about.join(" · ")).text_size(dp(12.)).truncate()),
-                    ),
-            )
-            .children(numbers)
-            .children(values)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.action(Action::Fights(Edit::Attack(act)), window, cx);
+            .text_size(dp(12.))
+            .text_color(MUTED.rgb())
+            .hover(|s| s.text_color(TEXT.rgb()))
+            .child(icon(if open { "expand" } else { "chevron" }).size(dp(14.)))
+            .child(format!("Not seen here · {count}"))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.action(Action::Fights(Edit::Unseen), window, cx);
             }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AttackNames;
+    use std::{collections::HashMap, sync::Arc};
+    use veyveytool_core::fights::attacks::{
+        Attacks, Form,
+        single::{Single, Singles, Version},
+    };
+    use veyveytool_fights::attacks::{Chase, Moves, Window};
+
+    #[test]
+    fn an_attack_has_its_name_in_every_phase() {
+        const LATER: i32 = 1_003_035;
+        const OPENER: i32 = 2_003_006;
+        let swing = |from: f32| Window {
+            from,
+            until: from + 0.1,
+            attacks: vec![1],
+            reach: Vec::new(),
+            is_melee: true,
+        };
+        let chase = |speed| Chase {
+            turns: vec![(0., 0.), (0.5, speed)],
+            lunges: Vec::new(),
+        };
+        let moves = Moves::new([
+            (3035, vec![swing(0.5), swing(1.5)]),
+            (LATER, vec![swing(0.5), swing(1.5)]),
+            (3006, vec![swing(2.5)]),
+            (OPENER, vec![swing(1.5)]),
+        ]);
+        let single = |number, version| Single {
+            number,
+            version,
+            ..Single::default()
+        };
+        let phase = |place| Some(Version::Phases(vec![place]));
+        let list = Attacks {
+            form: Arc::new(Form {
+                moves: Some(moves.with_chases([(3035, chase(120.)), (LATER, chase(40.))])),
+                ..Form::default()
+            }),
+            singles: Singles {
+                attacks: vec![
+                    single(3000, None),
+                    single(3006, Some(Version::Animation)),
+                    single(3035, phase(0)),
+                    single(LATER, phase(1)),
+                    single(OPENER, Some(Version::Animation)),
+                ],
+                ..Singles::default()
+            },
+            ..Attacks::default()
+        };
+        let given = [(3035, "Spin"), (3006, "Slam")];
+        let given: HashMap<i32, String> = (given
+            .into_iter()
+            .map(|(number, name)| (number, name.to_owned())))
+        .collect();
+        let names = AttackNames::new(given.clone(), Some(&list), &["Phase 1", "Phase 2"]);
+        let called = [3000, 3006, OPENER, 3035, LATER].map(|number| names.called(number));
+        let right = [
+            "3000",
+            "Slam",
+            "2003006",
+            "Spin · Phase 1",
+            "Spin · Phase 2",
+        ];
+        assert_eq!(called, right);
+        assert_eq!(
+            names.versions[&LATER].about,
+            ["Turns up to 40° before the 2nd swing, 120° in Phase 1"]
+        );
+        // One phase was chosen.
+        let names = AttackNames::new(given, Some(&list), &[]);
+        assert_eq!(names.called(LATER), "Spin");
+        assert_eq!(names.of_animation(LATER), "Spin");
+        assert_eq!(names.of_animation(1_003_000), "Attack 3000");
     }
 }
