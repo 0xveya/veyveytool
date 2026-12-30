@@ -11,6 +11,8 @@ since your build.
 - On Linux, the in-game panel, the camera's markers and messages over the game
   stayed invisible in the downloaded versions.
 - An update built from source says so when the in-game panel had to be left out.
+- The hotkey for the in-game panel answers only once the game shows the panel,
+  and says what went wrong if it can't. Until then the game keeps its input.
 
 ## 0.7.6 — 2026-12-30
 

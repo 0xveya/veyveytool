@@ -6,7 +6,10 @@ use std::{
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant},
 };
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::{
+    mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
+    oneshot,
+};
 use veyveytool_games::Game;
 use veyveytool_overlay_host::overlay::Frame;
 pub use veyveytool_panel::{Button, Page, Row};
@@ -19,6 +22,8 @@ const CLOSED: Duration = Duration::from_millis(100);
 /// The game doesn't get what is still held when the panel closes, for this
 /// long.
 const LET_GO: Duration = Duration::from_millis(800);
+/// How long the game may take to show a panel that was opened.
+const DRAWN_WITHIN: Duration = Duration::from_secs(3);
 
 /// The run's place, in the corner while the panel is closed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,12 +49,17 @@ pub enum Event<A> {
     Failed(String),
 }
 
+/// Hears once whether the game drew the panel, or why not.
+type Opener = oneshot::Sender<Result<(), String>>;
+
 struct State<A> {
     shown: Shown<A>,
     is_new: bool,
     is_open: bool,
     /// The page to open next.
     page: Option<String>,
+    /// Whoever opened it and waits for the game to show it.
+    opening: Option<Opener>,
     is_over: bool,
 }
 
@@ -82,6 +92,7 @@ impl<A: Clone + Send + 'static> GamePanel<A> {
                 is_new: true,
                 is_open: false,
                 page: None,
+                opening: None,
                 is_over: false,
             }),
             wake: Condvar::new(),
@@ -115,16 +126,22 @@ impl<A: Clone + Send + 'static> GamePanel<A> {
         self.0.lock().is_open
     }
 
-    /// Opens it, at this page if there's one with that name.
-    pub fn open(&self, page: Option<&str>) {
+    /// Opens it, at this page if there's one with that name. Answers once the
+    /// game shows it, or can't.
+    pub fn open(&self, page: Option<&str>) -> oneshot::Receiver<Result<(), String>> {
+        let (send, receive) = oneshot::channel();
         let mut state = self.0.lock();
         state.is_open = true;
         state.page = page.map(ToOwned::to_owned);
+        state.opening = Some(send);
         self.0.wake.notify_all();
+        receive
     }
 
     pub fn close(&self) {
-        self.0.lock().is_open = false;
+        let mut state = self.0.lock();
+        state.is_open = false;
+        state.opening = None;
         self.0.wake.notify_all();
     }
 }
@@ -132,6 +149,10 @@ impl<A: Clone + Send + 'static> GamePanel<A> {
 struct Open<A> {
     panel: Panel<A>,
     keys: Keys,
+    /// Waits until the game shows it. Until then the game keeps its input.
+    opening: Option<Opener>,
+    /// The tag its pictures carry, and since when.
+    published: Option<(u32, Instant)>,
 }
 
 struct Worker<A> {
@@ -176,9 +197,16 @@ impl<A: Clone> Worker<A> {
             let event = self.tick(line.as_ref(), &colors);
             if let Some(event) = event {
                 if matches!(event, Event::Closed | Event::Failed(_)) {
+                    if let Event::Failed(problem) = &event
+                        && let Some(reply) = self.open.as_mut().and_then(|open| open.opening.take())
+                    {
+                        let _ = reply.send(Err(problem.clone()));
+                    }
                     self.close();
                     let mut state = inner.lock();
-                    state.is_open = false;
+                    if state.opening.is_none() {
+                        state.is_open = false;
+                    }
                 }
                 let _ = self.events.send(event);
             }
@@ -198,15 +226,20 @@ impl<A: Clone> Worker<A> {
     /// Opens, closes and fills the panel as the window wants it.
     fn follow(&mut self, state: &mut State<A>) {
         let is_new = std::mem::take(&mut state.is_new);
+        if state.opening.is_some() {
+            self.close();
+        }
         match (&mut self.open, state.is_open) {
             (None, true) => {
                 let mut overlay = lock(&self.overlay);
                 overlay.retry();
-                overlay.block(Layer::Panel, BLOCK_ALL);
+                overlay.block(Layer::Panel, 0);
                 self.letting_go = None;
                 self.open = Some(Open {
                     panel: Panel::new(state.shown.pages.clone()),
                     keys: Keys::default(),
+                    opening: state.opening.take(),
+                    published: None,
                 });
             }
             (Some(open), true) if is_new => open.panel.update(state.shown.pages.clone()),
@@ -226,13 +259,30 @@ impl<A: Clone> Worker<A> {
 
     fn tick(&mut self, line: Option<&Line>, colors: &draw::Colors) -> Option<Event<A>> {
         let mut overlay = lock(&self.overlay);
-        let Some(display) = overlay.display() else {
+        let Some(status) = overlay.render_status() else {
             let problem = overlay.problem().map(ToOwned::to_owned);
             if self.letting_go.take().is_some() {
                 overlay.block(Layer::Panel, 0);
             }
             return problem.filter(|_| self.open.is_some()).map(Event::Failed);
         };
+        let display = status.display;
+        if let Some(open) = &mut self.open
+            && let Some((tag, since)) = open.published
+            && open.opening.is_some()
+        {
+            if status.drawn_tag == tag && status.drawn > 0 {
+                overlay.block(Layer::Panel, BLOCK_ALL);
+                if let Some(reply) = open.opening.take() {
+                    let _ = reply.send(Ok(()));
+                }
+            } else if since.elapsed() >= DRAWN_WITHIN {
+                return Some(Event::Failed(format!(
+                    "The game didn't draw the panel ({:?}, {}×{}, frame {}, {:?})",
+                    status.backend, display[0], display[1], status.frames, status.state
+                )));
+            }
+        }
         let sample = overlay.sample(Layer::Panel);
         if let Some(since) = self.letting_go {
             let is_held = sample.is_some_and(|(input, _)| Keys::is_held(&input));
@@ -243,8 +293,19 @@ impl<A: Clone> Worker<A> {
         }
         let mut event = None;
         let mut frame = Frame::new();
-        if let Some(Open { panel, keys }) = &mut self.open {
-            if let Some((input, is_new)) = sample {
+        if let Some(open) = &mut self.open {
+            let Open {
+                panel,
+                keys,
+                opening,
+                published,
+            } = open;
+            let (tag, _) = published
+                .get_or_insert_with(|| (status.drawn_tag.wrapping_add(1).max(1), Instant::now()));
+            frame.tag = *tag;
+            if opening.is_none()
+                && let Some((input, is_new)) = sample
+            {
                 let now = self.started.elapsed().as_millis() as u64;
                 let mut outcomes: Vec<_> = (keys.look(&input, now).into_iter())
                     .map(|press| panel.press(press))
@@ -279,5 +340,27 @@ impl<A: Clone> Worker<A> {
             self.drawn = Some((bytes, Instant::now()));
         }
         event
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_panel_that_no_game_shows_says_why() {
+        let shown = Shown {
+            pages: Vec::new(),
+            line: None,
+            colors: (&veyveytool_theme::Theme::default().palette()).into(),
+        };
+        let (panel, _events) = GamePanel::<()>::start(Game::DarkSouls2, shown).unwrap();
+        let answer = panel.open(None).blocking_recv().unwrap();
+        assert!(!answer.unwrap_err().is_empty());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while panel.is_open() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!panel.is_open());
     }
 }

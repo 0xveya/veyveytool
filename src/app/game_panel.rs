@@ -2,15 +2,49 @@
 //! is chosen. Builds that can't draw in games only say so.
 use super::*;
 
+type Opening = tokio::sync::oneshot::Receiver<Result<(), String>>;
+
+impl Desktop {
+    pub(super) fn panel_hotkey(
+        &mut self,
+        value: Option<&str>,
+        reply: Option<std::sync::mpsc::SyncSender<veyveytool_saves::Answer>>,
+        cx: &mut Context<Self>,
+    ) {
+        let result = self.switch_panel(value, cx);
+        cx.spawn(async move |this, cx| {
+            let answer = match result {
+                Ok(Some(opening)) => opening
+                    .await
+                    .unwrap_or_else(|_| Err("Panel opening cancelled".into()))
+                    .map(|()| "Opened the panel".to_owned()),
+                Ok(None) => Ok("Closed the panel".into()),
+                Err(problem) => Err(problem),
+            };
+            if let Err(problem) = &answer {
+                eprintln!("Game panel: {problem}");
+                let _ = this.update(cx, |this, cx| {
+                    this.set_status(format!("Game panel: {problem}"), true);
+                    cx.notify();
+                });
+            }
+            if let Some(reply) = reply {
+                let _ = reply.try_send(answer);
+            }
+        })
+        .detach();
+    }
+}
+
 #[cfg(not(feature = "overlay"))]
 impl Desktop {
     pub(super) fn fill_panel(&mut self, _: &mut Context<Self>) {}
 
-    pub(super) fn switch_panel(
+    fn switch_panel(
         &mut self,
         _: Option<&str>,
         _: &mut Context<Self>,
-    ) -> Result<String, String> {
+    ) -> Result<Option<Opening>, String> {
         Err("This build can't draw in games".into())
     }
 }

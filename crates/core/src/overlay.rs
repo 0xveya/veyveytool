@@ -150,16 +150,9 @@ fn explicit_camera(address: &str, fov: Option<&str>) -> Result<RemoteCamera> {
     })
 }
 
-/// Loads the overlay and says in one line what keeps it from drawing.
-fn check(game: Game) -> Result<Value> {
-    let embedded = check_bundle();
-    if std::env::var_os("VEYVEYTOOL_OVERLAY_DLL").is_none() {
-        embedded
-            .as_ref()
-            .map_err(|error| anyhow::anyhow!("{error:#}"))?;
-    }
-    let overlay = connect(game)?;
-    let is_rendering = wait_rendering(&overlay, RENDERS_WITHIN)?;
+/// Fails unless the game draws pictures the overlay can add to.
+pub(crate) fn ensure_rendering(overlay: &Overlay<GameMemory>) -> Result<()> {
+    let is_rendering = wait_rendering(overlay, RENDERS_WITHIN)?;
     let status = overlay.status()?;
     ensure!(
         status.frames != 0,
@@ -172,6 +165,19 @@ fn check(game: Game) -> Result<Value> {
         status.backend,
         status.frames
     );
+    Ok(())
+}
+
+/// Loads the overlay and says in one line what keeps it from drawing.
+fn check(game: Game) -> Result<Value> {
+    let embedded = check_bundle();
+    if std::env::var_os("VEYVEYTOOL_OVERLAY_DLL").is_none() {
+        embedded
+            .as_ref()
+            .map_err(|error| anyhow::anyhow!("{error:#}"))?;
+    }
+    let overlay = connect(game)?;
+    ensure_rendering(&overlay)?;
     let mut out = status_json(&overlay)?;
     out["embedded"] = json!(embedded.is_ok());
     out["foreground"] = json!(overlay.input()?.map(|input| input.foreground()));

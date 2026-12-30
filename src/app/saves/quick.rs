@@ -20,7 +20,7 @@ impl Desktop {
                         let answer = this.quick_hit(call.game, value, cx);
                         let _ = call.reply.try_send(answer);
                     } else if name == own::PANEL.name {
-                        let _ = call.reply.try_send(this.switch_panel(value, cx));
+                        this.panel_hotkey(value, Some(call.reply), cx);
                     } else if name == veyveytool_core::fights::hotkey::COMMAND {
                         this.quick_record(value, Some(call.reply), cx);
                     } else {
@@ -50,9 +50,7 @@ impl Desktop {
         if own.name == veyveytool_core::hits::COMMAND {
             let _ = self.quick_hit(game, value, cx);
         } else if own.name == own::PANEL.name {
-            if let Err(problem) = self.switch_panel(value, cx) {
-                self.set_status(problem, true);
-            }
+            self.panel_hotkey(value, None, cx);
         } else if own.name == veyveytool_core::fights::hotkey::COMMAND {
             self.quick_record(value, None, cx);
         } else {

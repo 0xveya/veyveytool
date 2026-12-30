@@ -71,6 +71,7 @@ fn a_published_frame_is_drawn_until_it_is_cleared() {
     assert_eq!(app.status().unwrap().state, DllState::Idle);
 
     let mut frame = Frame::new();
+    frame.tag = 71;
     frame
         .line([10., 10.], [100., 50.], Color(!0), 2.)
         .fill_circle([200., 200.], 20., Color(!0))
@@ -83,6 +84,7 @@ fn a_published_frame_is_drawn_until_it_is_cleared() {
     assert_eq!((status.state, status.drawn), (DllState::Drawing, 3));
     assert_eq!((status.backend, status.frames), (Backend::Dx12, 2));
     assert_eq!(status.display, [800., 600.]);
+    assert_eq!(status.drawn_tag, 71);
 
     app.clear().unwrap();
     assert_eq!(game.present(), 0);

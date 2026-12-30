@@ -11,7 +11,7 @@ use std::{
 use veyveytool_games::Game;
 use veyveytool_overlay_host::{
     GameMemory, connect,
-    overlay::{Frame, InputState, Overlay, protocol as p},
+    overlay::{Frame, InputState, Overlay, Status, protocol as p},
 };
 
 /// An unchanged layer is shown again this often. What isn't goes away, so a
@@ -117,9 +117,28 @@ impl GameOverlay {
 
     /// How big the game's picture is.
     pub fn display(&mut self) -> Option<[f32; 2]> {
-        let status = self.poll()?.status();
-        match status {
-            Ok(status) => Some(status.display).filter(|sides| sides.iter().all(|side| *side > 0.)),
+        Some(self.render_status()?.display)
+    }
+
+    /// How the drawing in the game goes, while its picture has a size.
+    pub fn render_status(&mut self) -> Option<Status> {
+        match self.poll()?.status() {
+            Ok(status)
+                if status
+                    .display
+                    .iter()
+                    .all(|side| side.is_finite() && *side > 0.) =>
+            {
+                Some(status)
+            }
+            Ok(status) => {
+                self.fail(&anyhow::anyhow!(
+                    "The game's picture has no size ({:?}, {:?})",
+                    status.backend,
+                    status.display
+                ));
+                None
+            }
             Err(error) => {
                 self.fail(&error.into());
                 None
@@ -151,7 +170,11 @@ impl GameOverlay {
                 let started = std::thread::Builder::new()
                     .name("veyveytool-overlay-load".into())
                     .spawn(move || {
-                        let _ = send.send(connect(game));
+                        let result = connect(game).and_then(|overlay| {
+                            crate::overlay::ensure_rendering(&overlay)?;
+                            Ok(overlay)
+                        });
+                        let _ = send.send(result);
                     });
                 match started {
                     Ok(_) => {
@@ -321,6 +344,16 @@ mod tests {
         world.frame.as_mut().unwrap().0.projection = Projection::Matrix(Mat4::IDENTITY);
         let both = merge(&[world, drawn(2, now)], now).unwrap();
         assert_ne!(both.projection, Projection::None);
+    }
+
+    /// The game says which panel it drew, whatever is drawn above and below.
+    #[test]
+    fn a_tag_survives_the_layers_around_it() {
+        let now = Instant::now();
+        let mut layers = [drawn(1, now), drawn(1, now), drawn(1, now)];
+        assert_eq!(merge(&layers, now).unwrap().tag, 0);
+        layers[1].frame.as_mut().unwrap().0.tag = 7;
+        assert_eq!(merge(&layers, now).unwrap().tag, 7);
     }
 
     #[test]

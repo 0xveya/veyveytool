@@ -34,6 +34,7 @@ pub struct Status {
     pub state: DllState,
     /// Primitives drawn in the last present.
     pub drawn: u32,
+    pub drawn_tag: u32,
     pub control: u32,
 }
 
@@ -163,6 +164,7 @@ impl<M: RemoteMemory> Overlay<M> {
             ],
             state: DllState::from_u32(u32_at(&head, header::DLL_STATE)),
             drawn: u32_at(&head, header::DLL_DRAWN),
+            drawn_tag: u32_at(&head, header::DRAWN_TAG),
             control: u32_at(&head, header::CONTROL),
         })
     }

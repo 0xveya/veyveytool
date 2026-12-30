@@ -66,6 +66,8 @@ pub mod header {
     /// u32 the app counts up at least once every [`super::BEAT_MS`] while it
     /// blocks input.
     pub const BEAT: usize = 60;
+    /// Last non-empty frame drawn, identified by its publisher.
+    pub const DRAWN_TAG: usize = 64;
 }
 
 /// Byte offsets in the input block (DLL → app, sequence-locked like a slot).
@@ -125,6 +127,8 @@ pub mod slot {
     pub const TTL_MS: usize = 16;
     /// u32 [`super::CameraKind`].
     pub const CAMERA: usize = 20;
+    /// Optional acknowledgement requested by the publisher.
+    pub const TAG: usize = 24;
     /// f32 × 16 row-major view-projection ([`super::CameraKind::Matrix`]).
     pub const VIEW_PROJ: usize = 32;
     /// u64 start of the remote camera's pointer chain ([`super::CameraKind::Remote`]).

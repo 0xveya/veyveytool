@@ -115,6 +115,11 @@ pub fn projection(image: &[u8]) -> Result<Projection, Invalid> {
     )
 }
 
+/// The publisher's tag on a validated frame.
+pub fn tag(image: &[u8]) -> u32 {
+    u32_at(image, slot::TAG)
+}
+
 pub fn ttl_ms(image: &[u8]) -> u32 {
     if image.len() < p::SLOT_HEADER_SIZE {
         0

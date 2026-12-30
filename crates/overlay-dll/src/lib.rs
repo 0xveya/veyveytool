@@ -483,6 +483,9 @@ impl Overlay {
         };
         write_u32(header::DLL_STATE, state.to_u32());
         write_u32(header::DLL_DRAWN, drawn);
+        if drawn > 0 {
+            write_u32(header::DRAWN_TAG, render::tag(image));
+        }
     }
 }
 
@@ -508,11 +511,12 @@ impl ImguiRenderLoop for Overlay {
     fn render(&mut self, ui: &mut Ui) {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.frames = self.frames.wrapping_add(1);
-            write_u32(header::DLL_FRAMES, self.frames);
             write_u32(header::DLL_BACKEND, self.backend.to_u32());
             let display = ui.io().display_size;
             write(header::DISPLAY, &display[0].to_le_bytes());
             write(header::DISPLAY + 4, &display[1].to_le_bytes());
+            // Last, so that whoever sees a new frame knows its size.
+            write_u32(header::DLL_FRAMES, self.frames);
             let control = read_u32(header::CONTROL);
             if control & p::CONTROL_EJECT != 0 {
                 write(header::MAGIC, &[0; 8]);

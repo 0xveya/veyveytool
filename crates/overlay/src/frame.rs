@@ -101,6 +101,8 @@ pub struct Frame {
     /// Milliseconds the DLL keeps drawing this frame without a newer one
     /// (0 = until replaced).
     pub ttl_ms: u32,
+    /// Echoed by the DLL after drawing, even when other layers share the frame.
+    pub tag: u32,
 }
 
 struct Record<'a> {
@@ -175,6 +177,9 @@ impl Frame {
     pub fn append(&mut self, other: &Self) {
         self.body.extend_from_slice(&other.body);
         self.count += other.count;
+        if other.tag != 0 {
+            self.tag = other.tag;
+        }
     }
 
     /// Bytes this frame needs in a slot.
@@ -525,6 +530,7 @@ impl Frame {
         let put = |out: &mut Vec<u8>, at: usize, b: &[u8]| out[at..at + b.len()].copy_from_slice(b);
         put(&mut out, slot::LEN, &(self.body.len() as u32).to_le_bytes());
         put(&mut out, slot::COUNT, &self.count.to_le_bytes());
+        put(&mut out, slot::TAG, &self.tag.to_le_bytes());
         put(&mut out, slot::TTL_MS, &self.ttl_ms.to_le_bytes());
         let kind = match self.projection {
             Projection::None => p::CameraKind::None,

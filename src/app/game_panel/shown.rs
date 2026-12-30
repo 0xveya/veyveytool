@@ -349,7 +349,7 @@ impl Desktop {
         &mut self,
         value: Option<&str>,
         cx: &mut Context<Self>,
-    ) -> Result<String, String> {
+    ) -> Result<Option<Opening>, String> {
         let page = match value.map(str::trim).unwrap_or("toggle") {
             "toggle" | "" => None,
             "practice" => Some(PRACTICE),
@@ -365,7 +365,7 @@ impl Desktop {
             && panel.is_open()
         {
             panel.close();
-            return Ok("Closed the panel".into());
+            return Ok(None);
         }
         self.start_saves(cx);
         self.game_panel.wants_saves = true;
@@ -376,10 +376,12 @@ impl Desktop {
         } else if let Some((_, panel)) = &self.game_panel.panel {
             panel.show(shown);
         }
-        if let Some((_, panel)) = &self.game_panel.panel {
-            panel.open(page);
-        }
-        Ok("Opened the panel".into())
+        let (_, panel) = self
+            .game_panel
+            .panel
+            .as_ref()
+            .ok_or("Panel did not start")?;
+        Ok(Some(panel.open(page)))
     }
 
     fn panel_event(&mut self, game: Game, event: Event<Act>, cx: &mut Context<Self>) {
