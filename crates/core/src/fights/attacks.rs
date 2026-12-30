@@ -959,7 +959,10 @@ pub(super) mod tests {
                 ..all_of(&[true; 2])
             };
             let list = list(&book, &scope, &HashMap::new(), &[]).0.remove(0);
-            let replies = list.singles.attacks[0].replies.iter();
+            let single = &list.singles.attacks[0];
+            // They attacked each time, whatever it was with.
+            assert!(single.unanswered().is_empty());
+            let replies = single.replies.iter();
             replies.map(|one| one.moves.wielded).collect::<Vec<_>>()
         };
         let one = |weapon, two_handed| Wielded::One { weapon, two_handed };

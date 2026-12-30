@@ -103,6 +103,8 @@ since your build.
   in Boss stats. Those tries are listed apart, and replays don't show them as an example.
 - "Punishes" in Boss stats leaves out those with a move that the category forbids, like a
   jumping R2 with No Jump.
+- "No punish" in Boss stats doesn't list tries that you punished with another weapon than the
+  one under Filters.
 - Boss stats knows how far the attacks of a later phase reach, so they no longer count as
   close when you were too far away for them. So far it only knew that for attacks that look
   different than in the first phase.

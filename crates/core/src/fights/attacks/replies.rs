@@ -198,19 +198,28 @@ pub(super) struct Came {
     pub listed: Option<(u32, During)>,
 }
 
-/// The replies in a fight, each with the NPC parameter and the number of the attack that it
-/// is listed under. `came` are the attacks by time, and `counts` says which rows of attacks
-/// of the player do.
+/// An attack that the player answered.
+pub(super) struct Answered {
+    /// The NPC parameter and the number that it is listed under, and where.
+    pub param: u32,
+    pub number: i32,
+    pub during: During,
+    /// `None` when that isn't in question.
+    pub reply: Option<Reply>,
+}
+
+/// The replies in a fight. `came` are the attacks by time, and `counts` says which rows of
+/// attacks of the player are in question.
 pub(super) fn replies(
     fight: &Fought,
     came: &[Came],
     recovery: &Recovery,
     bad: &Bad,
     counts: impl Fn(&Combo) -> bool,
-) -> Vec<((u32, i32), Reply)> {
+) -> Vec<Answered> {
     let story = &fight.entry.story;
     let mut found = Vec::new();
-    for combo in story.combos().filter(counts) {
+    for combo in story.combos() {
         let chain = &combo.chain;
         let before = &came[..came.partition_point(|one| one.at <= chain.at)];
         // A miss was meant for whoever attacked last.
@@ -238,11 +247,21 @@ pub(super) fn replies(
         if !since.iter().all(is_open) || !since.last().is_some_and(is_soon) {
             continue;
         }
+        let mut answered = Answered {
+            param,
+            number: during.number,
+            during: place,
+            reply: None,
+        };
+        if !counts(&combo) {
+            found.push(answered);
+            continue;
+        }
         let free = recovery.free(&combo);
         let caught = Bad::any(&bad.hit, chain.at, free + 1);
         let later = Later::new(fight, came, during);
         let (next, threat) = later.threat(fight, came, (chain.at, free));
-        let reply = Reply {
+        answered.reply = Some(Reply {
             during: place,
             thing,
             at: chain.at,
@@ -261,8 +280,8 @@ pub(super) fn replies(
                 names: combo.chain.moves,
                 wielded: combo.wielded,
             },
-        };
-        found.push(((param, during.number), reply));
+        });
+        found.push(answered);
     }
     found
 }
@@ -532,13 +551,9 @@ impl Single {
 
     /// The places of the tries that count and went without any reply.
     pub fn unanswered(&self) -> Vec<usize> {
-        let answered: BTreeSet<During> = self.replies.iter().map(|one| one.during).collect();
         let tries = self.tries.iter().enumerate();
-        let tries = tries.filter(|(_, one)| one.fair.counts());
-        tries
-            .map(|(place, _)| place)
-            .filter(|place| !answered.contains(&During::Try(*place)))
-            .collect()
+        let tries = tries.filter(|(_, one)| one.fair.counts() && !one.answered);
+        tries.map(|(place, _)| place).collect()
     }
 
     /// What the boss could have decided on after the attack for the punishes of a row, the

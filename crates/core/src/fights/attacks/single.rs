@@ -89,6 +89,9 @@ pub struct Try {
     pub fair: Fair,
     /// Whether it made the attempt fail.
     pub ended: bool,
+    /// Whether the player attacked during or after it, also with a weapon that isn't in
+    /// question.
+    pub answered: bool,
     start: Start,
 }
 
@@ -415,11 +418,15 @@ pub(super) fn singles(
             scope.filters.has_wielded(combo.wielded)
                 && until.is_some_and(|until| combo.chain.at <= until)
         };
-        for ((param, number), reply) in replies(fight, &came, &recovery, &bad, counts) {
-            let all = found.entry(param).or_default();
-            if let Some(single) = all.get_mut(&number) {
-                single.replies.push(reply);
+        for answered in replies(fight, &came, &recovery, &bad, counts) {
+            let all = found.entry(answered.param).or_default();
+            let Some(single) = all.get_mut(&answered.number) else {
+                continue;
+            };
+            if let During::Try(place) = answered.during {
+                single.tries[place].answered = true;
             }
+            single.replies.extend(answered.reply);
         }
         for param in fight.others(scope) {
             *others.entry(param).or_default() += 1;
@@ -695,6 +702,7 @@ impl Fought<'_> {
                 Fair::Clean
             },
             ended: deadly.is_some_and(|threat| threat.attack == nth),
+            answered: false,
             start: Start {
                 spot: spot.zip(story.angles.at(thing, played.at)),
                 busy: now.filter(|doing| doing.is_timed()),
