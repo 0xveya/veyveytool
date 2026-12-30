@@ -20,7 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 use windows::core::{HSTRING, Interface};
 use windows_registry::{CURRENT_USER, Key};
 
-const ICON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/veyveytool.ico"));
+pub(crate) static ICON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/veyveytool.ico"));
 
 pub fn layout() -> Result<Layout> {
     let local = dirs::data_local_dir().context("Can't find your local app data folder")?;

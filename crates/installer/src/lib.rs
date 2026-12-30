@@ -24,3 +24,15 @@ pub use setup::{Choices, Setup, Step};
 
 /// `owner/name` of the GitHub repository with the releases.
 pub const REPOSITORY: &str = "0xveya/veyveytool";
+
+/// The mascot and desktop icon. The Windows shortcut's ICO already ends in
+/// this PNG, so use those bytes instead of embedding the picture again.
+pub fn icon_png() -> &'static [u8] {
+    const PNG: &[u8] = include_bytes!("../../../assets/app-icon-256.png");
+    #[cfg(windows)]
+    {
+        &system::ICON[system::ICON.len() - PNG.len()..]
+    }
+    #[cfg(not(windows))]
+    PNG
+}

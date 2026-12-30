@@ -6,8 +6,6 @@ use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-const ICON: &[u8] = include_bytes!("../../../../assets/app-icon-256.png");
-
 pub fn layout() -> Result<Layout> {
     let home = dirs::home_dir().context("Can't find your home folder")?;
     let data = dirs::data_dir().context("Can't find your data folder")?;
@@ -26,7 +24,7 @@ pub fn register(layout: &Layout, _version: &str, _choices: Choices) -> Result<()
     let foreign = there && !owns_icon(layout);
     let entry = desktop_entry::text(&layout.executable, foreign)?;
     if !there {
-        write(&layout.icon, ICON)?;
+        write(&layout.icon, crate::icon_png())?;
     }
     let written = write(&layout.launcher, entry.as_bytes());
     if written.is_err() && !there {

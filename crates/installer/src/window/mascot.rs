@@ -7,6 +7,20 @@ use gpui_kit::*;
 use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 
+/// The app can show a custom icon. Setup always has the same picture.
+pub trait Picture {
+    fn picture(&self, radius: Pixels, grayscale: bool) -> impl Styled + IntoElement;
+}
+
+impl Picture for Arc<Image> {
+    fn picture(&self, radius: Pixels, grayscale: bool) -> impl Styled + IntoElement {
+        img(self.clone())
+            .rounded(radius)
+            .object_fit(ObjectFit::Fill)
+            .grayscale(grayscale)
+    }
+}
+
 /// Height of the part of the window the mascot has to itself.
 pub const STAGE_HEIGHT: f32 = 296.;
 const SIZE: f32 = 132.;
@@ -260,7 +274,7 @@ impl Mascot {
     }
 
     /// Draws it with everything `scale` times as large.
-    pub fn stage(&self, icon: &Arc<Image>, scale: f32) -> Div {
+    pub fn stage(&self, icon: &impl Picture, scale: f32) -> Div {
         let pose = self.pose;
         let x = pose.x + self.drawn.at;
         let size = SIZE * self.size.at.max(0.);
@@ -272,14 +286,12 @@ impl Mascot {
         let asleep = self.asleep.at.clamp(0., 1.);
         let glow = mix(0.28, 0.05, asleep);
         let at = |value: f32| px(value * scale);
-        let picture = || {
-            img(icon.clone())
+        let picture = |grayscale| {
+            icon.picture(at(30.), grayscale)
                 .absolute()
                 .top_0()
                 .left_0()
                 .size_full()
-                .rounded(at(30.))
-                .object_fit(ObjectFit::Fill)
         };
         let ground = div()
             .absolute()
@@ -308,9 +320,9 @@ impl Mascot {
                 BoxShadow::new(px(0.), at(6.), ACCENT.rgb().opacity(glow).into())
                     .blur_radius(at(70.)),
             ])
-            .child(picture().opacity(pose.opacity))
+            .child(picture(false).opacity(pose.opacity))
             .when(asleep > 0., |body| {
-                body.child(picture().grayscale(true).opacity(asleep * pose.opacity))
+                body.child(picture(true).opacity(asleep * pose.opacity))
             });
         div()
             .absolute()
