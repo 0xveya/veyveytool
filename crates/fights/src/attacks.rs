@@ -174,6 +174,8 @@ pub struct Threat {
     pub is_melee: bool,
     pub from: Ticks,
     pub until: Ticks,
+    /// When it should get to the player by what is known about its reach, or come closest.
+    pub expected: Ticks,
     pub hit: Option<Hit>,
     pub came: Came,
     /// How it passed the player, as far as that was worked out.
@@ -216,38 +218,39 @@ impl Threat {
         }
     }
 
-    /// How long after it came out it hit, if it wasn't what came out that hit but
-    /// something that it shot or left behind.
-    pub fn delay(&self) -> Option<Ticks> {
+    /// How much later than expected something that it shot or left behind hit. Negative when
+    /// it was earlier.
+    pub fn delay(&self) -> Option<i64> {
         let hit = self.hit?.at;
-        (!self.is_melee && hit > self.until + EARLY).then(|| hit - self.from)
+        (!self.is_melee).then(|| hit as i64 - self.expected as i64)
     }
 
     /// Notes what other uses told about it, unless it hit: that it can hit as far
-    /// as `metres`, and that it does so some time after it came out.
+    /// as `metres`, and how much later than expected it gets to the player.
     pub fn learn(
         &mut self,
         metres: f32,
-        delay: Option<Ticks>,
+        delay: Option<i64>,
         player: &History,
         away: impl Fn(Ticks) -> Option<f32>,
     ) {
         if self.hit.is_some() {
             return;
         }
-        // In another phase the same attack can shoot something.
-        let delay = delay.filter(|_| !self.is_melee);
-        let (at, distance, close) = match (self.came, delay) {
-            (Came::Unknown, _) => return,
-            (Came::Close { distance, .. }, Some(delay)) => {
-                let at = self.from + delay;
-                (at, away(at).or(distance), true)
-            }
-            (Came::Close { .. }, None) => return,
-            (Came::Short { at, distance }, delay) => {
-                let at = delay.map_or(at, |delay| self.from + delay);
-                let distance = delay.and_then(|_| away(at)).unwrap_or(distance);
-                (at, Some(distance), distance <= metres)
+        let delay = delay.filter(|delay| delay.unsigned_abs() > EARLIEST);
+        let at = delay.map(|delay| self.expected.saturating_add_signed(delay).max(self.from));
+        let (at, distance, close) = match (self.came, at) {
+            (Came::Unknown, _) | (Came::Close { .. }, None) => return,
+            (Came::Close { distance, .. }, Some(at)) => (at, away(at).or(distance), true),
+            (
+                Came::Short {
+                    at: closest,
+                    distance,
+                },
+                at,
+            ) => {
+                let distance = at.and_then(away).unwrap_or(distance);
+                (at.unwrap_or(closest), Some(distance), distance <= metres)
             }
         };
         if close {
@@ -486,7 +489,12 @@ fn threats(one: &Use, moves: Option<&Moves>, distances: &Track) -> Tried {
                         .map(|(part, window)| {
                             let from = begins(window.from);
                             let came = comes(window, one.thing, from, ends, distances);
+                            let expected = match came {
+                                Came::Close { at, .. } | Came::Short { at, .. } => at,
+                                Came::Unknown => from,
+                            };
                             Threat {
+                                expected,
                                 attack: place,
                                 part,
                                 from,
@@ -507,6 +515,7 @@ fn threats(one: &Use, moves: Option<&Moves>, distances: &Track) -> Tried {
                 from: played.at,
                 until: ends,
                 is_melee: false,
+                expected: played.at,
                 hit: None,
                 passing: None,
                 came: Came::Unknown,

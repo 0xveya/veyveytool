@@ -93,6 +93,9 @@ since your build.
 - What erupts later in Boss stats is a danger of its own, at the time when it goes off, even
   if you stand right at the boss when it is left behind. The mark of one of Morgott's attacks
   counted as part of the fire that comes out with it.
+- Boss stats works out when a projectile gets to you from where you stand. It took the time
+  that it usually needed before, also when you were much closer, and mixed up the attacks of
+  two phases when the later one shoots something in between.
 - Boss stats knows how far the attacks of a later phase reach, so they no longer count as
   close when you were too far away for them. So far it only knew that for attacks that look
   different than in the first phase.

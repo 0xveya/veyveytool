@@ -15,12 +15,11 @@ use std::{
     sync::Arc,
 };
 use veyveytool_fights::{
-    Ticks,
     attacks::{Came, Fight, Moves, Threat, Tried, tried},
     gaps::Stroke,
     openings::{self, Opening},
     rules::Rule,
-    uses::{Played, attack},
+    uses::Played,
 };
 
 /// What the game's files say about one form of a boss.
@@ -183,7 +182,7 @@ fn fought<'a>(book: &'a Book, forms: &HashMap<u32, Arc<Form>>) -> Vec<Fought<'a>
             }
         })
         .collect();
-    learn(&mut fights);
+    learn(&mut fights, forms);
     doubts::leave_out(&mut fights);
     fights
 }
@@ -225,18 +224,21 @@ impl Fought<'_> {
 /// Notes how far the parts of the attacks reach, going by where they hit, because
 /// the poses they are worked out from leave out how the boss moves between two
 /// frames. Notes also when something that they shoot gets to the player.
-fn learn(fights: &mut [Fought]) {
-    // The NPC parameter, the number of the attack animation and the part of it.
+fn learn(fights: &mut [Fought], forms: &HashMap<u32, Arc<Form>>) {
+    // The NPC parameter, the animation and the part of it. The same attack can have other
+    // parts in another phase.
     type Part = (u32, i32, usize);
-    // From how far away each hit, and how long after the part came out if it was
-    // something that it shot.
-    type Hits = (f32, Vec<Option<Ticks>>);
+    // From how far away it hit, and how much later than expected it did at the earliest if it
+    // is something that was shot. What stays there can hit much later than it got there.
+    type Known = (f32, Option<i64>);
     let key = |boss: Option<&u32>, attacks: &[Played], threat: &Threat| -> Option<Part> {
+        let boss = *boss?;
         let animation = attacks[threat.attack].id;
-        let animation = attack(animation).unwrap_or(animation);
-        Some((*boss?, animation, threat.part))
+        let moves = forms.get(&boss).and_then(|form| form.moves.as_ref());
+        let version = moves.and_then(|moves| moves.version(animation));
+        Some((boss, version.unwrap_or(animation), threat.part))
     };
-    let mut hits: HashMap<Part, Hits> = HashMap::new();
+    let mut known: HashMap<Part, Known> = HashMap::new();
     for fight in fights.iter() {
         for (one, tried) in fight.entry.story.uses.iter().zip(&fight.tried) {
             for threat in tried.threats.iter().filter(|one| one.hit.is_some()) {
@@ -244,7 +246,7 @@ fn learn(fights: &mut [Fought]) {
                 let Some(key) = key(boss, &tried.attacks, threat) else {
                     continue;
                 };
-                let (farthest, delays) = hits.entry(key).or_default();
+                let (farthest, soonest) = known.entry(key).or_default();
                 if let Came::Close {
                     distance: Some(distance),
                     ..
@@ -252,23 +254,16 @@ fn learn(fights: &mut [Fought]) {
                 {
                     *farthest = farthest.max(distance);
                 }
-                delays.push(threat.delay());
+                *soonest = soonest.iter().copied().chain(threat.delay()).min();
             }
         }
     }
-    let usual: HashMap<Part, (f32, Option<Ticks>)> = hits
-        .into_iter()
-        .map(|(part, (farthest, mut delays))| {
-            let middle = delays.len() / 2;
-            (part, (farthest, *delays.select_nth_unstable(middle).1))
-        })
-        .collect();
     for fight in fights {
         let story = &fight.entry.story;
         for (one, tried) in story.uses.iter().zip(&mut fight.tried) {
             let boss = fight.bosses.get(&one.thing);
             for threat in &mut tried.threats {
-                let known = key(boss, &tried.attacks, threat).and_then(|key| usual.get(&key));
+                let known = key(boss, &tried.attacks, threat).and_then(|key| known.get(&key));
                 if let Some(&(farthest, delay)) = known {
                     threat.learn(farthest, delay, &story.player, |at| {
                         story.distances.at(one.thing, at)
@@ -287,6 +282,7 @@ pub(super) mod tests {
         scope::{Company, Filters},
     };
     use veyveytool_fights::{
+        Ticks,
         attacks::Window,
         attempt::Mark,
         contact::{Contact, PLAYER},
@@ -503,6 +499,69 @@ pub(super) mod tests {
         assert_eq!(uses(Company::Any), [3, 1]);
         assert_eq!(uses(Company::Together), [1, 1]);
         assert_eq!(uses(Company::Alone), [2, 0]);
+    }
+
+    /// What a part of an attack in the last fight did, when the first boss is `metres` away in
+    /// each and plays the animation at 1 s. `hits` are the tenths of a second at which it hits.
+    fn came(
+        moves: &[(i32, Vec<Window>)],
+        fights: &[(i64, i32, Option<Ticks>)],
+        part: usize,
+    ) -> Came {
+        let fight = |&(metres, animation, hits): &(i64, i32, Option<Ticks>)| {
+            let hit = hits.map(|at| (at, Hits(1, 900)));
+            let comes = [
+                (0, Away(1, metres * 100)),
+                (10, Pick(1, 7)),
+                (10, Plays(1, animation)),
+            ];
+            comes.into_iter().chain(hit).collect::<Vec<_>>()
+        };
+        let fights: Vec<_> = fights.iter().map(fight).collect();
+        let book = book_of(&fights.iter().map(Vec::as_slice).collect::<Vec<_>>());
+        let form = Form {
+            moves: Some(Moves::new(moves.iter().cloned())),
+            ..Form::default()
+        };
+        let forms = HashMap::from([(ONE, Arc::new(form))]);
+        let (_, outcomes) = list(&book, &all_of(&vec![true; fights.len()]), &forms, &[]);
+        outcomes[&book.entries.last().unwrap().id][0].tried.threats[part].came
+    }
+
+    fn part(from: f32, is_melee: bool, reach: Vec<f32>) -> Window {
+        Window {
+            from,
+            until: from + 0.1,
+            attacks: vec![1],
+            reach,
+            is_melee,
+        }
+    }
+
+    #[test]
+    fn a_swing_says_nothing_about_the_fire_of_another_phase() {
+        let swing = |from| part(from, true, vec![3.; 4]);
+        let fire = part(1.5, false, vec![3.; 4]);
+        let moves = [
+            (3000, vec![swing(1.), swing(2.)]),
+            (1_003_000, vec![swing(1.), fire, swing(2.)]),
+        ];
+        // The second swing of the first phase hit from 8 m away.
+        let fights = [(8, 3000, Some(30)), (6, 1_003_000, None)];
+        assert!(matches!(came(&moves, &fights, 1), Came::Short { .. }));
+    }
+
+    #[test]
+    fn a_shot_takes_as_long_as_it_has_to_fly() {
+        // Ten metres a second.
+        let shot = part(1., false, (0..60).map(|step| step as f32 / 3.).collect());
+        // It should have come after 0.95 s, and did 0.25 s later than that.
+        let fights = [(10, 3000, Some(32)), (3, 3000, None)];
+        let Came::Close { at, .. } = came(&[(3000, vec![shot])], &fights, 0) else {
+            panic!("it got to them");
+        };
+        // 0.25 s to get to someone 3 m away, and that much later again.
+        assert!((24 * TENTH..=26 * TENTH).contains(&at), "{at}");
     }
 
     /// The first one goes away with health left.

@@ -252,6 +252,7 @@ mod tests {
             from: SECOND,
             until: SECOND + 3 * TENTH,
             is_melee: true,
+            expected: SECOND,
             hit: hit.then_some(crate::attacks::Hit {
                 at: SECOND,
                 damage: 1,
