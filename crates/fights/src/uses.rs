@@ -149,7 +149,7 @@ pub(crate) fn is_helpless(animation: i32) -> bool {
 pub fn uses(events: &[Timed]) -> Vec<Use> {
     struct Boss {
         thing: u32,
-        /// The last pick that no attack followed yet.
+        /// The last pick that no attack followed yet. What stops the boss ends it, too.
         picked: Option<Pick>,
         /// Where its unfinished use is in the list.
         open: Option<usize>,
@@ -187,6 +187,7 @@ pub fn uses(events: &[Timed]) -> Vec<Use> {
         if let Some(ended) = over {
             if *event == Event::Mark(Mark::Began) {
                 for boss in &mut bosses {
+                    boss.picked = None;
                     close(&mut uses, boss.open.take(), ended, Next::Cutscene);
                     boss.down = false;
                 }
@@ -225,6 +226,7 @@ pub fn uses(events: &[Timed]) -> Vec<Use> {
                     length,
                 };
                 if is_helpless(id) {
+                    boss.picked = None;
                     close(&mut uses, boss.open.take(), *at, Next::Stagger);
                     continue;
                 }
@@ -253,11 +255,13 @@ pub fn uses(events: &[Timed]) -> Vec<Use> {
                 let boss = boss(&mut bosses, thing);
                 boss.down = down;
                 if down {
+                    boss.picked = None;
                     close(&mut uses, boss.open.take(), *at, Next::Nothing);
                 }
             }
             Event::Mark(Mark::Cutscene { on: true }) => {
                 for boss in &mut bosses {
+                    boss.picked = None;
                     close(&mut uses, boss.open.take(), *at, Next::Cutscene);
                 }
             }
@@ -364,6 +368,25 @@ mod tests {
         assert_eq!(during(&uses, 1, 4), Some(0));
         assert_eq!(during(&uses, 1, 13), Some(3), "the hit that ended it");
         assert_eq!(during(&uses, 2, 4), None);
+    }
+
+    #[test]
+    fn what_stops_a_boss_ends_the_act_that_it_picked() {
+        let act_after = |stopped: Vec<Event>| {
+            let mut all = vec![pick(1), plays(3000), pick(2)];
+            all.extend(stopped);
+            all.push(plays(3001));
+            let uses = uses(&events((0..).zip(all).collect()));
+            uses.last().unwrap().act()
+        };
+        let mark = |mark| Event::Mark(mark);
+        let down = |down| mark(Mark::Down { thing: 1, down });
+        assert_eq!(act_after(vec![plays(2000)]), Some(2));
+        assert_eq!(act_after(vec![plays(8700)]), None);
+        assert_eq!(act_after(vec![down(true), down(false)]), None);
+        assert_eq!(act_after(vec![mark(Mark::Cutscene { on: true })]), None);
+        let next_phase = vec![mark(Mark::Ended), mark(Mark::Began)];
+        assert_eq!(act_after(next_phase), None);
     }
 
     #[test]
