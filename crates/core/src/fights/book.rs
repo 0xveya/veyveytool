@@ -637,6 +637,12 @@ pub fn load(
                 }
                 _ => None,
             };
+            // Older rules can have been wrong.
+            let is_measured = attempt.passed_by == Some(gaps::VERSION);
+            let passed = match is_measured {
+                true => &attempt.passed[..],
+                false => &[],
+            };
             let mut entry = Entry {
                 id: attempt.id,
                 number: attempt.number,
@@ -651,9 +657,8 @@ pub fn load(
                     by: Vec::new(),
                     failed,
                 },
-                strokes: Arc::new(Stroke::all(&attempt.passed, &story.events)),
-                is_unmeasured: attempt.movement.is_some()
-                    && attempt.passed_by != Some(gaps::VERSION),
+                strokes: Arc::new(Stroke::all(passed, &story.events)),
+                is_unmeasured: attempt.movement.is_some() && !is_measured,
                 story,
                 movement: attempt.movement,
             };
@@ -999,7 +1004,10 @@ mod tests {
         attacks::{self, Form},
         scope::Scope,
     };
-    use veyveytool_fights::attacks::{Moves, Window};
+    use veyveytool_fights::{
+        attacks::{Moves, Window},
+        gaps::Passed,
+    };
 
     /// An invented week of fights has to read like a real one.
     #[test]
@@ -1061,6 +1069,30 @@ mod tests {
         let last = book.entries.last().unwrap().id;
         let without = load(&fights, "elden-ring", None, Some(last), Some(&book)).unwrap();
         assert_eq!(without.entries, book.entries[..book.entries.len() - 1]);
+    }
+
+    #[test]
+    fn distances_count_once_they_are_worked_out_by_the_newest_rules() {
+        let folder = tempfile::tempdir().unwrap();
+        let fights = Fights::open(folder.path()).unwrap();
+        super::super::sample::invent(&fights, 1_800_000_000_000).unwrap();
+        let load = || load(&fights, "elden-ring", None, None, None).unwrap();
+        let id = load().entries[0].id;
+        let swing = Passed {
+            thing: 1,
+            from: 10,
+            until: 20,
+            animation: 3000,
+            attack: 100,
+            gap: Some(0.5),
+            gap_to_all: 0.5,
+            gap_undodged: 0.5,
+            angle: 0.,
+        };
+        for (version, count) in [(gaps::VERSION, 1), (gaps::VERSION - 1, 0)] {
+            fights.save_passed(id, version, vec![swing]).unwrap();
+            assert_eq!(load().entries[0].strokes.len(), count);
+        }
     }
 
     #[test]
