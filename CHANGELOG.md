@@ -4,7 +4,10 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
-## Unreleased
+## 0.7.2 — 2026-12-30
+
+Everything in this version is by [sarowish](https://github.com/sarowish), who
+also makes [bawa](https://github.com/sarowish/bawa).
 
 ### Added
 
