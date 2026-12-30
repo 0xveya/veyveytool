@@ -143,8 +143,9 @@ impl Text {
         let key = (glyph.font, glyph.id, (size * scale).to_bits(), place);
         let fonts = &mut self.fonts;
         let mask = self.masks.entry(key).or_insert_with(|| {
-            // GPUI takes the scale into account twice.
-            let right = f32::from(place) / PLACES / scale;
+            // GPUI takes the scale into account twice, but not on Windows.
+            let twice = if cfg!(windows) { 1. } else { scale };
+            let right = f32::from(place) / PLACES / twice;
             Rc::new(fonts.mask(glyph.font, glyph.id, size * scale, right))
         });
         mask.clone()
