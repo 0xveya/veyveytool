@@ -54,6 +54,11 @@ since your build.
   way and didn't, in green: where you were on the map, what you did under the
   time bar, and how close it was, like "Missed you by 12 cm". The arrows go to
   the next one.
+- "Compare with Phase 2" in a replay in Boss stats shows the version of that
+  attack from the other phase as a blue boss beside the real one, going after
+  you where you were: how it moves and when it swings, and whether it would hit
+  you or by how much it'd miss. It is there for each attack that is listed once
+  per phase.
 - `veyveytool agent paths er "Fire Giant"` calculates where Elden Ring lets a
   boss and you go during its attacks, and tells how far that is from your
   fights.

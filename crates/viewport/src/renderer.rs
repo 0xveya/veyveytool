@@ -28,6 +28,8 @@ pub struct MeshPass<'a> {
     pub color: &'a [u8],
     /// NDC z, `INFINITY` where empty.
     pub depth: &'a [f32],
+    /// The color and depth of [`Ghost::scene`](super::Ghost::scene), if there is a ghost.
+    pub ghost: Option<(&'a [u8], &'a [f32])>,
 }
 
 pub struct Renderer {
@@ -104,6 +106,20 @@ impl Renderer {
     fn render(&mut self, scene: &Scene, meshes: Option<MeshPass>, effects: Option<EffectPass>) {
         self.begin(scene.overlay.background, meshes);
         let light = light_dir(scene.camera);
+        let drawn = match (meshes, &scene.overlay.ghost) {
+            (None, Some(ghost)) => {
+                let mut alone = Self::new(self.width, self.height);
+                let bare = scene.overlay.bare();
+                let ghost = ghost.scene(scene.rig, scene.camera, &bare);
+                alone.render(&ghost, None, None);
+                Some(alone)
+            }
+            _ => None,
+        };
+        let drawn = drawn
+            .as_ref()
+            .map(|alone| (&alone.color[..], &alone.depth[..]));
+        let ghost = drawn.or(meshes.and_then(|meshes| meshes.ghost));
         let mut painter = Painter {
             scene,
             vp: scene
@@ -131,6 +147,9 @@ impl Renderer {
         painter.skeleton();
         painter.dummies();
         painter.trail();
+        if let (Some(ghost), Some(picture)) = (&scene.overlay.ghost, ghost) {
+            painter.target.haunt(ghost.color, picture);
+        }
         painter.hitboxes();
         painter.blasts();
         painter.effects(effects);

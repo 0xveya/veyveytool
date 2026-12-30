@@ -5,6 +5,7 @@ use super::{
         map::Leg,
     },
     plan::legs,
+    versions::{Places, Version, Wanted},
 };
 use crate::app::{
     inspector::{Bodies, Motion},
@@ -19,7 +20,7 @@ use veyveytool_inspector::model::{
 };
 use veyveytool_simulation::{
     capsule::Capsule,
-    recorded::{Posed, posed},
+    recorded::{Posed, Weapon, posed},
 };
 use veyveytool_thumbnails::{HOT, steps};
 
@@ -53,15 +54,20 @@ pub(super) struct Scene {
     pub legs: Vec<Leg>,
     /// Has both in view while the attack goes on that it is about.
     pub camera: Camera,
+    /// What it would have been like with the other versions of that attack.
+    pub versions: Vec<Version>,
 }
+
+/// Capsules by their ends and how thick they are.
+pub(super) type LineUp = Vec<([Vec3; 2], f32)>;
 
 struct Moment {
     at: Ticks,
     bones: Arc<Vec<Mat4>>,
     root: Mat4,
-    player: Vec<([Vec3; 2], f32)>,
+    player: LineUp,
     /// What can hit, or thin lines where that will be next.
-    weapons: Vec<([Vec3; 2], f32)>,
+    weapons: LineUp,
     /// In the space of the model.
     shots: Vec<Blast>,
 }
@@ -76,6 +82,8 @@ pub(super) struct Recording<'a> {
     pub recap: &'a Recap,
     /// Whether the map follows the boss, so that other tries can be on it, too.
     pub follows: bool,
+    /// The other versions of the attack.
+    pub versions: Vec<Wanted>,
 }
 
 /// The colors that depend on the theme.
@@ -89,6 +97,17 @@ fn part(capsule: &Capsule, home: &Mat4) -> ([Vec3; 2], f32) {
         capsule.ends.map(|end| home.transform_point3(end)),
         capsule.radius,
     )
+}
+
+/// What can hit, or thin lines where that will be next.
+pub(super) fn line_up(weapons: &[Weapon], home: &Mat4) -> LineUp {
+    let shapes = weapons.iter().flat_map(|weapon| {
+        weapon.shape.iter().map(|shape| {
+            let (ends, radius) = part(shape, home);
+            (ends, if weapon.wait > 0. { LINE } else { radius })
+        })
+    });
+    shapes.collect()
 }
 
 /// Where something is on its way from `b` to `c`, which it goes through in a curve (a
@@ -260,6 +279,7 @@ impl Scene {
             shots,
             recap,
             follows,
+            versions,
         } = recorded;
         let movement = std::fs::read(file).with_context(|| format!("Read {}", file.display()))?;
         let movement = movement::read(&movement)?;
@@ -276,6 +296,15 @@ impl Scene {
         let home = home.boss.matrix().inverse();
         let shots = Shots::new(&frames, &home, &motion.model, &shots);
         let legs = legs(&frames, (&shots, &home), recap, follows);
+        let leg = legs.iter().find(|leg| leg.is_it);
+        let versions = versions.iter().filter_map(|wanted| {
+            let places = Places {
+                home: &home,
+                leg: leg?,
+            };
+            Version::new(wanted, &movement, (&fighters, motion), recap, places)
+        });
+        let versions = versions.collect();
         let mut last: Option<Arc<Vec<Mat4>>> = None;
         let moments = frames.iter().filter_map(|frame| {
             let boss = &frame.boss;
@@ -291,18 +320,12 @@ impl Scene {
                 from: shot.from.map(|from| back.transform_point3(from)),
                 ..shot
             });
-            let weapons = frame.weapons.iter().flat_map(|weapon| {
-                weapon.shape.iter().map(|shape| {
-                    let (ends, radius) = part(shape, &home);
-                    (ends, if weapon.wait > 0. { LINE } else { radius })
-                })
-            });
             Some(Moment {
                 at: frame.at,
                 bones,
                 root,
                 player: frame.player.iter().map(|one| part(one, &home)).collect(),
-                weapons: weapons.collect(),
+                weapons: line_up(&frame.weapons, &home),
                 shots: shots.collect(),
             })
         });
@@ -320,6 +343,7 @@ impl Scene {
             trail: swept(&frames, &home),
             rest: motion.rest,
             moments,
+            versions,
         })
     }
 
@@ -394,7 +418,7 @@ fn framing(moments: &[Moment], motion: &Motion, recap: &Recap, camera: Camera) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use veyveytool_simulation::{recorded::Weapon, swings::Figure as Body};
+    use veyveytool_simulation::swings::Figure as Body;
 
     #[test]
     fn a_blade_leaves_a_trail_while_it_hits_and_right_before() {

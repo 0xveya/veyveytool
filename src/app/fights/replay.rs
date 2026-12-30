@@ -21,7 +21,8 @@ use veyveytool_core::fights::attacks::{
 };
 use veyveytool_fights::{
     contact::PLAYER,
-    record::{Event, Kind, Thing},
+    movement::Movement,
+    record::{self, Kind, Thing},
 };
 use veyveytool_inspector::model::{Camera, Overlay};
 
@@ -29,9 +30,11 @@ mod combos;
 mod compare;
 mod plan;
 mod scene;
+mod versions;
 pub(super) use combos::Played;
 use compare::Compared;
 use scene::{Colors, Recording, Scene};
+use versions::Wanted;
 
 const SECOND: f32 = 10_000_000.;
 
@@ -77,7 +80,7 @@ impl Job {
         let recap = recap.context("The fight is gone")?;
         let things = self.fights.projectiles(self.which.fight)?;
         let shots = things.iter().filter_map(|timed| match timed.event {
-            Event::Thing(Thing {
+            record::Event::Thing(Thing {
                 number,
                 kind: Kind::Projectile,
                 model,
@@ -91,10 +94,34 @@ impl Job {
             shots: shots.collect(),
             recap: &recap,
             follows: self.which.last.is_some(),
+            versions: self.versions(&recap),
         };
         let bodies = (bodies, self.param);
         let scene = Scene::new(bodies, &self.motion, recorded, self.camera)?;
         Ok(Take { recap, scene })
+    }
+
+    /// The other versions of the attack that the try is about.
+    fn versions(&self, recap: &Recap) -> Vec<Wanted> {
+        let mut attacks = recap.attacks.iter();
+        let attack = attacks.find(|attack| attack.is_it && self.which.last.is_none());
+        let list = self.lists.iter().find(|list| list.param == self.param);
+        let versions = attack.zip(list).into_iter().flat_map(|(attack, list)| {
+            let versions = list.singles.others(attack.number);
+            versions.filter_map(|&(number, _)| {
+                let animation = list.singles.fullest(number);
+                let parts = list.form.moves.as_ref()?.parts(animation)?;
+                Some(Wanted {
+                    number,
+                    animation: u32::try_from(animation).ok()?,
+                    swings: (parts.iter().filter(|part| part.is_melee))
+                        .map(|part| (part.from, part.until))
+                        .collect(),
+                    shoots: parts.iter().any(|part| !part.is_melee),
+                })
+            })
+        });
+        versions.collect()
     }
 }
 
@@ -123,8 +150,14 @@ impl Replay {
         Some(time - seconds(recap.from, recap.zero))
     }
 
-    /// Puts everything but the boss on the overlay. Returns how the boss stands.
-    pub(super) fn show(&self, time: f32, overlay: &mut Overlay) -> Option<Pose> {
+    /// Puts everything but the boss on the overlay, and also what it would have done in the
+    /// version of the attack with the number `against`. Returns how the boss stands.
+    pub(super) fn show(
+        &self,
+        time: f32,
+        against: Option<i32>,
+        overlay: &mut Overlay,
+    ) -> Option<Pose> {
         let take = self.shown()?;
         let color = |color: u32| {
             let [_, r, g, b] = color.to_be_bytes();
@@ -135,7 +168,13 @@ impl Replay {
             hurt: color(BAD.get()),
         };
         let at = take.recap.from + (time * SECOND) as Ticks;
-        Some(take.scene.show(at, &take.recap, &colors, overlay))
+        let pose = take.scene.show(at, &take.recap, &colors, overlay);
+        overlay.ghost = None;
+        let mut versions = take.scene.versions.iter();
+        if let Some(version) = versions.find(|one| Some(one.number) == against) {
+            version.show(at, color(INFO.get()), &pose.root, overlay);
+        }
+        Some(pose)
     }
 
     /// What there is to say while it can't be shown.
@@ -476,8 +515,8 @@ impl Desktop {
     }
 
     /// What both did in the replayed combo, on a track that is this wide. The boss is above
-    /// the player, and below them is what they did in the try that it is compared with, or how
-    /// much time a punish left.
+    /// the player, and below them is the other version of the attack or what the player did in
+    /// the try that it is compared with, or how much time a punish left.
     pub(super) fn replay_marks(
         &self,
         (context, param): (FeatureContext, u32),
@@ -554,7 +593,20 @@ impl Desktop {
             let when = (one.from, one.until);
             did(("film-move", nth), 26., one.what, when, &TEXT);
         }
-        if let Some(other) = replay.other() {
+        if let Some(version) = self.fights.film.beside() {
+            let during = (version.during.start, version.during.end);
+            let name = match self.version_phases(param, version.number) {
+                Some(phases) => format!("{} · {phases}", names.name(version.number)),
+                None => names.name_by_number(version.number),
+            };
+            let text = (&*name.clone(), name, &TEXT);
+            let section = block(("film-version", 0), 50., text, during);
+            marks.push(section.bg(INFO.alpha(0x30)).into_any_element());
+            for (from, until) in &version.blows {
+                let blow = stretch(place(*from, *until)).top(dp(50.)).h(dp(20.));
+                marks.push(blow.bg(INFO.alpha(0xb0)).into_any_element());
+            }
+        } else if let Some(other) = replay.other() {
             let at = |time: f32| recap.zero.saturating_add_signed((time * SECOND) as i64);
             for (nth, (what, from, until)) in other.moves.iter().enumerate() {
                 let when = (at(*from), at(*until));

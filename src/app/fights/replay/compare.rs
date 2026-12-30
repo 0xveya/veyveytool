@@ -27,14 +27,19 @@ impl PartialEq for Of {
     }
 }
 
+/// How far away something passed.
+pub(super) fn away(metres: f32) -> String {
+    match metres < 0.995 {
+        // No distance is known better than that, and none is nothing.
+        true => format!("{:.0} cm", (metres * 100.).max(1.)),
+        false => format!("{metres:.1} m"),
+    }
+}
+
 /// How an attack didn't hit.
 fn missed(near: Option<Near>) -> String {
     match near {
-        Some(Near::Missed(metres)) if metres < 0.995 => {
-            // No distance is known better than that, and none is nothing.
-            format!("Missed you by {:.0} cm", (metres * 100.).max(1.))
-        }
-        Some(Near::Missed(metres)) => format!("Missed you by {metres:.1} m"),
+        Some(Near::Missed(metres)) => format!("Missed you by {}", away(metres)),
         Some(Near::WentThrough) => "Went through you".into(),
         Some(Near::Unclear) => "Missed you, distance unclear".into(),
         None => "Missed you".into(),
@@ -146,7 +151,7 @@ impl FightsState {
 
 impl Desktop {
     /// How close the attack came in the try that is compared, with what goes to another one, on
-    /// a map of this width.
+    /// a map of this width. Or what the other version of the attack would have done.
     pub(in crate::app::fights) fn compared_steps(
         &self,
         width: f32,
@@ -154,6 +159,12 @@ impl Desktop {
     ) -> Option<Div> {
         /// A narrower one only has room for small letters.
         const WIDE: f32 = 190.;
+        let size = dp(if width < WIDE { 11. } else { 13. });
+        if let Some(version) = self.fights.film.beside() {
+            let about = label(version.about()?).text_size(size);
+            let about = about.text_color(INFO.rgb()).whitespace_nowrap();
+            return Some(row().px(dp(6.)).child(about));
+        }
         let replay = self.fights.film.replay.as_ref()?;
         let other = replay.other()?;
         let compared = replay.compared.as_ref()?;
@@ -169,7 +180,7 @@ impl Desktop {
         let near = other.near.filter(|near| *near != Near::Unclear);
         let name = label(missed(near))
             .id("film-other")
-            .text_size(dp(if width < WIDE { 11. } else { 13. }))
+            .text_size(size)
             .text_color(GOOD.rgb())
             .whitespace_nowrap()
             .tooltip(move |window, cx| Tooltip::new(about.clone()).build(window, cx));

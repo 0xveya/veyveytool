@@ -4,7 +4,7 @@
 //! type compendium). Dark Souls II uses morpheme: the rig from the network
 //! (`.nmb`) and compressed clips (`.nsa`) from `/morpheme4/chr/`.
 use anyhow::Result;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 pub use veyveytool_viewport::glam::{Mat4, Vec2, Vec3};
 pub use veyveytool_viewport::{
     Animation, Camera, Overlay, Renderer, Rig, View, player_polar, player_position, root_motion,
@@ -48,14 +48,14 @@ struct AnimFile {
 pub use crate::effects::{Effects, Sprite};
 pub use veyveytool_params::{Behavior, GameParams, Hit};
 use veyveytool_viewport::glam::Quat;
-pub use veyveytool_viewport::{Blast, Figure, GroundZone, HitShape, SpriteTextures, Trail};
+pub use veyveytool_viewport::{Blast, Figure, Ghost, GroundZone, HitShape, SpriteTextures, Trail};
 
 pub struct Model {
     pub rig: Rig,
     /// Mask groups shown by default: NpcParam's display mask, else a guess.
     pub default_masks: Vec<u8>,
     /// Attack params of the game and this model's behavior variation.
-    pub params: Option<(std::sync::Arc<GameParams>, i32)>,
+    pub params: Option<(Arc<GameParams>, i32)>,
     pub source: String,
     files: BTreeMap<u64, AnimFile>,
     compendiums: Vec<veyveytool_havok::Compendium>,
@@ -255,6 +255,45 @@ impl Model {
                 .push("Encounter behavior binding unavailable".into());
             return out;
         };
+        let pose = |time| {
+            let bones = self.rig.bones_at(animation, time);
+            (Arc::new(bones), root_motion(animation, time))
+        };
+        let attacker = Attacker {
+            events,
+            variation,
+            target,
+            pose: &pose,
+        };
+        let now = (time, root_motion(animation, time));
+        self.hits_at(params, attacker, now, effects, &mut out);
+        out
+    }
+
+    /// The bullets that someone who moves in their own way has out at `time`, when `root` moves
+    /// the model. They are in the space of the model.
+    pub fn shots_at(&self, attacker: Attacker, time: f32, root: Mat4) -> Vec<Blast> {
+        let mut out = Active::default();
+        if let Some((params, _)) = self.params.as_ref() {
+            self.hits_at(params, attacker, (time, root), None, &mut out);
+        }
+        out.blasts
+    }
+
+    fn hits_at(
+        &self,
+        params: &GameParams,
+        attacker: Attacker,
+        (time, root): (f32, Mat4),
+        effects: Option<&Effects>,
+        out: &mut Active,
+    ) {
+        let Attacker {
+            events,
+            variation,
+            target,
+            pose,
+        } = attacker;
         let shape = |h: &Hit, color| HitShape {
             radius: h.radius,
             dmy1: h.dmy1,
@@ -262,8 +301,7 @@ impl Model {
             color,
             launch: 0.0,
         };
-        // Where the model stands now, relative to the clip's start.
-        let now = root_motion(animation, time).inverse();
+        let now = root.inverse();
         for e in events.iter().filter(|e| e.start <= time) {
             let (judge, common) = match e.kind {
                 1 | 2 => (e.param_i32(2), false),
@@ -300,8 +338,7 @@ impl Model {
                     }
                     // Fired from the dummy as it was at the event, in the
                     // clip's space (the ground is y = 0 there).
-                    let bones = self.rig.bones_at(animation, e.start);
-                    let then = root_motion(animation, e.start);
+                    let (bones, then) = pose(e.start);
                     let facing = then.transform_vector3(Vec3::NEG_Z);
                     let target = match target {
                         Target::At(place) => place,
@@ -353,7 +390,6 @@ impl Model {
                 _ => {}
             }
         }
-        out
     }
 }
 
@@ -366,6 +402,18 @@ fn follows_dummy(event: &veyveytool_tae::Event) -> bool {
         && event
             .param_i32(3)
             .is_some_and(|how| how & 0xff == ALONG_DUMMY)
+}
+
+/// An enemy during an animation.
+#[derive(Clone, Copy)]
+pub struct Attacker<'a> {
+    pub events: &'a [veyveytool_tae::Event],
+    /// The behavior variation of the enemy, by which its events are looked up.
+    pub variation: i32,
+    pub target: Target,
+    /// Its bones at some time of the animation, and what moves the model then. The ground is
+    /// at y = 0.
+    pub pose: &'a dyn Fn(f32) -> (Arc<Vec<Mat4>>, Mat4),
 }
 
 /// Who an enemy shoots at.

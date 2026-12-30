@@ -247,6 +247,45 @@ pub fn courses(frames: &[Seen], thing: u32, events: &[Timed], files: &impl Files
     courses
 }
 
+/// The frames of an attack as if the boss had done another `animation` from its first one on,
+/// after what it did in the frame `before` that. Everything else stays as it was recorded.
+/// `None` for an animation that the files don't have.
+pub(crate) fn instead(
+    before: Option<&Seen>,
+    frames: &[Seen],
+    animation: u32,
+    files: &impl Files,
+) -> Option<Vec<Seen>> {
+    let first = frames.first()?;
+    let begins = |boss: &Figure| {
+        let playing = Playing::new(files.boss(boss.animation)?, boss.time);
+        Some(Boss::new(files.build(), boss.stand(), playing))
+    };
+    let other = |seen: &Seen, stand: Stand| Seen {
+        boss: Figure {
+            place: stand.place.with_y(seen.boss.place.y),
+            facing: stand.facing,
+            animation,
+            time: seen.boss.time,
+        },
+        ..*seen
+    };
+    let begun = other(first, first.boss.stand());
+    // What it did before fades out under the animation.
+    let before = before.filter(|before| first.at - before.at <= GAP);
+    let mut boss = match before.and_then(|before| begins(&before.boss)) {
+        Some(earlier) => earlier.play(files.boss(animation)?, first.boss.time),
+        None => begins(&begun.boss)?,
+    };
+    boss.at = first.boss.stand();
+    let later = frames.windows(2).map(|pair| {
+        let [last, now] = pair else { unreachable!() };
+        boss.step(now.boss.time, last.player.place);
+        other(now, boss.at)
+    });
+    Some([begun].into_iter().chain(later).collect())
+}
+
 /// How the player held the stick in the step to a frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Held {
@@ -779,6 +818,8 @@ mod tests {
     const REELS: u32 = 5_000;
     const ATTACKS: u32 = 3_000;
     const STAGGERS: u32 = 8_700;
+    /// Another version of the attack, in which the boss turns 4° in a frame.
+    const TURNS: u32 = 1_003_000;
     /// 0.02 s.
     const FRAME: Ticks = 200_000;
 
@@ -807,8 +848,20 @@ mod tests {
             }
         }
 
-        fn boss(&self, _: u32) -> Option<Arc<Moves>> {
-            Some(Arc::default())
+        fn boss(&self, animation: u32) -> Option<Arc<Moves>> {
+            let turns = crate::moving::During {
+                from: 0.,
+                until: 9.,
+                does: 200.,
+            };
+            let moves = match animation {
+                TURNS => Moves {
+                    turns: vec![turns],
+                    ..Moves::default()
+                },
+                _ => Moves::default(),
+            };
+            Some(Arc::new(moves))
         }
 
         fn player(&self, animation: u32) -> Option<Arc<Clip>> {
@@ -927,6 +980,28 @@ mod tests {
         near(ends(&reels, &[contact(10, BOSS, PLAYER)]), 4.);
         // Someone else's hits don't count.
         near(ends(&reels, &[contact(10, 7, PLAYER)]), 3.);
+    }
+
+    #[test]
+    fn another_version_goes_after_where_the_player_was_recorded() {
+        // They stand to its right for ten frames of the attack, and to its left after that.
+        let mut frames = fight(&[(0, STANDS), (10, ATTACKS)], &[(0, STANDS)]);
+        for (nth, seen) in frames.iter_mut().enumerate() {
+            seen.boss.place = Vec3::X * 5.;
+            seen.boss.facing = 0.;
+            let side = if nth < 20 { 1. } else { -1. };
+            seen.player.place = seen.boss.place + seen.boss.stand().turned(Vec3::X * 3. * side);
+        }
+        let (before, attack) = frames.split_at(10);
+        let other = instead(before.last(), attack, TURNS, &Still).unwrap();
+        assert_eq!(other[0].boss.stand(), attack[0].boss.stand());
+        for (nth, wanted) in [(5, 20.), (10, 40.), (15, 20.)] {
+            let turned = other[nth].boss.facing.to_degrees().abs();
+            assert!((turned - wanted).abs() < 5., "{turned} at {nth}");
+        }
+        let still = |seen: &Seen| (seen.at, seen.player, seen.boss.place, seen.boss.time);
+        assert!(other.iter().map(still).eq(attack.iter().map(still)));
+        assert!(other.iter().all(|seen| seen.boss.animation == TURNS));
     }
 
     #[test]

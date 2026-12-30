@@ -499,8 +499,15 @@ impl Frames {
             camera,
             overlay,
         };
-        match gpu.meshes(&scene, renderer.width as u32, renderer.height as u32) {
-            Ok((color, depth)) => {
+        let size = [renderer.width as u32, renderer.height as u32];
+        let bare = overlay.bare();
+        let ghost = overlay.ghost.as_ref();
+        let ghost = ghost.map(|ghost| ghost.scene(rig, camera, &bare));
+        let mut draw = |scene: &Scene| gpu.meshes(scene, size[0], size[1]);
+        let drawn =
+            draw(&scene).and_then(|model| Ok((model, ghost.as_ref().map(draw).transpose()?)));
+        match drawn {
+            Ok(((color, depth), ghost)) => {
                 let what = self.what;
                 let mut effects = |frame: &mut [u8], draws: &EffectDraws| {
                     gpu.effects(frame, draws, &overlay.sprite_textures)
@@ -514,6 +521,9 @@ impl Frames {
                 let meshes = MeshPass {
                     color: &color,
                     depth: &depth,
+                    ghost: ghost
+                        .as_ref()
+                        .map(|(color, depth)| (&color[..], &depth[..])),
                 };
                 renderer.draw_over_with(&scene, meshes, &mut effects);
                 true
@@ -537,7 +547,7 @@ mod tests {
     use crate::{Frames, Gpu};
     use std::sync::Arc;
     use veyveytool_viewport::glam::{Mat4, Vec3};
-    use veyveytool_viewport::{Camera, MeshPass, Overlay, Renderer, View};
+    use veyveytool_viewport::{Camera, Ghost, MeshPass, Overlay, Renderer, View};
 
     fn facing() -> Camera {
         let mut camera = Camera::fit((Vec3::splat(-1.0), Vec3::splat(2.0)));
@@ -623,6 +633,7 @@ mod tests {
             MeshPass {
                 color: &color,
                 depth: &depth,
+                ghost: None,
             },
         );
         let differing = cpu
@@ -637,6 +648,47 @@ mod tests {
             "{differing} of {}",
             cpu.color.len()
         );
+    }
+
+    #[test]
+    fn a_ghost_is_drawn_with_and_without_a_device() {
+        let on_gpu = || {
+            Ok(Frames {
+                gpu: Some(Gpu::new()?),
+                tried: true,
+                ..Frames::new("test")
+            })
+        };
+        let Some(mut on_gpu) = or_skip(on_gpu) else {
+            return;
+        };
+        let mut on_cpu = Frames {
+            tried: true,
+            ..Frames::new("test")
+        };
+        let (rig, camera) = (rig(vec![quad("a", 0.0)]), facing());
+        let overlay = Overlay {
+            ghost: Some(Ghost {
+                bones: Arc::default(),
+                root: Mat4::from_translation(Vec3::X),
+                color: [0, 0, 255],
+            }),
+            background: [0; 3],
+            ..overlay()
+        };
+        // Beside the model, where only the ghost is.
+        let beside = |frames: &mut Frames, is_on_gpu| {
+            let mut renderer = Renderer::new(64, 64);
+            let drawn = frames.draw(&mut renderer, &rig, &[], Mat4::IDENTITY, &camera, &overlay);
+            assert_eq!(drawn, is_on_gpu);
+            let at = camera
+                .view_proj(1.0)
+                .project_point3(Vec3::new(1.5, 1.0, 0.0));
+            pixel(&renderer.color, 64, ((at.x + 1.0) * 32.0) as usize, 32)
+        };
+        let (cpu, gpu) = (beside(&mut on_cpu, false), beside(&mut on_gpu, true));
+        assert!(cpu[0] > 0, "{cpu:?}");
+        assert!(cpu[0].abs_diff(gpu[0]) <= 3, "{cpu:?} {gpu:?}");
     }
 
     #[test]

@@ -906,6 +906,11 @@ pub(super) mod tests {
             let combos = combos.map(|one| one.attacks.iter().map(|came| came.number).collect());
             let combos: Vec<Vec<i32>> = combos.collect();
             let versions = [0, 1].map(|phase| list.singles.in_phase(3000, phase));
+            let others = [3000, 3001, 1_003_000].map(|number| {
+                let others = list.singles.others(number);
+                others.map(|(number, _)| *number).collect::<Vec<_>>()
+            });
+            assert_eq!(others, [vec![1_003_000], vec![], vec![3000]]);
             (singles, combos, versions)
         };
         let later = &plays(110, 1_003_000);

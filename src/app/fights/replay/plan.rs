@@ -76,16 +76,8 @@ fn leg(
             played = Some((frame.at, frame.boss.time));
         }
         let (last, clock) = played.unwrap_or((attack.from, 0.));
-        let inside = inside(frame);
-        let place = seen(&inside, frame.boss.place);
-        let front = frame.boss.matrix().transform_point3(Vec3::NEG_Z);
-        Step {
-            at: time(frame.at),
-            clock: clock + time(frame.at) - time(last),
-            boss: place,
-            front: seen(&inside, front) - place,
-            player: seen(&inside, frame.feet),
-        }
+        let clock = clock + time(frame.at) - time(last);
+        step(frame, &inside(frame), time(frame.at), clock)
     });
     let mut prints: Vec<Print> = Vec::new();
     let back = home.inverse();
@@ -127,7 +119,29 @@ fn leg(
         begun: attack.from,
         over: time(attack.until),
         is_it: attack.is_it,
+        there,
     })
+}
+
+/// Both in a frame. `inside` goes from the world to the map.
+fn step(frame: &Posed, inside: &Mat4, at: f32, clock: f32) -> Step {
+    let place = seen(inside, frame.boss.place);
+    let front = frame.boss.matrix().transform_point3(Vec3::NEG_Z);
+    Step {
+        at,
+        clock,
+        boss: place,
+        front: seen(inside, front) - place,
+        player: seen(inside, frame.feet),
+    }
+}
+
+impl Leg {
+    /// Both in a frame of the attack in which the boss did something else. `from` is when the
+    /// replay begins.
+    pub(super) fn step(&self, frame: &Posed, from: Ticks) -> Step {
+        step(frame, &self.there, seconds(from, frame.at), frame.boss.time)
+    }
 }
 
 #[cfg(test)]

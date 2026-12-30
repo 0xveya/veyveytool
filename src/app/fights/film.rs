@@ -61,6 +61,8 @@ pub(in crate::app) enum Change {
     GoTo(usize),
     /// Goes some tries further in what the replayed one is compared with.
     Compare(isize),
+    /// Shows the version of the attack with this number beside it, or stops that.
+    Against(i32),
     /// Shows the attack by itself again.
     Alone,
 }
@@ -72,6 +74,8 @@ pub(in crate::app) struct Film {
     pub(super) replay: Option<Replay>,
     /// The combos that are replayed, unless it's tries of one attack.
     pub(super) combos: Option<Played>,
+    /// The number of the version that is shown beside a replayed attack that has it.
+    pub(super) against: Option<i32>,
     /// What poses the boss with this name and the player in a replay.
     pub(super) bodies: Option<(String, Bodies)>,
     /// Whether they are away to read a replay.
@@ -340,6 +344,7 @@ impl Default for Film {
             reel: None,
             replay: None,
             combos: None,
+            against: None,
             bodies: None,
             is_reading: false,
             map: Map::default(),
@@ -408,6 +413,7 @@ impl Film {
         (self.at, self.start, self.length) = (0., 0., self.alone);
         self.is_held = false;
         self.stage.overlay.figures.clear();
+        self.stage.overlay.ghost = None;
         let cut = self.reel.as_ref().and_then(|reel| reel.cut.as_ref());
         if let Some(cut) = cut {
             self.stage.camera = cut.camera;
@@ -546,6 +552,7 @@ impl Desktop {
                     replay.step_other(by);
                 }
             }
+            Change::Against(number) => film.toggle_against(number),
             Change::Alone => {
                 film.leave_replay();
             }
@@ -579,6 +586,7 @@ impl Desktop {
         self.fights.compare();
         let bar = match &self.fights.film.replay {
             Some(replay) if replay.other().is_some() => BARS[2],
+            Some(_) if self.fights.film.beside().is_some() => BARS[2],
             Some(_) => BARS[1],
             None => BARS[0],
         };
@@ -607,7 +615,8 @@ impl Desktop {
         if film.replay.is_none() {
             film.length = length;
         }
-        let surface = self.film_surface((context, &motion, param), height, window, cx);
+        let size = (width - height, height);
+        let surface = self.film_surface((context, &motion, param), size, window, cx);
         let bar = match self.fights.film.replay {
             // Without the paddings, the button and the time beside it.
             Some(_) => self.time_bar(bar, self.replay_marks((context, param), width - 112.), cx),
@@ -653,7 +662,8 @@ impl Desktop {
             }
             Shown::Problem(problem) => return Some(problem),
         };
-        let surface = self.film_surface((context, &motion, param), height, window, cx);
+        let size = (width - height, height);
+        let surface = self.film_surface((context, &motion, param), size, window, cx);
         let marks = self.replay_marks((context, param), width - 112.);
         let bar = self.time_bar(bar, marks, cx);
         let map = self.combos_map(list, (height, self.fights.film.time()), cx);
@@ -695,7 +705,7 @@ impl Desktop {
     fn film_surface(
         &mut self,
         (context, motion, param): (FeatureContext, &Motion, u32),
-        height: f32,
+        (width, height): (f32, f32),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -716,10 +726,12 @@ impl Desktop {
         let is_moved = first.is_some_and(|first| film.stage.camera != first);
         let reset = is_moved.then(|| {
             let frame = Action::Fights(Edit::Film(Change::Frame));
-            let button =
-                self.icon_button("film-frame", "fullscreen", "Whole attack", frame, true, cx);
-            div().absolute().top_1().right_1().child(button.small())
+            self.icon_button("film-frame", "fullscreen", "Whole attack", frame, true, cx)
+                .small()
         });
+        let versions = self.version_buttons(context, param, width, cx);
+        let corner = row().absolute().top_1().right_1().gap_1();
+        let corner = corner.children(versions).children(reset);
         let steps = self.replay_steps((context, param), cx);
         let steps = steps.map(|steps| steps.absolute().top_1().left_2());
         let surface = backdrop(height)
@@ -729,7 +741,7 @@ impl Desktop {
             .children(picture)
             .children(problem.map(|problem| muted(problem).absolute().bottom_2().left_3()));
         let surface = Self::stage_input(surface, |this| &mut this.fights.film.stage, cx);
-        surface.children(steps).children(reset)
+        surface.children(steps).child(corner)
     }
 
     /// When each of the chosen tries hit the player, on a bar that is `length` seconds long.
@@ -949,7 +961,8 @@ impl Film {
         let pose = match &self.replay {
             Some(replay) => {
                 self.stage.hide_active();
-                replay.show(self.at.min(self.length), &mut self.stage.overlay)?
+                let at = self.at.min(self.length);
+                replay.show(at, self.against, &mut self.stage.overlay)?
             }
             None => self.alone(motion)?,
         };

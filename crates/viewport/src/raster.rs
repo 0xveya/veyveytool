@@ -1,5 +1,5 @@
 use super::renderer::Target;
-use super::{Blend, EFFECT_EXPOSURE, Quad, Texture, shade};
+use super::{Blend, EFFECT_EXPOSURE, Ghost, Quad, Texture, shade};
 use glam::{Mat4, Vec3, Vec4, Vec4Swizzles};
 
 /// How far in front of the camera things begin that reach behind it.
@@ -198,6 +198,27 @@ impl Target<'_> {
             for (value, wanted) in pixel.iter_mut().zip([b, g, r]) {
                 let now = f32::from(*value);
                 *value = (now + (wanted - now) * strength).round() as u8;
+            }
+        }
+    }
+
+    /// Mixes the picture of a ghost into each pixel in which nothing is in front of it. It is
+    /// `rgb` all over, as bright as the picture.
+    pub(super) fn haunt(&mut self, rgb: [u8; 3], (color, depth): (&[u8], &[f32])) {
+        /// How bright black and white get.
+        const BRIGHTNESS: [f32; 2] = [0.3, 1.3];
+        let pixels = self.color.chunks_exact_mut(4).zip(color.chunks_exact(4));
+        let depths = self.depth.iter().zip(depth);
+        for ((pixel, own), (there, away)) in pixels.zip(depths) {
+            if away >= there {
+                continue;
+            }
+            let light = f32::from(own[0].max(own[1]).max(own[2])) / 255.0;
+            let [dark, bright] = BRIGHTNESS;
+            let [r, g, b] = shade(rgb, dark + (bright - dark) * light);
+            for (value, wanted) in pixel.iter_mut().zip([b, g, r]) {
+                let (now, wanted) = (f32::from(*value), f32::from(wanted));
+                *value = (now + (wanted - now) * Ghost::STRENGTH).round() as u8;
             }
         }
     }

@@ -14,7 +14,7 @@ use veyveytool_core::fights::attacks::{
 use veyveytool_fights::{
     attacks::IN_THE_AIR, contact::PLAYER, movement, record::Event, uses::attack,
 };
-use veyveytool_inspector::model::{Vec2, Vec3};
+use veyveytool_inspector::model::{Mat4, Vec2, Vec3};
 use veyveytool_simulation::{
     courses::{Seen, together},
     recorded::{Arena, Marks, Span, Track, Walked, marks},
@@ -46,6 +46,8 @@ pub(super) struct Leg {
     pub over: f32,
     /// Whether the replay is about it.
     pub is_it: bool,
+    /// Goes from the world to the map, as it is seen from the one moment.
+    pub there: Mat4,
 }
 
 /// Where both were at a moment, how far to the right and how far ahead in metres.
@@ -301,6 +303,8 @@ struct Drawing {
     leg: Option<Vec<Step>>,
     /// The way of the player in a try that is compared with it.
     other: Vec<(f32, Vec2)>,
+    /// Both if the boss had done another version of the attack.
+    version: Vec<Step>,
     /// When it is.
     now: f32,
     hits: Vec<(f32, Vec2)>,
@@ -385,7 +389,7 @@ impl Brush<'_> {
     }
 
     /// The boss, which looks to the `front`.
-    fn arrow(&mut self, place: Vec2, front: Vec2) {
+    fn arrow(&mut self, place: Vec2, front: Vec2, color: Rgba) {
         let at = self.at(place);
         let front = front.normalize_or(Vec2::Y);
         let corner = |right: f32, ahead: f32| {
@@ -399,7 +403,7 @@ impl Brush<'_> {
         path.line_to(corner(-7., -7.));
         path.close();
         if let Ok(path) = path.build() {
-            self.window.paint_path(path, TEXT.rgb());
+            self.window.paint_path(path, color);
         }
     }
 
@@ -464,12 +468,21 @@ impl Brush<'_> {
             let boss: Vec<_> = leg.iter().map(|step| (step.at, step.boss)).collect();
             let own: Vec<_> = leg.iter().map(|step| (step.at, step.player)).collect();
             let faint = rgba((player << 8) | 0x40);
+            let mut version = drawing.version.iter();
+            let other: Vec<_> = version.clone().map(|step| (step.at, step.boss)).collect();
+            self.passed(&other, now, (INFO.alpha(0x40), INFO.alpha(0xc0)));
             self.passed(&boss, now, (TEXT.alpha(0x30), TEXT.alpha(0xb0)));
             self.passed(&drawing.other, now, (GOOD.alpha(0x40), GOOD.rgb()));
             self.passed(&own, now, (faint, strong(player)));
             let step = leg.iter().rfind(|step| step.at <= now);
             if let Some(step) = step.or(leg.first()) {
-                self.arrow(step.boss, step.front);
+                // It is only there during the attack.
+                let is_there = drawing.version.last().is_some_and(|last| now <= last.at);
+                let other = version.rfind(|step| step.at <= now);
+                if let Some(other) = other.filter(|_| is_there) {
+                    self.arrow(other.boss, other.front, INFO.rgb());
+                }
+                self.arrow(step.boss, step.front, TEXT.rgb());
                 let line = (dp(1.), BG.rgb());
                 let other = drawing.other.iter().rfind(|(at, _)| *at <= now);
                 if let Some((_, place)) = other {
@@ -479,7 +492,7 @@ impl Brush<'_> {
                 self.circle(step.player, dp(DOT + 1.), strong(player), line);
             }
         } else {
-            self.arrow(Vec2::ZERO, Vec2::Y);
+            self.arrow(Vec2::ZERO, Vec2::Y, TEXT.rgb());
         }
         for (ago, place) in &drawing.hits {
             self.cross(*place, *ago, *ago <= drawing.recent);
@@ -720,7 +733,10 @@ impl Desktop {
                 let legs = replay.legs();
                 if let Some(it) = legs.iter().find(|leg| leg.is_it) {
                     view = view.with(it.steps.iter().map(|step| step.player));
-                    if let Some(other) = replay.other()
+                    if let Some(version) = film.beside() {
+                        drawing.version.clone_from(&version.steps);
+                        view = view.with(version.steps.iter().map(|step| step.boss));
+                    } else if let Some(other) = replay.other()
                         && let Some(track) = film.map.track(other.attacked)
                     {
                         drawing.other = it.beside(track, other.until);
@@ -731,6 +747,7 @@ impl Desktop {
                 legs.get(later.saturating_sub(1)).and_then(|leg| {
                     if !leg.is_it {
                         drawing.other.clear();
+                        drawing.version.clear();
                     }
                     drawing.now = time;
                     drawing.leg = Some(leg.steps.clone());
@@ -968,7 +985,7 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::{Leg, Step, View};
-    use veyveytool_inspector::model::{Vec2, Vec3};
+    use veyveytool_inspector::model::{Mat4, Vec2, Vec3};
     use veyveytool_simulation::{
         courses::Seen,
         recorded::{Span, Track},
@@ -1014,6 +1031,7 @@ mod tests {
             begun: 0,
             over: 9.9,
             is_it: true,
+            there: Mat4::IDENTITY,
         };
         let beside = leg.beside(&other, 0.35);
         let times: Vec<f32> = beside.iter().map(|(at, _)| *at).collect();

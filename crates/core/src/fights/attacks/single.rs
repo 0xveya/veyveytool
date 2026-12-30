@@ -333,6 +333,9 @@ fn middle(times: &mut [(f32, f32)]) -> (f32, f32) {
 pub struct Singles {
     /// By their numbers.
     pub attacks: Vec<Single>,
+    /// The number of every version of the attacks that have several with what tells it apart,
+    /// also of those that don't come in the phase in question.
+    pub versions: Vec<(i32, Version)>,
     /// How often the player was hit by something that is none of them.
     pub others: usize,
 }
@@ -342,6 +345,12 @@ impl Singles {
     pub fn fullest(&self, number: i32) -> i32 {
         let attack = self.attacks.iter().find(|one| one.number == number);
         attack.map_or(number, Single::fullest)
+    }
+
+    /// The other versions of an attack.
+    pub fn others(&self, number: i32) -> impl Iterator<Item = &(i32, Version)> {
+        let versions = self.versions.iter();
+        versions.filter(move |(other, _)| *other != number && attack(*other) == attack(number))
     }
 
     /// The version of the attack with this number that comes in a phase.
@@ -358,12 +367,13 @@ impl Singles {
 }
 
 /// Tells the versions of each attack apart. `seen` has the phases in which each came, in all
-/// fights. Leaves out those that don't come in the phase in question.
+/// fights. Leaves out those that don't come in the phase in question, and returns all of them.
 fn tell_versions(
     attacks: &mut BTreeMap<i32, Single>,
     seen: &BTreeMap<i32, BTreeSet<usize>>,
     phase: Option<usize>,
-) {
+) -> Vec<(i32, Version)> {
+    let mut told = Vec::new();
     let mut versions: BTreeMap<Option<i32>, Vec<i32>> = BTreeMap::new();
     for number in seen.keys() {
         versions.entry(attack(*number)).or_default().push(*number);
@@ -374,16 +384,19 @@ fn tell_versions(
         let by_phase = phases.sum::<usize>() == different.len();
         for number in all {
             let phases = &seen[number];
+            let version = match by_phase {
+                true => Version::Phases(phases.iter().copied().collect()),
+                false => Version::Animation,
+            };
             if by_phase && phase.is_some_and(|phase| !phases.contains(&phase)) {
                 attacks.remove(number);
             } else if let Some(single) = attacks.get_mut(number) {
-                single.version = Some(match by_phase {
-                    true => Version::Phases(phases.iter().copied().collect()),
-                    false => Version::Animation,
-                });
+                single.version = Some(version.clone());
             }
+            told.push((*number, version));
         }
     }
+    told
 }
 
 /// Those of every form in what `scope` has and of the `known` ones, by its NPC parameter.
@@ -509,9 +522,8 @@ pub(super) fn singles(
                 attacks.insert(number, single);
             }
         }
-        if let Some(seen) = seen.get(&param) {
-            tell_versions(&mut attacks, seen, scope.phase);
-        }
+        let seen = seen.get(&param);
+        let versions = seen.map(|seen| tell_versions(&mut attacks, seen, scope.phase));
         for (number, single) in &mut attacks {
             let moves = form.and_then(|form| form.moves.as_ref());
             let mut pieces = pieces.remove(&(param, *number)).unwrap_or_default();
@@ -534,6 +546,7 @@ pub(super) fn singles(
         }
         let singles = Singles {
             attacks: attacks.into_values().collect(),
+            versions: versions.unwrap_or_default(),
             others: others.remove(&param).unwrap_or_default(),
         };
         (param, singles)

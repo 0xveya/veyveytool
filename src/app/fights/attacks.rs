@@ -130,6 +130,13 @@ impl AttackNames {
         self.given.get(&self.named(number)).map(String::as_str)
     }
 
+    /// The name of a version that its number tells from the others, even if it isn't listed.
+    #[cfg(feature = "viewer3d")]
+    pub(super) fn name_by_number(&self, number: i32) -> String {
+        let given = self.given.get(&number).cloned();
+        given.unwrap_or_else(|| number.to_string())
+    }
+
     /// Its name, or its number.
     pub(super) fn name(&self, number: i32) -> String {
         let given = self.given(number).map(str::to_owned);
@@ -463,7 +470,7 @@ mod tests {
                     single(LATER, phase(1)),
                     single(OPENER, Some(Version::Animation)),
                 ],
-                others: 0,
+                ..Singles::default()
             },
             ..Attacks::default()
         };

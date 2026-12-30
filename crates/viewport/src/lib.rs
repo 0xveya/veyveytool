@@ -44,6 +44,8 @@ pub struct Overlay {
     pub trail: Trail,
     /// Bodies and hitboxes that aren't parts of the model.
     pub figures: Vec<Figure>,
+    /// The model once more in another pose.
+    pub ghost: Option<Ghost>,
     /// The game's own effects (Elden Ring particles), drawn as textured
     /// sprites with the textures in `sprite_textures`.
     pub sprites: Vec<Sprite>,
@@ -71,6 +73,19 @@ impl Overlay {
     fn guide_reach(&self) -> f32 {
         self.rings.last().copied().unwrap_or(8.0)
     }
+
+    /// The same model with nothing around it.
+    pub fn bare(&self) -> Self {
+        Self {
+            rings: Vec::new(),
+            front_cone: false,
+            grid: false,
+            masks: self.masks.clone(),
+            textures: self.textures,
+            effects: self.effects,
+            ..Self::default()
+        }
+    }
 }
 
 impl Default for Overlay {
@@ -88,6 +103,7 @@ impl Default for Overlay {
             blasts: Vec::new(),
             trail: Trail::default(),
             figures: Vec::new(),
+            ghost: None,
             sprites: Vec::new(),
             sprite_textures: SpriteTextures::default(),
             zones: Vec::new(),
@@ -203,6 +219,44 @@ pub struct Figure {
     pub is_solid: bool,
     /// The two ends of each capsule in the world, not the model's space, and its radius.
     pub parts: Vec<([Vec3; 2], f32)>,
+}
+
+/// The model in another pose, see-through and all in one color. What is in front of it hides
+/// it, and it hides nothing.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ghost {
+    /// Like those in [`Scene::bones`].
+    pub bones: Arc<Vec<Mat4>>,
+    pub root: Mat4,
+    pub color: [u8; 3],
+}
+
+impl Ghost {
+    /// How much of its color it has.
+    const STRENGTH: f32 = 0.6;
+
+    /// A scene with nothing but the ghost, as [`MeshPass::ghost`] needs it. `overlay` is
+    /// [`Overlay::bare`].
+    pub fn scene<'a>(
+        &'a self,
+        rig: &'a Rig,
+        camera: &'a Camera,
+        overlay: &'a Overlay,
+    ) -> Scene<'a> {
+        /// It is this many meters farther away, so that it doesn't flicker through the model
+        /// where both are at the same place.
+        const BEHIND: f32 = 0.05;
+        // The view mirrors Z.
+        let away = (camera.target - camera.eye()) * Vec3::new(1.0, 1.0, -1.0);
+        let behind = Mat4::from_translation(away.normalize_or_zero() * BEHIND);
+        Scene {
+            rig,
+            bones: &self.bones,
+            root: behind * self.root,
+            camera,
+            overlay,
+        }
+    }
 }
 
 /// The surface that something went over, tinted wherever nothing is in front of it.
@@ -432,7 +486,9 @@ pub fn shade(rgb: [u8; 3], k: f32) -> [u8; 3] {
 mod tests {
     use super::raster::row_span;
     use super::renderer::Target;
-    use super::{Camera, Flver, GroundZone, Mat4, Mesh, Overlay, Renderer, Rig, Trail, Vec3};
+    use super::{
+        Arc, Camera, Flver, Ghost, GroundZone, Mat4, Mesh, Overlay, Renderer, Rig, Trail, Vec3,
+    };
 
     /// A narrow view still shows what is at the sides of a wide one.
     #[test]
@@ -519,6 +575,56 @@ mod tests {
             renderer.color[(30 * 60 + at) * 4 + 2]
         };
         assert_eq!((red(-0.5), red(0.5)), (128, 0));
+    }
+
+    #[test]
+    fn a_ghost_shows_where_nothing_is_in_front_of_it() {
+        let mut wall = Mesh {
+            triangles: vec![[0, 1, 2], [0, 2, 3]],
+            ..Mesh::default()
+        };
+        wall.vertices.resize_with(4, Default::default);
+        let corners = [[-1.0, 0.0], [1.0, 0.0], [1.0, 2.0], [-1.0, 2.0]];
+        for (vertex, [x, y]) in wall.vertices.iter_mut().zip(corners) {
+            vertex.position = Vec3::new(x, y, 0.0);
+        }
+        let flver = Flver {
+            version: 0x20010,
+            bones: Vec::new(),
+            dummies: Vec::new(),
+            meshes: vec![wall],
+            bounds: (Vec3::splat(-1.0), Vec3::splat(2.0)),
+        };
+        let rig = Rig::new(flver, None);
+        let mut camera = Camera::fit((Vec3::splat(-1.0), Vec3::splat(1.0)));
+        camera.look_from(Vec3::new(0.0, 1.0, 9.0), Vec3::Y);
+        let mut renderer = Renderer::new(60, 60);
+        let mut middle = |ghost: Option<Vec3>| {
+            let overlay = Overlay {
+                grid: false,
+                rings: Vec::new(),
+                front_cone: false,
+                background: [0; 3],
+                model: [200, 0, 0],
+                ghost: ghost.map(|place| Ghost {
+                    bones: Arc::default(),
+                    root: Mat4::from_translation(place),
+                    color: [0, 0, 200],
+                }),
+                ..Overlay::default()
+            };
+            renderer.draw(&rig, &[], Mat4::IDENTITY, &camera, &overlay);
+            let pixel = (30 * 60 + 30) * 4;
+            [2, 0].map(|color| renderer.color[pixel + color])
+        };
+        let alone = middle(None);
+        assert_eq!(alone[1], 0);
+        // The camera is at 9 m and looks at the model from there, so this is behind it.
+        assert_eq!(middle(Some(Vec3::NEG_Z)), alone);
+        // It doesn't flicker through the model at the same place.
+        assert_eq!(middle(Some(Vec3::ZERO)), alone);
+        let [red, blue] = middle(Some(Vec3::Z));
+        assert!(blue > 0 && 0 < red && red < alone[0], "{red} {blue}");
     }
 
     /// Every pixel the full bounding-box test covers lies inside the row span.

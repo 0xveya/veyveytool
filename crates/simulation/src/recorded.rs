@@ -2,15 +2,15 @@
 use crate::{
     body::{PARTS, Protection},
     capsule::Capsule,
-    courses::{ORIGIN_STEP, Seen, together},
+    courses::{self, ORIGIN_STEP, Seen, together},
     moving::Stand,
-    swings::{self, Figure, Files, Frame, Strike, striking, turn_on, unseen},
+    swings::{self, Figure, Files, Frame, Strike, Swing, striking, turn_on, unseen},
     turning::{Turn, Turning},
 };
 use glam::{Mat4, Vec2, Vec3};
 use std::{
     collections::{HashMap, HashSet},
-    ops::RangeInclusive,
+    ops::{Range, RangeInclusive},
 };
 use veyveytool_fights::{
     Ticks,
@@ -19,6 +19,7 @@ use veyveytool_fights::{
     gaps::Passed,
     movement::{Field, Movement, Row},
     player::History,
+    uses,
 };
 
 pub(crate) fn figure(row: &Row) -> Figure {
@@ -123,6 +124,33 @@ fn wielded(strikes: &[Strike], time: f32) -> (f32, Vec<usize>) {
     next.map_or((0., Vec::new()), |next| (next - time, at(next)))
 }
 
+/// Both in a frame in which the boss is turned like this, without anyone else.
+fn pose(seen: &Seen, turns: Vec<Turn>, files: &impl Files) -> Posed {
+    let Seen {
+        at, boss, player, ..
+    } = *seen;
+    let place = boss.placed(files, &player);
+    let (wait, strikes) = wielded(files.strikes(boss.animation), boss.time);
+    let weapons = strikes.into_iter().map(|strike| {
+        let shape = files.hitboxes(boss.animation, strike, boss.time, &turns);
+        Weapon {
+            strike,
+            wait,
+            shape: shape.into_iter().map(|one| one.placed(&place)).collect(),
+        }
+    });
+    Posed {
+        at,
+        boss,
+        place,
+        weapons: weapons.collect(),
+        turns,
+        player: player.body(files),
+        feet: player.place,
+        others: Vec::new(),
+    }
+}
+
 /// Every frame from one moment until another in which someone and the player were seen.
 /// `turning` is how the boss was before the fight.
 pub fn posed(
@@ -137,47 +165,83 @@ pub fn posed(
     let frames = together(movement, thing).into_iter();
     let frames = frames.take_while(|seen| seen.at <= *during.end());
     let frames = frames.filter_map(|seen| {
-        let Seen {
-            at,
-            boss,
-            player,
-            moved,
-        } = seen;
-        let now = (at, [boss, player]);
+        let Seen { at, moved, .. } = seen;
+        let now = (at, [seen.boss, seen.player]);
         // How it is turned depends on everything before.
         turn_on(&mut turning, files, last.replace(now), now);
         if at < *during.start() {
             return None;
         }
-        let place = boss.placed(files, &player);
-        let turns = turning.turns();
-        let (wait, strikes) = wielded(files.strikes(boss.animation), boss.time);
-        let weapons = strikes.into_iter().map(|strike| {
-            let shape = files.hitboxes(boss.animation, strike, boss.time, &turns);
-            Weapon {
-                strike,
-                wait,
-                shape: shape.into_iter().map(|one| one.placed(&place)).collect(),
-            }
-        });
-        let weapons: Vec<Weapon> = weapons.collect();
         let rows = recorded.find(|frame| frame.at == at).map(|one| &one.rows);
         let others = rows.into_iter().flatten();
         let others = others.filter(|row| row.thing != thing && row.thing != PLAYER);
         Some(Posed {
-            at,
-            boss,
-            place,
-            turns,
-            weapons,
-            player: player.body(files),
-            feet: player.place,
             others: others
                 .map(|row| (row.thing, figure(row).place - moved))
                 .collect(),
+            ..pose(&seen, turning.turns(), files)
         })
     });
     frames.collect()
+}
+
+/// An attack as it would have gone if the boss had done another version of it from the same
+/// place, while the player did the same.
+#[derive(Clone, Debug)]
+pub struct Instead {
+    pub frames: Vec<Posed>,
+    /// How close its swings would have come to the player.
+    pub swings: Vec<Swing>,
+}
+
+/// The attack that someone did from one moment until another, with `animation` instead of its
+/// own version. `turning` is how the boss was before the fight. `None` when it wasn't seen or
+/// the files don't have that version.
+pub fn instead(
+    movement: &Movement,
+    thing: u32,
+    files: &(impl Files + courses::Files),
+    mut turning: Turning,
+    (during, animation): (Range<Ticks>, u32),
+) -> Option<Instead> {
+    let seen = together(movement, thing);
+    let number = |animation: u32| uses::attack(animation as i32);
+    let is_it = |seen: &Seen| number(seen.boss.animation) == number(animation);
+    let from = seen.partition_point(|seen| seen.at < during.start);
+    let from = from + seen[from..].iter().position(is_it)?;
+    let (before, frames) = seen.split_at(from);
+    let own = frames[0].boss.animation;
+    let goes_on = |seen: &&Seen| seen.at < during.end && seen.boss.animation == own;
+    let count = frames.iter().take_while(goes_on).count();
+    let frames = courses::instead(before.last(), &frames[..count], animation, files)?;
+
+    let both = |seen: &Seen| (seen.at, [seen.boss, seen.player]);
+    let mut last = None;
+    for seen in before {
+        turn_on(&mut turning, files, last.replace(both(seen)), both(seen));
+    }
+    let mut recorded = movement.frames.iter();
+    let safe = frames.iter().map(|seen| {
+        let mut rows = recorded.find(|frame| frame.at == seen.at)?.rows.iter();
+        let player = rows.find(|row| row.thing == PLAYER)?;
+        Some(Frame {
+            at: seen.at,
+            boss: seen.boss,
+            player: seen.player,
+            protection: Protection(player.get(Field::ActionLow)),
+            undodged: None,
+        })
+    });
+    let safe: Vec<Frame> = safe.flatten().collect();
+    let swings = swings::swings(&safe, files, turning.clone());
+    let posed = frames.iter().map(|seen| {
+        turn_on(&mut turning, files, last.replace(both(seen)), both(seen));
+        pose(seen, turning.turns(), files)
+    });
+    Some(Instead {
+        frames: posed.collect(),
+        swings,
+    })
 }
 
 /// How often a [`Track`] has a place: as often as the game has a frame of an animation.
