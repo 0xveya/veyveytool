@@ -2,32 +2,56 @@
 //! imports it with `veyveytool import`, so setup shows whatever that version
 //! knows about.
 use anyhow::{Context, Result, bail};
-use serde::Deserialize;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
+use veyveytool_json::{Value, parse};
 use veyveytool_update::output_within;
 
 /// Something to import, in the app's own words.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Offer {
     pub id: String,
     pub title: String,
     pub detail: String,
     /// What would be added, a line for each.
-    #[serde(default)]
     pub brings: Vec<String>,
     /// What is set already and only changes if it may be replaced.
-    #[serde(default)]
     pub replaces: Vec<String>,
     /// What stays behind.
-    #[serde(default)]
     pub left: Vec<String>,
     /// Whether it's one of several games that the saves could be from.
-    #[serde(default)]
     pub is_guess: bool,
+}
+
+impl Offer {
+    fn read(json: &Value) -> Result<Self> {
+        let list = |key| match json.get(key) {
+            Value::Null => Ok(Vec::new()),
+            list => texts(list).with_context(|| format!("field `{key}` isn't a list of strings")),
+        };
+        Ok(Self {
+            id: text(json, "id")?,
+            title: text(json, "title")?,
+            detail: text(json, "detail")?,
+            brings: list("brings")?,
+            replaces: list("replaces")?,
+            left: list("left")?,
+            is_guess: json.get("is_guess").is_true(),
+        })
+    }
+}
+
+fn text(json: &Value, key: &str) -> Result<String> {
+    let text = json.get(key).as_str().map(str::to_owned);
+    text.with_context(|| format!("missing field `{key}`"))
+}
+
+fn texts(json: &Value) -> Option<Vec<String>> {
+    let texts = json.as_list()?.iter();
+    texts.map(|text| Some(text.as_str()?.to_owned())).collect()
 }
 
 /// What was chosen to import.
@@ -39,14 +63,6 @@ pub struct Chosen {
     /// The files and folders that some of them were found in, if someone had
     /// to choose them.
     pub from: Vec<PathBuf>,
-}
-
-/// A line the app prints while importing.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Line {
-    Progress { done: usize, total: usize },
-    Imported { imported: String },
 }
 
 fn app(executable: &Path) -> Command {
@@ -71,7 +87,13 @@ pub fn offers(executable: &Path, from: Option<&Path>, cancel: &AtomicBool) -> Re
     if !output.status.success() {
         bail!("{}", String::from_utf8_lossy(&output.stderr).trim());
     }
-    serde_json::from_slice(&output.stdout).context("Can't read what veyveytool found")
+    read_offers(&output.stdout).context("Can't read what veyveytool found")
+}
+
+fn read_offers(json: &[u8]) -> Result<Vec<Offer>> {
+    let json = parse(json)?;
+    let offers = json.as_list().context("expected a list")?;
+    offers.iter().map(Offer::read).collect()
 }
 
 /// Imports what was chosen and returns what the app says about it.
@@ -99,9 +121,14 @@ pub fn import(
     let lines = BufReader::new(child.stdout.take().context("No output")?).lines();
     let mut said = String::new();
     for line in lines {
-        match serde_json::from_str(&line?).context("Can't read how the import goes")? {
-            Line::Progress { done, total } => progress(done, total),
-            Line::Imported { imported } => said = imported,
+        let line = parse(line?.as_bytes()).context("Can't read how the import goes")?;
+        let count = |key| usize::try_from(line.get(key).as_count()?).ok();
+        if let (Some(done), Some(total)) = (count("done"), count("total")) {
+            progress(done, total);
+        } else if let Some(imported) = line.get("imported").as_str() {
+            imported.clone_into(&mut said);
+        } else {
+            bail!("Can't read how the import goes: neither progress nor a result");
         }
     }
     let status = child.wait()?;

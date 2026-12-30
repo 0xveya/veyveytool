@@ -8805,11 +8805,11 @@ dependencies = [
  "dirs 6.0.0",
  "gpui-kit",
  "image",
- "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "veyveytool-desktop-entry",
+ "veyveytool-json",
  "veyveytool-notices",
  "veyveytool-update",
  "veyveytool-windows-resource",
@@ -8829,6 +8829,13 @@ dependencies = [
  "tokio",
  "widestring",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "veyveytool-json"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
@@ -9206,6 +9213,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "toml 1.2.2+spec-1.1.0",
+ "veyveytool-json",
  "windows-registry 0.6.1",
 ]
 

@@ -1,0 +1,13 @@
+[package]
+name = "veyveytool-json"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Reads JSON in a few kilobytes, with the errors of serde_json"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+serde_json = "1"

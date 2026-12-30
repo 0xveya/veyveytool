@@ -69,7 +69,11 @@ fn release(version: &str, base: &str, binary: bool) -> Value {
 }
 
 fn read(releases: &[Value]) -> Vec<Release> {
-    releases.iter().filter_map(Release::read).collect()
+    let read = |release: &Value| {
+        let json = veyveytool_json::parse(release.to_string().as_bytes()).unwrap();
+        Release::read(&json)
+    };
+    releases.iter().filter_map(read).collect()
 }
 
 #[test]

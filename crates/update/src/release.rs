@@ -12,13 +12,13 @@ use crate::git::non_interactive;
 use crate::lock::{InstallLock, lock_folder};
 use crate::{Provenance, Status, Step};
 use anyhow::{Context, Result, bail, ensure};
-use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::ops::ControlFlow;
 use std::path::Path;
 use std::process::{Child, Output, Stdio};
 use std::time::Duration;
+use veyveytool_json::Value;
 
 const API: &str = "https://api.github.com";
 const CHECKSUMS: &str = "SHA256SUMS";
@@ -80,13 +80,17 @@ struct Assets {
 
 impl Assets {
     fn read(json: &Value, version: &str) -> Option<Self> {
-        let assets = json.as_array()?;
-        let find = |name: &str| assets.iter().find(|asset| asset["name"] == name);
-        let address = |asset: &Value| asset["url"].as_str().map(str::to_owned);
+        let assets = json.as_list()?;
+        let find = |name: &str| {
+            assets
+                .iter()
+                .find(|asset| asset.get("name").as_str() == Some(name))
+        };
+        let address = |asset: &Value| asset.get("url").as_str().map(str::to_owned);
         let binary = find(&asset_name(version)?)?;
         Some(Self {
             binary: address(binary)?,
-            size: binary["size"].as_u64().unwrap_or_default(),
+            size: binary.get("size").as_count().unwrap_or_default(),
             sums: address(find(CHECKSUMS)?)?,
         })
     }
@@ -110,8 +114,8 @@ impl Release {
 
     /// `None` for drafts, previews and tags that aren't versions.
     fn read(json: &Value) -> Option<Self> {
-        let text = |key: &str| json[key].as_str().unwrap_or_default();
-        if json["draft"] == true || json["prerelease"] == true {
+        let text = |key: &str| json.get(key).as_str().unwrap_or_default();
+        if json.get("draft").is_true() || json.get("prerelease").is_true() {
             return None;
         }
         let version = parse_version(text("tag_name"))?;
@@ -122,7 +126,7 @@ impl Release {
             notes: changes(text("body")).to_owned(),
             downloads: None,
         };
-        release.downloads = Assets::read(&json["assets"], &release.name());
+        release.downloads = Assets::read(json.get("assets"), &release.name());
         Some(release)
     }
 }
@@ -400,8 +404,8 @@ impl<'a> Api<'a> {
                 self.base, self.repository
             );
             let body = self.get(&url, "application/vnd.github+json", None)?;
-            let json: Value = serde_json::from_slice(&body).context("Read the list of releases")?;
-            let list = json.as_array().context("Read the list of releases")?;
+            let json = veyveytool_json::parse(&body).context("Read the list of releases")?;
+            let list = json.as_list().context("Read the list of releases")?;
             releases.extend(list.iter().filter_map(Release::read));
             let complete = since.is_none_or(|since| releases.iter().any(|r| r.version <= since));
             if complete || list.len() < PER_PAGE {

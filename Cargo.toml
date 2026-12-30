@@ -152,6 +152,7 @@ members = [
     "crates/thumbnails",
     "crates/arena",
     "crates/ipc",
+    "crates/json",
     "crates/update",
     "crates/installer",
     "crates/gpu",
