@@ -14,8 +14,8 @@ pub const VIEWER: Part = Part::of::<veyveytool_inspector::model::ViewerSettings>
 
 /// All of them, for what can be set in Lua.
 pub fn parts() -> Vec<Part> {
-    #[cfg_attr(not(feature = "inspector"), allow(unused_mut))]
     let mut parts = ALL.to_vec();
+    parts.push(veyveytool_core::themes::PART);
     #[cfg(feature = "inspector")]
     parts.extend([INSTALLATIONS, BOSSES]);
     #[cfg(feature = "viewer3d")]

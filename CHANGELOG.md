@@ -13,6 +13,8 @@ since your build.
   when you save it, and a mistake is told with its line while the rest still
   works. Settings shows what comes from it with a lock and the line.
   `veyveytool config check` says what's wrong with the file.
+- Themes in `init.lua`: `vt.themes["Blood Moon"] = { base = "Rose", colors =
+  { accent = "#c0392b" } }`. They change as you save the file.
 
 ## 0.7.9 — 2026-12-31
 

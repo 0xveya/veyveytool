@@ -61,7 +61,7 @@ impl Part {
     }
 
     /// One where `fits` says what's wrong with settings that can be read.
-    const fn checked(self, fits: fn(Table) -> Result<(), String>) -> Self {
+    pub(crate) const fn checked(self, fits: fn(Table) -> Result<(), String>) -> Self {
         Self { fits, ..self }
     }
 

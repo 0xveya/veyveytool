@@ -1,8 +1,10 @@
 //! The themes to choose from: the given ones, and one's own as files in the
 //! `themes` folder, which can be edited by hand and passed on.
-use crate::{appearance, config};
+use crate::{appearance, config, settings::Part};
 use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
     time::SystemTime,
@@ -11,6 +13,51 @@ use veyveytool_theme::{Color, Role, Theme};
 
 const FOLDER: &str = "themes";
 const ENDING: &str = "toml";
+
+/// The themes in Lua, by their names.
+pub const PART: Part = Part::without_file::<BTreeMap<String, Written>>("themes").checked(check);
+
+/// A theme as it's in Lua, where the name is before it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+struct Written {
+    /// The given theme it's made from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    base: Option<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[schemars(schema_with = "veyveytool_theme::colors_by::<Role>")]
+    colors: BTreeMap<Role, Color>,
+}
+
+/// What's wrong with themes in Lua, if anything.
+fn check(themes: toml::Table) -> Result<(), String> {
+    let themes: BTreeMap<String, Written> =
+        (themes.try_into()).map_err(|error: toml::de::Error| error.message().to_owned())?;
+    let given = veyveytool_theme::given();
+    for base in themes.values().filter_map(|theme| theme.base.as_ref()) {
+        if !given.iter().any(|theme| theme.name == *base) {
+            let names: Vec<_> = given.iter().map(|theme| theme.name.as_str()).collect();
+            return Err(format!(
+                "base takes one of {}, not {base:?}",
+                names.join(", ")
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The themes in Lua.
+fn written() -> Vec<Theme> {
+    let layer = config::layer();
+    let themes = layer.part(PART.name()).cloned().unwrap_or_default();
+    let themes: BTreeMap<String, Written> = themes.try_into().unwrap_or_default();
+    let themes = themes.into_iter().map(|(name, theme)| Theme {
+        name,
+        base: theme.base,
+        colors: theme.colors,
+    });
+    themes.collect()
+}
 
 /// A theme of one's own.
 #[derive(Clone, Debug, PartialEq)]
@@ -22,6 +69,8 @@ struct Own {
 #[derive(Clone, Debug)]
 pub struct Themes {
     given: Vec<Theme>,
+    /// Those in Lua, which can't be changed here either.
+    written: Vec<Theme>,
     own: Vec<Own>,
     /// The name of the one in use.
     chosen: String,
@@ -35,6 +84,7 @@ impl Default for Themes {
         Self {
             chosen: given[0].name.clone(),
             given,
+            written: Vec::new(),
             own: Vec::new(),
             read: Vec::new(),
         }
@@ -75,6 +125,7 @@ impl Themes {
     fn load_from(folder: &Path, chosen: &str) -> (Self, Vec<String>) {
         let mut themes = Self {
             read: files(folder),
+            written: written(),
             ..Self::default()
         };
         let mut problems = Vec::new();
@@ -104,6 +155,11 @@ impl Themes {
         self.read_changes_in(&folder)
     }
 
+    /// Takes over the themes that are in Lua now.
+    pub fn read_written(&mut self) {
+        self.written = written();
+    }
+
     fn read_changes_in(&mut self, folder: &Path) -> Option<Vec<String>> {
         if files(folder) == self.read {
             return None;
@@ -114,7 +170,13 @@ impl Themes {
     }
 
     pub fn all(&self) -> impl Iterator<Item = &Theme> {
-        (self.given.iter()).chain(self.own.iter().map(|own| &own.theme))
+        let is_written = |theme: &&Theme| {
+            let mut written = self.written.iter();
+            written.any(|other| is_name(&other.name, &theme.name))
+        };
+        (self.given.iter().filter(move |theme| !is_written(theme)))
+            .chain(&self.written)
+            .chain(self.own.iter().map(|own| &own.theme))
     }
 
     pub fn get(&self, name: &str) -> Option<&Theme> {
@@ -160,8 +222,14 @@ impl Themes {
     /// Makes a theme from the one in use, and uses it.
     pub fn copy(&mut self) {
         let theme = self.current();
+        let is_written = self.written.contains(theme);
         let theme = if self.is_own() {
             theme.clone()
+        } else if is_written {
+            Theme {
+                name: format!("My {}", theme.name),
+                ..theme.clone()
+            }
         } else {
             Theme {
                 name: format!("My {}", theme.name),
@@ -277,6 +345,39 @@ mod tests {
     use super::*;
 
     const PINK: Color = Color(0xff_00ff);
+
+    #[test]
+    fn a_written_theme_is_there_and_stays_as_it_is() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut themes, _) = Themes::load_from(folder.path(), "ice");
+        themes.written = vec![Theme {
+            name: "Ice".into(),
+            base: Some("Rose".into()),
+            colors: BTreeMap::from([(Role::Accent, PINK)]),
+        }];
+        assert_eq!(themes.all().filter(|theme| theme.name == "Ice").count(), 1);
+        assert_eq!(themes.current().colors[&Role::Accent], PINK);
+        assert!(!themes.is_own());
+        themes.set(Role::Text, Some(PINK));
+        assert_eq!(themes.current().name, "My Ice");
+        assert_eq!(themes.current().base.as_deref(), Some("Rose"));
+        assert_eq!(themes.current().colors.len(), 2);
+    }
+
+    #[test]
+    fn a_written_theme_needs_a_base_that_exists() {
+        let read = |text: &str| check(toml::from_str(text).unwrap());
+        assert_eq!(
+            read("[Mine]\nbase = 'Rose'\n[Mine.colors]\ntext = '#ffffff'"),
+            Ok(())
+        );
+        assert!(
+            read("[Mine]\nbase = 'Rosy'")
+                .unwrap_err()
+                .contains("\"Rosy\"")
+        );
+        assert!(read("[Mine]\nname = 'x'").is_err());
+    }
 
     #[test]
     fn changing_a_given_theme_makes_a_copy() {

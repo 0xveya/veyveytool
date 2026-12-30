@@ -166,6 +166,8 @@ vt.appearance.theme = "Nord"
 vt.hits.apart_ms = 2000        -- `apart-ms` in hits.toml
 vt.hits_look.colors.hit = "#ff5555"
 table.insert(vt.sidebar.hidden, "map")
+
+vt.themes["Blood Moon"] = { base = "Rose", colors = { accent = "#c0392b" } }
 ```
 
 Every file is there by its name, with `_` for `-`. The app never writes what's

@@ -90,6 +90,12 @@ type Take = fn(&mut Desktop, &Layer, &mut Context<Desktop>) -> anyhow::Result<()
 
 /// For every part of the settings, by its name.
 const TAKES: &[(&str, Take)] = &[
+    // Before one of them is chosen.
+    ("themes", |this, _, cx| {
+        this.ui.look.themes.read_written();
+        colors::apply(this.ui.look.themes.current(), cx);
+        Ok(())
+    }),
     ("appearance", |this, before, cx| {
         let theme = this.ui.look.themes.current().name.clone();
         let (theme, scale) = appearance::load_again(&theme, this.ui.scale, before)?;
