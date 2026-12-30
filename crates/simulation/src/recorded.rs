@@ -11,6 +11,7 @@ use glam::{Mat4, Vec2, Vec3};
 use std::{collections::HashSet, ops::RangeInclusive};
 use veyveytool_fights::{
     Ticks,
+    attacks::EARLIEST,
     contact::PLAYER,
     gaps::Passed,
     movement::{Field, Movement, Row},
@@ -249,10 +250,10 @@ impl Track {
             }
             before = now;
         }
-        // A hit is noted a bit before the frame in which it shows.
+        // A hit is noted a bit before the frame in which it shows, which can be the first one.
         let hits = hits
             .iter()
-            .filter(|hit| (span.from..=span.over).contains(*hit));
+            .filter(|hit| (span.from.saturating_sub(EARLIEST)..=span.over).contains(*hit));
         let hits = hits.filter_map(|&hit| {
             let (_, time, place) = all.iter().find(|(at, ..)| *at >= hit)?;
             Some((hit, *time, *place))
@@ -469,7 +470,13 @@ mod tests {
         };
         // Noted right before the third frame of the attack, in which they are ahead.
         let hit = 2_900_000;
-        let track = Track::new(&frames, span, &[hit, 6_000_000]).unwrap();
+        // Another one was noted before the first frame of the attack.
+        let early = 500_000;
+        let span = Span {
+            from: 1_000_000,
+            ..span
+        };
+        let track = Track::new(&frames, span, &[early, hit, 6_000_000]).unwrap();
         let is = |place: Option<Vec2>, x: f32, y: f32| {
             assert!(
                 place.is_some_and(|place| place.distance(Vec2::new(x, y)) < 1e-4),
@@ -485,6 +492,9 @@ mod tests {
         let (time, place) = track.hit(hit).unwrap();
         assert!((time - 0.2).abs() < 1e-5);
         is(Some(place), -1., 2.);
+        let (time, place) = track.hit(early).unwrap();
+        assert_eq!(time, 0.);
+        is(Some(place), 2., 3.);
         assert_eq!(track.hit(6_000_000), None);
     }
 

@@ -12,7 +12,9 @@ use veyveytool_core::fights::attacks::{
     replies::During,
     single::Single,
 };
-use veyveytool_fights::{movement, uses::attack};
+use veyveytool_fights::{
+    attacks::IN_THE_AIR, contact::PLAYER, movement, record::Event, uses::attack,
+};
 use veyveytool_inspector::model::{Vec2, Vec3};
 use veyveytool_simulation::{
     courses::{Seen, together},
@@ -23,9 +25,7 @@ mod ground;
 use ground::Until;
 pub(super) use ground::{Ground, Print};
 
-const SECOND: Ticks = 10_000_000;
-/// How long the player is followed after an attack, as something that was shot can still fly.
-const FOLLOWED: Ticks = 5 * SECOND;
+const SECOND: f32 = 10_000_000.;
 /// How long a hit flashes, in seconds.
 const FLASH: f32 = 0.25;
 /// Hits come up to this long before the swing that they are from, in seconds.
@@ -470,7 +470,11 @@ fn rings(view: &View) -> impl Iterator<Item = f32> + use<> {
 fn tracks(entry: &Entry, file: &std::path::Path) -> anyhow::Result<Tracks> {
     let bytes = std::fs::read(file).with_context(|| format!("Read {}", file.display()))?;
     let movement = movement::read(&bytes)?;
-    let hits: Vec<Ticks> = entry.story.taken().map(|(at, _)| at).collect();
+    // A grab touches them long before it does any damage.
+    let touches = entry.story.events.iter().filter(
+        |timed| matches!(&timed.event, Event::Contact(contact) if contact.victim == PLAYER),
+    );
+    let hits: Vec<Ticks> = touches.map(|timed| timed.at).collect();
     let mut frames: HashMap<u32, Vec<Seen>> = HashMap::new();
     let mut tracks = Tracks::default();
     for one in &entry.story.uses {
@@ -488,7 +492,8 @@ fn tracks(entry: &Entry, file: &std::path::Path) -> anyhow::Result<Tracks> {
                 animation: played.id as u32,
                 from: played.at,
                 until,
-                over: until + FOLLOWED,
+                // Something that was shot can still fly.
+                over: until + IN_THE_AIR,
             };
             if let Some(track) = Track::new(frames, span, &hits) {
                 tracks.attacks.insert(played.zero(), track);
@@ -715,7 +720,7 @@ impl Desktop {
                 .map(|(nth, attacks)| (played.fight(combos, nth), attacks))
                 .collect();
             let own = all[place].1;
-            let second = |at: Ticks| (at as f64 - recap.from as f64) as f32 / SECOND as f32;
+            let second = |at: Ticks| (at as f64 - recap.from as f64) as f32 / SECOND;
             let begun = own.partition_point(|came| second(came.at) <= time);
             // What is before the first one belongs to it, and so does all after the last one.
             let nth = begun.saturating_sub(1);

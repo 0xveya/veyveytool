@@ -124,6 +124,8 @@ since your build.
   counts for what it does next in Boss stats.
 - Strats of 0.7.1 and older still lead to their fight when Boss stats now knows of an attack
   that came before the first one of the strat.
+- The map in Boss stats shows where you were in every try that hit you. Grabs were missing,
+  and so were hits right at the start of an attack and those of something that flies for long.
 - Boss stats knows how far the attacks of a later phase reach, so they no longer count as
   close when you were too far away for them. So far it only knew that for attacks that look
   different than in the first phase.

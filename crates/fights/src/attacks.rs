@@ -17,12 +17,12 @@ const SECOND: f32 = 10_000_000.;
 /// is shot is never the same part as a swing, because it can land much later.
 pub const SAME_PART: f32 = 0.4;
 /// A projectile hits at most this long after the act that shot it.
-const IN_THE_AIR: Ticks = 15 * 10_000_000;
+pub const IN_THE_AIR: Ticks = 15 * 10_000_000;
 /// A hit can be noted this much before the part that did it, because hits have
 /// the time their frame began and animations the time it ended.
 const EARLY: Ticks = 500_000;
 /// Some hits are noted even earlier, in recorded fights by up to 0.08 s.
-const EARLIEST: Ticks = 900_000;
+pub const EARLIEST: Ticks = 900_000;
 
 /// A weapon or a body doesn't hit anymore this long after its swing.
 const SWUNG: Ticks = 1_000_000;

@@ -176,6 +176,7 @@ fn swept(frames: &[Posed], home: &Mat4) -> Vec<(Ticks, [Vec3; 4])> {
 }
 
 /// Everything that was shot in one of the frames, with where it was each time.
+#[derive(Default)]
 pub(super) struct Shots {
     all: Vec<(Volume, Vec<(Ticks, Vec3)>)>,
 }
