@@ -781,7 +781,13 @@ pub(super) mod tests {
         assert_eq!(began, [0, 60, 200]);
         let uses = entry.story.uses.iter();
         let uses: Vec<_> = uses
-            .map(|one| (one.thing, entry.phase(one.at), entry.story.has_company(one)))
+            .map(|one| {
+                (
+                    one.thing,
+                    entry.phase(one.at),
+                    entry.story.has_company(one.thing, one.at),
+                )
+            })
             .collect();
         assert_eq!(uses, [(2, 0, false), (2, 1, false), (1, 2, false)]);
         assert_eq!(book.together, 1);
@@ -927,6 +933,34 @@ pub(super) mod tests {
         assert_eq!(answer(false), (45, Some(Doing::Rolling)));
         // A weapon doesn't hit that late, so the hit was from something else.
         assert_eq!(answer(true).1, Some(Doing::Walking));
+    }
+
+    #[test]
+    fn an_attack_counts_by_what_the_player_held_when_it_began() {
+        let fight = [
+            (0, Holds(100)),
+            (10, Pick(1, 7)),
+            (10, Plays(1, 3000)),
+            (15, Holds(200)),
+            (20, Plays(1, 3001)),
+            (30, Plays(1, 0)),
+        ];
+        let book = book_of(&[&fight]);
+        assert_eq!(book.entries[0].story.weapons, [100, 200]);
+        let came = |weapon| {
+            let filters = Filters {
+                weapon: Some(weapon),
+                ..Filters::default()
+            };
+            let scope = Scope {
+                filters,
+                ..all_of(&[true])
+            };
+            let list = list(&book, &scope, &HashMap::new(), &[]).0.remove(0);
+            let singles = list.singles.attacks.iter();
+            singles.map(|one| one.tries.len()).collect::<Vec<_>>()
+        };
+        assert_eq!([came(100), came(200)], [[1, 0], [0, 1]]);
     }
 
     #[test]

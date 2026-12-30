@@ -164,8 +164,8 @@ impl Story {
             marks,
             events,
         };
-        for one in &story.uses {
-            for weapon in story.held(one.at).weapons() {
+        for at in story.uses.iter().flat_map(Use::attacks).map(|one| one.at) {
+            for weapon in story.held(at).weapons() {
                 if !story.weapons.contains(&weapon) {
                     story.weapons.push(weapon);
                 }
@@ -181,10 +181,9 @@ impl Story {
         held.map_or_else(Held::default, |(_, held)| *held)
     }
 
-    /// Whether another boss was alive when one of them began this.
-    pub(super) fn has_company(&self, one: &Use) -> bool {
-        let mut others = self.alive.iter().filter(|(thing, ..)| *thing != one.thing);
-        others.any(|(_, from, until)| (*from..*until).contains(&one.at))
+    /// Whether another boss than `thing` was alive at a moment.
+    pub(super) fn has_company(&self, thing: u32, at: Ticks) -> bool {
+        self.alive_at(at).any(|other| other != thing)
     }
 
     /// The bosses that are alive at a moment.

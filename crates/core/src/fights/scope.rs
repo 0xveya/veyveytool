@@ -1,6 +1,6 @@
 //! Which of the recorded fights the numbers are about, and what in them.
 use super::book::{Book, Entry};
-use veyveytool_fights::{Ticks, record::Mode, uses::Use, weapons::Wielded};
+use veyveytool_fights::{Ticks, record::Mode, weapons::Wielded};
 
 /// What the reader leaves out. At first that is nothing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -74,15 +74,15 @@ impl Filters {
 }
 
 impl Scope {
-    /// Whether an attack of one of the fights counts.
-    pub(super) fn has(&self, place: usize, entry: &Entry, one: &Use) -> bool {
+    /// Whether what a boss began at `at` counts in one of the fights.
+    pub(super) fn has(&self, place: usize, entry: &Entry, thing: u32, at: Ticks) -> bool {
         self.fights.get(place) == Some(&true)
-            && self.filters.has_use(entry, one.at)
-            && self.phase.is_none_or(|phase| phase == entry.phase(one.at))
+            && self.filters.has_use(entry, at)
+            && self.phase.is_none_or(|phase| phase == entry.phase(at))
             && match self.company {
                 Company::Any => true,
-                Company::Together => entry.story.has_company(one),
-                Company::Alone => !entry.story.has_company(one),
+                Company::Together => entry.story.has_company(thing, at),
+                Company::Alone => !entry.story.has_company(thing, at),
             }
     }
 

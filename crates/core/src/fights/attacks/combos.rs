@@ -113,7 +113,7 @@ pub(super) fn combos(fights: &[Fought], scope: &Scope) -> HashMap<u32, Combos> {
             let Some(param) = fight.bosses.get(&one.thing) else {
                 continue;
             };
-            if tried.attacks.is_empty() || !scope.has(fight.place, entry, one) {
+            if tried.attacks.is_empty() || !scope.has(fight.place, entry, one.thing, one.at) {
                 continue;
             }
             let attacks = tried.attacks.iter().enumerate().map(|(nth, played)| {

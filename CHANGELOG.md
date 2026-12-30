@@ -105,6 +105,8 @@ since your build.
   jumping R2 with No Jump.
 - "No punish" in Boss stats doesn't list tries that you punished with another weapon than the
   one under Filters.
+- Filters in Boss stats go by what was the case when an attack began, and not the combo that
+  it is part of: which weapon you held, the phase, and whether the other boss was alive.
 - Boss stats knows how far the attacks of a later phase reach, so they no longer count as
   close when you were too far away for them. So far it only knew that for attacks that look
   different than in the first phase.

@@ -351,7 +351,6 @@ pub(super) fn singles(
             let Some(&param) = fight.bosses.get(&one.thing) else {
                 continue;
             };
-            let has = scope.has(fight.place, fight.entry, one);
             let earlier = fight.entry.story.uses[..place].iter();
             let before = earlier.rev().find(|before| before.thing == one.thing);
             let since = (before.map_or(0, |before| before.at), one.at);
@@ -372,7 +371,8 @@ pub(super) fn singles(
                     number,
                     ..Single::default()
                 });
-                let counts = has && until.is_some_and(|until| played.at <= until);
+                let counts = scope.has(fight.place, fight.entry, one.thing, played.at)
+                    && until.is_some_and(|until| played.at <= until);
                 let during = match has_come {
                     true => During::Try(single.tries.len()),
                     false => During::Broken(single.broken.len()),
