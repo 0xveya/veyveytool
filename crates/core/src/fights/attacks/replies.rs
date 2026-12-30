@@ -66,8 +66,9 @@ pub struct Reply {
     pub stance: f32,
     /// Whether something hit the player before they were free.
     pub caught: bool,
-    /// Whether they were hit or did something forbidden after the attack began and before this.
-    pub late: bool,
+    /// Whether they were hit after the attack began and before this, or did something
+    /// forbidden until its last move.
+    pub spoiled: bool,
     pub next: After,
     /// How that could hit the player.
     pub threat: Option<Threat>,
@@ -250,7 +251,8 @@ pub(super) fn replies(
             damage: combo.hit.map_or(0, |hit| hit.damage),
             stance: combo.hit.map_or(0., |hit| hit.stance),
             caught,
-            late: bad.has_any(during.at, chain.at),
+            spoiled: Bad::any(&bad.hit, during.at, chain.at)
+                || Bad::any(&bad.forbidden, during.at, chain.last + 1),
             next,
             threat,
             decided: later.decided(free),
@@ -520,7 +522,7 @@ impl Single {
 
     /// Whether a reply tells how well something works that the rules allow.
     pub fn counts(&self, reply: &Reply) -> bool {
-        !reply.late && self.during(reply.during).fair.counts()
+        !reply.spoiled && self.during(reply.during).fair.counts()
     }
 
     /// The rows of the replies that count, the most common first.
@@ -598,6 +600,8 @@ mod tests {
     use veyveytool_fights::attacks::Window;
 
     const CHARGED_R2: i32 = 30_500;
+    const JUMP: i32 = 202_020;
+    const JUMPING_R2: i32 = 33_240;
     const HURT: i32 = 5000;
     const STAGGER: i32 = 8000;
 
@@ -767,11 +771,22 @@ mod tests {
             attacked(&[&hit[..], &charged_r2(25, 35, WALK)].concat()),
             attacked(&[&[(22, Moves(ROLL))], &charged_r2(25, 35, WALK)[..]].concat()),
             attacked(&[]),
+            // The punish itself is forbidden, or how it goes on.
+            attacked(&[
+                (35, Moves(JUMP)),
+                (37, Moves(JUMPING_R2)),
+                (45, Moves(WALK)),
+            ]),
+            attacked(&[&charged_r2(35, 45, JUMPING_R2)[..], &[(55, Moves(WALK))]].concat()),
+            // A forbidden way out of it doesn't change what it did.
+            attacked(&charged_r2(25, 35, ROLL)),
         ];
-        let singles = singles(&fights, &moves(), &[Rule::NoRoll]);
+        let singles = singles(&fights, &moves(), &[Rule::NoRoll, Rule::NoJump]);
         let single = of(&singles.attacks, 3000);
-        assert_eq!(single.replies.len(), 3);
-        assert_eq!(single.punishes()[0].replies, [0]);
+        assert_eq!(single.replies.len(), 6);
+        let punishes = single.punishes();
+        assert_eq!(punishes.len(), 1);
+        assert_eq!(punishes[0].replies, [0, 5]);
         assert_eq!(single.unanswered(), [3]);
     }
 

@@ -563,7 +563,7 @@ fn find_alike(tries: &mut [Try], broken: &mut [Try]) {
 /// What makes the tries after it unfair, by when it happened.
 pub(super) struct Bad {
     /// Something forbidden that the player did.
-    forbidden: Vec<Ticks>,
+    pub forbidden: Vec<Ticks>,
     /// They were hit, one for each time in [`Story::taken`](crate::fights::book::Story::taken).
     pub hit: Vec<Ticks>,
 }
