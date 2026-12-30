@@ -1,5 +1,6 @@
 //! The setup window: one [`Page`] at a time below a mascot that acts it out.
 mod confetti;
+mod icon;
 mod mascot;
 mod motion;
 mod offers;
@@ -81,43 +82,13 @@ struct SetupWindow {
     thin: Spring,
     /// How visible the drifting confetti is.
     drift: Spring,
-    icon: Arc<RenderImage>,
+    icon: icon::Icon,
     /// Where the list of offers is scrolled to.
     scroll: ScrollHandle,
     /// Where that was in the last frame, and since when.
     scrolled: (Point<Pixels>, Instant),
     main_button: FocusHandle,
     cancel: Arc<AtomicBool>,
-}
-
-/// Setup draws one PNG. Going through GPUI's image loader would also link
-/// the decoders for animated images, SVG and the other formats the app opens.
-fn icon() -> Arc<RenderImage> {
-    use image::{DynamicImage, Frame, codecs::png::PngDecoder};
-    let bytes = veyveytool_installer::icon_png();
-    let decoder = PngDecoder::new(std::io::Cursor::new(bytes)).expect("embedded icon");
-    let mut image = DynamicImage::from_decoder(decoder)
-        .expect("embedded icon")
-        .into_rgba8();
-    // GPUI takes BGRA.
-    for pixel in image.pixels_mut() {
-        pixel.0.swap(0, 2);
-    }
-    Arc::new(RenderImage::new([Frame::new(image)]))
-}
-
-impl mascot::Picture for Arc<RenderImage> {
-    fn picture(&self, radius: Pixels, grayscale: bool) -> impl Styled + IntoElement {
-        let icon = self.clone();
-        let image = canvas(
-            |_, _, _| (),
-            move |bounds, (), window, _| {
-                let _ = window.paint_image(bounds, bounds, radius.into(), icon, 0, grayscale);
-            },
-        );
-        // A canvas doesn't apply opacity itself.
-        div().child(image.size_full())
-    }
 }
 
 /// Opens the window and returns when it is closed.
@@ -198,7 +169,7 @@ impl SetupWindow {
             filled: Spring::new(0., 13., 1.),
             thin: Spring::new(0., 17., 0.75),
             drift: Spring::new(0., 3., 1.),
-            icon: icon(),
+            icon: icon::load(),
             scroll: ScrollHandle::new(),
             scrolled: (Point::default(), now),
             main_button,

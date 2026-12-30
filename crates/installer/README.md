@@ -13,10 +13,12 @@ current user without administrator rights and removes it again.
   entry (`X-Veyveytool-Setup=true`) and icon under `$XDG_DATA_HOME`. Refuses to
   overwrite an existing installation that setup did not create, unless told to
   replace it. A failed installation puts back what was there.
-- **Window and CLI**: opens an animated GPUI setup window by default (respecting
-  reduced motion) with install, update/repair, uninstall and launch steps. Pass
-  `--silent` for unattended runs (`--open`, `--desktop-shortcut`, `--replace`, `--uninstall`);
-  hidden `--api` and `--repository` flags override GitHub for tests.
+- **Window and CLI**: opens an animated setup window by default (respecting
+  reduced motion) with install, update/repair, uninstall and launch steps. GPUI
+  draws it on Windows, the much smaller [`veyveytool-pane`](../pane) on Linux.
+  Pass `--silent` for unattended runs (`--open`, `--desktop-shortcut`,
+  `--replace`, `--uninstall`); hidden `--api` and `--repository` flags override
+  GitHub for tests.
 - **Import**: after a first installation, setup lists what the app found with
   `veyveytool import --json` (saves of other organizers, runs and hits of other
   hit counters, hotkeys, options, loadouts, graces and positions of other

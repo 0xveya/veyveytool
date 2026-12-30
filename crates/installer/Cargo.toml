@@ -18,15 +18,18 @@ veyveytool-notices = { path = "../notices" }
 anyhow = "1"
 async-channel = "2"
 dirs = "6"
-# Without the styled components and their icons, which would double the download.
-gpui-kit = { version = "0.11.0", default-features = false, features = ["x11"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
 tempfile = "3"
 veyveytool-desktop-entry = { path = "../desktop-entry" }
 veyveytool-json = { path = "../json" }
 veyveytool-update = { path = "../update" }
 
+[target.'cfg(not(windows))'.dependencies]
+veyveytool-pane = { path = "../pane" }
+
 [target.'cfg(windows)'.dependencies]
+# Without the styled components and their icons, which would double the download.
+gpui-kit = { version = "0.11.0", default-features = false }
+image = { version = "0.25", default-features = false, features = ["png"] }
 windows = { version = "0.62", features = [
     "Win32_System_Com",
     "Win32_System_Threading",

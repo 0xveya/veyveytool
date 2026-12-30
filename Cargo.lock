@@ -8811,6 +8811,7 @@ dependencies = [
  "veyveytool-desktop-entry",
  "veyveytool-json",
  "veyveytool-notices",
+ "veyveytool-pane",
  "veyveytool-update",
  "veyveytool-windows-resource",
  "windows 0.62.2",

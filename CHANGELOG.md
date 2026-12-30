@@ -6,6 +6,11 @@ since your build.
 
 ## 0.7.8 — 2026-12-31
 
+### Changed
+
+- Setup for Linux is a download of less than 1 MB instead of 18 MB, with the
+  same window. Screen readers now read its titles, buttons and errors.
+
 ## 0.7.7 — 2026-12-31
 
 ### Fixed
