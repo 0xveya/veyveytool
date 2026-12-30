@@ -1,45 +1,16 @@
 //! `veyveytool-setup`: a window that installs, updates and removes veyveytool,
 //! or the same from a script with `--silent`.
 #![cfg_attr(windows, windows_subsystem = "windows")]
+mod cli;
 mod window;
 
 use anyhow::Result;
-use clap::Parser;
+use cli::Cli;
 use std::ops::ControlFlow;
 use std::process::ExitCode;
 use std::sync::Arc;
 use veyveytool_installer::{Choices, REPOSITORY, Setup, Step};
 use veyveytool_update::GitHub;
-
-/// Installs the newest veyveytool for the current user, or updates it.
-#[derive(Parser)]
-#[command(name = "veyveytool-setup", version)]
-struct Cli {
-    /// Remove veyveytool, keeping its settings and saves.
-    #[arg(long)]
-    uninstall: bool,
-    /// Work without a window.
-    #[arg(long)]
-    silent: bool,
-    /// Open veyveytool when it is installed.
-    #[arg(long, requires = "silent", conflicts_with = "uninstall")]
-    open: bool,
-    /// Add a desktop shortcut (Windows).
-    #[arg(long, conflicts_with = "uninstall")]
-    desktop_shortcut: bool,
-    /// Replace a veyveytool that came from somewhere else.
-    #[arg(long, requires = "silent", conflicts_with = "uninstall")]
-    replace: bool,
-    /// Print the licences of the software and data in this program.
-    #[arg(long, exclusive = true)]
-    licenses: bool,
-    /// Stand-in for GitHub's API, for tests.
-    #[arg(long, hide = true)]
-    api: Option<String>,
-    /// `owner/name` of another repository, for tests.
-    #[arg(long, hide = true)]
-    repository: Option<String>,
-}
 
 impl Cli {
     fn setup(&self) -> Result<Setup> {
@@ -130,7 +101,7 @@ fn show_error(text: &str) {
 fn main() -> ExitCode {
     #[cfg(windows)]
     attach_parent_console();
-    let cli = Cli::parse();
+    let cli = Cli::from_args();
     #[cfg(windows)]
     if !cli.silent {
         std::panic::set_hook(Box::new(|panic| show_error(&panic.to_string())));
