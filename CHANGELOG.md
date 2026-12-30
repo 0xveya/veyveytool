@@ -15,6 +15,9 @@ since your build.
   `veyveytool config check` says what's wrong with the file.
 - Themes in `init.lua`: `vt.themes["Blood Moon"] = { base = "Rose", colors =
   { accent = "#c0392b" } }`. They change as you save the file.
+- Workspaces in `init.lua`, with panes in columns or from a share code:
+  `vt.workspaces.Malenia = { game = "elden-ring", panes = { { "player/stats",
+  "notes" }, { "target/target-health" } } }`. Notes you write there are kept.
 
 ## 0.7.9 — 2026-12-31
 

@@ -19,6 +19,10 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 const KIND: &str = "workspace";
 
+/// Ids from here on are given by the application, for workspaces it has from
+/// elsewhere.
+pub const GIVEN: u64 = 1 << 48;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(bound(serialize = "S: Serialize", deserialize = "S: Deserialize<'de>"))]
 pub struct CustomWorkspace<S> {
@@ -302,10 +306,9 @@ impl<S: Copy + PartialEq + Serialize + DeserializeOwned> Workspaces<S> {
     }
 
     fn next(&mut self) -> u64 {
-        self.next_id = self
-            .next_id
-            .max(self.entries.iter().map(|w| w.id).max().unwrap_or(0))
-            + 1;
+        let ids = self.entries.iter().map(|w| w.id);
+        let highest = ids.filter(|id| *id < GIVEN).max().unwrap_or(0);
+        self.next_id = self.next_id.max(highest) + 1;
         self.next_id
     }
 

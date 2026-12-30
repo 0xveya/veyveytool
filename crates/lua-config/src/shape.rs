@@ -3,6 +3,9 @@ use serde_json::{Map, Value};
 use toml::Value as Setting;
 use veyveytool_lua::mlua::{self, Lua, Table, Value as LuaValue};
 
+/// More words than these aren't listed in a message.
+const MOST_WORDS: usize = 30;
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Shape {
     Bool,
@@ -163,6 +166,9 @@ impl Shape {
             Self::Number => "a number".into(),
             Self::Text => "text".into(),
             Self::Color => "a color like \"#c0392b\"".into(),
+            Self::Word(words) if words.len() > MOST_WORDS => {
+                format!("a name like {:?}", words[0].0)
+            }
             Self::Word(words) => list(words.iter().map(|(word, _)| format!("{word:?}")).collect()),
             Self::List(_) | Self::Tuple(_) => "a list".into(),
             Self::Map(_) | Self::Fields(_) => "a table".into(),

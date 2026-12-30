@@ -2,7 +2,7 @@
 use super::*;
 use crate::settings::parts;
 use std::time::{Duration, SystemTime};
-use veyveytool_core::{appearance, config::Layer, hits as core_hits};
+use veyveytool_core::{appearance, config::Layer, custom, hits as core_hits};
 use veyveytool_lua_config::Script;
 
 pub(crate) const NAME: &str = "init.lua";
@@ -94,6 +94,10 @@ const TAKES: &[(&str, Take)] = &[
     ("themes", |this, _, cx| {
         this.ui.look.themes.read_written();
         colors::apply(this.ui.look.themes.current(), cx);
+        Ok(())
+    }),
+    ("workspaces", |this, before, cx| {
+        this.take_workspaces(before, cx);
         Ok(())
     }),
     ("appearance", |this, before, cx| {
@@ -246,6 +250,20 @@ impl Desktop {
                 self.set_status(format!("{name}: {error:#}"), true);
             }
         }
+    }
+
+    fn take_workspaces(&mut self, before: &Layer, cx: &mut Context<Self>) {
+        // They come with the stored ones otherwise.
+        if !self.persistence.stores_loaded {
+            return;
+        }
+        let store = &mut self.workspaces.store;
+        custom::written::add(store, before);
+        self.workspaces.notes.retain(|id, entry| {
+            let text = store.get(*id).map(|workspace| workspace.notes.as_str());
+            text == Some(entry.state.read(cx).value().as_ref())
+        });
+        self.save_now(saver::SaveTarget::Workspaces, cx);
     }
 
     /// That there's no theme with the name that was set, if that's so.

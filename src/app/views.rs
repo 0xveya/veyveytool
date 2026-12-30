@@ -307,18 +307,19 @@ fn workspace_menu(
     desktop: Entity<Desktop>,
     id: u64,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    // The name of one in `init.lua` is changed there.
+    let is_own = veyveytool_core::custom::written::place(id).is_none();
     move |menu, _, _| {
-        menu.item(Desktop::menu_action(
-            &desktop,
-            "Rename",
-            Action::RenameCustom(id),
-        ))
-        .item(icons::change_icon(&desktop, icons::workspace(id)))
-        .item(Desktop::menu_action(
-            &desktop,
-            "Delete",
-            Action::DeleteCustom(id),
-        ))
+        let own = |menu: PopupMenu, name, action| {
+            if is_own {
+                menu.item(Desktop::menu_action(&desktop, name, action))
+            } else {
+                menu
+            }
+        };
+        let menu = own(menu, "Rename", Action::RenameCustom(id))
+            .item(icons::change_icon(&desktop, icons::workspace(id)));
+        own(menu, "Delete", Action::DeleteCustom(id))
     }
 }
 

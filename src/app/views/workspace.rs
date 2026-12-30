@@ -334,11 +334,20 @@ impl Desktop {
         let confirming = self.workspaces.confirm_delete == Some(id);
         let scope = workspace.scope();
         let scope_text = scope.label();
-        page_header()
-            .gap_2()
-            .child(self.custom_icon_menu(id, workspace, cx))
-            .child(
-                div().w(dp(260.)).child(
+        let place = veyveytool_core::custom::written::place(id);
+        let is_own = place.is_none();
+        let name = match place {
+            Some(place) => row()
+                .id("custom-name")
+                .gap_2()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(workspace.name.clone())
+                .child(icon("lock").size(dp(14.)).text_color(MUTED.rgb()))
+                .tooltip(move |window, cx| widgets::tip(format!("Set in {place}"), window, cx))
+                .into_any_element(),
+            None => div()
+                .w(dp(260.))
+                .child(
                     self.input(
                         self.context(),
                         Field::WorkspaceName(id),
@@ -348,8 +357,13 @@ impl Desktop {
                         cx,
                     )
                     .appearance(false),
-                ),
-            )
+                )
+                .into_any_element(),
+        };
+        page_header()
+            .gap_2()
+            .child(self.custom_icon_menu(id, workspace, cx))
+            .child(name)
             .child(
                 self.button(
                     "custom-scope",
@@ -359,7 +373,7 @@ impl Desktop {
                         scope_text
                     },
                     Action::EditScope(super::super::map::ScopeTarget::Workspace(id)),
-                    true,
+                    is_own,
                     cx,
                 )
                 .ghost()
@@ -369,7 +383,9 @@ impl Desktop {
                 })
                 .tooltip("Which run, category and tags this workspace belongs to"),
             )
-            .child(self.custom_game_menu(id, workspace.game(), cx))
+            .when(is_own, |header| {
+                header.child(self.custom_game_menu(id, workspace.game(), cx))
+            })
             .child(div().flex_1())
             .child(self.custom_arrangement_menu(
                 id,
@@ -396,7 +412,7 @@ impl Desktop {
                         "Delete workspace"
                     },
                     Action::DeleteCustom(id),
-                    true,
+                    is_own,
                     cx,
                 )
                 .when(confirming, |s| s.danger()),

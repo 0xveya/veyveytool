@@ -16,6 +16,7 @@ pub const VIEWER: Part = Part::of::<veyveytool_inspector::model::ViewerSettings>
 pub fn parts() -> Vec<Part> {
     let mut parts = ALL.to_vec();
     parts.push(veyveytool_core::themes::PART);
+    parts.push(veyveytool_core::custom::written::PART);
     #[cfg(feature = "inspector")]
     parts.extend([INSTALLATIONS, BOSSES]);
     #[cfg(feature = "viewer3d")]

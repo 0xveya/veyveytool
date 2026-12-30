@@ -529,7 +529,11 @@ impl Desktop {
                     self.persistence.load_failed.insert(target);
                 };
                 match stored.custom {
-                    Ok(custom) => self.workspaces.store = custom,
+                    Ok(mut custom) => {
+                        let before = veyveytool_core::config::Layer::default();
+                        veyveytool_core::custom::written::add(&mut custom, &before);
+                        self.workspaces.store = custom;
+                    }
                     Err(error) => failed(SaveTarget::Workspaces, error),
                 }
                 match stored.presets {

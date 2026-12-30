@@ -10,6 +10,8 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use veyveytool_games::Game;
 
+pub mod written;
+
 /// Games in a stable order so slots can store a compact, `Copy` game index.
 pub const GAMES: [Game; 5] = [
     Game::DarkSouls1,
@@ -89,7 +91,10 @@ pub fn load() -> Result<Workspaces> {
 
 /// Blocks on the database; call it off the UI thread.
 pub fn save(workspaces: &Workspaces) -> Result<()> {
-    veyveytool_storage::global()?.save_list(&veyveytool_storage::WORKSPACES, workspaces)
+    veyveytool_storage::global()?.save_list(
+        &veyveytool_storage::WORKSPACES,
+        &written::without(workspaces),
+    )
 }
 
 /// Game scoping for workspaces, keyed by route ID.
