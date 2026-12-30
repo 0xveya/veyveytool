@@ -393,12 +393,21 @@ impl Desktop {
             })
             .detach();
         cx.spawn_in(window, async move |this, cx| {
+            let mut missing_overlay = false;
             // Relay build output a few times a second until the job finishes.
             let result = loop {
                 cx.background_executor()
                     .timer(std::time::Duration::from_millis(250))
                     .await;
-                if let Some(step) = receiver.try_iter().last() {
+                if let Some(step) = receiver
+                    .try_iter()
+                    .inspect(|step| {
+                        if let Step::Building { line, .. } = step {
+                            missing_overlay |= line.contains("overlay DLL not bundled");
+                        }
+                    })
+                    .last()
+                {
                     let _ = this.update_in(cx, |this, _, cx| {
                         this.updates.progress = Some(step);
                         cx.notify();
@@ -413,7 +422,11 @@ impl Desktop {
                 this.updates.progress = None;
                 match result {
                     Ok(Some(path)) => {
-                        this.updates.installed = Some(short);
+                        this.updates.installed = Some(if missing_overlay {
+                            format!("{short} without the in-game overlay")
+                        } else {
+                            short
+                        });
                         this.updates.installed_path = Some(path);
                         if automatic
                             && this.updates.config.auto_update

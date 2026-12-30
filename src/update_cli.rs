@@ -288,6 +288,7 @@ fn step_name(step: &Step) -> &'static str {
 /// Whether a line of cargo's output is worth showing: not each dependency.
 fn is_milestone(line: &str) -> bool {
     line.trim_start().starts_with("Compiling veyveytool ")
+        || line.contains("overlay DLL not bundled")
         || line.contains("Finished")
         || line.contains("error")
 }
@@ -355,6 +356,9 @@ mod tests {
     #[test]
     fn a_build_shows_its_own_crate_the_end_and_errors() {
         assert!(is_milestone("   Compiling veyveytool v0.9.0 (/repo)"));
+        assert!(is_milestone(
+            "warning: overlay DLL not bundled (in-game drawing unavailable)"
+        ));
         assert!(is_milestone("    Finished `release` profile"));
         assert!(is_milestone("error[E0308]: mismatched types"));
         assert!(!is_milestone("   Compiling veyveytool-core v0.1.0"));
