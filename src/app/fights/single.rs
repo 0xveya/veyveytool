@@ -244,11 +244,13 @@ impl FightsState {
 
     /// The act that an attack was mostly a part of.
     fn usual_act(&self, attack: &Single) -> Option<u8> {
-        let book = self.book.as_deref()?;
+        let entries = self.book.as_deref()?.numbered();
         let mut acts = [0_usize; 256];
         for one in &attack.tries {
-            let one_use = book.entries.get(one.entry)?.story.uses.get(one.place)?;
-            if let Some(act) = one_use.act() {
+            // The fight can be gone already.
+            let entry = entries.get(&one.fight);
+            let one_use = entry.and_then(|entry| entry.story.uses.get(one.place));
+            if let Some(act) = one_use.and_then(|one| one.act()) {
                 acts[usize::from(act)] += 1;
             }
         }

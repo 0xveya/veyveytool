@@ -18,8 +18,7 @@ use veyveytool_fights::{Ticks, share::Share, side::SIDES, uses::attack};
 /// All that a boss did in one use of an act.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Combo {
-    /// The place of the fight in the book, its ID, and the place of the use in its story.
-    pub entry: usize,
+    /// The number of the fight in the store, and the place of the use in its story.
     pub fight: i64,
     pub place: usize,
     /// `None` when the boss did it without picking an act.
@@ -131,7 +130,6 @@ pub(super) fn combos(fights: &[Fought], scope: &Scope) -> HashMap<u32, Combos> {
                 }
             });
             found.entry(*param).or_default().all.push(Combo {
-                entry: fight.place,
                 fight: entry.id,
                 place,
                 act: one.act(),
@@ -302,18 +300,21 @@ impl Combos {
     /// they mostly do.
     pub fn typical(&self, book: &Book, singles: &Singles, path: &Path) -> Vec<Went> {
         let went: Vec<Went> = self.went(path).collect();
-        let tried = |came: &Came, went: Went, nth: usize| -> Option<&Try> {
+        let singles = singles.attacks.iter();
+        let singles = singles.filter(|one| path.attacks.contains(&one.number));
+        let tries = singles.flat_map(|single| single.tries.iter().chain(&single.broken));
+        let tries = tries.map(|one| ((one.fight, one.place, one.nth), one));
+        let tries: HashMap<_, &Try> = tries.collect();
+        let entries = book.numbered();
+        let tried = |went: Went, nth: usize| {
             let combo = &self.all[went.combo];
-            let single = singles.attacks.iter().find(|one| one.number == came.number);
-            let mut tries = single?.tries.iter().chain(&single?.broken);
-            let of = (combo.fight, combo.place, went.nth + nth);
-            tries.find(|one| (one.fight, one.place, one.nth) == of)
+            tries.get(&(combo.fight, combo.place, went.nth + nth))
         };
         let is_clean = |went: Went| {
             let mut attacks = self.attacks(went, path).iter().enumerate();
             attacks.all(|(nth, came)| {
-                let tried = tried(came, went, nth);
-                came.hit.is_none() && tried.is_none_or(|one| one.fair.counts())
+                let is_fair = tried(went, nth).is_none_or(|one| one.fair.counts());
+                came.hit.is_none() && is_fair
             })
         };
         // Some attacks never can.
@@ -325,11 +326,14 @@ impl Combos {
         let is_whole = |went: Went| Some(count(&went)) == most;
         let did = |went: Went| -> Vec<What> {
             let attacks = self.attacks(went, path);
-            let story = &book.entries[self.all[went.combo].entry].story;
-            let (first, last) = (attacks.first(), attacks.last());
-            let during = first.zip(last).map(|(first, last)| (first.at, last.until));
-            let moves = during.map_or_else(Vec::new, |(from, until)| moves(story, from, until));
-            let moves = moves.into_iter().map(|did| did.what);
+            // It can be gone already.
+            let entry = entries.get(&self.all[went.combo].fight);
+            let (Some(entry), Some(first), Some(last)) = (entry, attacks.first(), attacks.last())
+            else {
+                return Vec::new();
+            };
+            let moves = moves(&entry.story, first.at, last.until).into_iter();
+            let moves = moves.map(|did| did.what);
             moves.filter(|what| what.doing.is_timed()).collect()
         };
         // What is wrong with each, the worse first, so that none is the best.

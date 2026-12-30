@@ -1198,7 +1198,6 @@ mod tests {
                 hit: None,
             };
             let combo = Combo {
-                entry: 0,
                 fight: 1,
                 place: 0,
                 act: Some(5),

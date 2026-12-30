@@ -66,9 +66,8 @@ pub struct Blow {
 /// One time that an attack came.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Try {
-    /// The place of the fight in the book, its ID, the place of the use in its story, and
-    /// that of the attack in [`Tried::attacks`](veyveytool_fights::attacks::Tried::attacks).
-    pub entry: usize,
+    /// The number of the fight in the store, the place of the use in its story, and that of
+    /// the attack in [`Tried::attacks`](veyveytool_fights::attacks::Tried::attacks).
     pub fight: i64,
     pub place: usize,
     pub nth: usize,
@@ -681,7 +680,6 @@ impl Fought<'_> {
         let spot = story.distances.at(thing, played.at);
         let now = story.player.at(played.at).map(|did| did.doing);
         Try {
-            entry: self.place,
             fight: self.entry.id,
             place,
             nth,

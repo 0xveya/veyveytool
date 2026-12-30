@@ -658,7 +658,7 @@ pub(super) mod tests {
         assert_eq!(known(&lists[0]), [(3000, 1, 1), (3001, 0, 0)]);
         assert_eq!(known(&lists[1]), [(3000, 0, 0)]);
         let combos = &lists[0].combos.all;
-        assert_eq!((combos.len(), combos[0].entry), (1, 1));
+        assert_eq!((combos.len(), combos[0].fight), (1, book.entries[1].id));
         assert!(lists[1].combos.all.is_empty());
     }
 

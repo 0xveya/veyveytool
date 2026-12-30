@@ -520,6 +520,12 @@ pub struct Book {
 }
 
 impl Book {
+    /// The fights by their numbers in the store.
+    pub fn numbered(&self) -> HashMap<i64, &Entry> {
+        let entries = self.entries.iter();
+        entries.map(|entry| (entry.id, entry)).collect()
+    }
+
     /// Takes in what the game's files say about each form, by its NPC parameter. Says
     /// whether that is new.
     pub fn learn(&mut self, forms: &HashMap<u32, Arc<Form>>) -> bool {
