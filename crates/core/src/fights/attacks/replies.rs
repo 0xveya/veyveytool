@@ -70,7 +70,7 @@ pub struct Reply {
     /// forbidden until its last move.
     pub spoiled: bool,
     pub next: After,
-    /// The first that could hit the player then.
+    /// The first that could hit the player then. `None` when it isn't known when.
     pub threat: Option<Threat>,
     /// While the boss could decide on its next attack, and what it decided on.
     pub decided: Range<Ticks>,
@@ -355,25 +355,32 @@ impl<'a> Later<'a> {
         let latest = free + LATER;
         // The next one can leave something behind that goes off only after the one that follows.
         let swings = self.attacks.iter().flat_map(|one| threats(fight, one));
-        let swing = swings.min_by_key(|threat| threat.span().0).zip(self.next());
-        let swing = swing.map(|(threat, next)| (After::Attack(next.number), threat));
+        let swings = swings.map(|threat| match (threat.came, threat.hit) {
+            (attacks::Came::Unknown, Some(hit)) => (hit.at, threat),
+            _ => (threat.span().0, threat),
+        });
+        let swing = swings.min_by_key(|(at, _)| *at);
+        let swing = swing.zip(self.next());
+        let swing = swing.map(|((at, threat), next)| (After::Attack(next.number), at, threat));
         let shots = came.iter().take_while(|one| one.at <= at);
         let shots = shots.filter(|one| one.thing == self.during.thing);
         let shots = shots
             .flat_map(|one| threats(fight, one))
             .filter(|threat| is_shot(threat) && threat.span().0 > free);
         let shot = shots.min_by_key(|threat| threat.span().0);
-        let all = swing
-            .into_iter()
-            .chain(shot.map(|shot| (After::Shot, shot)));
-        let all = all.filter(|(_, threat)| threat.span().0 <= latest);
-        let Some((after, threat)) = all.min_by_key(|(_, threat)| threat.span().0) else {
+        let shot = shot.map(|shot| (After::Shot, shot.span().0, shot));
+        let all = swing.into_iter().chain(shot);
+        let all = all.filter(|(_, at, _)| *at <= latest);
+        let Some((after, at, threat)) = all.min_by_key(|(_, at, _)| *at) else {
             let is_stagger = |one: &&Use| one.next == Next::Stagger && one.until <= latest;
             return match self.broken.filter(is_stagger) {
                 Some(_) => (After::Stagger, None),
                 None => (After::Nothing, None),
             };
         };
+        if threat.came == attacks::Came::Unknown && threat.hit.is_none() {
+            return (after, None);
+        }
         let near = threat.passing.map(|passing| (passing.near, passing.side));
         let passed = match near {
             _ if threat.hit.is_some() => Passed::Other,
@@ -381,7 +388,7 @@ impl<'a> Later<'a> {
             None if !threat.could_hit() => Passed::Missed(None),
             _ => Passed::Other,
         };
-        let spare = (threat.span().0 as f64 - free as f64) as f32 / SECOND;
+        let spare = (at as f64 - free as f64) as f32 / SECOND;
         (after, Some(Threat { spare, passed }))
     }
 }
@@ -868,6 +875,20 @@ mod tests {
         let row = &of(&singles.attacks, 3000).punishes()[0];
         assert_eq!(row.next[0].next, After::Attack(3001));
         assert_eq!(spare(row), Some((20, 20)));
+    }
+
+    #[test]
+    fn nobody_knows_the_time_until_an_attack_without_hit_windows() {
+        let spare_with = |with: &[(Ticks, Does)]| {
+            let next = [(50, Pick(1, 8)), (50, Plays(1, 3009))];
+            let fight = [&charged_r2(25, 35, WALK)[..], &next, with].concat();
+            let singles = singles(&[attacked(&fight)], &moves(), &[]);
+            let row = &of(&singles.attacks, 3000).punishes()[0];
+            assert_eq!(row.next[0].next, After::Attack(3009));
+            spare(row)
+        };
+        assert_eq!(spare_with(&[]), None);
+        assert_eq!(spare_with(&[(57, Hits(1, 900))]), Some((22, 22)));
     }
 
     #[test]

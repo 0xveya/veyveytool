@@ -111,6 +111,8 @@ since your build.
   stats, no longer for both.
 - The time that a punish leaves in Boss stats ends with the first thing that can hit you,
   also when the next attack only leaves something behind that goes off later.
+- Boss stats leaves the time after a punish open when it can't know when the next attack
+  hits, like for the first form of the Fire Giant. It took the start of that attack.
 - Boss stats knows how far the attacks of a later phase reach, so they no longer count as
   close when you were too far away for them. So far it only knew that for attacks that look
   different than in the first phase.
