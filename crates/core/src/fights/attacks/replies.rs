@@ -130,17 +130,25 @@ pub enum Passed {
 /// anything else that `rules` allow.
 pub(super) struct Recovery<'a> {
     rules: &'a [Rule],
-    takes: HashMap<(&'static str, Wielded), Ticks>,
+    /// By the animation as well. The attacks of a row can have the same name and take
+    /// differently long, and a charged attack begins with the animation of one that isn't.
+    exactly: HashMap<(i32, &'static str, Wielded), Ticks>,
+    /// By the name, for animations that were hardly ever seen.
+    named: HashMap<(&'static str, Wielded), Ticks>,
 }
 
 impl<'a> Recovery<'a> {
     /// From every fight of the book.
     pub fn new(book: &Book, rules: &'a [Rule]) -> Self {
+        /// So many times tell how long an animation takes.
+        const ENOUGH: usize = 4;
         let mut recovery = Self {
             rules,
-            takes: HashMap::new(),
+            exactly: HashMap::new(),
+            named: HashMap::new(),
         };
-        let mut all: HashMap<_, Vec<Ticks>> = HashMap::new();
+        let mut exactly: HashMap<_, Vec<Ticks>> = HashMap::new();
+        let mut named: HashMap<_, Vec<Ticks>> = HashMap::new();
         for combo in book.entries.iter().flat_map(|entry| entry.story.combos()) {
             let chain = &combo.chain;
             // An attack can be given up for a dodge before it hits, and the fight can be over
@@ -149,21 +157,26 @@ impl<'a> Recovery<'a> {
             let is_over = chain.until < Ticks::MAX;
             if whole && is_over && recovery.is_chosen(chain) {
                 let takes = chain.until.saturating_sub(chain.last);
-                let key = (last_move(chain), combo.wielded);
-                all.entry(key).or_default().push(takes);
+                let (name, wielded) = (last_move(chain), combo.wielded);
+                let exact = (chain.animation, name, wielded);
+                exactly.entry(exact).or_default().push(takes);
+                named.entry((name, wielded)).or_default().push(takes);
             }
         }
         // They often wait longer, so it is what only a tenth of the times took less than.
         let soonest = |mut takes: Vec<Ticks>| {
             takes.sort_unstable();
             let place = match takes.len() {
-                few @ 0..4 => few / 2,
+                few @ 0..ENOUGH => few / 2,
                 many => many / 10,
             };
             takes[place]
         };
-        let takes = all.into_iter().map(|(key, takes)| (key, soonest(takes)));
-        recovery.takes = takes.collect();
+        exactly.retain(|_, takes| takes.len() >= ENOUGH);
+        let exactly = exactly.into_iter();
+        recovery.exactly = exactly.map(|(key, takes)| (key, soonest(takes))).collect();
+        let named = named.into_iter();
+        recovery.named = named.map(|(key, takes)| (key, soonest(takes))).collect();
         recovery
     }
 
@@ -178,7 +191,9 @@ impl<'a> Recovery<'a> {
 
     fn free(&self, combo: &Combo) -> Ticks {
         let chain = &combo.chain;
-        let takes = self.takes.get(&(last_move(chain), combo.wielded));
+        let (name, wielded) = (last_move(chain), combo.wielded);
+        let exactly = self.exactly.get(&(chain.animation, name, wielded));
+        let takes = exactly.or_else(|| self.named.get(&(name, wielded)));
         match takes.map(|takes| chain.last + takes) {
             Some(free) if self.is_chosen(chain) => free.min(chain.until),
             Some(free) => free,
@@ -675,6 +690,7 @@ mod tests {
     use veyveytool_fights::attacks::Window;
 
     const CHARGED_R2: i32 = 30_500;
+    const R2_ENDS: i32 = 30_505;
     const JUMP: i32 = 202_020;
     const JUMPING_R2: i32 = 33_240;
     const HURT: i32 = 5000;
@@ -766,6 +782,44 @@ mod tests {
         };
         assert_eq!(spare(&[]), Some((40, 40)));
         assert_eq!(spare(&[Rule::NoRoll]), Some((35, 35)));
+    }
+
+    #[test]
+    fn attacks_with_the_same_name_can_take_differently_long() {
+        const R1: i32 = 30_000;
+        const SECOND_R1: i32 = 30_010;
+        // The first one is over after half a second, the second one after a whole one.
+        let once = [(25, Moves(R1)), (27, Lands(1, 100)), (30, Moves(WALK))];
+        let twice = [
+            (25, Moves(R1)),
+            (27, Lands(1, 100)),
+            (30, Moves(SECOND_R1)),
+            (32, Lands(1, 100)),
+            (40, Moves(WALK)),
+        ];
+        let spare_after = |punishes: [&[(Ticks, Does)]; 2]| {
+            let fights = punishes.map(|one| attacked(&[one, &next(60)].concat()));
+            let fights = fights.map(|fight| vec![fight; 4]).concat();
+            let singles = singles(&fights, &moves(), &[]);
+            let rows = of(&singles.attacks, 3000).punishes();
+            let rows = rows.iter().map(|row| (row.moves.name(), spare(row)));
+            rows.collect::<BTreeMap<_, _>>()
+        };
+        let expected = |all: [(&str, i32); 2]| {
+            let all = all.map(|(name, spare)| (name.to_owned(), Some((spare, spare))));
+            BTreeMap::from(all)
+        };
+        let spare = spare_after([&once, &twice]);
+        assert_eq!(spare, expected([("R1", 40), ("R1 × 2", 30)]));
+        // Both begin with the same animation, and the end of the first is one of its own.
+        let released = [
+            (25, Moves(CHARGED_R2)),
+            (26, Moves(R2_ENDS)),
+            (28, Lands(1, 200)),
+            (30, Moves(WALK)),
+        ];
+        let spare = spare_after([&released, &charged_r2(25, 35, WALK)]);
+        assert_eq!(spare, expected([("R2", 40), ("Charged R2", 35)]));
     }
 
     #[test]

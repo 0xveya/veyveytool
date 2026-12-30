@@ -116,6 +116,8 @@ since your build.
 - "Projectile" under a punish in Boss stats tells how many of the boss's earlier shots came
   before you were free, and how many hit you. When one hit, you had no time left; that was
   blamed on the next attack.
+- Boss stats knows for each attack of yours when you are free after it. All of a chain
+  counted as the quickest one with that name, like every R1 as the first.
 - Boss stats knows how far the attacks of a later phase reach, so they no longer count as
   close when you were too far away for them. So far it only knew that for attacks that look
   different than in the first phase.

@@ -114,6 +114,8 @@ pub struct Chain {
     /// When the first and the last attack of them began.
     pub first: Ticks,
     pub last: Ticks,
+    /// The animation of the last one.
+    pub animation: i32,
     /// When something else began.
     pub until: Ticks,
     /// Until when a hit of the player can only come from these attacks.
@@ -201,12 +203,14 @@ impl History {
                     at: did.in_air.then(jump).flatten().unwrap_or(did.at),
                     first: did.at,
                     last: did.at,
+                    animation: did.animation,
                     until: Ticks::MAX,
                     lands: Ticks::MAX,
                     end: End::Cut,
                     moves: Vec::new(),
                 });
                 chain.last = did.at;
+                chain.animation = did.animation;
                 chain.moves.push(did.name.unwrap_or("Attack"));
             } else if let Some(chain) = open.take() {
                 // Items can be thrown.
