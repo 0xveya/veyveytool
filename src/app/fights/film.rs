@@ -89,6 +89,7 @@ pub(in crate::app) struct Film {
     plays: Option<bool>,
     /// Whether it stays at a moment that was picked in this attack.
     is_held: bool,
+    /// Whether the time bar is being dragged.
     is_scrubbed: bool,
     is_shown: bool,
 }
@@ -772,11 +773,6 @@ impl Desktop {
         let play = Action::Fights(Edit::Film(Change::Play));
         let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
         let (painted, pressed) = (bounds.clone(), bounds.clone());
-        let scrub = |this: &mut Self, x: Pixels, bounds: Bounds<Pixels>| {
-            let film = &mut this.fights.film;
-            let part = (x - bounds.left()) / bounds.size.width.max(px(1.));
-            film.go_to(part.clamp(0., 1.) * film.length);
-        };
         // Not before it's known what is on it.
         let now = film.first_camera().map(|_| film.part());
         let track = div()
@@ -790,8 +786,9 @@ impl Desktop {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                    scrub(this, e.position.x, pressed.get());
-                    this.fights.film.is_scrubbed = true;
+                    let film = &mut this.fights.film;
+                    film.scrub(e.position.x, pressed.get());
+                    film.is_scrubbed = true;
                     cx.stop_propagation();
                     cx.notify();
                 }),
@@ -825,15 +822,44 @@ impl Desktop {
             .child(self.icon_button(id, glyph, tip, play, true, cx).small())
             .child(track)
             .child(time)
-            .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
-                let film = &mut this.fights.film;
-                film.is_scrubbed &= e.pressed_button == Some(MouseButton::Left);
-                if film.is_scrubbed {
-                    scrub(this, e.position.x, bounds.get());
-                    cx.notify();
-                }
-            }))
+            .children((film.is_scrubbed).then(|| time_drag(bounds, cx)))
     }
+}
+
+/// Follows the pointer wherever it goes, until the button is let go.
+fn time_drag(bar: Rc<Cell<Bounds<Pixels>>>, cx: &Context<Desktop>) -> impl IntoElement + use<> {
+    let desktop = cx.entity();
+    let paint = move |_: Bounds<Pixels>, (): (), window: &mut Window, _: &mut App| {
+        let released = desktop.clone();
+        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+            if phase != DispatchPhase::Capture {
+                return;
+            }
+            // It can be let go outside of the window.
+            let is_held = event.pressed_button == Some(MouseButton::Left);
+            if is_held {
+                // What is under the pointer isn't what is dragged.
+                cx.stop_propagation();
+            }
+            desktop.update(cx, |this, cx| {
+                let film = &mut this.fights.film;
+                film.is_scrubbed &= is_held;
+                if film.is_scrubbed {
+                    film.scrub(event.position.x, bar.get());
+                }
+                cx.notify();
+            });
+        });
+        window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+            if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
+                released.update(cx, |this, cx| {
+                    this.fights.film.is_scrubbed = false;
+                    cx.notify();
+                });
+            }
+        });
+    };
+    canvas(|_, _, _| (), paint).absolute().size_0()
 }
 
 /// A view with what is below it.
@@ -844,6 +870,12 @@ fn framed(view: impl IntoElement) -> Div {
 impl Film {
     fn cut(&self) -> Option<Arc<Cut>> {
         self.reel.as_ref()?.cut.clone()
+    }
+
+    /// Goes to the moment of the time bar at `x`, or to its nearest end.
+    fn scrub(&mut self, x: Pixels, bar: Bounds<Pixels>) {
+        let part = (x - bar.left()) / bar.size.width.max(px(1.));
+        self.go_to(part.clamp(0., 1.) * self.length);
     }
 
     /// The camera that has everything in view. `None` while nothing can be shown.

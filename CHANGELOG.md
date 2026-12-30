@@ -35,7 +35,7 @@ since your build.
   path of the weapon or of what is thrown.
 - Boss stats plays an attack in 3D when you open it, with the path of the weapon and
   what erupts drawn in, and a time bar with the moment of each hit. Drag to look from
-  another side, click the time bar or use Space, "," and "." to stop at a moment.
+  another side, click or drag the time bar or use Space, "," and "." to stop at a moment.
 - Click a number of tries in Boss stats to replay exactly those in 3D, newest first: where
   you and the boss were, its weapon and what it shot, through the whole combo and what
   came right after. The time bar shows its attacks, what you did and when you were hit.
