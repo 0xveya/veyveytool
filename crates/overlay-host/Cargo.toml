@@ -23,6 +23,9 @@ veyveytool-memory.workspace = true
 veyveytool-games.workspace = true
 veyveytool-overlay = { path = "../overlay" }
 
+[build-dependencies]
+anyhow = "1"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",

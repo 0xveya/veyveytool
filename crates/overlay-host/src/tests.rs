@@ -111,6 +111,37 @@ fn export_rvas_are_found_by_name() {
 }
 
 #[test]
+fn the_broken_mingw_tls_relocations_are_dropped() {
+    let mut pe = fake_dll();
+    let mut put = |at: usize, v: u32| pe[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    let directory = |index: usize| 0x98 + 112 + index * 8;
+    // One block with a relocation for 0x1008 and one for 0x1190.
+    put(directory(5), 0x1100);
+    put(directory(5) + 4, 12);
+    put(0x300, 0x1000);
+    put(0x304, 12);
+    put(0x308, 0x3190_a008);
+    // The variables start where the section does, and this one is at 0x40.
+    put(directory(9), 0x1180);
+    put(0x380, 0x1000);
+    put(0x390, 0x40);
+    let broken = pe.clone();
+    assert!(pe::check_relocations(&pe).is_err());
+    assert_eq!(pe::drop_tls_relocations(&mut pe).unwrap(), 1);
+    pe::check_relocations(&pe).unwrap();
+    assert_eq!(pe[0x308..0x30c], [0x08, 0xa0, 0, 0], "the other one stays");
+    assert_eq!(pe[0x390], 0x40);
+    assert_eq!(pe::drop_tls_relocations(&mut pe).unwrap(), 0);
+    // An address, and a file that ends too early.
+    let mut address = broken.clone();
+    address[0x392] = 1;
+    assert!(pe::drop_tls_relocations(&mut address).is_err());
+    let mut damaged = broken;
+    damaged[0x304] = 0;
+    assert!(pe::check_relocations(&damaged).is_err());
+}
+
+#[test]
 fn bundled_dll_exports_the_buffer_when_present() {
     if let Ok(bytes) = dll() {
         let rva = pe::export_rva(&bytes, protocol::EXPORT_NAME).unwrap();

@@ -176,6 +176,7 @@ Batch steps, one per line (# starts a comment):
   pad <button> [seconds] ...        virtual gamepad (Linux), e.g. pad rs ls-up 2 a
                                     (a b x y lb rb lt rt back start ls rs up down
                                     left right ls-up/down/left/right rs-…)
+  overlay bundled                   check the DLL in this build, without a game
   overlay <game> test [seconds] [camera ADDRESS [FOV]]
                                     load the in-game overlay and draw a test pattern
                                     (also: status, clear, input, block keyboard|mouse|all|off, eject)

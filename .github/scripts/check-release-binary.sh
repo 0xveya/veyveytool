@@ -17,6 +17,7 @@ veyveytool-setup-*)
 *)
     licenses=licenses
     [[ $shown == "veyveytool $version" ]] || fail "reports \"$shown\", expected version $version"
+    "$binary" agent overlay bundled || fail "missing or broken in-game overlay"
     config=$(mktemp -d)
     trap 'rm -rf "$config"' EXIT
     VEYVEYTOOL_UPDATE_CONFIG=$config/update.toml "$binary" update config | grep -q '^mode: release' ||

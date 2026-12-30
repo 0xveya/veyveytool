@@ -4,6 +4,7 @@ use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use std::time::Duration;
 use veyveytool_games::Game;
+pub use veyveytool_overlay_host::check_bundle;
 use veyveytool_overlay_host::overlay::{
     Color, Frame, Overlay, Projection, RemoteCamera, protocol as p,
 };

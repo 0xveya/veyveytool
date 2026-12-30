@@ -1,8 +1,10 @@
 //! With the `bundle-dll` feature, builds `veyveytool-overlay-dll` for 64-bit
 //! Windows in a nested cargo and leaves it at `$OUT_DIR/overlay.dll` for
 //! `include_bytes!`. Every failure is soft: the file is then empty, the app
-//! still builds and reports at runtime that the overlay is unavailable.
+//! still builds and reports at runtime that the overlay is unavailable. A DLL
+//! that games can't load counts as a failure.
 //!
+//! - `VEYVEYTOOL_REQUIRE_OVERLAY_DLL=1` makes failures stop the build.
 //! - `VEYVEYTOOL_OVERLAY_DLL=<path>` embeds a prebuilt DLL instead.
 //! - On a Windows MSVC host the DLL is built for the host target; elsewhere for
 //!   `x86_64-pc-windows-gnu` (needs `rustup target add x86_64-pc-windows-gnu`
@@ -11,31 +13,35 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+// The app checks the same when asked: `veyveytool agent overlay bundled`.
+#[allow(dead_code)]
+#[path = "src/pe.rs"]
+mod pe;
+
 /// Flags that make the DLL self-contained: no libstdc++/libgcc/winpthread DLLs
 /// next to the game. Separated by 0x1f as `CARGO_ENCODED_RUSTFLAGS` wants.
 /// For GNU, imgui's C++ runtime is linked from the static archives (the cc
 /// crate's own `-lstdc++` is turned off with an empty `CXXSTDLIB`, because
 /// rustc would link it dynamically).
 fn static_flags(target: &str) -> String {
-    if target.ends_with("-gnu") {
-        [
-            "-Ctarget-feature=+crt-static",
-            "-Clink-arg=-static-libgcc",
-            "-Clink-arg=-l:libstdc++.a",
-            "-Clink-arg=-lgcc_eh",
-            "-Clink-arg=-l:libwinpthread.a",
-            // Appended after rustc's system libraries, so repeat what the
-            // archives above still need.
-            "-Clink-arg=-lmingw32",
-            "-Clink-arg=-lgcc",
-            "-Clink-arg=-lmingwex",
-            "-Clink-arg=-lmsvcrt",
-            "-Clink-arg=-lkernel32",
-        ]
-        .join("\x1f")
-    } else {
-        "-Ctarget-feature=+crt-static".into()
+    if !target.ends_with("-gnu") {
+        return "-Ctarget-feature=+crt-static".into();
     }
+    [
+        "-Ctarget-feature=+crt-static",
+        "-Clink-arg=-static-libgcc",
+        "-Clink-arg=-l:libstdc++.a",
+        "-Clink-arg=-lgcc_eh",
+        "-Clink-arg=-l:libwinpthread.a",
+        // Appended after rustc's system libraries, so repeat what the
+        // archives above still need.
+        "-Clink-arg=-lmingw32",
+        "-Clink-arg=-lgcc",
+        "-Clink-arg=-lmingwex",
+        "-Clink-arg=-lmsvcrt",
+        "-Clink-arg=-lkernel32",
+    ]
+    .join("\x1f")
 }
 
 fn main() {
@@ -62,6 +68,15 @@ fn main() {
             .map_err(|e| format!("{}: {e}", Path::new(&path).display())),
         None => build(&root, &out, &dll),
     };
+    let result = result.and_then(|()| {
+        let failed = |e: std::io::Error| format!("{}: {e}", dll.display());
+        let mut bytes = std::fs::read(&dll).map_err(failed)?;
+        let fixed = pe::drop_tls_relocations(&mut bytes).map_err(|e| format!("{e:#}"))?;
+        if fixed > 0 {
+            std::fs::write(&dll, &bytes).map_err(failed)?;
+        }
+        pe::check_relocations(&bytes).map_err(|e| format!("{e:#}"))
+    });
     if let Err(reason) = result {
         let required = std::env::var("VEYVEYTOOL_REQUIRE_OVERLAY_DLL")
             .ok()

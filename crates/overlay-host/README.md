@@ -19,7 +19,10 @@ buffer (Linux/Proton and Windows). Depended on by `veyveytool-core` (behind the
   64-bit Windows in a nested cargo (`<target>/overlay-dll`) and embeds it;
   `VEYVEYTOOL_OVERLAY_DLL=<path>` embeds (build time) or loads (runtime) a
   prebuilt DLL instead. Failures only warn, and the app reports at runtime that
-  the overlay is missing.
+  the overlay is missing. Release builds require the DLL. The finished one is
+  checked in the build and with `veyveytool agent overlay bundled`: older
+  MinGW linkers, like Ubuntu 22.04's, relocate thread-local offsets, and such a
+  DLL crashes while a game loads it. The build takes those relocations out.
 
 ## Testing
 

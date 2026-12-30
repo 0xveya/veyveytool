@@ -13,6 +13,12 @@ fn u32_at(b: &[u8], at: usize) -> Result<u32> {
     ))
 }
 
+fn u64_at(b: &[u8], at: usize) -> Result<u64> {
+    Ok(u64::from_le_bytes(
+        b.get(at..at + 8).context("PE truncated")?.try_into()?,
+    ))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Section {
     pub virtual_address: u32,
@@ -81,4 +87,86 @@ pub fn export_rva(pe: &[u8], name: &str) -> Result<u32> {
         }
     }
     bail!("the DLL does not export {name}")
+}
+
+/// What a PE file's headers say about one of its tables: address and size.
+fn directory(pe: &[u8], index: usize) -> Result<(u32, usize)> {
+    let at = u32_at(pe, 0x3c)? as usize + 24 + 112 + index * 8;
+    Ok((u32_at(pe, at)?, u32_at(pe, at + 4)? as usize))
+}
+
+/// Where in the file each 32-bit (HIGHLOW) relocation is, and the address it's
+/// for.
+fn highlow_relocations(pe: &[u8]) -> Result<Vec<(usize, u32)>> {
+    const RELOCATIONS: usize = 5;
+    const HIGHLOW: u16 = 3;
+    let (rva, size) = directory(pe, RELOCATIONS)?;
+    let mut at = rva_to_offset(&sections(pe)?, rva)?;
+    let end = at + size;
+    ensure!(end <= pe.len(), "PE relocations truncated");
+    let mut found = Vec::new();
+    while at < end {
+        let page = u32_at(pe, at)?;
+        let len = u32_at(pe, at + 4)? as usize;
+        ensure!(len >= 8 && len <= end - at, "Invalid PE relocation block");
+        for entry in (at + 8..at + len).step_by(2) {
+            let value = u16_at(pe, entry)?;
+            if value >> 12 == HIGHLOW {
+                found.push((entry, page + u32::from(value & 0xfff)));
+            }
+        }
+        at += len;
+    }
+    Ok(found)
+}
+
+/// Fails for a DLL that crashes while a game loads it. A 64-bit DLL only has
+/// DIR64 relocations and ABSOLUTE padding, but the MinGW linker of Ubuntu
+/// 22.04 (binutils 2.38) also relocates the 32-bit offsets of thread-local
+/// variables. They are wrong once the DLL lands anywhere but at its preferred
+/// address, and Rust reads the first one when the DLL starts.
+pub fn check_relocations(pe: &[u8]) -> Result<()> {
+    ensure!(
+        highlow_relocations(pe)?.is_empty(),
+        "the linker relocated thread-local offsets (HIGHLOW), so games can't load the DLL"
+    );
+    Ok(())
+}
+
+/// Turns those relocations into padding, which leaves the offsets as the
+/// linker wrote them, and says how many there were. Another linker isn't
+/// always an option: Debian's and Ubuntu's MinGW GCC ignores `-fuse-ld`.
+pub fn drop_tls_relocations(pe: &mut [u8]) -> Result<usize> {
+    const TLS: usize = 9;
+    let wrong = highlow_relocations(pe)?;
+    if wrong.is_empty() {
+        return Ok(0);
+    }
+    let sections = sections(pe)?;
+    let (rva, _) = directory(pe, TLS)?;
+    ensure!(
+        rva != 0,
+        "32-bit relocations without thread-local variables"
+    );
+    let start = u64_at(pe, rva_to_offset(&sections, rva)?)?;
+    let base = u64_at(pe, u32_at(pe, 0x3c)? as usize + 24 + 24)?;
+    let start = start
+        .checked_sub(base)
+        .context("Invalid PE TLS directory")?;
+    let section = (sections.iter())
+        .find(|s| {
+            let size = s.virtual_size.max(s.raw_size);
+            (start.checked_sub(s.virtual_address.into())).is_some_and(|at| at < size.into())
+        })
+        .context("the thread-local variables are in no section")?;
+    for (entry, rva) in &wrong {
+        // Anything else there would be a real address, which has to move.
+        let offset = u32_at(pe, rva_to_offset(&sections, *rva)?)?;
+        ensure!(
+            offset < section.virtual_size.max(section.raw_size),
+            "the 32-bit relocation at {rva:#x} isn't for a thread-local variable"
+        );
+        pe[*entry..entry + 2].fill(0);
+    }
+    Ok(wrong.len())
 }

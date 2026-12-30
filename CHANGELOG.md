@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.7.7 — 2026-12-31
+
+### Fixed
+
+- On Linux, the in-game panel, the camera's markers and messages over the game
+  stayed invisible in the downloaded versions.
+
 ## 0.7.6 — 2026-12-30
 
 ### Added

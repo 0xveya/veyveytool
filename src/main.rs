@@ -166,6 +166,15 @@ fn agent(step: Vec<String>) -> anyhow::Result<()> {
         session
     };
     match step.first().map(String::as_str) {
+        Some("overlay") if step.get(1).is_some_and(|s| s == "bundled") => {
+            #[cfg(feature = "overlay")]
+            let check = veyveytool_core::overlay::check_bundle();
+            #[cfg(not(feature = "overlay"))]
+            let check = Err(anyhow::anyhow!("Built without the overlay feature"));
+            check.or_else(fail)?;
+            println!(r#"{{"ok":true,"result":{{"embedded":true}}}}"#);
+            Ok(())
+        }
         Some("batch") => {
             let keep_going = step.iter().any(|a| a == "--keep-going");
             let source = step[1..].iter().find(|a| !a.starts_with("--"));

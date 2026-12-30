@@ -20,6 +20,13 @@ pub use veyveytool_overlay as overlay;
 static BUNDLED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/overlay.dll"));
 const FILE_PREFIX: &str = "veyveytool-overlay-";
 
+/// Check the embedded image, ignoring any runtime override.
+pub fn check_bundle() -> Result<()> {
+    ensure!(!BUNDLED.is_empty(), "This build has no overlay DLL");
+    pe::export_rva(BUNDLED, protocol::EXPORT_NAME)?;
+    pe::check_relocations(BUNDLED)
+}
+
 /// Memory of the attached game.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GameMemory;
@@ -203,7 +210,7 @@ pub fn connect(game: Game) -> Result<Overlay<GameMemory>> {
             eject_others(pid, &name)?;
             load_dll(game, &path)?;
             wait_for(Duration::from_secs(10), || find_module(pid, &name))?
-                .context("The game did not load the overlay DLL")?
+                .context("The game could not load the overlay DLL. Check the build with `veyveytool agent overlay bundled`")?
         }
     };
     let buffer = base + rva;
