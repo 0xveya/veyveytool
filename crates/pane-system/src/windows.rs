@@ -1,5 +1,6 @@
 //! Windows: a Win32 window that shows a picture from memory, the system's file
-//! dialog, and letters from DirectWrite.
+//! dialog, UI Automation for screen readers, and letters from DirectWrite.
+mod access;
 mod dialog;
 mod sys;
 mod text;
@@ -224,6 +225,7 @@ struct State {
     interval: Cell<Duration>,
     next_frame: Cell<Instant>,
     waits_for_frame: Cell<bool>,
+    access: access::Access,
     /// What [`Desktop::run`] got, while it runs.
     step: Cell<Option<&'static Step>>,
     is_stepping: Cell<bool>,
@@ -234,6 +236,9 @@ pub struct Native {
     timer: Timer,
     waker: Waker,
     state: Rc<State>,
+    /// For UI Automation. The rest works without, so it doesn't matter why it
+    /// wouldn't start.
+    _com: Option<sys::Com>,
 }
 
 impl Desktop for Native {
@@ -242,6 +247,7 @@ impl Desktop for Native {
         // SAFETY: takes no pointer. It only fails if that was set before.
         unsafe { sys::SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2) };
         text::check()?;
+        let com = sys::Com::start().ok();
         register_class();
 
         let mut style = sys::WS_CAPTION | sys::WS_SYSMENU | sys::WS_MINIMIZEBOX;
@@ -272,6 +278,7 @@ impl Desktop for Native {
             interval: Cell::new(frame_interval(monitor)),
             next_frame: Cell::new(Instant::now()),
             waits_for_frame: Cell::default(),
+            access: access::Access::new(waker.clone()),
             step: Cell::default(),
             is_stepping: Cell::default(),
         });
@@ -282,6 +289,7 @@ impl Desktop for Native {
             timer: Timer::new(),
             waker,
             state,
+            _com: com,
         })
     }
 
@@ -310,7 +318,8 @@ impl Desktop for Native {
     }
 
     fn next_event(&self) -> Option<Event> {
-        self.state.events.borrow_mut().pop_front()
+        let event = self.state.events.borrow_mut().pop_front();
+        event.or_else(|| self.state.access.next_request().map(Event::Access))
     }
 
     fn is_ready(&self) -> bool {
@@ -383,8 +392,9 @@ impl Desktop for Native {
         }
     }
 
-    /// Nobody asks for it yet.
-    fn describe(&self, _: impl FnOnce() -> Description) {}
+    fn describe(&self, what: impl FnOnce() -> Description) {
+        self.state.access.describe(what);
+    }
 
     fn activate(&self) {
         // The first frame shows the window in front of the others.
@@ -478,6 +488,7 @@ impl State {
             return Err(io::Error::last_os_error()).context("Can't open a window");
         }
         self.window.set(window);
+        self.access.set_window(window);
         let mut client = Rect::default();
         // SAFETY: the window is ours. Without an input method the keys of a
         // window that takes no text arrive as they are.
@@ -540,6 +551,7 @@ impl State {
         let window = self.window.get();
         match message {
             sys::WM_CLOSE => self.push(Event::Close),
+            sys::WM_DESTROY => self.access.close(),
             // The next frame covers all of it.
             sys::WM_ERASEBKGND => return Some(1),
             sys::WM_PAINT => self.paint(),
@@ -617,6 +629,14 @@ impl State {
             sys::WM_SETCURSOR if lparam as u16 == sys::HTCLIENT => {
                 self.set_cursor();
                 return Some(1);
+            }
+            sys::WM_SETFOCUS => self.access.came_to_front(),
+            sys::WM_GETOBJECT => {
+                if self.access.is_wanted_first(lparam) {
+                    // It asks for what is in the window right after this.
+                    self.redraw();
+                }
+                return self.access.root(wparam, lparam);
             }
             _ => return None,
         }

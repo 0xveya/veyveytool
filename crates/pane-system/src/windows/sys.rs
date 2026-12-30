@@ -156,13 +156,16 @@ pub const LR_SHARED: u32 = 0x8000;
 pub const IDC_ARROW: usize = 32512;
 pub const IDC_HAND: usize = 32649;
 
+pub const WM_DESTROY: u32 = 0x0002;
 pub const WM_SIZE: u32 = 0x0005;
+pub const WM_SETFOCUS: u32 = 0x0007;
 pub const WM_PAINT: u32 = 0x000F;
 pub const WM_CLOSE: u32 = 0x0010;
 pub const WM_ERASEBKGND: u32 = 0x0014;
 pub const WM_SETTINGCHANGE: u32 = 0x001A;
 pub const WM_SETCURSOR: u32 = 0x0020;
 pub const WM_GETMINMAXINFO: u32 = 0x0024;
+pub const WM_GETOBJECT: u32 = 0x003D;
 pub const WM_DISPLAYCHANGE: u32 = 0x007E;
 pub const WM_NCCREATE: u32 = 0x0081;
 pub const WM_KEYDOWN: u32 = 0x0100;
@@ -376,6 +379,7 @@ unsafe extern "system" {
     pub fn GetClassLongW(window: Handle, index: i32) -> u32;
     pub fn ShowWindow(window: Handle, how: i32) -> Bool;
     pub fn IsIconic(window: Handle) -> Bool;
+    pub fn GetForegroundWindow() -> Handle;
     pub fn SetForegroundWindow(window: Handle) -> Bool;
     pub fn SetWindowPos(
         window: Handle,
@@ -387,6 +391,7 @@ unsafe extern "system" {
         flags: u32,
     ) -> Bool;
     pub fn GetClientRect(window: Handle, area: *mut Rect) -> Bool;
+    pub fn ClientToScreen(window: Handle, at: *mut Point) -> Bool;
     pub fn ScreenToClient(window: Handle, at: *mut Point) -> Bool;
     pub fn AdjustWindowRectExForDpi(
         area: *mut Rect,
