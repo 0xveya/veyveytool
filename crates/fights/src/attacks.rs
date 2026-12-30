@@ -414,7 +414,7 @@ fn ticks(seconds: f32) -> Ticks {
 /// When a part with one of these attacks first touched the player, also without doing
 /// damage.
 fn touched(events: &[Timed], thing: u32, threat: &Threat, attacks: &[u32]) -> Option<Ticks> {
-    let during = threat.from.saturating_sub(EARLY)..=threat.until + EARLY;
+    let during = threat.from.saturating_sub(EARLIEST)..=threat.until + EARLY;
     let first = events.partition_point(|timed| timed.at < *during.start());
     let events = events[first..].iter();
     events
@@ -807,8 +807,12 @@ mod tests {
                 .map(|hit| (hit.at / TENTH, hit.damage))
         };
         assert_eq!(hit(&events), Some((10, 100)));
+        // It is noted a little before the swing.
+        let caught = events.iter_mut().find(|timed| timed.at == 10 * TENTH);
+        caught.unwrap().at = 9 * TENTH - 700_000;
+        assert_eq!(hit(&events), Some((8, 100)));
         // Nothing caught them.
-        events.retain(|timed| timed.at != 10 * TENTH);
+        events.retain(|timed| timed.at != 9 * TENTH - 700_000);
         assert_eq!(hit(&events), Some((40, 100)));
     }
 
