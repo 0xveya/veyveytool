@@ -104,7 +104,7 @@ impl Desktop {
                 self.request(Request::Scan);
                 self.practice.attach_found = self.practice.pending.is_some();
             }
-            Action::Attach(pid) => self.attach_game(pid, cx),
+            Action::Attach(pid) => self.request(Request::Attach(pid)),
             Action::Detach => self.request(Request::Detach),
             #[cfg(feature = "inspector")]
             Action::Inspector(action) => self.inspector_action(action, window, cx),
@@ -392,48 +392,16 @@ impl Desktop {
 
     /// Once the scan of the Attach button is done: there's nothing to choose
     /// when the game runs once.
-    pub(super) fn attach_found(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn attach_found(&mut self) {
         if self.practice.pending.is_some() || !std::mem::take(&mut self.practice.attach_found) {
             return;
         }
         let game = self.context().game;
         match views::processes_of(&self.snapshot.processes, game)[..] {
-            [process] => self.attach_game(process.pid, cx),
+            [process] => self.request(Request::Attach(process.pid)),
             [] => self.set_status(format!("{game} isn't running"), true),
             _ => {}
         }
-    }
-
-    fn attach_game(&mut self, pid: u32, cx: &mut Context<Self>) {
-        if self.mock.is_some() || !cfg!(target_os = "linux") {
-            self.request(Request::Attach(pid));
-            return;
-        }
-        // Under Proton the game runs injected bootstrap code only while its
-        // window is in front: bring it forward, attach, then come back here.
-        let game = self.context().game;
-        self.feedback.status = format!("Attaching to {game}…");
-        cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .spawn(async move {
-                    let _ = veyveytool_core::agent::focus_game(game);
-                    std::thread::sleep(std::time::Duration::from_millis(250));
-                })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.request(Request::Attach(pid));
-                cx.notify();
-            });
-            cx.background_executor()
-                .timer(std::time::Duration::from_secs(4))
-                .await;
-            cx.background_executor()
-                .spawn(async move {
-                    let _ = veyveytool_core::agent::focus_self();
-                })
-                .await;
-        })
-        .detach();
     }
 
     fn remove_effect_action(&mut self, context: FeatureContext, id: u32) {

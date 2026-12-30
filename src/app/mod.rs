@@ -523,7 +523,7 @@ impl Desktop {
         }
         self.send_queued();
         self.send_queued_skin();
-        self.attach_found(cx);
+        self.attach_found();
         // Older DS1 builds kept act names in the practice settings; fold them
         // into the shared act book once.
         if self.acts.loaded

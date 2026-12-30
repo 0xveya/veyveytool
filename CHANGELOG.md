@@ -18,6 +18,7 @@ since your build.
   is doing.
 - "Read details from the game" asks you to load your character when only that is
   missing, instead of to attach the game.
+- Attaching no longer switches to the game's window and back.
 
 ## 0.7.3 — 2026-12-30
 
