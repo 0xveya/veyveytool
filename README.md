@@ -182,6 +182,17 @@ game's own folder is never touched.
 The standalone [veyveytool-unpack](crates/unpacker/README.md) download runs
 the same commands as `veyveytool unpack` without the desktop app.
 
+### Replace textures
+
+`veyveytool textures replace dsr Title_edited.png` puts a PNG, JPG, TGA or DDS in
+the place of the game's texture with that name. `Title (1).png` and
+`Title_edited.png` find `Title`, and any size works. If several textures have the
+name, it lists them for `--as`.
+
+They load at the next start on top of the mods you picked and follow the same rules
+as [mods](#play-with-mods). The game's folder stays untouched. Dark Souls II can't
+load them yet.
+
 ### Which cheats are on
 
 The game can show a small code in its bottom right corner that says which cheats
@@ -227,6 +238,7 @@ Commands:
   agent     Control a game from a script, with JSON output
   hotkeys   Use the global hotkeys without opening the app
   keybind   Change the shortcuts inside the app
+  textures  Replace textures in a separate mod folder
   unpack    List and unpack a game's archives
   inspect   Show the AI, attacks and animations of an enemy
   saves     Organize save files, in the same library as bawa

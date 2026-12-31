@@ -8408,6 +8408,7 @@ dependencies = [
  "veyveytool-saves",
  "veyveytool-status-code",
  "veyveytool-storage",
+ "veyveytool-texture-swap",
  "veyveytool-theme",
  "veyveytool-workspaces",
  "windows-sys 0.61.2",
@@ -9236,6 +9237,22 @@ dependencies = [
  "serde",
  "smallvec",
  "veyveytool-formats",
+]
+
+[[package]]
+name = "veyveytool-texture-swap"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "image",
+ "rayon",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "veyveytool-formats",
+ "veyveytool-textures",
+ "veyveytool-unpacker",
 ]
 
 [[package]]

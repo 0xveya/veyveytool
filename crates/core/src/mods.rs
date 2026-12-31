@@ -16,6 +16,74 @@ use veyveytool_launch::{
 
 pub use veyveytool_mods::*;
 
+/// Resolve textures after the mod selection so changes to a lower-priority
+/// binder are reflected in the file the game will actually open.
+pub fn for_launch(
+    config: &ModsConfig,
+    game: LaunchGame,
+    instead: Option<&IpcModOverride>,
+) -> Result<Option<ModSet>> {
+    let picked = pick(config, game, instead)?;
+    #[cfg(feature = "unpacker")]
+    if !matches!(instead, Some(IpcModOverride::Vanilla))
+        && support(game) == Support::Full
+        && picked.as_ref().is_none_or(|s| s.kind == SetKind::Managed)
+    {
+        use crate::textures;
+        let store = textures::store(game)?;
+        if store.load()?.active() {
+            let files = textures::files(game)?;
+            let library = store.apply(&files, &textures::roots(picked.as_ref()), Vec::new())?;
+            if library.active() {
+                return Ok(Some(with_textures(picked, game, store.folder(&library)?)));
+            }
+        }
+    }
+    Ok(picked)
+}
+
+/// Keep the textures of `set` in place while the game runs. Call it once
+/// nothing stands in the way of the start.
+pub fn keep_textures(set: &ModSet) -> Result<()> {
+    #[cfg(feature = "unpacker")]
+    if let Some(entry) = set.entries.first().filter(|e| e.id == TEXTURES) {
+        crate::textures::store(set.game)?.mount(entry.kind.path())?;
+    }
+    #[cfg(not(feature = "unpacker"))]
+    let _ = set;
+    Ok(())
+}
+
+#[cfg(feature = "unpacker")]
+const TEXTURES: &str = "my-textures";
+
+#[cfg(feature = "unpacker")]
+fn with_textures(picked: Option<ModSet>, game: LaunchGame, folder: PathBuf) -> ModSet {
+    const NAME: &str = "My textures";
+    let mut set = picked.unwrap_or_else(|| ModSet {
+        id: TEXTURES.into(),
+        name: NAME.into(),
+        game,
+        root_dir: folder.clone(),
+        source: None,
+        kind: SetKind::Managed,
+        entries: Vec::new(),
+        // Pictures don't change what's saved.
+        isolated_save: None,
+        summary: String::new(),
+    });
+    set.entries.insert(
+        0,
+        ModEntry {
+            id: TEXTURES.into(),
+            name: NAME.into(),
+            enabled: true,
+            kind: ModEntryKind::AssetDir { path: folder },
+        },
+    );
+    set
+}
+
 /// The saved mods of every game. They aren't set in Lua: such a file is passed
 /// around, and DLLs in a mods folder run in the game.
 pub fn load() -> Result<ModsConfig> {

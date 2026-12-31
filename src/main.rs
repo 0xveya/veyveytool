@@ -12,6 +12,8 @@ mod saves_cli;
 #[cfg_attr(not(feature = "lua"), allow(dead_code))]
 mod settings;
 mod status_code;
+#[cfg(all(feature = "unpacker", feature = "launch"))]
+mod textures_cli;
 #[cfg(feature = "inspector")]
 mod tools;
 mod update_cli;
@@ -99,6 +101,9 @@ enum Command {
         #[command(subcommand)]
         action: veyveytool_unpacker::cli::Action,
     },
+    /// Replace textures in a separate mod folder.
+    #[cfg(all(feature = "unpacker", feature = "launch"))]
+    Textures(textures_cli::Textures),
     /// Show the AI, attacks and animations of an enemy.
     #[cfg(feature = "inspector")]
     Inspect(tools::Inspect),
@@ -302,6 +307,8 @@ fn main() -> anyhow::Result<()> {
             Ok(())
         }
         Some(Command::Agent { step }) => agent(step),
+        #[cfg(all(feature = "unpacker", feature = "launch"))]
+        Some(Command::Textures(args)) => textures_cli::run(args),
         #[cfg(feature = "unpacker")]
         Some(Command::Unpack { action }) => {
             veyveytool_unpacker::cli::run(veyveytool_unpacker::cli::Command { action })

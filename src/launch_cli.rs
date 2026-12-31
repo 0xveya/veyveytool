@@ -261,7 +261,7 @@ fn print_dry_run(
     let cache = DiscoveryCache::probe();
     let config = launch::load()?;
     let mods_cfg = mods::load()?;
-    let active_set = mods::pick(&mods_cfg, game, mod_override)?;
+    let active_set = mods::for_launch(&mods_cfg, game, mod_override)?;
     let mut options = config.for_game(game);
     if active_set
         .as_ref()
@@ -383,7 +383,7 @@ fn launch_standalone(
     let cache = DiscoveryCache::probe();
     let config = launch::load()?;
     let mods_cfg = mods::load()?;
-    let active_set = mods::pick(&mods_cfg, game, mod_override)?;
+    let active_set = mods::for_launch(&mods_cfg, game, mod_override)?;
     let mut options = config.for_game(game);
     let is_seamless = active_set
         .as_ref()
@@ -444,6 +444,7 @@ fn launch_standalone(
     }
 
     let (ov, mod_log) = if let Some(set) = &active_set {
+        mods::keep_textures(set)?;
         build_mod_override(game, set, &options, &cache.steam, ignore_missing)?
     } else {
         (None, None)

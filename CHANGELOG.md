@@ -8,6 +8,10 @@ since your build.
 
 ### Added
 
+- Replace textures with your own pictures on the command line with `veyveytool
+  textures replace`, `list` and `remove`. Games start with them on top of your
+  mods or without any, and their own files stay untouched. Dark Souls II can't
+  load them yet.
 - Boss stats know which save a fight was played from, also if another tool
   loaded it. Pick a save in the Filters, open the save from a fight, or see in
   Saves which bosses you fought from it. This works for fights recorded from

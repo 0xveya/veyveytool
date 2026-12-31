@@ -165,7 +165,7 @@ pub fn read_entry_chain(
     }
     let (mut cur_name, mut payload) = read_single_entry(name, data, sibling_bdt, chain[0])?;
     for &idx in &chain[1..] {
-        let next = read_single_entry(&cur_name, &payload, None, idx)?;
+        let next = read_single_entry(&cur_name, &payload, sibling_bdt, idx)?;
         cur_name = next.0;
         payload = next.1;
     }

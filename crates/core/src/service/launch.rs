@@ -266,7 +266,7 @@ impl State {
         }
         self.refresh_launch_discovery();
         let config = &self.snapshot.launch.mods.config;
-        let active_set = mods::pick(config, game, mod_override.as_ref())?;
+        let active_set = mods::for_launch(config, game, mod_override.as_ref())?;
         let mut options = self.snapshot.launch.config.for_game(game);
         let is_managed_mods = active_set
             .as_ref()
@@ -353,6 +353,7 @@ impl State {
         }
 
         let (launch_override, mod_log_path) = if let Some(set) = &active_set {
+            mods::keep_textures(set)?;
             build_mod_override(
                 game,
                 set,
