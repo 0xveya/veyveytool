@@ -102,7 +102,8 @@ mod bc;
 mod bc7;
 mod tpf_io;
 pub use tpf_io::{
-    DdsInfo, FloatStruct, Tpf, TpfTexture, dds_info, read_tpf_full, rgba_to_dds, write_tpf,
+    DdsInfo, FloatStruct, Tpf, TpfSlice, TpfTexture, TpfTextureSlice, dds_info, read_tpf_full,
+    read_tpf_slices, rgba_to_dds, write_tpf,
 };
 
 enum Format {

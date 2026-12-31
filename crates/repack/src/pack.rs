@@ -46,14 +46,13 @@ impl Default for PackOptions {
 }
 
 impl PackOptions {
-    fn workers(&self, count: usize) -> usize {
-        let max = match self.jobs {
+    fn max_workers(&self) -> usize {
+        match self.jobs {
             0 => std::thread::available_parallelism()
                 .map_or(2, |n| n.get())
                 .min(8),
             n => n,
-        };
-        max.min(count.max(1))
+        }
     }
 
     fn cancelled(&self) -> bool {
@@ -165,7 +164,7 @@ pub fn pack_paths(
     }
     let done = AtomicUsize::new(0);
     let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(options.workers(total))
+        .num_threads(options.max_workers())
         .build()?;
     let parts: Vec<PackReport> = pool.install(|| {
         inputs
@@ -223,7 +222,9 @@ fn pack_dir(dir: &Path, options: &PackOptions) -> Result<PackReport> {
             let binder = build_binder(dir, &meta, &entries, options, &mut fallbacks)?;
             if binder.meta.kind.is_split() {
                 let (hdr_raw, body) = bnd::write_split_full(&binder)?;
+                drop(binder);
                 let hdr = maybe_compress(&hdr_raw, dcx_meta.as_ref(), &filename, &mut fallbacks)?;
+                drop(hdr_raw);
                 let hdr_target = out_dir.join(&filename);
                 let bdt_name = bdt_filename.context("split binder missing bdt_filename")?;
                 let bdt_target = out_dir.join(&bdt_name);
@@ -238,7 +239,9 @@ fn pack_dir(dir: &Path, options: &PackOptions) -> Result<PackReport> {
                 })
             } else {
                 let raw = bnd::write_full(&binder)?;
+                drop(binder);
                 let packed = maybe_compress(&raw, dcx_meta.as_ref(), &filename, &mut fallbacks)?;
+                drop(raw);
                 let target = out_dir.join(&filename);
                 let bytes = write_target_safely(&target, &packed, options)?;
                 Ok(PackReport {
@@ -266,7 +269,9 @@ fn pack_dir(dir: &Path, options: &PackOptions) -> Result<PackReport> {
             let iv = decode_iv(&iv_hex)?;
             let binder = build_binder(dir, &meta, &entries, options, &mut fallbacks)?;
             let raw = bnd::write_full(&binder)?;
+            drop(binder);
             let compressed = maybe_compress(&raw, dcx_meta.as_ref(), &filename, &mut fallbacks)?;
+            drop(raw);
             let encrypted = encrypt_regulation(&compressed, layout, iv)?;
             let target = out_dir.join(&filename);
             let bytes = write_target_safely(&target, &encrypted, options)?;
@@ -336,6 +341,7 @@ fn pack_dir_to_bytes(
         } => {
             let binder = build_binder(dir, &meta, &entries, options, fallbacks)?;
             let raw = bnd::write_full(&binder)?;
+            drop(binder);
             maybe_compress(&raw, dcx_meta.as_ref(), &filename, fallbacks)
         }
         Manifest::Tpf {
@@ -370,24 +376,38 @@ fn build_binder(
     fallbacks: &mut Vec<String>,
 ) -> Result<bnd::Binder> {
     let meta = meta_json.to_meta()?;
-    let mut entries = Vec::with_capacity(entries_json.len());
-    for ej in entries_json {
+    let load_one = |ej: &BinderEntryJson| -> Result<(bnd::BinderEntryFull, Vec<String>)> {
+        let mut local_fb = Vec::new();
         let entry_path = dir.join(&ej.disk_path);
-        let raw_payload = load_entry_payload(&entry_path, options, fallbacks)
+        let raw_payload = load_entry_payload(&entry_path, options, &mut local_fb)
             .with_context(|| format!("load binder entry {}", ej.disk_path))?;
         let uncompressed_size = raw_payload.len() as u64;
         let data = if let Some(inner_dcx) = &ej.inner_dcx {
-            maybe_compress(&raw_payload, Some(inner_dcx), &ej.name, fallbacks)?
+            maybe_compress(&raw_payload, Some(inner_dcx), &ej.name, &mut local_fb)?
         } else {
             raw_payload
         };
-        entries.push(bnd::BinderEntryFull {
-            id: ej.id,
-            name: ej.name.clone(),
-            flags: ej.flags,
-            data,
-            uncompressed_size: Some(uncompressed_size),
-        });
+        Ok((
+            bnd::BinderEntryFull {
+                id: ej.id,
+                name: ej.name.clone(),
+                flags: ej.flags,
+                data,
+                uncompressed_size: Some(uncompressed_size),
+            },
+            local_fb,
+        ))
+    };
+    let built: Vec<Result<(bnd::BinderEntryFull, Vec<String>)>> = if entries_json.len() > 2 {
+        entries_json.par_iter().map(load_one).collect()
+    } else {
+        entries_json.iter().map(load_one).collect()
+    };
+    let mut entries = Vec::with_capacity(entries_json.len());
+    for item in built {
+        let (entry, fb) = item?;
+        entries.push(entry);
+        fallbacks.extend(fb);
     }
     Ok(bnd::Binder { meta, entries })
 }
@@ -426,8 +446,7 @@ fn build_tpf_bytes(
     pre_data_pad: usize,
     textures_json: &[TpfEntryJson],
 ) -> Result<Vec<u8>> {
-    let mut textures = Vec::with_capacity(textures_json.len());
-    for tj in textures_json {
+    let load_one = |tj: &TpfEntryJson| -> Result<TpfTexture> {
         let path = dir.join(&tj.disk_path);
         let (data, format, mipmaps) = if tj.disk_path.to_ascii_lowercase().ends_with(".png") {
             let dds = png_file_to_dds(&path)?;
@@ -448,7 +467,7 @@ fn build_tpf_bytes(
             );
             (png_file_to_dds(&png_fallback)?, 10u8, 1u8)
         };
-        textures.push(TpfTexture {
+        Ok(TpfTexture {
             name: tj.name.clone(),
             format,
             tex_type: tj.tex_type,
@@ -456,8 +475,14 @@ fn build_tpf_bytes(
             flags1: tj.flags1,
             float_struct: tj.float_struct.as_ref().map(FloatStruct::from),
             data,
-        });
-    }
+        })
+    };
+    let built: Vec<Result<TpfTexture>> = if textures_json.len() > 1 {
+        textures_json.par_iter().map(load_one).collect()
+    } else {
+        textures_json.iter().map(load_one).collect()
+    };
+    let textures: Vec<TpfTexture> = built.into_iter().collect::<Result<_>>()?;
     write_tpf(&Tpf {
         platform,
         flag2,

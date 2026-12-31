@@ -19,7 +19,7 @@ use veyveytool_formats::{bnd, dcx, fmg};
 use veyveytool_params::paramdef::ParamDefSet;
 use veyveytool_params::table::ParamTable;
 use veyveytool_params::{Layout, decrypt_regulation_raw, text as param_text};
-use veyveytool_textures::{decode_dds, read_tpf_full};
+use veyveytool_textures::{decode_dds, read_tpf_slices};
 
 /// How textures (`.tpf` / `.dds`) are written on extraction.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,14 +99,17 @@ impl Default for OpenOptions {
 }
 
 impl OpenOptions {
-    pub fn workers(&self, items: usize) -> usize {
-        let max = match self.jobs {
+    pub fn max_workers(&self) -> usize {
+        match self.jobs {
             0 => std::thread::available_parallelism()
                 .map_or(2, |n| n.get())
                 .min(8),
             n => n,
-        };
-        max.min(items.max(1))
+        }
+    }
+
+    pub fn workers(&self, items: usize) -> usize {
+        self.max_workers().min(items.max(1))
     }
 
     fn cancelled(&self) -> bool {
@@ -188,7 +191,10 @@ pub(crate) fn ensure_dir_in(root: &Path, dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Atomically write `data` to `target` (verified inside `root`), using a unique sibling `.partial`.
+/// Write `data` to `target` (verified inside `root`). When `target` does not
+/// yet exist, uses `File::create_new` directly (one metadata op, refuses
+/// symlinks); when replacing an existing file, writes atomically via a sibling
+/// `.partial` file and `rename`.
 pub(crate) fn write_atomic_in(
     root: &Path,
     target: &Path,
@@ -197,23 +203,47 @@ pub(crate) fn write_atomic_in(
 ) -> Result<u64> {
     let parent = target.parent().context("output without parent")?;
     ensure_dir_in(root, parent)?;
-    if target.exists() && !replace {
-        bail!("{} already exists", target.display());
+    write_in_ready_dir(target, data, replace)
+}
+
+/// Write `data` to `target` assuming its parent directory was already safely
+/// created inside the output root.
+fn write_in_ready_dir(target: &Path, data: &[u8], replace: bool) -> Result<u64> {
+    match File::create_new(target) {
+        Ok(mut file) => {
+            if let Err(e) = file.write_all(data) {
+                drop(file);
+                let _ = fs::remove_file(target);
+                return Err(e.into());
+            }
+            Ok(data.len() as u64)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            if !replace {
+                bail!("{} already exists", target.display());
+            }
+            ensure!(
+                !target.is_symlink(),
+                "refusing symlink {}",
+                target.display()
+            );
+            let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+            let tmp = target.with_added_extension(format!("{}.{seq}.partial", std::process::id()));
+            let mut file = File::create_new(&tmp)?;
+            let write_res = (|| -> Result<()> {
+                file.write_all(data)?;
+                drop(file);
+                fs::rename(&tmp, target)?;
+                Ok(())
+            })();
+            if write_res.is_err() {
+                let _ = fs::remove_file(&tmp);
+            }
+            write_res?;
+            Ok(data.len() as u64)
+        }
+        Err(e) => Err(e.into()),
     }
-    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp = target.with_added_extension(format!("{}.{seq}.partial", std::process::id()));
-    let mut file = File::create_new(&tmp)?;
-    let write_res = (|| -> Result<()> {
-        file.write_all(data)?;
-        drop(file);
-        fs::rename(&tmp, target)?;
-        Ok(())
-    })();
-    if write_res.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    write_res?;
-    Ok(data.len() as u64)
 }
 
 /// Convert an internal FromSoftware path (e.g. `N:\FRPG\data\chr\c1000.flver`) into a safe relative path.
@@ -325,8 +355,10 @@ pub fn open_paths(
         return Ok(OpenReport::default());
     }
     let done = AtomicUsize::new(0);
+    // Keep all worker threads available even when `total == 1` so opening a
+    // single large binder or TPF parallelizes its internal entries/textures.
     let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(options.workers(total))
+        .num_threads(options.max_workers())
         .build()?;
     let per_file: Vec<OpenReport> = pool.install(|| {
         tasks
@@ -460,14 +492,14 @@ fn open_bytes_inner(
     let dcx_hdr = dcx::inspect(data)?;
     let raw = dcx::decompress_cow(data)?;
 
-    // 2. BND3 / BND4 / BHF3 / BHF4
+    // 2. BND3 / BND4 / BHF3 / BHF4 (zero-copy borrowed slices)
     if raw.starts_with(b"BND3") || raw.starts_with(b"BND4") {
-        let binder = bnd::read_full(&raw)?;
+        let binder = bnd::read_slices(&raw)?;
         return open_binder(name, None, dcx_hdr, binder, None, &root, options);
     }
     if raw.starts_with(b"BHF3") || raw.starts_with(b"BHF4") {
         let body = sibling_bdt.context("split binder header requires its sibling .bdt file")?;
-        let binder = bnd::read_split_full(&raw, body)?;
+        let binder = bnd::read_split_slices(&raw, body)?;
         return open_binder(name, bdt_name, dcx_hdr, binder, None, &root, options);
     }
 
@@ -539,7 +571,8 @@ fn open_regulation(
     }
     let dec = decrypt_regulation_raw(data, layout)?;
     let inner_dcx = dcx::inspect(&dec)?;
-    let binder = bnd::read_full(&dec)?;
+    let raw = dcx::decompress_cow(&dec)?;
+    let binder = bnd::read_slices(&raw)?;
     let reg = Some((layout, iv_hex));
     open_binder(name, None, inner_dcx, binder, reg, root, options)
 }
@@ -548,7 +581,7 @@ fn open_binder(
     name: &str,
     bdt_name: Option<String>,
     dcx_hdr: Option<dcx::DcxHeader>,
-    binder: bnd::Binder,
+    binder: bnd::BinderSlice<'_>,
     regulation: Option<(Layout, String)>,
     root: &Path,
     options: &OpenOptions,
@@ -558,7 +591,8 @@ fn open_binder(
     let folder_canon = folder.canonicalize()?;
 
     let mut used = FxHashSet::default();
-    let planned: Vec<(usize, bnd::BinderEntryFull, PathBuf)> = binder
+    let mut created_dirs = FxHashSet::default();
+    let planned: Vec<(usize, bnd::BinderEntrySlice<'_>, PathBuf)> = binder
         .entries
         .into_iter()
         .enumerate()
@@ -567,60 +601,69 @@ fn open_binder(
             (i, e, rel)
         })
         .collect();
+    for (_, _, rel) in &planned {
+        if let Some(parent) = rel.parent()
+            && !parent.as_os_str().is_empty()
+            && created_dirs.insert(parent.to_path_buf())
+        {
+            ensure_dir_in(&folder_canon, &folder_canon.join(parent))?;
+        }
+    }
 
     let total_entries = planned.len();
-    let process_one = |(_i, entry, rel): (usize, bnd::BinderEntryFull, PathBuf)| -> Result<(BinderEntryJson, OpenReport)> {
-        if options.cancelled() {
-            return Ok((
+    let process_one =
+        |(_i, entry, rel): (usize, bnd::BinderEntrySlice<'_>, PathBuf)| -> Result<(BinderEntryJson, OpenReport)> {
+            if options.cancelled() {
+                return Ok((
+                    BinderEntryJson {
+                        id: entry.id,
+                        flags: entry.flags,
+                        name: entry.name,
+                        disk_path: rel.to_string_lossy().replace('\\', "/"),
+                        inner_dcx: None,
+                    },
+                    OpenReport {
+                        cancelled: true,
+                        ..Default::default()
+                    },
+                ));
+            }
+            let inner_dcx = if entry.flags & 1 != 0 && dcx::is_compressed(entry.data) {
+                dcx::inspect(entry.data)?
+            } else {
+                None
+            };
+            let payload: std::borrow::Cow<'_, [u8]> = if inner_dcx.is_some() {
+                std::borrow::Cow::Owned(dcx::decompress(entry.data)?)
+            } else {
+                std::borrow::Cow::Borrowed(entry.data)
+            };
+            let entry_file_name = rel
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("entry.bin");
+            let kind = classify_path(entry_file_name);
+            let parent_dir = folder_canon.join(rel.parent().unwrap_or(Path::new("")));
+            let (disk_rel, sub_rep) = write_binder_entry(
+                &folder_canon,
+                &parent_dir,
+                &rel,
+                entry_file_name,
+                &payload,
+                kind,
+                options,
+            )?;
+            Ok((
                 BinderEntryJson {
                     id: entry.id,
                     flags: entry.flags,
                     name: entry.name,
-                    disk_path: rel.to_string_lossy().replace('\\', "/"),
-                    inner_dcx: None,
+                    disk_path: disk_rel.to_string_lossy().replace('\\', "/"),
+                    inner_dcx: inner_dcx.as_ref().map(DcxMeta::from),
                 },
-                OpenReport {
-                    cancelled: true,
-                    ..Default::default()
-                },
-            ));
-        }
-        let inner_dcx = if entry.flags & 1 != 0 && dcx::is_compressed(&entry.data) {
-            dcx::inspect(&entry.data)?
-        } else {
-            None
+                sub_rep,
+            ))
         };
-        let payload = if inner_dcx.is_some() {
-            dcx::decompress(&entry.data)?
-        } else {
-            entry.data
-        };
-        let entry_file_name = rel
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("entry.bin");
-        let kind = classify_path(entry_file_name);
-        let parent_dir = folder_canon.join(rel.parent().unwrap_or(Path::new("")));
-        let (disk_rel, sub_rep) = write_binder_entry(
-            &folder_canon,
-            &parent_dir,
-            &rel,
-            entry_file_name,
-            &payload,
-            kind,
-            options,
-        )?;
-        Ok((
-            BinderEntryJson {
-                id: entry.id,
-                flags: entry.flags,
-                name: entry.name,
-                disk_path: disk_rel.to_string_lossy().replace('\\', "/"),
-                inner_dcx: inner_dcx.as_ref().map(DcxMeta::from),
-            },
-            sub_rep,
-        ))
-    };
 
     let results: Vec<Result<(BinderEntryJson, OpenReport)>> = if total_entries > 2 {
         planned.into_par_iter().map(process_one).collect()
@@ -749,7 +792,7 @@ fn write_binder_entry(
     }
 
     let target = folder_root.join(rel);
-    let bytes = write_atomic_in(folder_root, &target, payload, options.replace)?;
+    let bytes = write_in_ready_dir(&target, payload, options.replace)?;
     Ok((
         rel.to_path_buf(),
         OpenReport {
@@ -767,13 +810,14 @@ fn open_tpf(
     root: &Path,
     options: &OpenOptions,
 ) -> Result<OpenReport> {
-    let tpf = read_tpf_full(raw_tpf)?;
+    let tpf = read_tpf_slices(raw_tpf)?;
     let folder = root.join(unpacked_folder_name(name));
     fs::create_dir_all(&folder)?;
     let folder_canon = folder.canonicalize()?;
 
     let mut used = FxHashSet::default();
-    let planned: Vec<(veyveytool_textures::TpfTexture, PathBuf)> = tpf
+    let mut created_dirs = FxHashSet::default();
+    let planned: Vec<(veyveytool_textures::TpfTextureSlice<'_>, PathBuf)> = tpf
         .textures
         .into_iter()
         .enumerate()
@@ -803,32 +847,39 @@ fn open_tpf(
             (tex, rel)
         })
         .collect();
+    for (_, rel) in &planned {
+        if let Some(parent) = rel.parent()
+            && !parent.as_os_str().is_empty()
+            && created_dirs.insert(parent.to_path_buf())
+        {
+            ensure_dir_in(&folder_canon, &folder_canon.join(parent))?;
+        }
+    }
 
     let count = planned.len();
-    let extract_tex =
-        |(tex, rel): (veyveytool_textures::TpfTexture, PathBuf)| -> Result<(TpfEntryJson, u64)> {
-            let out_bytes = match options.textures {
-                TextureFormat::Dds => tex.data,
-                TextureFormat::Png => {
-                    let decoded = decode_dds(&tex.name, &tex.data, u32::MAX)?;
-                    encode_png(decoded.width, decoded.height, &decoded.rgba)?
-                }
-            };
-            let target = folder_canon.join(&rel);
-            let written = write_atomic_in(&folder_canon, &target, &out_bytes, options.replace)?;
-            Ok((
-                TpfEntryJson {
-                    name: tex.name,
-                    disk_path: rel.to_string_lossy().replace('\\', "/"),
-                    format: tex.format,
-                    tex_type: tex.tex_type,
-                    mipmaps: Some(tex.mipmaps),
-                    flags1: tex.flags1,
-                    float_struct: tex.float_struct.as_ref().map(FloatStructJson::from),
-                },
-                written,
-            ))
+    let extract_tex = |(tex, rel): (veyveytool_textures::TpfTextureSlice<'_>, PathBuf)| -> Result<(TpfEntryJson, u64)> {
+        let target = folder_canon.join(&rel);
+        let written = match options.textures {
+            TextureFormat::Dds => write_in_ready_dir(&target, tex.data, options.replace)?,
+            TextureFormat::Png => {
+                let decoded = decode_dds(&tex.name, tex.data, u32::MAX)?;
+                let png = encode_png(decoded.width, decoded.height, &decoded.rgba)?;
+                write_in_ready_dir(&target, &png, options.replace)?
+            }
         };
+        Ok((
+            TpfEntryJson {
+                name: tex.name,
+                disk_path: rel.to_string_lossy().replace('\\', "/"),
+                format: tex.format,
+                tex_type: tex.tex_type,
+                mipmaps: Some(tex.mipmaps),
+                flags1: tex.flags1,
+                float_struct: tex.float_struct.as_ref().map(FloatStructJson::from),
+            },
+            written,
+        ))
+    };
 
     let results: Vec<Result<(TpfEntryJson, u64)>> = if count > 1 {
         planned.into_par_iter().map(extract_tex).collect()

@@ -44,10 +44,55 @@ pub struct DdsInfo {
     pub format: &'static str,
 }
 
-/// Parse a PC TPF archive (DCX-compressed or plain) with full metadata.
-pub fn read_tpf_full(data: &[u8]) -> Result<Tpf> {
-    let raw = dcx::decompress_cow(data)?;
-    let r = Reader::new(&raw);
+/// One texture inside a PC TPF archive with borrowed DDS payload bytes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TpfTextureSlice<'a> {
+    pub name: String,
+    pub format: u8,
+    pub tex_type: u8,
+    pub mipmaps: u8,
+    pub flags1: u8,
+    pub float_struct: Option<FloatStruct>,
+    pub data: &'a [u8],
+}
+
+/// Full parsed PC TPF archive with zero-copy borrowed texture payloads.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TpfSlice<'a> {
+    pub platform: u8,
+    pub flag2: u8,
+    pub encoding: u8,
+    pub pre_data_pad: usize,
+    pub textures: Vec<TpfTextureSlice<'a>>,
+}
+
+impl TpfSlice<'_> {
+    pub fn into_owned(self) -> Tpf {
+        Tpf {
+            platform: self.platform,
+            flag2: self.flag2,
+            encoding: self.encoding,
+            pre_data_pad: self.pre_data_pad,
+            textures: self
+                .textures
+                .into_iter()
+                .map(|t| TpfTexture {
+                    name: t.name,
+                    format: t.format,
+                    tex_type: t.tex_type,
+                    mipmaps: t.mipmaps,
+                    flags1: t.flags1,
+                    float_struct: t.float_struct,
+                    data: t.data.to_vec(),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Parse an uncompressed PC TPF archive without copying texture payloads.
+pub fn read_tpf_slices(raw: &[u8]) -> Result<TpfSlice<'_>> {
+    let r = Reader::new(raw);
     ensure!(raw.starts_with(b"TPF\0"), "not a TPF");
     let count = r.table(0x10, r.u32_at(8)? as usize, 20)?;
     let platform = r.u8_at(0x0C)?;
@@ -100,14 +145,14 @@ pub fn read_tpf_full(data: &[u8]) -> Result<Tpf> {
         }
         let slice = r.slice(offset, size)?;
         budget.take(name.len() + slice.len())?;
-        textures.push(TpfTexture {
+        textures.push(TpfTextureSlice {
             name,
             format,
             tex_type,
             mipmaps,
             flags1,
             float_struct,
-            data: slice.to_vec(),
+            data: slice,
         });
     }
     let pre_data_pad = if first_data_off != usize::MAX
@@ -119,13 +164,19 @@ pub fn read_tpf_full(data: &[u8]) -> Result<Tpf> {
         0
     };
 
-    Ok(Tpf {
+    Ok(TpfSlice {
         platform,
         flag2,
         encoding,
         pre_data_pad,
         textures,
     })
+}
+
+/// Parse a PC TPF archive (DCX-compressed or plain) with full metadata.
+pub fn read_tpf_full(data: &[u8]) -> Result<Tpf> {
+    let raw = dcx::decompress_cow(data)?;
+    read_tpf_slices(&raw).map(TpfSlice::into_owned)
 }
 
 /// Serialize a PC [`Tpf`] back into uncompressed binary bytes.
