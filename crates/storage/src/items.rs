@@ -76,7 +76,7 @@ pub fn preset_key(feature: &str, name: &str) -> String {
 }
 
 /// One stored item: a key unique in its collection and JSON data.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Item {
     pub key: String,
     pub data: String,

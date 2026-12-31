@@ -206,12 +206,12 @@ fn need(value: Option<i64>, what: &str) -> Result<u32> {
 /// committed state even while another process writes.
 async fn load(pool: &SqlitePool) -> Result<NoteBook> {
     let mut tx = pool.begin().await?;
-    let book = read(&mut tx).await?;
+    let book = read(&mut tx, false).await?;
     tx.rollback().await?;
     Ok(book)
 }
 
-async fn read(conn: &mut SqliteConnection) -> Result<NoteBook> {
+pub(crate) async fn read(conn: &mut SqliteConnection, strict: bool) -> Result<NoteBook> {
     let rows = sqlx::query("SELECT id, game, title, body, updated, strat FROM note ORDER BY id")
         .fetch_all(&mut *conn)
         .await?;
@@ -222,11 +222,15 @@ async fn read(conn: &mut SqliteConnection) -> Result<NoteBook> {
         let strat: Option<String> = row.get("strat");
         // The rest of the note, and all others, are worth more than one that can't be
         // read.
-        let strat = strat.and_then(|strat| {
-            let read = serde_json::from_str(&strat);
-            read.inspect_err(|error| eprintln!("Read the strat of note {id}: {error}"))
-                .ok()
-        });
+        let strat = if strict {
+            strat.map(|text| serde_json::from_str(&text)).transpose()?
+        } else {
+            strat.and_then(|strat| {
+                let read = serde_json::from_str(&strat);
+                read.inspect_err(|error| eprintln!("Read the strat of note {id}: {error}"))
+                    .ok()
+            })
+        };
         index.insert(id, notes.len());
         notes.push(Note {
             id: u64::try_from(id).context("Stored note id is negative")?,

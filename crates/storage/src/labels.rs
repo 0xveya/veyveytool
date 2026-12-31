@@ -20,31 +20,9 @@ impl Storage {
     pub fn labels(&self) -> Result<Book> {
         let mut known = self.known();
         let pool = self.pool.clone();
-        let book = self.runtime.run(async move {
-            let rows = sqlx::query(
-                "SELECT game, script, function, kind, raw, name FROM symbol_label ORDER BY rowid",
-            )
-            .fetch_all(&pool)
-            .await?;
-            let mut entries = Vec::with_capacity(rows.len());
-            for row in rows {
-                let function: String = row.get("function");
-                entries.push(Entry {
-                    key: Key {
-                        game: row.get("game"),
-                        script: row.get("script"),
-                        function: (!function.is_empty()).then_some(function),
-                        kind: kind_from(row.get("kind"))?,
-                        raw: row.get("raw"),
-                    },
-                    name: row.get("name"),
-                });
-            }
-            Ok(Book {
-                entries,
-                ..Book::default()
-            })
-        })?;
+        let book = self
+            .runtime
+            .run(async move { read(&mut *pool.acquire().await?).await })?;
         known.labels = Some(
             book.entries
                 .iter()
@@ -128,4 +106,30 @@ pub(crate) async fn put(conn: &mut SqliteConnection, entry: &Entry, replace: boo
         .await?
         .rows_affected();
     Ok(written > 0)
+}
+
+pub(crate) async fn read(conn: &mut SqliteConnection) -> Result<Book> {
+    let rows = sqlx::query(
+        "SELECT game, script, function, kind, raw, name FROM symbol_label ORDER BY rowid",
+    )
+    .fetch_all(conn)
+    .await?;
+    let mut entries = Vec::with_capacity(rows.len());
+    for row in rows {
+        let function: String = row.get("function");
+        entries.push(Entry {
+            key: Key {
+                game: row.get("game"),
+                script: row.get("script"),
+                function: (!function.is_empty()).then_some(function),
+                kind: kind_from(row.get("kind"))?,
+                raw: row.get("raw"),
+            },
+            name: row.get("name"),
+        });
+    }
+    Ok(Book {
+        entries,
+        ..Book::default()
+    })
 }

@@ -43,7 +43,9 @@ mod fights;
 mod items;
 mod labels;
 mod legacy;
+mod note_import;
 mod notes;
+pub use note_import::NoteRows;
 mod pins;
 mod session;
 
