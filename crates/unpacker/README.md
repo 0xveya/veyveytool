@@ -16,6 +16,17 @@ Run `veyveytool-unpack unpack <game-dir> -o <output-dir>`.
 
 `veyveytool-unpack status <game-dir> -o <output-dir> --json` compares raw files by size and content. `diff` is an alias. `update` replaces different files (including modified originals) and restores missing ones. Both accept `--filter`, `--archive`, `--indexed` and `-j`. Extras are never removed. Unknown names use `_unknown/<archive>/<hash>.bin`. Stop with Ctrl+C and run `update` again to continue.
 
+## Opening and repacking internal files
+
+`veyveytool-unpack` (and `veyveytool unpack`) also opens and repacks containers without unpacking a whole game first:
+
+```bash
+veyveytool-unpack open FILE|DIR... -o OUT [--textures dds|png] [--scripts raw|lua] [--text raw|json] [--params raw|csv|toml] [--only KIND]
+veyveytool-unpack pack DIR|FILE... [-o OUT] [--no-backup] [--allow-game-dir]
+```
+
+Drop files or unpacked folders onto the executable directly (`veyveytool-unpack <PATH>...`) to open a file beside itself or repack a `_veyvey-manifest.json` / `_yabber-*.xml` / `_witchy-*.xml` folder back into the original file (creating a single `.bak` backup).
+
 ## Unpacking benchmarks
 
 The CLI was faster in every comparison with Nuxe. By median wall time,

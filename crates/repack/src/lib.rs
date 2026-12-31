@@ -13,6 +13,7 @@ pub use open::{
     open_file, open_paths, unpacked_folder_name,
 };
 pub use pack::{PackOptions, PackReport, is_inside_game_dir, pack_path, pack_paths};
+pub use veyveytool_params::{Layout, paramdef::ParamDefSet};
 
 #[cfg(test)]
 mod tests;

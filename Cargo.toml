@@ -35,6 +35,8 @@ oodle = [
     "dep:veyveytool-formats",
     "veyveytool-formats/oodle",
     "veyveytool-formats/zstd",
+    "veyveytool-unpacker?/oodle",
+    "veyveytool-unpacker?/zstd",
     "veyveytool-inspector?/oodle",
 ]
 # Drawing inside games: builds the overlay DLL for 64-bit Windows and embeds
