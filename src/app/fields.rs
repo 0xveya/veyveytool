@@ -272,6 +272,14 @@ impl Desktop {
                 return;
             }
             Field::Launcher => return self.home.launcher.search(value),
+            #[cfg(feature = "launch")]
+            Field::LaunchArgs(_) | Field::LaunchEnv(_) => {
+                return self.launch_text_edit(field, value);
+            }
+            #[cfg(all(feature = "launch", target_os = "linux"))]
+            Field::LaunchGamescopeArgs(_) => {
+                return self.launch_text_edit(field, value);
+            }
             Field::Camera(draft) => {
                 self.camera.drafts.insert(draft, value);
                 return;

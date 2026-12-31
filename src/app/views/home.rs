@@ -53,7 +53,7 @@ impl Desktop {
         let screen = self.home.settings.screen;
         let room = scale::units(window.viewport_size().width) - self.sidebar_width(window);
         let body = match screen {
-            Screen::Runs => self.home_runs(room, cx),
+            Screen::Runs => self.home_runs(room, window, cx),
             Screen::Recent => self.home_recent(room, cx),
             Screen::Workspace => self.home_panes(window, cx),
             Screen::Bosses => self.home_bosses(room, window, cx),
@@ -64,10 +64,15 @@ impl Desktop {
             .child(self.home_switch(room, cx))
             .child(div().flex_1())
             .children((screen == Screen::Workspace).then(|| self.home_panes_menu(room, cx)))
-            .child(self.home_status(room < WIDE, cx));
+            .child(self.home_status(room < WIDE, window, cx));
+        #[cfg(feature = "launch")]
+        let launch_feedback = self.launch_feedback(cx);
+        #[cfg(not(feature = "launch"))]
+        let launch_feedback: Option<AnyElement> = None;
         column()
             .flex_1()
             .child(header)
+            .children(launch_feedback)
             .child(body)
             .into_any_element()
     }

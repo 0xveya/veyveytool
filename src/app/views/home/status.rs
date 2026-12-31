@@ -4,7 +4,12 @@ use veyveytool_core::connection::Process;
 
 impl Desktop {
     /// The game with its connection, and an update if there is one.
-    pub(super) fn home_status(&self, is_narrow: bool, cx: &Context<Self>) -> Div {
+    pub(super) fn home_status(
+        &mut self,
+        is_narrow: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let game = self.context().game;
         let is_attached = self.snapshot.connection.is_some();
         let is_idle = self.practice.pending.is_none();
@@ -27,10 +32,18 @@ impl Desktop {
                 .small()
                 .primary()
         });
-        let connect = if is_attached {
-            self.button("home-detach", "Detach", Action::Detach, is_idle, cx)
-        } else {
-            self.button("home-attach", "Attach", Action::AttachRunning, is_idle, cx)
+        #[cfg(feature = "launch")]
+        let controls = self.header_game_controls(game, true, window, cx);
+        #[cfg(not(feature = "launch"))]
+        let controls = {
+            let _ = window;
+            if is_attached {
+                self.button("home-detach", "Detach", Action::Detach, is_idle, cx)
+                    .small()
+            } else {
+                self.button("home-attach", "Attach", Action::AttachRunning, is_idle, cx)
+                    .small()
+            }
         };
         row()
             .flex_shrink_0()
@@ -57,7 +70,7 @@ impl Desktop {
                         this.action(Action::GamePicker, window, cx);
                     })),
             )
-            .child(connect.small())
+            .child(controls)
     }
 
     /// The processes that a scan found, to choose from.

@@ -17,6 +17,7 @@
 - Save organizer that shares its library with [bawa](https://github.com/sarowish/bawa).
 - Hit counter that counts hits, splits and attempts by itself, with an overlay for OBS.
 - A panel in the game for practice options, saves and hits, so one monitor is enough.
+- Start your games with your own options, attached and without the logos.
 - Import from other save organizers, hit counters and practice tools.
 - 2D maps, and a 3D view of the game's levels.
 - Free camera with saved spots and paths.
@@ -73,7 +74,8 @@ See [BUILDING.md](BUILDING.md).
 
 ## Usage
 
-Start your game, then veyveytool. Press `Ctrl+K` to search everything.
+Start your game, then veyveytool, or let veyveytool [start it](#start-games).
+Press `Ctrl+K` to search everything.
 Start with `@` for games, `#` for bosses, checkpoints and items, or `>` for
 commands. In a list with several games, `@ds3` or `@elden` shows only that one.
 
@@ -91,6 +93,21 @@ commands. In a list with several games, `@ds3` or `@elden` shows only that one.
 | `Ctrl+,` | Open settings |
 
 To update, open `Settings`, then `Updates`. On Arch, run the install commands again.
+
+### Start games
+
+`Start` at the top starts the game and attaches when it's ready. Home has your
+installed games as tiles, and Ctrl+K starts them as well. Steam should be
+running, for your saves and your controller.
+
+The arrow next to `Start` has the options, which are remembered for each game:
+skip the logos, open a workspace, and on Linux MangoHud, GameMode, gamescope, HDR
+and the Proton version. Your launch options in Steam aren't changed, and only
+used if you switch them on there. Elden Ring starts offline without Easy
+Anti-Cheat; with it, veyveytool never attaches.
+
+`veyveytool launch er` does the same from the command line, with `--stop` and
+`--restart`, and `veyveytool launch --list` shows what's installed.
 
 ### Which cheats are on
 

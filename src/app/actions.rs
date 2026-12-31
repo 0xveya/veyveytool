@@ -188,6 +188,8 @@ impl Desktop {
             Action::FindNote { in_text } => self.find_note(in_text, window, cx),
             Action::OpenRun(run) => self.open_hits_of(&run, cx),
             Action::Home(action) => self.home_action(action, window, cx),
+            #[cfg(feature = "launch")]
+            Action::Launch(action) => self.launch_action(action, window, cx),
             Action::OpenCustom(_)
             | Action::RenameCustom(_)
             | Action::NewCustom

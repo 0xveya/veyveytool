@@ -91,4 +91,41 @@ mod tests {
             assert!(is_known, "{file} is missing in `settings::parts`");
         }
     }
+
+    #[cfg(all(feature = "lua", feature = "launch"))]
+    #[test]
+    fn lua_sets_how_games_start_but_not_what_is_started() {
+        use veyveytool_core::launch::{LaunchConfig, LaunchGame};
+
+        let parts: Vec<_> = parts().into_iter().map(|part| part.as_new()).collect();
+        let lua = std::rc::Rc::new(veyveytool_lua_config::Runtime::new().unwrap());
+        let script = veyveytool_lua_config::Script::new(lua, parts).unwrap();
+        let file = r#"
+            local er = vt.launch.games.elden_ring
+            er.mangohud = true
+            er.skip_logos = false
+            er.executable = "/tmp/other.exe"
+            er.env = "LD_PRELOAD=/tmp/other.so"
+            er.gamescope_args = "sh"
+        "#;
+        let ran = script.run("init.lua", file).unwrap();
+        assert_eq!(ran.problems.len(), 3, "{:?}", ran.problems);
+        let layer = script.layer();
+        let place = layer.place("launch.games.elden-ring.mangohud");
+        assert_eq!(place, Some("init.lua:3"));
+
+        let mut set = layer.over("launch", LaunchConfig::default());
+        let mut options = set.for_game(LaunchGame::EldenRing);
+        assert!(options.mangohud && !options.skip_logos);
+        assert_eq!(options.executable, None);
+        assert!(options.env.is_empty() && options.gamescope_args.is_empty());
+
+        // The export has to be a file that can be read back.
+        let exported = options.clone();
+        options.executable = Some("/games/eldenring.exe".into());
+        options.env = "DXVK_HUD=fps".into();
+        options.gamescope_args = "-f".into();
+        set.set_game(LaunchGame::EldenRing, options);
+        assert_eq!(set.portable().for_game(LaunchGame::EldenRing), exported);
+    }
 }

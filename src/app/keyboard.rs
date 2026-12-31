@@ -425,6 +425,12 @@ impl Desktop {
     /// Stop a drag, naming a strat, asking whether to delete fights, an edit of a
     /// category or shortcut, or the settings, whichever is on top.
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        #[cfg(feature = "launch")]
+        if self.game_launch.close_popover() {
+            window.focus(&self.ui.focus, cx);
+            cx.notify();
+            return true;
+        }
         if self.panes.drag.take().is_some() || self.panes.resize.take().is_some() {
             cx.notify();
             return true;

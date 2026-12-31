@@ -141,6 +141,21 @@ impl Desktop {
             ));
         }
         let is_attached = self.snapshot.connection.is_some();
+        #[cfg(feature = "launch")]
+        if !is_attached
+            && let Some(target) = veyveytool_core::launch::LaunchGame::from_practice_game(game)
+            && self.can_launch(target)
+        {
+            rows.push(row(
+                "play",
+                format!("Start {}", target.label()),
+                String::new(),
+                Action::Launch(crate::app::game_launch::LaunchAction::Start {
+                    game: target,
+                    ignore_missing: false,
+                }),
+            ));
+        }
         if !is_attached {
             let title = format!("Attach to {game}");
             rows.push(row("refresh", title, String::new(), Action::AttachRunning));

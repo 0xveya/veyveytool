@@ -27,8 +27,20 @@ fn fact(value: impl Into<SharedString>, name: &'static str) -> Div {
 }
 
 impl Desktop {
-    pub(super) fn home_runs(&mut self, room: f32, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn home_runs(
+        &mut self,
+        room: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(run) = self.home_run().cloned() else {
+            #[cfg(feature = "launch")]
+            let games = self.home_installed_games(room, window, cx);
+            #[cfg(not(feature = "launch"))]
+            let games: Option<Div> = {
+                let _ = window;
+                None
+            };
             let add = |id: &'static str, text: &'static str, ready| {
                 self.button(
                     id,
@@ -38,6 +50,23 @@ impl Desktop {
                     cx,
                 )
             };
+            if let Some(games) = games {
+                let page = column().items_center().p_6().gap_6().child(games).child(
+                    column()
+                        .w_full()
+                        .max_w(dp(1160.))
+                        .gap_3()
+                        .child(heading("Runs"))
+                        .child(
+                            row()
+                                .flex_wrap()
+                                .gap_2()
+                                .child(add("home-ready-runs", "Choose a ready-made run", true))
+                                .child(add("home-new-run", "New run", false)),
+                        ),
+                );
+                return self.home_scroll("home-games", page).into_any_element();
+            }
             return nothing(
                 "No runs yet",
                 [
@@ -47,6 +76,7 @@ impl Desktop {
             )
             .into_any_element();
         };
+        let _ = window;
         let details = self.home_run_details(&run, room, cx);
         if room < WIDE {
             let page = column().p_4().child(details);

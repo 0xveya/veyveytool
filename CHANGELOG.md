@@ -8,6 +8,14 @@ since your build.
 
 ### Added
 
+- Start any installed game from the split Start button in the Practice and Home
+  headers, installed game tiles on Home, or Ctrl+K without editing Steam launch
+  options. Per-game options live in the compact popover under `Start` (offline
+  without Easy Anti-Cheat, automatic attach, skip title logos, workspace on
+  start, custom executable, extra arguments/environment, and on Linux MangoHud,
+  GameMode, gamescope, HDR, and Proton version) and are remembered in
+  `launch.toml`, with cancel-while-starting, Stop, and Proton log output on
+  failure.
 - `veyveytool launch <game>` starts installed games from the command line with
   their remembered options (and hands off to an open veyveytool window to
   attach automatically).

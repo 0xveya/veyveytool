@@ -3,6 +3,8 @@ mod app_icon;
 mod assets;
 mod fields;
 mod fights;
+#[cfg(feature = "launch")]
+mod game_launch;
 mod game_panel;
 mod keyboard;
 mod keyhints;
@@ -255,6 +257,8 @@ enum Action {
     Saves(saves::SavesAction),
     Hits(hits::HitsAction),
     Home(home::HomeAction),
+    #[cfg(feature = "launch")]
+    Launch(game_launch::LaunchAction),
     CanvasMode(u64, bool),
     CanvasZoom(u64, f32),
     #[cfg(feature = "inspector")]
@@ -294,6 +298,12 @@ enum Field {
     HomeBosses,
     Settings,
     Launcher,
+    #[cfg(feature = "launch")]
+    LaunchArgs(veyveytool_core::launch::LaunchGame),
+    #[cfg(feature = "launch")]
+    LaunchEnv(veyveytool_core::launch::LaunchGame),
+    #[cfg(all(feature = "launch", target_os = "linux"))]
+    LaunchGamescopeArgs(veyveytool_core::launch::LaunchGame),
 }
 struct NotesEntry {
     state: Entity<gpui::component::input::TextareaState>,
@@ -333,6 +343,8 @@ pub(super) struct Desktop {
     icons: icons::IconState,
     #[cfg(feature = "overlay")]
     game_panel: game_panel::PanelState,
+    #[cfg(feature = "launch")]
+    game_launch: game_launch::LaunchUiState,
     #[cfg(feature = "inspector")]
     inspector: inspector::InspectorState,
 }
@@ -420,6 +432,8 @@ impl Desktop {
         let keys = (lua.take_keys()).map_or_else(Default::default, Into::into);
         #[cfg(not(feature = "lua"))]
         let keys = notes::keys::NoteKeys::default();
+        #[cfg(feature = "launch")]
+        let initial_game = workspace.location.context.game;
         let mut desktop = Self {
             workspace,
             client,
@@ -451,6 +465,8 @@ impl Desktop {
             icons: Default::default(),
             #[cfg(feature = "overlay")]
             game_panel: game_panel::PanelState::load(),
+            #[cfg(feature = "launch")]
+            game_launch: game_launch::LaunchUiState::new(initial_game),
             #[cfg(feature = "inspector")]
             inspector: Default::default(),
         };
@@ -573,6 +589,8 @@ impl Desktop {
             self.save_now(saver::SaveTarget::ActNames, cx);
         }
         self.hotkey_ran(cx);
+        #[cfg(feature = "launch")]
+        self.sync_launch_state(cx);
         self.sync_map_watch();
         self.track_player();
         let game = self.context().game;

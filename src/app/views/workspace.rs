@@ -18,7 +18,11 @@ impl Desktop {
         } else {
             (Some(toolbar), None)
         };
-        let header = self.practice_header(context, beside, compact, cx);
+        let header = self.practice_header(context, beside, compact, window, cx);
+        #[cfg(feature = "launch")]
+        let launch_feedback = self.launch_feedback(cx);
+        #[cfg(not(feature = "launch"))]
+        let launch_feedback: Option<AnyElement> = None;
         let mut page = column()
             .flex_1()
             .min_h_0()
@@ -26,6 +30,7 @@ impl Desktop {
             .px_1()
             .pb_2()
             .when(compact, |s| s.gap_2())
+            .children(launch_feedback)
             .children(self.attach_feedback(cx));
         #[cfg(feature = "inspector")]
         let below = below.filter(|_| !self.picks_enemy(context));
@@ -63,6 +68,7 @@ impl Desktop {
         &mut self,
         context: FeatureContext,
         compact: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let attached = self.snapshot.connection.is_some();
@@ -72,6 +78,25 @@ impl Desktop {
             self.snapshot.player_loaded,
             self.snapshot.ds1_ready,
         );
+        #[cfg(feature = "launch")]
+        let controls = self.header_game_controls(context.game, false, window, cx);
+        #[cfg(not(feature = "launch"))]
+        let controls = {
+            let _ = window;
+            self.button(
+                "practice-scan",
+                if attached { "Detach" } else { "Attach" },
+                if attached {
+                    Action::Detach
+                } else {
+                    Action::AttachRunning
+                },
+                self.practice.pending.is_none(),
+                cx,
+            )
+            .when(!attached, |s| s.icon(icon("refresh")))
+            .accessibility_label(if attached { "Detach" } else { "Attach" })
+        };
         row()
             .flex_shrink_0()
             .gap_2()
@@ -98,21 +123,7 @@ impl Desktop {
                         s.child(muted("Mock").text_size(dp(11.)))
                     }),
             )
-            .child(
-                self.button(
-                    "practice-scan",
-                    if attached { "Detach" } else { "Attach" },
-                    if attached {
-                        Action::Detach
-                    } else {
-                        Action::AttachRunning
-                    },
-                    self.practice.pending.is_none(),
-                    cx,
-                )
-                .when(!attached, |s| s.icon(icon("refresh")))
-                .accessibility_label(if attached { "Detach" } else { "Attach" }),
-            )
+            .child(controls)
     }
 
     /// The page's name, what narrows it down, and the game it is for.
@@ -121,6 +132,7 @@ impl Desktop {
         context: FeatureContext,
         toolbar: Option<Div>,
         compact: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let has_layout = !matches!(context.section, Section::Diagnostics | Section::Help);
@@ -142,7 +154,7 @@ impl Desktop {
                     return s.child(div().flex_1()).child(self.arrange_bar(context, cx));
                 }
                 s.child(div().flex_1().min_w_0().children(toolbar))
-                    .child(self.practice_connection(context, compact, cx))
+                    .child(self.practice_connection(context, compact, window, cx))
                     .when(has_layout, |s| s.child(self.layouts_menu(context, cx)))
             })
     }
