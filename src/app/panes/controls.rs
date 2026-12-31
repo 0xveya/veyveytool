@@ -1,24 +1,104 @@
 //! The commands of a feature: switches, values and buttons.
-use super::{numbers::Number, *};
-use veyveytool_core::looks::Look;
+use super::*;
+use std::sync::Arc;
+use veyveytool_core::{
+    controls::{self, Beside, Group, Placed},
+    looks::Look,
+};
 
-/// A command with its value in the game.
-pub(super) struct Shown {
-    pub(super) index: usize,
-    pub(super) command: &'static Command,
+/// A control with its value in the game.
+pub(super) struct Shown<'a> {
+    pub(super) placed: &'a Placed,
+    /// The page it's from.
+    pub(super) context: FeatureContext,
     pub(super) value: String,
+    pub(super) ready: bool,
 }
 
-/// Which panes of a feature are shown together. What has no pane of its own is
-/// in another one, so nothing is out of reach in older layouts and workspaces.
-#[derive(Clone, Copy)]
-struct Beside {
-    values: bool,
-    actions: bool,
+impl Shown<'_> {
+    pub(super) fn command(&self) -> &'static Command {
+        self.placed.known.command
+    }
+
+    pub(super) fn is_switch(&self) -> bool {
+        self.placed.known.is_switch()
+    }
+
+    pub(super) fn is_number(&self) -> bool {
+        self.placed.known.is_number()
+    }
+
+    pub(super) fn is_on(&self) -> bool {
+        self.is_switch() && self.value == "On"
+    }
+
+    pub(super) fn name(&self) -> SharedString {
+        self.placed.name.clone().into()
+    }
+
+    /// The color somebody chose for it.
+    pub(super) fn color(&self) -> Option<u32> {
+        self.placed.own.color.map(color_of)
+    }
+
+    /// How it's drawn on a page with this look.
+    pub(super) fn look(&self, page: &Look) -> Look {
+        let own = &self.placed.own;
+        Look {
+            switch: own.switch.unwrap_or(page.switch),
+            number: own.number.unwrap_or(page.number),
+            press: own.press.unwrap_or(page.press),
+            ..*page
+        }
+    }
+}
+
+pub(super) enum ShownItem<'a> {
+    Control(Shown<'a>),
+    Heading(&'a Arc<str>),
+    Space,
+}
+
+/// A group of a pane with what's shown of it.
+pub(super) struct ShownGroup<'a> {
+    pub(super) group: &'a Group,
+    /// With their places in the group.
+    pub(super) items: Vec<(usize, ShownItem<'a>)>,
+}
+
+impl ShownGroup<'_> {
+    pub(super) fn key(&self) -> SharedString {
+        self.group.key.clone().into()
+    }
+
+    pub(super) fn controls(&self) -> impl Iterator<Item = &Shown<'_>> {
+        self.items.iter().filter_map(|(_, item)| match item {
+            ShownItem::Control(shown) => Some(shown),
+            _ => None,
+        })
+    }
+
+    pub(super) fn has_numbers(&self) -> bool {
+        self.controls().any(Shown::is_number)
+    }
+
+    /// How many of its switches are on.
+    pub(super) fn on(&self) -> usize {
+        self.controls().filter(|shown| shown.is_on()).count()
+    }
+
+    /// Its title, or what to call it if that's needed and it has none.
+    pub(super) fn title(&self, is_needed: bool) -> SharedString {
+        if is_needed {
+            super::arrange::group_label(self.group)
+        } else {
+            self.group.title.clone().into()
+        }
+    }
 }
 
 impl Desktop {
-    fn panes_beside(&mut self, context: FeatureContext, scope: Scope) -> Beside {
+    pub(super) fn panes_beside(&mut self, context: FeatureContext, scope: Scope) -> Beside {
         let panes: Vec<_> = match scope {
             Scope::Custom(id) => (self.workspaces.store.get(id))
                 .and_then(|workspace| workspace.layout.as_ref())
@@ -54,19 +134,65 @@ impl Desktop {
         if matches!(scope, Scope::Custom(_)) {
             return true;
         }
+        let beside = self.panes_beside(context, scope);
+        let groups = self.page_groups(context, beside, true);
         let feature = self.workspace.ensure(context);
         let panes = feature.layout.as_ref().map(Layout::values);
         let first = panes.is_none_or(|panes| {
             !panes.contains(&Pane::Control(kind)) || panes.first() == Some(&Pane::Control(kind))
         });
         let filter = feature.filter.trim().to_lowercase();
-        let all = catalog::controls(context.game, context.section).iter();
-        let all = all.enumerate().map(|(index, command)| Shown {
-            index,
-            command,
-            value: String::new(),
-        });
-        first && matching(context.section, all.collect(), &filter).is_empty()
+        first
+            && !(groups.iter())
+                .any(|group| group.items.iter().any(|item| finds(group, item, &filter)))
+    }
+
+    /// The groups of a pane with the values of their controls. A search also
+    /// finds groups that are hidden.
+    fn shown_groups<'a>(
+        &self,
+        context: FeatureContext,
+        kind: ControlPane,
+        groups: &'a [Group],
+        filter: &str,
+    ) -> Vec<ShownGroup<'a>> {
+        let page = self.panes.pages.get(context);
+        let is_searched = !filter.is_empty();
+        let is_hidden = |group: &Group| page.is_some_and(|page| page.is_hidden(&group.key));
+        let control = |placed: &'a Placed| {
+            let from = FeatureContext {
+                section: placed.known.section,
+                ..context
+            };
+            let value = (self.snapshot.values.iter())
+                .find(|(section, _)| *section == from.section)
+                .and_then(|(_, values)| values.get(placed.known.index)?.clone());
+            Shown {
+                placed,
+                context: from,
+                value: value.unwrap_or_default(),
+                ready: self.controls_ready(from),
+            }
+        };
+        (groups.iter())
+            .filter(|group| group.pane == kind && (is_searched || !is_hidden(group)))
+            .map(|group| {
+                let items = (group.items.iter().enumerate())
+                    .filter(|(_, item)| !is_searched || finds(group, item, filter))
+                    .map(|(at, item)| {
+                        let item = match item {
+                            controls::Shown::Control(placed) => ShownItem::Control(control(placed)),
+                            controls::Shown::Heading(text) => ShownItem::Heading(text),
+                            controls::Shown::Space => ShownItem::Space,
+                        };
+                        (at, item)
+                    });
+                ShownGroup {
+                    items: items.collect(),
+                    group,
+                }
+            })
+            .collect()
     }
 
     pub(super) fn controls_view(
@@ -78,46 +204,22 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let beside = self.panes_beside(context, scope);
-        let feature = self.workspace.ensure(context);
-        let filter = feature.filter.trim().to_lowercase();
-        let inputs = feature.inputs.clone();
+        let filter = self.workspace.ensure(context).filter.trim().to_lowercase();
         let ready = self.controls_ready(context);
-        let values = (self.snapshot.values.iter())
-            .find(|(section, _)| *section == context.section)
-            .map(|(_, values)| values.clone())
-            .unwrap_or_default();
-        let shown: Vec<Shown> = (catalog::controls(context.game, context.section).iter())
-            .enumerate()
-            .filter(|(_, command)| control_visible(kind, command, context.section, beside))
-            .map(|(index, command)| Shown {
-                index,
-                command,
-                value: values.get(index).cloned().flatten().unwrap_or_default(),
-            })
-            .collect();
-        let shown = matching(context.section, shown, &filter);
-        let (tiles, rows): (Vec<_>, Vec<_>) = (shown.into_iter())
-            .partition(|shown| matches!(shown.command, Command::Toggle(_) | Command::Unit(_)));
-        let is_empty = tiles.is_empty() && rows.is_empty();
+        let arranging = self.is_arranging(scope, context, Pane::Control(kind));
+        let groups = self.page_groups(context, beside, !filter.is_empty());
+        let mut shown = self.shown_groups(context, kind, &groups, &filter);
+        if !arranging {
+            // Only while a page is edited there is something to do with them.
+            shown.retain(|shown| !shown.items.is_empty());
+        }
+        let is_empty = shown.is_empty();
         let width = self.pane_width(scope, Slot::pane(context, Pane::Control(kind)));
         let look = self.look_of(context);
-        let mut content = column().px_3().pt_1().pb_3();
-        if !tiles.is_empty() {
-            let at = (context, kind, scope);
-            content = content.child(self.groups_view(at, &look, &tiles, width - 24., ready, cx));
-        }
-        if !rows.is_empty() {
-            let numbers = rows.iter().map(|shown| Number {
-                context,
-                index: shown.index,
-                command: shown.command,
-                value: &shown.value,
-                draft: inputs.get(shown.index).cloned().unwrap_or_default(),
-                ready,
-            });
-            let numbers = self.numbers_view(&look, numbers, width - 24., window, cx);
-            content = content.child(numbers.when(!tiles.is_empty(), |s| s.mt_3()));
-        }
+        let at = (context, kind, scope);
+        let mut content = (column().px_3().pt_1().pb_3())
+            .children(self.groups_view(at, &look, &shown, width - 24., window, cx))
+            .children(arranging.then(|| self.new_group_button(kind, cx)));
         let shows_covenant = kind == ControlPane::Stats
             && context.section == Section::Player
             && context.game == Game::DarkSouls2
@@ -129,7 +231,7 @@ impl Desktop {
         }
         if context.game == Game::DarkSouls1 {
             content = self.append_ds1_controls(content, context, (kind, beside), window, cx);
-        } else if is_empty && filter.is_empty() && !shows_covenant {
+        } else if is_empty && filter.is_empty() && !shows_covenant && !arranging {
             content = content.child(muted("No controls in this pane."));
         }
         let content = self.measured(context, kind, content);
@@ -190,7 +292,7 @@ impl Desktop {
         let text = self.copied_command(context, command)?;
         let button = self
             .button(
-                format!("copy-{index}"),
+                format!("copy-{:?}-{index}", context.section),
                 "",
                 Action::Go(Destination::Copy(text)),
                 true,
@@ -328,36 +430,16 @@ impl Desktop {
     }
 }
 
-fn control_visible(kind: ControlPane, command: &Command, section: Section, beside: Beside) -> bool {
-    match command {
-        Command::Toggle(_) => kind == ControlPane::Modifiers,
-        Command::Stat(_) => kind == ControlPane::Stats,
-        // The buttons of a boss stand with its switches.
-        Command::Unit(_) if section == Section::Events && !beside.actions => {
-            kind == ControlPane::Modifiers
-        }
-        Command::Unit(_) => kind == ControlPane::Actions,
-        _ if beside.values => kind == ControlPane::Values,
-        _ => kind == ControlPane::Actions,
-    }
-}
-
-/// The controls whose own name or group has the text of `filter`.
-fn matching(section: Section, mut shown: Vec<Shown>, filter: &str) -> Vec<Shown> {
-    if filter.is_empty() {
-        return shown;
-    }
-    let all = shown.iter().map(|shown| (shown.index, shown.command));
-    let in_group: Vec<usize> = (veyveytool_core::groups::grouped(section, all).into_iter())
-        .filter(|(title, _)| title.to_lowercase().contains(filter))
-        .flat_map(|(_, placed)| placed.into_iter().map(|control| control.index))
-        .collect();
-    shown.retain(|shown| {
-        let tile = matches!(shown.command, Command::Toggle(_) | Command::Unit(_));
-        shown.command.to_string().to_lowercase().contains(filter)
-            || tile && in_group.contains(&shown.index)
-    });
-    shown
+/// Whether a search for `filter` finds something of a group: by its own name,
+/// or a switch or button by the title of its group.
+fn finds(group: &Group, item: &controls::Shown, filter: &str) -> bool {
+    let controls::Shown::Control(placed) = item else {
+        return false;
+    };
+    let has = |text: &str| text.to_lowercase().contains(filter);
+    has(&placed.known.command.to_string())
+        || has(&placed.name)
+        || !placed.known.is_number() && has(&group.title)
 }
 
 fn format_ds1_position(coords: [f32; 3], angle: f32, block: u32) -> String {
@@ -375,13 +457,8 @@ fn format_ds1_position(coords: [f32; 3], angle: f32, block: u32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Beside, ControlPane, Shown, catalog, control_visible, format_ds1_position, matching,
-    };
-    use veyveytool_core::{
-        domain::Section,
-        game::{Command, GAMES, Game},
-    };
+    use super::{Beside, FeatureContext, controls, finds, format_ds1_position};
+    use veyveytool_core::{arrangement::Arrangement, domain::Section, game::Game};
 
     #[test]
     fn format_ds1_position_falls_back_to_map_code_for_unknown_block() {
@@ -393,46 +470,24 @@ mod tests {
     }
 
     #[test]
-    fn every_control_is_in_one_pane_whatever_is_open_beside_it() {
-        use ControlPane::{Actions, Modifiers, Stats, Values};
-        let sections = Section::ALL.into_iter();
-        for game in GAMES {
-            for (section, command) in sections.clone().flat_map(|section| {
-                (catalog::controls(game, section).iter()).map(move |command| (section, command))
-            }) {
-                for (values, actions) in [(true, true), (true, false), (false, true)] {
-                    let beside = Beside { values, actions };
-                    let mut panes = vec![Modifiers, Stats];
-                    panes.extend(values.then_some(Values));
-                    panes.extend(actions.then_some(Actions));
-                    let shown = (panes.iter())
-                        .filter(|pane| control_visible(**pane, command, section, beside));
-                    let needs_actions = !actions
-                        && section != Section::Events
-                        && matches!(command, Command::Unit(_));
-                    assert_eq!(
-                        shown.count(),
-                        usize::from(!needs_actions),
-                        "{game}: {command}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
     fn a_filter_finds_controls_by_name_and_by_group() {
+        let context = FeatureContext {
+            game: Game::EldenRing,
+            section: Section::Events,
+        };
+        let beside = Beside {
+            values: true,
+            actions: false,
+        };
+        let groups = controls::groups(context, &Arrangement::default(), beside);
         let shown = |filter: &str| -> Vec<String> {
-            let controls = catalog::controls(Game::EldenRing, Section::Events).iter();
-            let shown = (controls.enumerate())
-                .map(|(index, command)| Shown {
-                    index,
-                    command,
-                    value: String::new(),
+            (groups.iter())
+                .flat_map(|group| group.items.iter().map(move |item| (group, item)))
+                .filter(|(group, item)| finds(group, item, filter))
+                .filter_map(|(_, item)| match item {
+                    controls::Shown::Control(placed) => Some(placed.known.command.to_string()),
+                    _ => None,
                 })
-                .collect();
-            (matching(Section::Events, shown, filter).iter())
-                .map(|shown| shown.command.to_string())
                 .collect()
         };
         assert_eq!(shown("rykard"), ["Rykard: No Mega Attack"]);

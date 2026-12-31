@@ -54,6 +54,7 @@ veyveytool-runs = { path = "../runs" }
 veyveytool-saves = { path = "../saves" }
 veyveytool-storage = { path = "../storage" }
 veyveytool-looks = { path = "../looks" }
+veyveytool-placing = { path = "../placing" }
 veyveytool-theme = { path = "../theme" }
 veyveytool-controller = { path = "../controller", features = ["listen"] }
 veyveytool-camera = { path = "../camera" }

@@ -79,6 +79,9 @@ impl Desktop {
                             Field::Saves => {
                                 this.action(Action::Saves(saves::SavesAction::Confirm), window, cx)
                             }
+                            Field::PartName => {
+                                this.cancel_edit(window, cx);
+                            }
                             Field::SavesFilter => window.focus(&this.ui.focus, cx),
                             Field::ImagePath(id) => {
                                 this.action(Action::ConfirmImage(id), window, cx)
@@ -175,6 +178,7 @@ impl Desktop {
                 .map(|(_, path)| path.clone())
                 .unwrap_or_default(),
             Field::CategoryName => self.category_draft_name(),
+            Field::PartName => self.part_name(),
             #[cfg(feature = "inspector")]
             Field::StratName => self.fights.strats.suggested_name(),
             Field::Saves => self.saves.text.clone(),
@@ -203,7 +207,7 @@ impl Desktop {
         let placeholder = match field {
             Field::ActName => "Act name (empty to reset)",
             Field::PresetName => "Layout name",
-            Field::CategoryName => "Name",
+            Field::CategoryName | Field::PartName => "Name",
             #[cfg(feature = "inspector")]
             Field::StratName => "Name",
             Field::ItemPresetName(_) => "Name",
@@ -304,6 +308,8 @@ impl Desktop {
             }
             Field::ThemeName => return self.rename_theme(value, cx),
             Field::LookName => return self.rename_look(value, cx),
+            Field::PartName => return self.name_part(value, cx),
+            Field::Drawer => return self.search_drawer(value),
             Field::WorkspaceName(id) => {
                 if let Some(workspace) = self.workspaces.store.get_mut(id) {
                     workspace.name = value.chars().take(60).collect();

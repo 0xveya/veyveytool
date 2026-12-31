@@ -11,9 +11,13 @@ use veyveytool_core::{
 
 /// A command with what's shown and typed for it.
 pub(super) struct Number<'a> {
+    /// The page it's from.
     pub(super) context: FeatureContext,
     pub(super) index: usize,
     pub(super) command: &'a Command,
+    pub(super) name: SharedString,
+    pub(super) color: Option<u32>,
+    pub(super) icon: Option<AnyElement>,
     pub(super) value: &'a str,
     pub(super) draft: String,
     pub(super) ready: bool,
@@ -76,30 +80,62 @@ fn line_of(look: &Look) -> f32 {
     }
 }
 
+/// What a number is called as it comes, on its own page.
+fn plain_name(context: FeatureContext, command: &Command) -> String {
+    let name = command.to_string();
+    // On the target's page they are all the target's.
+    match name.strip_prefix("Target ") {
+        Some(name) if context.section == Section::Target => name.to_owned(),
+        _ => name,
+    }
+}
+
+/// Numbers below or beside each other, each `wide` as [`lines`] says.
+pub(super) fn beside(look: &Look, columns: usize, wide: f32, numbers: Vec<Div>) -> Div {
+    if columns == 1 {
+        return column()
+            .when(look.columns > 0, |s| s.max_w(dp(wide)))
+            .children(numbers);
+    }
+    (div().flex().flex_wrap().gap_x(dp(GAP))).children(numbers)
+}
+
+/// How wide a number is that takes the room of `span`.
+pub(super) fn spanned(wide: f32, columns: usize, span: u8) -> f32 {
+    let span = usize::from(span).clamp(1, columns) as f32;
+    wide * span + GAP * (span - 1.)
+}
+
 impl Desktop {
-    pub(super) fn numbers_view<'a>(
-        &mut self,
-        look: &Look,
-        numbers: impl Iterator<Item = Number<'a>>,
-        width: f32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let (columns, wide) = lines(look, width);
-        let numbers = numbers.map(|number| self.number_view(look, number, wide, window, cx));
-        if columns == 1 {
-            return column()
-                .when(look.columns > 0, |s| s.max_w(dp(wide)))
-                .children(numbers);
-        }
-        (div().flex().flex_wrap().gap_x(dp(GAP))).children(numbers.map(|line| line.w(dp(wide))))
+    /// A number of the game that is only drawn.
+    pub(super) fn number_drawn(&self, look: &Look, number: Number, width: f32, cx: &App) -> Div {
+        let Number { command, value, .. } = number;
+        let range = self.range_of(
+            number.context,
+            command,
+            &plain_name(number.context, command),
+        );
+        let share = |range: Range| {
+            let value = value.parse().unwrap_or(range.least);
+            ((value - range.least) / (range.most - range.least)).clamp(0., 1.)
+        };
+        let drawn = Drawn {
+            name: number.name,
+            value: if value.is_empty() { "–" } else { value }.to_owned().into(),
+            share: range.map(share),
+            is_stat: matches!(command, Command::Stat(_)),
+            color: number.color,
+            icon: number.icon,
+        };
+        let height = line_of(look);
+        (self::drawn(look, drawn, width, cx)).py(dp(((height - 28.) / 2.).clamp(1.5, 4.)))
     }
 
     /// Every line reads the same way: name [copy] … control.
-    fn number_view(
+    pub(super) fn number_view(
         &mut self,
         look: &Look,
-        number: Number,
+        mut number: Number,
         width: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -108,14 +144,12 @@ impl Desktop {
             context,
             index,
             command,
+            color,
             ..
         } = number;
-        let name = command.to_string();
-        // On the target's page they are all the target's.
-        let name = match name.strip_prefix("Target ") {
-            Some(name) if context.section == Section::Target => name.to_owned(),
-            _ => name,
-        };
+        let shown = number.name.clone();
+        let icon = number.icon.take();
+        let name = plain_name(context, command);
         let copy = self.control_copy_button(context, index, command, &name, cx);
         let height = line_of(look);
         let air = ((height - 28.) / 2.).clamp(1.5, 4.);
@@ -143,7 +177,9 @@ impl Desktop {
             .min_w(dp(72.))
             .gap_2()
             .text_size(dp(f32::from(look.text)))
-            .child(label(name.clone()).truncate())
+            .when_some(color, |title, color| title.text_color(rgb(color)))
+            .children(icon)
+            .child(label(shown).truncate())
             .children(copy);
         let control = self.number_control(look, number, &name, width, window, cx);
         line.child(
@@ -236,10 +272,16 @@ impl Desktop {
                 }
                 (_, None) => (Action::SetNumber(context, index, least), false),
             };
-            self.button(format!("{id}-{index}"), "", action, is_ready, cx)
-                .small()
-                .icon(icon(glyph).size(dp(14.)))
-                .accessibility_label(format!("{what} {name}"))
+            self.button(
+                format!("{id}-{:?}-{index}", context.section),
+                "",
+                action,
+                is_ready,
+                cx,
+            )
+            .small()
+            .icon(icon(glyph).size(dp(14.)))
+            .accessibility_label(format!("{what} {name}"))
         };
         let steps = step.map(|step| {
             (
@@ -254,8 +296,14 @@ impl Desktop {
         let off = matches!(command, Command::Option(_)) && (!is_off(value));
         let off = off.then(|| {
             let action = Action::Control(context, index, true);
-            self.button(format!("off-{index}"), "Off", action, ready, cx)
-                .small()
+            self.button(
+                format!("off-{:?}-{index}", context.section),
+                "Off",
+                action,
+                ready,
+                cx,
+            )
+            .small()
         });
         line.child(
             row()
@@ -287,6 +335,7 @@ impl Desktop {
             value,
             draft,
             ready,
+            ..
         } = number;
         let is_dirty = !draft.trim().is_empty();
         let word = veyveytool_core::connection::input_label(command);
@@ -309,7 +358,7 @@ impl Desktop {
         }
         let apply = (is_dirty && ready).then(|| {
             self.button(
-                format!("apply-{index}"),
+                format!("apply-{:?}-{index}", context.section),
                 "",
                 Action::Control(context, index, false),
                 true,
@@ -424,24 +473,35 @@ impl Desktop {
     }
 }
 
-/// A line like those of the numbers, which only shows how they look. `share` is
-/// how far along its range the value is.
-pub(super) fn drawn(
-    look: &Look,
-    name: &'static str,
-    value: &'static str,
-    share: f32,
-    is_stat: bool,
-    width: f32,
-    cx: &App,
-) -> Div {
+/// A number that is only drawn.
+pub(super) struct Drawn {
+    pub(super) name: SharedString,
+    pub(super) value: SharedString,
+    /// How far along its range it is, if it has one.
+    pub(super) share: Option<f32>,
+    pub(super) is_stat: bool,
+    pub(super) color: Option<u32>,
+    pub(super) icon: Option<AnyElement>,
+}
+
+/// A line like those of the numbers, which only shows how they look.
+pub(super) fn drawn(look: &Look, number: Drawn, width: f32, cx: &App) -> Div {
+    let Drawn {
+        name,
+        value,
+        share,
+        is_stat,
+        color,
+        icon: own_icon,
+    } = number;
     let text = f32::from(look.text);
-    let value = || label(value).text_size(dp(text));
+    let value = || label(value.clone()).text_size(dp(text));
     let (has_slider, has_field) = match look.number {
-        looks::Number::Slider => (true, false),
-        looks::Number::FieldSlider => (true, true),
-        looks::Number::Field | looks::Number::Stepper => (false, true),
+        looks::Number::Slider if share.is_some() => (true, false),
+        looks::Number::FieldSlider if share.is_some() => (true, true),
+        _ => (false, true),
     };
+    let share = share.unwrap_or(0.);
     let has_steps = !has_slider && (is_stat || look.number == looks::Number::Stepper);
     let room = if has_field {
         width - 190.
@@ -506,7 +566,15 @@ pub(super) fn drawn(
     row()
         .min_h(dp(line_of(look)))
         .gap_3()
-        .child(label(name).flex_1().text_size(dp(text)).truncate())
+        .child(
+            row()
+                .flex_1()
+                .gap_2()
+                .text_size(dp(text))
+                .when_some(color, |title, color| title.text_color(rgb(color)))
+                .children(own_icon)
+                .child(label(name).truncate()),
+        )
         .child(
             row()
                 .flex_shrink_0()

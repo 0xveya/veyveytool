@@ -14,6 +14,9 @@ pub(in crate::app) struct Piece {
     pub(in crate::app) is_harmful: bool,
     /// The hotkey it has.
     pub(in crate::app) keys: Option<SharedString>,
+    /// What somebody chose for it instead of the accent.
+    pub(in crate::app) color: Option<u32>,
+    pub(in crate::app) icon: Option<AnyElement>,
 }
 
 /// How big things in a control are beside its text.
@@ -87,7 +90,19 @@ fn checkbox(look: &Look, on: bool, color: u32) -> Div {
 }
 
 impl Piece {
-    pub(super) fn switch(
+    /// Something to do once.
+    pub(in crate::app) fn press(
+        id: impl Into<SharedString>,
+        name: impl Into<SharedString>,
+        ready: bool,
+    ) -> Self {
+        Self {
+            on: None,
+            ..Self::switch(id, name, false, ready)
+        }
+    }
+
+    pub(in crate::app) fn switch(
         id: impl Into<SharedString>,
         name: impl Into<SharedString>,
         on: bool,
@@ -100,17 +115,20 @@ impl Piece {
             ready,
             is_harmful: false,
             keys: None,
+            color: None,
+            icon: None,
         }
     }
 
     /// The button for it, which does nothing yet.
     pub(in crate::app) fn button(self, look: &Look, cx: &App) -> Button {
-        let accent = ACCENT.get();
+        let accent = self.color.unwrap_or(ACCENT.get());
         let on = self.on == Some(true);
         let is_switch = self.on.is_some();
         let is_link = !is_switch && look.press == Press::Link;
         let color = match () {
             () if !self.ready => MUTED.get(),
+            () if self.color.is_some() => accent,
             () if self.is_harmful => BAD.get(),
             () if is_link || on && look.on == Mark::Control && !is_bare(look) => accent,
             () => TEXT.get(),
@@ -131,7 +149,11 @@ impl Piece {
         });
         let is_lit = on && look.on == Mark::Lit;
         let keys = self.keys.map(kbd);
-        let name = label(self.name.clone()).truncate();
+        let text = label(self.name.clone()).truncate();
+        let name = match self.icon {
+            Some(icon) => row().gap_2().child(icon).child(text),
+            None => text,
+        };
         let line = row()
             .w_full()
             .gap_2()
@@ -339,14 +361,7 @@ impl Desktop {
             },
             ..*look
         };
-        let piece = Piece {
-            id,
-            name,
-            on: None,
-            ready,
-            is_harmful: false,
-            keys: None,
-        };
+        let piece = Piece::press(id, name, ready);
         (piece.button(&look, cx)).on_click(
             cx.listener(move |this, _, window, cx| this.action(action.clone(), window, cx)),
         )

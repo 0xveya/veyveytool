@@ -364,6 +364,15 @@ pub struct Placed {
     pub name: String,
 }
 
+/// What a control without a heading is called, which says all there is to say.
+pub(crate) fn plain_name(name: &str) -> Option<&'static str> {
+    let plain = GROUPS.iter().find(|group| group.title.is_empty())?;
+    let mut names = plain.controls.iter();
+    names
+        .find(|(full, _)| *full == name)
+        .map(|(_, short)| *short)
+}
+
 /// `controls` (with their places) in groups, in the order they are shown.
 /// Those no group knows come last, under their own names.
 pub fn grouped<'a>(

@@ -168,6 +168,7 @@ impl Desktop {
             Action::FightLook(setting) => self.set_pictures(setting, cx),
             Action::NoteVim(is_on) => self.set_vim(is_on, cx),
             Action::Looks(edit) => self.edit_looks(edit, window, cx),
+            Action::EditPage(edit) => self.edit_page(edit, window, cx),
             Action::Theme(edit) => self.edit_theme(edit, window, cx),
             #[cfg(feature = "lua")]
             Action::Lua(does) => self.do_lua(does, window, cx),
