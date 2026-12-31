@@ -38,6 +38,8 @@ since your build.
 - Codes for runs, layouts, workspaces, act names and camera paths come through
   Discord whole. It made an emoji of the `:run:` in them. Codes you already have
   still work, but the new ones need 0.7.16.
+- The Easy Anti-Cheat launcher of another game is no longer taken for Elden
+  Ring, and an error while attaching says which game it's about.
 
 ## 0.7.15 — 2026-12-31
 

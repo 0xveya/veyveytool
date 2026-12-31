@@ -1,4 +1,6 @@
-use {crate::pe::error::ParsePeError, std::fmt::Display};
+use {
+    crate::pe::error::ParsePeError, std::fmt::Display, windows::Win32::Foundation::E_ACCESSDENIED,
+};
 
 #[derive(Debug, Clone)]
 pub enum ParseError {
@@ -15,6 +17,12 @@ impl std::error::Error for ParseError {}
 impl Display for ParseError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::OpenProcess { err } if err.code() == E_ACCESSDENIED => {
+                write!(
+                    f,
+                    "The game runs as administrator, so run veyveytool as administrator too"
+                )
+            }
             Self::OpenProcess { err } => {
                 write!(f, "Could not open process: {err}")
             }

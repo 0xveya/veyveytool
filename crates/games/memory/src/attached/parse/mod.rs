@@ -7,7 +7,7 @@ use {
         },
         pe::PeParser,
     },
-    std::path::PathBuf,
+    std::path::{Path, PathBuf},
 };
 
 #[cfg(unix)]
@@ -33,6 +33,14 @@ pub const VALID_COMMS: [(&str, Game); 12] = [
     ("start_protected", Game::EldenRing),
     ("start_protected_game.exe", Game::EldenRing),
 ];
+
+/// Whether this is the launcher of Easy Anti-Cheat in the folder of another
+/// game. In Elden Ring's, the game itself may have its name to start without it.
+fn is_of_another_game(game: Game, exe_path: &Path) -> bool {
+    let is_launcher = (exe_path.file_name())
+        .is_some_and(|name| name.eq_ignore_ascii_case("start_protected_game.exe"));
+    game == Game::EldenRing && is_launcher && !exe_path.with_file_name("eldenring.exe").exists()
+}
 
 #[cfg(unix)]
 const BLOODBORNE_CUSA_IDS: [&str; 8] = [
@@ -238,4 +246,22 @@ fn match_eldenring((major, minor, patch): (u16, u16, u16)) -> Result<EldenRingVe
             });
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_launcher_of_another_game_is_not_elden_ring() {
+        let folder = std::env::temp_dir().join(format!("vt-launcher-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let launcher = folder.join("start_protected_game.exe");
+        assert!(is_of_another_game(Game::EldenRing, &launcher));
+        std::fs::write(folder.join("eldenring.exe"), "").unwrap();
+        assert!(!is_of_another_game(Game::EldenRing, &launcher));
+        // Wine may not have told the path yet.
+        assert!(!is_of_another_game(Game::EldenRing, Path::new("")));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 }

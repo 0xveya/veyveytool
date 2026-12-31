@@ -4,7 +4,7 @@ use {
     crate::{
         attached::{
             AddressSize, GameProcess, ParseState, ProcessHandle,
-            parse::{EBOOT_SIGNATURE, parse_pe_for_version_and_address_size},
+            parse::{EBOOT_SIGNATURE, is_of_another_game, parse_pe_for_version_and_address_size},
         },
         game_version::{BloodborneVersion, Game, GameVersion},
         sys::Pid,
@@ -21,9 +21,9 @@ use {
                 },
                 ProcessStatus::{K32EnumProcessModulesEx, LIST_MODULES_ALL},
                 Threading::{
-                    OpenProcess, PROCESS_NAME_FORMAT, PROCESS_QUERY_INFORMATION, PROCESS_TERMINATE,
-                    PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
-                    QueryFullProcessImageNameW,
+                    OpenProcess, PROCESS_NAME_FORMAT, PROCESS_QUERY_INFORMATION,
+                    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, PROCESS_VM_OPERATION,
+                    PROCESS_VM_READ, PROCESS_VM_WRITE, QueryFullProcessImageNameW,
                 },
             },
         },
@@ -48,10 +48,14 @@ pub(crate) fn parse_process(game: Game, pid: Pid, comm: String) -> Option<GamePr
         Default::default()
     });
 
-    let exe_path = get_exe_path(handle.raw()).unwrap_or_else(|err| {
+    let exe_path = get_exe_path(pid).unwrap_or_else(|err| {
         parse_errors.push(err);
         Default::default()
     });
+
+    if is_of_another_game(game, &exe_path) {
+        return None;
+    }
 
     let (address_size, game_version, parse_state, image_size) =
         parse_pe_for_version_and_address_size(game, &exe_path, parse_errors);
@@ -126,14 +130,19 @@ fn get_module_base(handle: HANDLE) -> Result<u64, ParseError> {
     Ok(module_base.0 as u64)
 }
 
-fn get_exe_path(handle: HANDLE) -> Result<PathBuf, ParseError> {
+/// Also of a process that only an administrator may read.
+fn get_exe_path(pid: Pid) -> Result<PathBuf, ParseError> {
+    // SAFETY: no pointers are passed; a stale PID only makes the call fail.
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid.as_u32()) }
+        .map(ProcessHandle::new)
+        .map_err(|err| ParseError::OpenProcess { err })?;
     let mut path_buf = [0u16; 260];
     let mut size = path_buf.len() as u32;
 
     // SAFETY: `size` holds the length of `path_buf`, which the call never exceeds.
     unsafe {
         QueryFullProcessImageNameW(
-            handle,
+            handle.raw(),
             PROCESS_NAME_FORMAT(0),
             PWSTR(path_buf.as_mut_ptr()),
             &mut size,

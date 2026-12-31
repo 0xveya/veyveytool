@@ -56,7 +56,7 @@ pub async fn connect_with_options(
     if result.is_err() {
         attached::detach();
     }
-    result.map_err(|error| error.to_string())
+    result.map_err(|error| format!("{game}: {error}"))
 }
 
 pub fn execute(command: &'static Command, input: &str, clear: bool) -> Result<()> {

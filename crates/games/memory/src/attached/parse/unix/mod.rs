@@ -4,7 +4,10 @@ use {
     crate::{
         attached::{
             AddressSize, GameProcess, ParseState,
-            parse::{BLOODBORNE_CUSA_IDS, EBOOT_SIGNATURE, parse_pe_for_version_and_address_size},
+            parse::{
+                BLOODBORNE_CUSA_IDS, EBOOT_SIGNATURE, is_of_another_game,
+                parse_pe_for_version_and_address_size,
+            },
         },
         game_version::{BloodborneVersion, Game, GameVersion},
         sys::Pid,
@@ -31,6 +34,10 @@ pub(crate) fn parse_process(game: Game, pid: Pid, comm: String) -> Option<GamePr
             Default::default()
         }
     };
+
+    if is_of_another_game(game, &exe_path) {
+        return None;
+    }
 
     let (address_size, game_version, parse_state, image_size) =
         parse_pe_for_version_and_address_size(game, &exe_path, parse_errors);

@@ -13,10 +13,8 @@ use {
 };
 
 #[derive(Debug, Error)]
-#[error("{error_count} error(s) occurred during parsing. Check the log for details.")]
-pub struct AttachError {
-    pub error_count: usize,
-}
+#[error("{0}")]
+pub struct AttachError(String);
 
 #[derive(Debug, Clone)]
 pub struct GameProcess {
@@ -92,11 +90,12 @@ impl GameProcess {
                 Ok(())
             }
             ParseState::Invalid(errors) => {
-                let len = errors.len();
                 for err in errors {
                     let _ = crate::appdata::log_error(&err);
                 }
-                Err(AttachError { error_count: len })
+                // The others come from it.
+                let first = errors.first().map(ToString::to_string);
+                Err(AttachError(first.unwrap_or_default()))
             }
         }
     }
