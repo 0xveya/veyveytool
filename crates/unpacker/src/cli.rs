@@ -153,6 +153,7 @@ pub fn run(command: Command) -> Result<()> {
                 serde_json::to_string_pretty(&serde_json::json!({
                     "game": files.game.label(),
                     "format": files.game.format(),
+                    "loose": files.is_loose(),
                     "archives": archives,
                     "skipped": files.skipped,
                 }))?
@@ -164,6 +165,20 @@ pub fn run(command: Command) -> Result<()> {
             unnamed,
         } => {
             let files = open(&common)?;
+            if files.is_loose() {
+                let norm_filters: Vec<String> =
+                    filters.iter().map(|f| crate::bhd5::normalize(f)).collect();
+                for (path, real) in files.loose_entries() {
+                    if !norm_filters.is_empty()
+                        && !norm_filters.iter().any(|f| crate::glob_match(f, &path))
+                    {
+                        continue;
+                    }
+                    let len = real.metadata().map_or(0, |m| m.len());
+                    println!("{path}\t-\t{len}\tloose");
+                }
+                return Ok(());
+            }
             let options = unpack::Options {
                 filters,
                 ..Default::default()

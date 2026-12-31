@@ -1599,6 +1599,22 @@ impl GameFiles {
             .collect()
     }
 
+    /// Whether this installation has loose files only (no BHD5/BDT archives).
+    pub fn is_loose(&self) -> bool {
+        self.archives.is_empty() && self.game.is_loose()
+    }
+
+    /// Loose files on disk as `(normalized_path, real_path)`, sorted.
+    pub fn loose_entries(&self) -> Vec<(String, PathBuf)> {
+        let mut out: Vec<_> = self
+            .loose()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        out.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+
     /// Known paths starting with `prefix` (loose files and dictionary names
     /// of present entries), sorted.
     pub fn list(&self, prefix: &str) -> Vec<String> {

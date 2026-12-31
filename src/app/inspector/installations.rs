@@ -59,7 +59,6 @@ impl Desktop {
                 .found
                 .installations
                 .iter()
-                .filter(|install| install.edition != Title::DarkSoulsRemastered)
                 .map(|install| {
                     (
                         format!("{} · {}", install.edition.label(), install.source.label()),
@@ -73,7 +72,7 @@ impl Desktop {
     #[cfg(all(feature = "unpacker", not(feature = "launch")))]
     pub(in crate::app) fn attached_install(&self) -> Option<String> {
         let title = title_of(self.snapshot.game?)?;
-        if title == Title::DarkSoulsRemastered || !self.plays(title) {
+        if !self.plays(title) {
             return None;
         }
         Some(self.chosen_installation(title)?.root.display().to_string())

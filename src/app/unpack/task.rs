@@ -47,6 +47,7 @@ pub(super) struct Summary {
     pub tree: Tree,
     pub free: Option<u64>,
     pub game: &'static str,
+    pub loose: bool,
     pub updated: bool,
     pub changed: Vec<PathBuf>,
     /// Size of the files to unpack.
@@ -103,6 +104,9 @@ impl Selection {
         progress: &Progress,
     ) -> anyhow::Result<Summary> {
         let files = GameFiles::open(&self.game, &KeySource::default())?;
+        if files.is_loose() {
+            return self.scan_loose(&files, progress);
+        }
         anyhow::ensure!(!files.archives.is_empty(), "No game archives found");
         let mut summary = Summary {
             archives: files
@@ -280,5 +284,117 @@ impl Selection {
             }
         }
         Ok(summary)
+    }
+
+    fn scan_loose(&self, files: &GameFiles, progress: &Progress) -> anyhow::Result<Summary> {
+        let mut summary = self.scan_loose_summary(files, progress)?;
+        if let Ok(last) = previous() {
+            let current = Last {
+                game: self.game.clone(),
+                output: self.output.clone(),
+                ..Default::default()
+            };
+            if current != last
+                && let Err(error) = config::save(UNPACK.file, &current)
+            {
+                summary.errors.push(format!("{error:#}"));
+            }
+        }
+        Ok(summary)
+    }
+
+    fn scan_loose_summary(
+        &self,
+        files: &GameFiles,
+        progress: &Progress,
+    ) -> anyhow::Result<Summary> {
+        let filters: Vec<String> = self
+            .filter
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| {
+                let s = if s.ends_with('/') {
+                    format!("{s}*")
+                } else {
+                    s.to_owned()
+                };
+                veyveytool_unpacker::bhd5::normalize(&s)
+            })
+            .collect();
+        let entries = files.loose_entries();
+        progress.total.store(entries.len(), Relaxed);
+        let mut summary = Summary {
+            game: files.game.label(),
+            loose: true,
+            free: veyveytool_clone::free_space(&self.output),
+            ..Default::default()
+        };
+        for (i, (norm, real)) in entries.into_iter().enumerate() {
+            if progress.cancel.load(Relaxed) {
+                return Err(veyveytool_unpacker::Cancelled.into());
+            }
+            if !filters.is_empty()
+                && !filters
+                    .iter()
+                    .any(|f| veyveytool_unpacker::glob_match(f, &norm))
+            {
+                progress.done.store(i + 1, Relaxed);
+                continue;
+            }
+            let rel = real
+                .strip_prefix(&files.dir)
+                .map(PathBuf::from)
+                .unwrap_or_else(|_| PathBuf::from(norm.trim_start_matches('/')));
+            let bytes = real.metadata().map_or(0, |m| m.len());
+            summary.tree.insert(rel, State::Same, bytes);
+            progress.done.store(i + 1, Relaxed);
+        }
+        for folder in &mut summary.tree.0 {
+            folder.files.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        }
+        Ok(summary)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scans_loose_dsr_directory_and_applies_filter() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("DarkSoulsRemastered.exe"), b"exe").unwrap();
+        std::fs::create_dir_all(dir.path().join("chr")).unwrap();
+        std::fs::create_dir_all(dir.path().join("script")).unwrap();
+        std::fs::write(dir.path().join("chr/c1000.chrbnd.dcx"), b"12345").unwrap();
+        std::fs::write(dir.path().join("script/aiCommon.luabnd.dcx"), b"abcdef").unwrap();
+
+        let files = GameFiles::open(dir.path(), &KeySource::default()).unwrap();
+        let sel = Selection {
+            game: dir.path().to_path_buf(),
+            output: out.path().to_path_buf(),
+            filter: String::new(),
+            archives: Vec::new(),
+        };
+        let summary = sel
+            .scan_loose_summary(&files, &Progress::default())
+            .unwrap();
+        assert!(summary.loose);
+        assert_eq!(summary.game, "Dark Souls Remastered");
+        assert!(summary.archives.is_empty());
+        assert_eq!(summary.tree.0[0].count, 3);
+        assert_eq!(summary.tree.0[0].bytes, 14);
+
+        let filtered = Selection {
+            filter: "/chr/".into(),
+            ..sel
+        };
+        let summary = filtered
+            .scan_loose_summary(&files, &Progress::default())
+            .unwrap();
+        assert_eq!(summary.tree.0[0].count, 1);
+        assert_eq!(summary.tree.0[0].bytes, 5);
     }
 }

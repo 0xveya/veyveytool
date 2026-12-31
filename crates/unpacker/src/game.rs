@@ -75,6 +75,11 @@ impl GameKind {
         })
     }
 
+    /// Whether this release ships loose files instead of BHD5/BDT archives.
+    pub fn is_loose(self) -> bool {
+        self.archives().is_empty()
+    }
+
     /// Archive headers in load order (later archives override earlier ones).
     pub(super) fn archives(self) -> &'static [&'static str] {
         match self {

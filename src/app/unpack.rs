@@ -105,12 +105,7 @@ impl Desktop {
                 .steam
                 .games
                 .values()
-                .filter(|g| {
-                    !matches!(
-                        g.game,
-                        LaunchGame::DarkSoulsRemastered | LaunchGame::ArmoredCore6
-                    )
-                })
+                .filter(|g| g.game != LaunchGame::ArmoredCore6)
                 .filter_map(|g| {
                     Some((
                         g.game.label().to_owned(),
@@ -167,7 +162,7 @@ impl Desktop {
                         ..Default::default()
                     },
                 };
-                page.category = if summary.archives.is_empty()
+                page.category = if (summary.archives.is_empty() && !summary.loose)
                     || (summary.written.is_some() && !summary.errors.is_empty())
                 {
                     5
@@ -386,7 +381,7 @@ impl Desktop {
                 .child(muted("Selection changed").p_4())
                 .into_any_element();
         }
-        if summary.archives.is_empty() && summary.errors.is_empty() {
+        if summary.archives.is_empty() && !summary.loose && summary.errors.is_empty() {
             return view
                 .child(muted("No archives scanned").p_4())
                 .into_any_element();
@@ -430,6 +425,19 @@ impl Desktop {
                             })),
                     ),
             );
+        }
+        if summary.loose {
+            return view
+                .child(
+                    row()
+                        .items_stretch()
+                        .flex_1()
+                        .min_h_0()
+                        .py_2()
+                        .pl_4()
+                        .child(self.unpack_list(cx)),
+                )
+                .into_any_element();
         }
         let mut archives = column()
             .w(dp(if narrow { 190. } else { 282. }))
@@ -560,6 +568,22 @@ impl Desktop {
                         .label("Cancel")
                         .small()
                         .on_click(move |_, _, _| cancel.cancel.store(true, Relaxed)),
+                );
+        } else if ready && summary.loose {
+            let all = &summary.tree.0[0];
+            header = header
+                .child(muted(format!(
+                    "{} {} · {}",
+                    number(all.count),
+                    if all.count == 1 { "file" } else { "files" },
+                    size(all.bytes)
+                )))
+                .child(
+                    Button::new("unpack-scan")
+                        .small()
+                        .label("Scan")
+                        .disabled(!can_scan)
+                        .on_click(cx.listener(|this, _, _, cx| this.scan_unpack(Mode::Scan, cx))),
                 );
         } else {
             let pending = summary.missing.len() + summary.different.len();
@@ -851,13 +875,15 @@ impl Desktop {
                                 cx.notify();
                             })),
                     )
-                    .child(self.unpack_action(
-                        index,
-                        path,
-                        folder.missing + folder.different > 0,
-                        window,
-                        cx,
-                    ))
+                    .when(!s.loose, |line| {
+                        line.child(self.unpack_action(
+                            index,
+                            path,
+                            folder.missing + folder.different > 0,
+                            window,
+                            cx,
+                        ))
+                    })
                     .into_any_element()
             }
             tree::Line::File(id, offset) => {
@@ -872,19 +898,23 @@ impl Desktop {
                 line.pl(dp(folder.path.matches('/').count() as f32 * 14.))
                     .child(div().w(dp(18.)).flex_shrink_0())
                     .child(label(name).truncate().flex_1())
-                    .child(match state {
-                        State::Same => muted("Same"),
-                        State::Missing => muted("Missing"),
-                        State::Different => label("Different").text_color(WARNING.rgb()),
+                    .when(!s.loose, |line| {
+                        line.child(match state {
+                            State::Same => muted("Same"),
+                            State::Missing => muted("Missing"),
+                            State::Different => label("Different").text_color(WARNING.rgb()),
+                        })
                     })
                     .child(muted(size(*bytes)).w(dp(88.)).text_right())
-                    .child(self.unpack_action(
-                        index,
-                        format!("/{}", path.to_string_lossy().replace('\\', "/")),
-                        *state != State::Same,
-                        window,
-                        cx,
-                    ))
+                    .when(!s.loose, |line| {
+                        line.child(self.unpack_action(
+                            index,
+                            format!("/{}", path.to_string_lossy().replace('\\', "/")),
+                            *state != State::Same,
+                            window,
+                            cx,
+                        ))
+                    })
                     .into_any_element()
             }
         }
