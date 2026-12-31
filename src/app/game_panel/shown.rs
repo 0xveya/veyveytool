@@ -5,11 +5,13 @@ use super::{saves::runs::summary, *};
 mod status;
 use std::time::Duration;
 use veyveytool_core::{
+    config,
     custom::GAMES,
     game::Command,
     game_hud::{Hud, Huds, Value},
     game_panel::{
-        Along, Arrangement, Button, Event, GamePanel, Line, Page, Piece, Place, Row, Shown, Tone,
+        Along, Arrangement, Button, Entrance, Event, FILE, GamePanel, Line, Motion, Page, Piece,
+        Place, Row, Shown, Speed, Tone,
     },
     groups, own, practice_status,
     route::game_id,
@@ -64,6 +66,8 @@ enum Act {
     ShowList,
     ShowCode,
     ShowValue(Value),
+    /// How the windows come in.
+    Move(Motion),
     /// Move everything around, or back to where it was at first.
     Arrange,
     Reset,
@@ -76,6 +80,7 @@ pub(in crate::app) struct PanelState {
     wants_saves: bool,
     pub(in crate::app) hidden: std::collections::HashSet<gpui::WindowId>,
     huds: Huds,
+    pub(in crate::app) motion: Motion,
     /// Another one when something else than the panel moved its windows.
     arrangement: u64,
     leaving: Option<Leaving>,
@@ -123,6 +128,7 @@ impl PanelState {
     pub(in crate::app) fn load() -> Self {
         Self {
             huds: Huds::load().unwrap_or_default(),
+            motion: config::load(FILE).unwrap_or_default(),
             ..Default::default()
         }
     }
@@ -130,6 +136,7 @@ impl PanelState {
     /// The settings were changed by something else, like an import.
     pub(in crate::app) fn reload(&mut self) {
         self.huds = Huds::load().unwrap_or_default();
+        self.motion = config::load(FILE).unwrap_or_default();
         self.arrangement += 1;
     }
 
@@ -322,7 +329,7 @@ fn hits(at: Option<(&Run, &Tally)>) -> Page<Act> {
 }
 
 /// What else is over the game, and where.
-fn overlay(game: Game, hud: &Hud, shows_hits: bool) -> Page<Act> {
+fn overlay(game: Game, hud: &Hud, shows_hits: bool, motion: Motion) -> Page<Act> {
     let switch = |label: &str, is_on, action| Row::Switch {
         label: label.to_owned(),
         is_on,
@@ -340,6 +347,41 @@ fn overlay(game: Game, hud: &Hud, shows_hits: bool) -> Page<Act> {
         let is_on = hud.values.contains(&value);
         switch(value.label(), is_on, Act::ShowValue(value))
     }));
+    // Each choice shows what it does, as the windows come in again.
+    let next = |label: &str, value: &str, motion| Row::Item {
+        label: label.to_owned(),
+        value: value.to_owned(),
+        is_current: false,
+        action: Some(Act::Move(motion)),
+    };
+    let (entrance, speed) = (motion.entrance, motion.speed);
+    rows.extend([
+        Row::Title("Opening".to_owned()),
+        next(
+            "Animation",
+            entrance.label(),
+            Motion {
+                entrance: after(&Entrance::ALL, entrance),
+                ..motion
+            },
+        ),
+        next(
+            "Speed",
+            speed.label(),
+            Motion {
+                speed: after(&Speed::ALL, speed),
+                ..motion
+            },
+        ),
+        switch(
+            "Darken the game",
+            motion.dims,
+            Act::Move(Motion {
+                dims: !motion.dims,
+                ..motion
+            }),
+        ),
+    ]);
     Page {
         name: OVERLAY,
         rows,
@@ -348,6 +390,12 @@ fn overlay(game: Game, hud: &Hud, shows_hits: bool) -> Page<Act> {
             button("Reset places", Act::Reset),
         ],
     }
+}
+
+/// The next one, and the first after the last.
+fn after<T: Copy + PartialEq>(all: &[T], now: T) -> T {
+    let at = all.iter().position(|one| *one == now).unwrap_or(0);
+    all[(at + 1) % all.len()]
 }
 
 /// A piece of the overlay that can be switched off.
@@ -414,7 +462,12 @@ impl Desktop {
                 let others = [
                     saves(game, &self.saves.view, at),
                     hits(at),
-                    overlay(game, &hud, self.hits.preferences.in_game),
+                    overlay(
+                        game,
+                        &hud,
+                        self.hits.preferences.in_game,
+                        self.game_panel.motion,
+                    ),
                 ];
                 sections.into_iter().chain(others).collect()
             } else {
@@ -423,6 +476,7 @@ impl Desktop {
             pieces: self.pieces(game, &hud, at),
             arrangement: (self.game_panel.arrangement, hud.places),
             colors: (&self.ui.look.themes.current().palette()).into(),
+            motion: self.game_panel.motion,
         }
     }
 
@@ -471,6 +525,16 @@ impl Desktop {
             self.game_panel.huds.change(game, |hud| hud.code = is_on);
         }
         self.save_huds();
+        self.fill_panel(cx);
+        cx.notify();
+    }
+
+    /// How the windows of the panel come and go from now on.
+    pub(in crate::app) fn move_panel(&mut self, motion: Motion, cx: &mut Context<Self>) {
+        self.game_panel.motion = motion;
+        if let Err(error) = config::save(FILE, &motion) {
+            self.set_status(format!("Save the game panel: {error:#}"), true);
+        }
         self.fill_panel(cx);
         cx.notify();
     }
@@ -703,6 +767,7 @@ impl Desktop {
                     hud.values.insert(value);
                 }
             }),
+            Act::Move(motion) => self.move_panel(motion, cx),
             Act::Arrange => {
                 if let Some((_, panel)) = &self.game_panel.panel {
                     panel.arrange();
@@ -719,8 +784,9 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::{
-        Act, Duration, Game, Hud, Instant, LEFT_OUT, Leaving, Page, Row, Run, SECTIONS, Section,
-        Value, View, catalog, game_id, hits, hits_lines, overlay, practice, run_lines, saves,
+        Act, Duration, Entrance, Game, Hud, Instant, LEFT_OUT, Leaving, Motion, Page, Row, Run,
+        SECTIONS, Section, Value, View, catalog, game_id, hits, hits_lines, overlay, practice,
+        run_lines, saves,
     };
     use veyveytool_runs::Split;
 
@@ -846,7 +912,7 @@ mod tests {
     fn the_overlay_window_has_a_switch_for_each_piece() {
         let mut hud = Hud::default();
         hud.values.insert(Value::Position);
-        let page = overlay(Game::DarkSouls3, &hud, true);
+        let page = overlay(Game::DarkSouls3, &hud, true, Motion::default());
         let on: Vec<_> = (page.rows.iter())
             .filter_map(|row| match row {
                 Row::Switch { label, is_on, .. } => is_on.then_some(label.as_str()),
@@ -856,5 +922,20 @@ mod tests {
         assert_eq!(on, ["Hits", "Position"]);
         assert!(labels(&page).contains(&"Code of what is on"));
         assert!(!labels(&page).contains(&"Target posture"));
+        // Pressing it again and again goes through all of them.
+        let mut motion = Motion::default();
+        for entrance in Entrance::ALL {
+            assert_eq!(motion.entrance, entrance);
+            let page = overlay(Game::DarkSouls3, &hud, true, motion);
+            let next = page.rows.iter().find_map(|row| match row {
+                Row::Item { label, action, .. } if label == "Animation" => action.clone(),
+                _ => None,
+            });
+            let Some(Act::Move(to)) = next else {
+                panic!("{entrance:?} goes nowhere")
+            };
+            motion = to;
+        }
+        assert_eq!(motion, Motion::default());
     }
 }

@@ -259,6 +259,8 @@ enum Action {
     CancelScope,
     Saves(saves::SavesAction),
     Hits(hits::HitsAction),
+    #[cfg(feature = "overlay")]
+    MovePanel(veyveytool_core::game_panel::Motion),
     Home(home::HomeAction),
     #[cfg(feature = "launch")]
     Launch(game_launch::LaunchAction),

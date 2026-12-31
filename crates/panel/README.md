@@ -14,6 +14,9 @@ switch things in, and pieces that stay there while the windows are closed.
 - **`Arrangement`**: what was moved, scaled or folded, to be kept in a file.
   Places count from the nearest edge or the middle, so they fit a picture of
   any size, and nothing ever ends up outside.
+- **`Motion`**: how the windows come in and leave again, from sliding in to not
+  at all. Everything about it follows from how much of the panel is there, so it
+  can turn around on its way.
 - **`Keys`**: turns what the game's window sees of the keyboard and the pad
   into `Press`es.
 

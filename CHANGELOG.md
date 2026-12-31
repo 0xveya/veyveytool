@@ -23,6 +23,10 @@ since your build.
 - Tick and untick checkboxes in Read and Live. Undo a click with Ctrl+Z.
 - Hit counter designs for OBS: set how round the corners are, and whether the
   design sits on the left, on the right or fills the whole source.
+- The panel in the game comes in with an animation: slide in, drop, pop, zoom,
+  unfold or fade, slow or fast, with the game darkened behind it if you like.
+  Choose in Settings → Game panel, or in the Overlay window of the panel, which
+  shows each one right away.
 
 ### Changed
 

@@ -3,6 +3,7 @@ pub mod arrange;
 pub mod draw;
 mod hud;
 mod keys;
+mod motion;
 #[cfg(test)]
 mod tests;
 
@@ -11,6 +12,7 @@ use arrange::{Area, SCALES, snap, unit};
 use draw::Window;
 pub use hud::{Line, Piece, Tone};
 pub use keys::{Keys, Press};
+pub use motion::{Entrance, Motion, Speed};
 use std::collections::HashMap;
 
 /// Something under the rows of a window that does something.
@@ -200,6 +202,7 @@ pub struct Panel<A> {
     drag: Option<Drag>,
     /// What the keys move while everything is arranged.
     arranging: Option<Item>,
+    motion: Motion,
 }
 
 impl<A: Clone> Panel<A> {
@@ -217,11 +220,22 @@ impl<A: Clone> Panel<A> {
             pointer: None,
             drag: None,
             arranging: None,
+            motion: Motion::default(),
         }
     }
 
     pub fn resize(&mut self, display: [f32; 2]) {
         self.display = display;
+    }
+
+    /// How the windows come and go. Whether that's another way than before.
+    pub fn move_like(&mut self, motion: Motion) -> bool {
+        std::mem::replace(&mut self.motion, motion) != motion
+    }
+
+    /// How much of the windows is there, from 0 to 1, after `seconds` more.
+    pub fn go(&self, shown: f32, is_open: bool, seconds: f32) -> f32 {
+        (self.motion).go(shown, is_open, seconds, self.pages.len())
     }
 
     /// Everything is there from now on, whatever was moved before.

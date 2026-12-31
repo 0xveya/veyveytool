@@ -158,7 +158,7 @@ fn new_content_keeps_the_window_and_the_place() {
     panel.update(vec![]);
     assert_eq!(panel.press(Down), Outcome::Stay);
     assert_eq!(panel.press(Back), Outcome::Close);
-    panel.draw(&mut Frame::new(), &colors(), true);
+    panel.draw(&mut Frame::new(), &colors(), 1.);
 }
 
 fn colors() -> draw::Colors {
@@ -187,7 +187,7 @@ impl Painter for Drawn {
 
 fn drawn(panel: &Panel<u32>, is_open: bool) -> Drawn {
     let mut frame = Frame::new();
-    panel.draw(&mut frame, &colors(), is_open);
+    panel.draw(&mut frame, &colors(), f32::from(u8::from(is_open)));
     let mut drawn = Drawn::default();
     render::render(&frame.encode(), None, panel.display, &mut drawn).unwrap();
     drawn
@@ -397,7 +397,7 @@ fn what_is_on_can_always_be_read() {
             });
             for is_open in [false, true] {
                 let mut frame = Frame::new();
-                panel.draw(&mut frame, &colors(), is_open);
+                panel.draw(&mut frame, &colors(), f32::from(u8::from(is_open)));
                 let drawn = drawn(&panel, is_open);
                 assert!(is_inside(&drawn, display), "{lines} at {display:?}");
                 // Above the windows.
@@ -545,4 +545,55 @@ fn a_click_counts_once() {
     assert_eq!(keys.mouse(&input), Some(true));
     assert!(Keys::is_held(&input) && Keys::is_held(&held(&[0x1b])));
     assert!(!Keys::is_held(&held(&[0x41])));
+}
+
+#[test]
+fn a_window_that_unfolds_covers_everything_in_it() {
+    let mut panel = panel(pages());
+    let motion = Motion {
+        entrance: Entrance::Unfold,
+        dims: false,
+        ..Default::default()
+    };
+    assert!(panel.move_like(motion) && !panel.move_like(motion));
+    for shown in [0.001, 0.2, 0.5, 0.8, 0.99] {
+        let mut frame = Frame::new();
+        panel.draw(&mut frame, &colors(), shown);
+        assert!(!frame.is_empty());
+        let mut drawn = Seen::default();
+        render::render(&frame.encode(), None, HD, &mut drawn).unwrap();
+        let bottom = drawn.areas.iter().map(|area| area[1][1]);
+        let bottom = bottom.fold(0., f32::max);
+        for (text, at) in &drawn.texts {
+            assert!(at[1] < bottom, "{text} at {shown}");
+        }
+    }
+}
+
+/// Only what has a color.
+#[derive(Default)]
+struct Seen(Drawn);
+
+impl std::ops::Deref for Seen {
+    type Target = Drawn;
+    fn deref(&self) -> &Drawn {
+        &self.0
+    }
+}
+
+impl Painter for Seen {
+    fn line(&mut self, _: Vec2, _: Vec2, _: Color, _: f32) {}
+    fn polyline(&mut self, _: &[Vec2], _: Color, _: f32, _: bool) {}
+    fn fill_convex(&mut self, _: &[Vec2], _: Color) {}
+    fn circle(&mut self, _: Vec2, _: f32, _: Color, _: f32, _: u32, _: bool) {}
+    fn rect(&mut self, min: Vec2, max: Vec2, color: Color, _: f32, _: f32, _: bool) {
+        if color.to_rgba()[3] > 0 {
+            self.0.areas.push([min, max]);
+        }
+    }
+    fn text(&mut self, at: Vec2, color: Color, _: f32, text: &str, _: bool) {
+        if color.to_rgba()[3] > 0 {
+            self.0.texts.push((text.to_owned(), at));
+        }
+    }
 }

@@ -12,9 +12,13 @@ use tokio::sync::{
 };
 use veyveytool_games::Game;
 use veyveytool_overlay_host::overlay::Frame;
-pub use veyveytool_panel::{Along, Arrangement, Button, Line, Page, Piece, Place, Row, Tone};
+pub use veyveytool_panel::{
+    Along, Arrangement, Button, Entrance, Line, Motion, Page, Piece, Place, Row, Speed, Tone,
+};
 use veyveytool_panel::{Keys, Outcome, Panel, draw};
 
+/// The settings of how it comes and goes, a [`Motion`].
+pub const FILE: &str = "panel.toml";
 /// How often the input is read while the panel is open.
 const OPEN: Duration = Duration::from_millis(12);
 /// How often the line in the corner is looked after.
@@ -27,6 +31,9 @@ const DRAWN_WITHIN: Duration = Duration::from_secs(3);
 
 /// How long something that was moved stays there until it's kept.
 const SETTLES: Duration = Duration::from_millis(400);
+/// The windows on a picture before they come in. The game has to have drawn them
+/// once, or a slow one would miss how they do.
+const BEFORE: f32 = 1e-6;
 
 #[derive(Clone, Debug)]
 pub struct Shown<A> {
@@ -38,6 +45,8 @@ pub struct Shown<A> {
     /// before, as the panel knows best what was moved on it.
     pub arrangement: (u64, Arrangement),
     pub colors: draw::Colors,
+    /// How the windows come and go.
+    pub motion: Motion,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -111,6 +120,8 @@ impl<A: Clone + Send + 'static> GamePanel<A> {
             moved: None,
             open: None,
             letting_go: None,
+            shown: 0.,
+            looked: Instant::now(),
             drawn: None,
         };
         let theirs = inner.clone();
@@ -179,6 +190,9 @@ struct Worker<A> {
     open: Option<Open>,
     /// Since when it's closed, while the game doesn't get the input yet.
     letting_go: Option<Instant>,
+    /// How much of the windows is there, from 0 to 1, and when that was.
+    shown: f32,
+    looked: Instant,
     /// What was drawn last.
     drawn: Option<(Vec<u8>, Instant)>,
 }
@@ -193,6 +207,7 @@ impl<A: Clone> Worker<A> {
             let is_idle = !state.is_open
                 && self.open.is_none()
                 && self.letting_go.is_none()
+                && self.shown == 0.
                 && (state.shown.pieces.iter()).all(|piece| piece.is_empty());
             if is_idle {
                 if self.drawn.take().is_some() {
@@ -227,7 +242,7 @@ impl<A: Clone> Worker<A> {
                 let _ = self.events.send(event);
             }
             self.tell_moved();
-            let wait = if self.open.is_some() || self.letting_go.is_some() {
+            let wait = if self.open.is_some() || self.letting_go.is_some() || self.shown > 0. {
                 OPEN
             } else {
                 CLOSED
@@ -248,7 +263,14 @@ impl<A: Clone> Worker<A> {
                 self.panel.arrange_as(arrangement.clone());
                 self.moved = None;
             }
-            self.panel.update(state.shown.pages.clone());
+            // There are none for a closed panel, and it may still be leaving.
+            if state.is_open || self.shown == 0. {
+                self.panel.update(state.shown.pages.clone());
+            }
+            if self.panel.move_like(state.shown.motion) && self.open.is_some() {
+                // Show the new one.
+                self.shown = BEFORE;
+            }
             self.panel.show_pieces(state.shown.pieces.clone());
         }
         if state.opening.is_some() {
@@ -303,6 +325,7 @@ impl<A: Clone> Worker<A> {
             if self.letting_go.take().is_some() {
                 overlay.block(Layer::Panel, 0);
             }
+            self.shown = 0.;
             return problem.filter(|_| self.open.is_some()).map(Event::Failed);
         };
         let display = status.display;
@@ -368,7 +391,13 @@ impl<A: Clone> Worker<A> {
                 });
             }
         }
-        self.panel.draw(&mut frame, colors, self.open.is_some());
+        let seconds = self.looked.elapsed().as_secs_f32();
+        self.looked = Instant::now();
+        self.shown = match &self.open {
+            Some(open) if open.opening.is_some() => self.shown.max(BEFORE),
+            open => self.panel.go(self.shown, open.is_some(), seconds),
+        };
+        self.panel.draw(&mut frame, colors, self.shown);
         let bytes = frame.encode();
         let is_due = (self.drawn.as_ref())
             .is_none_or(|(last, at)| *last != bytes || at.elapsed() >= KEEPALIVE);
@@ -390,6 +419,7 @@ mod tests {
             pieces: Vec::new(),
             arrangement: Default::default(),
             colors: (&veyveytool_theme::Theme::default().palette()).into(),
+            motion: Motion::default(),
         };
         let (panel, _events) = GamePanel::<()>::start(Game::DarkSouls2, shown).unwrap();
         let answer = panel.open(None).blocking_recv().unwrap();

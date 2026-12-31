@@ -29,7 +29,47 @@ impl Desktop {
             .kept("hits.in-game");
         #[cfg(feature = "overlay")]
         let closed = self.code_setting(closed, cx);
-        vec![hotkeys.alias("Game panel"), closed]
+        let mut sections = vec![hotkeys.alias("Game panel")];
+        #[cfg(feature = "overlay")]
+        sections.push(self.motion_settings(cx));
+        sections.push(closed);
+        sections
+    }
+
+    #[cfg(feature = "overlay")]
+    fn motion_settings(&self, cx: &Context<Self>) -> SettingsSection {
+        use veyveytool_core::game_panel::{Entrance, Motion, Speed};
+        let now = self.game_panel.motion;
+        let to = |motion| Action::MovePanel(motion);
+        let entrances = Entrance::ALL.map(|entrance| {
+            let motion = Motion { entrance, ..now };
+            (entrance.label(), motion == now, to(motion))
+        });
+        let speeds = Speed::ALL.map(|speed| {
+            let motion = Motion { speed, ..now };
+            (speed.label(), motion == now, to(motion))
+        });
+        let [animation, speed, dark] = ["Animation", "Speed", "Darken the game"];
+        let dims = to(Motion {
+            dims: !now.dims,
+            ..now
+        });
+        SettingsSection::new("Opening")
+            .setting(
+                animation,
+                self.setting_choice("panel-entrance", animation, entrances.into(), cx),
+            )
+            .kept("panel.entrance")
+            .setting(
+                speed,
+                self.setting_choice("panel-speed", speed, speeds.into(), cx),
+            )
+            .kept("panel.speed")
+            .setting(
+                dark,
+                self.setting_switch("panel-dims", dark, now.dims, dims, cx),
+            )
+            .kept("panel.dims")
     }
 
     /// The code that says which practice changes are on, in every game at once.

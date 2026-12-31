@@ -289,6 +289,13 @@ const TAKES: &[(&str, Take)] = &[
     ("game-panel", |this, before, _| {
         this.game_panel.load_again(before)
     }),
+    #[cfg(feature = "overlay")]
+    ("panel", |this, before, cx| {
+        let file = veyveytool_core::game_panel::FILE;
+        this.game_panel.motion = config::load_again(file, &this.game_panel.motion, before)?;
+        this.fill_panel(cx);
+        Ok(())
+    }),
     // Kept for builds that draw in games.
     #[cfg(not(feature = "overlay"))]
     ("game-panel", |_, _, _| Ok(())),

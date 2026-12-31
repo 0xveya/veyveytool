@@ -1,6 +1,6 @@
 //! Where everything in the windows is, and how it's drawn.
 use crate::arrange::{Area, GAP, MARGIN, Place, unit};
-use crate::{Focus, Kind, Page, Panel, Piece, Row, arrange::Along};
+use crate::{Focus, Kind, Page, Panel, Piece, Row, arrange::Along, motion::Look};
 use std::ops::Range;
 use veyveytool_overlay::{Color, Frame, protocol as p};
 use veyveytool_theme::{Color as Rgb, Palette};
@@ -35,6 +35,8 @@ pub struct Colors {
     pub(crate) ink: Color,
     pub(crate) muted: Color,
     pub(crate) accent: Color,
+    /// Behind the first button.
+    soft: Color,
     on_accent: Color,
     error: Color,
 }
@@ -56,8 +58,33 @@ impl From<&Palette> for Colors {
             ink: ink(palette.text),
             muted: ink(palette.muted),
             accent: ink(palette.accent),
+            soft: ink(palette.accent).with_alpha(0x2e),
             on_accent: color(palette.on_accent),
             error: ink(palette.bad),
+        }
+    }
+}
+
+impl Colors {
+    /// With only this part of what they cover.
+    fn faded(&self, part: f32) -> Self {
+        if part >= 1. {
+            return *self;
+        }
+        let fade = |color: Color| {
+            let alpha = f32::from(color.to_rgba()[3]) * part.max(0.);
+            color.with_alpha(alpha.round() as u8)
+        };
+        Self {
+            back: fade(self.back),
+            raised: fade(self.raised),
+            off: fade(self.off),
+            ink: fade(self.ink),
+            muted: fade(self.muted),
+            accent: fade(self.accent),
+            soft: fade(self.soft),
+            on_accent: fade(self.on_accent),
+            error: fade(self.error),
         }
     }
 }
@@ -82,6 +109,19 @@ impl Window {
         (self.bar.has(at).then_some(Focus::Title))
             .or_else(|| row.map(|(row, _)| Focus::Row(*row)))
             .or_else(|| button.map(Focus::Button))
+    }
+
+    /// The same on its way.
+    fn looking(mut self, look: &Look) -> Self {
+        let rows = self.rows.iter_mut().map(|(_, area)| area);
+        for area in rows
+            .chain(&mut self.buttons)
+            .chain([&mut self.whole, &mut self.bar])
+        {
+            *area = look.area(*area);
+        }
+        self.scale *= look.scale;
+        self
     }
 }
 
@@ -243,8 +283,10 @@ impl<A> Panel<A> {
         Area::new((self.display[0] - width) / 2., y, width, s(BAR))
     }
 
-    /// Draws the pieces, and the windows if they are open.
-    pub fn draw(&self, frame: &mut Frame, colors: &Colors, is_open: bool) {
+    /// Draws the pieces, and as much of the windows as is `shown`: 0 when they
+    /// are closed, 1 when they are all there.
+    pub fn draw(&self, frame: &mut Frame, colors: &Colors, shown: f32) {
+        let is_open = shown > 0.;
         let (kept, mut others): (Vec<_>, Vec<_>) = self.hud.iter().partition(|piece| piece.is_kept);
         let is_arranging = is_open && self.arranging.is_some();
         if is_arranging {
@@ -260,8 +302,21 @@ impl<A> Panel<A> {
             others = Vec::new();
         }
         if is_open {
-            for window in self.windows() {
-                self.draw_window(frame, &window, is_arranging, colors);
+            if self.motion.dims && !is_arranging {
+                let dark = Color::BLACK.with_alpha((f32::from(0x80_u8) * shown) as u8);
+                frame.fill_rect([0.; 2], self.display, dark, 0.);
+            }
+            let windows = self.windows();
+            let count = windows.len();
+            let mut from_left: Vec<_> = (windows.iter())
+                .map(|window| (window.page, window.whole.min[0]))
+                .collect();
+            from_left.sort_by(|(_, a), (_, b)| a.total_cmp(b));
+            for window in windows {
+                let at = from_left.iter().position(|(page, _)| *page == window.page);
+                let (at, whole) = (at.unwrap_or(0), window.whole);
+                let look = (self.motion).look(shown, at, count, whole, self.display);
+                self.draw_window(frame, window, &look, is_arranging, colors);
             }
         }
         draw_pieces(frame, others);
@@ -287,14 +342,31 @@ impl<A> Panel<A> {
         }
     }
 
-    fn draw_window(&self, frame: &mut Frame, window: &Window, is_bar: bool, colors: &Colors) {
+    fn draw_window(
+        &self,
+        frame: &mut Frame,
+        window: Window,
+        look: &Look,
+        is_bar: bool,
+        colors: &Colors,
+    ) {
         let Some(page) = self.pages.get(window.page) else {
             return;
         };
+        let window = window.looking(look);
+        let colors = &colors.faded(look.alpha);
         let s = |value: f32| value * window.scale;
         let has_focus = !is_bar && self.page == window.page;
         let focus = self.focus.filter(|_| has_focus);
-        let whole = if is_bar { window.bar } else { window.whole };
+        let mut whole = if is_bar { window.bar } else { window.whole };
+        let end = whole.max[1];
+        let bottom = window.bar.max[1] + (end - window.bar.max[1]) * look.unfolded;
+        whole.max[1] = bottom;
+        // Nothing sticks out while it unfolds.
+        let seen = |area: &Area| {
+            let whole = (end - area.max[1]).min(area.size()[1]).max(1.);
+            colors.faded(((bottom - area.max[1]) / whole).clamp(0., 1.))
+        };
         frame.fill_rect(whole.min, whole.max, colors.back, s(ROUND));
         if focus == Some(Focus::Title) {
             frame.fill_rect(window.bar.min, window.bar.max, colors.raised, s(ROUND));
@@ -316,15 +388,16 @@ impl<A> Panel<A> {
                 *area,
                 is_focused,
                 window.scale,
-                colors,
+                &seen(area),
             );
         }
         let buttons = page.buttons.iter().zip(&window.buttons);
         for (at, (button, area)) in buttons.enumerate() {
             let is_focused = focus == Some(Focus::Button(at));
+            let colors = &seen(area);
             let (back, ink) = match (is_focused, at) {
                 (true, _) => (colors.accent, colors.on_accent),
-                (false, 0) => (colors.accent.with_alpha(0x2e), colors.accent),
+                (false, 0) => (colors.soft, colors.accent),
                 (false, _) => (colors.raised, colors.ink),
             };
             frame.fill_rect(area.min, area.max, back, s(ROUND));
@@ -343,7 +416,7 @@ impl<A> Panel<A> {
                 };
                 let x = area.middle()[0];
                 let (min, max) = ([x - s(20.), y], [x + s(20.), y + s(3.)]);
-                frame.fill_rect(min, max, colors.off, s(1.5));
+                frame.fill_rect(min, max, seen(area).off, s(1.5));
             }
         }
     }

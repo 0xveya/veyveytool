@@ -234,6 +234,8 @@ pub const ALL: &[Part] = &[
     Part::of::<veyveytool_hits::Look>(crate::hits::LOOK, Group::Hits),
     Part::of::<crate::hits::Overlay>(crate::hits::Overlay::FILE, Group::Hits),
     Part::of::<crate::game_hud::Huds>(crate::game_hud::FILE, Group::Panel),
+    #[cfg(feature = "overlay")]
+    Part::of::<crate::game_panel::Motion>(crate::game_panel::FILE, Group::Panel),
     Part::of::<crate::startup_spawn::Settings>(crate::startup_spawn::FILE, Group::Games),
     #[cfg(feature = "launch")]
     Part::of::<crate::launch::LaunchConfig>(crate::config::LAUNCH_FILE, Group::Games)

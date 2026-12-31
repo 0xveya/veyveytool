@@ -121,9 +121,7 @@ impl Desktop {
             }
             Action::Library(context, library) => {
                 self.workspace.ensure(context).set_library(library);
-                if let Some(scroll) = self.ui.lists.get(&format!("{context:?}")) {
-                    scroll.scroll_to_item(0, ScrollStrategy::Top);
-                }
+                self.list_from_top(context);
             }
             Action::Select(context, index) => {
                 self.select_resource_action(context, index, window, cx)
@@ -241,6 +239,8 @@ impl Desktop {
             Action::CancelScope => self.practice.scope_edit = None,
             Action::Saves(action) => self.saves_action(action, window, cx),
             Action::Hits(action) => self.hits_action(action, window, cx),
+            #[cfg(feature = "overlay")]
+            Action::MovePanel(motion) => self.move_panel(motion, cx),
             Action::PopOut(context, pane) => self.pop_out(context, pane, cx),
             Action::Dock(context, pane) => self.dock(context, pane, window, cx),
             #[cfg(feature = "viewer3d")]
@@ -363,7 +363,11 @@ impl Desktop {
                 index,
             });
         }
-        if let Some(scroll) = self.ui.lists.get(&format!("{:?}", self.context())) {
+        self.list_from_top(self.context());
+    }
+
+    fn list_from_top(&self, context: FeatureContext) {
+        if let Some(scroll) = self.ui.lists.get(&format!("{context:?}")) {
             scroll.scroll_to_item(0, ScrollStrategy::Top);
         }
     }

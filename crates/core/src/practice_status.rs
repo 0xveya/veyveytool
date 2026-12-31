@@ -121,7 +121,7 @@ pub(crate) fn leave(game: Game) {
                 panel.show_pieces(vec![piece]);
                 let mut frame = Frame::new();
                 let colors = (&veyveytool_theme::Theme::default().palette()).into();
-                panel.draw(&mut frame, &colors, false);
+                panel.draw(&mut frame, &colors, 0.);
                 frame
             }
         }),
