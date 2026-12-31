@@ -209,8 +209,11 @@ fn i16_at(row: &[u8], at: usize) -> Option<i16> {
 }
 
 pub mod overworld;
+pub mod paramdef;
 mod regulation;
-pub use regulation::decrypt_regulation;
+pub mod table;
+pub mod text;
+pub use regulation::{decrypt_regulation, encrypt_regulation};
 
 /// How a child bullet comes from its parent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

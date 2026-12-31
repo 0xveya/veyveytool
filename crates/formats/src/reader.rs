@@ -256,6 +256,16 @@ pub fn shift_jis(bytes: &[u8]) -> String {
     text.into_owned()
 }
 
+/// Encodes a UTF-8 string into Shift-JIS bytes with an ASCII fast path.
+#[inline]
+pub fn encode_shift_jis(text: &str) -> Cow<'_, [u8]> {
+    if text.is_ascii() {
+        return Cow::Borrowed(text.as_bytes());
+    }
+    let (bytes, _, _) = encoding_rs::SHIFT_JIS.encode(text);
+    bytes
+}
+
 /// Byte offset of the first aligned UTF-16 NUL in `bytes`.
 pub fn find_utf16_nul(bytes: &[u8]) -> Option<usize> {
     let (start, rest) = skip_without_nul(bytes);
