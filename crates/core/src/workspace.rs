@@ -7,6 +7,7 @@ use crate::{
     route::game_id,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use veyveytool_games::{Command, Game};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -145,13 +146,32 @@ impl Pane {
     }
 }
 
+/// One line of a feature's list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ListRow {
+    /// The heading of a category, with how many entries are in it.
+    Category {
+        name: String,
+        count: usize,
+        is_folded: bool,
+    },
+    Entry(usize),
+}
+
 pub struct Feature {
     pub context: Context,
     pub filter: String,
     pub library: Library,
     pub entries: Vec<library::Entry>,
     pub categories: Vec<String>,
+    /// The entries in sight, in the order they are listed.
     pub matched: Vec<usize>,
+    /// How many match, also in folded categories.
+    pub found: usize,
+    /// The list as it's shown.
+    pub rows: Vec<ListRow>,
+    /// Categories with only their heading. A search looks into them.
+    folded: BTreeSet<String>,
     pub selected: Option<usize>,
     pub category: Option<String>,
     pub inputs: Vec<String>,
@@ -185,6 +205,9 @@ impl Feature {
             entries,
             categories: Vec::new(),
             matched: Vec::new(),
+            found: 0,
+            rows: Vec::new(),
+            folded: BTreeSet::new(),
             selected: None,
             category: None,
             inputs: vec![String::new(); catalog::controls(context.game, context.section).len()],
@@ -205,7 +228,7 @@ impl Feature {
     }
     pub fn refilter(&mut self) {
         let query = self.filter.to_lowercase();
-        self.matched = self
+        let found: Vec<usize> = self
             .entries
             .iter()
             .enumerate()
@@ -221,8 +244,76 @@ impl Feature {
             .map(|(index, _)| index)
             .collect();
         // There's always one to act on, as long as something matches.
-        if (self.selected).is_none_or(|index| !self.matched.contains(&index)) {
-            self.select(self.matched.first().copied());
+        if (self.selected).is_none_or(|index| !found.contains(&index)) {
+            self.select(found.first().copied());
+        }
+        self.found = found.len();
+        self.list(&found);
+    }
+
+    /// Whether the list has headings: only if several entries share one.
+    pub fn is_grouped(&self) -> bool {
+        let count = self.categories.len();
+        self.category.is_none() && count > 1 && count * 2 <= self.entries.len()
+    }
+
+    /// Whether headings can be folded now.
+    pub fn can_fold(&self) -> bool {
+        self.is_grouped() && self.filter.trim().is_empty()
+    }
+
+    pub fn is_all_folded(&self) -> bool {
+        let is_open =
+            |row: &ListRow| matches!(row, ListRow::Category { is_folded, .. } if !is_folded);
+        !self.rows.iter().any(is_open)
+    }
+
+    /// Folds this category or shows what's in it again.
+    pub fn fold(&mut self, name: &str) {
+        if !self.folded.remove(name) {
+            self.folded.insert(name.to_owned());
+        }
+        self.refilter();
+    }
+
+    pub fn fold_all(&mut self, is_folded: bool) {
+        self.folded.clear();
+        if is_folded {
+            let names = self.entries.iter().map(|entry| entry.detail.clone());
+            self.folded.extend(names);
+        }
+        self.refilter();
+    }
+
+    fn list(&mut self, found: &[usize]) {
+        self.rows.clear();
+        if !self.is_grouped() {
+            self.matched = found.to_vec();
+            self.rows.extend(found.iter().copied().map(ListRow::Entry));
+            return;
+        }
+        // In the order their first entries come in.
+        let mut groups: Vec<(&str, Vec<usize>)> = Vec::new();
+        for index in found {
+            let name = self.entries[*index].detail.as_str();
+            match groups.iter_mut().find(|(known, _)| *known == name) {
+                Some((_, all)) => all.push(*index),
+                None => groups.push((name, vec![*index])),
+            }
+        }
+        let can_fold = self.can_fold();
+        self.matched.clear();
+        for (name, all) in groups {
+            let is_folded = can_fold && self.folded.contains(name);
+            self.rows.push(ListRow::Category {
+                name: name.to_owned(),
+                count: all.len(),
+                is_folded,
+            });
+            if !is_folded {
+                self.rows.extend(all.iter().copied().map(ListRow::Entry));
+                self.matched.extend(all);
+            }
         }
     }
     /// Selects an entry, with none of what was chosen for another.
@@ -238,6 +329,7 @@ impl Feature {
         self.entries = library::entries(self.context.game, library);
         self.filter.clear();
         self.category = None;
+        self.folded.clear();
         self.selected = None;
         self.modifier = None;
         self.affinity = None;

@@ -34,6 +34,8 @@ since your build.
   game by itself. Switch on "Code of what is on" in Settings → Game panel to get
   it back, or in the Overlay window of the panel for one game. The list of names
   there now works without the code.
+- Items and Travel list what's there under a heading for each category or area
+  instead of repeating it beside every entry. Click a heading to fold it.
 - The hit counter in OBS is only as wide as its text, whatever size the browser
   source has. Choose "Full width" for the old look; the Bar still fills it.
 

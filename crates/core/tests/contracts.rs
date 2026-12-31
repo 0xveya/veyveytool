@@ -299,3 +299,52 @@ fn ds1_item_options_follow_catalog_limits() {
     assert!(!goods.upgrade);
     assert!(goods.modifiers.is_empty());
 }
+
+#[test]
+fn a_list_has_headings_that_fold() {
+    use veyveytool_core::{
+        domain::Section,
+        workspace::{Context, Feature, ListRow},
+    };
+    common::use_own_data();
+    for game in GAMES {
+        let section = Section::Items;
+        let mut items = Feature::new(Context { game, section });
+        if !items.is_grouped() {
+            continue;
+        }
+        let (all, first) = (items.found, items.selected.unwrap());
+        assert_eq!(items.matched.len(), all, "{game}");
+        assert_eq!(items.rows.len(), all + items.categories.len(), "{game}");
+        let ListRow::Category { name, count, .. } = items.rows[0].clone() else {
+            panic!("{game} starts without a heading");
+        };
+        // Everything under a heading belongs there.
+        let mut under = "";
+        for row in &items.rows {
+            match row {
+                ListRow::Category { name, .. } => under = name,
+                ListRow::Entry(index) => assert_eq!(items.entries[*index].detail, under),
+            }
+        }
+        items.fold(&name);
+        assert_eq!((items.matched.len(), items.found), (all - count, all));
+        assert_eq!(items.selected, Some(first));
+        // A search finds what's folded.
+        items.filter = items.entries[first].name.to_lowercase();
+        items.refilter();
+        assert!(
+            !items.can_fold() && items.matched.contains(&first),
+            "{game}"
+        );
+        items.filter.clear();
+        items.fold_all(true);
+        assert!(items.is_all_folded() && items.matched.is_empty());
+        items.fold_all(false);
+        assert_eq!(items.matched.len(), all);
+        // One category alone needs no heading.
+        items.category = Some(name);
+        items.refilter();
+        assert_eq!((items.rows.len(), items.found), (count, count));
+    }
+}

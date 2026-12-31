@@ -1,6 +1,9 @@
 //! The library of a feature: its list, and what's done with the entry selected.
 use super::*;
-use veyveytool_core::maps::{GameEdition, ProgressState, warp};
+use veyveytool_core::{
+    maps::{GameEdition, ProgressState, warp},
+    workspace::ListRow,
+};
 
 #[derive(Clone, Copy)]
 struct BrowserEntry {
@@ -66,17 +69,19 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let feature = self.workspace.ensure(context);
-        let matched = feature.matched.clone();
-        let selected = feature.selected;
+        let rows = feature.rows.clone();
+        let found = feature.found;
+        let folding = feature.can_fold().then(|| feature.is_all_folded());
         let categories = feature.categories.clone();
         let category = feature
             .category
             .as_ref()
             .and_then(|value| categories.iter().position(|v| v == value));
-        let count = matched.len();
-        let found = (count > 0).then(|| {
-            let results = if count == 1 { "result" } else { "results" };
-            muted(format!("{count} {results}")).flex_shrink_0()
+        // The heading or the choice above says it.
+        let has_detail = !categories.is_empty() && !feature.is_grouped() && category.is_none();
+        let results = (found > 0).then(|| {
+            let results = if found == 1 { "result" } else { "results" };
+            muted(format!("{found} {results}")).flex_shrink_0()
         });
         let categories = (!categories.is_empty()).then(|| {
             let select = self.select(
@@ -89,11 +94,27 @@ impl Desktop {
             );
             div().flex_1().max_w(dp(320.)).child(select.cleanable(true))
         });
+        let fold = folding.map(|is_all| {
+            let (name, look) = match is_all {
+                true => ("Unfold all", "chevron"),
+                false => ("Fold all", "expand"),
+            };
+            let button = Button::new("library-fold")
+                .ghost()
+                .small()
+                .icon(icon(look))
+                .accessibility_label(name)
+                .tooltip(name)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.workspace.ensure(context).fold_all(!is_all);
+                    cx.notify();
+                }));
+            div().ml_auto().child(button)
+        });
         // As far in as the title above it.
-        let top = row().px_3().gap_3().children(categories).children(found);
-        let entity = cx.entity();
-        let selected_bg = ACCENT.alpha(0x24);
-        let accent = ACCENT.rgb();
+        let top = (row().px_3().gap_3().children(categories))
+            .children(results)
+            .children(fold);
         let list_scroll = self
             .ui
             .lists
@@ -102,70 +123,22 @@ impl Desktop {
             .clone();
         let list = uniform_list(
             SharedString::from(format!("library-{context:?}")),
-            count,
-            cx.processor(
-                move |this,
-                      range: std::ops::Range<usize>,
-                      _: &mut Window,
-                      _cx: &mut Context<Self>| {
-                    let library = this.workspace.ensure(context).library;
-                    let states: Vec<_> = (range.clone())
-                        .map(|row| this.travel_state(context.game, library, *matched.get(row)?))
-                        .collect();
-                    let feature = this.workspace.ensure(context);
-                    (range.zip(states))
-                        .filter_map(|(row, state)| {
-                            matched.get(row).map(|index| {
-                                (
-                                    *index,
-                                    feature.entries[*index].name.clone(),
-                                    feature.entries[*index].detail.clone(),
-                                    state,
-                                )
-                            })
-                        })
-                        .map(|(index, name, detail, state)| {
-                            let entity = entity.clone();
-                            div()
-                                .id(("entry", index))
-                                .w_full()
-                                .role(Role::ListBoxOption)
-                                .aria_label(name.clone())
-                                .aria_description(detail.clone())
-                                .aria_selected(selected == Some(index))
-                                .h(dp(32.))
-                                .px_3()
-                                .flex()
-                                .items_center()
-                                .gap_3()
-                                .rounded_md()
-                                .when(selected == Some(index), |s| s.bg(selected_bg))
-                                .hover(|s| s.bg(HOVER.rgb()))
-                                .cursor_pointer()
-                                .on_click(move |_, window, cx| {
-                                    entity.update(cx, |this, cx| {
-                                        this.action(Action::Select(context, index), window, cx)
-                                    })
-                                })
-                                .child(
-                                    label(name)
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .when(selected == Some(index), |s| s.text_color(accent)),
-                                )
-                                .child(muted(detail).w(relative(0.36)).truncate())
-                                .children(state.map(|state| {
-                                    // The places left to do stand out.
-                                    let done = map::is_done(Some(state));
-                                    (muted(map::state_label(state)).flex_shrink_0().w(dp(56.)))
-                                        .when(!done, |s| s.text_color(TEXT.rgb()))
-                                }))
-                                .into_any_element()
-                        })
-                        .collect()
-                },
-            ),
+            rows.len(),
+            cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                let shown = rows.get(range).unwrap_or_default();
+                (shown.iter())
+                    .map(|line| match line {
+                        ListRow::Category {
+                            name,
+                            count,
+                            is_folded,
+                        } => this.browser_category(context, name, *count, *is_folded, cx),
+                        ListRow::Entry(index) => {
+                            this.browser_entry(context, *index, has_detail, cx)
+                        }
+                    })
+                    .collect()
+            }),
         )
         .track_scroll(&list_scroll)
         .h_full();
@@ -174,7 +147,7 @@ impl Desktop {
             .gap_2()
             .pt_1()
             .child(top)
-            .children((count == 0).then(|| muted("No matches").px_3()))
+            .children((found == 0).then(|| muted("No matches").px_3()))
             .child(
                 div()
                     .relative()
@@ -183,6 +156,105 @@ impl Desktop {
                     .child(list)
                     .vertical_scrollbar(&list_scroll),
             )
+            .into_any_element()
+    }
+
+    /// The heading of a category, which folds it.
+    fn browser_category(
+        &mut self,
+        context: FeatureContext,
+        name: &str,
+        count: usize,
+        is_folded: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let can_fold = self.workspace.ensure(context).can_fold();
+        let title = if name.is_empty() { "Other" } else { name }.to_owned();
+        let name = name.to_owned();
+        row()
+            .id(SharedString::from(format!("library-category-{name}")))
+            .w_full()
+            .h(dp(32.))
+            .px_3()
+            .gap_2()
+            .role(if can_fold {
+                Role::Button
+            } else {
+                Role::Heading
+            })
+            .aria_label(title.clone())
+            .child(
+                icon(if is_folded { "chevron" } else { "expand" })
+                    .size(dp(14.))
+                    .text_color(MUTED.rgb()),
+            )
+            .child(label(title).font_weight(FontWeight::SEMIBOLD).truncate())
+            .child(muted(count.to_string()).text_size(dp(11.)))
+            .when(can_fold, |s| {
+                s.aria_expanded(!is_folded)
+                    .rounded_md()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(HOVER.rgb()))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.workspace.ensure(context).fold(&name);
+                        cx.notify();
+                    }))
+            })
+            .into_any_element()
+    }
+
+    fn browser_entry(
+        &mut self,
+        context: FeatureContext,
+        index: usize,
+        has_detail: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let feature = self.workspace.ensure(context);
+        let (library, is_selected) = (feature.library, feature.selected == Some(index));
+        let is_grouped = feature.is_grouped();
+        let Some(entry) = feature.entries.get(index) else {
+            return div().into_any_element();
+        };
+        let (name, detail) = (entry.name.clone(), entry.detail.clone());
+        let state = self.travel_state(context.game, library, index);
+        div()
+            .id(("entry", index))
+            .w_full()
+            .role(Role::ListBoxOption)
+            .aria_label(name.clone())
+            .aria_description(detail.clone())
+            .aria_selected(is_selected)
+            .h(dp(32.))
+            .px_3()
+            // Under the name of its category.
+            .when(is_grouped, |s| s.pl(dp(34.)))
+            .flex()
+            .items_center()
+            .gap_3()
+            .rounded_md()
+            .when(is_selected, |s| s.bg(ACCENT.alpha(0x24)))
+            .hover(|s| s.bg(HOVER.rgb()))
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.action(Action::Select(context, index), window, cx)
+            }))
+            .child(
+                label(name)
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .when(is_selected, |s| s.text_color(ACCENT.rgb())),
+            )
+            .when(has_detail, |s| {
+                s.child(muted(detail).w(relative(0.36)).truncate())
+            })
+            .children(state.map(|state| {
+                // The places left to do stand out.
+                let done = map::is_done(Some(state));
+                (muted(map::state_label(state)).flex_shrink_0().w(dp(56.)))
+                    .when(!done, |s| s.text_color(TEXT.rgb()))
+            }))
             .into_any_element()
     }
 

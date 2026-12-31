@@ -1,7 +1,7 @@
 //! What keys do in the whole app: [`command`] says what a key means, and
 //! [`Desktop::key`] does it.
 use super::*;
-use veyveytool_core::workspace::BrowserPane;
+use veyveytool_core::workspace::{BrowserPane, ListRow};
 
 /// A key with its modifiers, as shortcuts name them.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -576,7 +576,11 @@ impl Desktop {
         match feature.focused {
             Some(Pane::Browser(BrowserPane::List)) => {
                 if let Some(next) = listed_from(&feature.matched, feature.selected, amount) {
-                    feature.select(Some(feature.matched[next]));
+                    let index = feature.matched[next];
+                    feature.select(Some(index));
+                    let row = ListRow::Entry(index);
+                    let next = feature.rows.iter().position(|other| *other == row);
+                    let next = next.unwrap_or(0);
                     if let Some(scroll) = self.ui.lists.get(&format!("{context:?}")) {
                         scroll.scroll_to_item(next, ScrollStrategy::Center);
                     }
