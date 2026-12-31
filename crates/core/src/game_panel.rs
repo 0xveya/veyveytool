@@ -193,7 +193,7 @@ impl<A: Clone> Worker<A> {
             let is_idle = !state.is_open
                 && self.open.is_none()
                 && self.letting_go.is_none()
-                && (state.shown.pieces.iter()).all(|piece| piece.lines.is_empty());
+                && (state.shown.pieces.iter()).all(|piece| piece.is_empty());
             if is_idle {
                 if self.drawn.take().is_some() {
                     lock(&self.overlay).release(Layer::Panel);

@@ -251,8 +251,7 @@ impl<A> Panel<A> {
             frame.fill_rect([0.; 2], self.display, Color::BLACK.with_alpha(0x70), 0.);
         }
         let draw_pieces = |frame: &mut Frame, pieces: Vec<&Piece>| {
-            let shown =
-                (pieces.into_iter()).filter(|piece| is_arranging || !piece.lines.is_empty());
+            let shown = (pieces.into_iter()).filter(|piece| is_arranging || !piece.is_empty());
             shown.for_each(|piece| piece.draw(frame, &self.arrangement, self.display, colors));
         };
         // Windows cover the pieces, unless those are what is moved.

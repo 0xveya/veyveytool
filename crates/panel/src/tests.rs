@@ -386,7 +386,7 @@ fn what_is_on_can_always_be_read() {
     for display in [HD, [3840., 2160.], [1280., 720.], [640., 360.]] {
         // As many don't fit in the smallest.
         let most = if display[1] < 700. { 12 } else { 80 };
-        for lines in [1, 12, most] {
+        for lines in [0, 1, 12, most] {
             let mut panel = panel(pages());
             panel.resize(display);
             panel.show_pieces(vec![kept(lines, "V1-BEHDgJxHEw")]);
@@ -410,6 +410,19 @@ fn what_is_on_can_always_be_read() {
             let layout = panel.hud[0].layout(&panel.arrangement, display);
             assert!(layout.size() >= 14.);
         }
+    }
+}
+
+#[test]
+fn a_code_alone_is_only_a_small_text() {
+    let mut panel = panel(pages());
+    panel.show_pieces(vec![kept(0, "V1-BEHDgJxHEw")]);
+    let drawn = drawn(&panel, false);
+    assert_eq!(drawn.texts.len(), 1);
+    for display in [HD, [1280., 720.]] {
+        let layout = panel.hud[0].layout(&panel.arrangement, display);
+        assert_eq!(layout.size(), 14.);
+        assert!(layout.whole.size()[1] < 20.);
     }
 }
 

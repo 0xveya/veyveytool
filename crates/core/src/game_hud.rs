@@ -109,6 +109,8 @@ pub type Places = toml::Table;
 pub struct Hud {
     /// Show the splits around the one the run is at.
     pub run: bool,
+    /// Name what is on, and not only its code.
+    pub list: bool,
     pub values: BTreeSet<Value>,
     #[serde(flatten)]
     pub places: Places,
@@ -161,7 +163,7 @@ values = ["play-time"]
         let huds: Huds = toml::from_str(text).unwrap();
         let ring = huds.of(Game::EldenRing);
         assert!(ring.run && ring.values.contains(&Value::TargetPoise));
-        assert!(!huds.of(Game::DarkSouls3).run);
+        assert!(!huds.of(Game::DarkSouls3).run && !ring.list);
         assert_eq!(huds.of(Game::DarkSouls1), Hud::default());
         let again: Huds = toml::from_str(&toml::to_string(&huds).unwrap()).unwrap();
         assert_eq!(again, huds);

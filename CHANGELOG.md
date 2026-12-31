@@ -8,9 +8,10 @@ since your build.
 
 ### Added
 
-- The game shows active practice changes and which viewers are in view,
-  in the background or minimized. Paste the short code into Ctrl+K or run
-  `veyveytool decode` with it to read the list from a screenshot.
+- A small code in the corner of the game says which practice changes are on and
+  which viewers are in view, in the background or minimized. Paste it into
+  Ctrl+K or run `veyveytool decode` with it to read it from a screenshot. The
+  Overlay window of the panel can show the whole list instead.
 - The panel in the game is a window for each kind of thing now, which you can
   drag, fold and scroll. Arrange in its Overlay window moves and scales all of
   it, and what stays on the screen. It also works with a pad or the keyboard

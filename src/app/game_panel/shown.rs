@@ -60,6 +60,7 @@ enum Act {
     Hits(&'static str),
     ShowHits,
     ShowRun,
+    ShowList,
     ShowValue(Value),
     /// Move everything around, or back to where it was at first.
     Arrange,
@@ -318,6 +319,7 @@ fn overlay(game: Game, hud: &Hud, shows_hits: bool) -> Page<Act> {
     let mut rows = vec![
         switch(HITS, shows_hits, Act::ShowHits),
         switch("Run", hud.run, Act::ShowRun),
+        switch("List of what is on", hud.list, Act::ShowList),
         Row::Title("Values".to_owned()),
     ];
     let values = Value::ALL.into_iter().filter(|value| value.is_for(game));
@@ -415,11 +417,18 @@ impl Desktop {
     /// can't be left out.
     fn pieces(&self, game: Game, hud: &Hud, at: Option<(&Run, &Tally)>) -> Vec<Piece> {
         let (lines, footer) = self.practice_status(game);
-        // Where the games show nothing, above the souls.
+        // Only its code in the corner, unless all of it is wanted: that is where
+        // the games show nothing, above the souls.
+        let (at_right, at_bottom, lines) = if hud.list {
+            (16., 150., lines)
+        } else {
+            (4., 4., Vec::new())
+        };
+        let (x, y) = (Along::end(at_right), Along::end(at_bottom));
         let on = Piece {
             footer,
             is_kept: true,
-            ..piece("What is on", Along::end(16.), Along::end(150.), lines)
+            ..piece("What is on", x, y, lines)
         };
         let of_run = |is_shown: bool, lines: fn((&Run, &Tally)) -> Vec<Line>| {
             is_shown.then(|| at.map_or_else(Vec::new, lines))
@@ -503,7 +512,7 @@ impl Desktop {
         match &self.game_panel.panel {
             Some((_, panel)) => panel.show(shown),
             // Nothing is loaded into a game that isn't asked for.
-            None if (shown.pieces.iter()).any(|piece| !piece.lines.is_empty()) => {
+            None if (shown.pieces.iter()).any(|piece| !piece.is_empty()) => {
                 if let Err(problem) = self.start_panel(game, shown, cx) {
                     self.set_status(problem, true);
                 }
@@ -670,6 +679,7 @@ impl Desktop {
                 self.set_hit_preferences(to, cx);
             }
             Act::ShowRun => self.change_hud(game, |hud| hud.run = !hud.run),
+            Act::ShowList => self.change_hud(game, |hud| hud.list = !hud.list),
             Act::ShowValue(value) => self.change_hud(game, |hud| {
                 if !hud.values.remove(&value) {
                     hud.values.insert(value);
