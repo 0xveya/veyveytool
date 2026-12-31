@@ -302,6 +302,7 @@ mod tests {
                 kind: ModEntryKind::AssetDir { path: mod_dir },
             }],
             isolated_save: None,
+            accepted: None,
             summary: String::new(),
         };
 

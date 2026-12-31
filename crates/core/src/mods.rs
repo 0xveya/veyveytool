@@ -70,6 +70,7 @@ fn with_textures(picked: Option<ModSet>, game: LaunchGame, folder: PathBuf) -> M
         entries: Vec::new(),
         // Pictures don't change what's saved.
         isolated_save: None,
+        accepted: None,
         summary: String::new(),
     });
     set.entries.insert(
@@ -116,6 +117,18 @@ pub fn merge(known: &mut ModSet, mut now: ModSet) {
     }
     known.entries = entries;
     known.summary = now.summary;
+}
+
+/// Remember that the player starts with `set` although it's made for another
+/// version of the game. Returns whether that's new.
+pub fn accept(config: &mut ModsConfig, set: &ModSet, checks: &[ModCheck]) -> bool {
+    let wrong = (checks.iter()).find(|check| check.kind == CheckKind::RegulationMismatch);
+    let (Some(known), Some(check)) = (config.get_mut(&set.id), wrong) else {
+        return false;
+    };
+    let is_new = !known.has_accepted(check);
+    known.accepted = Some(check.message.clone());
+    is_new
 }
 
 /// What's wrong with a game's chosen mods, and which files are in several.
@@ -501,6 +514,31 @@ mod tests {
         merge(&mut set, now);
         assert_eq!(set.entries, names_before);
         assert!(!set.entries[0].name.contains("0123abcd"));
+    }
+
+    #[test]
+    fn another_version_is_only_asked_about_once() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "One/regulation.bin");
+        let set = import_mod_path(&dir.path().join("One"), LaunchGame::EldenRing).unwrap();
+        let mut config = ModsConfig::default();
+        config.upsert_set(set.clone());
+        let check = |kind, message: &str| ModCheck {
+            kind,
+            message: message.into(),
+            can_continue: true,
+        };
+        let online = check(CheckKind::Online, "Steam is online");
+        let old = check(CheckKind::RegulationMismatch, "made for 1.16, not 1.17");
+        let newer = check(CheckKind::RegulationMismatch, "made for 1.16, not 1.18");
+
+        assert!(!accept(&mut config, &set, std::slice::from_ref(&online)));
+        assert!(accept(&mut config, &set, &[online.clone(), old.clone()]));
+        assert!(!accept(&mut config, &set, std::slice::from_ref(&old)));
+        let known = pick(&config, set.game, Some(&IpcModOverride::SetOrPath(set.id)));
+        let known = known.unwrap().unwrap();
+        assert!(known.has_accepted(&old));
+        assert!(!known.has_accepted(&newer) && !known.has_accepted(&online));
     }
 
     #[test]

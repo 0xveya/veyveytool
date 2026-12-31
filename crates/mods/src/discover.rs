@@ -101,6 +101,7 @@ impl DiscoveredSet {
             kind: self.kind,
             entries: self.entries,
             isolated_save,
+            accepted: None,
             summary: self.summary,
         }
     }

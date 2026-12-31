@@ -353,6 +353,7 @@ mod tests {
                 },
             ],
             isolated_save: None,
+            accepted: None,
             summary: String::new(),
         };
 
