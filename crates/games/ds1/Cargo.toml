@@ -12,6 +12,7 @@ workspace = true
 anyhow = { version = "1.0.102", features = ["std"] }
 pelite = "0.10.0"
 linkme = "0.3.37"
+tokio = { version = "1.52.3", features = ["time"] }
 veyveytool-memory.workspace = true
 veyveytool-game = { path = "../game" }
 veyveytool-game-macros = { path = "../macros" }

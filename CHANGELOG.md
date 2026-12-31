@@ -20,6 +20,11 @@ since your build.
 - `veyveytool launch er --mods <folder>`, `--vanilla` and `--list-mods` do the same
   from the command line.
 
+### Fixed
+
+- Dark Souls Remastered could crash right after `Start` when its logos were skipped
+  too early.
+
 ## 0.7.12 — 2026-12-31
 
 ### Changed

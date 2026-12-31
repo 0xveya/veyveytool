@@ -307,6 +307,9 @@ fn apply_logo_sites(delay: Pointer, start: Pointer, state: bool) -> anyhow::Resu
 /// Non-caching probe used right after launch so a transient failure while the
 /// executable is still mapping never poisons the per-attachment AOB cache.
 pub fn try_disable_logos_early() -> bool {
+    if !crate::mem::is_started() {
+        return false;
+    }
     let Ok((delay, start)) = logo_sites(false) else {
         return false;
     };
@@ -349,8 +352,14 @@ mod tests {
         fake.write(base, &[0u8; 0x10000]);
         fake.write(base + 0x200, &delay_bytes);
         fake.write(base + 0x400, &start_bytes);
+        let game_data = Pointer::new(base + 0x1c8a530, Some(Game::DarkSouls1));
+        fake.write(base + 0x1c8a530, &[0u8; 8]);
         fake.run(|| {
             assert!(!DisableLogos.is().unwrap());
+            // The code stays as it is until the game has checked it.
+            assert!(!try_disable_logos_early());
+            assert!(!DisableLogos.is().unwrap());
+            sys::write(game_data, 0x2_0000_0000u64).unwrap();
             assert!(try_disable_logos_early());
             assert!(DisableLogos.is().unwrap());
             assert_eq!(

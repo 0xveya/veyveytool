@@ -25,6 +25,16 @@ pub(crate) fn ensure_game() -> SysResult {
     Ok(())
 }
 
+/// Whether the game is past its first second, in which it checks its own code
+/// and jumps into nowhere if a byte was changed. It makes its data after that,
+/// and shows the first logo about a second later.
+pub(crate) fn is_started() -> bool {
+    crate::offsets::Offset::GameDataMan
+        .get()
+        .and_then(sys::read_pointer)
+        .is_ok_and(|data| data.address != 0)
+}
+
 pub(crate) fn ptr(address: u64) -> Pointer {
     Pointer::new(address, Some(Game::DarkSouls1))
 }

@@ -8398,6 +8398,7 @@ dependencies = [
  "anyhow",
  "linkme",
  "pelite",
+ "tokio",
  "veyveytool-game",
  "veyveytool-game-macros",
  "veyveytool-memory",

@@ -1,5 +1,6 @@
 //! Dark Souls Remastered commands for native frontends and shortcuts.
 
+use std::time::{Duration, Instant};
 use veyveytool_game::command_registry::{CommandRegistration, CommandRegistry};
 
 pub mod camera;
@@ -57,6 +58,10 @@ pub async fn attach() -> anyhow::Result<()> {
 pub async fn attach_with_options(skip_logos: Option<bool>) -> anyhow::Result<()> {
     mem::ensure_game()?;
     init();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !mem::is_started() && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
     if skip_logos == Some(true) {
         let _ = utility::try_disable_logos_early();
     }
