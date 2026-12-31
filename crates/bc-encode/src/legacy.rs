@@ -26,7 +26,7 @@ pub(super) fn color(block: &Block, cutout: bool, nearest: Nearest) -> [u8; 8] {
         [r, g, b, 0]
     });
     let three = clear.contains(&true);
-    let mut ends = fit::extremes(&rgb).map(pack);
+    let mut ends = fit::extremes(&rgb, !0).map(pack);
     let mut best = (u32::MAX, 0u64);
     for _ in 0..4 {
         if (ends[0] > ends[1]) == three {
