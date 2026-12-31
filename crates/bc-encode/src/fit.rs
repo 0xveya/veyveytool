@@ -115,12 +115,26 @@ pub(super) fn solve(block: &Block, weights: [i32; 16], scale: i32) -> Option<[Pi
 
 #[cfg(all(test, target_arch = "x86_64"))]
 #[test]
-fn same_indices_and_errors() {
-    let block = std::array::from_fn(|i| (i as u32).wrapping_mul(1234567891).to_le_bytes());
-    for count in [3, 4, 6, 8, 16] {
-        assert_eq!(
-            scalar(&block, &block[..count]),
-            kernel()(&block, &block[..count])
-        );
+fn simd_and_scalar_write_the_same_blocks() {
+    use super::{bc7, legacy};
+    for seed in 0u32..64 {
+        let block = std::array::from_fn(|i| {
+            (seed * 16 + i as u32)
+                .wrapping_mul(1234567891)
+                .to_le_bytes()
+        });
+        for cutout in [false, true] {
+            assert_eq!(
+                legacy::color(&block, cutout, scalar),
+                legacy::color(&block, cutout, kernel())
+            );
+        }
+        for channel in [0, 1, 3] {
+            assert_eq!(
+                legacy::channel(&block, channel, scalar),
+                legacy::channel(&block, channel, kernel())
+            );
+        }
+        assert_eq!(bc7::encode(&block, scalar), bc7::encode(&block, kernel()));
     }
 }
