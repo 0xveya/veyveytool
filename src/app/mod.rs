@@ -701,19 +701,18 @@ impl Desktop {
         if self.workspace.location != location {
             self.panes.arranging = false;
         }
-        let existed = self
-            .workspace
-            .features
-            .iter()
-            .any(|f| f.context == location.context);
+        self.load_feature(location.context);
         self.workspace.open(location);
         self.save_settings_shown();
-        if !existed {
-            let absent = self.absent_panes(self.context());
-            self.workspace
-                .feature_mut()
-                .load_layout(&self.panes.layouts, &absent);
+    }
+
+    /// Makes the state of a page with its saved layout, if there's none yet.
+    fn load_feature(&mut self, context: FeatureContext) {
+        if (self.workspace.features.iter()).any(|feature| feature.context == context) {
+            return;
         }
+        let absent = self.absent_panes(context);
+        (self.workspace.ensure(context)).load_layout(&self.panes.layouts, &absent);
     }
 
     fn button(

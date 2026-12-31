@@ -9057,8 +9057,10 @@ version = "0.1.0"
 dependencies = [
  "schemars",
  "serde",
+ "serde_json",
  "toml 1.2.2+spec-1.1.0",
  "veyveytool-looks",
+ "veyveytool-share-code",
  "veyveytool-theme",
 ]
 

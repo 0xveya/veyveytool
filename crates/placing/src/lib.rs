@@ -1,9 +1,11 @@
 #![doc = include_str!("../README.md")]
 mod history;
 mod item;
+mod received;
 
 pub use history::History;
 pub use item::Item;
+pub use received::is_key;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

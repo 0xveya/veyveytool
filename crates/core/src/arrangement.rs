@@ -1,16 +1,20 @@
 //! How a page was rearranged: where its controls are, the order of its groups,
 //! and what is hidden. Where its panes are is their layout.
 use crate::{
-    config,
+    config, controls,
     presets::key,
     workspace::{Context, Pane},
 };
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::BTreeMap;
-use veyveytool_placing::Placing;
+use veyveytool_placing::{Placing, is_key};
 
 pub const FILE: &str = "pages.toml";
+
+/// More groups than any page has.
+const MOST_GROUPS: usize = 200;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(default)]
@@ -29,6 +33,30 @@ pub struct Arrangement {
 }
 
 impl Arrangement {
+    /// Takes what a page has out of what somebody passed on, and leaves out
+    /// the rest. `panes` are those of the page.
+    pub fn received(value: &Value, context: Context, panes: &[Pane]) -> Self {
+        let texts = |name: &str| {
+            let texts = value[name].as_array().into_iter().flatten();
+            let texts = texts.filter_map(Value::as_str).filter(|text| is_key(text));
+            texts.take(MOST_GROUPS).map(str::to_owned).collect()
+        };
+        let hidden = |pane: &&Pane| {
+            let hidden = value["panes"].as_array().into_iter().flatten();
+            let mut hidden = hidden.filter_map(|other| Pane::deserialize(other).ok());
+            hidden.any(|other| other == **pane)
+        };
+        Self {
+            order: texts("order"),
+            hidden: texts("hidden"),
+            panes: panes.iter().filter(hidden).copied().collect(),
+            sized: value["sized"].as_bool().unwrap_or_default(),
+            controls: Placing::received(&value["controls"], |id| {
+                controls::find(context, id).is_some()
+            }),
+        }
+    }
+
     pub fn is_hidden(&self, group: &str) -> bool {
         self.hidden.iter().any(|other| other == group)
     }
