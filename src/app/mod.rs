@@ -188,6 +188,7 @@ enum Action {
     RenameCustom(u64),
     /// Switch a note editor between editing and its Markdown preview.
     NoteMode(saver::NoteMode),
+    NoteFile(notes::files::FileAction),
     NoteVim(bool),
     /// How the fights of the bosses are shown.
     #[cfg(feature = "inspector")]
@@ -940,6 +941,7 @@ impl Desktop {
             .child(content)
             .children(palette)
             .children(self.ui.wizard.clone())
+            .children(self.note_dialog(cx))
     }
 }
 

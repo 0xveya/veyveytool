@@ -614,6 +614,11 @@ impl Desktop {
                 .child(
                     row()
                         .child(card_title("Notes").flex_1())
+                        .child(self.note_file_buttons(
+                            "place",
+                            Some(veyveytool_note_files::Selection::Maps(Some(instance_id))),
+                            cx,
+                        ))
                         .child(self.icon_button(
                             format!("map-link-{game:?}-{index}"),
                             "add",

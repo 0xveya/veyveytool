@@ -78,6 +78,7 @@ impl Desktop {
             // Drop image files to attach them, or a notes bundle to import it.
             .drag_over::<ExternalPaths>(move |s, _, _, _| s.border_color(rgb(accent)))
             .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
+                cx.stop_propagation();
                 this.drop_on_note(id, paths.paths(), cx);
             }))
     }

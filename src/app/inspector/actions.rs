@@ -11,13 +11,6 @@ fn note_heading(enemy_name: &str, targets: &[NoteTarget]) -> String {
     }
 }
 
-fn export_filename(game_short: &str, chr: Option<u32>) -> String {
-    match chr {
-        Some(c) => format!("notes-{game_short}-c{c:04}.json"),
-        None => format!("notes-{game_short}.json"),
-    }
-}
-
 fn append_reference(body: &mut String, text: &str) {
     if !body.is_empty() && !body.ends_with([' ', '\n']) {
         body.push(' ');
@@ -94,11 +87,6 @@ impl Desktop {
             }
             A::OpenMedia(id, index, at) => self.open_media(id, index, at, cx),
             A::InsertReference(id, text) => self.insert_note_reference(id, &text, window, cx),
-            A::ImportNotes => {
-                if !self.import_notes_from_clipboard(cx) {
-                    return;
-                }
-            }
         }
         cx.notify();
     }
@@ -215,7 +203,6 @@ impl Desktop {
                 return self.open_battle(title, battle_id, act, window, cx);
             }
             A::NewNote(targets) => return self.create_note(title, targets, cx),
-            A::ExportNotes(chr) => self.export_notes(title, chr, cx),
         }
         true
     }
@@ -593,105 +580,6 @@ impl Desktop {
         self.save_now(super::super::saver::SaveTarget::StrategyNotes, cx);
     }
 
-    fn export_notes(&mut self, title: Title, chr: Option<u32>, cx: &mut Context<Self>) {
-        let ids: Vec<u64> = self
-            .inspector
-            .notes
-            .book
-            .notes
-            .iter()
-            .filter(|n| n.game == title.short() && chr.is_none_or(|c| n.about_boss(c)))
-            .map(|n| n.id)
-            .collect();
-        let result = crate::tools::notes_path().and_then(|(dir, _)| {
-            anyhow::ensure!(!ids.is_empty(), "No notes to export");
-            let dirs = crate::tools::media_dirs();
-            let refs: Vec<&std::path::Path> = dirs.iter().map(|d| d.as_path()).collect();
-            let mut bundle = self.inspector.notes.book.export(&ids, &refs)?;
-            bundle.labels = self.inspector.labels.book.clone();
-            bundle
-                .labels
-                .entries
-                .retain(|entry| entry.key.game == title.short());
-            let dir = dir.join("exports");
-            std::fs::create_dir_all(&dir)?;
-            let path = dir.join(export_filename(title.short(), chr));
-            std::fs::write(&path, bundle.to_json()?)?;
-            Ok((path, bundle))
-        });
-        match result {
-            Ok((path, bundle)) => {
-                cx.write_to_clipboard(ClipboardItem::new_string(path.display().to_string()));
-                let mut status = format!(
-                    "Exported {} notes and {} images to {} (path copied)",
-                    bundle.notes.len(),
-                    bundle.files.len(),
-                    path.display()
-                );
-                if !bundle.left_out.is_empty() {
-                    status += &format!(
-                        ", without images that are gone or too large: {}",
-                        bundle.left_out.join(", ")
-                    );
-                }
-                self.set_status(status, !bundle.left_out.is_empty());
-            }
-            Err(error) => self.set_status(format!("Export notes: {error:#}"), true),
-        }
-    }
-
-    fn import_notes_from_clipboard(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.ensure_notes(cx) {
-            self.notes_not_ready();
-            return false;
-        }
-        let text = cx
-            .read_from_clipboard()
-            .and_then(|i| i.text())
-            .unwrap_or_default();
-        let text = text.trim().to_owned();
-        let json = if text.starts_with('{') {
-            Ok(text.clone())
-        } else {
-            std::fs::read_to_string(&text)
-                .map_err(|_| anyhow::anyhow!("Copy a notes bundle file path or its JSON first"))
-        };
-        self.import_notes_json(json, cx);
-        true
-    }
-
-    /// Merge a notes bundle (JSON text) into the strategy notes.
-    pub(super) fn import_notes_json(
-        &mut self,
-        json: anyhow::Result<String>,
-        cx: &mut Context<Self>,
-    ) {
-        let result = (|| -> anyhow::Result<(usize, veyveytool_labels::Merge)> {
-            let bundle = veyveytool_notes::Bundle::from_json(&json?)?;
-            let (_, media) = crate::tools::notes_path()?;
-            self.inspector.notes.book.import_with_labels(
-                bundle,
-                &media,
-                &mut self.inspector.labels.book,
-            )
-        })();
-        match result {
-            Ok((changed, labels)) => {
-                self.inspector.notes.bodies.clear();
-                self.save_now(super::super::saver::SaveTarget::StrategyNotes, cx);
-                self.save_labels(cx);
-                self.inspector.lua.clear();
-                self.feedback.status = format!(
-                    "Imported {changed} notes · {} names · {} conflicts kept local",
-                    labels.added,
-                    labels.conflicts.len()
-                );
-            }
-            Err(error) => self.set_status(format!("Import notes: {error:#}"), true),
-        }
-        cx.notify();
-    }
-
     /// Copy image files into the managed media folder and attach them to
     /// note `id`. Returns how many were added.
     pub(super) fn add_image_files(
@@ -721,26 +609,19 @@ impl Desktop {
         Ok(names.len())
     }
 
-    /// Files dropped on a note: images are copied in and attached, a `.json`
-    /// notes bundle is imported; anything else is refused with the reason.
-    pub(super) fn drop_on_note(
+    /// Preserve image attachment drops and preview other files before importing.
+    pub(in crate::app) fn drop_on_note(
         &mut self,
         id: u64,
         paths: &[std::path::PathBuf],
         cx: &mut Context<Self>,
     ) {
-        let (bundles, files): (Vec<_>, Vec<_>) = paths.iter().cloned().partition(|p| {
-            p.extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("json"))
-        });
-        for bundle in bundles {
-            let json = std::fs::read_to_string(&bundle)
-                .map_err(|e| anyhow::anyhow!("read {}: {e}", bundle.display()));
-            self.import_notes_json(json, cx);
-        }
-        if !files.is_empty()
-            && let Err(error) = self.add_image_files(id, &files, cx)
+        if !paths
+            .iter()
+            .all(|p| veyveytool_notes::image_extension(p).is_some())
         {
+            self.read_note_drop(paths, false, cx);
+        } else if let Err(error) = self.add_image_files(id, paths, cx) {
             self.set_status(format!("{error:#}"), true);
         }
         cx.notify();
@@ -749,9 +630,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        ImageFormat, NoteTarget, append_reference, export_filename, image_extension, note_heading,
-    };
+    use super::{ImageFormat, NoteTarget, append_reference, image_extension, note_heading};
 
     #[test]
     fn note_heading_prefers_attack_target() {
@@ -767,12 +646,6 @@ mod tests {
             note_heading("Artorias", &[NoteTarget::Boss { chr: 5320 }]),
             "Artorias strategy"
         );
-    }
-
-    #[test]
-    fn export_filename_formats_game_and_optional_boss() {
-        assert_eq!(export_filename("dsr", Some(5260)), "notes-dsr-c5260.json");
-        assert_eq!(export_filename("er", None), "notes-er.json");
     }
 
     #[test]

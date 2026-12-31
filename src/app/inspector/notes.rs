@@ -40,6 +40,27 @@ pub(super) enum Draft {
 }
 
 impl Desktop {
+    pub(in crate::app) fn strategy_import_ready(&self) -> bool {
+        let notes = &self.inspector.notes;
+        (!notes.loaded || notes.ready) && self.labels_ready_for_import()
+    }
+
+    pub(in crate::app) fn install_strategy_notes(
+        &mut self,
+        notes: Vec<veyveytool_notes::Note>,
+        labels: Vec<veyveytool_labels::Entry>,
+    ) {
+        let state = &mut self.inspector.notes;
+        state.book.notes = notes;
+        state.loaded = true;
+        state.ready = true;
+        state.bodies.clear();
+        state.inputs.clear();
+        state.open = state.open.filter(|id| state.book.get(*id).is_some());
+        self.inspector.labels.book.entries = labels;
+        self.labels_changed();
+    }
+
     /// Follow notes storage saved under a new id (another process had taken
     /// theirs).
     pub(in crate::app) fn renumber_notes(&mut self, moved: &[(u64, u64)]) {
@@ -203,7 +224,14 @@ impl Desktop {
         let toggle = self.note_toolbar(
             &format!("strategy-{id}"),
             super::super::saver::SaveTarget::StrategyNotes,
-            None,
+            Some(
+                self.note_file_buttons(
+                    &format!("strategy-{id}"),
+                    Some(veyveytool_note_files::Selection::Note(id)),
+                    cx,
+                )
+                .into_any_element(),
+            ),
             cx,
         );
         let preview = mode.rendered().then(|| {
@@ -489,28 +517,14 @@ impl Desktop {
                 .primary()
                 .tooltip("New note on this boss (and the selected attack)"),
             )
-            .child(
-                self.icon_button(
-                    "notes-export",
-                    "copy",
-                    "Export this boss's notes (path copied)",
-                    Action::Inspector(EncounterAction::ExportNotes(Some(chr)).of(title)),
-                    true,
-                    cx,
-                )
-                .xsmall(),
-            )
-            .child(
-                self.icon_button(
-                    "notes-import",
-                    "paste",
-                    "Import a notes bundle (copy its path or JSON first)",
-                    Action::Inspector(InspectorAction::ImportNotes),
-                    true,
-                    cx,
-                )
-                .xsmall(),
-            );
+            .child(self.note_file_buttons(
+                "boss",
+                Some(veyveytool_note_files::Selection::Boss(
+                    title.short().into(),
+                    chr,
+                )),
+                cx,
+            ));
         let body = match self.inspector.notes.open.filter(|id| {
             // Another game's note stays open for when its pane is back.
             (self.inspector.notes.book.get(*id)).is_some_and(|note| note.game == title.short())

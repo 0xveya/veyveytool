@@ -109,6 +109,11 @@ pub(super) fn scope(
 type MenuBuilder = Box<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu>;
 
 impl Desktop {
+    pub(super) fn labels_ready_for_import(&self) -> bool {
+        let state = &self.inspector.labels;
+        !state.loading && !state.saving && (!state.loaded || state.writable)
+    }
+
     pub(in crate::app) fn ensure_labels(&mut self, cx: &mut Context<Self>) {
         if self.inspector.labels.loaded || self.inspector.labels.loading {
             return;

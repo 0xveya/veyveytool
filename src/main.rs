@@ -7,7 +7,6 @@ mod import;
 mod import_cli;
 #[cfg(feature = "launch")]
 mod launch_cli;
-#[cfg_attr(not(feature = "inspector"), allow(dead_code))]
 mod note_files;
 mod saves_cli;
 #[cfg_attr(not(feature = "lua"), allow(dead_code))]

@@ -125,7 +125,6 @@ pub(super) enum InspectorAction {
     RemoveMedia(u64, usize),
     OpenMedia(u64, usize, Option<u32>),
     InsertReference(u64, String),
-    ImportNotes,
 }
 
 /// What is done to the enemy a game's panes show.
@@ -176,7 +175,6 @@ pub(super) enum EncounterAction {
     /// From the Target view: show this battle script, optionally at an act.
     OpenBattle(u32, Option<u32>),
     NewNote(Vec<NoteTarget>),
-    ExportNotes(Option<u32>),
 }
 
 impl EncounterAction {

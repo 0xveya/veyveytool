@@ -549,7 +549,18 @@ impl Desktop {
         }
         column()
             .gap_1()
-            .child(card_title("Notes"))
+            .child(
+                row()
+                    .child(card_title("Notes").flex_1())
+                    .child(self.note_file_buttons(
+                        "split",
+                        Some(veyveytool_note_files::Selection::Split(
+                            run.key.clone(),
+                            split.key.clone(),
+                        )),
+                        cx,
+                    )),
+            )
             .child(self.note_editor(&state, EditorSize::Height(110.), window, cx))
             .into_any_element()
     }

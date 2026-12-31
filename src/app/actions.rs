@@ -171,6 +171,7 @@ impl Desktop {
             Action::CheckUpdates => self.check_updates(false, window, cx),
             Action::InstallUpdate(commit) => self.install_update(commit, false, window, cx),
             Action::RestartApp => self.restart(window, cx),
+            Action::NoteFile(action) => self.note_file_action(action, window, cx),
             Action::NoteMode(mode) => self.persistence.note_mode = mode,
             #[cfg(feature = "inspector")]
             Action::FightLook(setting) => self.set_pictures(setting, cx),

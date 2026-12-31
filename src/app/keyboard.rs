@@ -261,6 +261,13 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.note_dialog_open() {
+            if event.keystroke.key == "escape" {
+                self.note_file_action(notes::files::FileAction::Close, window, cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
         if self.ui.wizard.is_some() {
             if event.keystroke.key == "escape" {
                 self.close_wizard(window, cx);

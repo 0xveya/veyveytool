@@ -233,6 +233,8 @@ A `.md` holds the notes in one file. A `.veynote` is a zip with the same
 Markdown and its pictures. Unzip it to open the folder in Obsidian.
 Video links keep their starting time. Local videos stay on your computer.
 
+![Import notes preview showing one new, one changed, one same and two conflicting notes, with Keep mine, Take theirs and Keep both choices over a run imported from Markdown headings](assets/notes-md.webp)
+
 ```sh
 veyveytool notes export all.veynote
 veyveytool notes export --game er --boss c2130 margit.md

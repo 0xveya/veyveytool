@@ -641,18 +641,21 @@ impl Desktop {
         column()
             .gap_1()
             .child(
-                row().child(card_title("Notes").flex_1()).child(
-                    self.button(
-                        "save-note-link",
-                        "Insert link",
-                        Action::Saves(SavesAction::PickNoteLink),
-                        true,
-                        cx,
-                    )
-                    .ghost()
-                    .xsmall()
-                    .tooltip("Link to a place or item, written as [[its name]]"),
-                ),
+                row()
+                    .child(card_title("Notes").flex_1())
+                    .child(self.note_file_buttons("save", None, cx))
+                    .child(
+                        self.button(
+                            "save-note-link",
+                            "Insert link",
+                            Action::Saves(SavesAction::PickNoteLink),
+                            true,
+                            cx,
+                        )
+                        .ghost()
+                        .xsmall()
+                        .tooltip("Link to a place or item, written as [[its name]]"),
+                    ),
             )
             .child(self.note_editor(&state, EditorSize::Height(130.), window, cx))
             .into_any_element()

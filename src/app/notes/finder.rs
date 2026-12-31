@@ -262,7 +262,6 @@ impl Desktop {
     }
 
     /// Reads the notes again, once those of the bosses are loaded.
-    #[cfg(feature = "inspector")]
     pub(in crate::app) fn reload_note_search(&mut self) {
         let notes = self.every_note();
         let Some(palette) = &mut self.ui.palette else {

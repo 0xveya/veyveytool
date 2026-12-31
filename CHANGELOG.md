@@ -11,6 +11,10 @@ since your build.
 - Share notes and runs as one Markdown file, or include pictures in a
   `.veynote`. Preview a file or Obsidian folder with `notes import` and
   undo the whole import with `notes undo`.
+- Import and export notes directly from the app (workspace, boss, map,
+  save and split notes, `Ctrl+K`, or by dropping a file or folder), with
+  a preview of new, changed, same and conflicting notes, mine/theirs/both
+  resolution, and one-click undo.
 
 ## 0.7.14 — 2026-12-31
 

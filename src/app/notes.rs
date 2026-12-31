@@ -1,4 +1,5 @@
 //! The text box of every note, with Vim's keys if they're on.
+pub(super) mod files;
 mod finder;
 pub(super) mod keys;
 mod links;
@@ -112,6 +113,7 @@ pub(super) struct NoteEditors {
     editors: HashMap<EntityId, Editor>,
     suggest: Option<suggest::Suggest>,
     jump: Option<finder::Jump>,
+    files: files::Dialog,
 }
 
 impl NoteEditors {
@@ -122,6 +124,7 @@ impl NoteEditors {
             editors: HashMap::new(),
             suggest: None,
             jump: None,
+            files: Default::default(),
         }
     }
 
@@ -457,7 +460,22 @@ impl Desktop {
         let editor =
             (self.notes.editors.get(&state.entity_id())).filter(|_| self.notes.settings.vim);
         let accent = ACCENT.get();
+        let key = self.notes.about(state.entity_id()).map(|a| a.key);
         column()
+            .id(SharedString::from(format!(
+                "note-files-{:?}",
+                state.entity_id()
+            )))
+            .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
+                cx.stop_propagation();
+                #[cfg(feature = "inspector")]
+                if let Some(NoteKey::Strategy(_, id)) = key {
+                    this.drop_on_note(id, paths.paths(), cx);
+                    return;
+                }
+                let _ = &key;
+                this.read_note_drop(paths.paths(), false, cx);
+            }))
             .w_full()
             .map(|column| match size {
                 EditorSize::Height(least) => {

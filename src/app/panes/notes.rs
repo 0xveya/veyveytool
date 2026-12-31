@@ -117,6 +117,11 @@ impl Desktop {
                     link,
                     cx,
                 )
+                .child(self.note_file_buttons(
+                    &format!("workspace-{id}"),
+                    Some(veyveytool_note_files::Selection::Workspace(id)),
+                    cx,
+                ))
                 .px_1(),
             )
             .child(div().flex_1().min_h_0().child(content))
