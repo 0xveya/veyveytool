@@ -108,6 +108,8 @@ impl Desktop {
             Action::Detach => self.request(Request::Detach),
             #[cfg(feature = "inspector")]
             Action::Inspector(action) => self.inspector_action(action, window, cx),
+            #[cfg(feature = "unpacker")]
+            Action::Unpack(action) => self.unpack_action(action, window, cx),
             Action::RemoveEffect(context, id) => self.remove_effect_action(context, id),
             Action::Control(context, index, clear) => self.control_action(context, index, clear),
             Action::Increment(context, index, amount) => {
@@ -149,13 +151,7 @@ impl Desktop {
             Action::ErFlask(action) => self.request(Request::ErFlask(action)),
             Action::Covenant(index) => self.request(Request::Covenant(index)),
             #[cfg(feature = "inspector")]
-            Action::RepeatAct(act) => {
-                use veyveytool_core::ds1_practice::Action as Practice;
-                self.request(match self.context().game {
-                    Game::DarkSouls1 => Request::Ds1Practice(Practice::RepeatAct(act)),
-                    _ => Request::RepeatAct(act),
-                });
-            }
+            Action::RepeatAct(act) => self.repeat_act(act),
             Action::ForcePhase(name) => self.request(Request::ForcePhase(name)),
             Action::Arrange(action) => self.arrange_action(action, cx),
             Action::SavePreset
@@ -257,6 +253,15 @@ impl Desktop {
             context: self.context(),
         });
         self.count_run(run, cx);
+    }
+
+    #[cfg(feature = "inspector")]
+    fn repeat_act(&mut self, act: Option<u32>) {
+        use veyveytool_core::ds1_practice::Action as Practice;
+        self.request(match self.context().game {
+            Game::DarkSouls1 => Request::Ds1Practice(Practice::RepeatAct(act)),
+            _ => Request::RepeatAct(act),
+        });
     }
 
     fn zoom_pane_action(&mut self, target: Option<(panes::Scope, veyveytool_core::custom::Slot)>) {
