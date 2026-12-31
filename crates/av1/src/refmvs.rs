@@ -5,7 +5,7 @@ use std::{cmp, mem};
 
 use crate::align::{Align16, AlignedVec64};
 use crate::compat::intops::{apply_sign, iclip};
-use crate::disjoint_mut::{DisjointMut, DisjointMutArcSlice, DisjointMutSlice};
+use crate::disjoint_mut::{DisjointMut, DisjointMutArcSlice, SyncDisjointSlice};
 use crate::env::{fix_mv_precision, get_gmv_2d, get_poc_diff};
 use crate::error::Rav1dResult;
 use crate::headers::{
@@ -1331,7 +1331,7 @@ fn save_tmvs_rust(
     row_start8: usize,
     r: &DisjointMut<AlignedVec64<RefMvsBlock>>,
     ri: &[usize; 31],
-    rp: &DisjointMutSlice<RefMvsTemporalBlock>,
+    rp: &SyncDisjointSlice<RefMvsTemporalBlock>,
 ) {
     for y in row_start8..row_end8 {
         let b = ri[(y & 15) * 2];

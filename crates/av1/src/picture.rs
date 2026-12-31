@@ -4,13 +4,15 @@
 use std::array;
 use std::cell::{Ref, RefCell, RefMut};
 use std::ffi::c_int;
+use std::marker::PhantomData;
+use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
 use super::bitdepth::BitDepth;
 use super::compat::bitflags;
 use super::compat::strided::Strided;
 use super::compat::with_offset::WithOffset;
-use super::disjoint_mut::{DisjointMut, SliceBounds};
+use super::disjoint_mut::{SliceBounds, SyncAllGuard, SyncAllMutGuard, SyncDisjointMut};
 use super::error::Rav1dResult;
 use super::headers::{Rav1dFrameHeader, Rav1dPixelLayout, Rav1dSequenceHeader};
 
@@ -74,7 +76,7 @@ impl Rav1dPictureParameters {
 }
 
 pub struct Rav1dPictureDataComponent {
-    pub(crate) data: DisjointMut<Vec<u8>>,
+    pub(crate) data: SyncDisjointMut<Vec<u8>>,
     stride: isize,
 }
 
@@ -85,10 +87,126 @@ impl Strided for Rav1dPictureDataComponent {
     }
 }
 
+pub enum PlaneAllGuard<'a> {
+    Pic(SyncAllGuard<'a, Vec<u8>>),
+    Buf(Ref<'a, &'a mut [u8]>),
+}
+
+impl Deref for PlaneAllGuard<'_> {
+    type Target = [u8];
+    #[inline(always)]
+    fn deref(&self) -> &[u8] {
+        match self {
+            Self::Pic(g) => g,
+            Self::Buf(g) => g,
+        }
+    }
+}
+
+pub enum PlaneAllMutGuard<'a> {
+    Pic(SyncAllMutGuard<'a, Vec<u8>>),
+    Buf(RefMut<'a, &'a mut [u8]>),
+}
+
+impl Deref for PlaneAllMutGuard<'_> {
+    type Target = [u8];
+    #[inline(always)]
+    fn deref(&self) -> &[u8] {
+        match self {
+            Self::Pic(g) => g,
+            Self::Buf(g) => g,
+        }
+    }
+}
+
+impl DerefMut for PlaneAllMutGuard<'_> {
+    #[inline(always)]
+    fn deref_mut(&mut self) -> &mut [u8] {
+        match self {
+            Self::Pic(g) => g,
+            Self::Buf(g) => g,
+        }
+    }
+}
+
+pub struct PlaneElemGuard<'a, BD: BitDepth> {
+    guard: PlaneAllGuard<'a>,
+    index: usize,
+    _bd: PhantomData<BD>,
+}
+
+impl<BD: BitDepth> Deref for PlaneElemGuard<'_, BD> {
+    type Target = BD::Pixel;
+    #[inline(always)]
+    fn deref(&self) -> &BD::Pixel {
+        BD::from_u8_ref(&self.guard[self.index])
+    }
+}
+
+pub struct PlaneElemMutGuard<'a, BD: BitDepth> {
+    guard: PlaneAllMutGuard<'a>,
+    index: usize,
+    _bd: PhantomData<BD>,
+}
+
+impl<BD: BitDepth> Deref for PlaneElemMutGuard<'_, BD> {
+    type Target = BD::Pixel;
+    #[inline(always)]
+    fn deref(&self) -> &BD::Pixel {
+        BD::from_u8_ref(&self.guard[self.index])
+    }
+}
+
+impl<BD: BitDepth> DerefMut for PlaneElemMutGuard<'_, BD> {
+    #[inline(always)]
+    fn deref_mut(&mut self) -> &mut BD::Pixel {
+        BD::from_u8_mut(&mut self.guard[self.index])
+    }
+}
+
+pub struct PlaneSliceGuard<'a, BD: BitDepth, I: SliceBounds<u8, Output = [u8]>> {
+    guard: PlaneAllGuard<'a>,
+    bounds: I,
+    _bd: PhantomData<BD>,
+}
+
+impl<BD: BitDepth, I: SliceBounds<u8, Output = [u8]> + Clone> Deref for PlaneSliceGuard<'_, BD, I> {
+    type Target = [BD::Pixel];
+    #[inline(always)]
+    fn deref(&self) -> &[BD::Pixel] {
+        BD::from_u8_slice(self.bounds.clone().index_slice(&self.guard))
+    }
+}
+
+pub struct PlaneSliceMutGuard<'a, BD: BitDepth, I: SliceBounds<u8, Output = [u8]>> {
+    guard: PlaneAllMutGuard<'a>,
+    bounds: I,
+    _bd: PhantomData<BD>,
+}
+
+impl<BD: BitDepth, I: SliceBounds<u8, Output = [u8]> + Clone> Deref
+    for PlaneSliceMutGuard<'_, BD, I>
+{
+    type Target = [BD::Pixel];
+    #[inline(always)]
+    fn deref(&self) -> &[BD::Pixel] {
+        BD::from_u8_slice(self.bounds.clone().index_slice(&self.guard))
+    }
+}
+
+impl<BD: BitDepth, I: SliceBounds<u8, Output = [u8]> + Clone> DerefMut
+    for PlaneSliceMutGuard<'_, BD, I>
+{
+    #[inline(always)]
+    fn deref_mut(&mut self) -> &mut [BD::Pixel] {
+        BD::from_u8_slice_mut(self.bounds.clone().index_slice_mut(&mut self.guard))
+    }
+}
+
 impl Rav1dPictureDataComponent {
     pub fn new(buf: Vec<u8>, stride: isize) -> Self {
         Self {
-            data: DisjointMut::new(buf),
+            data: SyncDisjointMut::new(buf),
             stride,
         }
     }
@@ -131,39 +249,55 @@ impl Rav1dPictureDataComponent {
     }
 
     #[inline(always)]
-    pub fn borrow_all(&self) -> Ref<'_, [u8]> {
+    pub fn borrow_all(&self) -> SyncAllGuard<'_, Vec<u8>> {
         self.data.borrow_all()
     }
 
     #[inline(always)]
-    pub fn borrow_all_mut(&self) -> RefMut<'_, [u8]> {
+    pub fn borrow_all_mut(&self) -> SyncAllMutGuard<'_, Vec<u8>> {
         self.data.borrow_all_mut()
     }
 
     #[inline(always)]
-    pub fn index<BD: BitDepth>(&self, index: usize) -> Ref<'_, BD::Pixel> {
-        self.data.element_as::<BD>(index)
+    pub fn index<BD: BitDepth>(&self, index: usize) -> PlaneElemGuard<'_, BD> {
+        PlaneElemGuard {
+            guard: PlaneAllGuard::Pic(self.data.borrow_all()),
+            index,
+            _bd: PhantomData,
+        }
     }
 
     #[inline(always)]
-    pub fn index_mut<BD: BitDepth>(&self, index: usize) -> RefMut<'_, BD::Pixel> {
-        self.data.mut_element_as::<BD>(index)
+    pub fn index_mut<BD: BitDepth>(&self, index: usize) -> PlaneElemMutGuard<'_, BD> {
+        PlaneElemMutGuard {
+            guard: PlaneAllMutGuard::Pic(self.data.borrow_all_mut()),
+            index,
+            _bd: PhantomData,
+        }
     }
 
     #[inline(always)]
-    pub fn slice<BD: BitDepth, I: SliceBounds<u8, Output = [u8]>>(
+    pub fn slice<BD: BitDepth, I: SliceBounds<u8, Output = [u8]> + Clone>(
         &self,
-        index: I,
-    ) -> Ref<'_, [BD::Pixel]> {
-        self.data.slice_as::<BD, I>(index)
+        bounds: I,
+    ) -> PlaneSliceGuard<'_, BD, I> {
+        PlaneSliceGuard {
+            guard: PlaneAllGuard::Pic(self.data.borrow_all()),
+            bounds,
+            _bd: PhantomData,
+        }
     }
 
     #[inline(always)]
-    pub fn slice_mut<BD: BitDepth, I: SliceBounds<u8, Output = [u8]>>(
+    pub fn slice_mut<BD: BitDepth, I: SliceBounds<u8, Output = [u8]> + Clone>(
         &self,
-        index: I,
-    ) -> RefMut<'_, [BD::Pixel]> {
-        self.data.mut_slice_as::<BD, I>(index)
+        bounds: I,
+    ) -> PlaneSliceMutGuard<'_, BD, I> {
+        PlaneSliceMutGuard {
+            guard: PlaneAllMutGuard::Pic(self.data.borrow_all_mut()),
+            bounds,
+            _bd: PhantomData,
+        }
     }
 }
 
@@ -221,58 +355,60 @@ impl<'a> PlaneRef<'a> {
     }
 
     #[inline(always)]
-    pub fn borrow_all(&self) -> Ref<'a, [u8]> {
+    pub fn borrow_all(&self) -> PlaneAllGuard<'a> {
         match *self {
-            Self::Pic(p) => p.data.borrow_all(),
-            Self::Buf(b) => Ref::map(b.data.borrow(), |s| &**s),
+            Self::Pic(p) => PlaneAllGuard::Pic(p.data.borrow_all()),
+            Self::Buf(b) => PlaneAllGuard::Buf(b.data.borrow()),
         }
     }
 
     #[inline(always)]
-    pub fn borrow_all_mut(&self) -> RefMut<'a, [u8]> {
+    pub fn borrow_all_mut(&self) -> PlaneAllMutGuard<'a> {
         match *self {
-            Self::Pic(p) => p.data.borrow_all_mut(),
-            Self::Buf(b) => RefMut::map(b.data.borrow_mut(), |s| &mut **s),
+            Self::Pic(p) => PlaneAllMutGuard::Pic(p.data.borrow_all_mut()),
+            Self::Buf(b) => PlaneAllMutGuard::Buf(b.data.borrow_mut()),
         }
     }
 
     #[inline(always)]
-    pub fn index<BD: BitDepth>(&self, index: usize) -> Ref<'a, BD::Pixel> {
-        match *self {
-            Self::Pic(p) => p.index::<BD>(index),
-            Self::Buf(b) => Ref::map(b.data.borrow(), |s| BD::from_u8_ref(&s[index])),
+    pub fn index<BD: BitDepth>(&self, index: usize) -> PlaneElemGuard<'a, BD> {
+        PlaneElemGuard {
+            guard: self.borrow_all(),
+            index,
+            _bd: PhantomData,
         }
     }
 
     #[inline(always)]
-    pub fn index_mut<BD: BitDepth>(&self, index: usize) -> RefMut<'a, BD::Pixel> {
-        match *self {
-            Self::Pic(p) => p.index_mut::<BD>(index),
-            Self::Buf(b) => RefMut::map(b.data.borrow_mut(), |s| BD::from_u8_mut(&mut s[index])),
+    pub fn index_mut<BD: BitDepth>(&self, index: usize) -> PlaneElemMutGuard<'a, BD> {
+        PlaneElemMutGuard {
+            guard: self.borrow_all_mut(),
+            index,
+            _bd: PhantomData,
         }
     }
 
     #[inline(always)]
-    pub fn slice<BD: BitDepth, I: SliceBounds<u8, Output = [u8]>>(
+    pub fn slice<BD: BitDepth, I: SliceBounds<u8, Output = [u8]> + Clone>(
         &self,
-        index: I,
-    ) -> Ref<'a, [BD::Pixel]> {
-        match *self {
-            Self::Pic(p) => p.slice::<BD, I>(index),
-            Self::Buf(b) => Ref::map(b.data.borrow(), |s| BD::from_u8_slice(index.index_slice(s))),
+        bounds: I,
+    ) -> PlaneSliceGuard<'a, BD, I> {
+        PlaneSliceGuard {
+            guard: self.borrow_all(),
+            bounds,
+            _bd: PhantomData,
         }
     }
 
     #[inline(always)]
-    pub fn slice_mut<BD: BitDepth, I: SliceBounds<u8, Output = [u8]>>(
+    pub fn slice_mut<BD: BitDepth, I: SliceBounds<u8, Output = [u8]> + Clone>(
         &self,
-        index: I,
-    ) -> RefMut<'a, [BD::Pixel]> {
-        match *self {
-            Self::Pic(p) => p.slice_mut::<BD, I>(index),
-            Self::Buf(b) => RefMut::map(b.data.borrow_mut(), |s| {
-                BD::from_u8_slice_mut(index.index_slice_mut(s))
-            }),
+        bounds: I,
+    ) -> PlaneSliceMutGuard<'a, BD, I> {
+        PlaneSliceMutGuard {
+            guard: self.borrow_all_mut(),
+            bounds,
+            _bd: PhantomData,
         }
     }
 }
@@ -281,22 +417,28 @@ pub type Rav1dPictureDataComponentOffset<'a> = WithOffset<PlaneRef<'a>>;
 
 impl<'a> Rav1dPictureDataComponentOffset<'a> {
     #[inline(always)]
-    pub fn index<BD: BitDepth>(&self) -> Ref<'a, BD::Pixel> {
+    pub fn index<BD: BitDepth>(&self) -> PlaneElemGuard<'a, BD> {
         self.data.index::<BD>(self.offset)
     }
 
     #[inline(always)]
-    pub fn index_mut<BD: BitDepth>(&self) -> RefMut<'a, BD::Pixel> {
+    pub fn index_mut<BD: BitDepth>(&self) -> PlaneElemMutGuard<'a, BD> {
         self.data.index_mut::<BD>(self.offset)
     }
 
     #[inline(always)]
-    pub fn slice<BD: BitDepth>(&self, len: usize) -> Ref<'a, [BD::Pixel]> {
+    pub fn slice<BD: BitDepth>(
+        &self,
+        len: usize,
+    ) -> PlaneSliceGuard<'a, BD, (std::ops::RangeFrom<usize>, std::ops::RangeTo<usize>)> {
         self.data.slice::<BD, _>((self.offset.., ..len))
     }
 
     #[inline(always)]
-    pub fn slice_mut<BD: BitDepth>(&self, len: usize) -> RefMut<'a, [BD::Pixel]> {
+    pub fn slice_mut<BD: BitDepth>(
+        &self,
+        len: usize,
+    ) -> PlaneSliceMutGuard<'a, BD, (std::ops::RangeFrom<usize>, std::ops::RangeTo<usize>)> {
         self.data.slice_mut::<BD, _>((self.offset.., ..len))
     }
 }
@@ -374,7 +516,7 @@ impl Rav1dPicture {
     }
 
     #[inline]
-    pub fn plane(&self, plane: usize) -> Ref<'_, [u8]> {
+    pub fn plane(&self, plane: usize) -> SyncAllGuard<'_, Vec<u8>> {
         self.data.as_ref().unwrap().data[plane].borrow_all()
     }
 

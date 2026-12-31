@@ -4,7 +4,7 @@ use std::ffi::{c_int, c_uint};
 
 use crate::align::Align8;
 use crate::compat::intops::apply_sign;
-use crate::disjoint_mut::{DisjointMut, DisjointMutSlice};
+use crate::disjoint_mut::{DisjointMut, SyncDisjointSlice};
 use crate::headers::{
     Rav1dFilterMode, Rav1dFrameHeader, Rav1dWarpedMotionParams, Rav1dWarpedMotionType,
 };
@@ -611,7 +611,7 @@ pub fn get_cur_frame_segid(
     b: Bxy,
     have_top: bool,
     have_left: bool,
-    cur_seg_map: &DisjointMutSlice<SegmentId>,
+    cur_seg_map: &SyncDisjointSlice<SegmentId>,
     stride: usize,
 ) -> (SegmentId, u8) {
     let negative_adjustment = have_left as usize + have_top as usize * stride;

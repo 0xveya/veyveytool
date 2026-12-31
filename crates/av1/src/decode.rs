@@ -16,7 +16,7 @@ use crate::compat::enum_map::{DefaultValue, enum_map, enum_map_ty};
 use crate::compat::intops::{apply_sign64, clip, clip_u8, iclip};
 use crate::ctx::CaseSet;
 use crate::dequant_tables::DAV1D_DQ_TBL;
-use crate::disjoint_mut::{DisjointMut, DisjointMutSlice};
+use crate::disjoint_mut::{DisjointMut, SyncDisjointSlice};
 use crate::env::{
     BlockContext, av1_get_bwd_ref_1_ctx, av1_get_bwd_ref_ctx, av1_get_fwd_ref_1_ctx,
     av1_get_fwd_ref_2_ctx, av1_get_fwd_ref_ctx, av1_get_ref_ctx, av1_get_uni_p1_ctx,
@@ -765,7 +765,7 @@ fn get_prev_frame_segid(
     b: Bxy,
     w4: c_int,
     h4: c_int,
-    ref_seg_map: &DisjointMutSlice<SegmentId>,
+    ref_seg_map: &SyncDisjointSlice<SegmentId>,
     stride: isize,
 ) -> SegmentId {
     assert!(frame_hdr.primary_ref_frame != RAV1D_PRIMARY_REF_NONE);

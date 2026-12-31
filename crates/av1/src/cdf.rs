@@ -147,7 +147,7 @@ pub struct CdfModeInterContext {
 }
 
 pub struct CdfThreadContextData {
-    pub cdf: std::cell::RefCell<CdfContext>,
+    pub cdf: std::sync::Mutex<CdfContext>,
 }
 
 #[derive(Clone)]
@@ -164,9 +164,9 @@ impl Default for CdfThreadContext {
 
 impl CdfThreadContext {
     #[inline(always)]
-    pub fn cdf_write(&self) -> std::cell::RefMut<'_, CdfContext> {
+    pub fn cdf_write(&self) -> std::sync::MutexGuard<'_, CdfContext> {
         match self {
-            Self::Cdf(data) => data.cdf.borrow_mut(),
+            Self::Cdf(data) => data.cdf.lock().unwrap(),
             Self::QCat(_) => unreachable!("writing static CDF"),
         }
     }
@@ -5092,7 +5092,7 @@ pub fn rav1d_cdf_thread_init_static(qidx: u8) -> CdfThreadContext {
 
 pub fn rav1d_cdf_thread_copy(src: &CdfThreadContext) -> CdfContext {
     match src {
-        CdfThreadContext::Cdf(src) => src.cdf.borrow().clone(),
+        CdfThreadContext::Cdf(src) => src.cdf.lock().unwrap().clone(),
         &CdfThreadContext::QCat(i) => CdfContext {
             // `i` is the sum of 3 `bool`s
             coef: DEFAULT_CDF.coef[i as usize & 3].clone(),

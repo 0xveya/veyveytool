@@ -228,3 +228,10 @@ fn partial_frame_does_not_poison_following_frame_tiles() {
         assert_eq!((pic.width(), pic.height()), (51, 39));
     }
 }
+
+#[test]
+fn stream_and_picture_are_send() {
+    fn assert_send<T: Send>() {}
+    assert_send::<Stream>();
+    assert_send::<crate::Picture>();
+}

@@ -2,9 +2,9 @@
 //! concurrent `DisjointMut`. Zero `unsafe` code.
 use std::cell::{Ref, RefCell, RefMut};
 use std::ops::{
-    Bound, Deref, Range, RangeFrom, RangeFull, RangeInclusive, RangeTo, RangeToInclusive,
+    Bound, Deref, DerefMut, Range, RangeFrom, RangeFull, RangeInclusive, RangeTo, RangeToInclusive,
 };
-use std::sync::Arc;
+use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use super::align::{Align4, Align8, Align16, Align32, Align64};
 
@@ -214,9 +214,136 @@ pub type DisjointImmutGuard<'a, V> = Ref<'a, V>;
 pub type DisjointMutGuard<'a, V> = RefMut<'a, V>;
 
 pub type DisjointMutSlice<T> = DisjointMut<Box<[T]>>;
+pub type SyncDisjointSlice<T> = SyncDisjointMut<Box<[T]>>;
+
+/// Thread-safe counterpart to [`DisjointMut`] backed by [`RwLock`], used for
+/// `Arc`-shared picture planes and reference metadata inside `Stream`.
+#[derive(Default)]
+pub struct SyncDisjointMut<T: ?Sized>(RwLock<T>);
+
+pub struct SyncAllGuard<'a, T: ?Sized + AsSlice>(RwLockReadGuard<'a, T>);
+impl<T: ?Sized + AsSlice> Deref for SyncAllGuard<'_, T> {
+    type Target = [T::Target];
+    #[inline(always)]
+    fn deref(&self) -> &[T::Target] {
+        self.0.as_slice()
+    }
+}
+
+pub struct SyncAllMutGuard<'a, T: ?Sized + AsSlice>(RwLockWriteGuard<'a, T>);
+impl<T: ?Sized + AsSlice> Deref for SyncAllMutGuard<'_, T> {
+    type Target = [T::Target];
+    #[inline(always)]
+    fn deref(&self) -> &[T::Target] {
+        self.0.as_slice()
+    }
+}
+impl<T: ?Sized + AsSlice> DerefMut for SyncAllMutGuard<'_, T> {
+    #[inline(always)]
+    fn deref_mut(&mut self) -> &mut [T::Target] {
+        self.0.as_mut_slice()
+    }
+}
+
+pub struct SyncIndexGuard<'a, T: ?Sized + AsSlice, I: SliceBounds<T::Target>> {
+    guard: RwLockReadGuard<'a, T>,
+    bounds: I,
+}
+impl<T: ?Sized + AsSlice, I: SliceBounds<T::Target> + Clone> Deref for SyncIndexGuard<'_, T, I> {
+    type Target = I::Output;
+    #[inline(always)]
+    fn deref(&self) -> &I::Output {
+        self.bounds.clone().index_slice(self.guard.as_slice())
+    }
+}
+
+pub struct SyncIndexMutGuard<'a, T: ?Sized + AsSlice, I: SliceBounds<T::Target>> {
+    guard: RwLockWriteGuard<'a, T>,
+    bounds: I,
+}
+impl<T: ?Sized + AsSlice, I: SliceBounds<T::Target> + Clone> Deref for SyncIndexMutGuard<'_, T, I> {
+    type Target = I::Output;
+    #[inline(always)]
+    fn deref(&self) -> &I::Output {
+        self.bounds.clone().index_slice(self.guard.as_slice())
+    }
+}
+impl<T: ?Sized + AsSlice, I: SliceBounds<T::Target> + Clone> DerefMut
+    for SyncIndexMutGuard<'_, T, I>
+{
+    #[inline(always)]
+    fn deref_mut(&mut self) -> &mut I::Output {
+        self.bounds
+            .clone()
+            .index_slice_mut(self.guard.as_mut_slice())
+    }
+}
+
+impl<T> SyncDisjointMut<T> {
+    #[inline(always)]
+    pub const fn new(value: T) -> Self {
+        Self(RwLock::new(value))
+    }
+}
+
+impl<T: ?Sized + AsSlice> SyncDisjointMut<T> {
+    #[inline(always)]
+    pub fn len(&self) -> usize {
+        self.0.read().unwrap().as_slice().len()
+    }
+
+    #[inline(always)]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    #[inline(always)]
+    pub fn ref_eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
+
+    #[inline(always)]
+    pub fn borrow_all(&self) -> SyncAllGuard<'_, T> {
+        SyncAllGuard(self.0.read().unwrap())
+    }
+
+    #[inline(always)]
+    pub fn borrow_all_mut(&self) -> SyncAllMutGuard<'_, T> {
+        SyncAllMutGuard(
+            self.0
+                .try_write()
+                .expect("SyncDisjointMut already borrowed"),
+        )
+    }
+
+    #[inline(always)]
+    pub fn index<'a, I>(&'a self, bounds: I) -> SyncIndexGuard<'a, T, I>
+    where
+        I: SliceBounds<T::Target> + Clone,
+    {
+        SyncIndexGuard {
+            guard: self.0.read().unwrap(),
+            bounds,
+        }
+    }
+
+    #[inline(always)]
+    pub fn index_mut<'a, I>(&'a self, bounds: I) -> SyncIndexMutGuard<'a, T, I>
+    where
+        I: SliceBounds<T::Target> + Clone,
+    {
+        SyncIndexMutGuard {
+            guard: self
+                .0
+                .try_write()
+                .expect("SyncDisjointMut already borrowed"),
+            bounds,
+        }
+    }
+}
 
 pub struct DisjointMutArcSlice<T> {
-    pub inner: Arc<DisjointMutSlice<T>>,
+    pub inner: Arc<SyncDisjointMut<Box<[T]>>>,
 }
 
 impl<T> Clone for DisjointMutArcSlice<T> {
@@ -229,7 +356,7 @@ impl<T> Clone for DisjointMutArcSlice<T> {
 }
 
 impl<T> Deref for DisjointMutArcSlice<T> {
-    type Target = DisjointMutSlice<T>;
+    type Target = SyncDisjointMut<Box<[T]>>;
     #[inline(always)]
     fn deref(&self) -> &Self::Target {
         &self.inner
@@ -239,7 +366,7 @@ impl<T> Deref for DisjointMutArcSlice<T> {
 impl<T> FromIterator<T> for DisjointMutArcSlice<T> {
     fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
         Self {
-            inner: Arc::new(DisjointMut::new(iter.into_iter().collect::<Box<[T]>>())),
+            inner: Arc::new(SyncDisjointMut::new(iter.into_iter().collect::<Box<[T]>>())),
         }
     }
 }

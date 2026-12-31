@@ -248,11 +248,53 @@ impl Rav1dWarpedMotionType {
     }
 }
 
+#[derive(Default)]
+pub struct AtomicAbcd(std::sync::atomic::AtomicU64);
+
+impl Clone for AtomicAbcd {
+    fn clone(&self) -> Self {
+        Self(std::sync::atomic::AtomicU64::new(
+            self.0.load(std::sync::atomic::Ordering::Relaxed),
+        ))
+    }
+}
+
+impl AtomicAbcd {
+    #[inline(always)]
+    pub const fn new(v: [i16; 4]) -> Self {
+        let bits = (v[0] as u16 as u64)
+            | ((v[1] as u16 as u64) << 16)
+            | ((v[2] as u16 as u64) << 32)
+            | ((v[3] as u16 as u64) << 48);
+        Self(std::sync::atomic::AtomicU64::new(bits))
+    }
+
+    #[inline(always)]
+    pub fn get(&self) -> [i16; 4] {
+        let bits = self.0.load(std::sync::atomic::Ordering::Relaxed);
+        [
+            bits as u16 as i16,
+            (bits >> 16) as u16 as i16,
+            (bits >> 32) as u16 as i16,
+            (bits >> 48) as u16 as i16,
+        ]
+    }
+
+    #[inline(always)]
+    pub fn set(&self, v: [i16; 4]) {
+        let bits = (v[0] as u16 as u64)
+            | ((v[1] as u16 as u64) << 16)
+            | ((v[2] as u16 as u64) << 32)
+            | ((v[3] as u16 as u64) << 48);
+        self.0.store(bits, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 #[derive(Clone)]
 pub struct Rav1dWarpedMotionParams {
     pub r#type: Rav1dWarpedMotionType,
     pub matrix: [i32; 6],
-    pub abcd: std::cell::Cell<[i16; 4]>,
+    pub abcd: AtomicAbcd,
 }
 
 impl Rav1dWarpedMotionParams {
