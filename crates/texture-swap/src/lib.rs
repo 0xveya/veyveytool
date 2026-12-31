@@ -5,7 +5,7 @@ mod library;
 mod matching;
 
 pub use archive::{original, originals, picture, png};
-pub use index::{Batch, Target, inspect, scan};
+pub use index::{Batch, Modded, Target, inspect, modded, scan};
 pub use library::{Change, Library, Replacement, Store};
 pub use matching::{copies, groups, picture_name, search};
 pub use veyveytool_unpacker::{GameFiles, GameKind, KeySource};

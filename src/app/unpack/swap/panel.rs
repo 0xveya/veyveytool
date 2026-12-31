@@ -44,7 +44,7 @@ impl Desktop {
         let narrow = width < dp(1200.);
         let progress = match state.progress {
             Some((done, total)) => Some(format!("Indexing · {done}/{total}")),
-            None => state.busy.then(|| "Working…".to_owned()),
+            None => (state.busy || state.looking).then(|| "Working…".to_owned()),
         };
         // It would push the button to a second line and back.
         let progress = progress.filter(|_| !small || state.choices.is_none());
@@ -295,11 +295,14 @@ impl Desktop {
         let state = &self.unpack.swaps;
         let items = &state.library.items;
         let mut list = column().gap_2();
-        if items.is_empty() {
+        if items.is_empty() && state.mods.textures.is_empty() && !state.looking {
             list = list.child(muted("No replaced textures"));
         }
         for (i, item) in items.iter().enumerate() {
             list = list.child(self.texture_row(i, item, small, cx));
+        }
+        for of in 0..state.mods.names.len() {
+            list = list.children(self.textures_of_mod(of, small, cx));
         }
         let item = |text: &str, action| Choice::new(text, Action::Unpack(action));
         let choices = vec![
@@ -331,6 +334,76 @@ impl Desktop {
         }
     }
 
+    /// What a mod replaces, under its name.
+    fn textures_of_mod(&self, of: usize, small: bool, cx: &Context<Self>) -> Option<Div> {
+        let state = &self.unpack.swaps;
+        let count = super::of_mod(&state.mods, of).count();
+        if count == 0 {
+            return None;
+        }
+        let shown = state.unfolded.contains(&of);
+        let heading = row()
+            .id(("textures-of-mod", of))
+            .gap_2()
+            .py_1()
+            .cursor_pointer()
+            .rounded_md()
+            .hover(|row| row.bg(HOVER.rgb()))
+            .child(icon(if shown { "expand" } else { "chevron" }).size(dp(16.)))
+            .child(label(state.mods.names[of].clone()).truncate())
+            .child(muted(count.to_string()).text_size(dp(12.)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let unfolded = &mut this.unpack.swaps.unfolded;
+                if !unfolded.remove(&of) {
+                    unfolded.insert(of);
+                }
+                cx.notify();
+            }));
+        let mut group = column().gap_2().child(heading);
+        if shown {
+            for (i, texture) in super::of_mod(&state.mods, of).enumerate() {
+                group = group.child(self.modded_row((of, i), texture, small, cx));
+            }
+        }
+        Some(group)
+    }
+
+    fn modded_row(
+        &self,
+        (of, i): (usize, usize),
+        texture: &Modded,
+        small: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let state = &self.unpack.swaps;
+        let after = &texture.after[0];
+        let before = texture.before.as_ref().map_or("", |t| &t.content);
+        let edit = texture.clone();
+        row()
+            .gap_3()
+            .py_1()
+            .when(!small, |line| {
+                line.child(state.picture(before, TILE))
+                    .child(icon("chevron").size(dp(12.)).text_color(MUTED.rgb()))
+            })
+            .child(state.picture(&after.content, TILE))
+            .child(described(
+                after.name.clone(),
+                facts(after, super::file_count(&texture.after)),
+            ))
+            .child(
+                Button::new(SharedString::from(format!("modded-edit-{of}-{i}")))
+                    .small()
+                    .ghost()
+                    .icon(icon("edit"))
+                    .tooltip("Edit")
+                    .accessibility_label("Edit")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.unpack.swaps.send(Job::EditModded(edit.clone()), cx)
+                    })),
+            )
+    }
+
     fn texture_row(&self, i: usize, item: &Replacement, small: bool, cx: &Context<Self>) -> Div {
         let state = &self.unpack.swaps;
         let Some(first) = item.targets.first() else {
@@ -345,17 +418,10 @@ impl Desktop {
                     .child(icon("chevron").size(dp(12.)).text_color(MUTED.rgb()))
             })
             .child(state.picture(&item.picture, TILE))
-            .child(
-                column()
-                    .flex_1()
-                    .min_w_0()
-                    .child(label(item.name.clone()).truncate())
-                    .child(
-                        muted(facts(first, item.file_count()))
-                            .text_size(dp(12.))
-                            .truncate(),
-                    ),
-            )
+            .child(described(
+                item.name.clone(),
+                facts(first, item.file_count()),
+            ))
             .child(
                 Switch::new(("texture-toggle", i))
                     .small()
@@ -410,6 +476,14 @@ impl Swaps {
                 )
             })
     }
+}
+
+fn described(name: String, facts: String) -> Div {
+    column()
+        .flex_1()
+        .min_w_0()
+        .child(label(name).truncate())
+        .child(muted(facts).text_size(dp(12.)).truncate())
 }
 
 fn facts(target: &Target, count: usize) -> String {

@@ -27,7 +27,7 @@ enum Action {
         #[arg(long = "as", value_name = "NAME")]
         name: Option<String>,
     },
-    /// Show replaced textures.
+    /// Show replaced textures, also those of the chosen mods.
     List { game: String },
     /// Remove a replacement by name or ID.
     Remove { game: String, name: String },
@@ -48,6 +48,10 @@ fn execute(args: Textures) -> Result<()> {
     };
     let game = LaunchGame::parse(id).with_context(|| format!("Unknown game {id}"))?;
     let store = textures::store(game)?;
+    let mods = matches!(args.action, Action::List { .. })
+        .then(|| textures::of_mods(game, &textures::files(game)?, &AtomicBool::new(false)))
+        .transpose()?
+        .unwrap_or_default();
     let library = match args.action {
         Action::List { .. } => store.load()?,
         Action::Remove { name, .. } => {
@@ -77,7 +81,10 @@ fn execute(args: Textures) -> Result<()> {
         println!(
             "{}",
             serde_json::json!({"game":game.id(), "folder":folder, "items":library.items,
-            "loaded_on_start": supported && library.active()})
+            "loaded_on_start": supported && library.active(),
+            "mods": mods.textures.iter().map(|texture| serde_json::json!({
+                "mod": mods.names[texture.of], "textures": texture.after,
+            })).collect::<Vec<_>>()})
         );
     } else {
         for item in &library.items {
@@ -91,8 +98,11 @@ fn execute(args: Textures) -> Result<()> {
             if !supported {
                 println!("Export only · {} can't load changed files", game.label());
             }
-        } else {
+        } else if mods.textures.is_empty() {
             println!("No replacements");
+        }
+        for texture in &mods.textures {
+            println!("{} · {}", texture.after[0].name, mods.names[texture.of]);
         }
     }
     Ok(())

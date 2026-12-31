@@ -13,11 +13,13 @@ since your build.
   your picture editor, and every save goes into the game at the next start. My
   textures, in the ⋮ menu of Unpack and in the launch window, lists them all, to
   switch off, edit, remove or export as a mod folder.
-- Keep your mods in a folder `Mods` in your home folder, for example in
-  `Mods/Elden Ring`, and they are in the list under the arrow next to `Start`.
 - The same on the command line with `veyveytool textures replace`, `list` and
   `remove`. Games start with your textures on top of your mods or without any,
   and their own files stay untouched. Dark Souls II can't load them yet.
+- My textures also shows what your mods replace, beside the game's own picture.
+  Edit one, and yours goes on top of the mod.
+- Keep your mods in a folder `Mods` in your home folder, for example in
+  `Mods/Elden Ring`, and they are in the list under the arrow next to `Start`.
 - Boss stats know which save a fight was played from, also if another tool
   loaded it. Pick a save in the Filters, open the save from a fight, or see in
   Saves which bosses you fought from it. This works for fights recorded from

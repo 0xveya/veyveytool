@@ -30,15 +30,35 @@ pub fn png(image: &RgbaImage) -> Result<Vec<u8>> {
     Ok(bytes.into_inner())
 }
 
-pub fn original(game: &GameFiles, target: &Target, side: u32) -> Result<RgbaImage> {
+/// A file as the first of `mods` that has it or the game does.
+pub(crate) fn read(game: &GameFiles, mods: &[PathBuf], file: &str) -> Result<Vec<u8>> {
+    match override_path(mods, file) {
+        Some(path) => Ok(fs::read(path)?),
+        None => game.read(file),
+    }
+}
+
+/// The second file `file` keeps its data in, if any.
+pub(crate) fn beside(game: &GameFiles, mods: &[PathBuf], file: &str) -> Option<String> {
+    sibling(file, |p| override_path(mods, p).is_some() || game.exists(p))
+}
+
+pub fn original(
+    game: &GameFiles,
+    mods: &[PathBuf],
+    target: &Target,
+    side: u32,
+) -> Result<RgbaImage> {
     let mut picture = Err(anyhow::anyhow!("Texture missing"));
-    originals(game, &[target], side, |_, result| picture = result);
+    originals(game, mods, &[target], side, |_, result| picture = result);
     picture
 }
 
-/// Several textures at once. A file with more than one of them is read once.
+/// Several textures at once, as `mods` have them. A file with more than one of
+/// them is read once.
 pub fn originals<'a>(
     game: &GameFiles,
+    mods: &[PathBuf],
     targets: &[&'a Target],
     side: u32,
     mut each: impl FnMut(&'a Target, Result<RgbaImage>),
@@ -48,14 +68,14 @@ pub fn originals<'a>(
         files.entry(&target.file).or_default().push(*target);
     }
     for (file, targets) in files {
-        let read = || -> Result<_> {
+        let both = || -> Result<_> {
             relative(file)?;
-            let body = sibling(file, |p| game.exists(p))
-                .map(|p| game.read(&p))
+            let body = beside(game, mods, file)
+                .map(|p| read(game, mods, &p))
                 .transpose()?;
-            Ok((game.read(file)?, body))
+            Ok((read(game, mods, file)?, body))
         };
-        let read = read();
+        let read = both();
         for target in targets {
             each(
                 target,
@@ -95,14 +115,12 @@ pub(crate) fn build(
     edits: &[Edit<'_>],
     output: &Path,
 ) -> Result<()> {
-    let read = |file: &str| match override_path(mods, file) {
-        Some(path) => Ok(fs::read(path)?),
-        None => game.read(file),
-    };
     let path = output.join(relative(file)?);
-    let data = read(file)?;
-    let beside = sibling(file, |p| override_path(mods, p).is_some() || game.exists(p));
-    let body = beside.as_deref().map(read).transpose()?;
+    let data = read(game, mods, file)?;
+    let beside = beside(game, mods, file);
+    let body = (beside.as_deref())
+        .map(|p| read(game, mods, p))
+        .transpose()?;
     let (header, _, body) = patch(&data, body.as_deref(), edits, 0)?;
     fs::create_dir_all(path.parent().context("Missing folder")?)?;
     fs::write(path, header)?;

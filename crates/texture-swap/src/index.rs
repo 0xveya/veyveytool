@@ -1,9 +1,11 @@
-use crate::{GameFiles, atomic, digest, outside_game, relative, sibling};
+use crate::archive::{beside, read};
+use crate::{GameFiles, atomic, digest, outside_game, override_path, relative, sibling};
 use anyhow::{Context, Result};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, btree_map::Entry};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 use veyveytool_formats::{bnd::BinderView, dcx};
@@ -148,15 +150,142 @@ pub fn scan(
     Ok(())
 }
 
+/// A texture a mod has in place of the game's.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Modded {
+    /// Which of the mods it's from.
+    pub of: usize,
+    /// The game's own, unless the mod adds it.
+    pub before: Option<Target>,
+    /// The mod's own, and the same one in other files.
+    pub after: Vec<Target>,
+}
+
+/// What `mods` change of the game's textures, the first one with a file wins.
+/// Files the game doesn't have are left out, as it never loads them.
+pub fn modded(
+    game: &GameFiles,
+    mods: &[PathBuf],
+    cache: &Path,
+    cancel: &AtomicBool,
+) -> Result<Vec<Modded>> {
+    outside_game(cache)?;
+    let mut files = BTreeMap::new();
+    for (of, root) in mods.iter().enumerate() {
+        let mut found = Vec::new();
+        list(root, "", &mut found);
+        for file in found {
+            if priority(&file).is_some() && game.exists(&file) {
+                files.entry(file).or_insert(of);
+            }
+        }
+    }
+    let path = cache.join("mods-v1.json");
+    let mut known: BTreeMap<String, (String, Vec<Modded>)> = fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    let archives: Vec<_> = (game.archives.iter())
+        .map(|a| Ok((&a.header_path, stamp(&a.header_path)?, stamp(&a.data_path)?)))
+        .collect::<Result<_>>()?;
+    let version = digest(&serde_json::to_vec(&(&game.dir, archives))?);
+    let mut all = BTreeMap::<_, Modded>::new();
+    let mut next = BTreeMap::new();
+    for (file, of) in files {
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(Vec::new());
+        }
+        let stamps: Vec<_> = std::iter::once(file.clone())
+            .chain(beside(game, mods, &file))
+            .filter_map(|p| Some((stamp(&override_path(mods, &p)?).ok()?, p)))
+            .collect();
+        let key = digest(&serde_json::to_vec(&(&version, of, stamps))?);
+        let textures = match known.remove(&file) {
+            Some((stored, textures)) if stored == key => textures,
+            // A file nobody can read says nothing about the others.
+            _ => changed(game, mods, &file, of, cancel).unwrap_or_default(),
+        };
+        for texture in &textures {
+            let after = &texture.after[0];
+            // The menus are there in two sizes and in every language.
+            let place = file.rsplit('/').next().unwrap_or(&file).to_owned();
+            match all.entry((of, after.name.to_ascii_lowercase(), place)) {
+                Entry::Vacant(entry) => {
+                    entry.insert(texture.clone());
+                }
+                Entry::Occupied(mut entry) => {
+                    let known = entry.get_mut();
+                    if known.after[0].width < after.width {
+                        known.before.clone_from(&texture.before);
+                        known.after.insert(0, after.clone());
+                    } else {
+                        known.after.push(after.clone());
+                    }
+                }
+            }
+        }
+        next.insert(file, (key, textures));
+    }
+    atomic(&path, &serde_json::to_vec(&next)?)?;
+    Ok(all.into_values().collect())
+}
+
+fn changed(
+    game: &GameFiles,
+    mods: &[PathBuf],
+    file: &str,
+    of: usize,
+    cancel: &AtomicBool,
+) -> Result<Vec<Modded>> {
+    let own = inspect_cancelable(game, file, cancel)?;
+    let after = inspect_with(game, mods, file, cancel)?;
+    Ok((after.into_iter())
+        .filter_map(|after| {
+            let named = |t: &&Target| t.name.eq_ignore_ascii_case(&after.name);
+            let before = (own.iter().filter(named))
+                .find(|t| t.chain == after.chain)
+                .or_else(|| own.iter().find(named));
+            (before.is_none_or(|before| before.content != after.content)).then(|| Modded {
+                of,
+                before: before.cloned(),
+                after: vec![after],
+            })
+        })
+        .collect())
+}
+
+/// The files in `dir` as the game calls them.
+fn list(dir: &Path, prefix: &str, out: &mut Vec<String>) {
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        let (path, name) = (entry.path(), format!("{prefix}{name}"));
+        if path.is_dir() {
+            list(&path, &format!("{name}/"), out);
+        } else {
+            out.push(name);
+        }
+    }
+}
+
 pub fn inspect(game: &GameFiles, file: &str) -> Result<Vec<Target>> {
     inspect_cancelable(game, file, &AtomicBool::new(false))
 }
 
 fn inspect_cancelable(game: &GameFiles, file: &str, cancel: &AtomicBool) -> Result<Vec<Target>> {
+    inspect_with(game, &[], file, cancel)
+}
+
+/// The textures of `file` as `mods` have it.
+fn inspect_with(
+    game: &GameFiles,
+    mods: &[PathBuf],
+    file: &str,
+    cancel: &AtomicBool,
+) -> Result<Vec<Target>> {
     relative(file)?;
-    let data = game.read(file)?;
-    let body = sibling(file, |p| game.exists(p))
-        .map(|p| game.read(&p))
+    let data = read(game, mods, file)?;
+    let body = beside(game, mods, file)
+        .map(|p| read(game, mods, &p))
         .transpose()?;
     let mut targets = Vec::new();
     walk(

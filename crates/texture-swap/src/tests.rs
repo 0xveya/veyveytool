@@ -116,9 +116,15 @@ fn both_menu_qualities_are_one_choice_and_later_copies_are_found() {
     let found = search(&targets, "title");
     assert_eq!(found.iter().map(Vec::len).collect::<Vec<_>>(), [2, 1, 1]);
     let mut widths = Vec::new();
-    originals(&game, &targets.iter().collect::<Vec<_>>(), 32, |t, p| {
-        widths.push((t.file.clone(), p.unwrap().width()));
-    });
+    originals(
+        &game,
+        &[],
+        &targets.iter().collect::<Vec<_>>(),
+        32,
+        |t, p| {
+            widths.push((t.file.clone(), p.unwrap().width()));
+        },
+    );
     assert_eq!(widths.len(), 6);
 }
 
@@ -226,7 +232,7 @@ fn a_character_keeps_its_texture_data_beside_its_binder() -> Result<()> {
     let game = GameFiles::from_archives(GameKind::DarkSoulsRemastered, &dir, vec![]);
     let targets = inspect(&game, file)?;
     assert_eq!(targets[0].chain, [0, 0, 0]);
-    assert_eq!(original(&game, &targets[0], 32)?[(0, 0)][0], 4);
+    assert_eq!(original(&game, &[], &targets[0], 32)?[(0, 0)][0], 4);
     let picture = root.path().join("Title.png");
     fs::write(&picture, png(&RgbaImage::from_pixel(2, 2, Rgba([255; 4])))?)?;
     let store = Store(root.path().join("store"));
@@ -244,8 +250,8 @@ fn a_character_keeps_its_texture_data_beside_its_binder() -> Result<()> {
     )?;
     let folder = store.folder(&library)?;
     let patched = GameFiles::from_archives(GameKind::DarkSoulsRemastered, &folder, vec![]);
-    assert_eq!(original(&patched, &targets[0], 32)?[(0, 0)][0], 255);
-    assert_eq!(original(&patched, &targets[1], 32)?[(0, 0)][0], 3);
+    assert_eq!(original(&patched, &[], &targets[0], 32)?[(0, 0)][0], 255);
+    assert_eq!(original(&patched, &[], &targets[1], 32)?[(0, 0)][0], 3);
     Ok(())
 }
 
@@ -278,7 +284,44 @@ fn a_manifest_points_back_through_a_split_binder() -> Result<()> {
     let store = Store(root.path().join("store"));
     let result = store.apply(&game, &[], vec![Change::Put(path, choices[0].clone())])?;
     let patched = GameFiles::from_archives(GameKind::DarkSouls3, &store.folder(&result)?, vec![]);
-    assert_eq!(original(&patched, &choices[0][0], 32)?[(0, 0)][0], 255);
-    assert_eq!(original(&game, &choices[0][0], 32)?[(0, 0)][0], 4);
+    assert_eq!(original(&patched, &[], &choices[0][0], 32)?[(0, 0)][0], 255);
+    assert_eq!(original(&game, &[], &choices[0][0], 32)?[(0, 0)][0], 4);
     Ok(())
+}
+
+#[test]
+fn what_mods_replace_is_found() {
+    let root = tempfile::tempdir().unwrap();
+    let (dir, cache) = (root.path().join("game"), root.path().join("cache"));
+    let mods = ["first", "second"].map(|name| root.path().join(name));
+    for size in ["hi", "low"] {
+        pack(&dir.join(format!("menu/{size}/01_common.tpf.dcx")), 1, 2);
+        pack(
+            &mods[0].join(format!("Menu/{size}/01_Common.tpf.dcx")),
+            7,
+            2,
+        );
+    }
+    pack(&dir.join("parts/a.tpf.dcx"), 1, 2);
+    // The first one's file wins, and the game never loads what it doesn't know.
+    pack(&mods[1].join("menu/hi/01_common.tpf.dcx"), 1, 8);
+    pack(&mods[1].join("parts/a.tpf.dcx"), 1, 9);
+    pack(&mods[1].join("parts/old/a.tpf.dcx"), 5, 5);
+    fs::write(mods[1].join("parts/notes.txt"), "x").unwrap();
+    let game = GameFiles::from_archives(GameKind::EldenRing, &dir, vec![]);
+    let look = || modded(&game, &mods, &cache, &AtomicBool::new(false)).unwrap();
+    let found = look();
+    let names: Vec<_> = (found.iter())
+        .map(|m| (m.of, m.after[0].name.as_str(), m.after.len()))
+        .collect();
+    assert_eq!(names, [(0, "Title", 2), (1, "Other", 1)]);
+    assert_eq!(look(), found);
+
+    let pixel =
+        |mods: &[PathBuf], target: &Target| original(&game, mods, target, 32).unwrap()[(0, 0)][0];
+    assert_eq!(pixel(&mods, &found[0].after[0]), 7);
+    assert_eq!(pixel(&[], found[0].before.as_ref().unwrap()), 1);
+
+    pack(&mods[1].join("parts/a.tpf.dcx"), 1, 2);
+    assert_eq!(look().len(), 1);
 }
