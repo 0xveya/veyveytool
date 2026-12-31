@@ -9047,6 +9047,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-repack"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "png 0.18.1",
+ "rayon",
+ "roxmltree 0.21.2",
+ "rustc-hash 2.1.3",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "veyveytool-esd",
+ "veyveytool-formats",
+ "veyveytool-luadec",
+ "veyveytool-params",
+ "veyveytool-statecode",
+ "veyveytool-textures",
+ "walkdir",
+]
+
+[[package]]
 name = "veyveytool-runs"
 version = "0.1.0"
 dependencies = [
