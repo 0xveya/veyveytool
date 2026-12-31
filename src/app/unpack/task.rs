@@ -266,12 +266,20 @@ pub(super) fn save_formats(formats: FormatChoices) {
             scripts: last.scripts.clone(),
             text: last.text.clone(),
             params: last.params.clone(),
+            hide_details: last.hide_details,
         };
         formats.apply_to_last(&mut updated);
         if updated != last {
             last = updated;
             let _ = config::save(UNPACK.file, &last);
         }
+    }
+}
+
+pub(super) fn save_details(hide: bool) {
+    if let Ok(mut last) = previous() {
+        last.hide_details = hide;
+        let _ = config::save(UNPACK.file, &last);
     }
 }
 
@@ -559,6 +567,7 @@ impl Selection {
                 scripts: last.scripts.clone(),
                 text: last.text.clone(),
                 params: last.params.clone(),
+                hide_details: last.hide_details,
             };
             if !full && same_target {
                 current.archives.clone_from(&last.archives);
@@ -603,6 +612,7 @@ impl Selection {
                 scripts: last.scripts.clone(),
                 text: last.text.clone(),
                 params: last.params.clone(),
+                hide_details: last.hide_details,
                 ..Default::default()
             };
             if current != last

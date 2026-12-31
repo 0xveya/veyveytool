@@ -220,6 +220,8 @@ pub struct Unpack {
     pub text: String,
     /// PARAM output format (`"raw"`, `"csv"`, or `"toml"`).
     pub params: String,
+    /// The pane beside the files is hidden.
+    pub hide_details: bool,
 }
 
 pub const UNPACK: Part = Part::of::<Unpack>("unpack.toml", Group::Games);

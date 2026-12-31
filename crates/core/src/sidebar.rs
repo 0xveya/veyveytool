@@ -28,6 +28,8 @@ pub enum Group {
     Saves,
     /// The runs whose hits are counted, folded at first.
     Hits,
+    /// The games to unpack, folded at first.
+    Unpack,
     Workspaces,
 }
 
@@ -42,6 +44,8 @@ pub struct Sidebar {
     saves: bool,
     /// Hits is unfolded.
     hits: bool,
+    /// Unpack is unfolded.
+    unpack: bool,
     /// The sidebar is collapsed to icons only.
     rail: bool,
 }
@@ -54,6 +58,7 @@ impl Default for Sidebar {
             collapsed: Vec::new(),
             saves: false,
             hits: false,
+            unpack: false,
             rail: false,
         }
     }
@@ -86,6 +91,7 @@ impl Sidebar {
         match group {
             Group::Saves => !self.saves,
             Group::Hits => !self.hits,
+            Group::Unpack => !self.unpack,
             _ => self.collapsed.contains(&group),
         }
     }
@@ -132,6 +138,7 @@ impl Sidebar {
             }
             Edit::Collapse(Group::Saves) => self.saves = !self.saves,
             Edit::Collapse(Group::Hits) => self.hits = !self.hits,
+            Edit::Collapse(Group::Unpack) => self.unpack = !self.unpack,
             Edit::Collapse(group) => {
                 if self.collapsed.contains(&group) {
                     self.collapsed.retain(|other| *other != group);
@@ -182,13 +189,13 @@ mod tests {
     }
 
     #[test]
-    fn saves_and_hits_stay_unfolded() {
-        for group in [Group::Saves, Group::Hits] {
+    fn saves_hits_and_unpack_stay_unfolded() {
+        for group in [Group::Saves, Group::Hits, Group::Unpack] {
             let mut sidebar = Sidebar::default();
             assert!(sidebar.is_collapsed(group));
             sidebar.edit(Edit::Collapse(group), Game::EldenRing);
             let again: Sidebar = toml::from_str(&toml::to_string(&sidebar).unwrap()).unwrap();
-            for other in [Group::Practice, Group::Saves, Group::Hits] {
+            for other in [Group::Practice, Group::Saves, Group::Hits, Group::Unpack] {
                 let is_folded = other != Group::Practice && other != group;
                 assert_eq!(again.is_collapsed(other), is_folded, "{other:?}");
             }

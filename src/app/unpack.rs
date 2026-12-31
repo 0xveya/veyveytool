@@ -1,6 +1,7 @@
 //! Browse, compare, extract, preview, and repack game archives, loose files,
 //! folders, and binders.
 mod render;
+mod sidebar;
 #[cfg(feature = "launch")]
 mod swap;
 mod task;
@@ -29,6 +30,8 @@ pub(in crate::app) enum UnpackAction {
     FocusFilter,
     Kind(Option<FileKind>),
     ScanAgain,
+    /// Shows or hides the pane beside the files.
+    Details,
     RewriteAll,
     /// Unpack everything and convert it, too.
     ConvertAll,
@@ -68,6 +71,7 @@ pub(super) struct Page {
     result: Option<ActionResult>,
     pending_source: Option<PathBuf>,
     pending_focus_filter: bool,
+    hide_details: bool,
     #[cfg(feature = "launch")]
     swaps: swap::Swaps,
 }
@@ -323,9 +327,13 @@ impl Desktop {
         });
         match action {
             UnpackAction::OpenSource(path) => {
+                #[cfg(feature = "launch")]
+                self.unpack.swaps.close(cx);
                 let text = path.display().to_string();
-                if self.unpack.inputs.is_some() {
-                    self.set_unpack_field(0, text, window, cx);
+                if let Some(fields) = &self.unpack.inputs {
+                    if fields[0].read(cx).value().trim() != text {
+                        self.set_unpack_field(0, text, window, cx);
+                    }
                 } else {
                     self.unpack.pending_source = Some(path);
                 }
@@ -342,6 +350,14 @@ impl Desktop {
                 self.filter_unpack(cx);
             }
             UnpackAction::ScanAgain => self.scan_unpack(Mode::Scan, cx),
+            UnpackAction::Details => {
+                let hide = !self.unpack.hide_details;
+                self.unpack.hide_details = hide;
+                cx.background_executor()
+                    .spawn(async move { task::save_details(hide) })
+                    .detach();
+                cx.notify();
+            }
             UnpackAction::RewriteAll => self.scan_unpack(Mode::Rewrite, cx),
             UnpackAction::ConvertAll => self.take_out_planned(false, cx),
             UnpackAction::AllArchives => {
@@ -1017,6 +1033,7 @@ impl Desktop {
             return false;
         };
         self.unpack.formats = FormatChoices::from_last(&last);
+        self.unpack.hide_details = last.hide_details;
         let previous = last.game.display().to_string();
         let pending = self
             .unpack
@@ -1154,7 +1171,9 @@ impl Desktop {
                 .into_any_element();
         }
         let stacked = width < dp(860.);
-        let details = self.unpack_details(stacked, width < dp(1200.), cx);
+        // What happened is told in any case.
+        let details = (!page.hide_details || page.result.is_some())
+            .then(|| self.unpack_details(stacked, width < dp(1200.), cx));
         view.child(
             row()
                 .items_stretch()
@@ -1165,7 +1184,7 @@ impl Desktop {
                 .gap_4()
                 .when(stacked, |body| body.flex_col())
                 .child(self.unpack_list(cx))
-                .child(details),
+                .children(details),
         )
         .into_any_element()
     }
@@ -1317,7 +1336,10 @@ impl Desktop {
         let page = &self.unpack;
         let summary = &page.summary;
         let item = |text: String, action| Choice::new(text, Action::Unpack(action));
-        let mut choices = vec![item("Scan again".into(), UnpackAction::ScanAgain)];
+        let mut choices = vec![
+            item("Scan again".into(), UnpackAction::ScanAgain),
+            item("Details".into(), UnpackAction::Details).checked(!page.hide_details),
+        ];
         if summary.source_kind.has_archives() {
             let all = summary.tree.folders[0].count;
             choices.extend([

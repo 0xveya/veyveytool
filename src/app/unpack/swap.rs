@@ -184,7 +184,12 @@ impl Swaps {
     }
 
     /// Skip the open choice, or put the panel away.
-    fn close(&mut self, cx: &mut Context<Desktop>) {
+    /// Whether it's shown in place of the files.
+    pub(super) fn is_shown(&self) -> bool {
+        self.view.is_some() || self.choices.is_some() || self.waiting.is_some()
+    }
+
+    pub(super) fn close(&mut self, cx: &mut Context<Desktop>) {
         if self.choices.is_some() {
             self.send(Job::Choose(None), cx);
         } else if self.waiting.is_some() && !self.error {

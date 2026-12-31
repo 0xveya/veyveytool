@@ -79,14 +79,7 @@ impl Desktop {
         }
         #[cfg(feature = "unpacker")]
         {
-            nav = nav.child(self.nav(
-                "nav-Unpack",
-                "Unpack",
-                "folder",
-                Action::Go(Destination::Tab(Tab::Unpack)),
-                location.tab == Tab::Unpack && !open,
-                cx,
-            ));
+            nav = nav.child(self.unpack_group(location.tab == Tab::Unpack && !open, cx));
         }
         nav = nav.child(self.workspaces_group(cx));
         let toggle = self

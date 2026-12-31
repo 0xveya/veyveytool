@@ -40,7 +40,9 @@ since your build.
   and unpack only what you ticked. Textures come out as PNG or DDS, scripts as
   readable Lua, texts as JSON and params as CSV or TOML.
 - The Unpack page is much tidier: the game, a search and the kind of file on top,
-  the files below, and the selected one beside them.
+  the files below, and the selected one beside them. Your games unfold below
+  Unpack in the sidebar, and "Details" in the ⋮ menu hides the pane beside the
+  files.
 - Edit what you unpacked and pack it again with one click. What you didn't touch
   stays exactly as it was in the game, and the old file is kept as `.bak`.
   Edited PNGs go back in the format of the game. Folders made with Yabber or
