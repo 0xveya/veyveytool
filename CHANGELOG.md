@@ -16,7 +16,8 @@ since your build.
   next start, and the status bar says so.
   `veyveytool config check` says what's wrong with the file.
 - Themes in `init.lua`: `vt.themes["Blood Moon"] = { base = "Rose", colors =
-  { accent = "#c0392b" } }`. They change as you save the file.
+  { accent = "#c0392b" } }`. They change as you save the file, and stand in for
+  one of yours with the same name.
 - Workspaces in `init.lua`, with panes in columns or from a share code:
   `vt.workspaces.Malenia = { game = "elden-ring", panes = { { "player/stats",
   "notes" }, { "target/target-health" } } }`. `widths` and `heights` size the

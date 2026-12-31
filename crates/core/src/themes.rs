@@ -125,7 +125,6 @@ impl Themes {
     fn load_from(folder: &Path, chosen: &str) -> (Self, Vec<String>) {
         let mut themes = Self {
             read: files(folder),
-            written: written(),
             ..Self::default()
         };
         let mut problems = Vec::new();
@@ -143,6 +142,8 @@ impl Themes {
                 }
             }
         }
+        // One with the name of an own one stands in for it.
+        themes.written = written();
         if let Some(theme) = themes.get(chosen) {
             themes.chosen = theme.name.clone();
         }
@@ -174,9 +175,10 @@ impl Themes {
             let mut written = self.written.iter();
             written.any(|other| is_name(&other.name, &theme.name))
         };
+        let own = self.own.iter().map(|own| &own.theme);
         (self.given.iter().filter(move |theme| !is_written(theme)))
             .chain(&self.written)
-            .chain(self.own.iter().map(|own| &own.theme))
+            .chain(own.filter(move |theme| !is_written(theme)))
     }
 
     pub fn get(&self, name: &str) -> Option<&Theme> {
@@ -194,6 +196,10 @@ impl Themes {
     }
 
     fn own(&self) -> Option<usize> {
+        let mut written = self.written.iter();
+        if written.any(|theme| is_name(&theme.name, &self.chosen)) {
+            return None;
+        }
         (self.own.iter()).position(|own| own.theme.name == self.chosen)
     }
 
@@ -362,6 +368,23 @@ mod tests {
         assert_eq!(themes.current().name, "My Ice");
         assert_eq!(themes.current().base.as_deref(), Some("Rose"));
         assert_eq!(themes.current().colors.len(), 2);
+    }
+
+    #[test]
+    fn a_written_theme_stands_in_for_an_own_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut themes, _) = Themes::load_from(folder.path(), "ice");
+        themes.copy();
+        assert!(themes.is_own());
+        let (name, count) = (themes.current().name.clone(), themes.all().count());
+        themes.written = vec![Theme {
+            name,
+            colors: BTreeMap::from([(Role::Accent, PINK)]),
+            ..Theme::default()
+        }];
+        assert!(!themes.is_own());
+        assert_eq!(themes.all().count(), count);
+        assert_eq!(themes.current().colors[&Role::Accent], PINK);
     }
 
     #[test]
