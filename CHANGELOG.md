@@ -93,6 +93,9 @@ since your build.
 - The Easy Anti-Cheat launcher of another game is no longer taken for Elden
   Ring, and an error while attaching says which game it's about.
 - Dark Souls Remastered is in the list of games in Unpack.
+- Mods in the game's folder are found with the `modengine.toml` beside the game,
+  also if there's an unused ModEngine folder next to it. DLLs named in it were
+  missing, and a part of ModEngine was loaded as a mod.
 - Files dropped into the window are taken right after using the keyboard, too.
   They were ignored until the mouse had moved over the window again.
 

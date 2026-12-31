@@ -211,19 +211,26 @@ fn inspect_profile(
     name: &str,
     expected: Option<LaunchGame>,
 ) -> Option<Result<DiscoveredSet, UnusableReason>> {
-    let found = if let Some(me3) = find_me3_profile(root, expected) {
-        parse_me3_profile(&me3, Some(name.to_owned()))
-    } else {
-        parse_modengine_toml(&find_modengine_toml(root, expected)?, root, name)
-    };
-    Some(found.and_then(|set| {
+    let usable = |set: DiscoveredSet| {
         let usable = set.entries.iter().any(|entry| match &entry.kind {
             ModEntryKind::AssetDir { path } => holds_game_files(path),
             ModEntryKind::Dll { path, .. } => path.is_file(),
             ModEntryKind::Launcher { .. } => true,
         });
         usable.then_some(set).ok_or(UnusableReason::NothingUsable)
-    }))
+    };
+    if let Some(me3) = find_me3_profile(root, expected) {
+        return Some(parse_me3_profile(&me3, Some(name.to_owned())).and_then(usable));
+    }
+    // The configs that come with ModEngine name an empty folder.
+    let mut first = None;
+    for config in find_modengine_tomls(root, expected) {
+        match parse_modengine_toml(&config, root, name).and_then(usable) {
+            Ok(set) => return Some(Ok(set)),
+            Err(reason) => first = first.or(Some(Err(reason))),
+        }
+    }
+    first
 }
 
 const GAME_EXES: &[&str] = &[
@@ -401,7 +408,7 @@ fn unwrap_wrapper_dirs(start: &Path) -> PathBuf {
     for _ in 0..4 {
         if holds_game_files(&current)
             || find_me3_profile(&current, None).is_some()
-            || find_modengine_toml(&current, None).is_some()
+            || !find_modengine_tomls(&current, None).is_empty()
             || detect_seamless_coop(&current, "").is_some()
             || !discover_dll_entries(&current, 0).is_empty()
         {
@@ -511,43 +518,29 @@ fn find_me3_profile(root: &Path, expected: Option<LaunchGame>) -> Option<PathBuf
     found.into_iter().next()
 }
 
-fn find_modengine_toml(root: &Path, expected: Option<LaunchGame>) -> Option<PathBuf> {
+/// The ModEngine 2 configs of `root` and the ModEngine folders in it, the
+/// likeliest first.
+fn find_modengine_tomls(root: &Path, expected: Option<LaunchGame>) -> Vec<PathBuf> {
     let mut candidates = Vec::new();
     collect_me2_tomls(root, &mut candidates);
     // Also check one level down for `ModEngine-2.*/config_*.toml`.
     if let Ok(rd) = fs::read_dir(root) {
         for entry in rd.flatten() {
             let p = entry.path();
-            if p.is_dir()
-                && entry
-                    .file_name()
-                    .to_string_lossy()
-                    .to_ascii_lowercase()
-                    .contains("modengine")
-            {
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if p.is_dir() && name.contains("modengine") {
                 collect_me2_tomls(&p, &mut candidates);
             }
         }
     }
-    candidates.sort();
-    if let Some(game) = expected
-        && let Some(matching) = candidates
-            .iter()
-            .find(|p| infer_game_from_path(p) == Some(game))
-    {
-        return Some(matching.clone());
-    }
-    // Prefer `modengine.toml` or `config_eldenring.toml` over generic ones.
+    candidates.sort_by_cached_key(|path| {
+        let game = infer_game_from_path(path);
+        let of_another = expected.is_some() && game.is_some() && game != expected;
+        let is_named = game == Some(expected.unwrap_or(LaunchGame::EldenRing));
+        let is_inside = path.parent() != Some(root);
+        (of_another, is_inside, !is_named, path.clone())
+    });
     candidates
-        .iter()
-        .find(|p| {
-            p.file_name().is_some_and(|n| {
-                n.eq_ignore_ascii_case("modengine.toml")
-                    || n.eq_ignore_ascii_case("config_eldenring.toml")
-            })
-        })
-        .cloned()
-        .or_else(|| candidates.into_iter().next())
 }
 
 fn collect_me2_tomls(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -935,6 +928,8 @@ fn is_redundant_loader_dll(path: &Path) -> bool {
             | "xinput1_3.dll"
             | "dinput8.dll"
             | "modengine2.dll"
+            // What ModEngine 2 needs beside it.
+            | "lua.dll"
             | "me3_mod_host.dll"
             | "scylla_hide.dll"
             | "oo2core_6_win64.dll"
@@ -1110,7 +1105,7 @@ fn infer_game_from_path(path: &Path) -> Option<LaunchGame> {
 }
 
 /// The game a profile is named after, by whole words: "mods2" isn't DS2.
-fn infer_game_from_name(name: &str) -> Option<LaunchGame> {
+pub(crate) fn infer_game_from_name(name: &str) -> Option<LaunchGame> {
     let lower = name.to_ascii_lowercase().replace("elden ring", "eldenring");
     lower
         .split(|c: char| !c.is_ascii_alphanumeric())
@@ -1489,15 +1484,17 @@ initializer = { delay = { ms = 2500 } }
         ]);
         assert_eq!(found(dir.path()), on(&["Pack"]));
 
-        // Folders called `mod` and `mods`, and what somebody put aside.
+        // Folders called `mod` and `mods`, a part of ModEngine, and what
+        // somebody put aside.
         let dir = tree(&[
             "mod/regulation.bin",
             "mods/lua.dll",
+            "mods/own.dll",
             "disabled mods/parts/b.partsbnd.dcx",
             "modengine2/bin/lib.dll",
             "modengine2/assets/icon.png",
         ]);
-        let mut wanted = on(&["disabled mods", "mod", "lua.dll"]);
+        let mut wanted = on(&["disabled mods", "mod", "own.dll"]);
         wanted[0].1 = false;
         assert_eq!(found(dir.path()), wanted);
 
@@ -1550,6 +1547,29 @@ initializer = { delay = { ms = 2500 } }
             .collect();
         let dir = tree(&inside.iter().map(String::as_str).collect::<Vec<_>>());
         assert_eq!(found(dir.path()), on(&["mod", "x.dll"]));
+    }
+
+    #[test]
+    fn the_config_beside_the_game_wins_over_a_fresh_mod_engine() {
+        let dir = tree(&[
+            "eldenring.exe",
+            "dinput8.dll",
+            "own.dll",
+            "mod/parts/a.partsbnd.dcx",
+            "mods/lua.dll",
+            "mods/modengine2.dll",
+            "ModEngine-2.1/mod/README.txt",
+        ]);
+        let config = "[extension.mod_loader]\nmods = [{ name = 'Mine', path = 'mod' }]\n";
+        let fresh = dir.path().join("ModEngine-2.1/config_eldenring.toml");
+        fs::write(fresh, config).unwrap();
+        let used = format!("modengine.external_dlls = ['own.dll']\n{config}");
+        fs::write(dir.path().join("modengine.toml"), used).unwrap();
+        assert_eq!(found(dir.path()), on(&["Mine", "own.dll"]));
+
+        // Without a config, what the loader needs is no mod either.
+        fs::remove_file(dir.path().join("modengine.toml")).unwrap();
+        assert_eq!(found(dir.path()), on(&["mod"]));
     }
 
     #[test]
