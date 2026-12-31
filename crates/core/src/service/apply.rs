@@ -114,14 +114,14 @@ impl State {
             Request::LaunchGame {
                 game,
                 ignore_missing,
-            } => return self.start_game(game, ignore_missing, None),
+            } => return self.start_game(game, ignore_missing, None, None),
             #[cfg(feature = "launch")]
             Request::StopGame(game) => return self.stop_game(game).await,
             #[cfg(feature = "launch")]
             Request::RestartGame {
                 game,
                 ignore_missing,
-            } => return self.restart_game(game, ignore_missing).await,
+            } => return self.restart_game(game, ignore_missing, None).await,
             #[cfg(feature = "launch")]
             Request::UpdateLaunchConfig(game, options) => {
                 return self.update_launch_config(game, options);
@@ -136,6 +136,8 @@ impl State {
                 self.dismiss_launch_issues();
                 return Ok(String::new());
             }
+            #[cfg(feature = "launch")]
+            Request::Mods(action) => return self.apply_mod_request(action),
             Request::External {
                 command,
                 reply,

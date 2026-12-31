@@ -12,7 +12,8 @@ pub mod vdf;
 pub use catalog::LaunchGame;
 pub use config::{GameLaunchOptions, LaunchConfig};
 pub use runner::{
-    LaunchCommand, LaunchIssue, RunningLaunch, build_plan, log_dir, read_failure_log, spawn_plan,
+    IssueKind, LaunchCommand, LaunchIssue, LaunchOverride, RunningLaunch, build_plan,
+    build_plan_with_override, log_dir, read_failure_log, resolve_game_executable, spawn_plan,
     stop_process, validate_plan,
 };
 pub use steam::{

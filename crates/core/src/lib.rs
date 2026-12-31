@@ -34,6 +34,8 @@ pub mod ipc;
 pub mod launch;
 pub mod library;
 pub mod maps;
+#[cfg(feature = "launch")]
+pub mod mods;
 pub mod note_settings;
 #[cfg(feature = "overlay")]
 pub mod overlay;

@@ -126,6 +126,18 @@ pub struct Snapshot {
     /// Games currently detected running on the machine (whether launched by
     /// veyveytool or externally).
     pub running_games: BTreeSet<LaunchGame>,
+    /// Saved mod sets, nearby suggestions, and last import error.
+    pub mods: crate::mods::Snapshot,
+}
+
+/// Optional one-shot mod override sent from CLI (`--mods` / `--vanilla`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IpcModOverride {
+    /// Launch without mods even if a mod set is selected for this game.
+    Vanilla,
+    /// Launch with a saved mod set name/id or folder/profile/zip path.
+    SetOrPath(String),
 }
 
 /// Request payload sent over IPC (`@launch`) from `veyveytool launch <GAME>`.
@@ -138,6 +150,8 @@ pub struct IpcLaunch {
     pub auto_attach_override: Option<bool>,
     #[serde(default)]
     pub restart: bool,
+    #[serde(default)]
+    pub mod_override: Option<IpcModOverride>,
 }
 
 /// Live worker-side tracking for a process spawned by veyveytool.
@@ -149,6 +163,9 @@ pub(crate) struct Active {
     pub attached_pid: Option<u32>,
     pub retry_after: Option<Instant>,
     pub last_attach_error: Option<String>,
+    pub mod_log_path: Option<std::path::PathBuf>,
+    /// When to look at the mod host's log again; `None` once it said it all.
+    pub mod_look_at: Option<Instant>,
     pub deadline: Instant,
 }
 

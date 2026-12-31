@@ -8370,6 +8370,7 @@ dependencies = [
  "veyveytool-luadec",
  "veyveytool-map-macros",
  "veyveytool-memory",
+ "veyveytool-mods",
  "veyveytool-names",
  "veyveytool-notes",
  "veyveytool-overlay-host",

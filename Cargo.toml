@@ -11,9 +11,11 @@ workspace = true
 [features]
 default = ["distributable"]
 # Everything a published binary may contain.
-distributable = ["inspector", "viewer3d", "unpacker", "oodle", "bundled-keys", "overlay", "emotes", "lua", "launch"]
+distributable = ["inspector", "viewer3d", "unpacker", "oodle", "bundled-keys", "overlay", "emotes", "lua", "launch", "mods"]
 # Start games directly from veyveytool (Steam/Proton discovery, wrappers, early logo skip).
 launch = ["veyveytool-core/launch"]
+# Bundle the Windows x64 mod host DLL and suspended-launch bootstrapper for managed mods.
+mods = ["launch", "veyveytool-core/mods-bundle"]
 # "Bosses & AI": enemy list, AI flowcharts, attack timelines and strategy
 # notes, plus `veyveytool inspect` and `veyveytool notes`.
 inspector = [

@@ -31,6 +31,27 @@ pub enum IssueKind {
     MissingTool,
     SteamNotRunning,
     AlreadyRunning,
+    ModCheck,
+}
+
+/// Optional executable/environment overrides layered on top of a game launch
+/// plan (used for managed mod launches and standalone mod launchers).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LaunchOverride {
+    /// Replace the Windows executable run by Proton (or natively), while
+    /// keeping `cwd` at the game directory unless `cwd` is also set.
+    pub executable: Option<PathBuf>,
+    /// Override the working directory (e.g. a standalone launcher's folder).
+    pub cwd: Option<PathBuf>,
+    /// Extra arguments placed before the user's custom arguments.
+    pub extra_args: Vec<String>,
+    /// Extra environment variables injected into the game process.
+    pub extra_env: BTreeMap<String, String>,
+    /// Extra host directories bind-mounted into Linux Proton containers
+    /// (`STEAM_COMPAT_MOUNTS`) so mods outside `$HOME` remain readable.
+    pub extra_mounts: Vec<PathBuf>,
+    /// Force offline / no-EAC mode (always set for managed mod launches).
+    pub force_offline: bool,
 }
 
 /// Ready-to-run command specification (built cleanly for tests and execution).
@@ -172,6 +193,19 @@ fn validate_linux_issues(
     }
 }
 
+/// Resolve the real game executable path (honoring `offline_no_eac` and any
+/// custom executable), without constructing the full runner command.
+pub fn resolve_game_executable(
+    game: LaunchGame,
+    options: &GameLaunchOptions,
+    steam: &SteamDiscovery,
+    ignore_missing: bool,
+) -> Result<PathBuf> {
+    let discovered = steam.games.get(&game);
+    let mut skipped = Vec::new();
+    resolve_executable(game, options, discovered, ignore_missing, &mut skipped)
+}
+
 /// Build a `LaunchCommand` for `game` using `options`, optionally skipping
 /// missing optional tools/Proton when `ignore_missing` is true (never mutating
 /// `options`).
@@ -182,13 +216,59 @@ pub fn build_plan(
     tools: &SystemTools,
     ignore_missing: bool,
 ) -> Result<LaunchCommand> {
+    build_plan_with_override(game, options, steam, tools, ignore_missing, None)
+}
+
+/// Like [`build_plan`], with optional executable/environment overrides for
+/// managed mods or standalone mod launchers.
+pub fn build_plan_with_override(
+    game: LaunchGame,
+    options: &GameLaunchOptions,
+    steam: &SteamDiscovery,
+    tools: &SystemTools,
+    ignore_missing: bool,
+    override_cfg: Option<&LaunchOverride>,
+) -> Result<LaunchCommand> {
+    let mut effective_options = options.clone();
+    if override_cfg.is_some_and(|o| o.force_offline) {
+        effective_options.offline_no_eac = true;
+    }
     let discovered = steam.games.get(&game);
     let mut skipped = Vec::new();
-    let exe_path = resolve_executable(game, options, discovered, ignore_missing, &mut skipped)?;
-    let cwd = exe_path
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("."));
+    let (exe_path, cwd) = if let Some(ov) = override_cfg
+        && let Some(ov_exe) = &ov.executable
+    {
+        let default_cwd = ov
+            .cwd
+            .clone()
+            .or_else(|| {
+                resolve_executable(
+                    game,
+                    &effective_options,
+                    discovered,
+                    ignore_missing,
+                    &mut skipped,
+                )
+                .ok()
+                .and_then(|p| p.parent().map(Path::to_path_buf))
+            })
+            .or_else(|| ov_exe.parent().map(Path::to_path_buf))
+            .unwrap_or_else(|| PathBuf::from("."));
+        (ov_exe.clone(), default_cwd)
+    } else {
+        let exe_path = resolve_executable(
+            game,
+            &effective_options,
+            discovered,
+            ignore_missing,
+            &mut skipped,
+        )?;
+        let cwd = override_cfg
+            .and_then(|o| o.cwd.clone())
+            .or_else(|| exe_path.parent().map(Path::to_path_buf))
+            .unwrap_or_else(|| PathBuf::from("."));
+        (exe_path, cwd)
+    };
 
     let logs = log_dir();
     let log_path = logs.join(format!("{}.log", game.id()));
@@ -197,7 +277,7 @@ pub fn build_plan(
     {
         build_linux_command(
             game,
-            options,
+            &effective_options,
             steam,
             discovered,
             tools,
@@ -207,12 +287,22 @@ pub fn build_plan(
             log_path,
             ignore_missing,
             skipped,
+            override_cfg,
         )
     }
     #[cfg(not(target_os = "linux"))]
     {
         let _ = tools;
-        build_native_command(game, options, discovered, exe_path, cwd, log_path, skipped)
+        build_native_command(
+            game,
+            &effective_options,
+            discovered,
+            exe_path,
+            cwd,
+            log_path,
+            skipped,
+            override_cfg,
+        )
     }
 }
 
@@ -258,6 +348,7 @@ fn resolve_executable(
 }
 
 #[cfg(not(target_os = "linux"))]
+#[allow(clippy::too_many_arguments)]
 fn build_native_command(
     game: LaunchGame,
     options: &GameLaunchOptions,
@@ -266,6 +357,7 @@ fn build_native_command(
     cwd: PathBuf,
     log_path: PathBuf,
     skipped: Vec<String>,
+    override_cfg: Option<&LaunchOverride>,
 ) -> Result<LaunchCommand> {
     let mut env = BTreeMap::new();
     let appid = game.steam_appid().to_string();
@@ -280,6 +372,12 @@ fn build_native_command(
             env.insert(k.clone(), v.clone());
         }
         args.extend(steam_opts.args.iter().cloned());
+    }
+    if let Some(ov) = override_cfg {
+        for (k, v) in &ov.extra_env {
+            env.insert(k.clone(), v.clone());
+        }
+        args.extend(ov.extra_args.iter().cloned());
     }
     for (k, v) in parse_env_text(&options.env) {
         env.insert(k, v);
@@ -312,6 +410,7 @@ fn build_linux_command(
     log_path: PathBuf,
     ignore_missing: bool,
     mut skipped: Vec<String>,
+    override_cfg: Option<&LaunchOverride>,
 ) -> Result<LaunchCommand> {
     let proton = match options.proton.as_deref() {
         Some(chosen) => match steam.find_proton(chosen) {
@@ -454,12 +553,46 @@ fn build_linux_command(
     argv.push("waitforexitandrun".into());
     argv.push(exe_path.to_string_lossy().into_owned());
 
+    if let Some(ov) = override_cfg {
+        for (k, v) in &ov.extra_env {
+            env.insert(k.clone(), v.clone());
+        }
+        if !ov.extra_mounts.is_empty() {
+            let mut mounts: Vec<String> = env
+                .get("STEAM_COMPAT_MOUNTS")
+                .map(|s| {
+                    s.split(':')
+                        .filter(|p| !p.is_empty())
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
+            for dir in &ov.extra_mounts {
+                let s = dir.to_string_lossy().into_owned();
+                if !mounts.contains(&s) {
+                    mounts.push(s);
+                }
+            }
+            if !mounts.is_empty() {
+                env.insert("STEAM_COMPAT_MOUNTS".into(), mounts.join(":"));
+            }
+        }
+        game_args.extend(ov.extra_args.iter().cloned());
+    }
+
     game_args.extend(split_shell_words(&options.args));
     argv.extend(game_args);
 
     // User's own environment variables take final precedence.
     for (k, v) in parse_env_text(&options.env) {
-        env.insert(k, v);
+        if k == "WINEDLLOVERRIDES"
+            && let Some(prev) = env.get(&k)
+            && !prev.is_empty()
+        {
+            env.insert(k, format!("{prev};{v}"));
+        } else {
+            env.insert(k, v);
+        }
     }
 
     let mut iter = argv.into_iter();
@@ -783,5 +916,49 @@ mod tests {
         fs::write(&log, "line 1\n\nline 2\nline 3\nline 4\n").unwrap();
         let tail = read_failure_log(&log, None, None, 2).unwrap();
         assert_eq!(tail, "line 3\nline 4");
+    }
+
+    #[test]
+    fn applies_launch_override_while_keeping_game_cwd_and_offline() {
+        let tmp = tempfile::tempdir().unwrap();
+        let steam = fake_discovery(tmp.path());
+        let tools = SystemTools::default();
+        let mut opts = GameLaunchOptions::default_for(LaunchGame::EldenRing);
+        opts.offline_no_eac = false;
+
+        let boot = tmp.path().join("mod-bootstrap.exe");
+        let mod_dir = tmp.path().join("my-mods");
+        let mut extra_env = BTreeMap::new();
+        extra_env.insert("VEYVEYTOOL_MOD_CONFIG".into(), r"Z:\tmp\cfg.json".into());
+
+        let ov = LaunchOverride {
+            executable: Some(boot.clone()),
+            cwd: None,
+            extra_args: vec!["--flag".into()],
+            extra_env,
+            extra_mounts: vec![mod_dir.clone()],
+            force_offline: true,
+        };
+        let cmd = build_plan_with_override(
+            LaunchGame::EldenRing,
+            &opts,
+            &steam,
+            &tools,
+            false,
+            Some(&ov),
+        )
+        .unwrap();
+        assert!(cmd.cwd.ends_with("ELDEN RING/Game"));
+        assert_eq!(
+            cmd.env.get("VEYVEYTOOL_MOD_CONFIG").map(String::as_str),
+            Some(r"Z:\tmp\cfg.json")
+        );
+        #[cfg(target_os = "linux")]
+        assert!(
+            cmd.env
+                .get("STEAM_COMPAT_MOUNTS")
+                .is_some_and(|m| m.contains(&mod_dir.to_string_lossy().into_owned()))
+        );
+        assert!(cmd.program == boot || cmd.args.iter().any(|a| a == &boot.to_string_lossy()));
     }
 }

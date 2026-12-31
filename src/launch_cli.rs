@@ -191,6 +191,7 @@ fn try_forward_to_app(game: LaunchGame, args: &Launch) -> Result<Option<String>>
             ignore_missing: args.ignore_missing,
             auto_attach_override: args.no_attach.then_some(false),
             restart: args.restart,
+            mod_override: None,
         };
         ipc::Command {
             game: game.id().into(),

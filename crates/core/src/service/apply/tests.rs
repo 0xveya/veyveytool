@@ -31,6 +31,10 @@ fn detached(game: Game) -> State {
         #[cfg(feature = "launch")]
         launch_modified: None,
         #[cfg(feature = "launch")]
+        mods_modified: None,
+        #[cfg(feature = "launch")]
+        mods_look: None,
+        #[cfg(feature = "launch")]
         active_launch: None,
     }
 }

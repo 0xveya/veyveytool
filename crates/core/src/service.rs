@@ -186,6 +186,9 @@ pub enum Request {
     /// Dismiss pending pre-launch warnings without starting.
     #[cfg(feature = "launch")]
     DismissLaunchIssues,
+    /// Manage saved mod sets, active selection, order, and isolated saves.
+    #[cfg(feature = "launch")]
+    Mods(crate::mods::ModRequest),
     External {
         command: crate::ipc::Command,
         /// `Ok` carries the command's JSON output (empty for plain actions).
@@ -198,15 +201,18 @@ pub enum Request {
 impl Request {
     /// Whether it's a write to the game or its settings, over in a moment.
     pub fn is_quick(&self) -> bool {
-        matches!(
-            self,
+        match self {
+            // Taking in a new mod may unpack an archive.
+            #[cfg(feature = "launch")]
+            Self::Mods(request) => !matches!(request, crate::mods::ModRequest::AddPath { .. }),
             Self::Control { .. }
-                | Self::Increment { .. }
-                | Self::Ds1Practice(_)
-                | Self::Event(_)
-                | Self::Covenant(_)
-                | Self::RepeatAct(_)
-        )
+            | Self::Increment { .. }
+            | Self::Ds1Practice(_)
+            | Self::Event(_)
+            | Self::Covenant(_)
+            | Self::RepeatAct(_) => true,
+            _ => false,
+        }
     }
 
     /// Visible acknowledgement shared by the real and simulated backends.
@@ -272,7 +278,8 @@ impl Request {
             #[cfg(feature = "launch")]
             Self::UpdateLaunchConfig(..)
             | Self::RefreshLaunchDiscovery
-            | Self::DismissLaunchIssues => String::new(),
+            | Self::DismissLaunchIssues
+            | Self::Mods(_) => String::new(),
             Self::External { command, .. } => format!("Ran {}", command.name),
         }
     }
@@ -352,7 +359,11 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
     #[cfg(feature = "launch")]
     let launch_config = load_or_default(crate::launch::load, &mut problems);
     #[cfg(feature = "launch")]
+    let mods_config = load_or_default(crate::mods::load, &mut problems);
+    #[cfg(feature = "launch")]
     let launch_discovery = std::sync::Arc::new(crate::launch::DiscoveryCache::probe());
+    #[cfg(feature = "launch")]
+    let mods_look = crate::mods::look(&launch_discovery.steam, &mods_config);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -388,6 +399,10 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                     #[cfg(feature = "launch")]
                     launch_modified: crate::launch::modified(),
                     #[cfg(feature = "launch")]
+                    mods_modified: crate::mods::modified(),
+                    #[cfg(feature = "launch")]
+                    mods_look: Some(mods_look),
+                    #[cfg(feature = "launch")]
                     active_launch: None,
                 };
                 state.snapshot.game = Some(game);
@@ -398,6 +413,7 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                 {
                     state.snapshot.launch.config = launch_config;
                     state.snapshot.launch.discovery = launch_discovery;
+                    state.set_mods(mods_config);
                 }
                 if !problems.is_empty() {
                     state.snapshot.notify(problems.join("; "), true);
@@ -557,6 +573,11 @@ struct State {
     layer: std::sync::Arc<crate::config::Layer>,
     #[cfg(feature = "launch")]
     launch_modified: Option<std::time::SystemTime>,
+    #[cfg(feature = "launch")]
+    mods_modified: Option<std::time::SystemTime>,
+    /// A look at the mod folders that isn't done yet.
+    #[cfg(feature = "launch")]
+    mods_look: Option<std::sync::mpsc::Receiver<crate::mods::Found>>,
     #[cfg(feature = "launch")]
     active_launch: Option<crate::launch::Active>,
 }
@@ -724,10 +745,26 @@ impl State {
                 changed = true;
                 self.launch_modified = modified;
                 match crate::launch::load() {
-                    Ok(config) => self.snapshot.launch.config = config,
+                    Ok(config) => {
+                        self.snapshot.launch.config = config;
+                        self.report_mods();
+                    }
                     Err(error) => self.snapshot.notify(format!("{error:#}"), true),
                 }
             }
+            let mods_mod = crate::mods::modified();
+            if mods_mod != self.mods_modified {
+                changed = true;
+                self.mods_modified = mods_mod;
+                match crate::mods::load() {
+                    Ok(config) => {
+                        self.set_mods(config);
+                        self.look_for_mods();
+                    }
+                    Err(error) => self.snapshot.notify(format!("{error:#}"), true),
+                }
+            }
+            changed |= self.take_mods_look();
         }
         changed
     }

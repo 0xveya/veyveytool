@@ -20,8 +20,10 @@ overlay = [
 ]
 # Also build and embed the overlay DLL (needs a Windows Rust target).
 overlay-bundle = ["overlay", "veyveytool-overlay-host/bundle-dll"]
-# Launch games directly from veyveytool (Steam/Proton discovery and runner).
-launch = ["dep:veyveytool-launch"]
+# Launch games directly from veyveytool (Steam/Proton discovery, runner, and mods).
+launch = ["dep:veyveytool-launch", "dep:veyveytool-mods"]
+# Cross-compile and embed the Windows mod host DLL and bootstrapper.
+mods-bundle = ["launch", "veyveytool-mods/bundle-mod-host"]
 
 [dependencies]
 bitflags = "2"
@@ -59,6 +61,7 @@ veyveytool-overlay-host = { path = "../overlay-host", optional = true }
 veyveytool-panel = { path = "../panel", optional = true }
 veyveytool-status-code = { path = "../status-code", optional = true }
 veyveytool-launch = { path = "../launch", optional = true }
+veyveytool-mods = { path = "../mods", optional = true }
 
 [dev-dependencies]
 veyveytool-luadec = { path = "../luadec" }

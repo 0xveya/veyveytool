@@ -13,6 +13,8 @@ use toml::{Table, Value};
 
 #[cfg(feature = "launch")]
 pub const LAUNCH_FILE: &str = veyveytool_launch::config::FILE;
+#[cfg(feature = "launch")]
+pub const MODS_FILE: &str = veyveytool_mods::FILE;
 
 /// The veyveytool configuration directory, for settings and icon images.
 /// `VEYVEYTOOL_CONFIG_DIR` overrides the platform default (useful for
@@ -168,7 +170,10 @@ fn set_aside_damaged_in(dir: &Path) -> Vec<String> {
         .filter_map(|(_, file)| {
             read_or_backup::<crate::library::presets::Presets>(&dir.join(file)).1
         });
-    settings.chain(presets).collect()
+    let found = settings.chain(presets);
+    #[cfg(feature = "launch")]
+    let found = found.chain(read_or_backup::<crate::mods::ModsConfig>(&dir.join(MODS_FILE)).1);
+    found.collect()
 }
 
 /// Where the [`Layer`] sets something that was changed since.
