@@ -1,6 +1,6 @@
 use crate::{
     Run, Split, rows,
-    share::{LONGEST_NAME, MOST_SPLITS},
+    share::{KIND, LONGEST_NAME, MOST_SPLITS},
 };
 use anyhow::{Context, Result, ensure};
 use roxmltree::{Document, Node, ParsingOptions};
@@ -46,7 +46,7 @@ pub fn decode(bytes: &[u8]) -> String {
 
 fn parse(text: &str, name: &str) -> Result<Vec<Run>> {
     let text = text.trim_start_matches('\u{feff}').trim_start();
-    let runs = if text.starts_with(crate::share::PREFIX) {
+    let runs = if veyveytool_workspaces::share::kind(text).as_deref() == Some(KIND) {
         vec![Run::from_code(text)?]
     } else if text.starts_with('<') {
         let options = ParsingOptions {

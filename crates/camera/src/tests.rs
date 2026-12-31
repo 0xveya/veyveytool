@@ -747,6 +747,9 @@ fn shared_path_json_and_code_round_trip() {
     let pasted = format!("```\n{}\n  {} \n```", &code[..16], &code[16..]);
     let from_code = SharedPath::from_code(&pasted, "elden-ring").unwrap();
     assert_eq!(from_code, original);
+    let before = code.replacen('-', ":", 1);
+    let from_before = SharedPath::from_code(&before, "elden-ring").unwrap();
+    assert_eq!(from_before, original);
     assert_eq!(
         SharedPath::from_text(&pasted, "elden-ring").unwrap(),
         original
@@ -781,7 +784,7 @@ fn shared_path_rejects_wrong_game_and_unknown_versions() {
         .to_string();
     assert!(err.contains("Unsupported camera path format"), "{err}");
 
-    let err = SharedPath::from_code("vvcam2:AAAA", "elden-ring")
+    let err = SharedPath::from_code("vvcam2-AAAA", "elden-ring")
         .unwrap_err()
         .to_string();
     assert!(
@@ -789,8 +792,8 @@ fn shared_path_rejects_wrong_game_and_unknown_versions() {
         "{err}"
     );
 
-    assert!(SharedPath::from_code("vey1:layout:AAAA", "elden-ring").is_err());
-    assert!(SharedPath::from_code("vvcam1:!!!not-base64!!!", "elden-ring").is_err());
+    assert!(SharedPath::from_code("vey1-layout-AAAA", "elden-ring").is_err());
+    assert!(SharedPath::from_code("vvcam1-!!!not-base64!!!", "elden-ring").is_err());
 
     let huge_code = format!("{SHARE_PREFIX}{}", "A".repeat(MAX_CODE + 1));
     assert!(

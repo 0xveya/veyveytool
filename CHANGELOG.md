@@ -33,6 +33,12 @@ since your build.
 - The hit counter in OBS is only as wide as its text, whatever size the browser
   source has. Choose "Full width" for the old look; the Bar still fills it.
 
+### Fixed
+
+- Codes for runs, layouts, workspaces, act names and camera paths come through
+  Discord whole. It made an emoji of the `:run:` in them. Codes you already have
+  still work, but the new ones need 0.7.16.
+
 ## 0.7.15 — 2026-12-31
 
 ### Added

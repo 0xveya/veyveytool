@@ -606,7 +606,7 @@ mod tests {
         assert!(wrong("panes = [['player/stats']]").contains("needs a game"));
         assert!(wrong("panes = [['player/statz']]").contains("no pane"));
         assert!(wrong("panes = [['notes', 'notes']]").contains("twice"));
-        assert!(wrong("code = 'vey1:nope'").contains("share code"));
+        assert!(wrong("code = 'vey1-nope'").contains("share code"));
     }
 
     #[test]

@@ -23,7 +23,7 @@ tab UI). Depends on `veyveytool-controller` for normalized gamepad `Button`s.
   speed tracks, with per-node `tension`/`ease`, looping and optional
   arc-length `constant_speed` playback.
 - **Sharing (`SharedPath`)**: versioned JSON (`to_json`/`from_json`) and
-  deflated base64url share codes (`vvcam1:…`, `to_code`/`from_code`) with
+  deflated base64url share codes (`vvcam1-…`, `to_code`/`from_code`) with
   format, version, game and payload-size validation.
 - **Input and config (`Input`, `Gamepad`, `Device`, `Bindings`, `Action`,
   `Chord`, `Settings`, `Config`, `Slot`)**: physical-key edge tracking and

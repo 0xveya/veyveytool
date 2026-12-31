@@ -6,7 +6,9 @@ pub use veyveytool_share_code::size_note as share_size_note;
 
 pub const SHARE_FORMAT: &str = "veyveytool.camera-path";
 pub const SHARE_VERSION: u32 = 1;
-pub const SHARE_PREFIX: &str = "vvcam1:";
+pub const SHARE_PREFIX: &str = "vvcam1-";
+/// What codes started with before chats made emojis of them.
+const OLD_PREFIX: &str = "vvcam1:";
 /// Refuse codes longer than this before decoding anything.
 pub const MAX_CODE: usize = 1 << 20;
 /// Refuse to inflate payloads beyond this size.
@@ -79,17 +81,20 @@ impl SharedPath {
         Ok(shared)
     }
 
-    /// Compact chat-friendly share code (`vvcam1:<deflated-base64url>`).
+    /// Compact chat-friendly share code (`vvcam1-<deflated-base64url>`).
     pub fn to_code(&self) -> Result<String> {
         veyveytool_share_code::encode(SHARE_PREFIX, self)
     }
 
-    /// Decode and validate a `vvcam1:` share code (tolerating chat whitespace and code fences).
+    /// Decode and validate a `vvcam1-` share code (tolerating chat whitespace and code fences).
     pub fn from_code(code: &str, expected_game: &str) -> Result<Self> {
         let cleaned = veyveytool_share_code::clean(code, MAX_CODE)?;
-        let payload_str = if let Some(rest) = cleaned.strip_prefix(SHARE_PREFIX) {
+        let payload_str = if let Some(rest) = cleaned
+            .strip_prefix(SHARE_PREFIX)
+            .or_else(|| cleaned.strip_prefix(OLD_PREFIX))
+        {
             rest
-        } else if let Some((prefix, _)) = cleaned.split_once(':')
+        } else if let Some((prefix, _)) = cleaned.split_once(['-', ':'])
             && prefix.starts_with("vvcam")
         {
             bail!(
@@ -103,7 +108,7 @@ impl SharedPath {
         Self::from_json(&json, expected_game)
     }
 
-    /// Parse either a `vvcam1:` share code or raw JSON.
+    /// Parse either a `vvcam1-` share code or raw JSON.
     pub fn from_text(text: &str, expected_game: &str) -> Result<Self> {
         let trimmed = text.trim();
         if trimmed.starts_with('{') {

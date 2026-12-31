@@ -9,11 +9,14 @@ use std::io::{Read, Write};
 pub const DISCORD_LIMIT: usize = 2000;
 
 /// `prefix`, which says what this is and in which version, before the data.
+///
+/// Chats turn `:run:` into an emoji and hide the `_` around a word, so a
+/// prefix ends in `-`, and `+` stands for the `_` of base64url.
 pub fn encode(prefix: &str, value: &impl Serialize) -> Result<String> {
     let mut encoder = DeflateEncoder::new(Vec::new(), Compression::best());
     encoder.write_all(&serde_json::to_vec(value)?)?;
     let payload = URL_SAFE_NO_PAD.encode(encoder.finish()?);
-    Ok(format!("{prefix}{payload}"))
+    Ok(format!("{prefix}{}", payload.replace('_', "+")))
 }
 
 /// A pasted code of at most `longest` bytes, without what chats put in and
@@ -34,11 +37,14 @@ pub fn clean(text: &str, longest: usize) -> Result<String> {
     Ok(code)
 }
 
-/// The JSON in a code whose prefix was cut off. Refuses to unpack more than
+/// The JSON in a code whose prefix was cut off, also in one from before `+`
+/// stood for `_`. Refuses to unpack more than
 /// `largest` bytes.
 pub fn decode(payload: &str, largest: u64) -> Result<Vec<u8>> {
     const DAMAGED: &str = "The share code is incomplete or damaged";
-    let payload = URL_SAFE_NO_PAD.decode(payload).context(DAMAGED)?;
+    let payload = URL_SAFE_NO_PAD
+        .decode(payload.replace('+', "_"))
+        .context(DAMAGED)?;
     let mut json = Vec::new();
     DeflateDecoder::new(payload.as_slice())
         .take(largest + 1)
@@ -70,12 +76,25 @@ mod tests {
 
     #[test]
     fn a_code_comes_back_from_a_chat() {
-        let code = encode("x1:", &[1, 2, 3]).unwrap();
+        let code = encode("x1-", &[1, 2, 3]).unwrap();
         let pasted = format!("```\n{}\n  {}\n```", &code[..5], &code[5..]);
         let cleaned = clean(&pasted, 100).unwrap();
         assert_eq!(cleaned, code);
-        let payload = cleaned.strip_prefix("x1:").unwrap();
+        let payload = cleaned.strip_prefix("x1-").unwrap();
         assert_eq!(decode(payload, 100).unwrap(), b"[1,2,3]");
+    }
+
+    #[test]
+    fn no_chat_changes_a_code() {
+        let all: Vec<u32> = (0..500).map(|n| n * n * 7919).collect();
+        let code = encode("x1-", &all).unwrap();
+        let is_plain = |c: char| c.is_ascii_alphanumeric() || "-+".contains(c);
+        assert!(code.chars().all(is_plain), "{code}");
+        let (payload, json) = (&code[3..], serde_json::to_vec(&all).unwrap());
+        assert!(payload.contains('+'));
+        assert_eq!(decode(payload, 10_000).unwrap(), json);
+        let before = payload.replace('+', "_");
+        assert_eq!(decode(&before, 10_000).unwrap(), json);
     }
 
     #[test]

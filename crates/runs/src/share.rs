@@ -4,9 +4,7 @@ use serde::{Deserialize, Serialize};
 use veyveytool_links::Link;
 use veyveytool_workspaces::share;
 
-const KIND: &str = "run";
-/// What a file with a code starts with.
-pub(crate) const PREFIX: &str = "vey1:run:";
+pub(crate) const KIND: &str = "run";
 /// Goes up when an older veyveytool would drop something that matters. What's
 /// only new is a field with a default.
 const VERSION: u32 = 1;

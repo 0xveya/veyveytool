@@ -19,7 +19,7 @@ line, and finds out which line is which split.
 
 Files are only read, never written.
 
-`Run::code` packs a run into a text to paste somewhere, `vey1:run:…`. It has
+`Run::code` packs a run into a text to paste somewhere, `vey1-run-…`. It has
 the names, areas, games, event flags, and links to bosses, places and items.
 Notes come along only if asked for, and saves, workspaces, own notes and hits
 never do. Whoever adds it gets new keys.

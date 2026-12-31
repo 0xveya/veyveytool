@@ -1,7 +1,7 @@
 //! Toolkit-independent building blocks for pane workspaces:
 //!
 //! - [`layout`]: a serializable split tree of panes with move/split helpers.
-//! - [`share`]: compact `vey1:<kind>:<payload>` codes for pasting in chat.
+//! - [`share`]: compact `vey1-<kind>-<payload>` codes for pasting in chat.
 //! - [`Workspaces`]: user-built workspaces over any pane type `S`, with a
 //!   name, icon, notes, a game and run for grouping, and share codes.
 //!

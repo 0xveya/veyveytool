@@ -4,7 +4,7 @@ Toolkit-independent building blocks for pane workspaces.
 
 - `layout::Layout<T>`: a serializable split tree with `split`, `without`,
   `values`, `normalize` and narrow-window fitting.
-- `share`: `vey1:<kind>:<payload>` codes (JSON, deflate, base64url) that
+- `share`: `vey1-<kind>-<payload>` codes (JSON, deflate, base64url) that
   survive chat formatting, plus `size_note` for Discord's 2000-character limit.
   Decoding refuses codes over `MAX_CODE` characters and payloads that unpack
   past 1 MB.
