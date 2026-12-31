@@ -5,20 +5,32 @@ edition = "2024"
 publish = false
 license = "GPL-3.0-or-later"
 description = "Mod folder discovery, clash and regulation checks, zip unpacking, and runtime mod hosting for FromSoftware games"
+build = "build.rs"
 
 [lints]
 workspace = true
+
+[features]
+default = []
+# Cross-compile and embed `veyveytool-mod-bootstrap.exe` and
+# `veyveytool-mod-host.dll` for 64-bit Windows. Fails soft unless
+# `VEYVEYTOOL_REQUIRE_MOD_HOST=1`.
+bundle-mod-host = []
 
 [dependencies]
 anyhow = "1"
 dirs = "6"
 flate2 = "1"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 toml = "0.8"
 veyveytool-formats = { path = "../formats", default-features = false, features = ["zstd"] }
 veyveytool-launch = { path = "../launch" }
 veyveytool-params = { path = "../params", default-features = false }
 walkdir = "2"
+
+[build-dependencies]
+anyhow = "1"
 
 [dev-dependencies]
 tempfile = "3"

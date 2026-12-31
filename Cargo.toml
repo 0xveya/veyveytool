@@ -141,6 +141,8 @@ members = [
     "crates/labels",
     "crates/launch",
     "crates/mods",
+    "crates/mod-bootstrap",
+    "crates/mod-host-dll",
     "crates/names",
     "crates/havok",
     "crates/flver",
