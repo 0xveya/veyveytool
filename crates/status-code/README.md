@@ -5,8 +5,8 @@ That example shows Elden Ring with No Death on and the Poise viewer in view.
 A background pane belongs to another page. Minimized means the desktop
 reports the window hidden, which can include a fully covered window.
 Sway never reports it.
-Without veyveytool the code of what is still on stays in the game, without
-viewers.
+The app shows a code only once that's switched on. Without veyveytool the code
+of what is still on then stays in the game, without viewers.
 When the same pane appears twice, the most visible copy wins.
 
 V1 records active commands and viewer states. It contains no player or save

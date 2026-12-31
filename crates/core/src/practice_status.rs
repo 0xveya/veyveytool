@@ -1,6 +1,12 @@
-//! What changes how a game plays, and the code for it that stays in the game's
-//! corner, also once veyveytool is closed.
-use crate::{catalog, connection, domain::Section, game_hud::Huds, game_overlay, route::game_id};
+//! What changes how a game plays, and the list or code of it that can stay in the
+//! game, also once veyveytool is closed.
+use crate::{
+    catalog, connection,
+    domain::Section,
+    game_hud::{Hud, Huds},
+    game_overlay,
+    route::game_id,
+};
 use veyveytool_games::Game;
 use veyveytool_overlay_host::overlay::Frame;
 use veyveytool_panel::{Along, Line, Panel, Piece, Place};
@@ -60,26 +66,31 @@ pub fn switches(game: Game, values: &Values, status: &mut Status) -> Vec<Line> {
     lines
 }
 
-/// Only the code in the corner, unless all of it is wanted: that is where the
-/// games show nothing, above the souls. It can't be left out.
-pub fn piece(code: String, lines: Vec<Line>, is_list: bool) -> Piece {
-    let (right, bottom, lines) = if is_list {
-        (16., 150., lines)
-    } else {
-        (4., 4., Vec::new())
-    };
-    Piece {
+/// The list, the code or both, if one of them is wanted. The code alone is in
+/// the corner where the games show nothing, the list above the souls.
+pub fn piece(hud: &Hud, read: impl FnOnce() -> (Vec<Line>, String)) -> Option<Piece> {
+    if !hud.list && !hud.code {
+        return None;
+    }
+    let (mut lines, mut code) = read();
+    let (right, bottom) = if hud.list { (16., 150.) } else { (4., 4.) };
+    if !hud.list {
+        lines.clear();
+    }
+    if !hud.code {
+        code.clear();
+    }
+    Some(Piece {
         name: "What is on",
         place: Place::new(Along::end(right), Along::end(bottom)),
         lines,
         footer: code,
         is_kept: true,
-    }
+    })
 }
 
-/// Leaves the code of what is still on in the attached game, where it stays
-/// when nobody is there to draw it any more.
-pub(crate) fn leave(game: Game) {
+/// What is still on in the attached game.
+fn left_on(game: Game) -> (Vec<Line>, String) {
     // Some switches only say what they were at the last look.
     (veyveytool_games::lifecycle(game).update)();
     let values = Section::ALL
@@ -93,14 +104,21 @@ pub(crate) fn leave(game: Game) {
     let mut status = Status::default();
     let lines = switches(game, &values, &mut status);
     let code = (!lines.is_empty()).then(|| status.encode(game_id(game)));
+    (lines, code.flatten().unwrap_or_default())
+}
+
+/// Leaves the list or code of what is still on in the attached game, if it's
+/// wanted there. It stays when nobody is there to draw it any more.
+pub(crate) fn leave(game: Game) {
+    let hud = Huds::load().unwrap_or_default().of(game);
+    let piece = piece(&hud, || left_on(game)).filter(|piece| !piece.is_empty());
     game_overlay::leave(
         game,
-        code.flatten().map(|code| {
-            let hud = Huds::load().unwrap_or_default().of(game);
+        piece.map(|piece| {
             move |display| {
                 let mut panel = Panel::<()>::new(display);
                 panel.arrange_as(hud.places);
-                panel.show_pieces(vec![piece(code, lines, hud.list)]);
+                panel.show_pieces(vec![piece]);
                 let mut frame = Frame::new();
                 let colors = (&veyveytool_theme::Theme::default().palette()).into();
                 panel.draw(&mut frame, &colors, false);
@@ -114,6 +132,24 @@ pub(crate) fn leave(game: Game) {
 mod tests {
     use super::*;
     use crate::game::Command;
+
+    #[test]
+    fn nothing_is_shown_or_read_until_it_is_wanted() {
+        let read = || (vec![Line::new("No Death", "")], "V1-code".to_owned());
+        assert_eq!(piece(&Hud::default(), || unreachable!()), None);
+        let shown = |list, code| {
+            let hud = Hud {
+                list,
+                code,
+                ..Default::default()
+            };
+            let piece = piece(&hud, read).unwrap();
+            (piece.lines.len(), piece.footer)
+        };
+        assert_eq!(shown(false, true), (0, "V1-code".to_owned()));
+        assert_eq!(shown(true, false), (1, String::new()));
+        assert_eq!(shown(true, true), (1, "V1-code".to_owned()));
+    }
 
     /// A new switch needs a number in the code, or it would be on unseen.
     #[test]

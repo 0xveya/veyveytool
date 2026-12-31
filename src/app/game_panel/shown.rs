@@ -5,6 +5,7 @@ use super::{saves::runs::summary, *};
 mod status;
 use std::time::Duration;
 use veyveytool_core::{
+    custom::GAMES,
     game::Command,
     game_hud::{Hud, Huds, Value},
     game_panel::{
@@ -61,6 +62,7 @@ enum Act {
     ShowHits,
     ShowRun,
     ShowList,
+    ShowCode,
     ShowValue(Value),
     /// Move everything around, or back to where it was at first.
     Arrange,
@@ -330,6 +332,7 @@ fn overlay(game: Game, hud: &Hud, shows_hits: bool) -> Page<Act> {
         switch(HITS, shows_hits, Act::ShowHits),
         switch("Run", hud.run, Act::ShowRun),
         switch("List of what is on", hud.list, Act::ShowList),
+        switch("Code of what is on", hud.code, Act::ShowCode),
         Row::Title("Values".to_owned()),
     ];
     let values = Value::ALL.into_iter().filter(|value| value.is_for(game));
@@ -423,11 +426,9 @@ impl Desktop {
         }
     }
 
-    /// Everything that stays over the game. What is on always comes first and
-    /// can't be left out.
+    /// Everything that stays over the game.
     fn pieces(&self, game: Game, hud: &Hud, at: Option<(&Run, &Tally)>) -> Vec<Piece> {
-        let (lines, footer) = self.practice_status(game);
-        let on = practice_status::piece(footer, lines, hud.list);
+        let on = practice_status::piece(hud, || self.practice_status(game));
         let of_run = |is_shown: bool, lines: fn((&Run, &Tally)) -> Vec<Line>| {
             is_shown.then(|| at.map_or_else(Vec::new, lines))
         };
@@ -457,12 +458,30 @@ impl Desktop {
         ];
         let others = (others.into_iter())
             .filter_map(|(name, x, y, lines)| Some(piece(name, x, Along::start(y), lines?)));
-        std::iter::once(on).chain(others).collect()
+        on.into_iter().chain(others).collect()
+    }
+
+    /// Whether every game shows the code of what is on.
+    pub(in crate::app) fn shows_code(&self) -> bool {
+        (GAMES.into_iter()).all(|game| self.game_panel.huds.of(game).code)
+    }
+
+    pub(in crate::app) fn show_code(&mut self, is_on: bool, cx: &mut Context<Self>) {
+        for game in GAMES {
+            self.game_panel.huds.change(game, |hud| hud.code = is_on);
+        }
+        self.save_huds();
+        self.fill_panel(cx);
+        cx.notify();
     }
 
     /// Keeps what is shown over a game, and where.
     fn change_hud(&mut self, game: Game, change: impl FnOnce(&mut Hud)) {
         self.game_panel.huds.change(game, change);
+        self.save_huds();
+    }
+
+    fn save_huds(&mut self) {
         if let Err(error) = self.game_panel.huds.save() {
             self.set_status(format!("Save the game panel: {error:#}"), true);
         }
@@ -678,6 +697,7 @@ impl Desktop {
             }
             Act::ShowRun => self.change_hud(game, |hud| hud.run = !hud.run),
             Act::ShowList => self.change_hud(game, |hud| hud.list = !hud.list),
+            Act::ShowCode => self.change_hud(game, |hud| hud.code = !hud.code),
             Act::ShowValue(value) => self.change_hud(game, |hud| {
                 if !hud.values.remove(&value) {
                     hud.values.insert(value);
@@ -823,7 +843,7 @@ mod tests {
     }
 
     #[test]
-    fn the_overlay_window_has_a_switch_for_each_piece_but_what_is_on() {
+    fn the_overlay_window_has_a_switch_for_each_piece() {
         let mut hud = Hud::default();
         hud.values.insert(Value::Position);
         let page = overlay(Game::DarkSouls3, &hud, true);
@@ -834,7 +854,7 @@ mod tests {
             })
             .collect();
         assert_eq!(on, ["Hits", "Position"]);
-        assert!(!labels(&page).contains(&"What is on"));
+        assert!(labels(&page).contains(&"Code of what is on"));
         assert!(!labels(&page).contains(&"Target posture"));
     }
 }

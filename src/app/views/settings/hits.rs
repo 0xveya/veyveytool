@@ -27,7 +27,24 @@ impl Desktop {
         let closed = SettingsSection::new("While it's closed")
             .setting(corner, self.hit_switch(corner, |to| &mut to.in_game, cx))
             .kept("hits.in-game");
+        #[cfg(feature = "overlay")]
+        let closed = self.code_setting(closed, cx);
         vec![hotkeys.alias("Game panel"), closed]
+    }
+
+    /// The code that says which practice changes are on, in every game at once.
+    /// The panel has a switch for each game.
+    #[cfg(feature = "overlay")]
+    fn code_setting(&self, section: SettingsSection, cx: &Context<Self>) -> SettingsSection {
+        use veyveytool_core::{custom::GAMES, route::game_id};
+        let name = "Code of what is on";
+        let is_on = self.shows_code();
+        let switch = scale::switch("setting-status-code")
+            .accessibility_label(name)
+            .checked(is_on)
+            .on_click(cx.listener(move |this, _, _, cx| this.show_code(!is_on, cx)));
+        let paths = GAMES.map(|game| format!("game-panel.{}.code", game_id(game)));
+        (paths.iter()).fold(section.setting(name, switch), |row, path| row.kept(path))
     }
 
     fn hit_switch(

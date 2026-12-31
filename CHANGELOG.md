@@ -4,6 +4,15 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.7.16 — 2026-12-31
+
+### Changed
+
+- The code that says which practice changes are on is no longer shown in the
+  game by itself. Switch on "Code of what is on" in Settings → Game panel to get
+  it back, or in the Overlay window of the panel for one game. The list of names
+  there now works without the code.
+
 ## 0.7.15 — 2026-12-31
 
 ### Added

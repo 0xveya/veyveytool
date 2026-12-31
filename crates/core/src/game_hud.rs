@@ -111,8 +111,10 @@ pub type Places = toml::Table;
 pub struct Hud {
     /// Show the splits around the one the run is at.
     pub run: bool,
-    /// Name what is on, and not only its code.
+    /// Name the practice changes and viewers that are on.
     pub list: bool,
+    /// Say them as a short code that `veyveytool decode` reads.
+    pub code: bool,
     pub values: BTreeSet<Value>,
     #[serde(flatten)]
     #[cfg_attr(not(feature = "overlay"), schemars(skip))]
@@ -171,7 +173,7 @@ values = ["play-time"]
         let huds: Huds = toml::from_str(text).unwrap();
         let ring = huds.of(Game::EldenRing);
         assert!(ring.run && ring.values.contains(&Value::TargetPoise));
-        assert!(!huds.of(Game::DarkSouls3).run && !ring.list);
+        assert!(!huds.of(Game::DarkSouls3).run && !ring.list && !ring.code);
         assert_eq!(huds.of(Game::DarkSouls1), Hud::default());
         let again: Huds = toml::from_str(&toml::to_string(&huds).unwrap()).unwrap();
         assert_eq!(again, huds);

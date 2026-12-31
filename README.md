@@ -175,10 +175,12 @@ the same commands as `veyveytool unpack` without the desktop app.
 
 ### Which cheats are on
 
-While a cheat is on, the game shows a small code in its bottom right corner. It
-stays there when you close the app, and it can't be turned off. While the app is
-attached, the code also says which viewers, like the poise viewer, are in view,
-in the background or minimized.
+The game can show a small code in its bottom right corner that says which cheats
+are on. It's off until you switch on `Code of what is on` in Settings → Game
+panel, or for one game in the Overlay window of the panel (`Right Shift`). The
+code stays there when you close the app. While the app is attached, it also says
+which viewers, like the poise viewer, are in view, in the background or
+minimized.
 
 ![Dark Souls Remastered with the code V1-ADhBe8wC7vzc in the bottom right corner](assets/status-code.webp)
 
@@ -199,8 +201,8 @@ O and 0, and a code with another typo is refused. It only tells what was on at
 that moment, and it doesn't prove that a screenshot is real.
 [How the code is made](crates/status-code/README.md)
 
-To see the names in the game instead of only the code, press `Right Shift` and
-switch on `List of what is on` in the Overlay window. `Arrange` there moves it.
+To see the names in the game, press `Right Shift` and switch on `List of what is
+on` in the Overlay window. `Arrange` there moves it.
 
 ### Command line
 
