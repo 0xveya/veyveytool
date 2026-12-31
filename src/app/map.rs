@@ -12,7 +12,6 @@ mod places;
 
 use super::widgets::card_title;
 use super::*;
-use gpui::component::menu::DropdownMenu as _;
 use std::{cell::Cell, collections::BTreeSet, rc::Rc};
 use veyveytool_core::maps::{
     self, AnnotationTarget, GameEdition, MapPack, MarkerIcon, ProgressState, instances::Instances,

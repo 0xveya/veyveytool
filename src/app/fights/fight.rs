@@ -1,6 +1,5 @@
 //! One recorded fight from start to end.
 use super::*;
-use gpui::component::menu::DropdownMenu as _;
 use strats::Spot;
 use veyveytool_core::fights::{
     book::{Moment, What},
@@ -136,33 +135,20 @@ impl Desktop {
             Mode::Attempt => ("Count as practice", Mode::Practice),
             Mode::Practice => ("Count as an attempt", Mode::Attempt),
         };
-        let desktop = cx.entity();
-        let entry = entry.clone();
-        Some(
-            Button::new("fight-menu")
-                .ghost()
-                .xsmall()
-                .icon(icon("more").size(dp(16.)))
-                .accessibility_label("Change this fight")
-                .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
-                    let mut menu = menu.item(Desktop::menu_action(
-                        &desktop,
-                        text,
-                        Action::Fights(Edit::SetMode(id, mode)),
-                    ));
-                    let moves = desktop.read(cx).category_moves(&entry, &desktop);
-                    if !moves.is_empty() {
-                        menu = menu.separator().label("Move to");
-                        menu = moves.into_iter().fold(menu, |menu, one| menu.item(one));
-                    }
-                    menu.separator().item(Desktop::menu_action(
-                        &desktop,
-                        "Delete…",
-                        Action::Fights(Edit::Ask(Deletion::Fight { id, number })),
-                    ))
-                })
-                .into_any_element(),
-        )
+        let mut choices = vec![Choice::new(text, Action::Fights(Edit::SetMode(id, mode)))];
+        let moves = self.category_moves(entry);
+        if !moves.is_empty() {
+            choices.extend([Choice::Line, Choice::Heading("Move to".into())]);
+            choices.extend(moves);
+        }
+        let ask = Action::Fights(Edit::Ask(Deletion::Fight { id, number }));
+        choices.extend([Choice::Line, Choice::new("Delete…", ask)]);
+        let button = Button::new("fight-menu")
+            .ghost()
+            .xsmall()
+            .icon(icon("more").size(dp(16.)))
+            .accessibility_label("Change this fight");
+        Some(Self::menu_with(button, Anchor::TopRight, choices, cx))
     }
 
     /// What the attacks without an act are called, by the places of their moments.

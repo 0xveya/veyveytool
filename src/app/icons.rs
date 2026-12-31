@@ -67,7 +67,13 @@ pub(super) fn run(key: &str) -> Thing {
     Thing::new("run", key)
 }
 
-/// The menu entry that changes an icon.
+/// The row of a button's menu that changes an icon.
+pub(super) fn change(thing: Thing) -> super::choices::Choice {
+    let action = Action::ChangeIcon(Rc::new([thing]));
+    super::choices::Choice::new("Change icon…", action)
+}
+
+/// [`change`] for the menu of a right click.
 pub(super) fn change_icon(desktop: &Entity<Desktop>, thing: Thing) -> PopupMenuItem {
     Desktop::menu_action(
         desktop,

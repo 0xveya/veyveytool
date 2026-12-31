@@ -1,6 +1,5 @@
 //! Chooses whose attacks are listed, and from which part of the fights.
 use super::*;
-use gpui::component::menu::DropdownMenu as _;
 
 /// About how wide the header of the pane is without the names of the bosses and
 /// phases, how wide a letter of those is, and what a button has around its name.
@@ -181,20 +180,16 @@ impl Desktop {
         let choices: Vec<(String, bool, Edit)> = choices.into_iter().collect();
         let current = choices.iter().find(|(_, on, _)| *on);
         let current = current.map_or(String::new(), |(name, ..)| name.clone());
-        let desktop = cx.entity();
-        Button::new(id)
+        let button = Button::new(id)
             .ghost()
             .xsmall()
             .label(current.clone())
-            .accessibility_label(format!("{what}: {current}"))
-            .dropdown_caret(true)
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                choices.iter().fold(menu, |menu, (name, on, edit)| {
-                    let action = Action::Fights(edit.clone());
-                    menu.item(Desktop::menu_action(&desktop, name.clone(), action).checked(*on))
-                })
-            })
-            .into_any_element()
+            .accessibility_label(format!("{what}: {current}"));
+        let choices = choices.into_iter().map(|(name, on, edit)| {
+            let action = Action::Fights(edit);
+            Choice::new(name, action).checked(on)
+        });
+        Self::choose_with(button, Anchor::TopRight, choices.collect(), cx)
     }
 }
 

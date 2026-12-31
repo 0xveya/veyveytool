@@ -1,6 +1,5 @@
 //! Switching recording on and off, how it goes, and deleting recordings.
 use super::*;
-use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
 use std::{
     sync::mpsc::{SyncSender, sync_channel},
     time::Duration,
@@ -230,7 +229,6 @@ impl Desktop {
     fn fights_storage_menu(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let book = self.fights.book.clone()?;
         let boss = book.boss.clone()?;
-        let desktop = cx.entity();
         let now = jiff::Timestamp::now().as_millisecond();
         let is_old = move |entry: &&Entry| now - entry.began_at > OLD * 86_400_000;
         let everything = Deletion::Boss {
@@ -269,41 +267,25 @@ impl Desktop {
         // From the least to the most.
         choices.splice(1..1, in_shown);
         let (total, moved) = book.size;
-        Some(
-            Button::new("fights-storage")
-                .ghost()
-                .icon(icon("more"))
-                .accessibility_label("Recordings on disk")
-                .tooltip("Recordings on disk")
-                .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
-                    menu = menu
-                        .item(
-                            PopupMenuItem::new(if moved > 0 {
-                                format!(
-                                    "All recordings: {}, {} of it movement",
-                                    size(total),
-                                    size(moved)
-                                )
-                            } else {
-                                format!("All recordings: {}", size(total))
-                            })
-                            .disabled(true),
-                        )
-                        .separator();
-                    for (text, deletion) in &choices {
-                        menu = menu.item(match deletion {
-                            Some(deletion) => Desktop::menu_action(
-                                &desktop,
-                                text.clone(),
-                                Action::Fights(Edit::Ask(deletion.clone())),
-                            ),
-                            None => PopupMenuItem::new(text.clone()).disabled(true),
-                        });
-                    }
-                    menu
-                })
-                .into_any_element(),
-        )
+        let all = match moved {
+            0 => format!("All recordings: {}", size(total)),
+            _ => format!(
+                "All recordings: {}, {} of it movement",
+                size(total),
+                size(moved)
+            ),
+        };
+        let mut rows = vec![Choice::Heading(all), Choice::Line];
+        rows.extend(choices.into_iter().map(|(text, deletion)| match deletion {
+            Some(deletion) => Choice::new(text, Action::Fights(Edit::Ask(deletion))),
+            None => Choice::new(text, Action::ClosePalette).disabled(true),
+        }));
+        let button = Button::new("fights-storage")
+            .ghost()
+            .icon(icon("more"))
+            .accessibility_label("Recordings on disk")
+            .tooltip("Recordings on disk");
+        Some(Self::menu_with(button, Anchor::TopRight, rows, cx))
     }
 
     /// What needs an answer or attention, above the panes.

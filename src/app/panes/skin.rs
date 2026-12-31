@@ -1,9 +1,6 @@
 //! Dark Souls Remastered skin color rows in Utility.
 use super::*;
-use gpui::component::{
-    color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState},
-    menu::DropdownMenu as _,
-};
+use gpui::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
 use veyveytool_core::looks::Look;
 use veyveytool_core::{
     ds1_practice::Action as Practice,
@@ -109,7 +106,6 @@ impl Desktop {
         let ready = selected && self.ready() && self.snapshot.ds1_ready;
         // A palette replaces the hue and vividness choices.
         let any_color = selected && settings.palette.is_empty();
-        let desktop = cx.entity();
 
         let picker = ready.then(|| self.skin_picker(window, cx));
         let button = |this: &Self, id: &'static str, text: &'static str, tip, action, enabled| {
@@ -186,29 +182,27 @@ impl Desktop {
                 .join(", "),
             count => format!("{count} selected"),
         };
+        let button = Button::new("skin-hues")
+            .small()
+            .label(hue_text.clone())
+            .accessibility_label(format!("Hues: {hue_text}"));
+        let mut choices = vec![
+            Choice::new("Any", skin(Skin::AnyHue)).checked(hues.is_empty()),
+            Choice::Line,
+        ];
+        choices.extend(Hue::ALL.map(|hue| {
+            Choice::new(hue.label(), skin(Skin::ToggleHue(hue))).checked(hues.contains(&hue))
+        }));
         let hue_row = setting(
             "Hues",
-            Button::new("skin-hues")
-                .small()
-                .label(hue_text.clone())
-                .accessibility_label(format!("Hues: {hue_text}"))
-                .dropdown_caret(true)
-                .disabled(!any_color)
-                .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                    let mut menu = menu
-                        .item(
-                            Desktop::menu_action(&desktop, "Any", skin(Skin::AnyHue))
-                                .checked(hues.is_empty()),
-                        )
-                        .separator();
-                    for hue in Hue::ALL {
-                        menu = menu.item(
-                            Desktop::menu_action(&desktop, hue.label(), skin(Skin::ToggleHue(hue)))
-                                .checked(hues.contains(&hue)),
-                        );
-                    }
-                    menu
-                }),
+            if any_color {
+                Self::choose_with(button, Anchor::TopRight, choices, cx)
+            } else {
+                button
+                    .dropdown_caret(true)
+                    .disabled(true)
+                    .into_any_element()
+            },
         );
 
         let mut palette = row().flex_wrap().justify_end().gap_1();

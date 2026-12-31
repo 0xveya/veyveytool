@@ -64,6 +64,8 @@ since your build.
   instead of repeating it beside every entry. Click a heading to fold it.
 - The hit counter in OBS is only as wide as its text, whatever size the browser
   source has. Choose "Full width" for the old look; the Bar still fills it.
+- Every dropdown scrolls when it's long, and opens as a search if you hold Shift
+  while you click it.
 
 ### Fixed
 

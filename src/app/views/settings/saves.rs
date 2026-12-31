@@ -211,20 +211,14 @@ impl Desktop {
         choices: Vec<(&'static str, bool, Action)>,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
-        let desktop = cx.entity();
         let chosen = (choices.iter().find(|(_, chosen, _)| *chosen)).map_or("", |(name, ..)| name);
-        Button::new(id)
+        let button = Button::new(id)
             .small()
             .label(chosen)
-            .accessibility_label(format!("{name}: {chosen}"))
-            .dropdown_caret(true)
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
-                for (name, chosen, action) in &choices {
-                    menu = menu
-                        .item(Self::menu_action(&desktop, *name, action.clone()).checked(*chosen));
-                }
-                menu
-            })
+            .accessibility_label(format!("{name}: {chosen}"));
+        let choices = (choices.into_iter())
+            .map(|(name, is_chosen, action)| Choice::new(name, action).checked(is_chosen));
+        Self::choose_with(button, Anchor::TopRight, choices.collect(), cx)
     }
 
     fn shared_settings(&self, cx: &Context<Self>) -> SettingsSection {

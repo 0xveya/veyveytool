@@ -3,7 +3,6 @@
 use super::view::counted;
 use super::*;
 use crate::import::Found;
-use gpui::component::menu::DropdownMenu as _;
 use std::collections::BTreeSet;
 use veyveytool_saves::{games::KNOWN, import::Space};
 use widgets::card_title;
@@ -360,8 +359,7 @@ impl Desktop {
         source: &Source,
         enabled: bool,
         cx: &Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let desktop = cx.entity();
+    ) -> AnyElement {
         let mut names: Vec<String> = Vec::new();
         if source.fits.is_empty() {
             names.extend(self.saves.view.games.iter().map(|game| game.name.clone()));
@@ -377,24 +375,21 @@ impl Desktop {
                 names.push(known.name.to_owned());
             }
         }
-        let id = source.id.clone();
-        Button::new(SharedString::from(format!("saves-offer-game-{index}")))
+        let button = Button::new(SharedString::from(format!("saves-offer-game-{index}")))
             .small()
             .label("Choose game")
-            .primary()
-            .disabled(!enabled)
-            .dropdown_caret(true)
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
-                for name in &names {
-                    let action = ImportAction::Game(id.clone(), name.clone());
-                    menu = menu.item(Self::menu_action(
-                        &desktop,
-                        name.clone(),
-                        Action::Saves(SavesAction::Import(action)),
-                    ));
-                }
-                menu
-            })
+            .primary();
+        if !enabled {
+            return button
+                .dropdown_caret(true)
+                .disabled(true)
+                .into_any_element();
+        }
+        let choices = names.into_iter().map(|name| {
+            let action = ImportAction::Game(source.id.clone(), name.clone());
+            Choice::new(name, Action::Saves(SavesAction::Import(action)))
+        });
+        Self::choose_with(button, Anchor::TopRight, choices.collect(), cx)
     }
 
     /// Which of several Steam accounts' saves is the one in use.
@@ -404,30 +399,19 @@ impl Desktop {
         source: &Source,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
-        let desktop = cx.entity();
         let chosen = source.save_file.clone().unwrap_or_default();
-        let (id, accounts) = (source.id.clone(), source.accounts.clone());
-        Button::new(SharedString::from(format!("saves-offer-account-{index}")))
+        let button = Button::new(SharedString::from(format!("saves-offer-account-{index}")))
             .small()
             .ghost()
             .label(account(&chosen))
             .accessibility_label(format!("Steam account: {}", account(&chosen)))
-            .tooltip(format!("Saves are loaded to {}", chosen.display()))
-            .dropdown_caret(true)
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
-                for file in &accounts {
-                    let action = ImportAction::Account(id.clone(), file.clone());
-                    menu = menu.item(
-                        Self::menu_action(
-                            &desktop,
-                            account(file),
-                            Action::Saves(SavesAction::Import(action)),
-                        )
-                        .checked(*file == chosen),
-                    );
-                }
-                menu
-            })
+            .tooltip(format!("Saves are loaded to {}", chosen.display()));
+        let choices = source.accounts.iter().map(|file| {
+            let action = ImportAction::Account(source.id.clone(), file.clone());
+            Choice::new(account(file), Action::Saves(SavesAction::Import(action)))
+                .checked(*file == chosen)
+        });
+        Self::choose_with(button, Anchor::TopRight, choices.collect(), cx)
     }
 }
 

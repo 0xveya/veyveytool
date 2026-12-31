@@ -190,27 +190,18 @@ impl Desktop {
     }
 
     fn map_trail_menu(&self, game: Game, show_trail: bool, cx: &Context<Self>) -> AnyElement {
-        let desktop = cx.entity();
-        Button::new("map-trail")
+        let button = Button::new("map-trail")
             .small()
             .ghost()
             .label("Trail")
             .selected(show_trail)
-            .tooltip("Show where you walked this session")
-            .dropdown_caret(true)
-            .dropdown_menu(move |menu, _, _| {
-                menu.item(Desktop::menu_action(
-                    &desktop,
-                    "Show or hide trail",
-                    Action::Map(MapAction::Trail(game)),
-                ))
-                .item(Desktop::menu_action(
-                    &desktop,
-                    "Clear trail",
-                    Action::Map(MapAction::ClearTrail(game)),
-                ))
-            })
-            .into_any_element()
+            .tooltip("Show where you walked this session");
+        let item = |text, action| Choice::new(text, Action::Map(action));
+        let choices = vec![
+            item("Show or hide trail", MapAction::Trail(game)),
+            item("Clear trail", MapAction::ClearTrail(game)),
+        ];
+        Self::choose_with(button, Anchor::TopLeft, choices, cx)
     }
 
     fn map_instance_menu(

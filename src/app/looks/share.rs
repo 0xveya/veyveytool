@@ -49,23 +49,21 @@ fn file_name(name: &str) -> String {
 }
 
 pub(super) fn share_menu(cx: &Context<Desktop>) -> impl IntoElement + use<> {
-    let desktop = cx.entity();
-    Button::new("look-share")
+    let item = |name, edit| MenuRow::new(name, Action::Looks(edit));
+    let choices = vec![
+        item("Import from file", Edit::ImportFile),
+        item("Paste from clipboard", Edit::PasteText),
+        MenuRow::Line,
+        item("Export to file", Edit::ExportFile),
+        item("Copy share code", Edit::CopyText),
+    ];
+    let button = Button::new("look-share")
         .ghost()
         .small()
         .icon(icon("more"))
         .tooltip("Import and export")
-        .accessibility_label("Import and export")
-        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-            let item = |name: &'static str, edit| {
-                Desktop::menu_action(&desktop, name, Action::Looks(edit))
-            };
-            menu.item(item("Import from file", Edit::ImportFile))
-                .item(item("Paste from clipboard", Edit::PasteText))
-                .separator()
-                .item(item("Export to file", Edit::ExportFile))
-                .item(item("Copy share code", Edit::CopyText))
-        })
+        .accessibility_label("Import and export");
+    Desktop::menu_with(button, Anchor::TopRight, choices, cx)
 }
 
 impl Desktop {

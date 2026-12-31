@@ -19,7 +19,6 @@ mod viewport;
 
 use super::*;
 use cuts::HeightCuts;
-use gpui::component::menu::DropdownMenu as _;
 use picker::MapPicker;
 use render::MapRenderer;
 use selection::region_title;
