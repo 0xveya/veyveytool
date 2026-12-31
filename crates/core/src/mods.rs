@@ -229,13 +229,13 @@ pub fn unpacked_dir() -> Result<PathBuf> {
         .join("mods-unpacked"))
 }
 
-/// Scan nearby game folders and `~/Downloads` for ready-to-use mod folders
+/// Scan nearby game folders, `~/Mods` and `~/Downloads` for ready-to-use mod folders
 /// across all discovered games.
 pub fn scan_suggestions(
     steam: &SteamDiscovery,
     config: &ModsConfig,
 ) -> BTreeMap<LaunchGame, Vec<ModSuggestion>> {
-    let downloads = dirs::download_dir();
+    let (home, downloads) = (dirs::home_dir(), dirs::download_dir());
     let unpacked = unpacked_dir().ok();
     let mut out = BTreeMap::new();
     for game in LaunchGame::ALL {
@@ -249,7 +249,13 @@ pub fn scan_suggestions(
             .flat_map(|s| [Some(s.root_dir.clone()), s.source.clone()])
             .flatten()
             .collect();
-        let mut found = discover_suggestions(game, game_dir, downloads.as_deref(), &saved_roots);
+        let mut found = discover_suggestions(
+            game,
+            game_dir,
+            home.as_deref(),
+            downloads.as_deref(),
+            &saved_roots,
+        );
         // An archive that was picked before is in the list by its folder.
         found.retain(|s| {
             let folder = unpacked

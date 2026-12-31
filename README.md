@@ -114,8 +114,9 @@ Anti-Cheat; with it, veyveytool never attaches.
 ### Play with mods
 
 1. Click the arrow next to `Start` and open the list next to `Mods`.
-2. Pick a mod. Those next to the game and in your Downloads are already in the
-   list; for any other, `Choose folder…` or drop it onto the window.
+2. Pick a mod. Those next to the game, in your Downloads and in a `Mods` folder
+   in your home folder are already in the list; for any other, `Choose folder…`
+   or drop it onto the window.
 3. Press `Start`.
 
 ![On the left the list of mods under Start, on the right the picked one: three mods in their order, a note that some change the same files, and the switch for the own save file](assets/mods.webp)
