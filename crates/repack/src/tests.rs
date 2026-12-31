@@ -22,6 +22,7 @@ fn sample_tpf() -> Vec<u8> {
         platform: 0,
         flag2: 3,
         encoding: 1,
+        pre_data_pad: 0,
         textures: vec![TpfTexture {
             name: "hero_a".into(),
             format: 10,
@@ -39,6 +40,7 @@ fn sample_fmg() -> Vec<u8> {
     Fmg {
         version: 2,
         big_endian: false,
+        trailing_zeros: 0,
         entries: vec![
             FmgEntry {
                 id: 1000,
@@ -100,6 +102,7 @@ fn browses_nested_binder_and_previews_texture_without_unpacking() {
             extended: 4,
             unk0f: 0,
             unk18: 0,
+            data_alignment: 16,
         },
         entries: vec![BinderEntryFull {
             id: 100,
@@ -151,6 +154,12 @@ fn opens_and_repacks_nested_binder_fmg_param_tpf_byte_identically() {
             format2e: 0,
             paramdef_format_version: 1,
             row_size: 4,
+            strings_offset_is_eof: false,
+            strings_offset_align: 0,
+            pre_data_pad: 0,
+            dedup_names: false,
+            trailing_hex: String::new(),
+            strings_offset_override: None,
         },
         rows: vec![ParamRow {
             id: 1,
@@ -176,6 +185,7 @@ fn opens_and_repacks_nested_binder_fmg_param_tpf_byte_identically() {
             extended: 4,
             unk0f: 0,
             unk18: 0,
+            data_alignment: 16,
         },
         entries: vec![
             BinderEntryFull {
@@ -409,6 +419,7 @@ fn opens_and_repacks_split_bxf3_and_refuses_game_dir_write() {
             extended: 0,
             unk0f: 0,
             unk18: 0,
+            data_alignment: 16,
         },
         entries: vec![BinderEntryFull {
             id: 0,
@@ -464,4 +475,225 @@ fn opens_and_repacks_split_bxf3_and_refuses_game_dir_write() {
     .unwrap();
     assert_eq!(fs::read(packed.join("map.tpfbhd")).unwrap(), hdr);
     assert_eq!(fs::read(packed.join("map.tpfbdt")).unwrap(), body);
+}
+
+#[test]
+fn repacks_witchy_named_flags_root_and_yabber_nested_bxf3() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out");
+
+    // Real WitchyBND 2.12 style: named <format>, <flags>Flag1</flags>, binder-level <root>.
+    let witchy = dir.path().join("c5369-chrbnd-dcx");
+    fs::create_dir_all(&witchy).unwrap();
+    fs::write(witchy.join("c5369.flver"), b"flver-data").unwrap();
+    fs::write(
+        witchy.join("_witchy-bnd3.xml"),
+        r#"<?xml version="1.0" encoding="utf-8"?>
+<bnd3>
+  <filename>c5369.chrbnd.dcx</filename>
+  <compression>DCX_DFLT_10000_24_9</compression>
+  <version>07D7R6</version>
+  <format>IDs, Names1, Names2, Compression</format>
+  <bigendian>False</bigendian>
+  <bitbigendian>False</bitbigendian>
+  <unk18>0</unk18>
+  <root>N:\FRPG\data\INTERROOT_x64\chr\c5369</root>
+  <files>
+    <file>
+      <flags>Flag1</flags>
+      <id>200</id>
+      <path>c5369.flver</path>
+    </file>
+  </files>
+</bnd3>"#,
+    )
+    .unwrap();
+    let rep = pack_path(
+        &witchy,
+        &PackOptions {
+            output: Some(out.clone()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(rep.packed, 1);
+    let parsed = bnd::read_full(&fs::read(out.join("c5369.chrbnd.dcx")).unwrap()).unwrap();
+    assert_eq!(parsed.meta.raw_format, 0x74);
+    assert_eq!(
+        parsed.entries[0].name,
+        r"N:\FRPG\data\INTERROOT_x64\chr\c5369\c5369.flver"
+    );
+    assert_eq!(parsed.entries[0].flags, 0x02);
+
+    // Real Yabber 1.3.1 style: nested <bhd>/<bdt> elements in _yabber-bxf3.xml.
+    let yabber = dir.path().join("env-tpfbhd");
+    fs::create_dir_all(&yabber).unwrap();
+    fs::write(yabber.join("tile0.tpf.dcx"), b"tile-bytes").unwrap();
+    fs::write(
+        yabber.join("_yabber-bxf3.xml"),
+        r#"<?xml version="1.0" encoding="utf-8"?>
+<bxf3>
+  <bhd>
+    <filename>env.tpfbhd</filename>
+    <timestamp>07D7R6</timestamp>
+  </bhd>
+  <bdt>
+    <filename>env.tpfbdt</filename>
+    <timestamp>07D7R6</timestamp>
+  </bdt>
+  <files>
+    <file>
+      <flags>0x40</flags>
+      <id>0</id>
+      <root>\</root>
+      <path>tile0.tpf.dcx</path>
+    </file>
+  </files>
+</bxf3>"#,
+    )
+    .unwrap();
+    let rep2 = pack_path(
+        &yabber,
+        &PackOptions {
+            output: Some(out.clone()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(rep2.outputs.len(), 2);
+    let parsed_bxf = bnd::read_split_full(
+        &fs::read(out.join("env.tpfbhd")).unwrap(),
+        &fs::read(out.join("env.tpfbdt")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(parsed_bxf.entries[0].name, r"\tile0.tpf.dcx");
+    assert_eq!(parsed_bxf.entries[0].data, b"tile-bytes");
+}
+
+#[test]
+fn preserves_ds2_alignment_empty_entries_tpf_gap_fmg_pad_and_param_dedup() {
+    // 1. DS2 512-byte BND4 with empty first entry + Japanese UTF-16 entry names.
+    let bnd4 = Binder {
+        meta: BinderMeta {
+            kind: BinderKind::Bnd4,
+            version: "07D7R6".into(),
+            raw_format: 0x74,
+            big_endian: false,
+            bit_big_endian: false,
+            unicode: true,
+            flag1: false,
+            flag2: false,
+            extended: 4,
+            unk0f: 0,
+            unk18: 0,
+            data_alignment: 512,
+        },
+        entries: vec![
+            BinderEntryFull {
+                id: 0,
+                name: r"N:\FDP\msg\アイテム名.fmg".into(),
+                flags: 0x02,
+                data: Vec::new(),
+                uncompressed_size: Some(0),
+            },
+            BinderEntryFull {
+                id: 1,
+                name: r"N:\FDP\msg\会話.fmg".into(),
+                flags: 0x02,
+                data: b"payload".to_vec(),
+                uncompressed_size: Some(7),
+            },
+        ],
+    };
+    let raw = write_full(&bnd4).unwrap();
+    let parsed = bnd::read_full(&raw).unwrap();
+    assert_eq!(parsed.meta.data_alignment, 512);
+    assert_eq!(write_full(&parsed).unwrap(), raw);
+
+    // 2. DSR TPF with pre_data_pad and mipmaps = 0.
+    let tpf = Tpf {
+        platform: 0,
+        flag2: 3,
+        encoding: 2,
+        pre_data_pad: 16,
+        textures: vec![TpfTexture {
+            name: "dsr_tex".into(),
+            format: 1,
+            tex_type: 0,
+            mipmaps: 0,
+            flags1: 0,
+            float_struct: None,
+            data: sample_dds(),
+        }],
+    };
+    let tpf_raw = write_tpf(&tpf).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let rep = open_bytes(
+        "dsr.tpf",
+        &tpf_raw,
+        None,
+        &dir.path().join("open"),
+        &OpenOptions::default(),
+    )
+    .unwrap();
+    let packed = pack_path(
+        &rep.outputs[0],
+        &PackOptions {
+            output: Some(dir.path().join("pack")),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(fs::read(&packed.outputs[0]).unwrap(), tpf_raw);
+
+    // 3. FMG with trailing zero padding.
+    let fmg_raw = Fmg {
+        version: 2,
+        big_endian: false,
+        trailing_zeros: 6,
+        entries: vec![FmgEntry {
+            id: 10,
+            text: Some("Bonfire".into()),
+        }],
+    }
+    .write();
+    assert_eq!(Fmg::parse(&fmg_raw).unwrap().write(), fmg_raw);
+
+    // 4. PARAM with deduplicated empty names, trailing hex, and aligned strings_offset.
+    let param = ParamTable {
+        meta: ParamMeta {
+            param_type: "SP_EFFECT_PARAM_ST".into(),
+            param_type_pad: 0,
+            unk06: 0,
+            paramdef_data_version: 4,
+            big_endian: false,
+            format2d: 0x85,
+            format2e: 0x07,
+            paramdef_format_version: 0,
+            row_size: 4,
+            strings_offset_is_eof: false,
+            strings_offset_align: 0,
+            pre_data_pad: 0,
+            dedup_names: true,
+            trailing_hex: "0000".into(),
+            strings_offset_override: None,
+        },
+        rows: vec![
+            ParamRow {
+                id: 1,
+                name: Some(String::new()),
+                data: vec![1, 2, 3, 4],
+            },
+            ParamRow {
+                id: 2,
+                name: Some(String::new()),
+                data: vec![5, 6, 7, 8],
+            },
+        ],
+    };
+    let param_raw = param.write().unwrap();
+    assert_eq!(
+        ParamTable::parse(&param_raw).unwrap().write().unwrap(),
+        param_raw
+    );
 }

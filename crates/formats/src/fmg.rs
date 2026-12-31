@@ -20,6 +20,8 @@ pub struct Fmg {
     /// Format version: `0` (DeS), `1` (DS1/DSR/DS2), `2` (DS3/Sekiro/ER/AC6).
     pub version: u8,
     pub big_endian: bool,
+    /// Trailing zero padding bytes after the last string in the original file.
+    pub trailing_zeros: usize,
     pub entries: Vec<FmgEntry>,
 }
 
@@ -83,6 +85,7 @@ fn parse_raw(data: &[u8]) -> Result<Fmg> {
     }
 
     let mut entries = Vec::with_capacity(string_count);
+    let mut strings_end = offsets_at + string_count * offset_stride;
     for (offset_index, first_id, last_id) in groups {
         let count = (last_id as i64 - first_id as i64 + 1) as usize;
         ensure!(
@@ -99,7 +102,10 @@ fn parse_raw(data: &[u8]) -> Result<Fmg> {
             let text = if str_off == 0 {
                 None
             } else {
-                Some(r.utf16_at(str_off)?)
+                let s = r.utf16_at(str_off)?;
+                let byte_len = (s.encode_utf16().count() + 1) * 2;
+                strings_end = strings_end.max(str_off + byte_len);
+                Some(s)
             };
             entries.push(FmgEntry {
                 id: first_id + i as i32,
@@ -107,10 +113,17 @@ fn parse_raw(data: &[u8]) -> Result<Fmg> {
             });
         }
     }
+    let trailing_zeros = if strings_end <= data.len() && data[strings_end..].iter().all(|&b| b == 0)
+    {
+        data.len() - strings_end
+    } else {
+        0
+    };
 
     Ok(Fmg {
         version,
         big_endian,
+        trailing_zeros,
         entries,
     })
 }
@@ -219,7 +232,9 @@ fn write_raw(fmg: &Fmg) -> Vec<u8> {
     }
 
     out.extend_from_slice(&strings_buf);
-    // Version 2 pads to 4 bytes at EOF when strings are present? Verified against DS3/ER files.
+    if fmg.trailing_zeros > 0 {
+        out.resize(out.len() + fmg.trailing_zeros, 0);
+    }
     let len = out.len() as u32;
     let size_bytes = if be {
         len.to_be_bytes()
@@ -240,6 +255,7 @@ mod tests {
             let fmg = Fmg {
                 version,
                 big_endian,
+                trailing_zeros: 0,
                 entries: vec![
                     FmgEntry {
                         id: 100,

@@ -21,6 +21,34 @@ pub struct ParamMeta {
     pub format2e: u8,
     pub paramdef_format_version: u8,
     pub row_size: usize,
+    /// Older DS1 DrawParam files write total file size in header `0x00..0x04`
+    /// instead of the start offset of the row-name string table.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub strings_offset_is_eof: bool,
+    /// Alignment applied to header `strings_offset` (`0x00..0x04`) when rounded up (e.g. `16` in DS1 GameParam).
+    #[serde(default, skip_serializing_if = "is_zero_usize")]
+    pub strings_offset_align: usize,
+    /// Extra zero bytes between the row pointer table and row data (`0` normally).
+    #[serde(default, skip_serializing_if = "is_zero_usize")]
+    pub pre_data_pad: usize,
+    /// Deduplicate identical row names in the string table (used by DS2/DS3/ER).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub dedup_names: bool,
+    /// Trailing padding bytes after the string table (hex-encoded; empty when none).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub trailing_hex: String,
+    /// Original header `strings_offset` when it differs from the computed string start
+    /// (e.g. merged/stripped params whose header retained an unadjusted offset).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strings_offset_override: Option<u32>,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+fn is_zero_usize(v: &usize) -> bool {
+    *v == 0
 }
 
 /// One row of a [`ParamTable`].
@@ -115,7 +143,24 @@ fn parse_raw(data: &[u8]) -> Result<ParamTable> {
     }
 
     let row_size = compute_row_size(data, &entries, strings_offset, offset_param_type, &r)?;
+    let pre_data_pad = entries
+        .first()
+        .map_or(0, |&(_, first, _)| first.saturating_sub(table_end));
+    let data_end = entries
+        .last()
+        .map_or(table_end + pre_data_pad, |&(_, last, _)| last + row_size);
+
     let mut rows = Vec::with_capacity(count);
+    let mut min_name_off = usize::MAX;
+    let mut strings_end = if offset_param_type {
+        let off = r.u64_at(0x10)? as usize;
+        let raw = r.cstr_bytes_at(off)?;
+        (off + raw.len() + 1).max(data_end)
+    } else {
+        data_end
+    };
+    let mut seen_name_offs = rustc_hash::FxHashSet::default();
+    let mut dedup_names = false;
     for (id, data_off, name_off) in entries {
         let end = data_off
             .checked_add(row_size)
@@ -123,15 +168,23 @@ fn parse_raw(data: &[u8]) -> Result<ParamTable> {
             .with_context(|| format!("PARAM row {id} data past EOF"))?;
         let name = if name_off == 0 {
             None
-        } else if unicode {
-            let bytes = data
-                .get(name_off..)
-                .with_context(|| format!("PARAM row {id} name offset {name_off:#x} OOB"))?;
-            let nul = find_utf16_nul(bytes).unwrap_or(bytes.len() & !1);
-            Some(decode_utf16le(&bytes[..nul]))
         } else {
-            let raw = r.cstr_bytes_at(name_off)?;
-            Some(shift_jis(raw))
+            min_name_off = min_name_off.min(name_off);
+            if !seen_name_offs.insert(name_off) {
+                dedup_names = true;
+            }
+            if unicode {
+                let bytes = data
+                    .get(name_off..)
+                    .with_context(|| format!("PARAM row {id} name offset {name_off:#x} OOB"))?;
+                let nul = find_utf16_nul(bytes).unwrap_or(bytes.len() & !1);
+                strings_end = strings_end.max((name_off + nul + 2).min(data.len()));
+                Some(decode_utf16le(&bytes[..nul]))
+            } else {
+                let raw = r.cstr_bytes_at(name_off)?;
+                strings_end = strings_end.max((name_off + raw.len() + 1).min(data.len()));
+                Some(shift_jis(raw))
+            }
         };
         rows.push(ParamRow {
             id,
@@ -139,6 +192,26 @@ fn parse_raw(data: &[u8]) -> Result<ParamTable> {
             data: data[data_off..end].to_vec(),
         });
     }
+    let strings_offset_is_eof = strings_offset == data.len() && min_name_off < strings_offset;
+    let strings_offset_align = if !strings_offset_is_eof
+        && strings_offset != data_end
+        && strings_offset == data_end.next_multiple_of(16)
+    {
+        16
+    } else {
+        0
+    };
+    let strings_offset_override =
+        if !strings_offset_is_eof && strings_offset_align == 0 && strings_offset != data_end {
+            u32::try_from(strings_offset).ok()
+        } else {
+            None
+        };
+    let trailing_hex = if strings_end < data.len() {
+        encode_hex(&data[strings_end..])
+    } else {
+        String::new()
+    };
 
     Ok(ParamTable {
         meta: ParamMeta {
@@ -151,9 +224,44 @@ fn parse_raw(data: &[u8]) -> Result<ParamTable> {
             format2e: f2e,
             paramdef_format_version,
             row_size,
+            strings_offset_is_eof,
+            strings_offset_align,
+            pre_data_pad,
+            dedup_names,
+            trailing_hex,
+            strings_offset_override,
         },
         rows,
     })
+}
+
+fn encode_hex(bytes: &[u8]) -> String {
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        s.push_str(&format!("{b:02x}"));
+    }
+    s
+}
+
+fn decode_hex(s: &str) -> Result<Vec<u8>> {
+    let b = s.trim().as_bytes();
+    ensure!(b.len().is_multiple_of(2), "odd hex length in trailing_hex");
+    let mut out = Vec::with_capacity(b.len() / 2);
+    for pair in b.as_chunks::<2>().0 {
+        let hi = hex_nibble(pair[0])?;
+        let lo = hex_nibble(pair[1])?;
+        out.push((hi << 4) | lo);
+    }
+    Ok(out)
+}
+
+fn hex_nibble(b: u8) -> Result<u8> {
+    match b {
+        b'0'..=b'9' => Ok(b - b'0'),
+        b'a'..=b'f' => Ok(b - b'a' + 10),
+        b'A'..=b'F' => Ok(b - b'A' + 10),
+        _ => bail!("invalid hex digit in trailing_hex"),
+    }
 }
 
 fn compute_row_size(
@@ -213,34 +321,43 @@ fn write_raw(table: &ParamTable) -> Result<Vec<u8>> {
     let header_len = if long || int_data { 0x40 } else { 0x30 };
     let row_hdr_width = if long { 24 } else { 12 };
 
-    let mut data_offset = header_len + count * row_hdr_width;
-    if long {
-        let rem = data_offset % 16;
-        if rem != 0 {
-            data_offset += 16 - rem;
-        }
-    }
+    let data_offset = header_len + count * row_hdr_width + m.pre_data_pad;
+    let data_end = data_offset + count * m.row_size;
 
-    let param_type_offset = if offset_param_type {
-        Some(data_offset + count * m.row_size)
-    } else {
-        None
-    };
+    let param_type_offset = offset_param_type.then_some(data_end);
 
     let mut param_type_bytes = Vec::new();
     if offset_param_type {
         param_type_bytes.extend_from_slice(m.param_type.as_bytes());
         param_type_bytes.push(0);
     }
-    let strings_start = data_offset + count * m.row_size + param_type_bytes.len();
+    let strings_start = data_end + param_type_bytes.len();
+    let header_strings_off = if let Some(ov) = m.strings_offset_override {
+        ov as usize
+    } else if m.strings_offset_align > 0 {
+        data_end.next_multiple_of(m.strings_offset_align)
+    } else {
+        data_end
+    };
 
     let mut strings_buf = Vec::new();
     let mut name_offsets = Vec::with_capacity(count);
+    let mut dedup_map: rustc_hash::FxHashMap<&str, u64> = rustc_hash::FxHashMap::default();
     for row in &table.rows {
         match &row.name {
             None => name_offsets.push(0u64),
             Some(name) => {
-                name_offsets.push((strings_start + strings_buf.len()) as u64);
+                if m.dedup_names
+                    && let Some(&existing) = dedup_map.get(name.as_str())
+                {
+                    name_offsets.push(existing);
+                    continue;
+                }
+                let off = (strings_start + strings_buf.len()) as u64;
+                if m.dedup_names {
+                    dedup_map.insert(name.as_str(), off);
+                }
+                name_offsets.push(off);
                 if unicode {
                     for u in name.encode_utf16() {
                         strings_buf.extend_from_slice(&u.to_le_bytes());
@@ -254,8 +371,14 @@ fn write_raw(table: &ParamTable) -> Result<Vec<u8>> {
         }
     }
 
-    let mut out = Vec::with_capacity(strings_start + strings_buf.len());
-    let strings_u32 = u32::try_from(strings_start).unwrap_or(0);
+    let trailing_bytes = if m.trailing_hex.is_empty() {
+        Vec::new()
+    } else {
+        decode_hex(&m.trailing_hex)?
+    };
+
+    let mut out = Vec::with_capacity(strings_start + strings_buf.len() + trailing_bytes.len());
+    let strings_u32 = u32::try_from(header_strings_off).unwrap_or(0);
     out.extend_from_slice(&strings_u32.to_le_bytes());
     let short_data = if long || int_data {
         0u16
@@ -315,6 +438,11 @@ fn write_raw(table: &ParamTable) -> Result<Vec<u8>> {
     }
     out.extend_from_slice(&param_type_bytes);
     out.extend_from_slice(&strings_buf);
+    out.extend_from_slice(&trailing_bytes);
+    if m.strings_offset_is_eof {
+        let eof_u32 = u32::try_from(out.len()).unwrap_or(0);
+        out[0..4].copy_from_slice(&eof_u32.to_le_bytes());
+    }
     Ok(out)
 }
 
@@ -336,6 +464,12 @@ mod tests {
                     format2e,
                     paramdef_format_version: 1,
                     row_size: 8,
+                    strings_offset_is_eof: false,
+                    strings_offset_align: 0,
+                    pre_data_pad: 0,
+                    dedup_names: false,
+                    trailing_hex: String::new(),
+                    strings_offset_override: None,
                 },
                 rows: vec![
                     ParamRow {
