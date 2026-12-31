@@ -8,6 +8,8 @@ pub struct Filters {
     /// Only what happened while the player held this in a hand, and only their attacks with
     /// it.
     pub weapon: Option<i64>,
+    /// Only fights from the save with this number, see [`Book::saves`].
+    pub save: Option<i64>,
     /// Only what the player did until an attempt failed, so nothing of practice. What
     /// the boss does by itself counts from everything.
     pub before_failing: bool,
@@ -46,6 +48,7 @@ impl Filters {
         let held = |weapon: i64| story.weapons.contains(&weapon);
         !(self.no_death && story.no_death || self.missing && story.missing)
             && self.weapon.is_none_or(held)
+            && (self.save.is_none() || self.save == entry.save)
     }
 
     /// Until when it counts what the player did in a fight, if anything of that does.

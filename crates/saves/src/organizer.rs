@@ -1,19 +1,21 @@
 //! One blocking call per thing the user can do to the library.
 use crate::{
     View,
+    characters::Cache,
     games::{self, Known},
     import::{self, Source},
     meta::{self, Meta, Setting},
+    origin::now,
 };
 use anyhow::{Context, Result, bail};
 use bawa_core::{
     Change, EntryId, Error, GameId, ImportOptions, LoadOrigin, Parent, Position, Problem,
-    ProblemKind, ProfileId, SaveLibrary,
+    ProblemKind, ProfileId, SaveLibrary, StoredEntryId,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
@@ -47,6 +49,10 @@ pub struct Organizer {
     last_split: Option<(String, EntryId, usize)>,
     /// What was loaded since `take_loads`, also by another app.
     loads: Vec<Loaded>,
+    /// The save that was loaded last into each game, and when in Unix time in
+    /// milliseconds.
+    last_loads: HashMap<GameId, (EntryId, i64)>,
+    characters: Cache,
 }
 
 /// What was put into a game, and which game that is if it's known.
@@ -177,6 +183,8 @@ impl Organizer {
             told: None,
             last_split: None,
             loads: Vec::new(),
+            last_loads: HashMap::new(),
+            characters: Cache::default(),
         };
         organizer.read_all()?;
         Ok(organizer)
@@ -204,7 +212,7 @@ impl Organizer {
     }
 
     pub fn view(&self) -> View {
-        let mut view = View::of(&self.library, self.state_dir.clone());
+        let mut view = View::of(&self.library, self.state_dir.clone(), &self.characters);
         view.can_undo_load = (view.game)
             .and_then(|game| self.library.game(game).ok()?.save_file_path())
             .map(|file| self.before_load(file))
@@ -320,6 +328,8 @@ impl Organizer {
             before: brought.now,
         };
         brought.write(&kept);
+        // It's none of the library's.
+        self.last_loads.remove(&game);
         self.loads.push(Loaded {
             game: self.known_id(game),
             settings: brought.now,
@@ -348,6 +358,9 @@ impl Organizer {
 
     fn was_loaded(&mut self, save: EntryId, settings: Vec<Setting>) {
         let game = self.game_of(save.profile()).ok();
+        if let Some(game) = game {
+            self.last_loads.insert(game, (save, now()));
+        }
         self.loads.push(Loaded {
             game: game.and_then(|game| self.known_id(game)),
             settings,
@@ -369,6 +382,21 @@ impl Organizer {
             }
         }
         self.was_loaded(save, settings);
+    }
+
+    /// The save that was loaded last into the game with this id, and when.
+    pub(crate) fn last_load(&self, game: &str) -> Option<(EntryId, i64)> {
+        let loads = self.last_loads.iter();
+        let its = loads.filter(|(id, _)| self.known_id(**id) == Some(game));
+        its.map(|(_, load)| *load).max_by_key(|(_, at)| *at)
+    }
+
+    pub(crate) fn library(&self) -> &SaveLibrary {
+        &self.library
+    }
+
+    pub(crate) fn characters(&self) -> &Cache {
+        &self.characters
     }
 
     /// What was loaded since the last call, oldest first.
@@ -722,10 +750,13 @@ impl Organizer {
     ) -> Result<()> {
         self.library.replace_save(save)?;
         // Facts about the old contents would be wrong now.
-        self.library.update_metadata(save, |map| match snapshot {
-            Some(snapshot) => crate::meta::set_snapshot(map, snapshot),
-            None => {
-                map.remove(crate::meta::SNAPSHOT);
+        self.library.update_metadata(save, |map| {
+            map.remove(crate::meta::FOUGHT);
+            match snapshot {
+                Some(snapshot) => crate::meta::set_snapshot(map, snapshot),
+                None => {
+                    map.remove(crate::meta::SNAPSHOT);
+                }
             }
         })?;
         Ok(())
@@ -758,9 +789,8 @@ impl Organizer {
         &mut self,
         entry: EntryId,
         change: impl FnOnce(&mut Map<String, Value>),
-    ) -> Result<()> {
-        self.library.update_metadata(entry, change)?;
-        Ok(())
+    ) -> Result<StoredEntryId> {
+        Ok(self.library.update_metadata(entry, change)?)
     }
 
     pub fn set_game(&mut self, game: GameId) -> Result<()> {

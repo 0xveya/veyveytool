@@ -11,14 +11,14 @@ use std::{
 };
 use veyveytool_fights::{
     Ticks,
-    record::{Setup, Tool, Value},
+    record::{Player, Setup, Tool, Value},
     recorder::{Being, Pick, Playing, Projectile, Recorder, Seen, Step, Strike, Who},
 };
 use veyveytool_game::command::ToggleCommand;
 use veyveytool_games::{
     attached,
     eldenring::{
-        damage,
+        self, damage,
         fight::{self, Character, Identity, Switches},
         player::ChrDbgOffset,
         player::InfinitePoise,
@@ -471,6 +471,13 @@ impl Sampler {
     }
 }
 
+/// Who is played, to find out from which save.
+fn player() -> Option<Player> {
+    let name = eldenring::player::player_game_data().ok()?.name();
+    let play_time = eldenring::utility::play_time().ok()?;
+    Some(Player { name, play_time })
+}
+
 /// Hands a frame on, and says whether there was room for its positions. `boss`
 /// is who the fight is against, once that is known.
 fn send(
@@ -488,6 +495,7 @@ fn send(
             game_version: attached::game_version()
                 .map(|version| version.to_string())
                 .unwrap_or_default(),
+            player: player(),
             joined_late,
         })?;
     }

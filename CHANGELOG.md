@@ -6,6 +6,16 @@ since your build.
 
 ## 0.7.16 — 2026-12-31
 
+### Added
+
+- Boss stats know which save a fight was played from, also if another tool
+  loaded it. Pick a save in the Filters, open the save from a fight, or see in
+  Saves which bosses you fought from it. This works for fights recorded from
+  now on.
+- Elden Ring saves show the name, level and play time of the character that was
+  played last, without the game. Search them with `character:` and `level:`.
+- A save finds out which boss it's for from the first fight after it.
+
 ### Changed
 
 - The code that says which practice changes are on is no longer shown in the

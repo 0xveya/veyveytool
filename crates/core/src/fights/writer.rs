@@ -13,7 +13,7 @@ use std::{
 };
 use veyveytool_fights::{
     movement,
-    record::{Header, Mode, Timed},
+    record::{Header, Mode, Player, Timed},
 };
 use veyveytool_games::eldenring::fight::Identity;
 use veyveytool_storage::Fights;
@@ -35,6 +35,7 @@ pub(super) enum Message {
         /// Unix time in milliseconds.
         at: i64,
         game_version: String,
+        player: Option<Player>,
         /// It was going on already when recording started.
         joined_late: bool,
     },
@@ -125,6 +126,7 @@ impl<'a> Writer<'a> {
             Message::Began {
                 at,
                 game_version,
+                player,
                 joined_late,
             } => {
                 let status = self.shared.get();
@@ -144,6 +146,7 @@ impl<'a> Writer<'a> {
                         },
                         began_at: at,
                         game_version,
+                        player,
                     },
                     id: None,
                     events: Vec::new(),
@@ -361,6 +364,7 @@ mod tests {
         Message::Began {
             at: 1_000,
             game_version: "2.7.2".into(),
+            player: None,
             joined_late: false,
         }
     }
@@ -540,6 +544,7 @@ mod tests {
         let late = || Message::Began {
             at: 1_000,
             game_version: "2.7.2".into(),
+            player: None,
             joined_late: true,
         };
         writer.take(late());

@@ -1,6 +1,7 @@
 //! Leaving fights, or parts of them, out of the numbers.
 use super::categories::{pop_line, tick};
 use super::*;
+use crate::app::saves::fought::short_name;
 use gpui::component::popover::Popover;
 use veyveytool_core::fights::{
     scope::{Filters, Scope},
@@ -16,13 +17,20 @@ const GAP: f32 = 8.;
 const MORE: f32 = 36.;
 
 /// What is different from the beginning, by its name and without it.
-fn changed(filters: Filters) -> Vec<(String, Filters)> {
+fn changed(filters: Filters, book: &Book) -> Vec<(String, Filters)> {
     let weapon = filters.weapon.map(|weapon| {
         let without = Filters {
             weapon: None,
             ..filters
         };
         (weapons::name(weapon), without)
+    });
+    let save = filters.save.map(|save| {
+        let without = Filters {
+            save: None,
+            ..filters
+        };
+        (save_name(book, save), without)
     });
     let before_failing = Filters {
         before_failing: false,
@@ -42,8 +50,13 @@ fn changed(filters: Filters) -> Vec<(String, Filters)> {
         ("No missing hits", missing),
     ];
     let others = others.map(|(name, without)| (name.to_owned(), without));
-    let all = weapon.into_iter().chain(others);
+    let all = save.into_iter().chain(weapon).chain(others);
     all.filter(|(_, without)| *without != filters).collect()
+}
+
+pub(super) fn save_name(book: &Book, save: i64) -> String {
+    let known = book.saves.iter().find(|one| one.id == save);
+    known.map_or_else(|| "Save".into(), |save| short_name(&save.name))
 }
 
 /// How many of the filters fit into `room`, given how wide each is, when a button
@@ -67,6 +80,8 @@ fn fitting(widths: &[f32], room: f32) -> usize {
 struct Choices {
     fights: usize,
     weapons: Vec<(i64, usize)>,
+    /// The saves they are from, the one with the newest fight first.
+    saves: Vec<(i64, usize)>,
     /// Of all play, and until attempts failed.
     uses: [usize; 2],
     no_death: usize,
@@ -87,6 +102,13 @@ impl Choices {
                 None => weapons.push((weapon, 1)),
             }
         }
+        let mut saves: Vec<(i64, usize)> = Vec::new();
+        for save in entries.iter().rev().filter_map(|entry| entry.save) {
+            match saves.iter_mut().find(|(one, _)| *one == save) {
+                Some((_, count)) => *count += 1,
+                None => saves.push((save, 1)),
+            }
+        }
         weapons.sort_by_key(|(weapon, count)| (std::cmp::Reverse(*count), *weapon));
         let mut scope = Scope {
             fights,
@@ -97,6 +119,7 @@ impl Choices {
         Self {
             fights: entries.len(),
             weapons,
+            saves,
             uses: [all, scope.uses(book)],
             no_death: entries.iter().filter(|entry| entry.story.no_death).count(),
             missing: entries.iter().filter(|entry| entry.story.missing).count(),
@@ -115,7 +138,7 @@ impl Desktop {
             return Vec::new();
         };
         let filters = self.fights.filters;
-        let changed = changed(filters);
+        let changed = changed(filters, &book);
         let run = window.text_style().to_run(0);
         let size = rems(0.875).to_pixels(window.rem_size());
         let wide = |text: &str| {
@@ -184,6 +207,7 @@ impl Desktop {
         let choices = open.then(|| Choices::new(book, self.fights.in_categories(book)));
         let desktop = cx.entity();
         let toggle = desktop.clone();
+        let book = book.clone();
         Popover::new("fights-filters")
             .trigger(
                 Button::new("fights-filter")
@@ -237,6 +261,24 @@ impl Desktop {
                 each_weapon.extend(
                     each.map(|(one, count)| weapon(weapons::name(*one), Some(*one), *count)),
                 );
+                let save = |name: String, save: Option<i64>, count: usize| {
+                    let on = filters.save == save;
+                    let to = Filters { save, ..filters };
+                    line(name, on, false, count.to_string(), to)
+                };
+                // One that has none of these fights any more can still be chosen.
+                let is_offered = !choices.saves.is_empty() || filters.save.is_some();
+                let each_save = is_offered.then(|| {
+                    let each = choices.saves.iter();
+                    let each =
+                        each.map(|(one, count)| save(save_name(&book, *one), Some(*one), *count));
+                    div()
+                        .id("filter-saves")
+                        .max_h(dp(200.))
+                        .overflow_y_scroll()
+                        .child(save("All saves".into(), None, fights))
+                        .children(each)
+                });
                 let play = |name: &str, before_failing: bool| {
                     let on = filters.before_failing == before_failing;
                     let uses = choices.uses[usize::from(before_failing)];
@@ -274,6 +316,7 @@ impl Desktop {
                             .overflow_y_scroll()
                             .children(each_weapon),
                     )
+                    .children(each_save.map(|saves| column().child(separator()).child(saves)))
                     .child(separator())
                     .child(play("All play", false))
                     .child(play("Before failing", true))

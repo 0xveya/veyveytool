@@ -1,5 +1,6 @@
 //! An immutable picture of the library for drawing.
 use crate::{
+    characters::Cache,
     games::{self, Known},
     meta::{self, Link, Meta, Pair},
 };
@@ -108,6 +109,19 @@ impl View {
         self.index.get(&id).copied()
     }
 
+    /// The id that an entry of any profile keeps, if it has one yet.
+    pub fn stored_id(&self, id: EntryId) -> Option<StoredEntryId> {
+        self.stored.get(&id).copied()
+    }
+
+    /// The entry of any profile with this stored id as text.
+    pub fn stored_as(&self, id: &str) -> Option<EntryId> {
+        let id: StoredEntryId = id.parse().ok()?;
+        let mut all = self.stored.iter();
+        all.find(|(_, stored)| **stored == id)
+            .map(|(entry, _)| *entry)
+    }
+
     pub fn finder_entry(&self, id: EntryId) -> Option<(&str, &str)> {
         let index = *self.finder_index.get(&id)?;
         let (_, path, profile) = self.finder.get(index)?;
@@ -181,7 +195,7 @@ impl View {
         self.nodes.iter().filter(|node| !node.is_folder).count()
     }
 
-    pub(crate) fn of(library: &SaveLibrary, state_dir: PathBuf) -> Self {
+    pub(crate) fn of(library: &SaveLibrary, state_dir: PathBuf, characters: &Cache) -> Self {
         let mut view = Self {
             state_dir,
             games: library
@@ -206,7 +220,7 @@ impl View {
         let mut metas = HashMap::new();
         for game in library.games() {
             for profile in game.profiles().into_iter().flatten() {
-                view.describe(library, game, profile, &mut metas);
+                view.describe(library, game, profile, characters, &mut metas);
             }
         }
         let Some(game) = view.game.and_then(|id| library.game(id).ok()) else {
@@ -303,12 +317,14 @@ impl View {
         library: &SaveLibrary,
         game: &bawa_core::Game,
         profile: &bawa_core::Profile,
+        characters: &Cache,
         metas: &mut HashMap<EntryId, Arc<Meta>>,
     ) {
         let Ok(entries) = library.entries(profile.id()) else {
             return;
         };
         let names = [game.name(), profile.name()].map(|name| name.to_string_lossy().into_owned());
+        let known = games::identify(&names[0], game.save_file_path()).and_then(|known| known.game);
         self.places.insert(profile.id(), names.into());
         // The runs of the folders around the current entry, and how many
         // there were before the one at each depth.
@@ -326,11 +342,14 @@ impl View {
             starts.push(around.len());
             self.stored
                 .extend(entry.stored_id().map(|stored| (id, stored)));
-            let meta = if entry.metadata().is_empty() {
-                None
-            } else {
-                Some(Arc::new(Meta::parse(entry.metadata())))
-            };
+            let read = known.filter(|_| entry.is_file()).and_then(|game| {
+                let read = characters.read(game, &entries.path(id)?)?;
+                read.last().is_some().then_some(read)
+            });
+            let meta = (read.is_some() || !entry.metadata().is_empty()).then(|| {
+                let meta = Meta::parse(entry.metadata());
+                Arc::new(meta.of_character(read.as_ref().and_then(|read| read.last())))
+            });
             if entry.is_file() {
                 let inherited = around.iter().map(|(holder, pair)| Paired {
                     save: id,
@@ -368,6 +387,9 @@ impl View {
             }
             for field in meta.fields() {
                 add(&mut self.values, field.key, field.value);
+            }
+            if let Some(name) = meta.field(meta::CHARACTER) {
+                add(&mut self.values, meta::CHARACTER, name);
             }
             for tag in &meta.tags {
                 add(&mut self.values, meta::TAG_KEY, tag);

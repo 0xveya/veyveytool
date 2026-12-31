@@ -35,6 +35,15 @@ pub struct Header {
     /// Unix time in milliseconds.
     pub began_at: i64,
     pub game_version: String,
+    /// Who fought. Older recordings don't say.
+    pub player: Option<Player>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Player {
+    pub name: String,
+    /// The character's play time when it began, in milliseconds.
+    pub play_time: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

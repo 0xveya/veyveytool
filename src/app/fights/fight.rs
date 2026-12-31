@@ -247,7 +247,8 @@ impl Desktop {
         let broken = book.map(|book| categories::broken_names(book, &entry));
         let phases = book.map_or(Vec::new(), |book| book.phases.clone());
         let broken = broken.unwrap_or_default();
-        let summary = fight_summary(&entry, &fight, (&phases, broken), back);
+        let from = book.and_then(|book| self.save_of_fight(book, &entry, cx));
+        let summary = fight_summary(&entry, &fight, (&phases, broken), back, from);
         let strip = self.course_strip(&fight, &phases, cx);
         let chosen = self.fights.went_in(entry.id);
         let accent = ACCENT.get();
@@ -327,6 +328,30 @@ impl Desktop {
             .child(header)
             .child(list)
             .into_any_element()
+    }
+
+    /// The save that a fight was played from. It opens there if it still exists.
+    fn save_of_fight(&self, book: &Book, entry: &Entry, cx: &Context<Self>) -> Option<AnyElement> {
+        let save = book.saves.iter().find(|save| Some(save.id) == entry.save)?;
+        let name = filters::save_name(book, save.id);
+        let text = row()
+            .gap(dp(6.))
+            .child(icon("saves").size(dp(13.)))
+            .child(name.clone());
+        let Some(there) = self.fought_save(save) else {
+            return Some(
+                text.text_color(MUTED.rgb())
+                    .text_size(dp(13.))
+                    .into_any_element(),
+            );
+        };
+        let open = Action::Saves(crate::app::saves::SavesAction::Reveal(there));
+        let button = self
+            .button("fight-save", "", open, true, cx)
+            .ghost()
+            .small();
+        let button = button.accessibility_label(format!("Show the save {name}"));
+        Some(button.child(text).into_any_element())
     }
 
     /// The whole fight, with a mark for each hit on a boss. The times between them lead
@@ -432,6 +457,7 @@ fn fight_summary(
     fight: &Fight,
     (phases, broken): (&[String], Vec<String>),
     back: impl IntoElement,
+    from: Option<AnyElement>,
 ) -> Div {
     let fact = |name: String, value: String| {
         row().flex_shrink_0().gap(dp(6.)).child(muted(name)).child(
@@ -474,6 +500,7 @@ fn fight_summary(
         .child(back)
         .children(facts)
         .child(muted(with.join(" · ")))
+        .children(from)
         .children(broken.into_iter().map(|broken| {
             row()
                 .flex_shrink_0()

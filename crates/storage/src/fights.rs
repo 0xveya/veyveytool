@@ -17,7 +17,7 @@ use veyveytool_fights::{
     contact::{Contact, PLAYER},
     gaps::Passed,
     health::BossHealth,
-    record::{Category, Event, Header, Kind, Mode, Thing, Timed, Value},
+    record::{Category, Event, Header, Kind, Mode, Player, Thing, Timed, Value},
     rules::Rule,
 };
 
@@ -53,6 +53,11 @@ pub(crate) const FIGHTS_MIGRATIONS: &[(i64, &str, &str)] = &[
         "angle",
         include_str!("../migrations/fights/0005_angle.sql"),
     ),
+    (
+        6,
+        "saves",
+        include_str!("../migrations/fights/0006_saves.sql"),
+    ),
 ];
 
 pub struct Fights {
@@ -80,6 +85,38 @@ pub struct Attempt {
     pub passed_by: Option<i64>,
     /// Size of the movement file, `None` when it is gone.
     pub movement: Option<u64>,
+    /// The [`FoughtSave`] it was played from, once that's known.
+    pub save: Option<i64>,
+}
+
+/// A save that fights were played from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FoughtSave {
+    pub id: i64,
+    /// What the save organizer calls it.
+    pub key: String,
+    /// Where it was.
+    pub name: String,
+}
+
+/// An attempt that isn't known to be from any save, but by whom it was.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unplaced {
+    pub id: i64,
+    pub boss_name: String,
+    pub player: Player,
+    /// Unix time in milliseconds.
+    pub began_at: i64,
+}
+
+/// The attempts at a boss from one save.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FoughtFrom {
+    /// Of the save, see [`FoughtSave::id`].
+    pub save: i64,
+    pub boss: String,
+    pub boss_name: String,
+    pub attempts: i64,
 }
 
 /// A boss with recorded attempts.
@@ -296,9 +333,9 @@ impl Fights {
         self.runtime.run(async move {
             Ok(sqlx::query_as(
                 "INSERT INTO attempt (game, boss, number, boss_name, category, mode, began_at, \
-                 game_version) VALUES (?1, ?2, (SELECT coalesce(max(number), 0) + 1 FROM attempt \
+                 game_version, player_name, play_time) VALUES (?1, ?2, (SELECT coalesce(max(number), 0) + 1 FROM attempt \
                  WHERE game = ?1 AND boss = ?2), ?3, coalesce((SELECT id FROM category \
-                 WHERE id = ?4), (SELECT min(id) FROM category)), ?5, ?6, ?7) \
+                 WHERE id = ?4), (SELECT min(id) FROM category)), ?5, ?6, ?7, ?8, ?9) \
                  RETURNING id, number",
             )
             .bind(header.game)
@@ -308,6 +345,8 @@ impl Fights {
             .bind(mode_name(header.mode))
             .bind(header.began_at)
             .bind(header.game_version)
+            .bind(header.player.as_ref().map(|player| &player.name))
+            .bind(header.player.as_ref().map(|player| player.play_time))
             .fetch_one(&pool)
             .await?)
         })
@@ -406,6 +445,95 @@ impl Fights {
         )
     }
 
+    /// The attempts at every boss that may still turn out to be from a save.
+    pub fn unplaced(&self, game: &str) -> Result<Vec<Unplaced>> {
+        let pool = self.pool.clone();
+        let game = game.to_owned();
+        self.runtime.run(async move {
+            let rows = sqlx::query(
+                "SELECT id, boss_name, player_name, play_time, began_at FROM attempt \
+                 WHERE game = ? AND save IS NULL AND player_name IS NOT NULL ORDER BY began_at, id",
+            )
+            .bind(game)
+            .fetch_all(&pool)
+            .await?;
+            let mut unplaced = Vec::new();
+            for row in &rows {
+                if let Some(player) = player(row)? {
+                    unplaced.push(Unplaced {
+                        id: row.try_get("id")?,
+                        boss_name: row.try_get("boss_name")?,
+                        player,
+                        began_at: row.try_get("began_at")?,
+                    });
+                }
+            }
+            Ok(unplaced)
+        })
+    }
+
+    /// Notes from which saves attempts were, each with the key and name of its
+    /// save.
+    pub fn place(&self, attempts: Vec<(i64, String, String)>) -> Result<()> {
+        let pool = self.pool.clone();
+        self.runtime.run(async move {
+            let mut tx = pool.begin_with(WRITE).await?;
+            for (attempt, key, name) in attempts {
+                let save: i64 = sqlx::query_scalar(
+                    "INSERT INTO save (key, name) VALUES (?, ?) \
+                     ON CONFLICT (key) DO UPDATE SET name = excluded.name RETURNING id",
+                )
+                .bind(key)
+                .bind(name)
+                .fetch_one(&mut *tx)
+                .await?;
+                sqlx::query("UPDATE attempt SET save = ? WHERE id = ?")
+                    .bind(save)
+                    .bind(attempt)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            tx.commit().await?;
+            Ok(())
+        })
+    }
+
+    /// Every save that attempts are from.
+    pub fn saves(&self) -> Result<Vec<FoughtSave>> {
+        let pool = self.pool.clone();
+        self.runtime.run(async move {
+            let rows: Vec<(i64, String, String)> =
+                sqlx::query_as("SELECT id, key, name FROM save ORDER BY id")
+                    .fetch_all(&pool)
+                    .await?;
+            Ok((rows.into_iter())
+                .map(|(id, key, name)| FoughtSave { id, key, name })
+                .collect())
+        })
+    }
+
+    /// The bosses that were fought from each save, the last one first.
+    pub fn fought_from(&self) -> Result<Vec<FoughtFrom>> {
+        let pool = self.pool.clone();
+        self.runtime.run(async move {
+            let rows: Vec<(i64, String, String, i64, i64)> = sqlx::query_as(
+                "SELECT save, boss, boss_name, count(*), max(began_at) FROM attempt \
+                 WHERE save IS NOT NULL GROUP BY save, game, boss ORDER BY max(began_at) DESC",
+            )
+            .fetch_all(&pool)
+            .await?;
+            Ok(rows
+                .into_iter()
+                .map(|(save, boss, boss_name, attempts, _)| FoughtFrom {
+                    save,
+                    boss,
+                    boss_name,
+                    attempts,
+                })
+                .collect())
+        })
+    }
+
     /// The bosses with attempts, the last one fought first.
     pub fn bosses(&self, game: &str) -> Result<Vec<FoughtBoss>> {
         let pool = self.pool.clone();
@@ -458,6 +586,7 @@ impl Fights {
                     passed: Vec::new(),
                     passed_by: row.try_get("passed_by")?,
                     movement: None,
+                    save: row.try_get("save")?,
                 });
             }
             let places: HashMap<i64, usize> = attempts
@@ -752,6 +881,13 @@ fn mode_name(mode: Mode) -> &'static str {
     }
 }
 
+fn player(row: &SqliteRow) -> Result<Option<Player>> {
+    let name: Option<String> = row.try_get("player_name")?;
+    let play_time: Option<u32> = row.try_get("play_time")?;
+    let known = name.zip(play_time);
+    Ok(known.map(|(name, play_time)| Player { name, play_time }))
+}
+
 fn header(row: &SqliteRow) -> Result<Header> {
     Ok(Header {
         game: row.try_get("game")?,
@@ -765,6 +901,7 @@ fn header(row: &SqliteRow) -> Result<Header> {
         },
         began_at: row.try_get("began_at")?,
         game_version: row.try_get("game_version")?,
+        player: player(row)?,
     })
 }
 

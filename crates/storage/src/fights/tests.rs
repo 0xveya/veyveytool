@@ -13,6 +13,7 @@ fn a_fight(boss: &str, began_at: i64) -> Header {
         mode: Mode::Attempt,
         began_at,
         game_version: "2.7.2".into(),
+        player: None,
     }
 }
 
@@ -427,4 +428,48 @@ fn what_was_worked_out_replaces_what_was_before_and_outlives_the_movement() {
     fights.delete(&[id, other]).unwrap();
     fights.save_passed(other, 2, vec![swing(0, None)]).unwrap();
     assert_eq!(kept(), []);
+}
+
+#[test]
+fn attempts_are_found_by_the_save_they_are_from() {
+    let dir = tempfile::tempdir().unwrap();
+    let fights = Fights::open(dir.path()).unwrap();
+    let begin = |boss: &str, at: i64, player: Option<Player>| {
+        let header = Header {
+            player,
+            ..a_fight(boss, at)
+        };
+        fights.begin(&header).unwrap().0
+    };
+    let alva = |play_time| {
+        let name = "Alva".to_owned();
+        Some(Player { name, play_time })
+    };
+    let old = begin("a", 1, None);
+    let [first, second, other] =
+        [("a", 2, 5000), ("a", 3, 9000), ("b", 4, 9500)].map(|(b, at, t)| begin(b, at, alva(t)));
+    let unplaced = fights.unplaced("er").unwrap();
+    let ids: Vec<_> = unplaced.iter().map(|one| one.id).collect();
+    assert_eq!(ids, [first, second, other]);
+    assert_eq!(Some(unplaced[1].player.clone()), alva(9000));
+    let place = |attempts: &[(i64, &str, &str)]| {
+        let attempts = attempts.iter();
+        let owned = attempts.map(|(id, key, name)| (*id, (*key).to_owned(), (*name).to_owned()));
+        fights.place(owned.collect()).unwrap();
+    };
+    place(&[(first, "k", "Gate"), (second, "k", "Gate 2")]);
+    assert_eq!(fights.unplaced("er").unwrap().len(), 1);
+    // It was renamed since, and is still one.
+    let saves = fights.saves().unwrap();
+    assert_eq!(saves.len(), 1);
+    assert_eq!((&*saves[0].key, &*saves[0].name), ("k", "Gate 2"));
+    let attempts = fights.attempts("er", "a").unwrap();
+    let from: Vec<_> = attempts.iter().map(|one| (one.id, one.save)).collect();
+    let save = Some(saves[0].id);
+    assert_eq!(from, [(old, None), (first, save), (second, save)]);
+    let [fought] = &fights.fought_from().unwrap()[..] else {
+        panic!("one boss");
+    };
+    assert_eq!((&*fought.boss, fought.attempts), ("a", 2));
+    assert_eq!(Some(fought.save), save);
 }

@@ -8,10 +8,14 @@ use veyveytool_fights::{
     Ticks,
     attempt::{FailsOn, Mark},
     contact::{Contact, PLAYER},
-    record::{Event, Header, Kind, Mode, Setup, Thing, Timed, Tool, Value},
+    record::{self, Event, Header, Kind, Mode, Setup, Thing, Timed, Tool, Value},
     rules::Rule,
 };
 use veyveytool_storage::Fights;
+
+/// Who plays them, and their play time a bit before the first one in
+/// milliseconds.
+pub const TARNISHED: (&str, u32) = ("Tarnished", 198_000_000);
 
 const SECOND: f64 = 10_000_000.;
 const DAY: i64 = 86_400_000;
@@ -577,6 +581,11 @@ pub fn invent(fights: &Fights, now: i64) -> Result<()> {
                 },
                 began_at: now - day * DAY - (today - turn) * 300_000,
                 game_version: "2.7.2".into(),
+                player: Some(record::Player {
+                    name: TARNISHED.0.into(),
+                    // Each day began with the same save.
+                    play_time: TARNISHED.1 + 60_000 + turn as u32 * 300_000,
+                }),
             };
             let player = Player {
                 skill,

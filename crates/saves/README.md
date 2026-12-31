@@ -18,6 +18,10 @@ and one set of locks, so they can be used side by side.
   stay, a file with a mistake is left alone, and a link into someone's dotfiles
   stays a link.
 - `filter`: the filter above the tree (`boss:sif -#wip level:<40`).
+- `characters`: who is in an Elden Ring save, read from the file: name, level and
+  play time of everyone, and who was played last.
+- `origin`: which save a recorded fight was played from: the last one of that
+  character by play time, or the one that was loaded.
 - `meta`: what a save is bound to, in bawa's per-entry metadata.
 - `icons`: what the icons of saves, folders and profiles are kept under. They
   aren't in the library, so other apps never see them.
@@ -40,6 +44,7 @@ Keys under `veyveytool.`; everything else is shown and never changed.
 | `veyveytool.fields` | Details that were set by hand, by name; these come before detected ones |
 | `veyveytool.tags` | `["hitless", "pb"]` |
 | `veyveytool.runs` | The runs and splits it's paired with, by their keys, see [veyveytool-runs](../runs/) |
+| `veyveytool.fought` | `["Malenia, Blade of Miquella"]`: bosses that were fought within ten minutes of play after the save. The first one is its `boss` unless something else says that |
 | `veyveytool.read_only` | `true` when the game may not save over it once it's loaded |
 | `veyveytool.settings` | `[{ "command", "value" }]`: what is turned on or off when it's loaded, like `no-death`. A folder's count for everything in it, and the closest one wins |
 

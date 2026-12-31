@@ -583,6 +583,10 @@ impl Desktop {
         }
         self.send_queued();
         self.send_queued_skin();
+        // A fight ended.
+        if self.snapshot.fights.changes > 0 {
+            self.follow_fights(cx);
+        }
         self.attach_found();
         // Older DS1 builds kept act names in the practice settings; fold them
         // into the shared act book once.

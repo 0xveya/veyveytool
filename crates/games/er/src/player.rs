@@ -548,6 +548,14 @@ pub struct PlayerGameData {
     pub max_fp_flask: u8,
 }
 
+impl PlayerGameData {
+    /// What the character is called.
+    pub fn name(&self) -> String {
+        let units = self.character_name.split(|unit| *unit == 0).next();
+        String::from_utf16_lossy(units.unwrap_or_default())
+    }
+}
+
 /// The player's `PlayerGameData`, read now (inside a poll it comes from the
 /// tick's page snapshot). An error means the player isn't loaded: stats are
 /// unavailable, not zero.

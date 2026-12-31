@@ -389,6 +389,7 @@ pub(super) mod tests {
                 mode: Mode::Attempt,
                 began_at: turn,
                 game_version: String::new(),
+                player: None,
             };
             let mut events = vec![(0, Event::Mark(Mark::Began))];
             for (number, param) in (1..).zip(params) {

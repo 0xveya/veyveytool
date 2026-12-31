@@ -4,6 +4,7 @@ mod about;
 mod commands;
 mod details;
 mod drag;
+pub(super) mod fought;
 mod game_file;
 pub(super) mod import;
 mod keys;
@@ -191,6 +192,8 @@ pub(super) struct Saves {
     tree: Tree,
     /// The trees of profiles shown before.
     trees: HashMap<ProfileId, Tree>,
+    /// Which fights are from which save.
+    fought: fought::Fought,
     config: Rc<Config>,
     pub(super) config_path: Option<PathBuf>,
     /// Why bawa's config isn't used.
@@ -371,7 +374,14 @@ fn mock_library() -> anyhow::Result<PathBuf> {
         let file = mock_file(&dir, known);
         if !file.exists() {
             std::fs::create_dir_all(file.parent().expect("it's in the folder"))?;
-            std::fs::write(file, "a made-up save")?;
+            if known.game == Some("elden-ring") {
+                // The one that plays the invented fights, a bit before them.
+                let (name, play_time) = veyveytool_core::fights::sample::TARNISHED;
+                let who = [(0, name, 150, play_time / 1000)];
+                veyveytool_saves::characters::invent(&file, &who, 0)?;
+            } else {
+                std::fs::write(file, "a made-up save")?;
+            }
         }
     }
     Ok(dir.join("bawa"))
@@ -583,6 +593,7 @@ impl Desktop {
                 }
             }
             Event::Loaded(loaded) => self.follow_loaded(loaded, cx),
+            Event::Origins(origins) => self.keep_origins(origins, cx),
             Event::Error(error) => {
                 self.saves.ready = true;
                 self.saves.reopen_after_view = None;

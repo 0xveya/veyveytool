@@ -7,6 +7,7 @@
 //!
 //! [`Organizer`] does the work and blocks; [`Worker`] runs it on a thread and
 //! publishes immutable [`View`]s a UI can draw from without waiting for a disk.
+pub mod characters;
 pub mod filter;
 pub mod games;
 pub mod icons;
@@ -16,6 +17,7 @@ pub mod keys;
 pub mod meta;
 mod migrate;
 mod organizer;
+mod origin;
 pub mod paths;
 pub mod prefix;
 mod prefs;
@@ -30,5 +32,6 @@ pub use bawa_core::{
 };
 pub use migrate::{Migrated, migrate};
 pub use organizer::{Imported, Loaded, Organizer, RunOrder, is_v0};
+pub use origin::{Origin, Played};
 pub use view::{GameRow, Linked, Node, Noted, Paired, ProfileRow, View};
 pub use worker::{Answer, Describe, Event, Request, Worker};

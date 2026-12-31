@@ -4,6 +4,7 @@
 //! are shown but never changed. A value that doesn't parse (written by a newer
 //! version, say) is treated as missing for display and left alone on disk
 //! until the user edits it.
+use crate::characters::Character;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -16,6 +17,7 @@ pub const FIELDS: &str = "veyveytool.fields";
 pub const TAGS: &str = "veyveytool.tags";
 pub const RUNS: &str = "veyveytool.runs";
 pub const READ_ONLY: &str = "veyveytool.read_only";
+pub const FOUGHT: &str = "veyveytool.fought";
 pub const SETTINGS: &str = "veyveytool.settings";
 
 /// Fields every save can have, in the order they're shown. Others are the
@@ -23,6 +25,8 @@ pub const SETTINGS: &str = "veyveytool.settings";
 pub const KNOWN_FIELDS: [&str; 5] = ["boss", "weapon", "area", "ng", "level"];
 /// What tags are called where fields are named.
 pub const TAG_KEY: &str = "tag";
+/// What the character's name is called there. It isn't shown as a field.
+pub const CHARACTER: &str = "character";
 
 /// What the attached game said when the save was imported.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -142,6 +146,12 @@ pub struct Meta {
     pub read_only: bool,
     /// What it changes in the game when it's loaded.
     pub settings: Vec<Setting>,
+    /// Bosses that were fought right after it was loaded, in order.
+    pub fought: Vec<String>,
+    /// Who was played last in it, if its file says that.
+    pub character: Option<Character>,
+    /// The character's level as a field.
+    level: Option<String>,
     /// Keys other apps stored, with their values as text.
     pub other: Vec<(String, String)>,
 }
@@ -172,11 +182,8 @@ impl Meta {
                         })
                         .collect();
                 }
-                TAGS => {
-                    meta.tags = (value.as_array().into_iter().flatten())
-                        .filter_map(|tag| Some(tag.as_str()?.to_owned()))
-                        .collect();
-                }
+                TAGS => meta.tags = texts(value),
+                FOUGHT => meta.fought = texts(value),
                 RUNS => {
                     meta.runs = (value.as_array().into_iter().flatten())
                         .filter_map(|pair| Pair::deserialize(pair).ok())
@@ -202,6 +209,15 @@ impl Meta {
         meta
     }
 
+    /// With what its file says.
+    pub(crate) fn of_character(self, character: Option<&Character>) -> Self {
+        Self {
+            level: character.map(|one| one.level.to_string()),
+            character: character.cloned(),
+            ..self
+        }
+    }
+
     /// The value of a field: the user's, or else the detected one.
     pub fn field(&self, key: &str) -> Option<&str> {
         match self.fields.get(key) {
@@ -211,7 +227,14 @@ impl Meta {
     }
 
     fn detected(&self, key: &str) -> Option<&str> {
-        Some(self.snapshot.as_ref()?.facts.get(key)?.as_str())
+        let told = (self.snapshot.as_ref()).and_then(|taken| taken.facts.get(key));
+        (told.or_else(|| match key {
+            "boss" => self.fought.first(),
+            "level" => self.level.as_ref(),
+            CHARACTER => Some(&self.character.as_ref()?.name),
+            _ => None,
+        }))
+        .map(String::as_str)
     }
 
     /// Every field with a value: known ones first, then the user's own.
@@ -248,6 +271,7 @@ impl Meta {
     pub fn text(&self) -> String {
         let mut parts: Vec<String> = self.runs.iter().map(Pair::label).collect();
         parts.extend(self.fields().iter().map(|field| field.value.to_owned()));
+        parts.extend(self.field(CHARACTER).map(ToOwned::to_owned));
         parts.extend(self.tags.iter().map(|tag| format!("#{tag}")));
         for name in (self.links.iter().map(|link| &link.name)).chain(
             self.snapshot
@@ -263,6 +287,12 @@ impl Meta {
         }
         parts.join(" · ")
     }
+}
+
+fn texts(value: &Value) -> Vec<String> {
+    (value.as_array().into_iter().flatten())
+        .filter_map(|text| Some(text.as_str()?.to_owned()))
+        .collect()
 }
 
 /// Tags from text, lowercase and without `#`, split at spaces and commas.
@@ -403,6 +433,15 @@ pub fn set_link(map: &mut Map<String, Value>, link: &Link, linked: bool) {
     let is_it = |value: &Value| Link::deserialize(value).is_ok_and(|other| other.same_target(link));
     let value = serde_json::to_value(link).expect("links are plain data");
     set_listed(map, LINKS, value, is_it, linked);
+}
+
+/// Keep that this boss was fought right after the save was loaded.
+pub fn add_fought(map: &mut Map<String, Value>, boss: &str) {
+    let mut fought = map.remove(FOUGHT).as_ref().map(texts).unwrap_or_default();
+    if !fought.iter().any(|other| other == boss) {
+        fought.push(boss.to_owned());
+    }
+    map.insert(FOUGHT.into(), fought.into());
 }
 
 pub fn set_snapshot(map: &mut Map<String, Value>, snapshot: &Snapshot) {

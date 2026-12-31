@@ -107,6 +107,7 @@ mod tests {
                 mode: Mode::Attempt,
                 began_at: 0,
                 game_version: String::new(),
+                player: None,
             },
             complete: true,
             marks: vec![
@@ -130,6 +131,7 @@ mod tests {
             passed: Vec::new(),
             passed_by: None,
             movement: None,
+            save: None,
         }
     }
 

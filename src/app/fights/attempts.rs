@@ -1068,6 +1068,7 @@ mod tests {
             strokes: Arc::default(),
             is_unmeasured: false,
             movement: None,
+            save: None,
         }
     }
 

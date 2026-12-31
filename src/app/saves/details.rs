@@ -95,12 +95,20 @@ fn fact(name: &str, value: &str) -> Div {
 }
 
 /// Who the save was made with, and where.
-fn character(taken: &Taken) -> Div {
-    let mut stats = div().flex().flex_wrap().gap_x_4();
-    for (name, value) in &taken.stats {
-        stats = stats.child(fact(name, value).w(dp(136.)));
+fn character(meta: &Meta) -> Option<Div> {
+    let taken = meta.snapshot.as_ref();
+    if taken.is_none() && meta.character.is_none() {
+        return None;
     }
     let mut body = column().gap_1().child(card_title("Character"));
+    if let Some(character) = &meta.character {
+        let seconds = character.play_time;
+        let play_time = format!("{}:{:02}", seconds / 3600, seconds / 60 % 60);
+        body = (body.child(fact("Name", &character.name))).child(fact("Play time", &play_time));
+    }
+    let Some(taken) = taken else {
+        return Some(body);
+    };
     if let Some(place) = &taken.place {
         body = body.child(fact("Near", place));
     }
@@ -116,11 +124,12 @@ fn character(taken: &Taken) -> Div {
                 }),
         );
     }
-    body.child(fact(
-        "Saved",
-        &veyveytool_core::events::date(taken.at_ms as i64),
-    ))
-    .child(stats)
+    let mut stats = div().flex().flex_wrap().gap_x_4();
+    for (name, value) in &taken.stats {
+        stats = stats.child(fact(name, value).w(dp(136.)));
+    }
+    let saved = veyveytool_core::events::date(taken.at_ms as i64);
+    Some(body.child(fact("Saved", &saved)).child(stats))
 }
 
 impl Desktop {
@@ -190,7 +199,12 @@ impl Desktop {
             .children((!meta.links.is_empty()).then(|| self.save_links(id, &meta, cx)))
             .children(self.add_details(node, &meta, cx))
             .child(self.save_note(id, meta.note.clone(), window, cx))
-            .children(meta.snapshot.as_ref().map(character))
+            .children(
+                (!node.is_folder)
+                    .then(|| self.save_fights(id, cx))
+                    .flatten(),
+            )
+            .children(character(&meta))
             .when(!meta.other.is_empty(), |body| {
                 let rows = meta.other.iter().map(|(key, value)| fact(key, value));
                 body.child(

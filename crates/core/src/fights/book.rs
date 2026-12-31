@@ -28,7 +28,7 @@ use veyveytool_games::{
     Game,
     eldenring::{self, casts::Cast, resources::buffs},
 };
-use veyveytool_storage::{Fights, FoughtBoss};
+use veyveytool_storage::{Fights, FoughtBoss, FoughtSave};
 
 const SECOND: Ticks = 10_000_000;
 
@@ -430,6 +430,8 @@ pub struct Entry {
     pub is_unmeasured: bool,
     /// Bytes of its movement file, `None` when it is gone.
     pub movement: Option<u64>,
+    /// The save it was played from, by [`FoughtSave::id`].
+    pub save: Option<i64>,
 }
 
 impl Entry {
@@ -517,6 +519,8 @@ pub struct Book {
     pub forms: HashMap<u32, Arc<Form>>,
     /// Bytes that all recorded fights take, and how much of it is movement.
     pub size: (u64, u64),
+    /// Every save that any fights were played from.
+    pub saves: Vec<FoughtSave>,
 }
 
 impl Book {
@@ -661,6 +665,7 @@ pub fn load(
                 is_unmeasured: attempt.movement.is_some() && !is_measured,
                 story,
                 movement: attempt.movement,
+                save: attempt.save,
             };
             entry.find_blame(&forms);
             Ok(entry)
@@ -696,6 +701,7 @@ pub fn load(
         forms,
         entries,
         size: (database + movement, movement),
+        saves: fights.saves()?,
     })
 }
 
@@ -1163,6 +1169,7 @@ mod tests {
             mode: Mode::Attempt,
             began_at: 0,
             game_version: String::new(),
+            player: None,
         };
         let (id, _) = fights.begin(&header).unwrap();
         let events: Vec<Timed> = events

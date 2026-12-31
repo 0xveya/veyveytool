@@ -1,7 +1,7 @@
 //! The organizer on its own thread, so a slow disk or a large save never
 //! holds up the UI.
 use crate::{
-    Loaded, Organizer, RunOrder, View,
+    Loaded, Organizer, Origin, Played, RunOrder, View,
     games::{KNOWN, Known},
     import::{self, Source},
     is_v0,
@@ -85,6 +85,9 @@ pub enum Request {
     Move(Vec<EntryId>, Position),
     Note(EntryId, String),
     Edit(Vec<EntryId>, Vec<Edit>),
+    /// Find the saves of the game with this id that fights were played from.
+    /// Answered with [`Event::Origins`].
+    Origins(&'static str, Vec<Played>),
     SetGame(GameId),
     SetProfile(ProfileId),
     CreateGame(String, PathBuf),
@@ -122,6 +125,8 @@ pub enum Event {
         installed: Vec<(&'static Known, PathBuf)>,
         sources: Vec<Source>,
     },
+    /// The saves that were found for [`Request::Origins`].
+    Origins(Vec<Origin>),
     /// A save's size in bytes and when it was last written.
     Info(EntryId, u64, Option<SystemTime>),
     /// The sources with these ids are imported. The others are new or changed,
@@ -471,6 +476,8 @@ impl State {
                 }
                 return;
             }
+            // Nobody asked for a library.
+            Request::Origins(..) if self.organizer.is_none() => return,
             _ => {}
         }
         // Everything else may change the library, even if it fails halfway.
@@ -661,6 +668,10 @@ impl State {
                         }
                     })?;
                 }
+            }
+            Request::Origins(game, fights) => {
+                let origins = organizer.origins(game, &fights)?;
+                self.emit(Event::Origins(origins));
             }
             Request::SetGame(game) => organizer.set_game(game)?,
             Request::SetProfile(profile) => organizer.set_profile(profile)?,

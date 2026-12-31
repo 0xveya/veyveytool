@@ -743,7 +743,14 @@ pub(in crate::app) fn summary(meta: &veyveytool_saves::meta::Meta) -> Option<Str
     };
     let boss = || meta.field("boss").map(ToOwned::to_owned);
     let first = || {
-        let field = meta.fields().into_iter().next()?;
+        // Every save of some games has a level, which says little in a list.
+        let is_told = |key| {
+            meta.snapshot
+                .as_ref()
+                .is_some_and(|taken| taken.facts.contains_key(key))
+        };
+        let mut fields = meta.fields().into_iter();
+        let field = fields.find(|field| field.is_set || is_told(field.key))?;
         Some(format!(
             "{} {}",
             field_name(field.key),
@@ -841,13 +848,11 @@ mod tests {
         assert_eq!(summary(&meta).as_deref(), Some("Anor Londo"));
         meta.runs[0].split_name = "Taurus".into();
         assert_eq!(summary(&meta).as_deref(), Some("Taurus"));
-        let only_facts = Meta {
-            snapshot: Some(Snapshot {
-                place: None,
-                ..taken
-            }),
-            ..Default::default()
-        };
+        let mut only_facts = Meta::default();
+        only_facts.snapshot = Some(Snapshot {
+            place: None,
+            ..taken
+        });
         assert_eq!(summary(&only_facts).as_deref(), Some("NG+ NG+"));
     }
 }

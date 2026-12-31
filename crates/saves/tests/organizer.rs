@@ -1512,3 +1512,74 @@ fn a_load_tells_what_the_save_and_its_folders_bring() {
         assert_eq!(organizer.take_loads(), [expected]);
     }
 }
+
+/// Fights of the character in a save, by play time in seconds.
+#[test]
+fn fights_are_from_the_save_right_before_them() {
+    use veyveytool_saves::{Played, characters::invent};
+    let setup = Setup::new();
+    let live = setup.dir.path().join("game/ER0000.sl2");
+    let mut organizer = Organizer::open(&setup.state()).unwrap();
+    organizer.create_game("ELDEN RING", &live).unwrap();
+    let mut save = |name: &str, who: &str, seconds: u32| {
+        invent(&live, &[(2, who, 90, seconds)], 2).unwrap();
+        let id = organizer.import(None, Map::new(), false).unwrap();
+        organizer.rename(id, name).unwrap();
+        id
+    };
+    let early = save("early", "Alva", 1000);
+    let late = save("late", "Alva", 5000);
+    save("other", "Melina", 5900);
+    let began = std::time::SystemTime::now()
+        .duration_since(std::time::SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let fight = |character: &str, seconds: u32| Played {
+        fight: i64::from(seconds),
+        boss: "Malenia".into(),
+        character: character.into(),
+        play_time: seconds * 1000,
+        began_at: began + 60_000,
+    };
+    let from = |organizer: &mut Organizer, fight: Played| {
+        let found = organizer.origins("elden-ring", &[fight]).unwrap();
+        found.into_iter().next().map(|origin| origin.name)
+    };
+    let name = |name: &str| Some(name.to_owned());
+    assert_eq!(from(&mut organizer, fight("Alva", 999)), None);
+    assert_eq!(from(&mut organizer, fight("Ranni", 6000)), None);
+    assert_eq!(from(&mut organizer, fight("Alva", 4000)), name("early"));
+    assert_eq!(from(&mut organizer, fight("Alva", 9000)), name("late"));
+    // Those were long after the saves, so they say nothing about them.
+    let field = |organizer: &Organizer, id, key: &str| {
+        let view = organizer.view();
+        let meta = view.node(id).unwrap().meta.clone().unwrap();
+        meta.field(key).map(ToOwned::to_owned)
+    };
+    assert_eq!(field(&organizer, late, "boss"), None);
+    assert_eq!(field(&organizer, late, "level"), name("90"));
+    assert_eq!(from(&mut organizer, fight("Alva", 5060)), name("late"));
+    assert_eq!(field(&organizer, late, "boss"), name("Malenia"));
+    assert_eq!(field(&organizer, early, "boss"), None);
+
+    // The same moment twice: it's the one that was loaded.
+    let copy = {
+        invent(&live, &[(2, "Alva", 90, 5000)], 2).unwrap();
+        let id = organizer.import(None, Map::new(), false).unwrap();
+        organizer.rename(id, "copy").unwrap();
+        id
+    };
+    organizer.load(copy, false).unwrap();
+    assert_eq!(from(&mut organizer, fight("Alva", 5030)), name("copy"));
+    // More was played than there was time for, so another one was loaded since.
+    organizer.load(early, false).unwrap();
+    assert_eq!(from(&mut organizer, fight("Alva", 5030)), name("late"));
+
+    let view = organizer.view();
+    let found = |text: &str| Filter::parse(text).saves(&view).len();
+    assert_eq!(found("boss:malenia"), 2);
+    assert_eq!(found("character:melina"), 1);
+    assert_eq!(found("level:>100"), 0);
+    let stored = view.stored_id(late).unwrap();
+    assert_eq!(view.stored_as(&stored.to_string()), Some(late));
+}

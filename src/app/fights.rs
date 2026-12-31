@@ -130,6 +130,9 @@ pub(super) enum Edit {
     Reload,
     /// Goes to the page from anywhere.
     ShowPage,
+    /// Shows a boss there, by its key, and only the fights from the save with this
+    /// number.
+    ShowFrom(String, i64),
     /// Shows a boss there, by its key, and the combos of one of its acts.
     #[cfg(feature = "inspector")]
     ShowBoss(String, Option<BossAct>),
@@ -389,6 +392,7 @@ impl FightsState {
         self.unseen = false;
         // Another one was maybe never fought with it.
         self.filters.weapon = None;
+        self.filters.save = None;
         self.phase = None;
         self.company = Company::Any;
         self.dragged = None;
@@ -492,6 +496,14 @@ impl Desktop {
                 if let Some(act) = act {
                     self.fights.open_act(act);
                 }
+            }
+            Edit::ShowFrom(boss, save) => {
+                self.action(Action::Fights(Edit::ShowPage), window, cx);
+                self.action(Action::Fights(Edit::Boss(boss)), window, cx);
+                self.fights.filters = Filters {
+                    save: Some(save),
+                    ..Filters::default()
+                };
             }
             Edit::Record => self.request(Request::Fights(Command::Record(!status.is_on()))),
             Edit::SwitchMode => {
@@ -621,7 +633,7 @@ impl Desktop {
     }
 
     /// Changes stored fights in the background, then reads them again.
-    fn change_fights(
+    pub(super) fn change_fights(
         &mut self,
         change: impl FnOnce(&Fights) -> anyhow::Result<()> + Send + 'static,
         cx: &mut Context<Self>,
@@ -678,6 +690,7 @@ impl Desktop {
     /// Reads the fights again if anything changed since the last time. Called
     /// while the page is drawn.
     fn refresh_fights(&mut self, context: FeatureContext, cx: &mut Context<Self>) {
+        self.follow_fights(cx);
         let version = Version {
             boss: self.fights.boss.clone(),
             changes: self.snapshot.fights.changes,
@@ -787,7 +800,6 @@ impl Desktop {
     }
 
     /// Counts what changed in recorded fights, while recording and on the page.
-    #[cfg(feature = "inspector")]
     pub(super) fn fights_changes(&self) -> (u64, u64) {
         (self.snapshot.fights.changes, self.fights.edits)
     }
