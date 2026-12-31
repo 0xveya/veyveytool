@@ -1,11 +1,16 @@
 //! Rearranging a page: its groups move by their title, and while its layout is
 //! edited everything on it is a card to move or hide.
-use super::{tiles::Frame, *};
+use super::{controls::ShownGroup, edit::Edit, tiles::Frame, *};
 use gpui::component::menu::DropdownMenu as _;
-use veyveytool_core::arrangement::Arrangement;
+use veyveytool_core::{arrangement::Arrangement, controls::Group};
 
+/// Whatever is shown beside a pane.
+const ALL_PANES: veyveytool_core::controls::Beside = veyveytool_core::controls::Beside {
+    values: true,
+    actions: true,
+};
 /// How far from a group one is still dropped next to it.
-const REACH: f32 = 48.;
+pub(super) const REACH: f32 = 48.;
 
 #[derive(Clone, Debug)]
 pub(in crate::app) enum Arrange {
@@ -24,23 +29,33 @@ pub(in crate::app) enum Arrange {
 }
 
 /// One group in a pane.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(in crate::app) struct GroupKey {
     pub(super) scope: Scope,
     pub(super) context: FeatureContext,
     pub(super) pane: ControlPane,
-    pub(super) title: &'static str,
+    pub(super) key: SharedString,
 }
 
-/// Where each group was last drawn.
-pub(in crate::app) type GroupBounds =
-    std::cell::RefCell<std::collections::HashMap<GroupKey, Rc<Cell<Bounds<Pixels>>>>>;
+/// Where a group and everything in it was last drawn.
+#[derive(Default)]
+pub(in crate::app) struct Places {
+    pub(super) group: Cell<Bounds<Pixels>>,
+    /// Only while a page is edited.
+    pub(super) items: std::cell::RefCell<Vec<Bounds<Pixels>>>,
+}
+
+pub(in crate::app) type GroupPlaces =
+    std::cell::RefCell<std::collections::HashMap<GroupKey, Rc<Places>>>;
+
+/// The title of a group and what's below it.
+type Content = (Option<Div>, Div);
 
 /// A group being moved. The others make room as it goes.
 pub(in crate::app) struct GroupDrag {
     group: GroupKey,
-    /// The groups of its pane in their default order.
-    names: Rc<[&'static str]>,
+    /// The groups of its pane as they are shown.
+    names: Rc<[SharedString]>,
     origin: Point<Pixels>,
     position: Point<Pixels>,
     /// From the corner of the group to where it was taken.
@@ -55,10 +70,18 @@ impl GroupDrag {
     pub(in crate::app) fn is_active(&self) -> bool {
         self.active
     }
+
+    pub(super) fn group(&self) -> &GroupKey {
+        &self.group
+    }
+
+    pub(super) fn position(&self) -> Point<Pixels> {
+        self.position
+    }
 }
 
 /// How far a point is from a rectangle.
-fn distance(position: Point<Pixels>, bounds: Bounds<Pixels>) -> f32 {
+pub(super) fn distance(position: Point<Pixels>, bounds: Bounds<Pixels>) -> f32 {
     let outside = |at: Pixels, low: Pixels, high: Pixels| {
         f32::from(low - at).max(f32::from(at - high)).max(0.)
     };
@@ -70,11 +93,11 @@ fn distance(position: Point<Pixels>, bounds: Bounds<Pixels>) -> f32 {
 }
 
 /// The group one dropped at `position` goes next to, and whether before it.
-fn drop_place(
+fn drop_place<'a>(
     position: Point<Pixels>,
-    groups: &[(&'static str, Bounds<Pixels>)],
+    groups: &[(&'a str, Bounds<Pixels>)],
     reach: f32,
-) -> Option<(&'static str, bool)> {
+) -> Option<(&'a str, bool)> {
     let (title, bounds) = (groups.iter())
         .map(|group| (group, distance(position, group.1)))
         .filter(|(_, distance)| *distance <= reach)
@@ -126,6 +149,7 @@ impl Desktop {
             Arrange::Edit(on) => {
                 self.panes.arranging = on;
                 self.panes.zoomed = None;
+                self.start_editing();
             }
             Arrange::Group {
                 context,
@@ -133,6 +157,7 @@ impl Desktop {
                 shown,
             } => {
                 (self.panes.pages).edit(context, |page| page.show_group(&group, shown));
+                self.remember_page(false);
                 self.save_now(super::super::saver::SaveTarget::Pages, cx);
             }
             Arrange::Pane {
@@ -156,32 +181,62 @@ impl Desktop {
         cx.notify();
     }
 
-    /// What is hidden on a page, to bring it back, and the way out.
+    /// The panes and groups that aren't shown on a page, and what brings them
+    /// back.
+    pub(super) fn hidden_parts(&self, context: FeatureContext) -> Vec<(SharedString, Action)> {
+        let Some(page) = self.panes.pages.get(context) else {
+            return Vec::new();
+        };
+        let panes = page.hidden_panes().iter().map(|pane| {
+            let show = Arrange::Pane {
+                context,
+                pane: *pane,
+                shown: true,
+            };
+            (pane.label().into(), Action::Arrange(show))
+        });
+        let groups = self.page_groups(context, ALL_PANES, false);
+        let groups = page.hidden_groups().map(|key| {
+            let group = groups.iter().find(|group| &*group.key == key);
+            let name = group.map_or_else(|| key.to_owned().into(), group_label);
+            let show = Arrange::Group {
+                context,
+                group: key.to_owned(),
+                shown: true,
+            };
+            (name, Action::Arrange(show))
+        });
+        panes.chain(groups).collect()
+    }
+
+    /// Changes of a page to take back, and the way out.
     pub(in crate::app) fn arrange_bar(&self, context: FeatureContext, cx: &Context<Self>) -> Div {
-        let page = self.panes.pages.page(context);
-        let hidden: Vec<(String, Action)> = (page.hidden_panes().iter())
-            .map(|pane| {
-                let show = Arrange::Pane {
-                    context,
-                    pane: *pane,
-                    shown: true,
-                };
-                (pane.label().to_owned(), Action::Arrange(show))
-            })
-            .chain(page.hidden_groups().map(|group| {
-                let show = Arrange::Group {
-                    context,
-                    group: group.to_owned(),
-                    shown: true,
-                };
-                (group_label(group).to_owned(), Action::Arrange(show))
-            }))
-            .collect();
+        let hidden = self.hidden_parts(context);
         let desktop = cx.entity();
+        let step = |id, glyph, tip, edit, is_ready| {
+            self.icon_button(id, glyph, tip, Action::EditPage(edit), is_ready, cx)
+        };
+        let (can_undo, can_redo) = self.panes.edit.can_step();
+        // Pages with controls have them beside the page.
+        let has_list = !self.has_drawer(context) && !hidden.is_empty();
         row()
             .flex_shrink_0()
             .gap_2()
-            .when(!hidden.is_empty(), |s| {
+            .child(step(
+                "arrange-undo",
+                "undo",
+                "Undo · Ctrl+Z",
+                Edit::Undo,
+                can_undo,
+            ))
+            .child(step(
+                "arrange-redo",
+                "redo",
+                "Redo · Ctrl+Shift+Z",
+                Edit::Redo,
+                can_redo,
+            ))
+            .when(has_list, |s| {
                 s.child(
                     Button::new("arrange-hidden")
                         .ghost()
@@ -221,39 +276,44 @@ impl Desktop {
             )
     }
 
-    fn group_bounds(&self, group: GroupKey) -> Rc<Cell<Bounds<Pixels>>> {
-        let mut bounds = self.ui.group_bounds.borrow_mut();
-        bounds.entry(group).or_default().clone()
+    pub(super) fn group_places(&self, group: &GroupKey) -> Rc<Places> {
+        let mut places = self.ui.group_places.borrow_mut();
+        if let Some(places) = places.get(group) {
+            return places.clone();
+        }
+        places.entry(group.clone()).or_default().clone()
     }
 
-    /// A group with its title, which moves it. `content` is called again for
-    /// the copy that follows the pointer.
+    /// A group with its title, which moves it. `ghost` is drawn once more where
+    /// the pointer is while it's moved.
     pub(super) fn group_view(
         &self,
         group: GroupKey,
-        names: &Rc<[&'static str]>,
+        shown: &ShownGroup,
+        names: &Rc<[SharedString]>,
         frame: Frame,
-        content: impl Fn() -> (Option<Div>, Div),
+        ((heading, tiles), ghost): (Content, Option<Content>),
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let GroupKey {
-            scope,
-            context,
-            pane,
-            title,
-        } = group;
-        let pane = Pane::Control(pane);
-        let arranging = self.is_arranging(scope, context, pane);
+        let context = group.context;
+        let pane = Pane::Control(group.pane);
+        let arranging = self.is_arranging(group.scope, context, pane);
         let is_boxed = frame.is_card || frame.is_outlined || arranging;
         let movable = !self.is_detached(context, pane);
-        let bounds = self.group_bounds(group);
-        let drag = (self.panes.group.as_ref()).filter(|drag| drag.active && drag.group == group);
+        let places = self.group_places(&group);
+        if arranging {
+            let mut items = places.items.borrow_mut();
+            items.resize(shown.group.items.len(), Bounds::default());
+        }
+        let drawn = self.panes.edit.drawn();
+        let key = group.key.clone();
+        let is_picked = arranging && self.panes.edit.is_picked_group(&key);
         let grab = |s: Stateful<Div>| {
-            let names = names.clone();
+            let (group, names) = (group.clone(), names.clone());
             s.cursor_grab().on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    this.begin_group_drag(group, names.clone(), event.position);
+                    this.begin_group_drag(group.clone(), names.clone(), event.position, cx);
                     cx.stop_propagation();
                     cx.notify();
                 }),
@@ -264,19 +324,32 @@ impl Desktop {
                 .gap_2()
                 .when(is_boxed, |s| s.py(dp(12.)).px(dp(frame.padding)))
                 .children(heading)
-                .child(content.when(arranging, |s| s.opacity(0.6)))
+                .child(content)
         };
-        let (heading, tiles) = content();
         let heading = heading.map(|heading| {
             let heading = heading.id("title");
-            if movable && !arranging {
-                grab(heading)
-            } else {
-                heading
+            match () {
+                // Beside the button that hides it.
+                () if arranging => heading.pr(dp(20.)),
+                () if movable => grab(heading),
+                () => heading,
             }
         });
+        let drag = (self.panes.group.as_ref()).filter(|drag| drag.active && drag.group == group);
+        let moving = drag.zip(ghost).map(|(drag, (heading, tiles))| {
+            // Without a card, it gets some room around it.
+            let room = dp(if is_boxed { 0. } else { 12. });
+            let copy = lifted()
+                .id("moving")
+                .p(room)
+                .w(drag.size.width + room * 2.)
+                .child(inside(heading.map(|heading| heading.id("title")), tiles));
+            let at = drag.position - drag.grab - point(room, room);
+            gpui::deferred(gpui::anchored().position(at).child(copy)).with_priority(1)
+        });
+        let is_moving = moving.is_some();
         div()
-            .id(SharedString::from(format!("group-{title}")))
+            .id(SharedString::from(format!("group-{key}")))
             .relative()
             .flex_shrink_0()
             .max_w_full()
@@ -285,63 +358,63 @@ impl Desktop {
             .when(frame.is_outlined, |s| {
                 s.border_1().border_color(BORDER.rgb())
             })
-            .child(inside(heading, tiles).when(drag.is_some(), |s| s.opacity(0.)))
-            .when(arranging, |s| {
-                let hide = Arrange::Group {
-                    context,
-                    group: title.into(),
-                    shown: false,
-                };
-                // Over the tiles, which do nothing meanwhile.
-                s.child(grab(self.cover())).child(
-                    div().absolute().top_2().right_2().child(
-                        self.icon_button(
-                            "hide",
-                            "close",
-                            format!("Hide {}", group_label(title)),
-                            Action::Arrange(hide),
-                            true,
-                            cx,
-                        )
-                        .xsmall(),
-                    ),
-                )
+            // Below what's in it, which has something to take it by as well.
+            .when(arranging, |s| s.child(grab(self.cover("move"))))
+            .child(inside(heading, tiles).when(is_moving, |s| s.opacity(0.)))
+            .when(arranging && !is_moving, |s| {
+                s.child(self.away_button(context, shown.group, cx))
             })
-            .when_some(drag, |s, drag| {
-                let (heading, tiles) = content();
-                // Without a card, it gets some room around it.
-                let room = dp(if is_boxed { 0. } else { 12. });
-                let copy = lifted()
-                    .id("moving")
-                    .p(room)
-                    .w(drag.size.width + room * 2.)
-                    .child(inside(heading.map(|heading| heading.id("title")), tiles));
-                s.bg(landing(ACCENT.get())).child(
-                    gpui::deferred(
-                        gpui::anchored()
-                            .position(drag.position - drag.grab - point(room, room))
-                            .child(copy),
-                    )
-                    .with_priority(1),
-                )
+            // Over it, as a border of its own would leave less room inside.
+            .children(is_picked.then(|| {
+                let ring = div().absolute().inset_0().rounded_lg();
+                ring.border_1().border_color(ACCENT.rgb())
+            }))
+            .when(is_moving, |s| s.bg(landing(ACCENT.get())))
+            .children(moving)
+            .on_prepaint(move |at, _, _| {
+                places.group.set(at);
+                drawn.set(drawn.get() + 1);
             })
-            .on_prepaint(move |at, _, _| bounds.set(at))
+    }
+
+    /// Hides a group, or deletes one of one's own.
+    fn away_button(&self, context: FeatureContext, group: &Group, cx: &Context<Self>) -> Div {
+        let name = group_label(group);
+        let (glyph, tip, action) = if group.is_own {
+            let action = Action::EditPage(Edit::RemoveGroup(group.key.clone()));
+            ("delete", format!("Delete {name}"), action)
+        } else {
+            let hide = Arrange::Group {
+                context,
+                group: group.key.to_string(),
+                shown: false,
+            };
+            ("close", format!("Hide {name}"), Action::Arrange(hide))
+        };
+        div().absolute().top_2().right_2().child(
+            self.icon_button("hide", glyph, tip, action, true, cx)
+                .xsmall(),
+        )
     }
 
     /// Over what does nothing while the layout is edited. A drag needs the
     /// pointer to reach the window below.
-    pub(super) fn cover(&self) -> Stateful<Div> {
-        let dragging = self.panes.drag.is_some() || self.panes.group.is_some();
-        (div().id("move").absolute().inset_0()).when(!dragging, |s| s.block_mouse_except_scroll())
+    pub(super) fn cover(&self, id: impl Into<gpui::ElementId>) -> Stateful<Div> {
+        let dragging = self.panes.drag.is_some()
+            || self.panes.group.is_some()
+            || self.panes.edit.is_dragging();
+        (div().id(id).absolute().inset_0()).when(!dragging, |s| s.block_mouse_except_scroll())
     }
 
     fn begin_group_drag(
         &mut self,
         group: GroupKey,
-        names: Rc<[&'static str]>,
+        names: Rc<[SharedString]>,
         position: Point<Pixels>,
+        cx: &mut Context<Self>,
     ) {
-        let bounds = self.group_bounds(group).get();
+        let bounds = self.group_places(&group).group.get();
+        let before = self.panes.pages.page(group.context);
         self.panes.group = Some(GroupDrag {
             group,
             names,
@@ -350,8 +423,9 @@ impl Desktop {
             grab: position - bounds.origin,
             size: bounds.size,
             active: false,
-            before: self.panes.pages.page(group.context),
+            before,
         });
+        self.scroll_with_drag(cx);
     }
 
     /// Follows the pointer with a group; whether the frame needs redrawing.
@@ -365,26 +439,40 @@ impl Desktop {
             return false;
         }
         drag.active = true;
-        let (group, names) = (drag.group, drag.names.clone());
+        let (group, names) = (drag.group.clone(), drag.names.clone());
         let page = self.panes.pages.page(group.context);
         let groups: Vec<_> = (names.iter())
-            .filter(|title| !page.is_hidden(title))
-            .map(|title| (*title, self.group_bounds(GroupKey { title, ..group }).get()))
+            .filter(|key| !page.is_hidden(key))
+            .map(|key| {
+                let place = GroupKey {
+                    key: key.clone(),
+                    ..group.clone()
+                };
+                (&**key, self.group_places(&place).group.get())
+            })
             .collect();
         let reach = REACH * scale::factor();
         if let Some((target, before)) = drop_place(position, &groups, reach)
-            && target != group.title
+            && *target != *group.key
         {
+            let names: Vec<&str> = names.iter().map(|key| &**key).collect();
             (self.panes.pages).edit(group.context, |page| {
-                page.move_group(&names, group.title, target, before)
+                page.move_group(&names, &group.key, target, before)
             });
         }
         true
     }
 
     /// Lets go of a group, which stays where it is shown.
-    pub(super) fn drop_group(&mut self, cx: &mut Context<Self>) {
-        if let Some(drag) = self.panes.group.take().filter(|drag| drag.active) {
+    pub(super) fn drop_group(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(drag) = self.panes.group.take() {
+            if !drag.active {
+                if self.panes.arranging {
+                    self.pick_group(&drag.group.key, window, cx);
+                }
+                return;
+            }
+            self.remember_page(false);
             if self.panes.pages.page(drag.group.context) != drag.before {
                 self.save_now(super::super::saver::SaveTarget::Pages, cx);
             }
@@ -401,26 +489,17 @@ impl Desktop {
         self.panes.pages.set(drag.group.context, drag.before);
         true
     }
-
-    /// The groups of a pane as the user arranged them. A search also finds
-    /// what is hidden.
-    pub(super) fn arranged<T>(
-        &self,
-        context: FeatureContext,
-        groups: Vec<(&'static str, T)>,
-    ) -> Vec<(&'static str, T)> {
-        let page = self.panes.pages.page(context);
-        let searching = (self.workspace.features.iter())
-            .any(|f| f.context == context && !f.filter.trim().is_empty());
-        let mut groups = page.sort(groups);
-        groups.retain(|(title, _)| searching || !page.is_hidden(title));
-        groups
-    }
 }
 
-/// The name of a group; the first buttons of a page have none on it.
-pub(super) fn group_label(title: &str) -> &str {
-    if title.is_empty() { "Basic" } else { title }
+/// What to call a group where it needs a name.
+pub(super) fn group_label(group: &Group) -> SharedString {
+    match () {
+        () if !group.title.is_empty() => group.title.clone().into(),
+        () if group.is_own => "Group".into(),
+        // The first buttons of a page.
+        () if group.key.is_empty() => "Basic".into(),
+        () => group.key.clone().into(),
+    }
 }
 
 #[cfg(test)]

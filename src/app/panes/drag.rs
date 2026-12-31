@@ -44,7 +44,7 @@ impl Desktop {
     /// Track the pointer during a drag or resize; returns whether the frame
     /// needs redrawing.
     pub(in crate::app) fn pointer(&mut self, position: Point<Pixels>) -> bool {
-        let mut changed = self.move_group(position);
+        let mut changed = self.move_group(position) | self.move_item(position);
         if let Some(resize) = &self.panes.resize {
             changed = true;
             let (ratio, total) = resize_ratio(position, resize.bounds, resize.horizontal);
@@ -178,7 +178,8 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.drop_group(cx);
+        self.drop_group(window, cx);
+        self.drop_item(window, cx);
         if self.panes.drag.is_none() && self.panes.resize.is_none() {
             return;
         }

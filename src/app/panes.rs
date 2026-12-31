@@ -3,6 +3,7 @@ mod browser;
 mod combat;
 mod controls;
 mod drag;
+pub(super) mod edit;
 pub(super) mod fit;
 mod frame;
 mod layout;

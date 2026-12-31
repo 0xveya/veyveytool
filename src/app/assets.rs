@@ -51,6 +51,7 @@ impl AssetSource for Assets {
                 "stop" => include_bytes!("../../assets/icons/stop.svg"),
                 "repeat" => include_bytes!("../../assets/icons/repeat.svg"),
                 "back" => include_bytes!("../../assets/icons/back.svg"),
+                "redo" => include_bytes!("../../assets/icons/redo.svg"),
                 "undo" => include_bytes!("../../assets/icons/undo.svg"),
                 "skip-next" => include_bytes!("../../assets/icons/skip-next.svg"),
                 "videocam" => include_bytes!("../../assets/icons/videocam.svg"),

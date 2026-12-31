@@ -2,7 +2,7 @@
 use super::*;
 use gpui::component::ThemeConfigColors;
 use std::sync::atomic::{AtomicU32, Ordering};
-use veyveytool_theme::{Color, Palette as Colors, Theme as Chosen};
+use veyveytool_theme::{Color, Palette as Colors, Role, Theme as Chosen};
 
 /// A color that changes with the theme.
 pub(super) struct Shade(AtomicU32);
@@ -35,6 +35,27 @@ impl Shade {
     fn set(&self, Color(color): Color) {
         self.0.store(color, Ordering::Relaxed);
     }
+}
+
+/// What a color of the theme is now.
+pub(super) fn color_of(role: Role) -> u32 {
+    match role {
+        Role::Background => &BG,
+        Role::Surface => &SURFACE,
+        Role::Popup => &POPUP,
+        Role::Border => &BORDER,
+        Role::Text => &TEXT,
+        Role::Muted => &MUTED,
+        Role::Accent => &ACCENT,
+        Role::Good => &GOOD,
+        Role::Warning => &WARNING,
+        Role::Bad => &BAD,
+        Role::Info => &INFO,
+        Role::Attack => &ATTACK,
+        Role::Boss => &BOSS,
+        Role::You => &YOU,
+    }
+    .get()
 }
 
 pub(super) static BG: Shade = Shade::new(0x09090b);

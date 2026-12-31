@@ -198,6 +198,8 @@ enum Action {
     FightLook(inspector::Setting),
     Theme(themes::ThemeEdit),
     Looks(looks::Edit),
+    /// Changes the controls of the open page.
+    EditPage(panes::edit::Edit),
     /// What a row of `init.lua` in Ctrl+K does.
     #[cfg(feature = "lua")]
     Lua(veyveytool_lua_config::Does),
@@ -279,6 +281,10 @@ enum Action {
 enum Field {
     ThemeName,
     LookName,
+    /// What a control or group of a page is called.
+    PartName,
+    /// The list of what isn't on a page.
+    Drawer,
     Camera(camera::Draft),
     Palette,
     Filter,
@@ -945,7 +951,8 @@ impl Desktop {
             )
             .when(
                 self.panes.drag.as_ref().is_some_and(|d| d.is_active())
-                    || self.panes.group.as_ref().is_some_and(|d| d.is_active()),
+                    || self.panes.group.as_ref().is_some_and(|d| d.is_active())
+                    || self.panes.edit.is_moving(),
                 |s| s.cursor_grabbing(),
             )
             .when_some(
@@ -1016,8 +1023,10 @@ impl Desktop {
             self.ui.reorder = None;
             cx.notify();
         }
-        let dragging =
-            self.panes.drag.is_some() || self.panes.resize.is_some() || self.panes.group.is_some();
+        let dragging = self.panes.drag.is_some()
+            || self.panes.resize.is_some()
+            || self.panes.group.is_some()
+            || self.panes.edit.is_dragging();
         if dragging && self.pointer(event.position) {
             cx.notify();
         }
@@ -1074,6 +1083,7 @@ impl Desktop {
         self.workspace
             .ensure(context)
             .save_layout(&mut self.panes.layouts);
+        self.remember_page(false);
         self.save_now(saver::SaveTarget::Layouts, cx);
     }
 }

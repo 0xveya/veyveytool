@@ -53,6 +53,11 @@ fn has_headings(frame: &PaneFrame) -> bool {
             && matches!(frame.focus, Some((_, Pane::Control(Modifiers | Actions))))
 }
 
+/// Whether what's in a pane can be moved on its own.
+fn has_groups(pane: Pane) -> bool {
+    matches!(pane, Pane::Control(kind) if veyveytool_core::controls::PANES.contains(&kind))
+}
+
 impl Desktop {
     pub(super) fn pane_frame(
         &mut self,
@@ -80,8 +85,9 @@ impl Desktop {
         let header = (!headings || arranging || zoomed)
             .then(|| self.pane_header(&frame, (lead, controls), &key, focused, cx));
         // While its layout is edited a pane is a card that moves as a whole;
-        // tiles are in cards of their own.
-        let body = if arranging && !headings {
+        // controls are in cards of their own.
+        let has_parts = focus.is_some_and(|(_, pane)| has_groups(pane));
+        let body = if arranging && !has_parts {
             self.movable_body(&frame, body, cx)
         } else {
             body
@@ -125,7 +131,7 @@ impl Desktop {
             .relative()
             .size_full()
             .group("pane")
-            .bg(rgb(if arranging && !headings {
+            .bg(rgb(if arranging && !has_parts {
                 SURFACE.get()
             } else {
                 BG.get()
@@ -414,7 +420,7 @@ impl Desktop {
             .flex_1()
             .min_h_0()
             .child(column().flex_1().min_h_0().opacity(0.6).child(body))
-            .child(self.grab_pane(self.cover(), frame, cx))
+            .child(self.grab_pane(self.cover("move"), frame, cx))
             .into_any_element()
     }
 

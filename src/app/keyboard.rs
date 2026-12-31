@@ -308,6 +308,10 @@ impl Desktop {
             cx.stop_propagation();
             return;
         }
+        if self.ui.palette.is_none() && self.edit_key(event, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         if self.ui.palette.is_none() && self.canvas_key(pressed.key, pressed.modifiers, window, cx)
         {
             cx.stop_propagation();
@@ -463,6 +467,11 @@ impl Desktop {
         let is_naming = false;
         if is_naming || on_fights && self.fights.cancel() {
             window.focus(&self.ui.focus, cx);
+            cx.notify();
+            return true;
+        }
+        if self.cancel_edit(window, cx) {
+            self.ui.measure += 1;
             cx.notify();
             return true;
         }

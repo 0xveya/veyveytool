@@ -21,7 +21,7 @@ pub(super) struct UiState {
     /// The sliders of numbers, by their window.
     pub(super) dials: HashMap<(FeatureContext, usize, gpui::WindowId), panes::numbers::Dial>,
     /// Where the groups of switches are.
-    pub(super) group_bounds: panes::arrange::GroupBounds,
+    pub(super) group_places: panes::arrange::GroupPlaces,
     /// How tall what's in a pane is.
     pub(super) contents:
         HashMap<(FeatureContext, veyveytool_core::workspace::Pane), panes::fit::Measured>,
@@ -67,7 +67,7 @@ impl UiState {
             selects: HashMap::new(),
             bounds: HashMap::new(),
             dials: HashMap::new(),
-            group_bounds: Default::default(),
+            group_places: Default::default(),
             contents: HashMap::new(),
             measure: 0,
             focus,
@@ -111,6 +111,7 @@ pub(super) struct PaneState {
     pub(super) group: Option<panes::arrange::GroupDrag>,
     /// The layout of the open page is being edited.
     pub(super) arranging: bool,
+    pub(super) edit: panes::edit::Editing,
     /// How each page was rearranged, besides its layout.
     pub(super) pages: veyveytool_core::arrangement::Arrangements,
     /// How the controls of each page look.
@@ -136,6 +137,7 @@ impl Default for PaneState {
             resize: None,
             group: None,
             arranging: false,
+            edit: Default::default(),
             pages: Default::default(),
             looks: Default::default(),
             zoomed: None,
