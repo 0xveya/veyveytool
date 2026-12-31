@@ -1,4 +1,5 @@
 use super::*;
+use aes::cipher::BlockEncryptMut;
 
 const DS3_KEY: &[u8; 32] = b"ds3#jn/8_7(rsY9pg55GFN7VFL#+3n/)";
 const ER_KEY: [u8; 32] = [
@@ -28,6 +29,24 @@ pub fn decrypt_regulation(data: &[u8], layout: Layout) -> Result<Vec<u8>> {
     } else {
         Ok(plain)
     }
+}
+
+/// Encrypt a regulation binder (`data` is already DCX-compressed or raw) with
+/// AES-256-CBC and a fixed IV, zero-padded to a 16-byte block boundary.
+pub fn encrypt_regulation(data: &[u8], layout: Layout, iv: [u8; 16]) -> Result<Vec<u8>> {
+    let key = match layout {
+        Layout::Ds3 => DS3_KEY,
+        Layout::Er => &ER_KEY,
+        Layout::Ds1 => bail!("Dark Souls has no encrypted regulation"),
+    };
+    let padded_len = data.len().div_ceil(16) * 16;
+    let mut buf = vec![0u8; 16 + padded_len];
+    buf[..16].copy_from_slice(&iv);
+    buf[16..16 + data.len()].copy_from_slice(data);
+    cbc::Encryptor::<Aes256>::new(key.into(), (&iv).into())
+        .encrypt_padded_mut::<NoPadding>(&mut buf[16..], padded_len)
+        .map_err(|_| anyhow!("regulation encryption failed"))?;
+    Ok(buf)
 }
 
 #[cfg(test)]

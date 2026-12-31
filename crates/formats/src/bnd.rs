@@ -12,6 +12,13 @@ use std::borrow::Cow;
 use std::ops::Range;
 use veyveytool_arena::{Arena, ArenaVec};
 
+#[path = "bnd_io.rs"]
+mod io;
+pub use io::{
+    Binder, BinderEntryFull, BinderKind, BinderMeta, read_full, read_split_full, write_full,
+    write_split_full,
+};
+
 #[derive(Clone, Debug)]
 pub struct BinderFile {
     pub id: i32,

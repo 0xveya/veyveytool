@@ -9022,7 +9022,11 @@ dependencies = [
  "aes",
  "anyhow",
  "cbc",
+ "roxmltree 0.21.2",
  "rustc-hash 2.1.3",
+ "serde",
+ "serde_json",
+ "toml 1.2.2+spec-1.1.0",
  "veyveytool-formats",
 ]
 

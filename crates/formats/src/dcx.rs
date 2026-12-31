@@ -38,6 +38,243 @@ impl AsRef<[u8]> for MaybeArena<'_> {
     }
 }
 
+/// Known DCX compression algorithms.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DcxKind {
+    Dflt,
+    Krak,
+    Zstd,
+    Edge,
+}
+
+impl DcxKind {
+    pub fn as_tag(self) -> &'static [u8; 4] {
+        match self {
+            Self::Dflt => b"DFLT",
+            Self::Krak => b"KRAK",
+            Self::Zstd => b"ZSTD",
+            Self::Edge => b"EDGE",
+        }
+    }
+
+    pub fn from_tag(tag: &[u8; 4]) -> Option<Self> {
+        match tag {
+            b"DFLT" => Some(Self::Dflt),
+            b"KRAK" => Some(Self::Krak),
+            b"ZSTD" => Some(Self::Zstd),
+            b"EDGE" => Some(Self::Edge),
+            _ => None,
+        }
+    }
+}
+
+/// Exact DCX header metadata preserved so files can be recompressed with
+/// their original variant.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DcxHeader {
+    pub kind: DcxKind,
+    pub unk04: u32,
+    pub unk10: u32,
+    pub unk14: u32,
+    pub dcp_params: [u8; 20],
+    pub is_dcp: bool,
+}
+
+impl DcxHeader {
+    /// `DCX_DFLT_10000_24_9` (DS1 / DSR / DS2).
+    pub fn dflt_ds1() -> Self {
+        let mut dcp_params = [0u8; 20];
+        dcp_params[0] = 9;
+        dcp_params[16..20].copy_from_slice(&0x0001_0100u32.to_be_bytes());
+        Self {
+            kind: DcxKind::Dflt,
+            unk04: 0x10000,
+            unk10: 0x24,
+            unk14: 0x2C,
+            dcp_params,
+            is_dcp: false,
+        }
+    }
+
+    /// `DCX_DFLT_10000_44_9` (DS3 / Sekiro / Elden Ring).
+    pub fn dflt_ds3() -> Self {
+        Self {
+            unk10: 0x44,
+            ..Self::dflt_ds1()
+        }
+    }
+
+    /// `DCX_KRAK` (Sekiro / Elden Ring Oodle Kraken).
+    pub fn krak(level: u8) -> Self {
+        let mut dcp_params = [0u8; 20];
+        dcp_params[0] = level;
+        dcp_params[16..20].copy_from_slice(&0x0001_0100u32.to_be_bytes());
+        Self {
+            kind: DcxKind::Krak,
+            unk04: 0x11000,
+            unk10: 0x44,
+            unk14: 0x4C,
+            dcp_params,
+            is_dcp: false,
+        }
+    }
+
+    /// `DCX_ZSTD` (Elden Ring DLC / Nightreign / AC6).
+    pub fn zstd(level: u8) -> Self {
+        let mut dcp_params = [0u8; 20];
+        dcp_params[0] = level;
+        dcp_params[16..20].copy_from_slice(&0x0101_0000u32.to_be_bytes());
+        Self {
+            kind: DcxKind::Zstd,
+            unk04: 0x11000,
+            unk10: 0x44,
+            unk14: 0x4C,
+            dcp_params,
+            is_dcp: false,
+        }
+    }
+
+    /// Compression level byte from the DCP parameter block (0 if unset).
+    pub fn level(&self) -> u8 {
+        self.dcp_params[0]
+    }
+
+    /// Canonical Yabber/WitchyBND-compatible preset name for this header.
+    pub fn preset_name(&self) -> String {
+        if self.is_dcp {
+            return format!("DCP_{}", String::from_utf8_lossy(self.kind.as_tag()));
+        }
+        match self.kind {
+            DcxKind::Dflt => {
+                let extra = u32::from_be_bytes([
+                    self.dcp_params[8],
+                    self.dcp_params[9],
+                    self.dcp_params[10],
+                    self.dcp_params[11],
+                ]);
+                if self.unk04 == 0x11000 && self.unk10 == 0x44 && extra == 0x000F_0000 {
+                    format!("DCX_DFLT_11000_44_{}_15", self.level())
+                } else {
+                    format!(
+                        "DCX_DFLT_{:X}_{:X}_{}",
+                        self.unk04,
+                        self.unk10,
+                        self.level()
+                    )
+                }
+            }
+            DcxKind::Krak => {
+                if self.level() == 9 {
+                    "DCX_KRAK_MAX".to_owned()
+                } else {
+                    "DCX_KRAK".to_owned()
+                }
+            }
+            DcxKind::Zstd => "DCX_ZSTD".to_owned(),
+            DcxKind::Edge => "DCX_EDGE".to_owned(),
+        }
+    }
+
+    /// Parse a Yabber / WitchyBND compression name into a [`DcxHeader`].
+    /// Returns `Ok(None)` for `"None"`.
+    pub fn from_name(name: &str) -> Result<Option<Self>> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") {
+            return Ok(None);
+        }
+        let upper = trimmed.to_ascii_uppercase();
+        if upper == "DCP_DFLT" {
+            let mut h = Self::dflt_ds1();
+            h.is_dcp = true;
+            return Ok(Some(h));
+        }
+        if upper.contains("KRAK") {
+            let level = if upper.contains("MAX") { 9 } else { 6 };
+            return Ok(Some(Self::krak(level)));
+        }
+        if upper.contains("ZSTD") {
+            return Ok(Some(Self::zstd(21)));
+        }
+        if upper.contains("EDGE") {
+            return Ok(Some(Self {
+                kind: DcxKind::Edge,
+                ..Self::dflt_ds1()
+            }));
+        }
+        if upper == "DARKSOULS1" || upper == "DARKSOULS2" || upper == "DCX_DFLT_10000_24_9" {
+            return Ok(Some(Self::dflt_ds1()));
+        }
+        if upper == "DARKSOULS3" || upper == "SEKIRODFLT" || upper == "DCX_DFLT_10000_44_9" {
+            return Ok(Some(Self::dflt_ds3()));
+        }
+        if let Some(rest) = upper.strip_prefix("DCX_DFLT_") {
+            let parts: Vec<&str> = rest.split('_').collect();
+            if parts.len() >= 3
+                && let (Ok(unk04), Ok(unk10), Ok(level)) = (
+                    u32::from_str_radix(parts[0], 16),
+                    u32::from_str_radix(parts[1], 16),
+                    parts[2].parse::<u8>(),
+                )
+            {
+                let mut h = Self::dflt_ds1();
+                h.unk04 = unk04;
+                h.unk10 = unk10;
+                h.unk14 = if unk04 >= 0x11000 { 0x4C } else { 0x2C };
+                h.dcp_params[0] = level;
+                if parts.get(3).and_then(|s| s.parse::<u32>().ok()) == Some(15) {
+                    h.dcp_params[8..12].copy_from_slice(&0x000F_0000u32.to_be_bytes());
+                }
+                return Ok(Some(h));
+            }
+        }
+        if upper.contains("DFLT") {
+            return Ok(Some(Self::dflt_ds3()));
+        }
+        bail!("unknown DCX compression preset {name:?}")
+    }
+}
+
+/// Inspect the DCX/DCP header of `data`, or `Ok(None)` if uncompressed.
+pub fn inspect(data: &[u8]) -> Result<Option<DcxHeader>> {
+    if !is_compressed(data) {
+        return Ok(None);
+    }
+    let tag = kind_bytes(data).context("truncated DCX header")?;
+    let kind = DcxKind::from_tag(&tag)
+        .with_context(|| format!("unknown DCX kind {:?}", String::from_utf8_lossy(&tag)))?;
+    if data.starts_with(b"DCP\0") {
+        let mut dcp_params = [0u8; 20];
+        if let Some(slice) = data.get(12..32) {
+            dcp_params.copy_from_slice(slice);
+        }
+        return Ok(Some(DcxHeader {
+            kind,
+            unk04: 0x10000,
+            unk10: 0x24,
+            unk14: 0x2C,
+            dcp_params,
+            is_dcp: true,
+        }));
+    }
+    let r = Reader::big(data);
+    let unk04 = r.u32_at(0x04)?;
+    let unk10 = r.u32_at(0x10)?;
+    let unk14 = r.u32_at(0x14)?;
+    let mut dcp_params = [0u8; 20];
+    let dcp = find_chunk(data, b"DCP\0", &[0x24]).context("DCX without a DCP chunk")?;
+    if let Some(slice) = data.get(dcp + 12..dcp + 32) {
+        dcp_params.copy_from_slice(slice);
+    }
+    Ok(Some(DcxHeader {
+        kind,
+        unk04,
+        unk10,
+        unk14,
+        dcp_params,
+        is_dcp: false,
+    }))
+}
+
 /// Whether `data` starts with a DCX or DCP header.
 #[inline(always)]
 pub fn is_compressed(data: &[u8]) -> bool {
@@ -532,31 +769,99 @@ fn find_chunk(data: &[u8], needle: &[u8; 4], common_offsets: &[usize]) -> Option
 
 /// Compress `data` as DCX_DFLT_10000_24_9 (DS1/DS2 style), for tests and tools.
 pub fn compress_dflt(data: &[u8]) -> Vec<u8> {
-    use std::io::Write;
-    let mut out = Vec::with_capacity(0x4C + data.len() / 2 + 64);
-    out.resize(0x4C, 0);
-    let mut encoder = flate2::write::ZlibEncoder::new(out, flate2::Compression::best());
-    encoder.write_all(data).expect("in-memory write");
-    let mut out = encoder.finish().expect("in-memory write");
-    let packed_len = out.len() - 0x4C;
+    compress_dflt_with(data, &DcxHeader::dflt_ds1())
+}
+
+/// Compress `data` using the exact [`DcxHeader`] variant.
+///
+/// For `DFLT`, encodes with zlib at the header's level. For `ZSTD` (when the
+/// `zstd` feature is enabled), encodes with pure-Rust Zstandard. For `KRAK`
+/// (where no native Oodle encoder is bundled), returns an error unless you
+/// call [`compress_for_game`] which falls back to `DCX_DFLT_10000_44_9`
+/// (accepted natively by Sekiro, Elden Ring and newer FromSoftware titles).
+pub fn compress(data: &[u8], header: &DcxHeader) -> Result<Vec<u8>> {
+    match header.kind {
+        DcxKind::Dflt => Ok(compress_dflt_with(data, header)),
+        DcxKind::Zstd => compress_zstd_with(data, header),
+        DcxKind::Krak => bail!("no native Kraken encoder; use compress_for_game for DFLT fallback"),
+        DcxKind::Edge => bail!("DCX EDGE (PS3) compression is not supported"),
+    }
+}
+
+/// Compress `data` for a game using `header`, falling back from `KRAK` (or
+/// disabled `ZSTD`) to `DCX_DFLT_10000_44_9`, which DS3, Sekiro and Elden Ring
+/// read natively. Returns `(bytes, used_fallback)`.
+pub fn compress_for_game(data: &[u8], header: &DcxHeader) -> Result<(Vec<u8>, bool)> {
+    match header.kind {
+        DcxKind::Dflt => Ok((compress_dflt_with(data, header), false)),
+        DcxKind::Zstd => match compress_zstd_with(data, header) {
+            Ok(bytes) => Ok((bytes, false)),
+            Err(_) => Ok((compress_dflt_with(data, &DcxHeader::dflt_ds3()), true)),
+        },
+        DcxKind::Krak => Ok((compress_dflt_with(data, &DcxHeader::dflt_ds3()), true)),
+        DcxKind::Edge => bail!("DCX EDGE (PS3) compression is not supported"),
+    }
+}
+
+fn write_dcx_frame(header: &DcxHeader, uncompressed_len: usize, payload: &[u8]) -> Vec<u8> {
     let be = |v: u32| v.to_be_bytes();
-    out[0x00..0x04].copy_from_slice(b"DCX\0");
-    out[0x04..0x08].copy_from_slice(&be(0x10000));
-    out[0x08..0x0C].copy_from_slice(&be(0x18));
-    out[0x0C..0x10].copy_from_slice(&be(0x24));
-    out[0x10..0x14].copy_from_slice(&be(0x24));
-    out[0x14..0x18].copy_from_slice(&be(0x2c));
-    out[0x18..0x1C].copy_from_slice(b"DCS\0");
-    out[0x1C..0x20].copy_from_slice(&be(data.len() as u32));
-    out[0x20..0x24].copy_from_slice(&be(packed_len as u32));
-    out[0x24..0x2C].copy_from_slice(b"DCP\0DFLT");
-    out[0x2C..0x30].copy_from_slice(&be(0x20));
-    out[0x30..0x34].copy_from_slice(&[9, 0, 0, 0]);
-    out[0x34..0x40].fill(0);
-    out[0x40..0x44].copy_from_slice(&be(0x00010100));
-    out[0x44..0x48].copy_from_slice(b"DCA\0");
-    out[0x48..0x4C].copy_from_slice(&be(8));
+    if header.is_dcp {
+        let mut out = Vec::with_capacity(0x30 + payload.len());
+        out.extend_from_slice(b"DCP\0");
+        out.extend_from_slice(header.kind.as_tag());
+        out.extend_from_slice(&be(0x20));
+        out.extend_from_slice(&header.dcp_params);
+        out.extend_from_slice(b"DCS\0");
+        out.extend_from_slice(&be(uncompressed_len as u32));
+        out.extend_from_slice(&be(payload.len() as u32));
+        out.extend_from_slice(b"DCA\0");
+        out.extend_from_slice(&be(8));
+        out.extend_from_slice(payload);
+        return out;
+    }
+    let mut out = Vec::with_capacity(0x4C + payload.len());
+    out.extend_from_slice(b"DCX\0");
+    out.extend_from_slice(&be(header.unk04));
+    out.extend_from_slice(&be(0x18));
+    out.extend_from_slice(&be(0x24));
+    out.extend_from_slice(&be(header.unk10));
+    out.extend_from_slice(&be(header.unk14));
+    out.extend_from_slice(b"DCS\0");
+    out.extend_from_slice(&be(uncompressed_len as u32));
+    out.extend_from_slice(&be(payload.len() as u32));
+    out.extend_from_slice(b"DCP\0");
+    out.extend_from_slice(header.kind.as_tag());
+    out.extend_from_slice(&be(0x20));
+    out.extend_from_slice(&header.dcp_params);
+    out.extend_from_slice(b"DCA\0");
+    out.extend_from_slice(&be(8));
+    out.extend_from_slice(payload);
     out
+}
+
+fn compress_dflt_with(data: &[u8], header: &DcxHeader) -> Vec<u8> {
+    use std::io::Write;
+    let level = match header.level() {
+        0 => flate2::Compression::best(),
+        n => flate2::Compression::new(u32::from(n.min(9))),
+    };
+    let mut encoder =
+        flate2::write::ZlibEncoder::new(Vec::with_capacity(data.len() / 2 + 64), level);
+    encoder.write_all(data).expect("in-memory write");
+    let payload = encoder.finish().expect("in-memory write");
+    write_dcx_frame(header, data.len(), &payload)
+}
+
+#[cfg(feature = "zstd")]
+fn compress_zstd_with(data: &[u8], header: &DcxHeader) -> Result<Vec<u8>> {
+    let payload =
+        ruzstd::encoding::compress_to_vec(data, ruzstd::encoding::CompressionLevel::Fastest);
+    Ok(write_dcx_frame(header, data.len(), &payload))
+}
+
+#[cfg(not(feature = "zstd"))]
+fn compress_zstd_with(_data: &[u8], _header: &DcxHeader) -> Result<Vec<u8>> {
+    bail!("DCX ZSTD support was compiled out; rebuild with the `zstd` feature")
 }
 
 #[cfg(test)]
@@ -595,6 +900,40 @@ mod tests {
     fn passes_through_plain_data() {
         assert_eq!(decompress(b"BND3").unwrap(), b"BND3");
         assert!(matches!(decompress_cow(b"BND3").unwrap(), Cow::Borrowed(_)));
+        assert_eq!(inspect(b"BND3").unwrap(), None);
+    }
+
+    #[test]
+    fn inspect_and_compress_preserve_dcx_headers_and_presets() {
+        let data = b"hello fromsoftware dcx header round trip ".repeat(32);
+        for name in [
+            "DCX_DFLT_10000_24_9",
+            "DCX_DFLT_10000_44_9",
+            "DCX_DFLT_11000_44_8",
+            "DCX_DFLT_11000_44_9_15",
+        ] {
+            let hdr = DcxHeader::from_name(name).unwrap().unwrap();
+            assert_eq!(hdr.preset_name(), name);
+            let packed = compress(&data, &hdr).unwrap();
+            assert_eq!(inspect(&packed).unwrap().as_ref(), Some(&hdr));
+            assert_eq!(decompress(&packed).unwrap(), data);
+        }
+        let krak = DcxHeader::from_name("SekiroKRAK").unwrap().unwrap();
+        assert_eq!(krak.kind, DcxKind::Krak);
+        let (fallback, used_fallback) = compress_for_game(&data, &krak).unwrap();
+        assert!(used_fallback);
+        assert_eq!(decompress(&fallback).unwrap(), data);
+        assert_eq!(DcxHeader::from_name("None").unwrap(), None);
+    }
+
+    #[cfg(feature = "zstd")]
+    #[test]
+    fn round_trips_zstd_dcx() {
+        let data = b"elden ring regulation zstd payload ".repeat(100);
+        let hdr = DcxHeader::zstd(21);
+        let packed = compress(&data, &hdr).unwrap();
+        assert_eq!(inspect(&packed).unwrap().as_ref(), Some(&hdr));
+        assert_eq!(decompress(&packed).unwrap(), data);
     }
 }
 
