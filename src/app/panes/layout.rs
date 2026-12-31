@@ -213,7 +213,10 @@ impl Desktop {
                     .size_full()
                     .overflow_y_scroll()
                     .track_scroll(&scroll)
-                    .child(div().w_full().h(px(height)).child(panes)),
+                    .child(
+                        // The scrollbar is beside the panes, not on them.
+                        div().w_full().h(px(height)).pr(dp(8.)).child(panes),
+                    ),
             )
             .vertical_scrollbar(&scroll)
             .into_any_element()

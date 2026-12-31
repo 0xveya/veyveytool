@@ -57,6 +57,8 @@ since your build.
 
 - Reading a game's archives no longer gets stuck now and then. Bosses & AI, the
   map or Boss stats said "Reading…" or "Loading…" forever when that happened.
+- In a narrow window, the scroll bar no longer covers the buttons at the right
+  edge of a page.
 - Codes for runs, layouts, workspaces, act names and camera paths come through
   Discord whole. It made an emoji of the `:run:` in them. Codes you already have
   still work, but the new ones need 0.7.16.
