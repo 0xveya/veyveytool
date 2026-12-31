@@ -37,6 +37,12 @@ binding indices; calling it again swaps the table, and dropping the returned
 while the game from `set_game` has the focus. `from_keystroke` turns a toolkit key event into a
 combination for shortcut capture fields.
 
+Right Shift and Right Ctrl can be a hotkey alone (`is_alone`). They run only while
+the game from `set_game` has the focus, and the game still gets them. No desktop
+binds those, so on Linux `listen_alone(&combos)` asks the X server that Proton's
+games run in; a game with its own Wayland window isn't heard. When that server
+goes away, `Listener::is_over` says so, and a new one has to be made.
+
 ## Credits
 
 Written with AI as part of [veyveytool](../../README.md#credits). Global hotkey

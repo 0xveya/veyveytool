@@ -76,7 +76,7 @@ impl Desktop {
         own: &'static Own,
         cx: &mut Context<Self>,
     ) -> SettingsSection {
-        use veyveytool_core::desktop_hotkeys::Desktop as System;
+        use veyveytool_core::desktop_hotkeys::{Desktop as System, is_alone};
         let mut section = SettingsSection::new("Global hotkeys").action(
             self.icon_button(
                 "settings-all-hotkeys",
@@ -89,7 +89,8 @@ impl Desktop {
             .small(),
         );
         let entries = &self.hotkeys.config.entries;
-        let has_combos = (entries.iter()).any(|hotkey| !hotkey.combo.trim().is_empty());
+        let is_for_desktop = |combo: &str| !combo.is_empty() && !is_alone(combo);
+        let has_combos = (entries.iter()).any(|hotkey| is_for_desktop(hotkey.combo.trim()));
         if self.hotkeys.desktop_kind == System::Other && has_combos {
             section = section.action(
                 self.icon_button(

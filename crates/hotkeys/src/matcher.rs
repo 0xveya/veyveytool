@@ -41,6 +41,11 @@ pub const MODIFIERS: [(u32, u8); 11] = [
     (VK_RWIN, WIN),
 ];
 
+/// Keys that can be a hotkey alone, see [`crate::ALONE`].
+pub fn is_alone(vk: u32) -> bool {
+    matches!(vk, VK_RSHIFT | VK_RCONTROL)
+}
+
 /// The key that was pressed, not what Num Lock or Shift make of it: a number on
 /// the keypad is an arrow or Home, End, Insert… without Num Lock or with Shift.
 /// Its scan code is another one than that of the arrows, which are `extended`.
@@ -138,6 +143,10 @@ pub struct Matcher {
     pub share: bool,
     /// Whether hotkeys run where the focus is now.
     pub allowed: bool,
+    /// Whether that's the attached game, which keys pressed alone need.
+    pub in_game: bool,
+    /// The last key that went down is one of those, while recording.
+    alone: Option<u32>,
 }
 
 impl Default for Matcher {
@@ -151,6 +160,8 @@ impl Default for Matcher {
             capture_raw: false,
             share: false,
             allowed: true,
+            in_game: false,
+            alone: None,
         }
     }
 }
@@ -204,6 +215,8 @@ impl Matcher {
         is_async_down: impl Fn(u32) -> bool,
     ) -> Outcome {
         if let Some(i) = MODIFIERS.iter().position(|&(m, _)| m == vk) {
+            let (was_down, since) = self.modifiers[i];
+            let is_repeat = was_down && time_ms.wrapping_sub(since) <= HELD_REPEAT_TIMEOUT_MS;
             if is_down || is_up {
                 if MODIFIERS[i].1 == SHIFT {
                     self.shift_hidden = None;
@@ -217,7 +230,10 @@ impl Matcher {
                 }
                 self.modifiers[i] = (is_down, time_ms);
             }
-            return Outcome::PassThrough;
+            return self.on_alone(vk, is_down && !is_repeat, is_up, app_foreground);
+        }
+        if is_down {
+            self.alone = None;
         }
         if is_up {
             if let Some(i) = self.held.iter().position(|key| key.vk == vk) {
@@ -277,6 +293,30 @@ impl Matcher {
             });
         }
         Outcome::PassThrough
+    }
+
+    /// A key for other keys goes down or up. It's never kept from the game.
+    fn on_alone(&mut self, vk: u32, is_down: bool, is_up: bool, app_foreground: bool) -> Outcome {
+        if self.recording {
+            let is_it = is_alone(vk) && self.capture_raw && app_foreground;
+            if is_down {
+                self.alone = is_it.then_some(vk);
+            } else if is_up
+                && self.alone.take() == Some(vk)
+                && let Some(combo) = name_from_vk(vk)
+            {
+                return Outcome::Recorded {
+                    combo,
+                    suppress_menu: false,
+                };
+            }
+            return Outcome::PassThrough;
+        }
+        (self.entries.iter())
+            .find(|entry| is_down && self.in_game && is_alone(vk) && entry.vk == vk)
+            .map_or(Outcome::PassThrough, |entry| Outcome::Shared {
+                index: entry.index,
+            })
     }
 
     fn reconcile_modifiers(&mut self, time_ms: u32, is_async_down: impl Fn(u32) -> bool) -> u8 {
@@ -375,6 +415,8 @@ pub fn vk_from_name(name: &str) -> Option<u32> {
         "OEM_6" => 0xDD,
         "OEM_7" => 0xDE,
         "OEM_102" => 0xE2,
+        "RSHIFT" => VK_RSHIFT,
+        "RCTRL" => VK_RCONTROL,
         _ => return None,
     })
 }
@@ -393,6 +435,8 @@ pub fn name_from_vk(vk: u32) -> Option<String> {
     }
     Some(
         match vk {
+            VK_RSHIFT => "RShift",
+            VK_RCONTROL => "RCtrl",
             0x20 => "Space",
             0x21 => "PageUp",
             0x22 => "PageDown",
@@ -517,6 +561,60 @@ mod tests {
                 suppress_menu: true,
             }
         );
+    }
+
+    #[test]
+    fn a_key_pressed_alone_runs_only_in_the_game_and_stays_the_games() {
+        let mut m = Matcher {
+            entries: vec![Entry {
+                vk: VK_RSHIFT,
+                mods: 0,
+                index: 2,
+            }],
+            ..Default::default()
+        };
+        let press = |m: &mut Matcher, is_down, time| {
+            m.on_key(VK_RSHIFT, is_down, !is_down, time, false, |_| false)
+        };
+        assert_eq!(press(&mut m, true, 10), Outcome::PassThrough);
+        assert_eq!(press(&mut m, false, 20), Outcome::PassThrough);
+        m.in_game = true;
+        assert_eq!(press(&mut m, true, 30), Outcome::Shared { index: 2 });
+        // Held, it repeats.
+        assert_eq!(press(&mut m, true, 60), Outcome::PassThrough);
+        assert_eq!(press(&mut m, false, 90), Outcome::PassThrough);
+        assert_eq!(press(&mut m, true, 120), Outcome::Shared { index: 2 });
+    }
+
+    #[test]
+    fn a_key_is_recorded_alone_unless_another_one_follows() {
+        let mut m = Matcher {
+            recording: true,
+            capture_raw: true,
+            ..Default::default()
+        };
+        let mut press = |vk, is_down, time| {
+            let held = |key| key == VK_RSHIFT;
+            m.on_key(vk, is_down, !is_down, time, true, held)
+        };
+        assert_eq!(press(VK_RSHIFT, true, 10), Outcome::PassThrough);
+        assert_eq!(
+            press(VK_RSHIFT, false, 20),
+            Outcome::Recorded {
+                combo: "RShift".into(),
+                suppress_menu: false,
+            }
+        );
+        press(VK_RSHIFT, true, 30);
+        assert!(matches!(
+            press(b'K' as u32, true, 40),
+            Outcome::Recorded { combo, .. } if combo == "Shift+K"
+        ));
+        press(b'K' as u32, false, 50);
+        assert_eq!(press(VK_RSHIFT, false, 60), Outcome::PassThrough);
+        // The left one is for typing.
+        press(VK_LSHIFT, true, 70);
+        assert_eq!(press(VK_LSHIFT, false, 80), Outcome::PassThrough);
     }
 
     #[test]

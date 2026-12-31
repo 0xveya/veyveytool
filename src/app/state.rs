@@ -202,11 +202,13 @@ pub(super) struct HotkeyState {
     pub(super) applying: bool,
     /// Apply once more when that's done, or remove them.
     pub(super) apply_again: Option<bool>,
-    #[cfg(windows)]
+    /// Listens to the keys that no desktop has for us.
+    #[cfg(any(windows, target_os = "linux"))]
     pub(super) listener: Option<veyveytool_core::desktop_hotkeys::Listener>,
     /// Bumped on every listener restart so stale queued presses are dropped.
-    #[cfg_attr(not(windows), allow(dead_code))]
     pub(super) generation: u64,
+    /// Shift or Ctrl is held and nothing else was pressed, while recording.
+    pub(super) held_alone: Option<&'static str>,
     /// Bumped on every raw-key recording start so stale captured combos are dropped.
     #[cfg_attr(not(windows), allow(dead_code))]
     pub(super) record_generation: u64,
@@ -230,9 +232,10 @@ impl Default for HotkeyState {
             active: true,
             applying: false,
             apply_again: None,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             listener: None,
             generation: 0,
+            held_alone: None,
             record_generation: 0,
         }
     }

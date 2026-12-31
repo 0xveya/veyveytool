@@ -19,6 +19,9 @@ since your build.
   position or the target's health can stay on the screen.
 - Loading a save from the panel works while you play: the game quits to its
   title screen first, and says what was loaded.
+- Right Shift opens and closes the panel, unless it has a hotkey already.
+  Hotkeys can be Right Shift or Right Ctrl alone now, which only work in the
+  game.
 
 ## 0.7.8 — 2026-12-31
 

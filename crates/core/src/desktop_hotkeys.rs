@@ -8,10 +8,12 @@ use std::path::Path;
 pub use veyveytool_controller::{Gesture, Recorder, Timing as PadTiming};
 use veyveytool_games::{Command, Game};
 pub use veyveytool_hotkeys::{
-    Binding, Desktop, Rules, Taken, combination, from_keystroke, open_settings,
+    Binding, Desktop, Rules, Taken, combination, from_keystroke, is_alone, open_settings, set_game,
 };
 #[cfg(windows)]
-pub use veyveytool_hotkeys::{Listener, listen, set_game, set_recording, start_recording};
+pub use veyveytool_hotkeys::{Listener, listen, set_recording, start_recording};
+#[cfg(target_os = "linux")]
+pub use veyveytool_hotkeys::{Listener, listen_alone};
 
 const FILE: &str = "global-hotkeys.toml";
 
@@ -122,6 +124,9 @@ pub struct Hotkeys {
     /// Windows: the game gets their keys too.
     #[serde(default)]
     pub share_keys: bool,
+    /// The game panel got its key. Whoever takes it away doesn't get it again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_panel_key: bool,
 }
 
 fn yes() -> bool {
@@ -136,6 +141,7 @@ impl Default for Hotkeys {
             on_screen: true,
             only_in_game: false,
             share_keys: false,
+            has_panel_key: false,
         }
     }
 }
@@ -214,7 +220,41 @@ impl Hotkeys {
     }
 
     pub fn load() -> Result<Self> {
-        config::load(FILE)
+        config::load(FILE).map(Self::with_panel_key)
+    }
+
+    /// Right Shift opens the game panel, as in many other games' tools, unless
+    /// it has a key already or that one is taken.
+    fn with_panel_key(mut self) -> Self {
+        const KEY: &str = veyveytool_hotkeys::ALONE[0];
+        const TOGGLE: &str = "toggle";
+        let panel = &crate::own::PANEL;
+        if std::mem::replace(&mut self.has_panel_key, true) {
+            return self;
+        }
+        let opens = |hotkey: &Hotkey| {
+            hotkey.command == panel.name && hotkey.argument().is_none_or(|value| value == TOGGLE)
+        };
+        let is_free = (self.entries.iter())
+            .filter(|hotkey| !hotkey.combo.trim().is_empty())
+            .all(|hotkey| !opens(hotkey) && hotkey.combo != KEY);
+        if !is_free {
+            return self;
+        }
+        if let Some(hotkey) = self.entries.iter_mut().find(|hotkey| opens(hotkey)) {
+            hotkey.combo = KEY.into();
+            return self;
+        }
+        let games = games_with(panel.name);
+        self.entries.push(Hotkey {
+            game: games.first().cloned().unwrap_or_default(),
+            games,
+            command: panel.name.into(),
+            value: Some(TOGGLE.into()),
+            combo: KEY.into(),
+            pad: String::new(),
+        });
+        self
     }
 
     pub fn save(&self) -> Result<()> {
@@ -223,14 +263,15 @@ impl Hotkeys {
 
     /// Load, moving an unreadable file aside instead of overwriting it later.
     pub fn load_or_backup() -> (Self, Option<String>) {
-        config::load_or_backup(FILE)
+        let (hotkeys, problem): (Self, _) = config::load_or_backup(FILE);
+        (hotkeys.with_panel_key(), problem)
     }
 
-    /// Bindings that have a combination, running `program`.
+    /// Bindings that have a combination for the desktop, running `program`.
     pub fn bindings(&self, program: &Path) -> Vec<Binding> {
         self.entries
             .iter()
-            .filter(|h| !h.combo.trim().is_empty())
+            .filter(|h| !h.combo.trim().is_empty() && !is_alone(h.combo.trim()))
             .map(|h| h.binding(program))
             .collect()
     }
@@ -378,6 +419,31 @@ mod tests {
         hotkey.value = Some("toggle".into());
         assert!(!hotkey.takes_value());
         assert_eq!(hotkey.label(), "Start or stop recording boss fights");
+    }
+
+    #[test]
+    fn the_panel_gets_its_key_once() {
+        let hotkeys = Hotkeys::default().with_panel_key();
+        let panel = &hotkeys.entries[0];
+        assert_eq!(
+            (panel.command.as_str(), panel.combo.as_str()),
+            ("panel", "RShift")
+        );
+        assert_eq!(panel.targets().len(), crate::custom::GAMES.len());
+        assert!(
+            hotkeys.bindings(Path::new("/bin/v")).is_empty(),
+            "not the desktop's"
+        );
+        // Taken away, or another one.
+        let mut cleared = hotkeys.clone();
+        cleared.entries.clear();
+        assert!(cleared.with_panel_key().entries.is_empty());
+        let mut other = Hotkeys {
+            entries: hotkeys.entries,
+            ..Hotkeys::default()
+        };
+        other.entries[0].combo = "Ctrl+F1".into();
+        assert_eq!(other.with_panel_key().entries[0].combo, "Ctrl+F1");
     }
 
     #[test]

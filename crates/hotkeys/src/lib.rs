@@ -70,6 +70,15 @@ const NAMED_KEYS: &[(&str, &str, &str, bool)] = &[
     ("IntlBackslash", "less", "OEM_102", false),
 ];
 
+/// Keys that can be a hotkey alone though they're there to be held with others.
+/// Only while the attached game has the focus, where nobody types.
+pub const ALONE: [&str; 2] = ["RShift", "RCtrl"];
+
+/// Whether a canonical combination is one of [`ALONE`].
+pub fn is_alone(combo: &str) -> bool {
+    ALONE.contains(&combo)
+}
+
 /// Every key name `combination` accepts besides letters, digits and F-keys.
 pub fn named_keys() -> impl Iterator<Item = &'static str> {
     NAMED_KEYS.iter().map(|(name, ..)| *name)
@@ -129,6 +138,11 @@ pub fn combination(input: &str) -> Result<Option<String>> {
         return Ok(None);
     }
     ensure!(input.len() <= 80, "Shortcut is too long");
+    match input.to_ascii_lowercase().as_str() {
+        "rshift" | "right shift" | "shift_r" => return Ok(Some(ALONE[0].into())),
+        "rctrl" | "right ctrl" | "control_r" => return Ok(Some(ALONE[1].into())),
+        _ => {}
+    }
     // "Ctrl++" style input is not supported; use "Ctrl+Equal".
     let parts: Vec<_> = input.split('+').map(str::trim).collect();
     let (key, modifiers) = parts.split_last().context("Enter a key combination")?;
@@ -359,6 +373,13 @@ impl Desktop {
 /// `Ctrl+Alt+F1` in a desktop's own syntax.
 pub fn render_combo(combo: &str, desktop: Desktop) -> Result<String> {
     let combo = combination(combo)?.context("Set a key combination first")?;
+    if is_alone(&combo) {
+        ensure!(
+            desktop == Desktop::Windows,
+            "{combo} alone isn't for desktops"
+        );
+        return Ok(combo.to_ascii_uppercase());
+    }
     let parts: Vec<&str> = combo.split('+').collect();
     let (key, modifiers) = parts.split_last().context("Empty combination")?;
     Ok(match desktop {
@@ -816,10 +837,6 @@ pub struct Rules {
     pub share: bool,
 }
 
-/// Tell which process is the game that's attached.
-#[cfg(windows)]
-pub use win::set_game;
-
 /// The virtual key of a combination and the modifiers for it.
 #[cfg(windows)]
 fn windows_key(combo: &str) -> Result<(u32, u8)> {
@@ -885,12 +902,24 @@ pub use win::recording as set_recording;
 #[cfg(windows)]
 pub use win::start_recording;
 
+/// The process of the game that's attached, 0 for none.
+static GAME: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The game whose window has to have the focus, where that matters.
+pub fn set_game(pid: Option<u32>) {
+    GAME.store(pid.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+}
+
 pub mod matcher;
 mod taken;
 pub use taken::{Taken, taken};
 
 #[cfg(windows)]
 mod win;
+#[cfg(target_os = "linux")]
+mod x11;
+#[cfg(target_os = "linux")]
+pub use x11::{Listener, listen as listen_alone};
 
 #[cfg(test)]
 mod tests {
@@ -912,6 +941,16 @@ mod tests {
             fs::write(dir.path().join(format!("veyveytool-hotkey-{other}")), "").unwrap();
         }
         assert_eq!(kde_launchers(dir.path()).unwrap(), [ours]);
+    }
+
+    #[test]
+    fn right_shift_and_right_ctrl_can_be_pressed_alone() {
+        assert_eq!(combination("rshift").unwrap().as_deref(), Some("RShift"));
+        assert!(is_alone("RCtrl") && !is_alone("Ctrl+K"));
+        assert!(combination("Shift").is_err());
+        assert!(combination("Ctrl+RShift").is_err());
+        assert_eq!(render_combo("RShift", Desktop::Windows).unwrap(), "RSHIFT");
+        assert!(render_combo("RShift", Desktop::Niri).is_err());
     }
 
     #[test]

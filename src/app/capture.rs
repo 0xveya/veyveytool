@@ -1,7 +1,7 @@
 //! Shortcut fields you set by pressing the keys, and the in-app global
 //! hotkey hook on Windows.
 use super::*;
-use veyveytool_core::desktop_hotkeys::{combination, from_keystroke};
+use veyveytool_core::desktop_hotkeys::{combination, from_keystroke, is_alone};
 
 /// Which shortcut a capture field is recording.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -204,6 +204,7 @@ impl Desktop {
         let Some(target) = self.hotkeys.capture else {
             return false;
         };
+        self.hotkeys.held_alone = None;
         let key = event.keystroke.key.as_str();
         let held = event.keystroke.modifiers;
         let plain = !(held.control || held.alt || held.shift || held.platform);
@@ -263,6 +264,39 @@ impl Desktop {
         true
     }
 
+    /// Shift or Ctrl pressed and let go of without another key is a shortcut of
+    /// its own. Windows' hook tells which of the two it was; elsewhere it's
+    /// always taken for the right one, as only that can be a shortcut.
+    pub(super) fn capture_alone(
+        &mut self,
+        held: gpui_kit::Modifiers,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if cfg!(windows) {
+            return;
+        }
+        let Some(target @ (Capture::Global(_) | Capture::Own(.., false))) = self.hotkeys.capture
+        else {
+            self.hotkeys.held_alone = None;
+            return;
+        };
+        let was_held = self.hotkeys.held_alone.take();
+        if held == gpui_kit::Modifiers::none() {
+            if let Some(key) = was_held.filter(|key| !key.is_empty()) {
+                self.apply_captured_combo(target, Some(key), window, cx);
+            }
+            return;
+        }
+        let key = match was_held {
+            None if held == gpui_kit::Modifiers::shift() => "RShift",
+            None if held == gpui_kit::Modifiers::control() => "RCtrl",
+            // Several were held.
+            _ => "",
+        };
+        self.hotkeys.held_alone = Some(key);
+    }
+
     /// Validate and store a captured shortcut (`None` clears the binding).
     fn apply_captured_combo(
         &mut self,
@@ -312,10 +346,12 @@ impl Desktop {
                 if matches!(target, Capture::Own(..))
                     && self.hotkeys.desktop_kind != veyveytool_core::desktop_hotkeys::Desktop::Other
                     && (!self.hotkeys.desktop_kind.in_process() || !combo.is_empty())
+                    // Those aren't handed to the desktop.
+                    && (cfg!(windows) || !is_alone(&combo))
                 {
                     // Nothing else to press: it works from here on.
-                    let none =
-                        (self.hotkeys.config.entries.iter()).all(|hotkey| hotkey.combo.is_empty());
+                    let none = (self.hotkeys.config.entries.iter())
+                        .all(|hotkey| hotkey.combo.is_empty() || is_alone(&hotkey.combo));
                     self.action(Action::ApplyHotkeys(none), window, cx);
                     if let Some(focus) = self.hotkeys.capture_fields.get(&target) {
                         window.focus(focus, cx);
@@ -323,10 +359,12 @@ impl Desktop {
                     cx.notify();
                     return;
                 }
+                // No desktop has to be told about those.
+                let is_own = !cfg!(windows) && is_alone(&combo);
                 #[cfg(windows)]
                 let listening = self.hotkeys.active && self.hotkeys.listener.is_some();
                 #[cfg(not(windows))]
-                let listening = false;
+                let listening = self.hotkeys.active && is_own;
                 if !combo.is_empty()
                     && self.hotkeys.desktop_kind.in_process()
                     && self.hotkeys.active
@@ -337,14 +375,14 @@ impl Desktop {
                     self.set_status(
                         if combo.is_empty() {
                             "Cleared the shortcut".into()
+                        } else if listening {
+                            format!("{combo} is active")
+                        } else if is_own || self.hotkeys.desktop_kind.in_process() {
+                            format!("Set {combo}; hotkeys are paused")
                         } else if self.hotkeys.desktop_kind
                             == veyveytool_core::desktop_hotkeys::Desktop::Other
                         {
                             format!("Set {combo}; copy the commands into your desktop's shortcuts")
-                        } else if listening {
-                            format!("{combo} is active")
-                        } else if self.hotkeys.desktop_kind.in_process() {
-                            format!("Set {combo}; hotkeys are paused")
                         } else {
                             format!(
                                 "Set {combo}; press Apply to register it with {}",
@@ -720,16 +758,29 @@ impl Desktop {
         }
     }
 
+    /// Once a game is attached its X server runs, which may not have been so
+    /// when the app started, or it's another one since.
+    #[cfg(target_os = "linux")]
+    pub(super) fn revive_hotkey_listener(&mut self, cx: &mut Context<Self>) {
+        let is_heard = (self.hotkeys.listener.as_ref()).is_some_and(|listener| !listener.is_over());
+        let is_wanted =
+            (self.hotkeys.config.entries.iter()).any(|hotkey| is_alone(hotkey.combo.trim()));
+        if self.hotkeys.active && is_wanted && !is_heard {
+            self.restart_hotkey_listener(cx);
+        }
+    }
+
     /// (Re)register the global hotkeys and DS1 shortcuts with the in-process
-    /// hook (Windows).
+    /// hook on Windows, and elsewhere what no desktop takes.
     pub(super) fn restart_hotkey_listener(&mut self, cx: &mut Context<Self>) {
         // Controller gestures follow the same rows (indices shift on edits).
         self.restart_pad_listener(cx);
         // And what else uses their keys is another question now.
         self.find_taken_hotkeys(cx);
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         {
             #[derive(Clone)]
+            #[cfg_attr(not(windows), allow(dead_code))]
             enum Trigger {
                 Global(usize),
                 Ds1(String),
@@ -740,11 +791,12 @@ impl Desktop {
             let mut triggers: Vec<(Trigger, String)> = Vec::new();
             if self.hotkeys.active {
                 for (i, h) in self.hotkeys.config.entries.iter().enumerate() {
-                    if !h.combo.trim().is_empty() {
+                    if !h.combo.trim().is_empty() && (cfg!(windows) || is_alone(h.combo.trim())) {
                         triggers.push((Trigger::Global(i), h.combo.clone()));
                     }
                 }
             }
+            #[cfg(windows)]
             if self.snapshot.ds1_settings.global_hotkeys {
                 for (name, _) in veyveytool_core::hotkey::SHORTCUTS {
                     if let Some(combo) = self.snapshot.ds1_settings.hotkeys.get(*name)
@@ -758,7 +810,12 @@ impl Desktop {
                 return;
             }
             let combos: Vec<String> = triggers.iter().map(|(_, c)| c.clone()).collect();
-            match veyveytool_core::desktop_hotkeys::listen(&combos, self.hotkeys.config.rules()) {
+            #[cfg(windows)]
+            let listening =
+                veyveytool_core::desktop_hotkeys::listen(&combos, self.hotkeys.config.rules());
+            #[cfg(target_os = "linux")]
+            let listening = veyveytool_core::desktop_hotkeys::listen_alone(&combos);
+            match listening {
                 Ok((listener, fired)) => {
                     self.hotkeys.listener = Some(listener);
                     cx.spawn(async move |this, cx| {
@@ -789,9 +846,12 @@ impl Desktop {
                                             Some((Trigger::Global(row), _)) => {
                                                 this.fire_hotkey(*row, cx);
                                             }
+                                            #[cfg(windows)]
                                             Some((Trigger::Ds1(name), _)) => {
                                                 this.fire_ds1_shortcut(name);
                                             }
+                                            #[cfg(not(windows))]
+                                            Some((Trigger::Ds1(_), _)) => {}
                                             None => {}
                                         }
                                     }
@@ -805,10 +865,14 @@ impl Desktop {
                     })
                     .detach();
                 }
+                // Without an X server there are no games to press them in.
+                Err(error) if cfg!(target_os = "linux") => {
+                    eprintln!("Listen for keys pressed alone: {error:#}");
+                }
                 Err(error) => self.set_status(format!("Register hotkeys: {error:#}"), true),
             }
         }
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "linux")))]
         let _ = cx;
     }
 }

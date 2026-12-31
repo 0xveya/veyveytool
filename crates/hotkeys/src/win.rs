@@ -1,11 +1,7 @@
-use crate::Rules;
-use crate::matcher::{MODIFIERS, Matcher, Outcome, is_pretended, pressed_key};
+use crate::matcher::{MODIFIERS, Matcher, Outcome, is_alone, is_pretended, pressed_key};
+use crate::{GAME, Rules};
 use anyhow::{Result, bail};
-use std::sync::{
-    Mutex, OnceLock,
-    atomic::{AtomicU32, Ordering},
-    mpsc::Sender,
-};
+use std::sync::{Mutex, OnceLock, atomic::Ordering, mpsc::Sender};
 use windows_sys::Win32::{
     Foundation::{LPARAM, LRESULT, WPARAM},
     System::{LibraryLoader::GetModuleHandleW, Threading::GetCurrentProcessId},
@@ -31,13 +27,6 @@ const SUPPRESS_TAG: usize = 0x5645_5956;
 /// Unassigned virtual key injected on key-up to cancel Windows' bare Alt menu
 /// bar / Win Start Menu activation after swallowing an Alt+ or Win+ hotkey.
 const VK_NONAME: u16 = 0xFC;
-
-/// The process of the game that's attached, 0 for none.
-static GAME: AtomicU32 = AtomicU32::new(0);
-
-pub fn set_game(pid: Option<u32>) {
-    GAME.store(pid.unwrap_or(0), Ordering::Relaxed);
-}
 
 struct Table {
     generation: u64,
@@ -120,7 +109,7 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
         let is_down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
         let is_up = message == WM_KEYUP || message == WM_SYSKEYUP;
         let outcome = if let Ok(mut table) = table().lock() {
-            let foreground = table.matcher.capture_raw && is_down && app_is_foreground();
+            let is_ours = table.matcher.capture_raw && is_down && app_is_foreground();
             let outcome = if is_pretended(info.vkCode, info.scanCode) {
                 table.matcher.hide_shift(is_up, info.time);
                 Outcome::PassThrough
@@ -134,7 +123,11 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
                 if is_down && table.only_in_game && table.matcher.has(vk) {
                     table.matcher.allowed = game_is_foreground();
                 }
-                (table.matcher).on_key(vk, is_down, is_up, info.time, foreground, |vk| {
+                if is_down && is_alone(vk) && table.matcher.has(vk) {
+                    let game = GAME.load(Ordering::Relaxed);
+                    table.matcher.in_game = game != 0 && foreground() == Some(game);
+                }
+                (table.matcher).on_key(vk, is_down, is_up, info.time, is_ours, |vk| {
                     // SAFETY: all modifier entries are valid virtual-key codes.
                     unsafe { GetAsyncKeyState(vk as i32) < 0 }
                 })
@@ -158,6 +151,9 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
         };
         match outcome {
             Outcome::PassThrough | Outcome::Shared { .. } => {}
+            // A key pressed alone is known when it's let go of, and Windows
+            // has to hear of that.
+            Outcome::Recorded { .. } if is_up => {}
             Outcome::Swallow => return 1,
             Outcome::Fired { suppress_menu, .. } | Outcome::Recorded { suppress_menu, .. } => {
                 if suppress_menu {

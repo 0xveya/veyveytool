@@ -507,9 +507,14 @@ impl Desktop {
         let ds1_hotkeys_changed = self.snapshot.ds1_settings.global_hotkeys
             != snapshot.ds1_settings.global_hotkeys
             || self.snapshot.ds1_settings.hotkeys != snapshot.ds1_settings.hotkeys;
+        #[cfg(target_os = "linux")]
+        let is_new_game = snapshot.pid.is_some() && snapshot.pid != self.snapshot.pid;
         self.snapshot = snapshot;
-        #[cfg(windows)]
         veyveytool_core::desktop_hotkeys::set_game(self.snapshot.pid);
+        #[cfg(target_os = "linux")]
+        if is_new_game {
+            self.revive_hotkey_listener(cx);
+        }
         if let Some(notice) = &self.snapshot.notification
             && is_news(
                 notice.at,
@@ -797,9 +802,12 @@ impl Desktop {
             .text_size(dp(14.))
             .font_family("Inter")
             .track_focus(&self.ui.focus)
-            .on_modifiers_changed(cx.listener(|this, event: &ModifiersChangedEvent, _, cx| {
-                this.hold_modifiers(event.modifiers, cx);
-            }))
+            .on_modifiers_changed(
+                cx.listener(|this, event: &ModifiersChangedEvent, window, cx| {
+                    this.capture_alone(event.modifiers, window, cx);
+                    this.hold_modifiers(event.modifiers, cx);
+                }),
+            )
             .capture_key_down(cx.listener(Self::key))
             .on_key_down(cx.listener(Self::local_key))
             .on_drag_move(cx.listener(
