@@ -1,5 +1,5 @@
 {
-  description = "Development shell for veyveytool";
+  description = "Development shell and tasks for veyveytool";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
@@ -36,10 +36,40 @@
       # Builds the overlay DLL for Rust's x86_64-pc-windows-gnu target, which
       # uses the msvcrt C runtime.
       mingw = pkgs.pkgsCross.mingw-msvcrt-x86_64;
+
+      # `nix run .#dev` does what `mise run dev` does in the shell below. The
+      # tasks are only in mise.toml, so there's one list of them.
+      app = name: task: {
+        type = "app";
+        meta.description = task.description or "mise run ${name}";
+        program = lib.getExe (
+          pkgs.writeShellApplication {
+            name = "veyveytool-" + lib.replaceStrings [ ":" ] [ "-" ] name;
+            runtimeInputs = [ pkgs.git ];
+            text = ''
+              root=$(git rev-parse --show-toplevel)
+              export MISE_TRUSTED_CONFIG_PATHS="$root"
+              exec nix develop "$root" --command mise run ${lib.escapeShellArg name} "$@"
+            '';
+          }
+        );
+      };
+      tasks = lib.mapAttrs app (lib.importTOML ./mise.toml).tasks;
+
+      # In the shell, `veyveytool dev` and the like run this checkout's code.
+      command = pkgs.writeShellScriptBin "veyveytool" ''
+        root=$(git rev-parse --show-toplevel) || exit
+        exec cargo run --quiet --locked --manifest-path "$root/Cargo.toml" -- "$@"
+      '';
     in
     {
+      apps.${system} = tasks // {
+        default = tasks.run;
+      };
+
       devShells.${system}.default = pkgs.mkShell {
         packages = [
+          command
           rust
           pkgs.jq
           pkgs.mise

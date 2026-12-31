@@ -32,7 +32,15 @@ The games stay the real ones: loading a save puts it into the game, as always. H
 
 ## Nix
 
-On x86_64 Linux, `nix develop` opens a shell with everything the tasks here need, including the Rust version from `mise.toml`. With [direnv](https://direnv.net/), run `direnv allow` once and it opens by itself.
+On x86_64 Linux, `nix develop` opens a shell with everything the tasks here need, including the Rust version from `mise.toml`. With [direnv](https://direnv.net/), run `direnv allow` once and it opens by itself. In the shell, `veyveytool` runs this checkout, so `veyveytool dev` works there without installing anything.
+
+Every task here is also an app, without opening the shell first:
+
+```sh
+nix run .#dev -- --mock
+nix run .#test
+nix run '.#build:release'
+```
 
 If the shell doesn't open after the Rust version in `mise.toml` changed, run `nix flake update rust-overlay`. A new Rust release can take up to a day to appear there.
 
