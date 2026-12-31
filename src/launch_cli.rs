@@ -355,7 +355,7 @@ fn try_forward_to_app(
                 eprintln!("warning: {text}");
             }
         }
-        bail!("Re-run with --ignore-missing to start without the missing option(s)");
+        bail!("Re-run with --ignore-missing to start anyway");
     }
     let msg = parsed
         .get("message")
@@ -382,7 +382,7 @@ fn launch_standalone(
 ) -> Result<()> {
     let cache = DiscoveryCache::probe();
     let config = launch::load()?;
-    let mods_cfg = mods::load()?;
+    let mut mods_cfg = mods::load()?;
     let active_set = mods::for_launch(&mods_cfg, game, mod_override)?;
     let mut options = config.for_game(game);
     let is_seamless = active_set
@@ -413,15 +413,17 @@ fn launch_standalone(
         .get(&game)
         .and_then(|d| d.exe_path.parent())
         .or_else(|| options.executable.as_deref().and_then(Path::parent));
+    let mut checks = Vec::new();
     if let Some(set) = &active_set {
-        for chk in check_set(set, game_dir, &options, cache.steam.is_offline()) {
-            if chk.kind.is_note() {
+        checks = check_set(set, game_dir, &options, cache.steam.is_offline());
+        for chk in &checks {
+            if chk.kind.is_note() || set.has_accepted(chk) {
                 eprintln!("note: {}", chk.message);
                 continue;
             }
             issues.push(LaunchIssue {
                 kind: IssueKind::ModCheck,
-                message: chk.message,
+                message: chk.message.clone(),
                 can_continue_without: chk.can_continue,
             });
         }
@@ -440,10 +442,13 @@ fn launch_standalone(
         for issue in &issues {
             eprintln!("warning: {}", issue.message);
         }
-        bail!("Re-run with --ignore-missing to start without the missing option(s)");
+        bail!("Re-run with --ignore-missing to start anyway");
     }
 
     let (ov, mod_log) = if let Some(set) = &active_set {
+        if mods::accept(&mut mods_cfg, set, &checks) {
+            mods::save(&mods_cfg)?;
+        }
         mods::keep_textures(set)?;
         build_mod_override(game, set, &options, &cache.steam, ignore_missing)?
     } else {

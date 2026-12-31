@@ -1,5 +1,6 @@
 //! Persistent per-game mod sets (`mods.toml`).
 
+use crate::ModCheck;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf};
 use veyveytool_launch::LaunchGame;
@@ -91,12 +92,21 @@ pub struct ModSet {
     /// characters never touch the normal save.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub isolated_save: Option<String>,
+    /// The warning about the game's version the player started with anyway.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted: Option<String>,
     /// Short summary captured when scanned (e.g. `"regulation, 12 models, 1 DLL"`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub summary: String,
 }
 
 impl ModSet {
+    /// Whether the player already started the game despite `check`. Another
+    /// version of the mod or the game has another message, and asks again.
+    pub fn has_accepted(&self, check: &ModCheck) -> bool {
+        self.accepted.as_ref() == Some(&check.message)
+    }
+
     /// Asset directories in priority order (upper / index 0 wins).
     pub fn enabled_asset_dirs(&self) -> Vec<&ModEntry> {
         self.entries
@@ -291,6 +301,7 @@ mod tests {
                 },
             ],
             isolated_save: Some("vt-cool-mods.sl2".into()),
+            accepted: None,
             summary: "1 mod, 1 DLL".into(),
         };
         cfg.upsert_set(set);
@@ -333,6 +344,7 @@ mod tests {
                 },
             ],
             isolated_save: None,
+            accepted: None,
             summary: String::new(),
         };
         assert!(set.move_entry(1, 0));

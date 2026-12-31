@@ -305,18 +305,16 @@ impl State {
         );
 
         let game_dir = game_folder(&self.snapshot.launch.discovery, game, &options);
+        let mut checks = Vec::new();
         if let Some(set) = &active_set {
             let is_offline = self.snapshot.launch.discovery.steam.is_offline();
-            for chk in check_set(set, game_dir, &options, is_offline) {
-                if chk.kind.is_note() {
-                    continue;
-                }
-                issues.push(LaunchIssue {
-                    kind: IssueKind::ModCheck,
-                    message: chk.message,
-                    can_continue_without: chk.can_continue,
-                });
-            }
+            checks = check_set(set, game_dir, &options, is_offline);
+            checks.retain(|chk| !chk.kind.is_note() && !set.has_accepted(chk));
+            issues.extend(checks.iter().map(|chk| LaunchIssue {
+                kind: IssueKind::ModCheck,
+                message: chk.message.clone(),
+                can_continue_without: chk.can_continue,
+            }));
         }
 
         let fatal: Vec<_> = issues
@@ -353,6 +351,10 @@ impl State {
         }
 
         let (launch_override, mod_log_path) = if let Some(set) = &active_set {
+            let mut config = self.snapshot.launch.mods.config.clone();
+            if mods::accept(&mut config, set, &checks) {
+                self.save_mods_config(config)?;
+            }
             mods::keep_textures(set)?;
             build_mod_override(
                 game,
