@@ -351,6 +351,15 @@ impl Desktop {
             chain,
         };
         let target = TakeOutTarget::Entry(key.clone());
+        #[cfg(feature = "launch")]
+        let line = if entry.is_texture {
+            let key = key.clone();
+            line.on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| {
+                this.drop_pictures(paths, Some(key.clone()), window, cx);
+            }))
+        } else {
+            line
+        };
         let ticked = page.ticked.contains(&target);
         let expanded = page.rows.open_containers.contains(&key);
         let selected = page.preview.as_ref().is_some_and(|p| p.key == key);
@@ -607,10 +616,25 @@ impl Desktop {
             );
         }
 
+        #[cfg_attr(not(feature = "launch"), expect(unused_mut))]
+        let mut actions = row().gap_2().flex_wrap();
+        #[cfg(feature = "launch")]
+        if preview.texture.is_some() {
+            let mut key = preview.key.clone();
+            if preview.capabilities.tpf {
+                key.chain.push(0);
+            }
+            actions = actions.children(self.texture_controls(key.clone(), cx));
+            pane = pane.children(self.texture_error()).on_drop(cx.listener(
+                move |this, paths: &ExternalPaths, window, cx| {
+                    this.drop_pictures(paths, Some(key.clone()), window, cx);
+                },
+            ));
+        }
         let key = preview.key.clone();
         let can_take = self.unpack.progress.is_none() && self.unpack.output_dir(cx).is_some();
         pane = pane.child(
-            row().gap_2().child(
+            actions.child(
                 Button::new("unpack-preview-take")
                     .small()
                     .label("Unpack this file")

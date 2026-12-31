@@ -139,6 +139,46 @@ impl Desktop {
             );
         }
 
+        #[cfg(feature = "unpacker")]
+        if let Ok(store) = veyveytool_core::textures::store(game)
+            && let Ok(library) = store.load()
+            && !library.items.is_empty()
+        {
+            let count = library.items.iter().filter(|item| item.enabled).count();
+            let available = veyveytool_core::mods::support(game)
+                == veyveytool_core::mods::Support::Full
+                && active_set.is_none_or(|s| s.kind == SetKind::Managed);
+            let mut line = row()
+                .gap_2()
+                .child(
+                    label("My textures")
+                        .id("launch-my-textures")
+                        .text_size(dp(13.))
+                        .cursor_pointer()
+                        .hover(|s| s.text_color(ACCENT.rgb()))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.open_game_textures(game, window, cx)
+                        })),
+                )
+                .child(div().flex_1());
+            if available {
+                let disabled = library.disabled;
+                line = line.child(muted(count.to_string())).child(
+                    Switch::new("launch-textures")
+                        .xsmall()
+                        .checked(!disabled)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Err(e) = store.set_disabled(!disabled) {
+                                this.set_status(format!("{e:#}"), true);
+                            }
+                            cx.notify();
+                        })),
+                );
+            } else {
+                line = line.child(muted("Export only"));
+            }
+            col = col.child(line);
+        }
         if let Some(notice) = &mods_snap.notice {
             col = col.child(muted(notice.clone()).text_size(dp(11.)));
         }

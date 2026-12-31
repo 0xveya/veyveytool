@@ -184,14 +184,19 @@ the same commands as `veyveytool unpack` without the desktop app.
 
 ### Replace textures
 
-`veyveytool textures replace dsr Title_edited.png` puts a PNG, JPG, TGA or DDS in
-the place of the game's texture with that name. `Title (1).png` and
-`Title_edited.png` find `Title`, and any size works. If several textures have the
-name, it lists them for `--as`.
+Open **Unpack**, pick a texture and choose `Edit as PNG`. Save the picture in your
+editor and it's in the game at the next start. A PNG, JPG, TGA or DDS you already
+have can be dropped onto the page: it's matched by its name, so `Title (1).png` and
+`Title_edited.png` find `Title`. If several textures have that name, or none, pick the
+one you mean. Any size works.
 
-They load at the next start on top of the mods you picked and follow the same rules
-as [mods](#play-with-mods). The game's folder stays untouched. Dark Souls II can't
-load them yet.
+**My textures**, in the ⋮ menu and the launch window, lists what you replaced, to
+switch off, edit, remove or export as a mod folder. They load on top of the mods you
+picked and follow the same rules as [mods](#play-with-mods). The game's folder stays
+untouched. Dark Souls II can't load them yet, only export them.
+
+`veyveytool textures replace dsr Title_edited.png` does the same from the command
+line.
 
 ### Which cheats are on
 

@@ -1,6 +1,8 @@
 //! Browse, compare, extract, preview, and repack game archives, loose files,
 //! folders, and binders.
 mod render;
+#[cfg(feature = "launch")]
+mod swap;
 mod task;
 mod tree;
 
@@ -32,6 +34,12 @@ pub(in crate::app) enum UnpackAction {
     ConvertAll,
     AllArchives,
     Archive(String),
+    #[cfg(feature = "launch")]
+    ReplaceTexture,
+    #[cfg(feature = "launch")]
+    MyTextures,
+    #[cfg(feature = "launch")]
+    ExportTextures,
 }
 
 #[derive(Default)]
@@ -60,6 +68,8 @@ pub(super) struct Page {
     result: Option<ActionResult>,
     pending_source: Option<PathBuf>,
     pending_focus_filter: bool,
+    #[cfg(feature = "launch")]
+    swaps: swap::Swaps,
 }
 
 /// What the main button would unpack now.
@@ -327,6 +337,12 @@ impl Desktop {
                 self.scan_unpack(Mode::Look, cx);
             }
             UnpackAction::Archive(name) => self.toggle_archive(&name, cx),
+            #[cfg(feature = "launch")]
+            UnpackAction::ReplaceTexture => self.pick_picture(None, window, cx),
+            #[cfg(feature = "launch")]
+            UnpackAction::MyTextures => self.open_textures(window, cx),
+            #[cfg(feature = "launch")]
+            UnpackAction::ExportTextures => self.export_textures(window, cx),
         }
     }
 
@@ -350,6 +366,20 @@ impl Desktop {
                 action: Action::Unpack(UnpackAction::FocusFilter),
                 game: None,
             },
+            #[cfg(feature = "launch")]
+            PickItem {
+                title: "Replace textures".into(),
+                detail: "Pick pictures".into(),
+                action: Action::Unpack(UnpackAction::ReplaceTexture),
+                game: None,
+            },
+            #[cfg(feature = "launch")]
+            PickItem {
+                title: "My textures".into(),
+                detail: "Replaced textures".into(),
+                action: Action::Unpack(UnpackAction::MyTextures),
+                game: None,
+            },
         ];
         if let Some(installs) = self.unpack_installs() {
             for (name, path) in installs {
@@ -370,6 +400,10 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        #[cfg(feature = "launch")]
+        if self.drop_pictures(paths, None, window, cx) {
+            return;
+        }
         let Some(first) = paths.paths().first() else {
             return;
         };
@@ -1067,6 +1101,13 @@ impl Desktop {
         if self.unpack.inputs.is_none() && !self.init_unpack_inputs(window, cx) {
             return muted("Finding games…").p_4().into_any_element();
         }
+        #[cfg(feature = "launch")]
+        {
+            self.init_swaps(window, cx);
+            if let Some(textures) = self.render_textures(window, cx) {
+                return textures;
+            }
+        }
         let accent = ACCENT.get();
         let page = &self.unpack;
         let selection = page.selection(cx);
@@ -1277,6 +1318,12 @@ impl Desktop {
                 choices.extend([Choice::Line, Choice::Group("Archives".into(), archives)]);
             }
         }
+        #[cfg(feature = "launch")]
+        choices.extend([
+            Choice::Line,
+            item("Replace textures…".into(), UnpackAction::ReplaceTexture),
+            item("My textures".into(), UnpackAction::MyTextures),
+        ]);
         let button = Button::new("unpack-more")
             .ghost()
             .icon(icon("more"))
