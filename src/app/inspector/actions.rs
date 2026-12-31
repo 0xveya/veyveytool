@@ -524,26 +524,7 @@ impl Desktop {
             .get(id)
             .and_then(|n| n.media.get(index).cloned());
         match media {
-            Some(media @ Media::Video { .. }) if media.is_online() => {
-                if let Some(url) = media.video_url(at) {
-                    cx.open_url(&url);
-                }
-            }
-            // Notes come from other people too, so a name is never an option.
-            Some(Media::Video { source, start, .. }) => {
-                if !std::path::Path::new(&source).is_file() {
-                    self.set_status(format!("Video missing: {source}"), true);
-                    return;
-                }
-                let seconds = at.unwrap_or(start);
-                let mpv = std::process::Command::new("mpv")
-                    .arg(format!("--start={seconds}"))
-                    .args(["--", &source])
-                    .spawn();
-                if mpv.is_err() {
-                    cx.open_url(&format!("file://{source}"));
-                }
-            }
+            Some(media @ Media::Video { .. }) => self.play_video(media, at, cx),
             Some(Media::Image { path, .. }) => {
                 let real = crate::tools::resolve_media(&path);
                 if let Some(name) = veyveytool_notes::missing_image(&path) {

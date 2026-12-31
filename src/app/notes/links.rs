@@ -70,6 +70,7 @@ fn icon_of(id: &str) -> String {
     let kind = id.split('|').nth(1).unwrap_or_default();
     match id.split('|').next() {
         Some("app") => format!("material/{}", glyph(kind)),
+        Some("video") => "material/videocam".into(),
         Some("ref") => "material/target".into(),
         _ => format!("map-icons/{}.svg", map::link_icon(id)),
     }
@@ -164,6 +165,24 @@ impl Desktop {
             let thing = self.find_named(kind, name)?;
             return Some((format!("app|{kind}|{}", thing.name), thing.name));
         }
+        if let Some((index, at)) = super::video::reference(inner) {
+            let time = at
+                .map(|t| format!(" @ {}", veyveytool_notes::timestamp(t)))
+                .unwrap_or_default();
+            let name = match self.video_at(about, index) {
+                Some(veyveytool_notes::Media::Video {
+                    source, caption, ..
+                }) if !source.starts_with("missing:") => {
+                    if caption.is_empty() {
+                        source.rsplit(['/', '\\']).next()?.to_owned()
+                    } else {
+                        caption
+                    }
+                }
+                _ => format!("video {index}"),
+            };
+            return Some((format!("video|{inner}"), format!("{name}{time}")));
+        }
         #[cfg(feature = "inspector")]
         if let Some((title, note)) = self.reference_scope(about)
             && let Some(name) = self.reference_name(title, note, inner)
@@ -225,6 +244,7 @@ impl Desktop {
             )
         });
         self.set_note_tokens(state, about, tokens.collect(), cx);
+        self.read_videos(state, cx);
     }
 
     pub(super) fn open_note_link(
@@ -235,6 +255,15 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) {
         match id.split_once('|') {
+            Some(("video", inner)) => {
+                if let Some((index, at)) = super::video::reference(inner)
+                    && let Some(media) = self.video_at(about, index)
+                {
+                    self.play_video(media, at, cx);
+                } else {
+                    self.set_status(format!("Missing video: {inner}"), true);
+                }
+            }
             Some(("app", link)) => {
                 let thing =
                     (link.split_once('|')).and_then(|(kind, name)| self.find_named(kind, name));
@@ -251,8 +280,6 @@ impl Desktop {
             }
             _ => self.open_link(id, window, cx),
         }
-        #[cfg(not(feature = "inspector"))]
-        let _ = about;
         cx.notify();
     }
 

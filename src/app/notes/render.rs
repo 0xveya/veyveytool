@@ -193,7 +193,7 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mode = self.persistence.note_mode;
+        let mode = self.note_display_mode(cx);
         column()
             .w_full()
             .min_w_0()
@@ -238,6 +238,37 @@ impl Desktop {
                 extra,
                 ..Default::default()
             });
+        }
+        if let Some((index, at)) = super::video::reference(inner) {
+            let mut card = Card::default();
+            let veyveytool_notes::Media::Video {
+                source,
+                start,
+                caption,
+            } = self.video_at(about, index)?
+            else {
+                return None;
+            };
+            if source.starts_with("missing:") || source.is_empty() {
+                return None;
+            }
+            card.name = if caption.is_empty() {
+                source.rsplit(['/', '\\']).next()?.to_owned()
+            } else {
+                caption.clone()
+            };
+            card.kind = "video";
+            card.detail = veyveytool_notes::timestamp(at.unwrap_or(start));
+            if large {
+                card.picture = Some(
+                    row()
+                        .size_full()
+                        .justify_center()
+                        .child(icon("play").size(dp(32.)).text_color(rgb(0xffffff)))
+                        .into_any_element(),
+                );
+            }
+            return Some(card);
         }
         #[cfg(feature = "inspector")]
         if let Some(reference) = veyveytool_notes::references(&format!("[[{inner}]]")).pop() {

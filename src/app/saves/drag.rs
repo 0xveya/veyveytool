@@ -20,7 +20,7 @@ const OPENS: std::time::Duration = std::time::Duration::from_millis(600);
 
 /// What's being dragged.
 #[derive(Clone)]
-pub(super) struct Dragged {
+pub(in crate::app) struct Dragged {
     pub(super) what: What,
     pub(super) icon: Option<&'static str>,
     pub(super) label: SharedString,
@@ -41,6 +41,7 @@ impl Render for Dragged {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let width = dp(280.);
         lifted()
+            .mt(dp(ROW + 12.))
             .ml((self.grab - width + dp(24.)).max(px(0.)))
             .w(width)
             .h(dp(ROW))
@@ -59,6 +60,14 @@ impl Render for Dragged {
 }
 
 impl Dragged {
+    pub(in crate::app) fn includes(&self, id: EntryId) -> bool {
+        match &self.what {
+            What::Entries(entries) => entries.contains(&id),
+            What::Paired(entry, _) => *entry == id,
+            What::Split(_) => false,
+        }
+    }
+
     /// The row under the pointer, once it's dragged.
     pub(super) fn carried(&self, grab: Point<Pixels>, cx: &mut App) -> Entity<Self> {
         let carried = Self {

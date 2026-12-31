@@ -395,16 +395,22 @@ impl Desktop {
             .map_or(place.area_id.clone(), |a| a.name.clone());
         let attached_here = self.snapshot.connection.is_some() && self.snapshot.game == Some(game);
         let mut body = column().gap_3().p_3().child(
-            row().gap_2().child(marker(place.icon, 22.)).child(
-                column()
-                    .min_w_0()
-                    .child(
-                        label(place.name.clone())
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .truncate(),
-                    )
-                    .child(muted(format!("{} · {area}", place.kind))),
-            ),
+            row()
+                .id("map-note-place")
+                .cursor_grab()
+                .map(|d| crate::app::notes::DragLink::place(game, &place.name).attach(d))
+                .gap_2()
+                .child(marker(place.icon, 22.))
+                .child(
+                    column()
+                        .min_w_0()
+                        .child(
+                            label(place.name.clone())
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .truncate(),
+                        )
+                        .child(muted(format!("{} · {area}", place.kind))),
+                ),
         );
         body = body.child(self.place_progress_controls(game, geometry, index, attached_here, cx));
         #[cfg(feature = "viewer3d")]

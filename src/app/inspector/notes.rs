@@ -223,7 +223,7 @@ impl Desktop {
             );
         }
         let state = self.inspector.notes.bodies[&id].state.clone();
-        let mode = self.persistence.note_mode;
+        let mode = self.note_display_mode(cx);
         let toggle = self.note_toolbar(
             &format!("strategy-{id}"),
             super::super::saver::SaveTarget::StrategyNotes,
@@ -809,35 +809,7 @@ impl Desktop {
                     );
                 }
             }
-            ReferenceKind::Video { index, at } => {
-                let Media::Video {
-                    source,
-                    start,
-                    caption,
-                } = note?.media.get(index.checked_sub(1)?)?
-                else {
-                    return None;
-                };
-                if source.starts_with("missing:") || source.is_empty() {
-                    return None;
-                }
-                card.name = if caption.is_empty() {
-                    source.rsplit(['/', '\\']).next()?.to_owned()
-                } else {
-                    caption.clone()
-                };
-                card.kind = "video";
-                card.detail = veyveytool_notes::timestamp(at.unwrap_or(*start));
-                if large {
-                    card.picture = Some(
-                        row()
-                            .size_full()
-                            .justify_center()
-                            .child(icon("play").size(dp(32.)).text_color(rgb(0xffffff)))
-                            .into_any_element(),
-                    );
-                }
-            }
+            ReferenceKind::Video { .. } => return None,
             ReferenceKind::Image { index } => {
                 let Media::Image { path, caption } = note?.media.get(index.checked_sub(1)?)? else {
                     return None;

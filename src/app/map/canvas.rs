@@ -161,7 +161,11 @@ impl Desktop {
             } else {
                 CursorStyle::Arrow
             })
-            .child(canvas);
+            .child(canvas)
+            .when_some(
+                hovered.and_then(|i| geometry.pack.places.get(i)),
+                |el, p| crate::app::notes::DragLink::place(game, &p.name).attach(el),
+            );
         let container = Self::attach_map_canvas_input(
             container,
             game,
@@ -383,6 +387,9 @@ impl Desktop {
             let view = this.map_view(game);
             let mut changed = view.hovered != hovered;
             view.hovered = hovered;
+            if cx.has_active_drag() {
+                view.drag = None;
+            }
             if let Some((start, center, moved)) = &mut view.drag {
                 if !matches!(
                     event.pressed_button,

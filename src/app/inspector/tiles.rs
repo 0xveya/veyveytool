@@ -508,11 +508,16 @@ impl Desktop {
             .hover(|s| s.bg(HOVER.rgb()))
             .cursor_pointer()
             .when(small, |d| d.flex().items_center())
+            .when_some(animation, |d, id| {
+                crate::app::notes::DragLink(format!("attack:c{:04}:{id}", data.enemy.chr)).attach(d)
+            })
             .tooltip(move |window, cx| crate::app::widgets::tip(tooltip.clone(), window, cx))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, e: &MouseDownEvent, _, cx| {
-                    this.grab_graph(e);
+                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    if animation.is_none() {
+                        this.grab_graph(e);
+                    }
                     cx.stop_propagation();
                 }),
             )
