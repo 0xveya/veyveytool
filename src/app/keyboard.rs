@@ -302,6 +302,12 @@ impl Desktop {
             cx.stop_propagation();
             return;
         }
+        #[cfg(feature = "unpacker")]
+        if self.ui.palette.is_none() && self.unpack_key(pressed.key, pressed.modifiers, window, cx)
+        {
+            cx.stop_propagation();
+            return;
+        }
         if self.ui.palette.is_none() && self.canvas_key(pressed.key, pressed.modifiers, window, cx)
         {
             cx.stop_propagation();
@@ -358,6 +364,13 @@ impl Desktop {
             }
             KeyCommand::Find if let Some(field) = self.local_search() => {
                 self.focus_field(field, window, cx);
+                return true;
+            }
+            #[cfg(feature = "unpacker")]
+            KeyCommand::Find
+                if self.workspace.location.tab == Tab::Unpack
+                    && self.focus_unpack_filter(window, cx) =>
+            {
                 return true;
             }
             KeyCommand::Find => Action::Palette(String::new()),
@@ -543,6 +556,11 @@ impl Desktop {
             key => key,
         };
         if key == "/" {
+            #[cfg(feature = "unpacker")]
+            if self.workspace.location.tab == Tab::Unpack && self.focus_unpack_filter(window, cx) {
+                cx.stop_propagation();
+                return;
+            }
             match self.local_search() {
                 Some(field) => self.focus_field(field, window, cx),
                 None => self.open_palette("", false, window, cx),

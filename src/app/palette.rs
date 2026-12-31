@@ -267,6 +267,8 @@ impl Desktop {
             let mut items = self.workspace_items();
             #[cfg(feature = "launch")]
             items.extend(self.launch_palette_items());
+            #[cfg(feature = "unpacker")]
+            items.extend(self.unpack_palette_items());
             items.extend(self.save_items(true));
             items.push(Self::theme_item());
             items.extend(notes::files::commands());

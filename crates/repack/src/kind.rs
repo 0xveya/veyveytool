@@ -157,6 +157,11 @@ impl Capabilities {
     }
 }
 
+/// Return the DCX preset name (e.g. `"DCX_DFLT_10000_24_9"`, `"DCX_KRAK"`) if compressed.
+pub fn dcx_preset_name(data: &[u8]) -> Option<String> {
+    dcx::inspect(data).ok().flatten().map(|h| h.preset_name())
+}
+
 /// Inspect `data` (and its file name) to determine which conversions genuinely work.
 pub fn inspect_capabilities(name: &str, data: &[u8]) -> Capabilities {
     let mut cap = Capabilities {

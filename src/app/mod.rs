@@ -268,6 +268,8 @@ enum Action {
     CanvasZoom(u64, f32),
     #[cfg(feature = "inspector")]
     Inspector(inspector::InspectorAction),
+    #[cfg(feature = "unpacker")]
+    Unpack(unpack::UnpackAction),
 }
 #[derive(Clone, Copy, Debug)]
 enum Field {
@@ -876,11 +878,16 @@ impl Desktop {
                     this.reorder_to(event.event.position.y, cx);
                 },
             ))
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
+                #[cfg(feature = "unpacker")]
+                if this.workspace.location.tab == Tab::Unpack {
+                    this.drop_unpack_paths(paths, window, cx);
+                    return;
+                }
                 #[cfg(feature = "launch")]
                 this.drop_mod_paths(paths, cx);
                 #[cfg(not(feature = "launch"))]
-                let _ = (this, paths, cx);
+                let _ = (this, paths, window, cx);
             }))
             .on_mouse_up(
                 MouseButton::Left,

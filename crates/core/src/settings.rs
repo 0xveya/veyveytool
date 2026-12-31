@@ -212,6 +212,14 @@ pub struct Unpack {
     pub different: std::collections::BTreeSet<std::path::PathBuf>,
     /// When all files were last compared, in milliseconds since 1970, 0 if never.
     pub compared: u64,
+    /// Texture output format (`"dds"` or `"png"`).
+    pub textures: String,
+    /// Script output format (`"raw"` or `"lua"`).
+    pub scripts: String,
+    /// FMG text output format (`"raw"` or `"json"`).
+    pub text: String,
+    /// PARAM output format (`"raw"`, `"csv"`, or `"toml"`).
+    pub params: String,
 }
 
 pub const UNPACK: Part = Part::of::<Unpack>("unpack.toml", Group::Games);
