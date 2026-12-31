@@ -438,3 +438,20 @@ fn update_only_changes_stale_files_and_preserves_extras() {
     assert_eq!(later(second / 2, &["b"]), 1);
     assert_eq!(later(second * 60, &[]), 1);
 }
+
+#[test]
+fn detects_and_lists_loose_dark_souls_remastered_install() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("DarkSoulsRemastered.exe"), []).unwrap();
+    std::fs::create_dir_all(dir.path().join("chr")).unwrap();
+    std::fs::write(dir.path().join("chr/c1000.chrbnd.dcx"), b"bnd").unwrap();
+    let files = GameFiles::open(dir.path(), &KeySource::default()).unwrap();
+    assert_eq!(files.game, GameKind::DarkSoulsRemastered);
+    assert!(files.game.is_loose());
+    assert!(files.is_loose());
+    let paths: Vec<_> = files.loose_entries().into_iter().map(|(p, _)| p).collect();
+    assert_eq!(
+        paths,
+        vec!["/chr/c1000.chrbnd.dcx", "/darksoulsremastered.exe"]
+    );
+}

@@ -49,6 +49,11 @@ since your build.
 - The Easy Anti-Cheat launcher of another game is no longer taken for Elden
   Ring, and an error while attaching says which game it's about.
 
+### Fixed
+
+- Dark Souls Remastered now appears in the Unpack tab's Installed list and
+  shows its loose game files directly.
+
 ## 0.7.15 — 2026-12-31
 
 ### Added
