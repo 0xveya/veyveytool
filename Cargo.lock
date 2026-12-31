@@ -8324,6 +8324,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-bc-encode"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "rayon",
+]
+
+[[package]]
 name = "veyveytool-camera"
 version = "0.1.0"
 dependencies = [
@@ -9212,6 +9220,7 @@ dependencies = [
  "bcdec_rs",
  "rayon",
  "texture2ddecoder",
+ "veyveytool-bc-encode",
  "veyveytool-formats",
 ]
 
