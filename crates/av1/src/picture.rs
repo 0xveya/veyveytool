@@ -73,6 +73,20 @@ impl Rav1dPictureParameters {
         let uv_sz = (uv_stride as usize) * (h >> ss_ver);
         ([y_stride, uv_stride], [y_sz, uv_sz])
     }
+
+    /// What one of this size takes at most while it's a reference.
+    pub(crate) fn reference_bytes(&self) -> usize {
+        let (_, [luma, chroma]) = self.compact_strides_and_lens(true);
+        // A segment for every 4x4 pixels, and a motion vector for every 8x8.
+        let blocks = |side| {
+            (self.w as usize).next_multiple_of(128) / side
+                * ((self.h as usize).next_multiple_of(128) / side)
+        };
+        luma + 2 * chroma
+            + blocks(4) * size_of::<super::levels::SegmentId>()
+            + blocks(8) * size_of::<super::refmvs::RefMvsTemporalBlock>()
+            + size_of::<super::cdf::CdfContext>()
+    }
 }
 
 pub struct Rav1dPictureDataComponent {

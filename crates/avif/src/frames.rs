@@ -56,6 +56,16 @@ struct Decoders {
     alpha: Option<Stream>,
 }
 
+impl Decoders {
+    /// The other frames are no larger than the first.
+    fn fit(&mut self, first: &Picture) {
+        self.color.fit(first);
+        if let Some(alpha) = &mut self.alpha {
+            alpha.fit(first);
+        }
+    }
+}
+
 /// Tracks whether an animation's alpha track is identical across every frame of
 /// its first loop so the alpha decoder (~750 KB) can be dropped afterwards.
 enum AlphaTrack {
@@ -116,7 +126,7 @@ fn alpha_matches(pic: &Picture, saved: &[u8]) -> bool {
 }
 
 fn stream() -> Stream {
-    Stream::new(MAX_SIDE * MAX_SIDE)
+    Stream::new(MAX_SIDE)
 }
 
 fn decode(stream: &mut Stream, file: &Arc<[u8]>, range: &Range<usize>) -> Result<Picture> {
@@ -155,6 +165,14 @@ impl Frames {
         })
     }
 
+    /// The most its decoders take from here on. Before the first frame that
+    /// isn't known.
+    pub fn most_bytes(&self) -> usize {
+        let decoders = self.decoders.iter();
+        let streams = decoders.flat_map(|both| [Some(&both.color), both.alpha.as_ref()]);
+        streams.flatten().map(Stream::most_bytes).sum()
+    }
+
     pub(crate) fn still(avif: Avif, height: u32) -> Result<Frame> {
         let mut frames = Self {
             avif,
@@ -186,6 +204,7 @@ impl Frames {
                     None => {
                         let all = u64::from(size.0) * u64::from(size.1) * count as u64;
                         ensure!(all <= MAX_PIXELS, "This animation is too long");
+                        decoders.fit(&color);
                         expected = Some(size);
                     }
                     Some(prev) => ensure!(size == prev, "Its frames differ in size"),
@@ -280,6 +299,7 @@ impl Frames {
                 let count = u64::from(color.width()) * u64::from(color.height());
                 let all = count * self.avif.samples.len() as u64;
                 ensure!(all <= MAX_PIXELS, "This animation is too long");
+                decoders.fit(&color);
                 self.scaler.insert(Scaler::new(&color, self.height)?)
             }
         };

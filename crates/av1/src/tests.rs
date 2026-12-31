@@ -32,7 +32,7 @@ fn decode_ivf_hash(data: &[u8]) -> (usize, u64) {
     let frames = ivf_frames(data);
     let arc: Arc<[u8]> = Arc::from(data);
     let mut scratch = DecoderScratch::new();
-    let mut stream = Stream::new(0);
+    let mut stream = Stream::new(u32::MAX);
     let mut hash: u64 = 0xcbf29ce484222325;
     let mut count = 0usize;
     for range in frames {
@@ -143,7 +143,7 @@ fn ten_bit_stream_is_rejected_with_clear_error() {
     let frames = ivf_frames(data);
     let arc: Arc<[u8]> = Arc::from(data.as_slice());
     let mut scratch = DecoderScratch::new();
-    let mut stream = Stream::new(0);
+    let mut stream = Stream::new(u32::MAX);
     let err = stream
         .decode(&mut scratch, arc, frames[0].clone())
         .unwrap_err();
@@ -151,13 +151,66 @@ fn ten_bit_stream_is_rejected_with_clear_error() {
 }
 
 #[test]
-fn frame_size_limit_rejects_oversized_frame() {
+fn each_side_has_a_limit() {
     let data = include_bytes!("../tests/vectors/odd-65x63.ivf");
     let frames = ivf_frames(data);
     let arc: Arc<[u8]> = Arc::from(data.as_slice());
     let mut scratch = DecoderScratch::new();
-    let mut stream = Stream::new(100);
-    assert!(stream.decode(&mut scratch, arc, frames[0].clone()).is_err());
+    let mut decode = |side| Stream::new(side).decode(&mut scratch, arc.clone(), frames[0].clone());
+    assert_eq!(decode(64).unwrap_err(), Error::OutOfRange);
+    assert_eq!(decode(65).unwrap().width(), 65);
+}
+
+#[test]
+fn a_packet_has_few_frames_that_are_not_shown() {
+    let data = include_bytes!("../tests/vectors/hidden-64x48.ivf");
+    let [first, second] = &ivf_frames(data)[..] else {
+        panic!("two packets");
+    };
+    // A delimiter, four frames that aren't shown and one that is.
+    let packet = &data[second.clone()];
+    let hidden = 2..2 + 2 + 1 + 159;
+    assert_eq!((packet[2] >> 3) & 15, 6);
+    let decode = |more: usize| {
+        let mut scratch = DecoderScratch::new();
+        let mut stream = Stream::new(64);
+        let start: Arc<[u8]> = Arc::from(&data[first.clone()]);
+        let len = start.len();
+        stream.decode(&mut scratch, start, 0..len).unwrap();
+        let mut packet = packet.to_vec();
+        let copies = packet[hidden.clone()].repeat(more);
+        packet.splice(2..2, copies);
+        let len = packet.len();
+        stream.decode(&mut scratch, Arc::from(packet), 0..len)
+    };
+    assert_eq!(decode(4).unwrap().width(), 64);
+    assert_eq!(decode(5).unwrap_err(), Error::OutOfRange);
+}
+
+#[test]
+fn references_take_no_more_than_was_said() {
+    for data in [
+        include_bytes!("../tests/vectors/odd-51x39-yuv420p.ivf").as_slice(),
+        include_bytes!("../tests/vectors/odd-51x39-yuv444p.ivf"),
+        include_bytes!("../tests/vectors/odd-65x63.ivf"),
+        include_bytes!("../tests/vectors/screen-palette-intrabc.ivf"),
+        include_bytes!("../tests/vectors/hidden-64x48.ivf"),
+        include_bytes!("../tests/vectors/mono-1x1.ivf"),
+    ] {
+        let mut scratch = DecoderScratch::new();
+        let mut stream = Stream::new(1024);
+        let file: Arc<[u8]> = Arc::from(data);
+        let mut most = None;
+        for range in ivf_frames(data) {
+            let picture = stream.decode(&mut scratch, file.clone(), range).unwrap();
+            if most.is_none() {
+                stream.fit(&picture);
+                most = Some(stream.most_bytes());
+            }
+            let now: usize = stream.state.refs.iter().map(|kept| kept.bytes()).sum();
+            assert!(now <= most.unwrap(), "{now} of {most:?}");
+        }
+    }
 }
 
 #[test]
@@ -175,7 +228,7 @@ fn truncated_and_bitflipped_packets_never_panic() {
         let first = &data[frames[0].clone()];
         // Every prefix truncation of frame 0.
         for len in 0..first.len() {
-            let mut stream = Stream::new(512 * 512);
+            let mut stream = Stream::new(512);
             let arc: Arc<[u8]> = Arc::from(&first[..len]);
             let _ = stream.decode(&mut scratch, arc, 0..len);
         }
@@ -184,7 +237,7 @@ fn truncated_and_bitflipped_packets_never_panic() {
         for i in 0..first.len() {
             for mask in [0x01u8, 0x80, 0xff] {
                 buf[i] = first[i] ^ mask;
-                let mut stream = Stream::new(512 * 512);
+                let mut stream = Stream::new(512);
                 let arc: Arc<[u8]> = Arc::from(buf.as_slice());
                 let _ = stream.decode(&mut scratch, arc, 0..buf.len());
             }
@@ -205,7 +258,7 @@ fn sb128_narrow_rectangular_frame_does_not_panic() {
         0xb2, 0x8a, 0x30, 0x9d, 0x30, 0xd9, 0x4d, 0xaf, 0xfe, 0xc0,
     ];
     let mut scratch = DecoderScratch::new();
-    let mut stream = Stream::new(1024 * 1024);
+    let mut stream = Stream::new(1024);
     let arc: Arc<[u8]> = Arc::from(PACKET);
     let _ = stream.decode(&mut scratch, arc, 0..PACKET.len());
 }
@@ -219,7 +272,7 @@ fn partial_frame_does_not_poison_following_frame_tiles() {
     let frames = ivf_frames(data);
     let valid = &data[frames[0].clone()];
     let mut scratch = DecoderScratch::new();
-    let mut stream = Stream::new(1024 * 1024);
+    let mut stream = Stream::new(1024);
     for cut in 1..valid.len().min(64) {
         let bad: Arc<[u8]> = Arc::from(&valid[..cut]);
         let _ = stream.decode(&mut scratch, bad, 0..cut);

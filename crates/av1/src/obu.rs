@@ -2293,9 +2293,11 @@ fn parse_obus(
                 check_trailing_bits(gb, c.strict_std_compliance)?;
             }
 
-            if c.frame_size_limit != 0
-                && frame_hdr.size.width[1] as i64 * frame_hdr.size.height as i64
-                    > c.frame_size_limit as i64
+            let [width, height] = c.limit;
+            state.n_coded += 1;
+            if frame_hdr.size.width[1] as u32 > width
+                || frame_hdr.size.height as u32 > height
+                || state.n_coded > crate::MAX_CODED
             {
                 return Err(Rav1dError::OutOfRange);
             }

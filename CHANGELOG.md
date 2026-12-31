@@ -12,6 +12,10 @@ since your build.
   textures when they leave the screen.
 - Animated AVIF icons use much less memory and decode faster.
 
+### Fixed
+
+- An AVIF file made to waste time or memory is refused as an icon.
+
 ## 0.7.11 — 2026-12-31
 
 ### Added

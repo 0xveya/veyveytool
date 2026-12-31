@@ -23,9 +23,10 @@ serves and what `avifenc` and `ffmpeg` write. Pictures that are turned, cropped,
 premultiplied or put together from tiles are refused with an error.
 
 Files come from the internet, so there are limits: 4 MB, 1024 pixels a side,
-1000 frames, and 64 million pixels in all frames together. Every read is within
-the file, and a file the decoder trips over gives an error, never a crash. The
-tests cut files off at every byte and damage every byte.
+1000 frames, 64 million pixels in all frames together, and eight frames that
+aren't shown before one that is. Every read is within the file, and a file the
+decoder trips over gives an error, never a crash. The tests cut files off at
+every byte and damage every byte.
 
 ## Why these parts
 

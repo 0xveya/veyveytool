@@ -130,6 +130,10 @@ pub use picture::Rav1dPicture as Picture;
 use headers::{Rav1dDecodeFrameType, Rav1dInloopFilterType};
 use internal::{CArc, Rav1dContext, Rav1dDSPContext, Rav1dData, Rav1dState, Scratch};
 
+/// The most frames in one packet: the one that's shown, and one that isn't for
+/// each of the eight references. More would only cost time.
+const MAX_CODED: u32 = 9;
+
 /// Shared per-frame scratch reused across all emotes and stills.
 pub struct DecoderScratch {
     fc: internal::Rav1dFrameContext,
@@ -157,15 +161,21 @@ impl DecoderScratch {
 /// compact reference pictures, and reference CDFs — no per-frame scratch).
 pub struct Stream {
     state: Rav1dState,
-    frame_size_limit: u32,
+    /// The most pixels a frame is wide and high.
+    limit: [u32; 2],
+    /// What another reference like the picture of [`Stream::fit`] takes.
+    reference: usize,
     apply_grain: bool,
 }
 
 impl Stream {
-    pub fn new(frame_size_limit: u32) -> Self {
+    /// Frames wider or higher than `max_side` are refused, also those that
+    /// aren't shown.
+    pub fn new(max_side: u32) -> Self {
         Self {
             state: Rav1dState::default(),
-            frame_size_limit,
+            limit: [max_side; 2],
+            reference: 0,
             apply_grain: true,
         }
     }
@@ -177,6 +187,18 @@ impl Stream {
 
     pub fn set_apply_grain(&mut self, apply_grain: bool) {
         self.apply_grain = apply_grain;
+    }
+
+    /// From now on no frame may be wider or higher than this one.
+    pub fn fit(&mut self, picture: &Picture) {
+        self.limit = [picture.width(), picture.height()];
+        self.reference = picture.p.reference_bytes();
+    }
+
+    /// The most that the references take, now and with any frame that fits.
+    pub fn most_bytes(&self) -> usize {
+        let refs = self.state.refs.iter();
+        refs.map(|kept| kept.bytes().max(self.reference)).sum()
     }
 
     pub fn flush(&mut self) {
@@ -209,7 +231,7 @@ impl Stream {
             fc: &scratch.fc,
             tc: &scratch.tc,
             dsp: &Rav1dDSPContext::INSTANCE,
-            frame_size_limit: self.frame_size_limit,
+            limit: self.limit,
             operating_point: 0,
             all_layers: false,
             strict_std_compliance: false,
@@ -217,6 +239,7 @@ impl Stream {
             inloop_filters,
             decode_frame_type: Rav1dDecodeFrameType::All,
         };
+        self.state.n_coded = 0;
         let mut r#in = data;
         while !r#in.is_empty() {
             let len = obu::rav1d_parse_obus(&ctx, &mut self.state, &r#in)?;

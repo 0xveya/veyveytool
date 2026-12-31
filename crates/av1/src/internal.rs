@@ -165,11 +165,26 @@ pub(crate) struct Rav1dContextRefs {
     pub refpoc: [c_uint; 7],
 }
 
+impl Rav1dContextRefs {
+    /// What it takes, with the probabilities that are kept beside it.
+    pub(crate) fn bytes(&self) -> usize {
+        let planes = self.p.p.data.iter().flat_map(|data| &data.data);
+        let segments = self.segmap.as_ref().map_or(0, |map| map.inner.len());
+        let motion = self.refmvs.as_ref().map_or(0, |mvs| mvs.inner.len());
+        planes.map(|plane| plane.byte_len()).sum::<usize>()
+            + segments * size_of::<SegmentId>()
+            + motion * size_of::<RefMvsTemporalBlock>()
+            + size_of::<CdfContext>()
+    }
+}
+
 /// Persistent per-stream AV1 state (kept in each playing `Frames`).
 #[derive(Default)]
 pub struct Rav1dState {
     pub(crate) tiles: Vec<Rav1dTileGroup>,
     pub(crate) n_tiles: c_int,
+    /// Frames in the packet so far.
+    pub(crate) n_coded: u32,
     pub(crate) seq_hdr: Option<Arc<Rav1dSequenceHeader>>,
     pub(crate) frame_hdr: Option<Arc<Rav1dFrameHeader>>,
     pub(crate) in_0: Rav1dData,
@@ -211,7 +226,8 @@ pub struct Rav1dContext<'a> {
     pub(crate) fc: &'a Rav1dFrameContext,
     pub(crate) tc: &'a RefCell<Box<Rav1dTaskContext>>,
     pub dsp: &'static Rav1dDSPContext,
-    pub(crate) frame_size_limit: c_uint,
+    /// The most pixels a frame is wide and high.
+    pub(crate) limit: [u32; 2],
     pub(crate) operating_point: u8,
     pub(crate) all_layers: bool,
     pub(crate) strict_std_compliance: bool,
