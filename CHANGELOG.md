@@ -16,6 +16,8 @@ since your build.
 
 - On Windows, setup only loads libraries from Windows itself, never one that
   lies next to it in the download folder.
+- On Windows, veyveytool and setup only start the `curl` and `git` that are
+  installed, never one that lies next to them.
 
 ## 0.7.7 — 2026-12-31
 

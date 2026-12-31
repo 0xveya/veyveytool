@@ -15,6 +15,7 @@ dirs = "6"
 serde_json = "1"
 tempfile = "3"
 veyveytool-desktop-entry = { path = "../desktop-entry" }
+veyveytool-programs = { path = "../programs" }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [

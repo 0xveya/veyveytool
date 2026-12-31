@@ -8550,6 +8550,7 @@ dependencies = [
  "veyveytool-avif",
  "veyveytool-fuzzy",
  "veyveytool-icons",
+ "veyveytool-programs",
 ]
 
 [[package]]
@@ -8722,6 +8723,7 @@ dependencies = [
  "serde",
  "serde_json",
  "veyveytool-hits",
+ "veyveytool-programs",
  "veyveytool-runs",
 ]
 
@@ -8748,6 +8750,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "veyveytool-desktop-entry",
+ "veyveytool-programs",
  "windows-sys 0.61.2",
 ]
 
@@ -8810,6 +8813,7 @@ dependencies = [
  "veyveytool-json",
  "veyveytool-notices",
  "veyveytool-pane",
+ "veyveytool-programs",
  "veyveytool-update",
  "veyveytool-windows-resource",
  "windows 0.62.2",
@@ -9025,6 +9029,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-programs"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "veyveytool-runs"
 version = "0.1.0"
 dependencies = [
@@ -9221,6 +9232,7 @@ dependencies = [
  "tempfile",
  "toml 1.2.2+spec-1.1.0",
  "veyveytool-json",
+ "veyveytool-programs",
  "windows-registry 0.6.1",
 ]
 

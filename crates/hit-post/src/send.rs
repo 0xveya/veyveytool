@@ -2,9 +2,10 @@ use crate::Post;
 use anyhow::{Context, Result, bail, ensure};
 use std::{
     io::Write,
-    process::{Command, Stdio},
+    process::Stdio,
     sync::{Arc, Mutex, PoisonError, mpsc},
 };
+use veyveytool_programs::quiet;
 
 /// Hits waiting for an address that doesn't answer. More than that are left
 /// out, so that they don't pile up for hours.
@@ -62,23 +63,10 @@ impl Sender {
     }
 }
 
-fn curl() -> Command {
-    #[cfg_attr(not(windows), allow(unused_mut))]
-    let mut command = Command::new("curl");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        /// `CREATE_NO_WINDOW` from the Win32 process creation flags.
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    command
-}
-
 fn send(address: &str, post: &Post) -> Result<()> {
     check(address)?;
     let body = serde_json::to_vec(post)?;
-    let mut child = curl()
+    let mut child = quiet("curl")
         // None of the user's own options, which could write logs, and no
         // other kind of address.
         .args(["--disable", "--globoff", "--proto", "=http,https"])

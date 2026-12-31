@@ -31,6 +31,7 @@ windows = { version = "0.62", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+veyveytool-programs = { path = "../programs" }
 windows-registry = "0.6"
 windows-sys = { version = "0.61", features = [
     "Win32_System_Console",

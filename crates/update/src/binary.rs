@@ -2,9 +2,7 @@
 //! a folder containing `veyveytool[.exe]`, or a direct HTTP(S) download URL.
 use crate::build::install;
 use crate::config::is_url;
-use crate::fs::{
-    GIVE_UP_WHEN_QUIET, curl_basics, download_file, probe_dir_writable, quiet_command,
-};
+use crate::fs::{GIVE_UP_WHEN_QUIET, curl_basics, download_file, probe_dir_writable};
 use crate::git::{redact, sanitize_remote};
 use crate::lock::{InstallLock, lock_folder};
 use crate::process::output_within;
@@ -15,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
+use veyveytool_programs::quiet;
 
 pub(crate) fn binary_filename() -> &'static str {
     if cfg!(windows) {
@@ -83,7 +82,7 @@ pub(crate) fn check_starts(file: &Path, source: &str, program: &str) -> Result<(
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755))?;
     }
-    let mut command = quiet_command(file);
+    let mut command = quiet(file);
     command.arg("--version");
     let (status, answer) = ask(command, source, LONGEST)?;
     ensure!(status.success(), "{source} doesn't start ({status})");
@@ -120,7 +119,7 @@ pub(crate) fn is_program(file: &Path) -> Result<bool> {
 /// Check whether a configured binary source has an installable update.
 pub(crate) fn check_binary(source: &str, executable: Option<&Path>) -> Result<Status> {
     if is_url(source) {
-        let out = quiet_command("curl")
+        let out = quiet("curl")
             .args(curl_basics(source))
             .args([
                 "-fsIL",
@@ -219,7 +218,7 @@ pub(crate) fn update_binary(
             .parent()
             .context("Running executable has no parent directory")?;
         let download = download_file(parent)?;
-        let out = quiet_command("curl")
+        let out = quiet("curl")
             .args(curl_basics(source))
             .args(["-fSL", "--connect-timeout", "15"])
             .args(GIVE_UP_WHEN_QUIET)
@@ -279,7 +278,7 @@ pub(crate) fn update_binary(
 /// Non-destructive check of a binary source for `self_test`.
 pub(crate) fn probe_binary_source(source: &str) -> Result<String> {
     if is_url(source) {
-        let out = quiet_command("curl")
+        let out = quiet("curl")
             .args(curl_basics(source))
             .args([
                 "-fsIL",

@@ -1,11 +1,12 @@
 use crate::build::check_with;
 use crate::diagnostics::{test_dir_lifecycle, test_install_swap};
-use crate::fs::{choose_cache_dir_from, quiet_command, remove_dir_force};
+use crate::fs::{choose_cache_dir_from, remove_dir_force};
 use crate::git::git;
 use crate::*;
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use veyveytool_programs::quiet;
 
 #[test]
 fn explains_build_and_os_failures() {
@@ -72,7 +73,7 @@ fn a_backup_keeps_every_dot_of_the_name() {
 }
 
 fn run_git(dir: &Path, args: &[&str]) {
-    let status = quiet_command("git")
+    let status = quiet("git")
         .args(args)
         .current_dir(dir)
         .env("GIT_AUTHOR_NAME", "t")
@@ -755,7 +756,7 @@ fn self_test_tells_a_checkout_from_a_missing_one() -> Result<()> {
 #[test]
 fn a_program_that_leaves_another_behind_still_answers() {
     let ask = |script: &str| {
-        let mut command = quiet_command("sh");
+        let mut command = quiet("sh");
         command.args(["-c", script]);
         crate::binary::ask(command, "it", std::time::Duration::from_secs(1))
     };

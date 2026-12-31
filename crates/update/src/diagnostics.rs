@@ -3,21 +3,18 @@ use crate::binary::probe_binary_source;
 use crate::build::incremental_target;
 use crate::config::{UpdateConfig, UpdateMode};
 use crate::fs::{
-    TempTarget, cache_dir, cache_dir_candidates, probe_dir_writable, quiet_command,
-    remove_dir_force, retry_io, sync_file,
+    TempTarget, cache_dir, cache_dir_candidates, probe_dir_writable, remove_dir_force, retry_io,
+    sync_file,
 };
 use crate::git::{git, redact, remote_head, sanitize_remote};
 use crate::{Provenance, SelfTestCheck, SelfTestReport, release, unsupported};
 use anyhow::{Context, Result, ensure};
 use std::path::Path;
 use std::process::Stdio;
+use veyveytool_programs::quiet;
 
 pub(crate) fn tool_version(program: &str, args: &[&str]) -> String {
-    match quiet_command(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-    {
+    match quiet(program).args(args).stdin(Stdio::null()).output() {
         Ok(out) if out.status.success() => {
             let stdout = String::from_utf8_lossy(&out.stdout);
             stdout

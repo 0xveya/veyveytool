@@ -5,9 +5,7 @@
 //! the GitHub CLI's login or git's stored credential for github.com. It is only
 //! sent to the API, on curl's standard input and never as an argument.
 use crate::build::install;
-use crate::fs::{
-    GIVE_UP_WHEN_QUIET, curl_basics, download_file, probe_dir_writable, quiet_command,
-};
+use crate::fs::{GIVE_UP_WHEN_QUIET, curl_basics, download_file, probe_dir_writable};
 use crate::git::non_interactive;
 use crate::lock::{InstallLock, lock_folder};
 use crate::{Provenance, Status, Step};
@@ -19,6 +17,7 @@ use std::path::Path;
 use std::process::{Child, Output, Stdio};
 use std::time::Duration;
 use veyveytool_json::Value;
+use veyveytool_programs::quiet;
 
 const API: &str = "https://api.github.com";
 const CHECKSUMS: &str = "SHA256SUMS";
@@ -188,7 +187,7 @@ fn find_token() -> Option<String> {
             return Some(token);
         }
     }
-    let cli = quiet_command("gh")
+    let cli = quiet("gh")
         .args(["auth", "token", "--hostname", "github.com"])
         .stdin(Stdio::null())
         .output();
@@ -198,7 +197,7 @@ fn find_token() -> Option<String> {
     {
         return Some(token);
     }
-    let mut command = quiet_command("git");
+    let mut command = quiet("git");
     command.args(["credential", "fill"]);
     non_interactive(&mut command, None);
     // Credential managers may open a window of their own; a check in the
@@ -266,7 +265,7 @@ fn request(
     token: Option<&str>,
     sink: Option<&mut Sink>,
 ) -> Result<Response> {
-    let mut command = quiet_command("curl");
+    let mut command = quiet("curl");
     command
         .args(curl_basics(url))
         .args(["-sS", "--connect-timeout", "15", "--config", "-"])

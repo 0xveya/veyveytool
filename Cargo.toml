@@ -154,6 +154,7 @@ members = [
     "crates/ipc",
     "crates/json",
     "crates/line-breaks",
+    "crates/programs",
     "crates/update",
     "crates/installer",
     "crates/gpu",

@@ -1,9 +1,10 @@
 //! Git helpers: non-interactive remote queries, clone syncing, error explanations,
 //! and credential redaction.
-use crate::fs::{ensure_writable_dir, quiet_command, remove_dir_force};
+use crate::fs::{ensure_writable_dir, remove_dir_force};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
+use veyveytool_programs::quiet;
 
 pub(crate) fn git(dir: Option<&Path>, args: &[&str]) -> Result<String> {
     git_with_cwd(dir, None, args)
@@ -51,7 +52,7 @@ fn failure(args: &[&str], output: &Output) -> anyhow::Error {
 }
 
 fn run_git(dir: Option<&Path>, cwd: Option<&Path>, args: &[&str]) -> Result<Output> {
-    let mut command = quiet_command("git");
+    let mut command = quiet("git");
     if let Some(dir) = dir {
         command.arg("-C").arg(dir);
     }
@@ -79,7 +80,7 @@ pub(crate) fn non_interactive(command: &mut Command, dir: Option<&Path>) {
     let configured = ["GIT_SSH_COMMAND", "GIT_SSH"]
         .iter()
         .any(|name| std::env::var_os(name).is_some())
-        || quiet_command("git")
+        || quiet("git")
             .arg("-C")
             .arg(dir.unwrap_or(Path::new(".")))
             .args(["config", "--get", "core.sshCommand"])

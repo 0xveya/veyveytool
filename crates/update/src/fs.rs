@@ -1,23 +1,6 @@
 //! Filesystem helpers, writable-folder probing, locking, and temporary build targets.
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
-use std::process::Command;
-
-/// A command that never opens a console window on Windows. The app is a GUI
-/// program there, so every console child (git, mise, cargo and what they
-/// start) would otherwise flash its own window while updating.
-pub(crate) fn quiet_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
-    #[cfg_attr(not(windows), allow(unused_mut))]
-    let mut command = Command::new(program);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        /// `CREATE_NO_WINDOW` from the Win32 process creation flags.
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    command
-}
 
 /// The first options for curl: none of the user's own, which could follow
 /// redirects or write logs, and no way from `https://` to something weaker.

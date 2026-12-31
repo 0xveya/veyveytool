@@ -14,4 +14,5 @@ anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 veyveytool-hits = { path = "../hits" }
+veyveytool-programs = { path = "../programs" }
 veyveytool-runs = { path = "../runs" }

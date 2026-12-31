@@ -17,3 +17,4 @@ tempfile = "3"
 veyveytool-avif = { path = "../avif" }
 veyveytool-fuzzy = { path = "../fuzzy" }
 veyveytool-icons = { path = "../icons" }
+veyveytool-programs = { path = "../programs" }

@@ -7,7 +7,8 @@ use std::io::ErrorKind;
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
+use std::process::Child;
+use veyveytool_programs::{quiet, system_folder};
 use veyveytool_update::UNINSTALL_KEY;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Com::{
@@ -228,14 +229,13 @@ pub fn remove_setup(setup: &Path) -> Result<Option<PathBuf>> {
 
 /// Has a hidden shell delete `file` a moment after this program ended.
 pub fn delete_after_exit(file: &Path) {
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     // The path comes from a variable that is only expanded after the line was
     // parsed, so no character in it can end the command.
-    let _ = Command::new("cmd.exe")
+    let _ = quiet("cmd")
         .raw_arg("/d /v:on /c \"ping -n 3 127.0.0.1 >nul & del /f /q \"!VEYVEYTOOL_SETUP!\"\"")
         .env("VEYVEYTOOL_SETUP", file)
-        .creation_flags(CREATE_NO_WINDOW)
-        .current_dir(std::env::temp_dir())
+        // Where it finds the real `ping`, as it looks in this folder first.
+        .current_dir(system_folder())
         .spawn();
 }
 

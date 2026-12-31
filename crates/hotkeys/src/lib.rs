@@ -800,7 +800,7 @@ pub fn open_settings(desktop: Desktop) -> Result<()> {
         Desktop::Windows => ("explorer", vec!["ms-settings:".into()]),
         Desktop::Other => bail!("No known shortcut settings for this desktop"),
     };
-    Command::new(program)
+    veyveytool_programs::quiet(program)
         .args(args)
         .spawn()
         .with_context(|| format!("Open {program}"))?;

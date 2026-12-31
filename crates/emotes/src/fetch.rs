@@ -4,6 +4,7 @@ use std::{
     io::{Read, Write},
     process::{Command, Stdio},
 };
+use veyveytool_programs::quiet;
 
 /// Says what's asking, but not who or for whom.
 const USER_AGENT: &str = "emote-picker/1.0";
@@ -13,23 +14,10 @@ const USER_AGENT: &str = "emote-picker/1.0";
 const HTTP_ERROR: i32 = 22;
 const TOO_LARGE: i32 = 63;
 
-fn command() -> Command {
-    #[cfg_attr(not(windows), allow(unused_mut))]
-    let mut command = Command::new("curl");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        /// `CREATE_NO_WINDOW` from the Win32 process creation flags.
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    command
-}
-
 /// What's at `url`, or its answer to `body`, if that's at most `limit` bytes.
 /// Redirects aren't followed.
 pub(crate) fn fetch(url: &str, body: Option<&[u8]>, limit: usize) -> Result<Vec<u8>> {
-    let mut command = command();
+    let mut command = quiet("curl");
     // None of the user's own options, and nothing unencrypted.
     command
         .args(["--disable", "--proto", "=https", "-sS", "--fail"])

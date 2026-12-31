@@ -2,8 +2,8 @@
 use crate::binary::{PROGRAM, check_binary, update_binary};
 use crate::config::{UpdateConfig, UpdateMode};
 use crate::fs::{
-    TempTarget, cache_dir, download_file, ensure_writable_dir, probe_dir_writable, quiet_command,
-    retry_io, sync_file,
+    TempTarget, cache_dir, download_file, ensure_writable_dir, probe_dir_writable, retry_io,
+    sync_file,
 };
 use crate::git::{explain, git, is_ancestor, non_interactive, remote_head, sync_clone};
 use crate::lock::{self, InstallLock, lock_folder};
@@ -11,6 +11,7 @@ use crate::{Change, Provenance, Status, Step, release, unsupported};
 use anyhow::{Context, Result, bail, ensure};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use veyveytool_programs::quiet;
 
 /// Compares the build with the remote branch. `history` also fetches the cache
 /// clone to list the commits in between (slower; skip it for a quick probe).
@@ -335,7 +336,7 @@ fn use_mise(dir: &Path) -> bool {
         return false;
     }
     // Trust the update clone's config like the user's own checkout.
-    let trusted = quiet_command("mise")
+    let trusted = quiet("mise")
         .args(["trust", "-q"])
         .current_dir(dir)
         .stdout(Stdio::null())
@@ -343,7 +344,7 @@ fn use_mise(dir: &Path) -> bool {
         .status()
         .is_ok_and(|s| s.success());
     trusted
-        && quiet_command("mise")
+        && quiet("mise")
             .args(["x", "--", "cargo", "--version"])
             .current_dir(dir)
             .stdin(Stdio::null())
@@ -408,11 +409,11 @@ fn cargo(dir: &Path) -> Command {
         }
     };
     let mut command = if mise {
-        let mut c = quiet_command("mise");
+        let mut c = quiet("mise");
         c.args(["x", "--", "cargo"]);
         c
     } else {
-        quiet_command("cargo")
+        quiet("cargo")
     };
     command.current_dir(dir).stdin(Stdio::null());
     non_interactive(&mut command, Some(dir));
