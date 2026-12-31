@@ -47,6 +47,13 @@ fn pages() -> Vec<Page<u32>> {
     ]
 }
 
+fn panel(pages: Vec<Page<u32>>) -> Panel<u32> {
+    let mut panel = Panel::new(HD);
+    panel.update(pages);
+    panel.open(None);
+    panel
+}
+
 fn press(panel: &mut Panel<u32>, presses: &[Press]) -> Vec<u32> {
     (presses.iter())
         .filter_map(|press| match panel.press(*press) {
@@ -59,22 +66,40 @@ fn press(panel: &mut Panel<u32>, presses: &[Press]) -> Vec<u32> {
 #[test]
 fn arrows_go_over_what_can_be_chosen_and_around_the_ends() {
     use Press::*;
-    let mut panel = Panel::new(pages());
-    let all = [
-        Accept, Down, Accept, Down, Accept, Right, Accept, Right, Accept,
-    ];
-    assert_eq!(press(&mut panel, &all), [1, 2, 3, 4, 4]);
-    assert_eq!(press(&mut panel, &[Left, Accept, Down, Accept]), [3, 1]);
-    assert_eq!(press(&mut panel, &[Up, Accept]), [3]);
+    let mut panel = panel(pages());
+    let all = [Accept, Down, Accept, Down, Accept, Right, Accept];
+    assert_eq!(press(&mut panel, &all), [1, 2, 3, 4]);
+    assert_eq!(press(&mut panel, &[Left, Accept, Up, Accept]), [3, 2]);
+    // From the last one to the title, and past it.
+    press(&mut panel, &[Down, Down]);
+    assert_eq!(panel.focus, Some(Focus::Title));
+    assert_eq!(press(&mut panel, &[Up, Accept, Down, Down, Accept]), [3, 1]);
     assert_eq!(panel.press(Back), Outcome::Close);
 }
 
 #[test]
-fn left_and_right_go_from_heading_to_heading() {
+fn left_and_right_go_from_window_to_window() {
+    use Press::*;
+    let mut panel = panel(pages());
+    // The other one starts at what's going on.
+    assert_eq!(press(&mut panel, &[Right, Accept]), [11]);
+    assert_eq!(panel.page(), Some("Saves"));
+    assert_eq!(press(&mut panel, &[Right, Accept]), [1]);
+    // Past the last button as well.
+    press(&mut panel, &[Up, Up, Right, Right]);
+    assert_eq!(panel.page(), Some("Saves"));
+    // Where they are counts, not which one is first.
+    panel.move_to((Kind::Window, 0), [1500., 40.]);
+    assert_eq!(panel.beside(false), 0);
+}
+
+#[test]
+fn pages_go_from_heading_to_heading() {
     use Press::*;
     let mut pages = pages();
     let title = |text: &str| Row::Title(text.to_owned());
     pages[0].rows = vec![
+        item("top", Some(9)),
         title("Player"),
         item("a", Some(1)),
         item("b", Some(2)),
@@ -82,30 +107,42 @@ fn left_and_right_go_from_heading_to_heading() {
         item("c", Some(3)),
         title("Empty"),
     ];
-    let mut panel = Panel::new(pages);
+    let mut panel = panel(pages);
     let all = [
-        Down, Right, Accept, Right, Accept, Left, Accept, Left, Accept,
+        PageAfter, Accept, PageAfter, Accept, PageAfter, Accept, PageBefore, Accept,
     ];
     assert_eq!(press(&mut panel, &all), [3, 1, 3, 1]);
-    assert_eq!(panel.page(), Some("Practice"));
+    // Without any it goes on by some rows.
+    let mut long = long(60);
+    assert_eq!(press(&mut long, &[PageAfter, Accept]), [108]);
+    assert_eq!(press(&mut long, &[PageBefore, PageBefore, Accept]), [100]);
 }
 
 #[test]
-fn a_page_starts_at_what_is_going_on() {
+fn it_opens_where_it_was_or_where_it_should() {
     use Press::*;
-    let mut panel = Panel::new(pages());
-    assert_eq!(press(&mut panel, &[Right, Accept]), [11]);
+    let mut panel = panel(pages());
+    press(&mut panel, &[Right]);
+    panel.update(vec![]);
+    panel.close();
+    panel.update(pages());
+    panel.open(None);
     assert_eq!(panel.page(), Some("Saves"));
-    assert_eq!(press(&mut panel, &[PageAfter, Accept]), [1]);
-    panel.show("Saves");
-    assert_eq!(press(&mut panel, &[Up, Accept]), [10]);
+    panel.open(Some("Practice"));
+    assert_eq!(press(&mut panel, &[Up, Accept, Down]), [], "folded");
+    assert!(panel.take_moved().unwrap().windows["Practice"].is_folded);
+    // Whoever asks for a window wants to see it.
+    panel.open(None);
+    assert!(panel.is_folded(0));
+    panel.open(Some("Practice"));
+    assert!(!panel.is_folded(0));
 }
 
 #[test]
-fn new_content_keeps_the_page_and_the_place() {
+fn new_content_keeps_the_window_and_the_place() {
     use Press::*;
-    let mut panel = Panel::new(pages());
-    press(&mut panel, &[PageAfter, Up]);
+    let mut panel = panel(pages());
+    press(&mut panel, &[Right, Up]);
     let mut changed = pages();
     changed.swap(0, 1);
     panel.update(changed);
@@ -115,13 +152,13 @@ fn new_content_keeps_the_page_and_the_place() {
     shorter[1].rows.pop();
     panel.update(shorter);
     assert_eq!(press(&mut panel, &[Accept]), [10]);
-    // The page is gone, too.
+    // The window is gone, too.
     panel.update(pages()[..1].to_vec());
     assert_eq!(panel.page(), Some("Practice"));
     panel.update(vec![]);
     assert_eq!(panel.press(Down), Outcome::Stay);
     assert_eq!(panel.press(Back), Outcome::Close);
-    panel.draw(&mut Frame::new(), HD, &colors());
+    panel.draw(&mut Frame::new(), &colors(), true);
 }
 
 fn colors() -> draw::Colors {
@@ -148,11 +185,11 @@ impl Painter for Drawn {
     }
 }
 
-fn drawn(panel: &Panel<u32>, display: [f32; 2]) -> Drawn {
+fn drawn(panel: &Panel<u32>, is_open: bool) -> Drawn {
     let mut frame = Frame::new();
-    panel.draw(&mut frame, display, &colors());
+    panel.draw(&mut frame, &colors(), is_open);
     let mut drawn = Drawn::default();
-    render::render(&frame.encode(), None, display, &mut drawn).unwrap();
+    render::render(&frame.encode(), None, panel.display, &mut drawn).unwrap();
     drawn
 }
 
@@ -178,33 +215,47 @@ fn long(rows: u32) -> Panel<u32> {
     pages[0].rows = (0..rows)
         .map(|row| item(&format!("row {row}"), Some(100 + row)))
         .collect();
-    Panel::new(pages)
+    panel(pages)
+}
+
+fn is_inside(drawn: &Drawn, display: [f32; 2]) -> bool {
+    (drawn.areas.iter())
+        .all(|[min, max]| (0..2).all(|axis| min[axis] >= 0. && max[axis] <= display[axis] + 0.01))
+}
+
+#[test]
+fn windows_fit_beside_each_other() {
+    for display in [HD, [1280., 720.], [1920., 1200.], [1024., 768.]] {
+        let page = |name| Page {
+            name,
+            ..pages().remove(0)
+        };
+        let mut panel = panel(["A", "B", "C", "D", "E", "F"].map(page).into());
+        panel.resize(display);
+        let all = [0, 1, 2, 3, 4, 5].map(|at| panel.window(at).unwrap().whole);
+        for pair in all.windows(2) {
+            assert!(pair[0].max[0] < pair[1].min[0], "{display:?}");
+        }
+        assert!(all[5].max[0] <= display[0]);
+    }
 }
 
 #[test]
 fn a_long_list_scrolls_and_stays_inside() {
     for display in [HD, [1280., 720.], [3840., 2160.], [640., 360.]] {
         let mut panel = long(60);
-        for row in 0..60 {
-            let drawn = drawn(&panel, display);
+        panel.resize(display);
+        let there = (0..60).map(|row| (row, Press::Down));
+        let back = (1..59).rev().map(|row| (row, Press::Up));
+        for (row, press) in there.chain([(59, Press::Up)]).chain(back) {
+            let drawn = drawn(&panel, true);
             let name = format!("row {row}");
-            assert!(
-                drawn.texts.iter().any(|(text, _)| *text == name),
-                "{name} at {display:?}"
-            );
-            let [min, max] = drawn.areas[0];
-            for [from, to] in &drawn.areas {
-                for axis in 0..2 {
-                    assert!(
-                        min[axis] <= from[axis] && to[axis] <= max[axis],
-                        "{display:?}"
-                    );
-                }
+            let is_shown = drawn.texts.iter().any(|(text, _)| *text == name);
+            assert!(is_shown, "{name} at {display:?}");
+            assert!(is_inside(&drawn, display), "{display:?}");
+            if (row, press) != (59, Press::Down) {
+                panel.press(press);
             }
-            if display[1] >= 720. {
-                assert!(max[1] <= display[1], "{display:?}");
-            }
-            panel.press(Press::Down);
         }
     }
 }
@@ -222,36 +273,194 @@ fn nothing_is_cut_that_has_room() {
         }],
         buttons: labels.map(|label| button(label, 1)).into(),
     };
-    let drawn = drawn(&Panel::new(vec![page]), HD);
+    let drawn = drawn(&panel(vec![page]), true);
     for label in labels.into_iter().chain(["ER0000.sl2"]) {
         assert!(drawn.texts.iter().any(|(text, _)| text == label), "{label}");
     }
 }
 
+/// Moves the pointer there, whatever it did before.
+fn go(panel: &mut Panel<u32>, to: Vec2) {
+    // Into the corner first, so it's known where the pointer is.
+    panel.point([-9999., -9999.]);
+    panel.point(to);
+}
+
+fn click(panel: &mut Panel<u32>, to: Vec2) -> Outcome<u32> {
+    go(panel, to);
+    let outcome = panel.mouse(true);
+    panel.mouse(false);
+    outcome
+}
+
+fn place(panel: &Panel<u32>, name: &str) -> Vec2 {
+    let drawn = drawn(panel, true);
+    let found = drawn.texts.iter().find(|(text, _)| text == name);
+    let [x, y] = found.unwrap_or_else(|| panic!("{name} isn't drawn")).1;
+    [x + 4., y + 4.]
+}
+
 #[test]
 fn the_mouse_chooses_what_is_under_it() {
-    let mut panel = Panel::new(pages());
-    assert_eq!(panel.click(HD), Outcome::Stay, "not moved yet");
-    let place = |panel: &Panel<u32>, name: &str| {
-        let drawn = drawn(panel, HD);
-        let found = drawn.texts.iter().find(|(text, _)| text == name);
-        found.unwrap_or_else(|| panic!("{name} isn't drawn")).1
-    };
-    let go = |panel: &mut Panel<u32>, to: Vec2| {
-        // Into the corner first, so it's known where the pointer is.
-        panel.point([-9999., -9999.], HD);
-        panel.point([to[0] + 4., to[1] + 4.], HD);
-        panel.click(HD)
-    };
-    for (name, action) in [("Rest", 2), ("Next", 4), ("Undo", 3), ("No Death", 1)] {
+    let mut panel = panel(pages());
+    assert_eq!(panel.mouse(true), Outcome::Stay, "not moved yet");
+    for (name, action) in [("Rest", 2), ("Next", 4), ("Undo", 3), ("Gargoyles", 11)] {
         let to = place(&panel, name);
-        assert_eq!(go(&mut panel, to), Outcome::Chose(action), "{name}");
+        assert_eq!(click(&mut panel, to), Outcome::Chose(action), "{name}");
     }
     let to = place(&panel, "only to read");
-    assert_eq!(go(&mut panel, to), Outcome::Stay);
+    assert_eq!(click(&mut panel, to), Outcome::Stay);
+    // A click on the title folds the window.
     let to = place(&panel, "Saves");
-    assert_eq!(go(&mut panel, to), Outcome::Stay);
-    assert_eq!(panel.page(), Some("Saves"));
+    click(&mut panel, to);
+    assert!(panel.is_folded(1));
+    assert!(
+        !drawn(&panel, true)
+            .texts
+            .iter()
+            .any(|(text, _)| text == "Asylum")
+    );
+    click(&mut panel, to);
+    assert!(!panel.is_folded(1));
+}
+
+#[test]
+fn the_wheel_scrolls_what_is_under_it() {
+    let mut panel = long(60);
+    let to = place(&panel, "row 3");
+    go(&mut panel, to);
+    panel.turn(-1.);
+    assert_eq!(panel.press(Press::Accept), Outcome::Chose(106));
+    panel.turn(50.);
+    assert_eq!(panel.press(Press::Accept), Outcome::Chose(103));
+    panel.turn(-50.);
+    let texts = drawn(&panel, true).texts;
+    assert!(texts.iter().any(|(text, _)| text == "row 59"));
+}
+
+#[test]
+fn windows_are_dragged_at_their_title_and_stay_inside() {
+    let mut panel = panel(pages());
+    let to = place(&panel, "Practice");
+    go(&mut panel, to);
+    panel.mouse(true);
+    panel.point([600., 300.]);
+    assert_eq!(panel.take_moved(), None, "still held");
+    panel.mouse(false);
+    let moved = panel.take_moved().unwrap();
+    assert!(!moved.windows["Practice"].is_folded);
+    let window = panel.window(0).unwrap().whole;
+    assert_eq!(window.min, [624., 340.]);
+    assert_eq!(panel.take_moved(), None);
+    go(&mut panel, [634., 350.]);
+    panel.mouse(true);
+    panel.point([9999., 9999.]);
+    panel.mouse(false);
+    assert_eq!(panel.window(0).unwrap().whole.max, [1920., 1080.]);
+    // As far from the edges in a picture of another size.
+    panel.resize([1280., 720.]);
+    assert_eq!(panel.window(0).unwrap().whole.max, [1280., 720.]);
+}
+
+fn kept(lines: usize, footer: &str) -> Piece {
+    Piece {
+        name: "What is on",
+        place: Place::new(Along::end(16.), Along::end(150.)),
+        lines: (0..lines)
+            .map(|line| Line::new(format!("Change {line}"), "viewed"))
+            .collect(),
+        footer: footer.to_owned(),
+        is_kept: true,
+    }
+}
+
+/// However it was arranged, or a file says it was.
+#[test]
+fn what_is_on_can_always_be_read() {
+    let hostile = Place {
+        x: Along::start(-5000.),
+        y: Along::end(9e9),
+        scale: 0.01,
+        is_folded: true,
+    };
+    for display in [HD, [3840., 2160.], [1280., 720.], [640., 360.]] {
+        // As many don't fit in the smallest.
+        let most = if display[1] < 700. { 12 } else { 80 };
+        for lines in [1, 12, most] {
+            let mut panel = panel(pages());
+            panel.resize(display);
+            panel.show_pieces(vec![kept(lines, "V1-BEHDgJxHEw")]);
+            let pieces = [("What is on".to_owned(), hostile)].into();
+            panel.arrange_as(Arrangement {
+                pieces,
+                ..Default::default()
+            });
+            for is_open in [false, true] {
+                let mut frame = Frame::new();
+                panel.draw(&mut frame, &colors(), is_open);
+                let drawn = drawn(&panel, is_open);
+                assert!(is_inside(&drawn, display), "{lines} at {display:?}");
+                // Above the windows.
+                let last = &drawn.texts[drawn.texts.len() - 1];
+                assert_eq!(last.0, "V1-BEHDgJxHEw");
+                let count =
+                    |text: &str| drawn.texts.iter().filter(|t| t.0.starts_with(text)).count();
+                assert_eq!(count("Change"), lines, "{display:?}");
+            }
+            let layout = panel.hud[0].layout(&panel.arrangement, display);
+            assert!(layout.size() >= 14.);
+        }
+    }
+}
+
+#[test]
+fn a_piece_only_shows_up_with_something_in_it() {
+    let mut panel = panel(pages());
+    panel.show_pieces(vec![kept(0, "")]);
+    assert!(drawn(&panel, false).texts.is_empty());
+    panel.arrange();
+    let texts = drawn(&panel, true).texts;
+    assert!(texts.iter().any(|(text, _)| text == "What is on"));
+}
+
+#[test]
+fn everything_is_arranged_without_a_mouse() {
+    use Press::*;
+    let mut panel = panel(pages());
+    panel.show_pieces(vec![kept(2, "V1-BEHDgJxHEw")]);
+    let start = panel.handle((Kind::Piece, 0)).unwrap().min;
+    panel.arrange();
+    press(&mut panel, &[Left, Left, Up]);
+    let now = panel.handle((Kind::Piece, 0)).unwrap().min;
+    assert_eq!(now, [start[0] - 16., start[1] - 8.]);
+    // Faster while it's held.
+    panel.press_again(Left, 6);
+    let held = panel.handle((Kind::Piece, 0)).unwrap().min;
+    assert_eq!(held[0], now[0] - 32.);
+    press(&mut panel, &[Larger]);
+    assert_eq!(panel.arrangement.pieces["What is on"].scale, 1.1);
+    // The windows come after the pieces.
+    press(&mut panel, &[PageAfter, Down, PageBefore, PageBefore, Down]);
+    let moved = panel.take_moved().unwrap();
+    assert_eq!(moved.windows.len(), 2);
+    assert_eq!(panel.press(Back), Outcome::Stay, "ends arranging");
+    assert_eq!(panel.press(Back), Outcome::Close);
+}
+
+#[test]
+fn pieces_snap_to_the_edges() {
+    let mut panel = panel(pages());
+    panel.show_pieces(vec![kept(2, "V1-BEHDgJxHEw")]);
+    panel.arrange();
+    let from = panel.handle((Kind::Piece, 0)).unwrap().min;
+    go(&mut panel, [from[0] + 5., from[1] + 5.]);
+    panel.mouse(true);
+    panel.point([22. - from[0], 9. - from[1]]);
+    panel.mouse(false);
+    assert_eq!(panel.handle((Kind::Piece, 0)).unwrap().min, [16., 16.]);
+    let done = panel.done().middle();
+    click(&mut panel, done);
+    assert_eq!(panel.arranging, None);
 }
 
 fn held(keys: &[u8]) -> InputState {
@@ -271,13 +480,14 @@ fn held_arrows_repeat_and_the_rest_does_not() {
     assert_eq!(keys.look(&held(&[0x0d]), 0), [], "was held before");
     assert_eq!(keys.look(&held(&[0x0d]), 5000), []);
     assert_eq!(keys.look(&held(&[]), 5010), []);
-    assert_eq!(keys.look(&held(&[0x0d]), 5020), [Press::Accept]);
+    assert_eq!(keys.look(&held(&[0x0d]), 5020), [(Press::Accept, 0)]);
     assert_eq!(keys.look(&held(&[0x0d]), 9000), []);
-    let presses: usize = (0..100)
-        .map(|frame| keys.look(&held(&[0x28]), 10_000 + frame * 10).len())
-        .sum();
+    let presses: Vec<_> = (0..100)
+        .flat_map(|frame| keys.look(&held(&[0x28]), 10_000 + frame * 10))
+        .collect();
     // At once, after 380 ms, and then every 85 ms, which is 90 in steps of 10.
-    assert_eq!(presses, 8);
+    let all: Vec<_> = (0..8).map(|times| (Press::Down, times)).collect();
+    assert_eq!(presses, all);
     let mut away = held(&[0x26]);
     away.flags = p::INPUT_SAMPLED;
     assert_eq!(keys.look(&away, 20_000), [], "in another window");
@@ -297,10 +507,15 @@ fn a_pad_does_everything() {
         keys.look(&held(&[]), now);
         let mut input = held(&[]);
         input.pad = Some(pad);
-        keys.look(&input, now + 500)
+        let pressed = keys.look(&input, now + 500);
+        pressed
+            .into_iter()
+            .map(|(press, _)| press)
+            .collect::<Vec<_>>()
     };
     assert_eq!(press(0x1000, [0, 0]), [Press::Accept]);
     assert_eq!(press(0x200, [0, 0]), [Press::PageAfter]);
+    assert_eq!(press(0x8000, [0, 0]), [Press::Larger]);
     assert_eq!(press(0, [3000, -32768]), [Press::Down]);
     assert_eq!(press(0, [-32768, 3000]), [Press::Left]);
     assert_eq!(press(0, [9000, 9000]), []);
@@ -311,10 +526,10 @@ fn a_click_counts_once() {
     let mut keys = Keys::default();
     let mut input = held(&[]);
     input.mouse_buttons = 1;
-    assert!(keys.clicked(&input));
-    assert!(!keys.clicked(&input));
-    assert!(!keys.clicked(&held(&[])));
-    assert!(keys.clicked(&input));
+    assert_eq!(keys.mouse(&input), Some(true));
+    assert_eq!(keys.mouse(&input), None);
+    assert_eq!(keys.mouse(&held(&[])), Some(false));
+    assert_eq!(keys.mouse(&input), Some(true));
     assert!(Keys::is_held(&input) && Keys::is_held(&held(&[0x1b])));
     assert!(!Keys::is_held(&held(&[0x41])));
 }

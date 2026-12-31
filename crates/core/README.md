@@ -38,6 +38,8 @@ bindings and command catalog exposed here.
 - `game_overlay`, `game_panel` (feature `overlay`): the one link to the
   overlay in each game, shared by layers, and the panel of
   `veyveytool-panel` on a thread of its own.
+- `game_hud`: what else stays over each game, like the run or the play time,
+  and where its windows and pieces are (`game-panel.toml`).
 - `overlay` (feature `overlay`): in-game drawing helpers and test patterns
   behind `veyveytool agent overlay <game> ...`.
 - `agent`: the JSON-per-step automation CLI behind `veyveytool agent`

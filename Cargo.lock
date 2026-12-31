@@ -9005,6 +9005,7 @@ dependencies = [
 name = "veyveytool-panel"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "veyveytool-overlay",
  "veyveytool-theme",
 ]

@@ -9,6 +9,8 @@ pub enum Press {
     Right,
     PageBefore,
     PageAfter,
+    Smaller,
+    Larger,
     Accept,
     Back,
 }
@@ -20,19 +22,21 @@ const REPEATS_EVERY_MS: u64 = 85;
 const STICK: i16 = 18_000;
 
 impl Press {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 10] = [
         Self::Up,
         Self::Down,
         Self::Left,
         Self::Right,
         Self::PageBefore,
         Self::PageAfter,
+        Self::Smaller,
+        Self::Larger,
         Self::Accept,
         Self::Back,
     ];
 
     fn repeats(self) -> bool {
-        matches!(self, Self::Up | Self::Down)
+        !matches!(self, Self::Accept | Self::Back)
     }
 
     /// Windows' key codes.
@@ -45,6 +49,9 @@ impl Press {
             Self::PageBefore => &[0x21],
             // Page down and tab.
             Self::PageAfter => &[0x22, 0x09],
+            // On the keypad and beside backspace.
+            Self::Smaller => &[0x6d, 0xbd],
+            Self::Larger => &[0x6b, 0xbb],
             // Enter and the space bar.
             Self::Accept => &[0x0d, 0x20],
             // Escape and backspace.
@@ -61,6 +68,8 @@ impl Press {
             Self::Right => 0x8,
             Self::PageBefore => 0x100,
             Self::PageAfter => 0x200,
+            Self::Smaller => 0x4000,
+            Self::Larger => 0x8000,
             Self::Accept => 0x1000,
             Self::Back => 0x2000,
         }
@@ -82,37 +91,46 @@ impl Press {
     }
 }
 
+/// One that's held.
+#[derive(Clone, Copy, Debug)]
+struct Held {
+    /// When it counts as pressed again.
+    again: u64,
+    times: u32,
+}
+
 /// What was held at the last look.
 #[derive(Clone, Debug, Default)]
 pub struct Keys {
-    /// When each one counts as pressed again, if it's held.
-    held: [Option<u64>; Press::ALL.len()],
-    is_clicked: bool,
+    held: [Option<Held>; Press::ALL.len()],
+    /// The left mouse button.
+    is_down: bool,
     has_looked: bool,
 }
 
 impl Keys {
-    /// What was pressed since the last look. What is held at the first one
-    /// was meant for the game.
-    pub fn look(&mut self, input: &InputState, now_ms: u64) -> Vec<Press> {
+    /// What was pressed since the last look, each with how often it was before
+    /// while it's held. What is held at the first look was meant for the game.
+    pub fn look(&mut self, input: &InputState, now_ms: u64) -> Vec<(Press, u32)> {
         let is_first = !std::mem::replace(&mut self.has_looked, true);
         let mut pressed = Vec::new();
-        for (press, again) in Press::ALL.into_iter().zip(&mut self.held) {
+        for (press, held) in Press::ALL.into_iter().zip(&mut self.held) {
             if !input.foreground() || !press.is_held(input) {
-                *again = None;
+                *held = None;
                 continue;
             }
-            let wait = match *again {
-                None => REPEATS_AFTER_MS,
-                Some(at) if press.repeats() && now_ms >= at => REPEATS_EVERY_MS,
+            let (wait, times) = match *held {
+                None => (REPEATS_AFTER_MS, 0),
+                Some(held) if press.repeats() && now_ms >= held.again => {
+                    (REPEATS_EVERY_MS, held.times + 1)
+                }
                 Some(_) => continue,
             };
-            if is_first {
-                // Not before it has been let go.
-                *again = Some(u64::MAX);
-            } else {
-                *again = Some(now_ms + wait);
-                pressed.push(press);
+            // Not before it has been let go.
+            let again = if is_first { u64::MAX } else { now_ms + wait };
+            *held = Some(Held { again, times });
+            if !is_first {
+                pressed.push((press, times));
             }
         }
         pressed
@@ -123,10 +141,11 @@ impl Keys {
         Press::ALL.into_iter().any(|press| press.is_held(input)) || input.mouse_buttons & 1 != 0
     }
 
-    /// Whether the left mouse button went down since the last look.
-    pub fn clicked(&mut self, input: &InputState) -> bool {
+    /// Whether the left mouse button went down (`true`) or up since the last
+    /// look.
+    pub fn mouse(&mut self, input: &InputState) -> Option<bool> {
         let is_down = input.foreground() && input.mouse_buttons & 1 != 0;
-        let was_down = std::mem::replace(&mut self.is_clicked, is_down);
-        is_down && !was_down
+        let was_down = std::mem::replace(&mut self.is_down, is_down);
+        (is_down != was_down).then_some(is_down)
     }
 }

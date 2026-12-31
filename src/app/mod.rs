@@ -423,7 +423,7 @@ impl Desktop {
             notes: notes::NoteEditors::new(notes),
             icons: Default::default(),
             #[cfg(feature = "overlay")]
-            game_panel: Default::default(),
+            game_panel: game_panel::PanelState::load(),
             #[cfg(feature = "inspector")]
             inspector: Default::default(),
         };

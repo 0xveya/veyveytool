@@ -360,7 +360,11 @@ impl Desktop {
         }
     }
 
-    fn set_hit_preferences(&mut self, preferences: Preferences, cx: &mut Context<Self>) {
+    pub(in crate::app) fn set_hit_preferences(
+        &mut self,
+        preferences: Preferences,
+        cx: &mut Context<Self>,
+    ) {
         match preferences.save() {
             Ok(()) => {
                 self.hits.preferences = preferences;

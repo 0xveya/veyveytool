@@ -1,6 +1,7 @@
 //! What's active in the attached game and where its viewers are open.
 use super::*;
 use veyveytool_core::{
+    game_panel::Line,
     hits::Counting,
     workspace::{ControlPane, InspectorPane, TargetPanel},
 };
@@ -119,7 +120,9 @@ impl Desktop {
         }
     }
 
-    pub(super) fn practice_status(&self, game: Game) -> Vec<String> {
+    /// A line for each viewer that's open and each change that's on, and the
+    /// code for all of it.
+    pub(super) fn practice_status(&self, game: Game) -> (Vec<Line>, String) {
         let mut status = Status::default();
         self.viewers(game, &mut status);
         let snapshot = &self.snapshot;
@@ -131,22 +134,18 @@ impl Desktop {
                     && active(key, value)
                     && status.enable(key)
                 {
-                    let label = if value == "On" {
-                        command.to_string()
-                    } else {
-                        format!("{command} {value}")
-                    };
+                    let value = if value == "On" { "" } else { value };
                     changes.push(if *section == Section::Target {
-                        format!("Target · {label}")
+                        Line::new(format!("Target · {command}"), value)
                     } else {
-                        label
+                        Line::new(command.to_string(), value)
                     });
                 }
             }
         }
         let mut flag = |on: bool, key: &str, label: &str| {
             if on && status.enable(key) {
-                changes.push(label.to_owned());
+                changes.push(Line::new(label, ""));
             }
         };
         if let Some(camera) = &snapshot.camera
@@ -187,17 +186,13 @@ impl Desktop {
             "Counting hits",
         );
         flag(snapshot.logging, "start-event-logger", "Event logger");
-        let mut lines: Vec<_> = status
-            .entries()
-            .filter_map(|(name, state)| Some(format!("{name} · {}", state?.label())))
+        let viewers = status.entries();
+        let mut lines: Vec<_> = viewers
+            .filter_map(|(name, state)| Some(Line::new(name, state?.label())))
             .collect();
         lines.extend(changes);
-        if !lines.is_empty()
-            && let Some(code) = status.encode(game_id(game))
-        {
-            lines.push(code);
-        }
-        lines
+        let code = (!lines.is_empty()).then(|| status.encode(game_id(game)));
+        (lines, code.flatten().unwrap_or_default())
     }
 }
 

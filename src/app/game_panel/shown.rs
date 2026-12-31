@@ -1,23 +1,25 @@
-//! The pages of the panel, filled from what the app knows.
+//! The windows of the panel and the pieces beside it, filled from what the app
+//! knows.
 use super::{saves::runs::summary, *};
 #[path = "status.rs"]
 mod status;
 use veyveytool_core::{
     game::Command,
-    game_panel::{Button, Event, GamePanel, Line, Page, Row, Shown},
-    groups,
-    hits::Preferences,
-    own,
+    game_hud::{Hud, Huds, Value},
+    game_panel::{
+        Along, Arrangement, Button, Event, GamePanel, Line, Page, Piece, Place, Row, Shown, Tone,
+    },
+    groups, own,
     route::game_id,
 };
 use veyveytool_hits::Tally;
 use veyveytool_runs::Run;
 use veyveytool_saves::{EntryId, Node, View};
 
-const PRACTICE: &str = "Practice";
 const SAVES: &str = "Saves";
 const HITS: &str = "Hits";
-/// The pages of the app with commands that need no typing.
+const OVERLAY: &str = "Overlay";
+/// The pages of the app with commands that need no typing, a window each.
 const SECTIONS: [Section; 3] = [Section::Player, Section::Target, Section::Utility];
 
 /// Not in the panel: what draws the game's data for looking into it, what is
@@ -55,6 +57,12 @@ enum Act {
     /// What a hotkey for saves or hits does.
     Saves(&'static str),
     Hits(&'static str),
+    ShowHits,
+    ShowRun,
+    ShowValue(Value),
+    /// Move everything around, or back to where it was at first.
+    Arrange,
+    Reset,
 }
 
 #[derive(Default)]
@@ -63,6 +71,18 @@ pub(in crate::app) struct PanelState {
     /// It was opened, and the library may still be at another game.
     wants_saves: bool,
     pub(in crate::app) hidden: std::collections::HashSet<gpui::WindowId>,
+    huds: Huds,
+    /// Another one when something else than the panel moved its windows.
+    arrangement: u64,
+}
+
+impl PanelState {
+    pub(in crate::app) fn load() -> Self {
+        Self {
+            huds: Huds::load().unwrap_or_default(),
+            ..Default::default()
+        }
+    }
 }
 
 fn button(label: &str, action: Act) -> Button<Act> {
@@ -82,53 +102,48 @@ fn said(text: &str) -> Row<Act> {
     }
 }
 
-fn practice(game: Game, values: &Values) -> Page<Act> {
+/// What can be switched and done on one page of the app.
+fn practice(game: Game, section: Section, values: &Values) -> Page<Act> {
+    let values = (values.iter()).find(|(other, _)| *other == section);
+    let values = values.map_or(&[][..], |(_, values)| values);
+    let controls = catalog::controls(game, section);
+    let simple = (controls.iter().enumerate()).filter(|(index, command)| match command {
+        // What can't be read can't be switched right now.
+        Command::Toggle(_) => values.get(*index).is_some_and(Option::is_some),
+        Command::Unit(_) => !values.is_empty(),
+        _ => false,
+    });
+    let simple = simple.filter(|(_, command)| !LEFT_OUT.contains(&&*command.to_string()));
+    let mut groups = groups::grouped(section, simple);
+    // What is pressed most often, like healing.
+    groups.sort_by_key(|(title, _)| !title.is_empty());
     let mut rows = Vec::new();
-    for section in SECTIONS {
-        let Some((_, values)) = values.iter().find(|(other, _)| *other == section) else {
-            continue;
-        };
-        let controls = catalog::controls(game, section);
-        let simple = (controls.iter().enumerate()).filter(|(index, command)| match command {
-            // What can't be read can't be switched right now.
-            Command::Toggle(_) => values.get(*index).is_some_and(Option::is_some),
-            Command::Unit(_) => true,
-            _ => false,
-        });
-        let simple = simple.filter(|(_, command)| !LEFT_OUT.contains(&&*command.to_string()));
-        let mut groups = groups::grouped(section, simple);
-        // What is pressed most often, like healing.
-        groups.sort_by_key(|(title, _)| !title.is_empty());
-        for (title, placed) in groups {
-            let title = match (title, section) {
-                ("", _) => section.label().to_owned(),
-                (title, Section::Target) => format!("Target · {title}"),
-                (title, _) => title.to_owned(),
-            };
-            rows.push(Row::Title(title));
-            rows.extend(placed.into_iter().map(|placed| {
-                let action = Act::Control(section, placed.index);
-                match controls[placed.index] {
-                    Command::Toggle(_) => Row::Switch {
-                        label: placed.name,
-                        is_on: values[placed.index].as_deref() == Some("On"),
-                        action,
-                    },
-                    _ => Row::Item {
-                        label: placed.name,
-                        value: String::new(),
-                        is_current: false,
-                        action: Some(action),
-                    },
-                }
-            }));
+    for (title, placed) in groups {
+        if !title.is_empty() {
+            rows.push(Row::Title(title.to_owned()));
         }
+        rows.extend(placed.into_iter().map(|placed| {
+            let action = Act::Control(section, placed.index);
+            match controls[placed.index] {
+                Command::Toggle(_) => Row::Switch {
+                    label: placed.name,
+                    is_on: values[placed.index].as_deref() == Some("On"),
+                    action,
+                },
+                _ => Row::Item {
+                    label: placed.name,
+                    value: String::new(),
+                    is_current: false,
+                    action: Some(action),
+                },
+            }
+        }));
     }
     if rows.is_empty() {
         rows.push(said("Nothing to switch right now"));
     }
     Page {
-        name: PRACTICE,
+        name: section.label(),
         rows,
         buttons: Vec::new(),
     }
@@ -193,11 +208,15 @@ fn saves(game: Game, view: &View, at: Option<(&Run, &Tally)>) -> Page<Act> {
     Page {
         name: SAVES,
         rows,
-        buttons: vec![
-            button("Load again", Act::Saves("load")),
-            button("Previous", Act::Saves("previous")),
-            button("Next", Act::Saves("next")),
-        ],
+        buttons: [
+            Some(button("Load again", Act::Saves("load"))),
+            Some(button("Previous", Act::Saves("previous"))),
+            Some(button("Next", Act::Saves("next"))),
+            at.map(|_| button("This split", Act::Saves("split"))),
+        ]
+        .into_iter()
+        .flatten()
+        .collect(),
     }
 }
 
@@ -243,14 +262,78 @@ fn hits(at: Option<(&Run, &Tally)>) -> Page<Act> {
     }
 }
 
-fn line(at: Option<(&Run, &Tally)>, preferences: Preferences) -> Option<Line> {
-    let (run, tally) = at.filter(|_| preferences.in_game)?;
-    let split = run.splits.get(tally.position(run))?;
-    Some(Line {
-        split: split.name.clone(),
-        here: tally.mark(&split.key).total(),
-        all: tally.hits(run),
-    })
+/// What else is over the game, and where.
+fn overlay(game: Game, hud: &Hud, shows_hits: bool) -> Page<Act> {
+    let switch = |label: &str, is_on, action| Row::Switch {
+        label: label.to_owned(),
+        is_on,
+        action,
+    };
+    let mut rows = vec![
+        switch(HITS, shows_hits, Act::ShowHits),
+        switch("Run", hud.run, Act::ShowRun),
+        Row::Title("Values".to_owned()),
+    ];
+    let values = Value::ALL.into_iter().filter(|value| value.is_for(game));
+    rows.extend(values.map(|value| {
+        let is_on = hud.values.contains(&value);
+        switch(value.label(), is_on, Act::ShowValue(value))
+    }));
+    Page {
+        name: OVERLAY,
+        rows,
+        buttons: vec![
+            button("Arrange", Act::Arrange),
+            button("Reset places", Act::Reset),
+        ],
+    }
+}
+
+/// A piece of the overlay that can be switched off.
+fn piece(name: &'static str, x: Along, y: Along, lines: Vec<Line>) -> Piece {
+    Piece {
+        name,
+        place: Place::new(x, y),
+        lines,
+        footer: String::new(),
+        is_kept: false,
+    }
+}
+
+/// Where the run is, its hits there and in all.
+fn hits_lines((run, tally): (&Run, &Tally)) -> Vec<Line> {
+    let Some(split) = run.splits.get(tally.position(run)) else {
+        return Vec::new();
+    };
+    let here = tally.mark(&split.key).total();
+    let tone = if here > 0 { Tone::Accent } else { Tone::Plain };
+    vec![
+        Line::new(&split.name, here.to_string()).toned(tone),
+        Line::new("Total", tally.hits(run).to_string()).toned(Tone::Muted),
+    ]
+}
+
+/// The splits around the one the run is at, with their hits.
+fn run_lines((run, tally): (&Run, &Tally)) -> Vec<Line> {
+    const BEFORE: usize = 1;
+    const SHOWN: usize = 5;
+    let now = tally.position(run);
+    let from = (now.saturating_sub(BEFORE)).min(run.splits.len().saturating_sub(SHOWN));
+    (run.splits.iter().enumerate().skip(from).take(SHOWN))
+        .map(|(at, split)| {
+            let hits = tally.mark(&split.key).total();
+            let value = if at <= now || hits > 0 {
+                hits.to_string()
+            } else {
+                String::new()
+            };
+            Line::new(&split.name, value).toned(match at.cmp(&now) {
+                std::cmp::Ordering::Less => Tone::Muted,
+                std::cmp::Ordering::Equal => Tone::Accent,
+                std::cmp::Ordering::Greater => Tone::Plain,
+            })
+        })
+        .collect()
 }
 
 impl Desktop {
@@ -262,20 +345,73 @@ impl Desktop {
 
     fn panel_content(&self, game: Game, is_open: bool) -> Shown<Act> {
         let at = self.run_in_game(game);
+        let hud = self.game_panel.huds.of(game);
         Shown {
             // They take a moment, and a closed panel doesn't need them.
             pages: if is_open {
-                vec![
-                    practice(game, &self.snapshot.values),
+                let sections = SECTIONS.map(|of| practice(game, of, &self.snapshot.values));
+                let others = [
                     saves(game, &self.saves.view, at),
                     hits(at),
-                ]
+                    overlay(game, &hud, self.hits.preferences.in_game),
+                ];
+                sections.into_iter().chain(others).collect()
             } else {
                 Vec::new()
             },
-            line: line(at, self.hits.preferences),
-            status: self.practice_status(game),
+            pieces: self.pieces(game, &hud, at),
+            arrangement: (self.game_panel.arrangement, hud.places),
             colors: (&self.ui.look.themes.current().palette()).into(),
+        }
+    }
+
+    /// Everything that stays over the game. What is on always comes first and
+    /// can't be left out.
+    fn pieces(&self, game: Game, hud: &Hud, at: Option<(&Run, &Tally)>) -> Vec<Piece> {
+        let (lines, footer) = self.practice_status(game);
+        // Where the games show nothing, above the souls.
+        let on = Piece {
+            footer,
+            is_kept: true,
+            ..piece("What is on", Along::end(16.), Along::end(150.), lines)
+        };
+        let of_run = |is_shown: bool, lines: fn((&Run, &Tally)) -> Vec<Line>| {
+            is_shown.then(|| at.map_or_else(Vec::new, lines))
+        };
+        let values = (!hud.values.is_empty()).then(|| {
+            let read: Vec<_> = (hud.values.iter())
+                .filter(|value| value.is_for(game))
+                .map(|value| (value.label(), value.read(&self.snapshot)))
+                .collect();
+            // Nothing is known on the title screen.
+            if read.iter().all(|(_, value)| value.is_none()) {
+                return Vec::new();
+            }
+            (read.into_iter())
+                .map(|(label, value)| Line::new(label, value.unwrap_or_else(|| "–".into())))
+                .collect()
+        });
+        let right = Along::end(16.);
+        let others = [
+            (
+                HITS,
+                right,
+                40.,
+                of_run(self.hits.preferences.in_game, hits_lines),
+            ),
+            ("Run", right, 124., of_run(hud.run, run_lines)),
+            ("Values", Along::start(16.), 300., values),
+        ];
+        let others = (others.into_iter())
+            .filter_map(|(name, x, y, lines)| Some(piece(name, x, Along::start(y), lines?)));
+        std::iter::once(on).chain(others).collect()
+    }
+
+    /// Keeps what is shown over a game, and where.
+    fn change_hud(&mut self, game: Game, change: impl FnOnce(&mut Hud)) {
+        self.game_panel.huds.change(game, change);
+        if let Err(error) = self.game_panel.huds.save() {
+            self.set_status(format!("Save the game panel: {error:#}"), true);
         }
     }
 
@@ -319,7 +455,7 @@ impl Desktop {
         match &self.game_panel.panel {
             Some((_, panel)) => panel.show(shown),
             // Nothing is loaded into a game that isn't asked for.
-            None if shown.line.is_some() || !shown.status.is_empty() => {
+            None if (shown.pieces.iter()).any(|piece| !piece.lines.is_empty()) => {
                 if let Err(problem) = self.start_panel(game, shown, cx) {
                     self.set_status(problem, true);
                 }
@@ -348,7 +484,7 @@ impl Desktop {
         Ok(())
     }
 
-    /// Open the panel at a page, or close it.
+    /// Open the panel at a window, or close it.
     pub(in crate::app) fn switch_panel(
         &mut self,
         value: Option<&str>,
@@ -356,7 +492,7 @@ impl Desktop {
     ) -> Result<Option<Opening>, String> {
         let page = match value.map(str::trim).unwrap_or("toggle") {
             "toggle" | "" => None,
-            "practice" => Some(PRACTICE),
+            "practice" => Some(Section::Player.label()),
             "saves" => Some(SAVES),
             "hits" => Some(HITS),
             other => return Err(format!("Supply {}, not {other:?}", own::PANEL.argument)),
@@ -395,8 +531,17 @@ impl Desktop {
                 self.set_status(format!("Game panel: {problem}"), true);
                 return cx.notify();
             }
+            Event::Moved(places) => {
+                return self.change_hud(game, |hud| hud.places = places);
+            }
             Event::Chose(act) => act,
         };
+        self.act(game, act, cx);
+        self.fill_panel(cx);
+        cx.notify();
+    }
+
+    fn act(&mut self, game: Game, act: Act, cx: &mut Context<Self>) {
         let targets = [game_id(game).to_owned()];
         match act {
             Act::Control(section, index) => self.request(Request::Control {
@@ -417,17 +562,35 @@ impl Desktop {
             }
             Act::Saves(value) => self.own_hotkey(&own::SAVES, &targets, Some(value), cx),
             Act::Hits(value) => self.own_hotkey(&own::HITS, &targets, Some(value), cx),
+            Act::ShowHits => {
+                let mut to = self.hits.preferences;
+                to.in_game = !to.in_game;
+                self.set_hit_preferences(to, cx);
+            }
+            Act::ShowRun => self.change_hud(game, |hud| hud.run = !hud.run),
+            Act::ShowValue(value) => self.change_hud(game, |hud| {
+                if !hud.values.remove(&value) {
+                    hud.values.insert(value);
+                }
+            }),
+            Act::Arrange => {
+                if let Some((_, panel)) = &self.game_panel.panel {
+                    panel.arrange();
+                }
+            }
+            Act::Reset => {
+                self.change_hud(game, |hud| hud.places = Arrangement::default());
+                self.game_panel.arrangement += 1;
+            }
         }
-        self.fill_panel(cx);
-        cx.notify();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        Act, Game, LEFT_OUT, Page, Preferences, Row, Run, SECTIONS, View, catalog, game_id, hits,
-        line, practice, saves,
+        Act, Game, Hud, LEFT_OUT, Page, Row, Run, SECTIONS, Section, Value, View, catalog, game_id,
+        hits, hits_lines, overlay, practice, run_lines, saves,
     };
     use veyveytool_runs::Split;
 
@@ -449,14 +612,17 @@ mod tests {
                     (section, vec![Some("On".to_owned()); count])
                 })
                 .into();
-            let page = practice(game, &values);
-            assert!(matches!(page.rows[0], Row::Title(_)), "{game}");
-            assert!(labels(&page).contains(&"No Death"), "{game}");
-            assert!(!labels(&page).contains(&"New Game Plus"), "{game}");
-            assert!(
-                (page.rows.iter()).all(|row| !matches!(row, Row::Switch { is_on: false, .. })),
-                "{game}"
-            );
+            for section in SECTIONS {
+                let page = practice(game, section, &values);
+                assert_eq!(page.name, section.label());
+                assert!(!labels(&page).contains(&"New Game Plus"), "{game}");
+                assert!(
+                    (page.rows.iter()).all(|row| !matches!(row, Row::Switch { is_on: false, .. })),
+                    "{game}"
+                );
+            }
+            let player = practice(game, Section::Player, &values);
+            assert!(labels(&player).contains(&"No Death"), "{game}");
         }
         // A name that no game has any more is a typo.
         for name in LEFT_OUT {
@@ -470,7 +636,7 @@ mod tests {
             );
         }
         // Nothing can be read on the title screen.
-        let page = practice(Game::EldenRing, &[]);
+        let page = practice(Game::EldenRing, Section::Player, &[]);
         assert_eq!(labels(&page), ["Nothing to switch right now"]);
     }
 
@@ -517,10 +683,30 @@ mod tests {
             .collect();
         assert_eq!(shown, [("2", false), ("0", true), ("", false)]);
 
-        let mut preferences = Preferences::default();
-        assert_eq!(line(at, preferences), None);
-        preferences.in_game = true;
-        let shown = line(at, preferences).unwrap();
-        assert_eq!((shown.split.as_str(), shown.here, shown.all), ("B", 0, 2));
+        let texts = |lines: Vec<super::Line>| {
+            let texts = lines
+                .into_iter()
+                .map(|line| format!("{} {}", line.label, line.value));
+            texts.collect::<Vec<_>>()
+        };
+        let at = (&run, board.get("run"));
+        assert_eq!(texts(hits_lines(at)), ["B 0", "Total 2"]);
+        assert_eq!(texts(run_lines(at)), ["A 2", "B 0", "C "]);
+    }
+
+    #[test]
+    fn the_overlay_window_has_a_switch_for_each_piece_but_what_is_on() {
+        let mut hud = Hud::default();
+        hud.values.insert(Value::Position);
+        let page = overlay(Game::DarkSouls3, &hud, true);
+        let on: Vec<_> = (page.rows.iter())
+            .filter_map(|row| match row {
+                Row::Switch { label, is_on, .. } => is_on.then_some(label.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(on, ["Hits", "Position"]);
+        assert!(!labels(&page).contains(&"What is on"));
+        assert!(!labels(&page).contains(&"Target posture"));
     }
 }

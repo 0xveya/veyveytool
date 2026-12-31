@@ -11,6 +11,12 @@ since your build.
 - The game shows active practice changes and which viewers are in view,
   in the background or minimized. Paste the short code into Ctrl+K or run
   `veyveytool decode` with it to read the list from a screenshot.
+- The panel in the game is a window for each kind of thing now, which you can
+  drag, fold and scroll. Arrange in its Overlay window moves and scales all of
+  it, and what stays on the screen. It also works with a pad or the keyboard
+  alone, and each game keeps its own places.
+- Hits, the splits around the current one and values like the play time, your
+  position or the target's health can stay on the screen.
 
 ## 0.7.8 — 2026-12-31
 
