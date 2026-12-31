@@ -8864,6 +8864,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-launch"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "dirs 6.0.0",
+ "libc",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml 1.2.2+spec-1.1.0",
+ "veyveytool-games",
+]
+
+[[package]]
 name = "veyveytool-line-breaks"
 version = "0.1.0"
 dependencies = [
