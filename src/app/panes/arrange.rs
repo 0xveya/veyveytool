@@ -1,10 +1,9 @@
 //! Rearranging a page: its groups move by their title, and while its layout is
 //! edited everything on it is a card to move or hide.
-use super::*;
+use super::{tiles::Frame, *};
 use gpui::component::menu::DropdownMenu as _;
 use veyveytool_core::arrangement::Arrangement;
 
-const CARD_PADDING: f32 = 12.;
 /// How far from a group one is still dropped next to it.
 const REACH: f32 = 48.;
 
@@ -233,7 +232,7 @@ impl Desktop {
         &self,
         group: GroupKey,
         names: &Rc<[&'static str]>,
-        card: bool,
+        frame: Frame,
         content: impl Fn() -> (Option<Div>, Div),
         cx: &Context<Self>,
     ) -> Stateful<Div> {
@@ -245,6 +244,7 @@ impl Desktop {
         } = group;
         let pane = Pane::Control(pane);
         let arranging = self.is_arranging(scope, context, pane);
+        let is_boxed = frame.is_card || frame.is_outlined || arranging;
         let movable = !self.is_detached(context, pane);
         let bounds = self.group_bounds(group);
         let drag = (self.panes.group.as_ref()).filter(|drag| drag.active && drag.group == group);
@@ -262,7 +262,7 @@ impl Desktop {
         let inside = |heading: Option<Stateful<Div>>, content: Div| {
             column()
                 .gap_2()
-                .when(card || arranging, |s| s.p(dp(CARD_PADDING)))
+                .when(is_boxed, |s| s.py(dp(12.)).px(dp(frame.padding)))
                 .children(heading)
                 .child(content.when(arranging, |s| s.opacity(0.6)))
         };
@@ -281,7 +281,10 @@ impl Desktop {
             .flex_shrink_0()
             .max_w_full()
             .rounded_lg()
-            .when(card || arranging, |s| s.bg(SURFACE.rgb()))
+            .when(frame.is_card || arranging, |s| s.bg(SURFACE.rgb()))
+            .when(frame.is_outlined, |s| {
+                s.border_1().border_color(BORDER.rgb())
+            })
             .child(inside(heading, tiles).when(drag.is_some(), |s| s.opacity(0.)))
             .when(arranging, |s| {
                 let hide = Arrange::Group {
@@ -307,7 +310,7 @@ impl Desktop {
             .when_some(drag, |s, drag| {
                 let (heading, tiles) = content();
                 // Without a card, it gets some room around it.
-                let room = dp(if card || arranging { 0. } else { CARD_PADDING });
+                let room = dp(if is_boxed { 0. } else { 12. });
                 let copy = lifted()
                     .id("moving")
                     .p(room)

@@ -365,6 +365,7 @@ impl Desktop {
             .for_context(context)
             .map(|p| p.name.clone())
             .collect();
+        let looks = self.looks_for(context);
         Button::new("layouts-menu")
             .ghost()
             .icon(icon("dashboard"))
@@ -385,6 +386,14 @@ impl Desktop {
                         name.clone(),
                         Action::ApplyPreset(context, name.clone()),
                     ));
+                }
+                if !looks.is_empty() {
+                    let (desktop, looks) = (desktop.clone(), looks.clone());
+                    menu = menu
+                        .separator()
+                        .submenu("Controls", window, cx, move |menu, _, _| {
+                            Desktop::looks_menu(menu, &desktop, &looks)
+                        });
                 }
                 menu = menu
                     .separator()

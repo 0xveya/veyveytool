@@ -112,15 +112,8 @@ impl Desktop {
             Action::Unpack(action) => self.unpack_action(action, window, cx),
             Action::RemoveEffect(context, id) => self.remove_effect_action(context, id),
             Action::Control(context, index, clear) => self.control_action(context, index, clear),
-            Action::Increment(context, index, amount) => {
-                if self.snapshot.game == Some(context.game) {
-                    self.request(Request::Increment {
-                        section: context.section,
-                        index,
-                        amount,
-                    });
-                }
-            }
+            Action::Increment(context, index, amount) => self.increment(context, index, amount),
+            Action::SetNumber(context, index, value) => self.set_number(context, index, value),
             Action::Library(context, library) => {
                 self.workspace.ensure(context).set_library(library);
                 self.list_from_top(context);
@@ -170,6 +163,7 @@ impl Desktop {
             #[cfg(feature = "inspector")]
             Action::FightLook(setting) => self.set_pictures(setting, cx),
             Action::NoteVim(is_on) => self.set_vim(is_on, cx),
+            Action::Looks(edit) => self.edit_looks(edit, window, cx),
             Action::Theme(edit) => self.edit_theme(edit, window, cx),
             #[cfg(feature = "lua")]
             Action::Lua(does) => self.do_lua(does, window, cx),

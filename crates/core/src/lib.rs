@@ -57,6 +57,8 @@ pub mod events;
 pub mod facts;
 pub mod fights;
 pub mod keybind;
+pub mod looks;
+pub mod ranges;
 pub mod search;
 pub mod service;
 pub mod settings;

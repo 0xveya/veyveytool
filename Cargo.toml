@@ -100,6 +100,7 @@ veyveytool-thumbnails = { path = "crates/thumbnails", optional = true }
 veyveytool-unpacker = { path = "crates/unpacker", optional = true, default-features = false, features = ["cli"] }
 veyveytool-theme = { path = "crates/theme" }
 veyveytool-vim = { path = "crates/vim" }
+veyveytool-looks = { path = "crates/looks" }
 veyveytool-lua-config = { path = "crates/lua-config", optional = true }
 veyveytool-vim-lua = { path = "crates/vim-lua", optional = true }
 gpui-kit = "0.11.0"
@@ -207,6 +208,7 @@ members = [
     "crates/vim-lua",
     "crates/grep",
     "crates/theme",
+    "crates/looks",
 ]
 resolver = "3"
 

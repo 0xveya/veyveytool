@@ -39,6 +39,11 @@ since your build.
   WitchyBND work too.
 - The same on the command line with `veyveytool unpack open` and `pack`, or drop
   files and folders onto `veyveytool-unpack`.
+- Choose how the controls look in Settings → Controls: Cards as before,
+  Switches one below the other with the toggle on the right, Checkboxes,
+  Compact or Buttons. Make your own with columns, sizes, spacing, sliders for
+  numbers and hotkeys beside the names, and share it as a code. A page can have
+  another look than the rest, from the Layouts button at its top.
 
 ### Changed
 

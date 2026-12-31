@@ -4,6 +4,7 @@ use gpui::component::{
     color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState},
     menu::DropdownMenu as _,
 };
+use veyveytool_core::looks::Look;
 use veyveytool_core::{
     ds1_practice::Action as Practice,
     ds1_skin::{Action as Skin, Hue, Rgb, hex},
@@ -97,6 +98,7 @@ impl Desktop {
 
     pub(super) fn skin_rows(
         &mut self,
+        look: &Look,
         context: FeatureContext,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -147,47 +149,31 @@ impl Desktop {
             ),
         );
 
-        let switch = |id: &'static str,
-                      name: &'static str,
-                      tip: &'static str,
-                      on: bool,
-                      enabled: bool,
-                      action: Skin| {
-            let action = skin(action);
-            scale::switch(id)
-                .accessibility_label(name)
-                .tooltip(tip)
-                .checked(on)
-                .disabled(!enabled)
-                .on_click(
-                    cx.listener(move |this, _, window, cx| this.action(action.clone(), window, cx)),
-                )
-        };
-        let random_row = setting(
+        let switch =
+            |id: &'static str, name: &'static str, tip: &'static str, on, enabled, action| {
+                let piece = pieces::Piece::switch(id, name, on, enabled);
+                let line = self.switch_line(look, piece, tip, skin(action), cx);
+                (div().border_b_1().border_color(DIVIDER.rgb())).child(line)
+            };
+        let random_row = switch(
+            "skin-random",
             "New random color each load",
-            switch(
-                "skin-random",
-                "New random skin color each load",
-                if settings.random {
-                    "Turn off to keep the color on screen. Original restores the saved color."
-                } else {
-                    "The game saves the color with the character. Stay offline with it."
-                },
-                settings.random,
-                selected && self.practice.pending.is_none(),
-                Skin::ToggleRandom,
-            ),
+            if settings.random {
+                "Turn off to keep the color on screen. Original restores the saved color."
+            } else {
+                "The game saves the color with the character. Stay offline with it."
+            },
+            settings.random,
+            selected && self.practice.pending.is_none(),
+            Skin::ToggleRandom,
         );
-        let vivid_row = setting(
+        let vivid_row = switch(
+            "skin-vivid",
             "Vivid colors only",
-            switch(
-                "skin-vivid",
-                "Vivid skin colors only",
-                "Leaves out dark and washed-out colors",
-                settings.vivid,
-                any_color,
-                Skin::ToggleVivid,
-            ),
+            "Leaves out dark and washed-out colors",
+            settings.vivid,
+            any_color,
+            Skin::ToggleVivid,
         );
 
         let hues = settings.hues.clone();

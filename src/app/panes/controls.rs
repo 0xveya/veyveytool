@@ -1,21 +1,12 @@
 //! The commands of a feature: switches, values and buttons.
-use super::*;
+use super::{numbers::Number, *};
+use veyveytool_core::looks::Look;
 
 /// A command with its value in the game.
 pub(super) struct Shown {
     pub(super) index: usize,
     pub(super) command: &'static Command,
     pub(super) value: String,
-}
-
-/// A command with what's shown and typed for it.
-struct ControlRow<'a> {
-    context: FeatureContext,
-    index: usize,
-    command: &'a Command,
-    value: &'a str,
-    draft: String,
-    ready: bool,
 }
 
 /// Which panes of a feature are shown together. What has no pane of its own is
@@ -109,33 +100,30 @@ impl Desktop {
             .partition(|shown| matches!(shown.command, Command::Toggle(_) | Command::Unit(_)));
         let is_empty = tiles.is_empty() && rows.is_empty();
         let width = self.pane_width(scope, Slot::pane(context, Pane::Control(kind)));
+        let look = self.look_of(context);
         let mut content = column().px_3().pt_1().pb_3();
         if !tiles.is_empty() {
             let at = (context, kind, scope);
-            content = content.child(if kind == ControlPane::Actions {
-                self.action_buttons(at, &tiles, ready, cx)
-            } else {
-                self.tiles(at, &tiles, width - 24., ready, cx)
-            });
+            content = content.child(self.groups_view(at, &look, &tiles, width - 24., ready, cx));
         }
-        for (place, shown) in rows.iter().enumerate() {
-            let control = ControlRow {
+        if !rows.is_empty() {
+            let numbers = rows.iter().map(|shown| Number {
                 context,
                 index: shown.index,
                 command: shown.command,
                 value: &shown.value,
                 draft: inputs.get(shown.index).cloned().unwrap_or_default(),
                 ready,
-            };
-            let line = self.control_row(control, window, cx);
-            content = content.child(line.when(place == 0 && !tiles.is_empty(), |s| s.mt_3()));
+            });
+            let numbers = self.numbers_view(&look, numbers, width - 24., window, cx);
+            content = content.child(numbers.when(!tiles.is_empty(), |s| s.mt_3()));
         }
         let shows_covenant = kind == ControlPane::Stats
             && context.section == Section::Player
             && context.game == Game::DarkSouls2
             && filter.is_empty();
         if shows_covenant {
-            content = content.child(self.covenant_row(context, ready, window, cx));
+            content = content.child(self.covenant_row(&look, context, ready, window, cx));
         } else if is_empty && !filter.is_empty() && self.says_no_matches(context, kind, scope) {
             content = content.child(muted("No matches"));
         }
@@ -191,7 +179,7 @@ impl Desktop {
         ))
     }
 
-    fn control_copy_button(
+    pub(super) fn control_copy_button(
         &self,
         context: FeatureContext,
         index: usize,
@@ -232,166 +220,9 @@ impl Desktop {
         )
     }
 
-    fn control_row(
-        &mut self,
-        control: ControlRow,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let ControlRow {
-            context,
-            index,
-            command,
-            ..
-        } = control;
-        let name = command.to_string();
-        // On the target's page they are all the target's.
-        let name = match name.strip_prefix("Target ") {
-            Some(name) if context.section == Section::Target => name.to_owned(),
-            _ => name,
-        };
-        let copy = self.control_copy_button(context, index, command, &name, cx);
-        let mut line = div()
-            .group("control-row")
-            .relative()
-            .flex_shrink_0()
-            .min_h(dp(36.))
-            .py(dp(4.))
-            .flex()
-            .flex_col()
-            .justify_center();
-        if let Some(color) = self.landing_color(context, Some(index)) {
-            line = line.child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .border_2()
-                    .rounded_md()
-                    .border_color(color),
-            );
-        }
-        // Every row reads the same way: name [copy] … control.
-        let title = row()
-            .flex_1()
-            .min_w(dp(72.))
-            .gap_2()
-            .child(label(name.clone()).truncate())
-            .children(copy);
-        let field = self.control_field(control, &name, window, cx);
-        line.child(
-            row()
-                .flex_wrap()
-                .gap_x_3()
-                .gap_y_1()
-                .child(title)
-                .child(field),
-        )
-    }
-
-    fn control_field(
-        &mut self,
-        ControlRow {
-            context,
-            index,
-            command,
-            value,
-            draft,
-            ready,
-        }: ControlRow,
-        name: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let dirty = !draft.trim().is_empty();
-        let input = self
-            .input(
-                context,
-                Field::Control(index),
-                draft,
-                veyveytool_core::connection::input_label(command),
-                window,
-                cx,
-            )
-            .disabled(!ready);
-        // The live value doubles as the placeholder, so the field shows
-        // what is in game until you type a replacement.
-        let hint: SharedString = if value.is_empty() {
-            veyveytool_core::connection::input_label(command).into()
-        } else {
-            value.to_owned().into()
-        };
-        let key = self.field_key(context, Field::Control(index), window);
-        if let Some(entry) = self.ui.inputs.get_mut(&key)
-            && entry.placeholder != hint
-        {
-            entry.placeholder = hint.clone();
-            entry
-                .state
-                .update(cx, |state, cx| state.set_placeholder(hint, window, cx));
-        }
-        let stat = matches!(command, Command::Stat(_));
-        let step = |this: &Self, id: String, glyph: &'static str, amount: i32, what: &str| {
-            this.button(id, "", Action::Increment(context, index, amount), ready, cx)
-                .small()
-                .icon(icon(glyph).size(dp(14.)))
-                .accessibility_label(format!("{what} {name}"))
-        };
-        // Enter applies; once there is a draft a check button appears
-        // inside the field, so the row never reserves or shifts space.
-        let input =
-            input
-                .small()
-                .when(stat, |input| input.text_center())
-                .when(dirty && ready, |input| {
-                    input.suffix(
-                        self.button(
-                            format!("apply-{index}"),
-                            "",
-                            Action::Control(context, index, false),
-                            true,
-                            cx,
-                        )
-                        .ghost()
-                        .xsmall()
-                        .icon(icon("check").size(dp(14.)).text_color(ACCENT.rgb()))
-                        .accessibility_label(format!("Apply {name}"))
-                        .tooltip("Apply · Enter"),
-                    )
-                });
-        let mut line = row()
-            .ml_auto()
-            .gap_1()
-            .when(stat, |s| s.flex_shrink_0())
-            .when(!stat, |s| s.w(dp(168.)).flex_shrink_0())
-            .when(stat, |s| {
-                s.child(step(self, format!("dec-{index}"), "remove", -1, "Decrease"))
-            })
-            .child(
-                div()
-                    .when(stat, |s| s.w(dp(64.)))
-                    .when(!stat, |s| s.flex_1().min_w(dp(80.)))
-                    .child(input),
-            )
-            .when(stat, |s| {
-                s.child(step(self, format!("inc-{index}"), "add", 1, "Increase"))
-            });
-        if matches!(command, Command::Option(_)) && (dirty || !value.eq_ignore_ascii_case("off")) {
-            line = line.child(
-                self.button(
-                    format!("off-{index}"),
-                    "Off",
-                    Action::Control(context, index, true),
-                    ready,
-                    cx,
-                )
-                .small(),
-            );
-        }
-        line
-    }
-
     fn covenant_row(
         &mut self,
+        look: &Look,
         context: FeatureContext,
         ready: bool,
         window: &mut Window,
@@ -404,17 +235,17 @@ impl Desktop {
             .map(|v| v.to_string())
             .collect();
 
-        column().gap_2().py_2().child(label("Covenant")).child(
-            self.select(
-                (context, Selection::Covenant),
-                choices,
-                self.snapshot.covenant.map(usize::from),
-                "Choose covenant",
-                window,
-                cx,
-            )
-            .disabled(!ready),
-        )
+        let selected = self.snapshot.covenant.map(usize::from);
+        let target = (context, Selection::Covenant);
+        let about = ("Choose covenant", ready);
+        let choice = self.choice(look, target, (choices, selected), about, window, cx);
+        let wide = (look.columns > 0).then(|| f32::from(look.width));
+        column()
+            .gap_2()
+            .py_2()
+            .when_some(wide, |s, wide| s.max_w(dp(wide)))
+            .child(label("Covenant").text_size(dp(f32::from(look.text))))
+            .child(choice)
     }
 
     /// What DS1 has besides its commands: event flags by id, the soul level and
@@ -431,6 +262,7 @@ impl Desktop {
             kind == ControlPane::Values || kind == ControlPane::Actions && !beside.values;
         if context.section == Section::Events && with_values {
             let ready = self.controls_ready(context);
+            let look = self.look_of(context);
             let event_id = self.workspace.ensure(context).event_id.clone();
             content = content
                 .child(label("Event flag ID"))
@@ -446,21 +278,24 @@ impl Desktop {
                     row()
                         .flex_wrap()
                         .gap_2()
-                        .child(self.button(
+                        .child(self.press(
+                            &look,
                             "event-read",
                             "Read flag",
                             Action::EventRead(context),
                             ready,
                             cx,
                         ))
-                        .child(self.button(
+                        .child(self.press(
+                            &look,
                             "event-set",
                             "Set ON",
                             Action::EventWrite(context, true),
                             ready,
                             cx,
                         ))
-                        .child(self.button(
+                        .child(self.press(
+                            &look,
                             "event-clear",
                             "Set OFF",
                             Action::EventWrite(context, false),

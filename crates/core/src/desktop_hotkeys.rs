@@ -82,6 +82,16 @@ impl Hotkey {
         }
     }
 
+    /// Whether it runs this command in the game.
+    pub fn runs(&self, game: Game, command: &str) -> bool {
+        let id = game_id(game);
+        self.command == command
+            && match self.games.as_slice() {
+                [] => self.game == id,
+                games => games.iter().any(|game| game == id),
+            }
+    }
+
     /// Whether it opens the panel in the game, with a key.
     pub fn opens_panel(&self) -> bool {
         self.command == crate::own::PANEL.name

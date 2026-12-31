@@ -6,6 +6,12 @@ use widgets::Named;
 const PAGE_WIDTH: f32 = 760.;
 const NAV_WIDTH: f32 = 190.;
 
+/// How wide the settings are when there's this much room beside the sidebar.
+pub(in crate::app) fn settings_width(room: f32) -> f32 {
+    let list = if room > PAGE_WIDTH { NAV_WIDTH } else { 0. };
+    (room - list - 48.).min(PAGE_WIDTH)
+}
+
 /// Whether a name has every word of `query` in it or in what it's part of.
 fn containing(query: &str) -> impl FnMut(&str, &str) -> bool + use<> {
     let words: Vec<_> = (query.split_whitespace()).map(str::to_lowercase).collect();
@@ -70,6 +76,7 @@ impl Desktop {
                 self.theme_colors_view(window, cx),
                 self.size_settings(window, cx),
             ],
+            SettingsPage::Controls => self.looks_settings(window, cx),
             SettingsPage::Saves => self.saves_settings(cx),
             SettingsPage::SaveKeys => vec![self.save_keys_settings(cx)],
             SettingsPage::Hits => self.hits_settings(cx),
