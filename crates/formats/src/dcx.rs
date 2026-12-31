@@ -96,7 +96,7 @@ impl DcxHeader {
         }
     }
 
-    /// `DCX_DFLT_10000_44_9` (DS3 / Sekiro / Elden Ring).
+    /// `DCX_DFLT_10000_44_9` (DS3 / Sekiro).
     pub fn dflt_ds3() -> Self {
         Self {
             unk10: 0x44,
@@ -786,22 +786,43 @@ pub fn compress_dflt(data: &[u8]) -> Vec<u8> {
 /// Compress `data` using the exact [`DcxHeader`] variant.
 ///
 /// For `DFLT`, encodes with zlib at the header's level. For `ZSTD` (when the
-/// `zstd` feature is enabled), encodes with pure-Rust Zstandard. For `KRAK`
-/// (where no native Oodle encoder is bundled), returns an error unless you
-/// call [`compress_for_game`] which falls back to `DCX_DFLT_10000_44_9`
-/// (accepted natively by Sekiro, Elden Ring and newer FromSoftware titles).
+/// `zstd` feature is enabled), encodes with pure-Rust Zstandard. `KRAK` isn't
+/// made smaller, see [`compress_like`].
 pub fn compress(data: &[u8], header: &DcxHeader) -> Result<Vec<u8>> {
     match header.kind {
         DcxKind::Dflt => Ok(compress_dflt_with(data, header)),
         DcxKind::Zstd => compress_zstd_with(data, header),
-        DcxKind::Krak => bail!("no native Kraken encoder; use compress_for_game for DFLT fallback"),
+        #[cfg(feature = "oodle")]
+        DcxKind::Krak => {
+            let payload = veyveytool_kraken::store(data);
+            Ok(write_dcx_frame(header, data.len(), &payload))
+        }
+        #[cfg(not(feature = "oodle"))]
+        DcxKind::Krak => bail!("DCX KRAK (Oodle) support was compiled out"),
         DcxKind::Edge => bail!("DCX EDGE (PS3) compression is not supported"),
     }
 }
 
-/// Compress `data` for a game using `header`, falling back from `KRAK` (or
-/// disabled `ZSTD`) to `DCX_DFLT_10000_44_9`, which DS3, Sekiro and Elden Ring
-/// read natively. Returns `(bytes, used_fallback)`.
+/// Compress `data`, a changed `before`, like `original`, the file `before` was
+/// in. Kraken files keep the blocks that didn't change: Elden Ring crashes when
+/// they come as `DFLT`, or when a big one gets much bigger.
+pub fn compress_like(original: &[u8], before: &[u8], data: &[u8]) -> Result<Vec<u8>> {
+    let Some(header) = inspect(original)? else {
+        return Ok(data.to_vec());
+    };
+    #[cfg(feature = "oodle")]
+    if header.kind == DcxKind::Krak {
+        let packed = parse_header(original)?.payload;
+        let payload = veyveytool_kraken::patch(packed, before, data)?;
+        return Ok(write_dcx_frame(&header, data.len(), &payload));
+    }
+    #[cfg(not(feature = "oodle"))]
+    let _ = before;
+    Ok(compress_for_game(data, &header)?.0)
+}
+
+/// Compress `data` for a game using `header`, falling back from a disabled
+/// `ZSTD` to `DCX_DFLT_10000_44_9`. Returns `(bytes, used_fallback)`.
 pub fn compress_for_game(data: &[u8], header: &DcxHeader) -> Result<(Vec<u8>, bool)> {
     match header.kind {
         DcxKind::Dflt => Ok((compress_dflt_with(data, header), false)),
@@ -809,7 +830,7 @@ pub fn compress_for_game(data: &[u8], header: &DcxHeader) -> Result<(Vec<u8>, bo
             Ok(bytes) => Ok((bytes, false)),
             Err(_) => Ok((compress_dflt_with(data, &DcxHeader::dflt_ds3()), true)),
         },
-        DcxKind::Krak => Ok((compress_dflt_with(data, &DcxHeader::dflt_ds3()), true)),
+        DcxKind::Krak => Ok((compress(data, header)?, false)),
         DcxKind::Edge => bail!("DCX EDGE (PS3) compression is not supported"),
     }
 }
@@ -934,9 +955,16 @@ mod tests {
         }
         let krak = DcxHeader::from_name("SekiroKRAK").unwrap().unwrap();
         assert_eq!(krak.kind, DcxKind::Krak);
-        let (fallback, used_fallback) = compress_for_game(&data, &krak).unwrap();
-        assert!(used_fallback);
-        assert_eq!(decompress(&fallback).unwrap(), data);
+        #[cfg(feature = "oodle")]
+        {
+            let (packed, used_fallback) = compress_for_game(&data, &krak).unwrap();
+            assert!(!used_fallback);
+            assert_eq!(decompress(&packed).unwrap(), data);
+            let changed = data.repeat(2);
+            let packed = compress_like(&packed, &data, &changed).unwrap();
+            assert_eq!(inspect(&packed).unwrap(), Some(krak));
+            assert_eq!(decompress(&packed).unwrap(), changed);
+        }
         assert_eq!(DcxHeader::from_name("None").unwrap(), None);
     }
 

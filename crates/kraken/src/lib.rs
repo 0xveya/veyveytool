@@ -6,9 +6,11 @@ mod entropy;
 mod huffman;
 mod lz;
 mod simple;
+mod store;
 mod tans;
 
 use std::fmt;
+pub use store::{patch, store};
 
 /// The data isn't what a Kraken packer writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

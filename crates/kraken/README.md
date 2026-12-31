@@ -15,6 +15,8 @@ assert_eq!(out, [9; 5]);
 - `Kraken::unpack` fills a slice of the size the data has unpacked.
 - `Block::split` and `Kraken::block` do the same block by block, so that those
   that don't look back at others can be unpacked at the same time.
+- `patch` changes packed data and keeps the blocks that stay the same, `store`
+  writes it without packing. There's no packer.
 - Damaged data is an error. There's no unsafe code, and it never panics.
 - Kraken, and the simple packing (LZB16) that tiny files have instead. No
   Mermaid, Selkie or Leviathan, which these games don't use.
