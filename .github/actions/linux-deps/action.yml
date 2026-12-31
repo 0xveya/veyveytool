@@ -3,6 +3,18 @@ description: Installs what the app and the overlay DLL link against
 runs:
   using: composite
   steps:
+    # What a slow mirror took minutes for once is there for the next jobs.
+    - id: image
+      shell: bash
+      run: |
+        mkdir -p "$HOME/debs/partial"
+        echo "name=$ImageOS" >> "$GITHUB_OUTPUT"
+        echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: ~/debs
+        key: debs-${{ steps.image.outputs.name }}-${{ hashFiles('.github/actions/linux-deps/action.yml') }}-${{ steps.image.outputs.week }}
+        restore-keys: debs-${{ steps.image.outputs.name }}-
     - shell: bash
       run: |
         # A package mirror can stop answering for good: try again instead.
@@ -10,7 +22,8 @@ runs:
           for limit in 60 120 300; do
             sudo timeout --kill-after=10 "$limit" apt-get \
               -o Acquire::Retries=3 -o Acquire::http::Timeout=15 \
-              -o DPkg::Lock::Timeout=30 "$@" && return
+              -o DPkg::Lock::Timeout=30 -o Dir::Cache::archives="$HOME/debs" \
+              -o APT::Keep-Downloaded-Packages=true "$@" && return
             sudo dpkg --configure -a || true
           done
           return 1
@@ -37,3 +50,7 @@ runs:
           mesa-vulkan-drivers \
           nasm \
           pkg-config
+        # The next jobs need neither other versions nor what only root reads.
+        sudo apt-get -o Dir::Cache::archives="$HOME/debs" autoclean
+        sudo rm -rf "$HOME/debs/lock" "$HOME/debs/partial"
+        sudo chown -R "$USER" "$HOME/debs"
