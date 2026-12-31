@@ -48,6 +48,25 @@ const SIDEBAR: f32 = 260.;
 /// panes are measured anew.
 pub(in crate::app) type Measured = Rc<Cell<(Size<Pixels>, u32)>>;
 
+/// Measured while its width changed.
+const UNSETTLED: u32 = u32::MAX;
+
+/// What's known of a pane that was just drawn. Its contents are laid out for
+/// the width it had before, so their height only counts from the next time on.
+fn settle(
+    (was, then): (Size<Pixels>, u32),
+    mut now: Size<Pixels>,
+    measure: u32,
+) -> (Size<Pixels>, u32) {
+    if was.width != now.width {
+        return (now, UNSETTLED);
+    }
+    if then == measure {
+        now.height = now.height.max(was.height);
+    }
+    (now, measure)
+}
+
 /// What all panes of a layout need to be shown whole.
 fn needed<T: Copy>(layout: &Layout<T>, gap: f32, need: &impl Fn(T) -> Need) -> Need {
     match layout {
@@ -210,12 +229,10 @@ impl Desktop {
         let measure = self.ui.measure;
         let known = (self.ui.contents.entry((context, pane)).or_default()).clone();
         contents.on_prepaint(move |bounds, window, _| {
-            let ((was, then), mut now) = (known.get(), bounds.size);
-            if was.width == now.width && then == measure {
-                now.height = now.height.max(was.height);
-            }
-            if (now, measure) != (was, then) {
-                known.set((now, measure));
+            let (was, then) = known.get();
+            let now = settle((was, then), bounds.size, measure);
+            if now != (was, then) {
+                known.set(now);
                 window.on_next_frame(|window, _| window.refresh());
             }
         })
@@ -224,7 +241,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Layout, Need, fit, needed};
+    use super::{Layout, Need, fit, needed, px, settle, size};
 
     fn pane(value: u8) -> Layout<u8> {
         Layout::Pane { value }
@@ -237,6 +254,17 @@ mod tests {
             a: Box::new(a),
             b: Box::new(b),
         }
+    }
+
+    #[test]
+    fn heights_from_before_a_new_width_are_forgotten() {
+        let of = |width: u32, height: u32| size(px(width as f32), px(height as f32));
+        let known = settle((of(250, 700), 4), of(380, 700), 4);
+        let known = settle(known, of(380, 400), 4);
+        assert_eq!(known, (of(380, 400), 4));
+        // The tallest counts as long as the width stays.
+        assert_eq!(settle(known, of(380, 300), 4), known);
+        assert_eq!(settle(known, of(380, 300), 5), (of(380, 300), 5));
     }
 
     /// The first pane needs 300, the second 200, and others nobody knows.
