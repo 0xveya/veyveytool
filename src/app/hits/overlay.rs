@@ -71,6 +71,8 @@ pub(in crate::app) enum OverlayEdit {
     Toggle(&'static str),
     Step(&'static str, i64),
     Areas(&'static str),
+    /// Where it is in its source, or as wide as that.
+    Side(&'static str),
     AskFont,
     Font(String),
     /// The chosen design as it was at first.
@@ -529,6 +531,7 @@ impl Desktop {
                 self.set_style(key, value.into(), cx);
             }
             OverlayEdit::Areas(areas) => self.set_style("areas", areas.into(), cx),
+            OverlayEdit::Side(side) => self.set_style("side", side.into(), cx),
             OverlayEdit::AskFont => self.ask_for_font(window, cx),
             OverlayEdit::Font(font) => self.set_style("font", font.into(), cx),
             OverlayEdit::Reset => {
@@ -771,6 +774,7 @@ impl Desktop {
         let steps = [
             ("rows", "Rows", 1, 0..=40),
             ("size", "Text size", 1, 10..=60),
+            ("round", "Corners", 2, 0..=40),
             ("plate", "Background %", 5, 0..=100),
         ];
         let steps = steps.into_iter().filter(|(key, ..)| has(key));
@@ -800,6 +804,10 @@ impl Desktop {
             .map(|(name, key)| (name, style["areas"] == key, act(OverlayEdit::Areas(key))));
             line("Areas").child(self.setting_choice("overlay-areas", "Areas", areas.into(), cx))
         });
+        let sides = [("Left", "left"), ("Right", "right"), ("Full width", "full")]
+            .map(|(name, key)| (name, style["side"] == key, act(OverlayEdit::Side(key))));
+        let side =
+            line("Side").child(self.setting_choice("overlay-side", "Side", sides.into(), cx));
         let font = style["font"].as_str().filter(|font| !font.is_empty());
         let font = line("Font").child(
             self.button(
@@ -815,6 +823,7 @@ impl Desktop {
         let looks = column()
             .child(self.group_title("Look", 0))
             .children(areas)
+            .child(side)
             .children(steps)
             .child(font);
 

@@ -21,6 +21,8 @@ since your build.
 - Drag an attack, map pin, save, picture or video to the spot you want in a
   note. Dropping Markdown, a folder or a `.veynote` still previews the import.
 - Tick and untick checkboxes in Read and Live. Undo a click with Ctrl+Z.
+- Hit counter designs for OBS: set how round the corners are, and whether the
+  design sits on the left, on the right or fills the whole source.
 
 ### Changed
 
@@ -28,6 +30,8 @@ since your build.
   game by itself. Switch on "Code of what is on" in Settings → Game panel to get
   it back, or in the Overlay window of the panel for one game. The list of names
   there now works without the code.
+- The hit counter in OBS is only as wide as its text, whatever size the browser
+  source has. Choose "Full width" for the old look; the Bar still fills it.
 
 ## 0.7.15 — 2026-12-31
 

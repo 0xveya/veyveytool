@@ -26,12 +26,21 @@
         display: none !important;
       }
       main {
+        box-sizing: border-box;
+        inline-size: fit-content;
+        max-inline-size: 100%;
         padding: 0.45em 0.8em 0.55em;
-        border-radius: 0.4em;
+        border-radius: var(--round);
         background: rgb(var(--back) / var(--plate));
         color: var(--text);
         /* Readable on any game when the plate is see-through. */
         text-shadow: var(--shadow);
+      }
+      [data-side="right"] main {
+        margin-inline-start: auto;
+      }
+      [data-side="full"] main {
+        inline-size: auto;
       }
       #line {
         display: flex;
@@ -44,6 +53,13 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+      /* As wide as the longest name, so that it doesn't jump. */
+      #names {
+        display: grid;
+        block-size: 0;
+        overflow: hidden;
+        visibility: hidden;
       }
       .part {
         display: flex;
@@ -101,7 +117,7 @@
   <body>
     <main hidden>
       <dl id="line">
-        <div id="split"></div>
+        <div id="split"><span id="now"></span><span id="names" aria-hidden="true"></span></div>
         <div class="part"><dt>Here</dt><dd id="here"></dd></div>
         <div class="part"><dt>Hits</dt><dd id="hits"></dd></div>
         <div class="part" data-kind="best"><dt>PB</dt><dd id="best"></dd></div>
@@ -154,8 +170,12 @@
       }
 
       let last;
+      /** The names the width was last made for. */
+      let named;
       veyveytool.listen(({ scene, style }) => {
         paint(style);
+        root.dataset.side = style.side;
+        root.style.setProperty("--round", `${style.round}px`);
         root.style.setProperty("--size", `${style.size}px`);
         root.style.setProperty("--plate", `${style.plate}%`);
         if (style.font) root.style.setProperty("--font", `"${style.font}", var(--own-font)`);
@@ -168,7 +188,14 @@
         document.querySelector("main").hidden = !splits.length;
         const isOver = at >= splits.length;
         const now = splits[Math.min(at, splits.length - 1)];
-        get("split").textContent = isOver ? scene.run : now.name;
+        get("now").textContent = isOver ? scene.run : now.name;
+        const names = [scene.run, ...new Set(splits.map((split) => split.name))];
+        if (names.join("\n") !== named) {
+          named = names.join("\n");
+          get("names").replaceChildren(
+            ...names.map((name) => Object.assign(document.createElement("span"), { textContent: name })),
+          );
+        }
         get("here").parentElement.hidden = isOver;
         if (now) count(get("here"), now.hits, last === at);
         count(get("hits"), scene.hits, true);

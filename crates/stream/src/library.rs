@@ -150,7 +150,7 @@ const OWN: [Own; 6] = [
         style: r#"{"theme": "pink", "accent": "", "back": "", "hit": "", "clean": "",
             "font": "", "size": 20, "plate": 86, "rows": 12, "areas": "off", "bar": true,
             "title": true, "attempts": true, "ahead": true, "best": true, "time": true,
-            "finished": true, "css": ""}"#,
+            "finished": true, "side": "left", "round": 10, "css": ""}"#,
         colors: colors([
             "#ff0099", "#22061a", "#ff6a4d", "#ff80cc", "#ffb8e0", "#c20074",
         ]),
@@ -162,7 +162,7 @@ const OWN: [Own; 6] = [
         style: r#"{"theme": "classic", "accent": "", "back": "", "hit": "", "clean": "",
             "font": "", "size": 20, "plate": 86, "rows": 12, "areas": "off", "bar": true,
             "title": true, "attempts": true, "ahead": true, "best": true, "time": true,
-            "finished": true, "css": ""}"#,
+            "finished": true, "side": "left", "round": 10, "css": ""}"#,
         colors: colors([
             "#d8d8d8", "#0e100e", "#ff6b5e", "#4fe06c", "#f4f4f4", "#0b6b22",
         ]),
@@ -174,7 +174,7 @@ const OWN: [Own; 6] = [
         style: r#"{"theme": "autohitcounter", "accent": "", "back": "", "hit": "", "clean": "",
             "font": "", "size": 16, "plate": 90, "rows": 14, "areas": "fold", "bar": false,
             "title": false, "attempts": true, "ahead": true, "best": true, "time": true,
-            "finished": true, "css": ""}"#,
+            "finished": true, "side": "left", "round": 0, "css": ""}"#,
         colors: colors([
             "#c47fd4", "#101010", "#ff4c4c", "#00cc66", "#e0e0e0", "#0f2219",
         ]),
@@ -186,7 +186,7 @@ const OWN: [Own; 6] = [
         style: r#"{"theme": "peeporun", "accent": "", "back": "", "hit": "", "clean": "",
             "font": "", "size": 16, "plate": 72, "rows": 0, "areas": "off", "bar": false,
             "title": true, "attempts": false, "ahead": false, "best": true, "time": false,
-            "finished": true, "css": ""}"#,
+            "finished": true, "side": "left", "round": 10, "css": ""}"#,
         colors: colors([
             "#ffd400", "#141414", "#ff5f5f", "#5fd75f", "#e4e4e4", "#7fdf7f",
         ]),
@@ -198,7 +198,7 @@ const OWN: [Own; 6] = [
         style: r#"{"theme": "splits", "accent": "", "back": "", "hit": "", "clean": "",
             "font": "", "size": 20, "plate": 78, "rows": 12, "areas": "headings", "bar": false,
             "title": true, "attempts": true, "ahead": false, "best": true, "time": false,
-            "finished": true, "css": ""}"#,
+            "finished": true, "side": "left", "round": 10, "css": ""}"#,
         colors: colors([
             "#f5a3c7", "#100e10", "#ff7a66", "#8fd6a4", "#c9c4cc", "#302e31",
         ]),
@@ -209,7 +209,7 @@ const OWN: [Own; 6] = [
         html: include_str!("../web/bar.html"),
         style: r#"{"accent": "", "back": "", "hit": "", "clean": "",
             "font": "", "size": 24, "plate": 78,
-            "attempts": true, "best": true, "time": false, "css": ""}"#,
+            "attempts": true, "best": true, "time": false, "side": "full", "round": 10, "css": ""}"#,
         colors: colors([
             "#f5a3c7", "#100e10", "#ff7a66", "#8fd6a4", "#ffffff", "#302e31",
         ]),

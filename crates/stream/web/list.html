@@ -42,11 +42,26 @@
         box-sizing: border-box;
         padding-block: 0.4rem 0.1rem;
         overflow: hidden;
-        border-radius: 0.5rem;
+        inline-size: fit-content;
+        min-inline-size: min(100%, 11rem);
+        max-inline-size: 100%;
+        border-radius: var(--round);
         background: rgb(var(--back) / var(--plate));
         color: var(--text);
         /* Readable on any game when the plate is see-through. */
         text-shadow: var(--shadow);
+      }
+      [data-side="right"] main {
+        margin-inline-start: auto;
+      }
+      [data-side="full"] main {
+        inline-size: auto;
+      }
+      /* As wide as the longest name, also while that is folded or scrolled away. */
+      #names {
+        block-size: 0;
+        overflow: hidden;
+        visibility: hidden;
       }
 
       /* Every line has the same columns, whatever its text size. */
@@ -250,7 +265,6 @@
       }
       [data-theme="autohitcounter"] main {
         padding-block: 0.15rem 0;
-        border-radius: 0;
       }
       [data-theme="autohitcounter"] #title {
         padding-block: 0.2rem 0.35rem;
@@ -319,18 +333,17 @@
       [data-theme="peeporun"] main {
         padding: 0.7rem 0.9rem 0.5rem;
         border: 2px solid var(--line);
-        border-radius: 0.6rem;
       }
       [data-theme="peeporun"] #title {
-        flex-wrap: wrap;
-        justify-content: start;
+        display: grid;
+        grid-template-columns: minmax(0, auto) 1fr;
         padding-block-end: 0.5rem;
         font-size: 0.85rem;
         font-style: italic;
       }
       [data-theme="peeporun"] #game {
         display: block;
-        flex: 0 0 100%;
+        grid-column: 1 / -1;
         overflow: hidden;
         font-size: 1.2rem;
         font-style: normal;
@@ -408,6 +421,7 @@
         <span class="time" role="columnheader">Time</span>
       </div>
       <div id="bar" aria-hidden="true"></div>
+      <div id="names" aria-hidden="true"></div>
       <div id="window" role="rowgroup"></div>
       <div id="total" class="line" role="row">
         <span class="name" role="rowheader">Total</span>
@@ -473,12 +487,21 @@
       const WIDTHS = { hits: "2rem", ahead: "2rem", best: "1.8rem", time: "var(--time)" };
       const root = document.documentElement;
       const find = (query) => document.querySelector(query);
-      const [main, frame, bar, head, total] = ["main", "#window", "#bar", "#head", "#total"].map(find);
+      const [main, frame, bar, head, total, names] = [
+        "main",
+        "#window",
+        "#bar",
+        "#head",
+        "#total",
+        "#names",
+      ].map(find);
 
       /** The lines that are shown, by what they're for. */
       const shown = new Map();
       /** How far the splits were moved last. */
       let scrolled;
+      /** The names the width was last made for. */
+      let named;
 
       const signed = (by) => (by > 0 ? `+${by}` : by < 0 ? `−${-by}` : "0");
       const clock = (ms) => {
@@ -574,7 +597,9 @@
 
       function looks(style, theme) {
         root.dataset.theme = theme;
+        root.dataset.side = style.side;
         paint(style, theme);
+        root.style.setProperty("--round", `${style.round}px`);
         root.style.setProperty("--size", `${style.size}px`);
         root.style.setProperty("--plate", `${style.plate}%`);
         if (style.font) root.style.setProperty("--font", `"${style.font}", var(--own-font)`);
@@ -631,6 +656,22 @@
           for (; from < to; from += 1) lines.push({ key: `split ${from}`, split: from });
         }
         return lines;
+      }
+
+      /** Keeps room for every name, and for the flag of the farthest split. */
+      function reserve(splits) {
+        const all = [...new Set(splits.map((split) => split.name))];
+        const key = all.join("\n");
+        if (key === named) return;
+        named = key;
+        names.replaceChildren(
+          ...all.map((name) => {
+            const row = find("#row").content.firstElementChild.cloneNode(true);
+            row.querySelector(".text").textContent = name;
+            row.firstElementChild.append(find("#flag").content.cloneNode(true));
+            return row;
+          }),
+        );
       }
 
       function line(key) {
@@ -707,6 +748,7 @@
         if (rows.length !== frame.children.length || rows.some((row, i) => row !== frame.children[i])) {
           frame.replaceChildren(...rows);
         }
+        reserve(splits);
         fill(total, {
           hits: scene.hits,
           best: scene.bestHits,
