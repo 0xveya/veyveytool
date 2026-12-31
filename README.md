@@ -130,6 +130,7 @@ Usage: veyveytool [OPTIONS]
 Commands:
   decode    Read the code of what is on from a screenshot of a game
   open      Open the app
+  launch    Start, stop, restart, or list installed games
   command   Run a practice command, for example from a desktop hotkey
   agent     Control a game from a script, with JSON output
   hotkeys   Use the global hotkeys without opening the app

@@ -8,6 +8,9 @@ since your build.
 
 ### Added
 
+- `veyveytool launch <game>` starts installed games from the command line with
+  their remembered options (and hands off to an open veyveytool window to
+  attach automatically).
 - Dark Souls Remastered can skip the startup logos in memory (`Disable logos`).
 
 ### Changed

@@ -5,6 +5,8 @@ pub use veyveytool_core::action;
 mod app;
 mod import;
 mod import_cli;
+#[cfg(feature = "launch")]
+mod launch_cli;
 mod saves_cli;
 #[cfg_attr(not(feature = "lua"), allow(dead_code))]
 mod settings;
@@ -64,6 +66,9 @@ enum Command {
     Decode { code: String },
     /// Open the app.
     Open(Open),
+    /// Start, stop, restart, or list installed games.
+    #[cfg(feature = "launch")]
+    Launch(launch_cli::Launch),
     /// Run a practice command, for example from a desktop hotkey.
     #[command(name = "command")]
     GameActions {
@@ -305,6 +310,8 @@ fn main() -> anyhow::Result<()> {
         #[cfg(feature = "inspector")]
         Some(Command::Notes { action }) => tools::notes(action),
         Some(Command::Saves(saves)) => saves_cli::run(saves),
+        #[cfg(feature = "launch")]
+        Some(Command::Launch(args)) => launch_cli::run(args),
         Some(Command::Import(args)) => import_cli::run(&args),
         Some(Command::Update { action }) => update_cli::run(action),
         #[cfg(feature = "lua")]
@@ -387,6 +394,12 @@ mod tests {
             "veyveytool open --game dsr",
             "veyveytool --game dsr",
             "veyveytool command run --game dsr,ds3 saves next",
+            #[cfg(feature = "launch")]
+            "veyveytool launch er",
+            #[cfg(feature = "launch")]
+            "veyveytool launch --list",
+            #[cfg(feature = "launch")]
+            "veyveytool launch dsr --ignore-missing",
         ] {
             assert!(Cli::try_parse_from(args.split(' ')).is_ok(), "{args}");
         }
