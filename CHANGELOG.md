@@ -33,7 +33,8 @@ since your build.
   readable Lua, texts as JSON and params as CSV or TOML.
 - Edit what you took out and pack it again with one click. What you didn't touch
   stays exactly as it was in the game, and the old file is kept as `.bak`.
-  Folders made with Yabber or WitchyBND work too.
+  Edited PNGs go back in the format of the game. Folders made with Yabber or
+  WitchyBND work too.
 - The same on the command line with `veyveytool unpack open` and `pack`, or drop
   files and folders onto `veyveytool-unpack`.
 

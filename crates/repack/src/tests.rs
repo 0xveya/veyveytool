@@ -8,13 +8,11 @@ use veyveytool_formats::dcx;
 use veyveytool_formats::fmg::{Fmg, FmgEntry};
 use veyveytool_params::paramdef::{ParamDef, ParamDefSet};
 use veyveytool_params::table::{ParamMeta, ParamRow, ParamTable};
-use veyveytool_textures::{Tpf, TpfTexture, rgba_to_dds, write_tpf};
+use veyveytool_textures::{Tpf, TpfTexture, encode_for_tpf, write_tpf};
 
 fn sample_dds() -> Vec<u8> {
-    let rgba = vec![
-        255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
-    ];
-    rgba_to_dds(2, 2, &rgba).unwrap()
+    let rgba = [[255, 0, 0, 255], [0, 0, 255, 0]].repeat(2);
+    encode_for_tpf(2, 5, 2, 2, rgba.as_flattened()).unwrap().0
 }
 
 fn sample_tpf() -> Vec<u8> {
@@ -25,7 +23,7 @@ fn sample_tpf() -> Vec<u8> {
         pre_data_pad: 0,
         textures: vec![TpfTexture {
             name: "hero_a".into(),
-            format: 10,
+            format: 23,
             tex_type: 0,
             mipmaps: 1,
             flags1: 0,
@@ -130,7 +128,7 @@ fn browses_nested_binder_and_previews_texture_without_unpacking() {
         read_entry_chain("c1000.chrbnd.dcx", &packed, None, &[0, 0]).unwrap();
     let preview = preview_dds(&dds_name, &dds_bytes, 64).unwrap();
     assert_eq!((preview.width, preview.height), (2, 2));
-    assert_eq!(preview.info.format, "RGBA8");
+    assert_eq!(preview.info.format, "BC3 (DXT5)");
 }
 
 #[test]
@@ -337,7 +335,9 @@ fn opens_tpf_to_png_and_repacks_edited_png() {
         .unwrap();
     let edited = &tpf.textures[0];
     assert_eq!(edited.mipmaps, 3, "4x2, 2x1 and 1x1");
-    assert_eq!(edited.data.len(), 148 + (8 + 2 + 1) * 4);
+    assert_eq!(edited.format, 23);
+    assert_eq!(&edited.data[84..88], b"DXT5");
+    assert_eq!(edited.data.len(), 128 + 3 * 16);
     let decoded = veyveytool_textures::decode_dds("hero_a", &edited.data, u32::MAX).unwrap();
     assert_eq!(decoded.rgba, green);
 }
@@ -400,6 +400,17 @@ fn a_file_that_cant_be_converted_stays_in_the_binder() {
     };
     pack_path(&out.join("a-luabnd"), &pack).unwrap();
     assert_eq!(fs::read(packed.join("a.luabnd")).unwrap(), bytes);
+
+    let png = open::encode_png(3, 5, &[0, 255, 0, 255].repeat(15)).unwrap();
+    fs::write(out.join("a-luabnd/good.png"), png).unwrap();
+    pack_path(&out.join("a-luabnd"), &pack).unwrap();
+    let edited = bnd::read_full(&fs::read(packed.join("a.luabnd")).unwrap()).unwrap();
+    let dds = &edited.entries[3].data;
+    assert_eq!(&dds[84..88], b"DXT5");
+    assert_eq!(
+        veyveytool_textures::decode_dds("", dds, 5).unwrap().rgba,
+        [0, 255, 0, 255].repeat(15)
+    );
 }
 
 #[test]
@@ -532,6 +543,24 @@ fn repacks_yabber_and_witchybnd_xml_manifests() {
     let tpf =
         veyveytool_textures::read_tpf_full(&fs::read(out.join("world.tpf.dcx")).unwrap()).unwrap();
     assert_eq!(tpf.textures[0].name, "world");
+
+    // With only the PNG left, the XML still identifies a modern pack.
+    fs::remove_file(witchy_dir.join("world.dds")).unwrap();
+    let png = open::encode_png(7, 5, &[255, 0, 0, 255].repeat(35)).unwrap();
+    fs::write(witchy_dir.join("world.png"), png).unwrap();
+    pack_path(
+        &witchy_dir,
+        &PackOptions {
+            output: Some(out.clone()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let tpf =
+        veyveytool_textures::read_tpf_full(&fs::read(out.join("world.tpf.dcx")).unwrap()).unwrap();
+    let texture = &tpf.textures[0];
+    assert_eq!((texture.format, texture.mipmaps), (102, 3));
+    assert_eq!(&texture.data[128..132], &98u32.to_le_bytes());
 }
 
 #[test]

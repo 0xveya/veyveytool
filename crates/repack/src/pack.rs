@@ -17,7 +17,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use veyveytool_formats::{bnd, dcx, fmg};
 use veyveytool_params::paramdef::ParamDefSet;
 use veyveytool_params::{Layout, encrypt_regulation, text as param_text};
-use veyveytool_textures::{FloatStruct, Tpf, TpfTexture, dds_info, rgba_to_dds, write_tpf};
+use veyveytool_textures::{
+    FloatStruct, Tpf, TpfTexture, dds_info, encode_for_tpf, encode_like, write_tpf,
+};
 
 /// Options controlling repacking behavior and safety checks.
 #[derive(Clone, Debug)]
@@ -403,6 +405,11 @@ fn build_binder(
         let (path, kept) = entry_file(dir, &ej.disk_path, ej.original.as_ref())?;
         let raw_payload = if kept {
             fs::read(&path).map_err(Into::into)
+        } else if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+        {
+            png_file_to_dds(&path, dir, ej.original.as_ref(), 2, 0).map(|(dds, _)| dds)
         } else {
             load_entry_payload(&path, options, &mut local_fb)
         };
@@ -459,9 +466,6 @@ fn load_entry_payload(
     if lower.ends_with(".param.csv") || lower.ends_with(".param.toml") {
         return pack_param_text_bytes(path, options);
     }
-    if lower.ends_with(".png") {
-        return Ok(png_file_to_dds(path)?.0);
-    }
     ensure!(
         !lower.ends_with(".esd.lua"),
         "an edited state machine can't be packed again"
@@ -489,8 +493,21 @@ fn build_tpf_bytes(
             (dds, tj.format, mips)
         } else {
             ensure!(png.is_file(), "texture file not found: {}", path.display());
-            let (dds, mips) = png_file_to_dds(&png)?;
-            (dds, 10, mips)
+            ensure!(
+                tj.tex_type == 0,
+                "can't replace a cube map or volume with {}",
+                png.display()
+            );
+            let (dds, format) =
+                png_file_to_dds(&png, dir, tj.original.as_ref(), encoding, tj.format)
+                    .with_context(|| format!("encode {}", png.display()))?;
+            // Some packs use zero even when the DDS has all its smaller sizes.
+            let mips = if tj.mipmaps == Some(0) {
+                0
+            } else {
+                dds_info(&dds)?.mipmaps as u8
+            };
+            (dds, format, mips)
         };
         Ok(TpfTexture {
             name: tj.name.clone(),
@@ -517,8 +534,14 @@ fn build_tpf_bytes(
     })
 }
 
-/// The DDS of a picture and how many sizes it holds.
-fn png_file_to_dds(path: &Path) -> Result<(Vec<u8>, u8)> {
+/// The DDS of a picture and the format byte to write in its TPF.
+fn png_file_to_dds(
+    path: &Path,
+    dir: &Path,
+    original: Option<&Original>,
+    encoding: u8,
+    format: u8,
+) -> Result<(Vec<u8>, u8)> {
     let file = File::open(path).with_context(|| format!("open PNG {}", path.display()))?;
     let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
@@ -527,7 +550,10 @@ fn png_file_to_dds(path: &Path) -> Result<(Vec<u8>, u8)> {
     let info = reader.next_frame(&mut buf)?;
     let raw = &buf[..info.buffer_size()];
     let rgba: Vec<u8> = match info.color_type {
-        png::ColorType::Rgba => raw.to_vec(),
+        png::ColorType::Rgba => {
+            buf.truncate(info.buffer_size());
+            buf
+        }
         png::ColorType::Rgb => raw
             .as_chunks::<3>()
             .0
@@ -543,9 +569,14 @@ fn png_file_to_dds(path: &Path) -> Result<(Vec<u8>, u8)> {
             .collect(),
         other => bail!("unsupported PNG color type {other:?}"),
     };
-    let dds = rgba_to_dds(info.width, info.height, &rgba)?;
-    let mipmaps = dds_info(&dds).map_or(1, |i| i.mipmaps as u8);
-    Ok((dds, mipmaps))
+    if let Some(original) = original {
+        let path = inside(dir, &original.path)?;
+        let dds =
+            fs::read(&path).with_context(|| format!("read original DDS {}", path.display()))?;
+        Ok((encode_like(&dds, info.width, info.height, &rgba)?, format))
+    } else {
+        encode_for_tpf(encoding, format, info.width, info.height, &rgba)
+    }
 }
 
 fn pack_converted_file(path: &Path, options: &PackOptions) -> Result<PackReport> {

@@ -87,6 +87,54 @@ pub fn encode_like(original_dds: &[u8], width: u32, height: u32, rgba: &[u8]) ->
     Ok(out)
 }
 
+/// A complete DDS and its TPF format byte when a foreign manifest has no
+/// original DDS. Newer packs use UTF-16 names, older ones use Shift JIS.
+pub fn encode_for_tpf(
+    encoding: u8,
+    format: u8,
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+) -> Result<(Vec<u8>, u8)> {
+    let (bc, byte) = match format {
+        36 | 38 => (Bc::Bc7, 38),
+        106 | 107 => (Bc::Bc7, format),
+        102..=108 => (Bc::Bc7, 102),
+        _ if encoding == 1 => (Bc::Bc7, 102),
+        _ if rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 255) => (Bc::Bc3, 5),
+        _ => (Bc::Bc1, 0),
+    };
+    let mut out = vec![0; 128];
+    out[..4].copy_from_slice(b"DDS ");
+    for (offset, value) in [(4, 124u32), (8, 0x81007), (76, 32), (80, 4), (108, 0x1000)] {
+        out[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    out[84..88].copy_from_slice(match bc {
+        Bc::Bc1 => b"DXT1",
+        Bc::Bc3 => b"DXT5",
+        _ => b"DX10",
+    });
+    if bc == Bc::Bc7 {
+        // BC7_UNORM, TEXTURE2D, no flags, one surface, unknown alpha mode.
+        for value in [98u32, 3, 0, 1, 0] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+    }
+    write_levels(
+        &mut out,
+        width,
+        height,
+        rgba,
+        u32::MAX,
+        Layout {
+            format: Some(bc),
+            filter: Filter::Color,
+            bgra: false,
+        },
+    )?;
+    Ok((out, byte))
+}
+
 #[derive(Clone, Copy)]
 enum Filter {
     Color,
@@ -255,6 +303,7 @@ fn half(pixels: &[u8], width: usize, height: usize, filter: Filter) -> Vec<u8> {
             // Include the last column and row even when a side is odd.
             let mut sum = [0.; 3];
             let mut alpha = 0.;
+            let mut weight = 0.;
             let mut n = 0.;
             for sy in y * height / h..(y + 1) * height / h {
                 for sx in x * width / w..(x + 1) * width / w {
@@ -264,6 +313,10 @@ fn half(pixels: &[u8], width: usize, height: usize, filter: Filter) -> Vec<u8> {
                     n += 1.;
                     match filter {
                         Filter::Color => {
+                            // Games also store other things than opacity in
+                            // alpha, so the colour stays where it's zero.
+                            let a = a.max(0.01);
+                            weight += a;
                             for (s, c) in sum.iter_mut().zip([r, g, b]) {
                                 *s += linear[c as usize] * a;
                             }
@@ -284,7 +337,7 @@ fn half(pixels: &[u8], width: usize, height: usize, filter: Filter) -> Vec<u8> {
                 }
             }
             let rgb = match filter {
-                Filter::Color => sum.map(|v| srgb(v / alpha.max(1.))),
+                Filter::Color => sum.map(|v| srgb(v / weight)),
                 Filter::Scalar => [(sum[0] / n).round() as u8, 0, 0],
                 Filter::NormalXY | Filter::NormalXYZ => {
                     let length = sum
@@ -417,6 +470,8 @@ mod tests {
     fn filters_in_linear_light_and_normalizes_vectors() {
         let rgba = [[0, 0, 0, 255], [255, 255, 255, 255], [255, 0, 0, 0]].concat();
         assert_eq!(half(&rgba, 3, 1, Filter::Color), [188, 188, 188, 170]);
+        let hidden = [90, 120, 200, 0].repeat(4);
+        assert_eq!(half(&hidden, 2, 2, Filter::Color), [90, 120, 200, 0]);
         let normals = [[255, 128, 0, 255], [128, 128, 0, 255]].concat();
         let small = half(&normals, 1, 2, Filter::NormalXY);
         assert!(small[0].abs_diff(218) <= 1 && small[2].abs_diff(218) <= 1);
