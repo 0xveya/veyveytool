@@ -10,10 +10,11 @@ since your build.
 
 - A small code in the corner of the game says which practice changes are on and
   which viewers are in view, in the background or minimized. Paste it into
-  Ctrl+K or run `veyveytool decode` with it to read it from a screenshot. The
-  Overlay window of the panel can show the whole list instead. The code stays
-  while something is on, also when you close the app or switch it on with a
-  command or hotkey while the app isn't open.
+  Ctrl+K or run `veyveytool decode` with it to read it from a screenshot; it
+  doesn't matter if you mix up I, l and 1 or O and 0. The Overlay window of the
+  panel can show the whole list instead. The code stays while something is on,
+  also when you close the app or switch it on with a command or hotkey while
+  the app isn't open.
 - The panel in the game is a window for each kind of thing now, which you can
   drag, fold and scroll. Arrange in its Overlay window moves and scales all of
   it, and what stays on the screen. It also works with a pad or the keyboard

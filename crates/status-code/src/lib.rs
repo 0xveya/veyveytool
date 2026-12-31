@@ -240,11 +240,44 @@ impl Status {
     }
 }
 
+/// Letters that look the same in a screenshot.
+const ALIKE: [&str; 2] = ["Il1", "O0"];
+/// More ways to read a code aren't tried. The checksum tells them apart.
+const MOST_WAYS: usize = 1 << 14;
+
+/// Reads a code, also when someone who copied it by eye took one letter for
+/// another that looks the same.
 pub fn decode(code: &str) -> Result<(&'static str, Status), &'static str> {
     let code = code
         .trim()
         .strip_prefix(PREFIX)
         .ok_or("Unsupported status version")?;
+    let read = decode_exactly(code);
+    if read.is_ok() || code.len() > 50 {
+        return read;
+    }
+    let alike = |c: char| ALIKE.into_iter().find(|group| group.contains(c));
+    let unsure: Vec<_> = (code.char_indices())
+        .filter_map(|(at, c)| Some((at, alike(c)?)))
+        .collect();
+    let ways = (unsure.iter()).try_fold(1usize, |ways, (_, group)| {
+        (ways.checked_mul(group.len())).filter(|ways| *ways <= MOST_WAYS)
+    });
+    let mut other = code.to_owned();
+    for mut way in 0..ways.unwrap_or(0) {
+        for (at, group) in &unsure {
+            let nth = way % group.len();
+            other.replace_range(*at..at + 1, &group[nth..=nth]);
+            way /= group.len();
+        }
+        if let Ok(read) = decode_exactly(&other) {
+            return Ok(read);
+        }
+    }
+    read
+}
+
+fn decode_exactly(code: &str) -> Result<(&'static str, Status), &'static str> {
     if !(7..=50).contains(&code.len()) {
         return Err("Invalid status length");
     }
@@ -289,6 +322,16 @@ mod tests {
         assert_eq!(code, "V1-BEHDgJxHEw");
         assert_eq!(decode(&code), Ok(("elden-ring", s)));
         assert!(decode(&code.replace("V1-B", "V1-A")).is_err());
+    }
+    #[test]
+    fn letters_that_look_the_same_are_told_apart() {
+        let read = decode("V1-ADhBe8DDxsmI8BQu").unwrap();
+        assert_eq!(decode("V1-ADhBe8DDxsml8BQu").unwrap(), read);
+        assert_eq!(decode("V1-ADhBe8DDxsm18BQu").unwrap(), read);
+        assert!(decode("V1-ADhBe8DDxsmJ8BQu").is_err());
+        // Too many to try, and nothing that ends in the middle of a letter.
+        assert!(decode(&format!("V1-{}", "I".repeat(50))).is_err());
+        assert!(decode("V1-IIIIIIIé").is_err());
     }
     #[test]
     fn dense_codes_are_bounded() {

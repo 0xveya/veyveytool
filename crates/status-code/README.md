@@ -11,8 +11,9 @@ When the same pane appears twice, the most visible copy wins.
 
 V1 records active commands and viewer states. It contains no player or save
 data, and no history. A speed flag means the value differed from normal,
-without encoding the multiplier. The checksum catches copying mistakes.
-It cannot prove that a screenshot or a program is genuine.
+without encoding the multiplier. The checksum catches copying mistakes,
+and tells apart letters that look the same (I, l and 1, O and 0), so either
+can be typed. It cannot prove that a screenshot or a program is genuine.
 
 After `V1-` comes unpadded URL-safe Base64. Byte zero indexes `GAMES` in
 [src/lib.rs](src/lib.rs). The next bytes are the active IDs in ascending order.
