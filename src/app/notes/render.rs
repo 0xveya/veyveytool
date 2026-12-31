@@ -11,6 +11,12 @@ use std::sync::Arc;
 use veyveytool_core::maps::links::Target;
 use veyveytool_note_files::preview::{self, Object, Preview};
 
+pub(super) struct Toggle {
+    after: u64,
+    at: usize,
+    old: u8,
+}
+
 pub(super) struct Document {
     text: SharedString,
     markdown: SharedString,
@@ -176,14 +182,72 @@ impl Desktop {
                 refs.render_links(cards, node.source_range().map_or(0, |r| r.start), true, cx)
             })
             .parser_revision(doc.revision);
-        gpui::component::text::TextView::markdown(
+        let source = doc.text.clone();
+        let offsets = doc.preview.clone();
+        let target = state.downgrade();
+        let desktop = cx.weak_entity();
+        let read = self.persistence.note_mode == saver::NoteMode::Read;
+        let focus = editor.read_focus.clone();
+        let view = gpui::component::text::TextView::markdown(
             SharedString::from(format!("note-preview-{id:?}")),
             doc.markdown.clone(),
         )
         .markdown_extensions(extensions)
+        .on_task_toggle(move |event, window, cx| {
+            let Some(state) = target.upgrade().filter(|s| s.read(cx).value() == source) else {
+                return;
+            };
+            let Some(at) = offsets.task(&source, event.marker_range(), event.checked()) else {
+                return;
+            };
+            let _ = desktop.update(cx, |this, cx| {
+                let mark = if event.checked() { "x" } else { " " };
+                this.change_note(&state, at..at + 1, mark.into(), window, cx);
+                if read && let Some(editor) = this.notes.editors.get_mut(&id) {
+                    editor.toggles.push(Toggle {
+                        after: veyveytool_notes::content_hash(state.read(cx).value().as_bytes()),
+                        at,
+                        old: source.as_bytes()[at],
+                    });
+                    window.focus(&editor.read_focus, cx);
+                } else {
+                    state.update(cx, |state, cx| state.focus(window, cx));
+                }
+            });
+        })
         // Even a nested or reference-style image must never use GPUI's URI loader.
-        .image_source(|_| ImageSource::Custom(Arc::new(|_, _| None)))
-        .into_any_element()
+        .image_source(|_| ImageSource::Custom(Arc::new(|_, _| None)));
+        if !read {
+            return view.into_any_element();
+        }
+        // In Read there is no text area in the dispatch tree for Ctrl+Z.
+        div()
+            .track_focus(&focus)
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                let key = &event.keystroke;
+                if key.key != "z"
+                    || !key.modifiers.control
+                    || key.modifiers.shift
+                    || key.modifiers.alt
+                {
+                    return;
+                }
+                let Some(editor) = this.notes.editors.get_mut(&id) else {
+                    return;
+                };
+                if let Some(Toggle { at, old, after }) = editor.toggles.pop()
+                    && let Some(state) = editor.state.upgrade()
+                {
+                    if veyveytool_notes::content_hash(state.read(cx).value().as_bytes()) != after {
+                        editor.toggles.clear();
+                        return;
+                    }
+                    this.change_note(&state, at..at + 1, char::from(old).to_string(), window, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .child(view)
+            .into_any_element()
     }
 
     pub(in crate::app) fn compact_note(
