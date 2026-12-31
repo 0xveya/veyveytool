@@ -8845,6 +8845,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-mods"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "dirs 6.0.0",
+ "flate2",
+ "serde",
+ "tempfile",
+ "toml 0.8.23",
+ "veyveytool-formats",
+ "veyveytool-launch",
+ "veyveytool-params",
+ "walkdir",
+]
+
+[[package]]
 name = "veyveytool-morpheme"
 version = "0.1.0"
 dependencies = [

@@ -140,6 +140,7 @@ members = [
     "crates/notes",
     "crates/labels",
     "crates/launch",
+    "crates/mods",
     "crates/names",
     "crates/havok",
     "crates/flver",

@@ -1,0 +1,24 @@
+[package]
+name = "veyveytool-mods"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Mod folder discovery, clash and regulation checks, zip unpacking, and runtime mod hosting for FromSoftware games"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+dirs = "6"
+flate2 = "1"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+veyveytool-formats = { path = "../formats", default-features = false, features = ["zstd"] }
+veyveytool-launch = { path = "../launch" }
+veyveytool-params = { path = "../params", default-features = false }
+walkdir = "2"
+
+[dev-dependencies]
+tempfile = "3"

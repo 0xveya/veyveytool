@@ -83,6 +83,24 @@ pub struct SteamDiscovery {
 }
 
 impl SteamDiscovery {
+    /// Whether Steam is in offline mode, for the account used last. Read anew
+    /// each time, as the player can change it at any moment.
+    pub fn is_offline(&self) -> bool {
+        let Some(root) = &self.steam_root else {
+            return false;
+        };
+        let Ok(text) = std::fs::read_to_string(root.join("config/loginusers.vdf")) else {
+            return false;
+        };
+        let doc = vdf::parse(&text);
+        let users = doc.get("users").and_then(vdf::Value::as_table);
+        let last = users.unwrap_or_default().iter().max_by_key(|(_, user)| {
+            let time = user.get("timestamp").and_then(vdf::Value::as_str);
+            time.and_then(|time| time.parse::<u64>().ok())
+        });
+        last.and_then(|(_, user)| user.get("WantsOfflineMode")?.as_str()) == Some("1")
+    }
+
     /// Resolve which Proton version to use for `game`, given an optional
     /// user-selected tool id. Returns `None` if no Proton is installed or if an
     /// explicit choice is missing.
@@ -829,6 +847,26 @@ pub fn is_steam_running() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_the_offline_mode_of_the_last_account() {
+        let tmp = tempfile::tempdir().unwrap();
+        let steam = SteamDiscovery {
+            steam_root: Some(tmp.path().into()),
+            ..SteamDiscovery::default()
+        };
+        assert!(!steam.is_offline());
+        std::fs::create_dir(tmp.path().join("config")).unwrap();
+        for (new, old, expected) in [("1", "0", true), ("0", "1", false)] {
+            let users = format!(
+                r#""users" {{
+                "1" {{ "WantsOfflineMode" "{old}" "timestamp" "100" }}
+                "2" {{ "WantsOfflineMode" "{new}" "timestamp" "200" }} }}"#
+            );
+            std::fs::write(tmp.path().join("config/loginusers.vdf"), users).unwrap();
+            assert_eq!(steam.is_offline(), expected);
+        }
+    }
 
     #[test]
     fn discovers_games_protons_runtimes_and_launch_options() -> anyhow::Result<()> {
