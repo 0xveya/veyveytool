@@ -8,8 +8,8 @@ const ER_KEY: [u8; 32] = [
 ];
 
 /// Decrypt a regulation (IV in the first 16 bytes, AES-256-CBC, no padding)
-/// and undo its DCX compression.
-pub fn decrypt_regulation(data: &[u8], layout: Layout) -> Result<Vec<u8>> {
+/// without decompressing its inner DCX layer.
+pub fn decrypt_regulation_raw(data: &[u8], layout: Layout) -> Result<Vec<u8>> {
     let key = match layout {
         Layout::Ds3 => DS3_KEY,
         Layout::Er => &ER_KEY,
@@ -24,6 +24,13 @@ pub fn decrypt_regulation(data: &[u8], layout: Layout) -> Result<Vec<u8>> {
     cbc::Decryptor::<Aes256>::new(key.into(), iv.into())
         .decrypt_padded_mut::<NoPadding>(&mut plain)
         .map_err(|_| anyhow!("regulation size is not a multiple of 16"))?;
+    Ok(plain)
+}
+
+/// Decrypt a regulation (IV in the first 16 bytes, AES-256-CBC, no padding)
+/// and undo its DCX compression.
+pub fn decrypt_regulation(data: &[u8], layout: Layout) -> Result<Vec<u8>> {
+    let plain = decrypt_regulation_raw(data, layout)?;
     if plain.starts_with(b"DCX") {
         dcx::decompress(&plain)
     } else {

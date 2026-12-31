@@ -213,7 +213,7 @@ pub mod paramdef;
 mod regulation;
 pub mod table;
 pub mod text;
-pub use regulation::{decrypt_regulation, encrypt_regulation};
+pub use regulation::{decrypt_regulation, decrypt_regulation_raw, encrypt_regulation};
 
 /// How a child bullet comes from its parent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

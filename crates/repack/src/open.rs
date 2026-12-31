@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use veyveytool_formats::{bnd, dcx, fmg};
 use veyveytool_params::paramdef::ParamDefSet;
 use veyveytool_params::table::ParamTable;
-use veyveytool_params::{Layout, decrypt_regulation, text as param_text};
+use veyveytool_params::{Layout, decrypt_regulation_raw, text as param_text};
 use veyveytool_textures::{decode_dds, read_tpf_full};
 
 /// How textures (`.tpf` / `.dds`) are written on extraction.
@@ -131,10 +131,16 @@ pub struct OpenReport {
     pub cancelled: bool,
 }
 
+fn is_zero_usize(v: &usize) -> bool {
+    *v == 0
+}
+
 #[derive(Serialize, Deserialize)]
 pub(crate) struct FmgJson {
     pub version: u8,
     pub big_endian: bool,
+    #[serde(default, skip_serializing_if = "is_zero_usize")]
+    pub trailing_zeros: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dcx: Option<DcxMeta>,
     pub entries: Vec<FmgEntryJson>,
@@ -171,8 +177,11 @@ pub(crate) fn ensure_dir_in(root: &Path, dir: &Path) -> Result<()> {
             "unsafe output path component"
         );
         cur.push(comp);
-        if !cur.try_exists()? {
-            fs::create_dir(&cur)?;
+        if !cur.try_exists()?
+            && let Err(e) = fs::create_dir(&cur)
+            && e.kind() != std::io::ErrorKind::AlreadyExists
+        {
+            return Err(e.into());
         }
         ensure!(!cur.is_symlink(), "refusing symlink {}", cur.display());
     }
@@ -528,7 +537,7 @@ fn open_regulation(
     for &b in iv {
         iv_hex.push_str(&format!("{b:02x}"));
     }
-    let dec = decrypt_regulation(data, layout)?;
+    let dec = decrypt_regulation_raw(data, layout)?;
     let inner_dcx = dcx::inspect(&dec)?;
     let binder = bnd::read_full(&dec)?;
     let reg = Some((layout, iv_hex));
@@ -713,7 +722,7 @@ fn write_binder_entry(
         if ext == "fmg" && options.text == TextFormat::Json {
             let dcx_hdr = dcx::inspect(payload)?;
             let sub = open_fmg_leaf(plain, dcx_hdr, &peek, parent_dir, options)?;
-            let out_rel = rel.with_added_extension("json");
+            let out_rel = rel.with_file_name(plain).with_added_extension("json");
             return Ok((out_rel, sub));
         }
         if ext == "param" && options.params != ParamFormat::Raw {
@@ -723,18 +732,18 @@ fn write_binder_entry(
                 ParamFormat::Toml => "toml",
                 ParamFormat::Raw => unreachable!(),
             };
-            let out_rel = rel.with_added_extension(suffix);
+            let out_rel = rel.with_file_name(plain).with_added_extension(suffix);
             return Ok((out_rel, sub));
         }
         if options.scripts == ScriptFormat::Lua && peek.starts_with(b"\x1bLua\x50") {
             let sub = open_lua_leaf(plain, &peek, parent_dir, options)?;
-            return Ok((rel.to_path_buf(), sub));
+            return Ok((rel.with_file_name(plain), sub));
         }
         if options.scripts == ScriptFormat::Lua
             && (peek.starts_with(b"fSSL") || peek.starts_with(b"fsSL"))
         {
             let sub = open_esd_leaf(plain, &peek, parent_dir, options)?;
-            let out_rel = rel.with_added_extension("lua");
+            let out_rel = rel.with_file_name(plain).with_added_extension("lua");
             return Ok((out_rel, sub));
         }
     }
@@ -813,7 +822,7 @@ fn open_tpf(
                     disk_path: rel.to_string_lossy().replace('\\', "/"),
                     format: tex.format,
                     tex_type: tex.tex_type,
-                    mipmaps: tex.mipmaps,
+                    mipmaps: Some(tex.mipmaps),
                     flags1: tex.flags1,
                     float_struct: tex.float_struct.as_ref().map(FloatStructJson::from),
                 },
@@ -850,6 +859,7 @@ fn open_tpf(
         platform: tpf.platform,
         flag2: tpf.flag2,
         encoding: tpf.encoding,
+        pre_data_pad: tpf.pre_data_pad,
         textures: manifest_textures,
     };
     let manifest_bytes = serde_json::to_vec_pretty(&manifest)?;
@@ -896,6 +906,7 @@ fn open_fmg_leaf(
     let doc = FmgJson {
         version: parsed.version,
         big_endian: parsed.big_endian,
+        trailing_zeros: parsed.trailing_zeros,
         dcx: dcx_hdr.as_ref().map(DcxMeta::from),
         entries: parsed
             .entries

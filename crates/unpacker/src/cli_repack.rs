@@ -544,6 +544,7 @@ mod tests {
                 extended: 0,
                 unk0f: 0,
                 unk18: 0,
+                data_alignment: 16,
             },
             entries: vec![BinderEntryFull {
                 id: 10,

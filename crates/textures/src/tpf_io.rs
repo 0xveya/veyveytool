@@ -29,6 +29,9 @@ pub struct Tpf {
     pub platform: u8,
     pub flag2: u8,
     pub encoding: u8,
+    /// Zero-padding gap between the names table and the first texture's data
+    /// (e.g. DSR TPFs reserve `16 * count` zero bytes here; DS2/DS3/ER use `0`).
+    pub pre_data_pad: usize,
     pub textures: Vec<TpfTexture>,
 }
 
@@ -54,6 +57,8 @@ pub fn read_tpf_full(data: &[u8]) -> Result<Tpf> {
 
     let mut at = 0x10;
     let mut textures = Vec::with_capacity(count);
+    let mut names_end = 0usize;
+    let mut first_data_off = usize::MAX;
     let budget = Budget::new(dcx::MAX_DECOMPRESSED);
     for _ in 0..count {
         let offset = r.u32_at(at)? as usize;
@@ -78,11 +83,21 @@ pub fn read_tpf_full(data: &[u8]) -> Result<Tpf> {
         } else {
             None
         };
-        let name = if encoding == 1 {
-            r.utf16_at(name_at)?
+        let (name, name_bytes) = if encoding == 1 {
+            let s = r.utf16_at(name_at)?;
+            let len = (s.encode_utf16().count() + 1) * 2;
+            (s, len)
         } else {
-            r.sjis_at(name_at)?
+            let raw_name = r.cstr_bytes_at(name_at)?;
+            (
+                veyveytool_formats::reader::shift_jis(raw_name),
+                raw_name.len() + 1,
+            )
         };
+        names_end = names_end.max(name_at + name_bytes);
+        if size > 0 {
+            first_data_off = first_data_off.min(offset);
+        }
         let slice = r.slice(offset, size)?;
         budget.take(name.len() + slice.len())?;
         textures.push(TpfTexture {
@@ -95,20 +110,22 @@ pub fn read_tpf_full(data: &[u8]) -> Result<Tpf> {
             data: slice.to_vec(),
         });
     }
+    let pre_data_pad = if first_data_off != usize::MAX
+        && first_data_off >= names_end
+        && raw[names_end..first_data_off].iter().all(|&b| b == 0)
+    {
+        first_data_off - names_end
+    } else {
+        0
+    };
 
     Ok(Tpf {
         platform,
         flag2,
         encoding,
+        pre_data_pad,
         textures,
     })
-}
-
-fn pad4(buf: &mut Vec<u8>) {
-    let rem = buf.len() % 4;
-    if rem != 0 {
-        buf.resize(buf.len() + (4 - rem), 0);
-    }
 }
 
 /// Serialize a PC [`Tpf`] back into uncompressed binary bytes.
@@ -142,16 +159,11 @@ pub fn write_tpf(tpf: &Tpf) -> Result<Vec<u8>> {
         }
     }
 
-    let mut pre_data_len = headers_len + names_buf.len();
-    let rem = pre_data_len % 4;
-    if rem != 0 {
-        pre_data_len += 4 - rem;
-    }
+    let pre_data_len = headers_len + names_buf.len() + tpf.pre_data_pad;
 
     let mut data_buf = Vec::new();
     let mut data_offsets = Vec::with_capacity(tpf.textures.len());
     for tex in &tpf.textures {
-        pad4(&mut data_buf);
         data_offsets.push((pre_data_len + data_buf.len()) as u32);
         data_buf.extend_from_slice(&tex.data);
     }
@@ -185,7 +197,9 @@ pub fn write_tpf(tpf: &Tpf) -> Result<Vec<u8>> {
     }
 
     out.extend_from_slice(&names_buf);
-    pad4(&mut out);
+    if tpf.pre_data_pad > 0 {
+        out.resize(out.len() + tpf.pre_data_pad, 0);
+    }
     out.extend_from_slice(&data_buf);
     Ok(out)
 }
@@ -289,6 +303,7 @@ mod tests {
             platform: 0,
             flag2: 3,
             encoding: 1,
+            pre_data_pad: 0,
             textures: vec![
                 TpfTexture {
                     name: "tex_a".into(),

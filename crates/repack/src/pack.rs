@@ -284,9 +284,10 @@ fn pack_dir(dir: &Path, options: &PackOptions) -> Result<PackReport> {
             platform,
             flag2,
             encoding,
+            pre_data_pad,
             textures,
         } => {
-            let raw = build_tpf_bytes(dir, platform, flag2, encoding, &textures)?;
+            let raw = build_tpf_bytes(dir, platform, flag2, encoding, pre_data_pad, &textures)?;
             let packed = maybe_compress(&raw, dcx_meta.as_ref(), &filename, &mut fallbacks)?;
             let target = out_dir.join(&filename);
             let bytes = write_target_safely(&target, &packed, options)?;
@@ -343,9 +344,10 @@ fn pack_dir_to_bytes(
             platform,
             flag2,
             encoding,
+            pre_data_pad,
             textures,
         } => {
-            let raw = build_tpf_bytes(dir, platform, flag2, encoding, &textures)?;
+            let raw = build_tpf_bytes(dir, platform, flag2, encoding, pre_data_pad, &textures)?;
             maybe_compress(&raw, dcx_meta.as_ref(), &filename, fallbacks)
         }
         Manifest::Dcx {
@@ -421,6 +423,7 @@ fn build_tpf_bytes(
     platform: u8,
     flag2: u8,
     encoding: u8,
+    pre_data_pad: usize,
     textures_json: &[TpfEntryJson],
 ) -> Result<Vec<u8>> {
     let mut textures = Vec::with_capacity(textures_json.len());
@@ -431,10 +434,9 @@ fn build_tpf_bytes(
             (dds, 10u8, 1u8)
         } else if path.is_file() {
             let dds = fs::read(&path).with_context(|| format!("read {}", path.display()))?;
-            let mips = if tj.mipmaps == 0 {
-                dds_info(&dds).map_or(1, |i| i.mipmaps as u8)
-            } else {
-                tj.mipmaps
+            let mips = match tj.mipmaps {
+                Some(m) => m,
+                None => dds_info(&dds).map_or(1, |i| i.mipmaps as u8),
             };
             (dds, tj.format, mips)
         } else {
@@ -460,6 +462,7 @@ fn build_tpf_bytes(
         platform,
         flag2,
         encoding,
+        pre_data_pad,
         textures,
     })
 }
@@ -535,6 +538,7 @@ fn pack_fmg_json_bytes(path: &Path, fallbacks: &mut Vec<String>) -> Result<(Vec<
     let parsed = fmg::Fmg {
         version: doc.version,
         big_endian: doc.big_endian,
+        trailing_zeros: doc.trailing_zeros,
         entries: doc
             .entries
             .into_iter()

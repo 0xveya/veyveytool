@@ -58,6 +58,14 @@ impl DcxMeta {
     }
 }
 
+fn default_alignment() -> usize {
+    16
+}
+
+fn is_zero_usize(v: &usize) -> bool {
+    *v == 0
+}
+
 /// Binder header fields stored in a manifest.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BinderMetaJson {
@@ -78,6 +86,8 @@ pub struct BinderMetaJson {
     pub unk0f: u8,
     #[serde(default)]
     pub unk18: i32,
+    #[serde(default = "default_alignment")]
+    pub data_alignment: usize,
 }
 
 impl From<&BinderMeta> for BinderMetaJson {
@@ -100,6 +110,7 @@ impl From<&BinderMeta> for BinderMetaJson {
             extended: m.extended,
             unk0f: m.unk0f,
             unk18: m.unk18,
+            data_alignment: m.data_alignment,
         }
     }
 }
@@ -125,6 +136,7 @@ impl BinderMetaJson {
             extended: self.extended,
             unk0f: self.unk0f,
             unk18: self.unk18,
+            data_alignment: self.data_alignment.max(16),
         })
     }
 }
@@ -175,7 +187,10 @@ pub struct TpfEntryJson {
     pub disk_path: String,
     pub format: u8,
     pub tex_type: u8,
-    pub mipmaps: u8,
+    /// Original TPF header mipmap count (`None` for Yabber/WitchyBND XMLs,
+    /// which omit it and infer from the DDS header on repack).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mipmaps: Option<u8>,
     pub flags1: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub float_struct: Option<FloatStructJson>,
@@ -210,6 +225,8 @@ pub enum Manifest {
         platform: u8,
         flag2: u8,
         encoding: u8,
+        #[serde(default, skip_serializing_if = "is_zero_usize")]
+        pre_data_pad: usize,
         textures: Vec<TpfEntryJson>,
     },
     Dcx {
@@ -345,15 +362,91 @@ fn parse_foreign_xml(xml: &str, manifest_name: &str) -> Result<Manifest> {
     }
 }
 
+fn parse_i32_auto(s: &str) -> Result<i32> {
+    let s = s.trim();
+    if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        Ok(u32::from_str_radix(hex, 16)? as i32)
+    } else {
+        Ok(s.parse::<i32>()?)
+    }
+}
+
+fn parse_binder_format(s: &str, bit_big_endian: bool) -> Result<u8> {
+    let s = s.trim();
+    if s.starts_with("0x") || s.starts_with("0X") || s.chars().all(|c| c.is_ascii_digit()) {
+        return parse_u8_auto(s);
+    }
+    let mut logical = 0u8;
+    for part in s.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        match part.to_ascii_lowercase().as_str() {
+            "none" => {}
+            "bigendian" => logical |= 0x01,
+            "ids" => logical |= 0x02,
+            "names1" => logical |= 0x04,
+            "names2" => logical |= 0x08,
+            "longoffsets" => logical |= 0x10,
+            "compression" => logical |= 0x20,
+            "flag6" => logical |= 0x40,
+            "flag7" => logical |= 0x80,
+            _ => return parse_u8_auto(s),
+        }
+    }
+    Ok(BinderMeta::encode_format(logical, bit_big_endian))
+}
+
+fn parse_entry_flags(s: &str, bit_big_endian: bool) -> Result<u8> {
+    let s = s.trim();
+    if s.starts_with("0x") || s.starts_with("0X") || s.chars().all(|c| c.is_ascii_digit()) {
+        let raw = parse_u8_auto(s)?;
+        return Ok(if bit_big_endian {
+            raw
+        } else {
+            raw.reverse_bits()
+        });
+    }
+    let mut logical = 0u8;
+    for part in s.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        match part.to_ascii_lowercase().as_str() {
+            "none" => {}
+            "compressed" => logical |= 0x01,
+            "flag1" => logical |= 0x02,
+            "flag2" => logical |= 0x04,
+            "flag3" => logical |= 0x08,
+            "flag4" => logical |= 0x10,
+            "flag5" => logical |= 0x20,
+            "flag6" => logical |= 0x40,
+            "flag7" => logical |= 0x80,
+            _ => {
+                let raw = parse_u8_auto(s)?;
+                return Ok(if bit_big_endian {
+                    raw
+                } else {
+                    raw.reverse_bits()
+                });
+            }
+        }
+    }
+    Ok(logical)
+}
+
+fn child_node<'a>(node: roxmltree::Node<'a, 'a>, tag: &str) -> Option<roxmltree::Node<'a, 'a>> {
+    node.children()
+        .find(|n| n.is_element() && n.tag_name().name().eq_ignore_ascii_case(tag))
+}
+
 fn parse_foreign_binder(root: roxmltree::Node<'_, '_>, tag: &str) -> Result<Manifest> {
     let is_split = matches!(tag, "bxf3" | "bxf4");
+    let bhd_node = child_node(root, "bhd");
+    let bdt_node = child_node(root, "bdt");
     let filename = child_text(root, "bhd_filename")
+        .or_else(|| bhd_node.and_then(|n| child_text(n, "filename")))
         .or_else(|| child_text(root, "filename"))
         .context("missing <filename>")?
         .to_owned();
     let bdt_filename = if is_split {
         Some(
             child_text(root, "bdt_filename")
+                .or_else(|| bdt_node.and_then(|n| child_text(n, "filename")))
                 .map(str::to_owned)
                 .unwrap_or_else(|| sibling_bdt_name(&filename)),
         )
@@ -363,18 +456,39 @@ fn parse_foreign_binder(root: roxmltree::Node<'_, '_>, tag: &str) -> Result<Mani
     let dcx = parse_xml_dcx(root)?;
     let version = child_text(root, "timestamp")
         .or_else(|| child_text(root, "version"))
+        .or_else(|| bhd_node.and_then(|n| child_text(n, "timestamp")))
+        .or_else(|| bhd_node.and_then(|n| child_text(n, "version")))
         .unwrap_or("07D7R6")
         .to_owned();
-    let big_endian = parse_bool(child_text(root, "bigendian"), false);
-    let bit_big_endian = parse_bool(child_text(root, "bitbigendian"), false);
+    let big_endian = parse_bool(
+        child_text(root, "bigendian").or_else(|| bhd_node.and_then(|n| child_text(n, "bigendian"))),
+        false,
+    );
+    let bit_big_endian = parse_bool(
+        child_text(root, "bitbigendian")
+            .or_else(|| child_text(root, "unk1"))
+            .or_else(|| bhd_node.and_then(|n| child_text(n, "bitbigendian"))),
+        false,
+    );
     let raw_format = child_text(root, "format")
-        .map(parse_u8_auto)
+        .or_else(|| bhd_node.and_then(|n| child_text(n, "format")))
+        .map(|s| parse_binder_format(s, bit_big_endian))
         .transpose()?
         .unwrap_or(0x74);
-    let unicode = parse_bool(child_text(root, "unicode"), tag.ends_with('4'));
-    let flag1 = parse_bool(child_text(root, "flag1"), false);
-    let flag2 = parse_bool(child_text(root, "flag2"), false);
+    let unicode = parse_bool(
+        child_text(root, "unicode").or_else(|| bhd_node.and_then(|n| child_text(n, "unicode"))),
+        tag.ends_with('4'),
+    );
+    let flag1 = parse_bool(
+        child_text(root, "flag1").or_else(|| bhd_node.and_then(|n| child_text(n, "flag1"))),
+        false,
+    );
+    let flag2 = parse_bool(
+        child_text(root, "flag2").or_else(|| bhd_node.and_then(|n| child_text(n, "flag2"))),
+        false,
+    );
     let extended = child_text(root, "extended")
+        .or_else(|| bhd_node.and_then(|n| child_text(n, "extended")))
         .map(parse_u8_auto)
         .transpose()?
         .unwrap_or(if tag == "bnd4" { 4 } else { 0 });
@@ -383,39 +497,41 @@ fn parse_foreign_binder(root: roxmltree::Node<'_, '_>, tag: &str) -> Result<Mani
         .transpose()?
         .unwrap_or(0);
     let unk18 = child_text(root, "unk18")
-        .and_then(|s| s.parse::<i32>().ok())
+        .or_else(|| child_text(root, "unk2"))
+        .map(parse_i32_auto)
+        .transpose()?
         .unwrap_or(0);
+    let binder_root = child_text(root, "root").unwrap_or("");
 
     let mut entries = Vec::new();
-    if let Some(files_node) = root
-        .children()
-        .find(|n| n.is_element() && n.tag_name().name().eq_ignore_ascii_case("files"))
-    {
+    if let Some(files_node) = child_node(root, "files") {
         for file_node in files_node
             .children()
             .filter(|n| n.is_element() && n.tag_name().name().eq_ignore_ascii_case("file"))
         {
-            let raw_flags = child_text(file_node, "flags")
-                .map(parse_u8_auto)
+            let flags = child_text(file_node, "flags")
+                .map(|s| parse_entry_flags(s, bit_big_endian))
                 .transpose()?
-                .unwrap_or(0x40);
-            // Yabber/WitchyBND store raw flags (e.g. 0x40 when bit_big_endian=false); decode to logical flags.
-            let flags = if bit_big_endian {
-                raw_flags
-            } else {
-                raw_flags.reverse_bits()
-            };
+                .unwrap_or(0x02);
             let id = child_text(file_node, "id")
                 .and_then(|s| s.parse::<i32>().ok())
                 .unwrap_or(-1);
-            let root_prefix = child_text(file_node, "root").unwrap_or("");
+            let file_root = child_text(file_node, "root").unwrap_or("");
             let rel_path = child_text(file_node, "path").unwrap_or("");
-            let full_name = if root_prefix.is_empty() {
-                rel_path.to_owned()
+            let full_name = if !file_root.is_empty() {
+                format!("{file_root}{rel_path}")
+            } else if !binder_root.is_empty() {
+                let sep = if binder_root.ends_with(['\\', '/']) || rel_path.starts_with(['\\', '/'])
+                {
+                    ""
+                } else {
+                    "\\"
+                };
+                format!("{binder_root}{sep}{rel_path}")
             } else {
-                format!("{root_prefix}{rel_path}")
+                rel_path.to_owned()
             };
-            let disk_path = rel_path.replace('\\', "/");
+            let disk_path = rel_path.trim_start_matches(['\\', '/']).replace('\\', "/");
             let inner_dcx = parse_xml_dcx(file_node)?;
             entries.push(BinderEntryJson {
                 id,
@@ -443,6 +559,7 @@ fn parse_foreign_binder(root: roxmltree::Node<'_, '_>, tag: &str) -> Result<Mani
             extended,
             unk0f,
             unk18,
+            data_alignment: 16,
         },
         entries,
     })
@@ -506,7 +623,7 @@ fn parse_foreign_tpf(root: roxmltree::Node<'_, '_>) -> Result<Manifest> {
                 disk_path: disk_name,
                 format,
                 tex_type: 0,
-                mipmaps: 0, // filled from DDS header when repacking
+                mipmaps: None, // filled from DDS header when repacking
                 flags1,
                 float_struct,
             });
@@ -518,6 +635,7 @@ fn parse_foreign_tpf(root: roxmltree::Node<'_, '_>) -> Result<Manifest> {
         platform: 0,
         flag2,
         encoding,
+        pre_data_pad: 0,
         textures,
     })
 }

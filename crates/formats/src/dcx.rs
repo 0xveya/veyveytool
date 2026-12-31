@@ -201,11 +201,22 @@ impl DcxHeader {
                 ..Self::dflt_ds1()
             }));
         }
-        if upper == "DARKSOULS1" || upper == "DARKSOULS2" || upper == "DCX_DFLT_10000_24_9" {
+        if upper == "DARKSOULS1"
+            || upper == "DARKSOULS2"
+            || upper == "DEMONSSOULS"
+            || upper == "DCX_DFLT_10000_24_9"
+        {
             return Ok(Some(Self::dflt_ds1()));
         }
-        if upper == "DARKSOULS3" || upper == "SEKIRODFLT" || upper == "DCX_DFLT_10000_44_9" {
+        if upper == "DARKSOULS3"
+            || upper == "BLOODBORNE"
+            || upper == "SEKIRODFLT"
+            || upper == "DCX_DFLT_10000_44_9"
+        {
             return Ok(Some(Self::dflt_ds3()));
+        }
+        if upper == "SEKIRO" || upper == "ELDENRING" {
+            return Ok(Some(Self::krak(6)));
         }
         if let Some(rest) = upper.strip_prefix("DCX_DFLT_") {
             let parts: Vec<&str> = rest.split('_').collect();

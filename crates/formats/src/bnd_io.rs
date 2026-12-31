@@ -48,6 +48,8 @@ pub struct BinderMeta {
     pub unk0f: u8,
     /// `BND3`/`BXF3` header field at `0x18`.
     pub unk18: i32,
+    /// Entry payload alignment in bytes (`16` for DS1/DS3/ER, `512` for DS2).
+    pub data_alignment: usize,
 }
 
 impl BinderMeta {
@@ -152,6 +154,7 @@ fn parse_v3(header: &[u8], body: &[u8], kind: BinderKind) -> Result<Binder> {
     let budget = Budget::new(dcx::MAX_DECOMPRESSED);
     let mut entries = Vec::with_capacity(count as usize);
 
+    let mut offsets = Vec::with_capacity(count as usize);
     for _ in 0..count {
         let flags = read_file_flags(r.u8()?, bit_big_endian);
         r.skip(3)?;
@@ -179,6 +182,7 @@ fn parse_v3(header: &[u8], body: &[u8], kind: BinderKind) -> Result<Binder> {
             .filter(|&e| e <= body.len())
             .ok_or_else(|| anyhow::anyhow!("binder entry out of bounds"))?;
         budget.take(name.len() + (end - start))?;
+        offsets.push((start, end - start));
         entries.push(BinderEntryFull {
             id,
             name,
@@ -187,6 +191,7 @@ fn parse_v3(header: &[u8], body: &[u8], kind: BinderKind) -> Result<Binder> {
             uncompressed_size,
         });
     }
+    let data_alignment = infer_alignment(&offsets, _headers_end.max(0) as usize, kind.is_split());
 
     Ok(Binder {
         meta: BinderMeta {
@@ -201,6 +206,7 @@ fn parse_v3(header: &[u8], body: &[u8], kind: BinderKind) -> Result<Binder> {
             extended: 0,
             unk0f,
             unk18,
+            data_alignment,
         },
         entries,
     })
@@ -243,6 +249,7 @@ fn parse_v4(header: &[u8], body: &[u8], kind: BinderKind) -> Result<Binder> {
     let budget = Budget::new(dcx::MAX_DECOMPRESSED);
     let mut entries = Vec::with_capacity(count as usize);
 
+    let mut offsets = Vec::with_capacity(count as usize);
     for _ in 0..count {
         let flags = read_file_flags(r.u8()?, bit_big_endian);
         r.skip(3 + 4)?;
@@ -273,6 +280,7 @@ fn parse_v4(header: &[u8], body: &[u8], kind: BinderKind) -> Result<Binder> {
             .filter(|&e| e <= body.len())
             .ok_or_else(|| anyhow::anyhow!("binder entry out of bounds"))?;
         budget.take(name.len() + (end - start))?;
+        offsets.push((start, end - start));
         entries.push(BinderEntryFull {
             id,
             name,
@@ -281,6 +289,7 @@ fn parse_v4(header: &[u8], body: &[u8], kind: BinderKind) -> Result<Binder> {
             uncompressed_size,
         });
     }
+    let data_alignment = infer_alignment(&offsets, _data_offset.max(0) as usize, kind.is_split());
 
     Ok(Binder {
         meta: BinderMeta {
@@ -295,9 +304,41 @@ fn parse_v4(header: &[u8], body: &[u8], kind: BinderKind) -> Result<Binder> {
             extended,
             unk0f: 0,
             unk18: 0,
+            data_alignment,
         },
         entries,
     })
+}
+
+fn infer_alignment(offsets: &[(usize, usize)], headers_end: usize, split: bool) -> usize {
+    let mut non_empty = offsets.iter().copied().filter(|&(_, len)| len > 0);
+    let Some((first_off, _)) = non_empty.next() else {
+        return 16;
+    };
+    let all_512 =
+        first_off.is_multiple_of(512) && non_empty.all(|(off, _)| off.is_multiple_of(512));
+    if all_512 {
+        if split && first_off >= 512 {
+            return 512;
+        }
+        if !split
+            && headers_end.next_multiple_of(16) != first_off
+            && headers_end.next_multiple_of(512) == first_off
+        {
+            return 512;
+        }
+        if !split
+            && offsets.windows(2).any(|w| {
+                let prev_end = w[0].0 + w[0].1;
+                w[1].1 > 0
+                    && prev_end.next_multiple_of(16) != w[1].0
+                    && prev_end.next_multiple_of(512) == w[1].0
+            })
+        {
+            return 512;
+        }
+    }
+    16
 }
 
 fn push_u32(out: &mut Vec<u8>, v: u32, be: bool) {
@@ -410,6 +451,8 @@ fn write_v3(binder: &Binder, split: bool) -> Result<(Vec<u8>, Vec<u8>)> {
     }
     let headers_end = names_start + names_buf.len();
 
+    let align = m.data_alignment.max(16);
+    let first_empty = binder.entries.first().is_some_and(|e| e.data.is_empty());
     let mut body = Vec::new();
     let mut data_offsets = Vec::with_capacity(count);
     let data_base = if split {
@@ -417,18 +460,19 @@ fn write_v3(binder: &Binder, split: bool) -> Result<(Vec<u8>, Vec<u8>)> {
         write_version(&mut body, &m.version);
         body.extend_from_slice(&[0; 4]);
         0usize
+    } else if first_empty {
+        headers_end
     } else {
-        let rem = headers_end % 16;
-        if rem == 0 {
-            headers_end
-        } else {
-            headers_end + (16 - rem)
-        }
+        headers_end.next_multiple_of(align)
     };
 
     for (i, e) in binder.entries.iter().enumerate() {
-        if i > 0 {
-            pad_to(&mut body, 16);
+        if !e.data.is_empty() && (i > 0 || (split && align > 16)) {
+            let abs = data_base + body.len();
+            let rem = abs % align;
+            if rem != 0 {
+                body.resize(body.len() + (align - rem), 0);
+            }
         }
         data_offsets.push((data_base + body.len()) as u64);
         body.extend_from_slice(&e.data);
@@ -475,8 +519,8 @@ fn write_v3(binder: &Binder, split: bool) -> Result<(Vec<u8>, Vec<u8>)> {
     if split {
         Ok((out, body))
     } else {
-        if !binder.entries.is_empty() {
-            pad_to(&mut out, 16);
+        if !binder.entries.is_empty() && !first_empty {
+            pad_to(&mut out, align);
         }
         out.extend_from_slice(&body);
         Ok((out, Vec::new()))
@@ -490,13 +534,16 @@ fn bnd4_path_hash(path: &str) -> u32 {
     if needs_slash {
         hash = hash.wrapping_mul(37).wrapping_add(u32::from(b'/'));
     }
-    for b in trimmed.bytes() {
-        let c = match b {
-            b'\\' => b'/',
-            b'A'..=b'Z' => b + 32,
+    for ch in trimmed.chars() {
+        let mapped = match ch {
+            '\\' => '/',
+            'A'..='Z' => ch.to_ascii_lowercase(),
             other => other,
         };
-        hash = hash.wrapping_mul(37).wrapping_add(u32::from(c));
+        let mut buf = [0u16; 2];
+        for &mut u in mapped.encode_utf16(&mut buf) {
+            hash = hash.wrapping_mul(37).wrapping_add(u32::from(u));
+        }
     }
     hash
 }
@@ -522,11 +569,8 @@ fn is_prime(n: u32) -> bool {
 }
 
 fn build_hash_table(entries: &[BinderEntryFull], table_offset: usize, be: bool) -> Vec<u8> {
-    let mut group_count = (entries.len() as u32) / 7;
-    if group_count < 1 {
-        group_count = 1;
-    }
-    while group_count > 1 && !is_prime(group_count) {
+    let mut group_count = (entries.len() as u32 / 7).max(2);
+    while !is_prime(group_count) {
         group_count += 1;
     }
     let mut buckets: Vec<Vec<(u32, i32)>> = vec![Vec::new(); group_count as usize];
@@ -534,13 +578,14 @@ fn build_hash_table(entries: &[BinderEntryFull], table_offset: usize, be: bool) 
         let h = bnd4_path_hash(&e.name);
         buckets[(h % group_count) as usize].push((h, idx as i32));
     }
-    let hashes_offset = table_offset + 0x18 + (group_count as usize) * 8;
-    let mut out = Vec::with_capacity(0x18 + (group_count as usize + entries.len()) * 8);
+    for bucket in &mut buckets {
+        bucket.sort_unstable_by_key(|&(h, idx)| (h, idx));
+    }
+    let hashes_offset = table_offset + 0x10 + (group_count as usize) * 8;
+    let mut out = Vec::with_capacity(0x10 + (group_count as usize + entries.len()) * 8);
     push_i64(&mut out, hashes_offset as i64, be);
     push_u32(&mut out, group_count, be);
-    // Hash table descriptor constants (0x10, 8, 8, 0) in byte order.
     out.extend_from_slice(&[0x10, 0x08, 0x08, 0x00]);
-    push_i64(&mut out, 0, be);
     let mut running = 0u32;
     for bucket in &buckets {
         push_u32(&mut out, bucket.len() as u32, be);
@@ -595,6 +640,8 @@ fn write_v4(binder: &Binder, split: bool) -> Result<(Vec<u8>, Vec<u8>)> {
         headers_end = hash_table_offset + hash_table.len();
     }
 
+    let align = m.data_alignment.max(16);
+    let first_empty = binder.entries.first().is_some_and(|e| e.data.is_empty());
     let mut body = Vec::new();
     let mut data_offsets = Vec::with_capacity(count);
     let data_base = if split {
@@ -611,18 +658,19 @@ fn write_v4(binder: &Binder, split: bool) -> Result<(Vec<u8>, Vec<u8>)> {
         push_i64(&mut body, 0, be);
         push_i64(&mut body, 0, be);
         0usize
+    } else if first_empty {
+        headers_end
     } else {
-        let rem = headers_end % 16;
-        if rem == 0 {
-            headers_end
-        } else {
-            headers_end + (16 - rem)
-        }
+        headers_end.next_multiple_of(align)
     };
 
     for (i, e) in binder.entries.iter().enumerate() {
-        if i > 0 {
-            pad_to(&mut body, 16);
+        if !e.data.is_empty() && (i > 0 || (split && align > 16)) {
+            let abs = data_base + body.len();
+            let rem = abs % align;
+            if rem != 0 {
+                body.resize(body.len() + (align - rem), 0);
+            }
         }
         data_offsets.push((data_base + body.len()) as u64);
         body.extend_from_slice(&e.data);
@@ -684,8 +732,8 @@ fn write_v4(binder: &Binder, split: bool) -> Result<(Vec<u8>, Vec<u8>)> {
     if split {
         Ok((out, body))
     } else {
-        if !binder.entries.is_empty() {
-            pad_to(&mut out, 16);
+        if !binder.entries.is_empty() && !first_empty {
+            pad_to(&mut out, align);
         }
         out.extend_from_slice(&body);
         Ok((out, Vec::new()))
@@ -729,6 +777,7 @@ mod tests {
                 extended: 0,
                 unk0f: 0,
                 unk18: 0,
+                data_alignment: 16,
             },
             entries: entries.clone(),
         };
@@ -751,6 +800,7 @@ mod tests {
                 extended: 4,
                 unk0f: 0,
                 unk18: 0,
+                data_alignment: 16,
             },
             entries: entries.clone(),
         };

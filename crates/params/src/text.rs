@@ -391,6 +391,12 @@ mod tests {
                 format2e: 0,
                 paramdef_format_version: 1,
                 row_size: 8,
+                strings_offset_is_eof: false,
+                strings_offset_align: 0,
+                pre_data_pad: 0,
+                dedup_names: false,
+                trailing_hex: String::new(),
+                strings_offset_override: None,
             },
             rows: vec![
                 ParamRow {
