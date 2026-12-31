@@ -89,7 +89,7 @@ pub fn render(settings: &Settings, executable: &Path) -> Result<String> {
 }
 
 fn paths() -> Result<(PathBuf, PathBuf)> {
-    let root = dirs::config_dir().context("Missing configuration directory")?;
+    let root = veyveytool_folders::config_dir().context("Missing configuration directory")?;
     let config = std::env::var_os("NIRI_CONFIG")
         .map(PathBuf::from)
         .unwrap_or_else(|| root.join("niri/config.kdl"));
@@ -130,6 +130,10 @@ fn without_include(content: &str) -> Result<String> {
 
 /// Apply only after an explicit UI action; preserve other Niri configuration text.
 pub fn apply(settings: &Settings, remove: bool) -> Result<String> {
+    ensure!(
+        veyveytool_folders::home().is_none(),
+        "The hotkeys of your desktop stay as they are in a dev run"
+    );
     ensure!(
         std::env::var_os("NIRI_SOCKET").is_some(),
         "Automatic registration is available in a Niri session. Export bindings for manual desktop configuration"

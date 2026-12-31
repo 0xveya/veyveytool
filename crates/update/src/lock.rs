@@ -70,7 +70,7 @@ pub fn lock_folder() -> PathBuf {
     if cfg!(test) {
         return std::env::temp_dir().join("veyveytool-test-locks");
     }
-    dirs::cache_dir()
+    veyveytool_folders::cache_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("veyveytool")
         .join("locks")

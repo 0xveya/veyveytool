@@ -127,7 +127,11 @@ pub fn config_path() -> Option<PathBuf> {
     {
         return Some(PathBuf::from(custom));
     }
-    Some(dirs::config_dir()?.join("veyveytool").join("update.toml"))
+    Some(
+        veyveytool_folders::config_dir()?
+            .join("veyveytool")
+            .join("update.toml"),
+    )
 }
 
 /// What `update.toml` holds. What it leaves out keeps this build's default.

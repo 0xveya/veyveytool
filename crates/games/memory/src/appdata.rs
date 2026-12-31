@@ -16,17 +16,8 @@ pub enum AppDataError {
 /// `$XDG_STATE_HOME/veyveytool` (default `~/.local/state/veyveytool`) or
 /// `%APPDATA%\veyveytool`.
 pub fn app_data_dir() -> Result<PathBuf, AppDataError> {
-    #[cfg(windows)]
-    let base = PathBuf::from(std::env::var("APPDATA")?);
-
-    #[cfg(unix)]
-    let base = match std::env::var_os("XDG_STATE_HOME") {
-        Some(dir) if !dir.is_empty() => PathBuf::from(dir),
-        _ => PathBuf::from(std::env::var("HOME")?)
-            .join(".local")
-            .join("state"),
-    };
-
+    let base =
+        veyveytool_folders::state_dir().ok_or(AppDataError::Env(std::env::VarError::NotPresent))?;
     let dir = base.join("veyveytool");
     fs::create_dir_all(&dir)?;
     Ok(dir)

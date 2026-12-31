@@ -79,8 +79,8 @@ pub struct RunningLaunch {
 
 /// Directory for launch stdout/stderr and Proton logs (never clutters `$HOME`).
 pub fn log_dir() -> PathBuf {
-    dirs::cache_dir()
-        .or_else(dirs::data_local_dir)
+    veyveytool_folders::cache_dir()
+        .or_else(veyveytool_folders::data_local_dir)
         .unwrap_or_else(std::env::temp_dir)
         .join("veyveytool")
         .join("launch-logs")

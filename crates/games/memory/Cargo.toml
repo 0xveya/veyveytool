@@ -13,6 +13,7 @@ workspace = true
 testing = []
 
 [dependencies]
+veyveytool-folders = { path = "../../folders" }
 anyhow = { version = "1.0.102", features = ["std"] }
 bytemuck = { version = "1", features = ["derive", "min_const_generics"] }
 memchr = "2"

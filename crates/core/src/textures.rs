@@ -16,7 +16,7 @@ pub fn store(game: LaunchGame) -> Result<Store> {
 }
 
 pub fn cache(game: LaunchGame) -> Result<PathBuf> {
-    Ok(dirs::cache_dir()
+    Ok(veyveytool_folders::cache_dir()
         .context("Missing cache folder")?
         .join("veyveytool/textures")
         .join(game.id()))

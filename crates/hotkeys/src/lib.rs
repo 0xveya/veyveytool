@@ -9,6 +9,10 @@
 //!
 //! The crate knows nothing about what a binding runs: callers pass a program
 //! and its arguments.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "the desktop's settings are always the user's own"
+)]
 
 use anyhow::{Context, Result, bail, ensure};
 use std::{
@@ -485,6 +489,7 @@ pub fn apply(desktop: Desktop, bindings: &[Binding], remove: bool, state: &Path)
         combination(&hotkey.combo)
             .with_context(|| format!("{} ({})", hotkey.label, hotkey.combo))?;
     }
+    leave_alone(desktop)?;
     match desktop {
         Desktop::Niri => apply_niri(bindings, state, remove),
         Desktop::Hyprland => apply_hyprland(bindings, remove, state),
@@ -497,6 +502,17 @@ pub fn apply(desktop: Desktop, bindings: &[Binding], remove: bool, state: &Path)
     }
 }
 
+/// Refuses to change the settings of `desktop` for a veyveytool that keeps
+/// everything in a folder of its own: its keys would replace those of the
+/// user's.
+fn leave_alone(desktop: Desktop) -> Result<()> {
+    ensure!(
+        desktop.in_process() || veyveytool_folders::home().is_none(),
+        "The hotkeys of your desktop stay as they are in a dev run"
+    );
+    Ok(())
+}
+
 /// Whether `desktop` has hotkeys from an earlier [`apply`]. On KDE, where each
 /// one is confirmed by hand, and where nothing is written, it's `false`.
 pub fn is_applied(desktop: Desktop) -> Result<bool> {
@@ -506,6 +522,9 @@ pub fn is_applied(desktop: Desktop) -> Result<bool> {
             .with_context(|| format!("Read {}", path.display()))?
             .contains(mark)),
     };
+    if leave_alone(desktop).is_err() {
+        return Ok(false);
+    }
     match desktop {
         Desktop::Niri => has(niri_config()?, NIRI_BEGIN),
         Desktop::Hyprland => has(hyprland_config()?, HYPR_MARK),

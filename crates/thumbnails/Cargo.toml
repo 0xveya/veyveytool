@@ -10,6 +10,7 @@ description = "Background posed thumbnails with bounded memory and optional PNG 
 workspace = true
 
 [dependencies]
+veyveytool-folders = { path = "../folders" }
 anyhow = "1"
 tempfile = "3"
 async-channel = "2"

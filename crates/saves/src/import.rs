@@ -390,6 +390,10 @@ impl Source {
 }
 
 /// Every organizer's saves on this computer.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "other programs keep theirs there"
+)]
 pub fn detect() -> Vec<Source> {
     let mut found = Vec::new();
     let native = |path: &str| {

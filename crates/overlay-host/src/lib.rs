@@ -69,7 +69,7 @@ fn fnv(bytes: &[u8]) -> u64 {
 }
 
 fn cache_dir() -> Result<PathBuf> {
-    Ok(dirs::cache_dir()
+    Ok(veyveytool_folders::cache_dir()
         .context("no cache folder")?
         .join("veyveytool")
         .join("overlay"))

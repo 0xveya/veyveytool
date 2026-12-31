@@ -1,0 +1,13 @@
+[package]
+name = "veyveytool-folders"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Where settings and data are kept: the user's folders, or all of them in one folder of their own"
+
+[lints]
+workspace = true
+
+[dependencies]
+dirs = "6"

@@ -66,9 +66,9 @@ pub mod settings;
 pub mod sidebar;
 pub mod startup_spawn;
 pub mod step;
-pub mod themes;
 #[cfg(all(feature = "unpacker", feature = "launch"))]
 pub mod textures;
+pub mod themes;
 pub mod utility;
 pub mod workspace;
 

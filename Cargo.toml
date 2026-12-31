@@ -72,6 +72,7 @@ veyveytool-avif = { path = "crates/avif", optional = true }
 veyveytool-camera = { path = "crates/camera" }
 veyveytool-clone = { path = "crates/clone", optional = true }
 veyveytool-core = { path = "crates/core", default-features = false }
+veyveytool-folders = { path = "crates/folders" }
 veyveytool-update = { path = "crates/update" }
 veyveytool-fights = { path = "crates/fights" }
 veyveytool-emotes = { path = "crates/emotes", optional = true }
@@ -178,6 +179,7 @@ members = [
     "crates/installer",
     "crates/gpu",
     "crates/storage",
+    "crates/folders",
     "crates/stream",
     "crates/fuzzy",
     "crates/clone",

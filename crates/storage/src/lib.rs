@@ -207,7 +207,7 @@ pub fn data_dir() -> Result<PathBuf> {
     if let Some(dir) = OTHER_DIR.get() {
         return Ok(dir.clone());
     }
-    Ok(dirs::data_dir()
+    Ok(veyveytool_folders::data_dir()
         .context("Could not find the user data directory")?
         .join("veyveytool"))
 }
@@ -217,7 +217,7 @@ pub fn legacy_dir() -> Option<PathBuf> {
     if OTHER_DIR.get().is_some() {
         return None;
     }
-    dirs::config_dir().map(|dir| dir.join("veyveytool"))
+    veyveytool_folders::config_dir().map(|dir| dir.join("veyveytool"))
 }
 
 static GLOBAL: OnceLock<Result<Storage, String>> = OnceLock::new();

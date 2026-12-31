@@ -615,7 +615,7 @@ impl Config {
     }
 
     pub fn path() -> Option<PathBuf> {
-        Some(dirs::config_dir()?.join("bawa/config.toml"))
+        Some(veyveytool_folders::config_dir()?.join("bawa/config.toml"))
     }
 
     /// The settings in bawa's config at `path`, and what kept them from being

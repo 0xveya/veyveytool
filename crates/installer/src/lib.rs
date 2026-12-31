@@ -9,6 +9,10 @@
 //!
 //! Nothing here touches the app's settings or saves; the installed app itself
 //! does, when [`import`] asks it to take over what other tools have.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "it installs for the user, never into a folder for trying things"
+)]
 
 mod desktop_entry;
 pub mod import;

@@ -681,7 +681,7 @@ pub struct Worker {
 impl Worker {
     pub fn user_cache() -> Option<PathBuf> {
         let name = format!("veyveytool/thumbnails/{RENDERER_VERSION}");
-        dirs::cache_dir().map(|cache| cache.join(name))
+        veyveytool_folders::cache_dir().map(|cache| cache.join(name))
     }
 
     pub fn new(capacity: usize, directory: Option<PathBuf>) -> std::io::Result<Self> {

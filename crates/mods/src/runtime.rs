@@ -112,8 +112,8 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 }
 
 fn cache_dir() -> Result<PathBuf> {
-    Ok(dirs::cache_dir()
-        .or_else(dirs::data_local_dir)
+    Ok(veyveytool_folders::cache_dir()
+        .or_else(veyveytool_folders::data_local_dir)
         .unwrap_or_else(std::env::temp_dir)
         .join("veyveytool")
         .join("mods"))

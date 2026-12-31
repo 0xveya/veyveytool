@@ -69,8 +69,8 @@ struct Endpoint {
 }
 
 fn directory() -> Result<PathBuf> {
-    Ok(dirs::runtime_dir()
-        .or_else(dirs::config_dir)
+    Ok(veyveytool_folders::runtime_dir()
+        .or_else(veyveytool_folders::config_dir)
         .context("Find resident endpoint directory")?
         .join("veyveytool")
         .join("residents"))

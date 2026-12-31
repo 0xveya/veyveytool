@@ -27,11 +27,17 @@ pub mod tree;
 mod view;
 mod worker;
 
-pub use bawa_core::{
-    EntryId, GameId, Parent, Position, ProfileId, StoredEntryId, default_state_dir, validate_name,
-};
+pub use bawa_core::{EntryId, GameId, Parent, Position, ProfileId, StoredEntryId, validate_name};
 pub use migrate::{Migrated, migrate};
 pub use organizer::{Imported, Loaded, Organizer, RunOrder, is_v0};
 pub use origin::{Origin, Played};
 pub use view::{GameRow, Linked, Node, Noted, Paired, ProfileRow, View};
 pub use worker::{Answer, Describe, Event, Request, Worker};
+
+/// The library that bawa uses too.
+pub fn default_state_dir() -> Option<std::path::PathBuf> {
+    match veyveytool_folders::home() {
+        Some(home) => Some(veyveytool_folders::Kind::State.within(&home).join("bawa")),
+        None => bawa_core::default_state_dir(),
+    }
+}

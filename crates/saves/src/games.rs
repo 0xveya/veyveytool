@@ -250,6 +250,7 @@ fn user_folders(_: &str, _: bool) -> Vec<PathBuf> {
 }
 
 #[cfg(all(windows, not(test)))]
+#[allow(clippy::disallowed_methods, reason = "games keep their saves there")]
 fn user_folders(_: &str, documents: bool) -> Vec<PathBuf> {
     let folder = if documents {
         dirs::document_dir()

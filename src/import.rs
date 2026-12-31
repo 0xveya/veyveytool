@@ -110,6 +110,10 @@ pub struct Folders {
 }
 
 impl Folders {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "other programs keep theirs there"
+    )]
     pub fn all() -> Self {
         let prefixes = veyveytool_saves::prefix::all();
         let settings = (dirs::config_dir().into_iter())

@@ -10,6 +10,7 @@ description = "Save organizer on bawa's library: the same folders, metadata per 
 workspace = true
 
 [dependencies]
+veyveytool-folders = { path = "../folders" }
 anyhow = "1"
 # The library bawa itself runs on, so both share one save folder and format.
 bawa-core = { git = "https://github.com/sarowish/bawa", rev = "d806177" }

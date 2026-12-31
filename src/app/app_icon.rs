@@ -81,7 +81,8 @@ pub(super) fn install_desktop_icon(path: &std::path::Path) -> anyhow::Result<&'s
     if cfg!(windows) {
         return Ok("");
     }
-    let data = dirs::data_dir().ok_or_else(|| anyhow::anyhow!("Can't find your data folder"))?;
+    let data = veyveytool_folders::data_dir()
+        .ok_or_else(|| anyhow::anyhow!("Can't find your data folder"))?;
     replace_launcher_icon(&data, path)
 }
 

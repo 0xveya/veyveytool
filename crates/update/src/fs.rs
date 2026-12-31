@@ -131,9 +131,13 @@ pub(crate) fn cache_dir_candidates() -> Vec<PathBuf> {
     {
         candidates.push(PathBuf::from(custom).join("veyveytool-update-source"));
     }
-    for base in [dirs::data_local_dir(), dirs::cache_dir(), dirs::data_dir()]
-        .into_iter()
-        .flatten()
+    for base in [
+        veyveytool_folders::data_local_dir(),
+        veyveytool_folders::cache_dir(),
+        veyveytool_folders::data_dir(),
+    ]
+    .into_iter()
+    .flatten()
     {
         candidates.push(base.join("veyveytool").join("update-source"));
     }
@@ -234,8 +238,9 @@ impl TempTarget {
         let temp = cfg!(windows).then(std::env::temp_dir);
         let own = [
             cache_parent.map(|parent| parent.join("build-tmp")),
-            dirs::cache_dir().map(|dir| dir.join("veyveytool").join("build-tmp")),
-            dirs::data_local_dir().map(|dir| dir.join("veyveytool").join("build-tmp")),
+            veyveytool_folders::cache_dir().map(|dir| dir.join("veyveytool").join("build-tmp")),
+            veyveytool_folders::data_local_dir()
+                .map(|dir| dir.join("veyveytool").join("build-tmp")),
         ];
         Self::in_first(temp.into_iter().chain(own.into_iter().flatten()))
     }

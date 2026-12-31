@@ -24,7 +24,7 @@ pub fn dir() -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os("VEYVEYTOOL_CONFIG_DIR").filter(|s| !s.is_empty()) {
         return Ok(PathBuf::from(dir));
     }
-    Ok(dirs::config_dir()
+    Ok(veyveytool_folders::config_dir()
         .context("Could not find the user configuration directory")?
         .join("veyveytool"))
 }

@@ -22,6 +22,7 @@ distributable = ["cli", "bundled-keys", "oodle", "zstd"]
 cli = ["dep:clap", "dep:serde_json", "dep:ctrlc", "dep:veyveytool-notices"]
 
 [dependencies]
+veyveytool-folders = { path = "../folders" }
 anyhow = "1"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 memchr = "2"

@@ -27,6 +27,7 @@ launch = ["dep:veyveytool-launch", "dep:veyveytool-mods"]
 mods-bundle = ["launch", "veyveytool-mods/bundle-mod-host"]
 
 [dependencies]
+veyveytool-folders = { path = "../folders" }
 bitflags = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 anyhow = "1"

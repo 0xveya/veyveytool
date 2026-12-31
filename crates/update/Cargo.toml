@@ -10,6 +10,7 @@ description = "Updates veyveytool from GitHub releases, from source or from a ch
 workspace = true
 
 [dependencies]
+veyveytool-folders = { path = "../folders" }
 anyhow = "1"
 dirs = "6"
 serde = { version = "1", features = ["derive"] }

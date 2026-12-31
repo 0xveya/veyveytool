@@ -17,8 +17,8 @@ default = []
 bundle-dll = []
 
 [dependencies]
+veyveytool-folders = { path = "../folders" }
 anyhow = "1"
-dirs = "6"
 veyveytool-memory.workspace = true
 veyveytool-games.workspace = true
 veyveytool-overlay = { path = "../overlay" }

@@ -8248,6 +8248,7 @@ dependencies = [
  "veyveytool-core",
  "veyveytool-emotes",
  "veyveytool-fights",
+ "veyveytool-folders",
  "veyveytool-formats",
  "veyveytool-fuzzy",
  "veyveytool-gpu",
@@ -8386,6 +8387,7 @@ dependencies = [
  "veyveytool-controller",
  "veyveytool-fight",
  "veyveytool-fights",
+ "veyveytool-folders",
  "veyveytool-fuzzy",
  "veyveytool-game",
  "veyveytool-games",
@@ -8542,6 +8544,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-folders"
+version = "0.1.0"
+dependencies = [
+ "dirs 6.0.0",
+]
+
+[[package]]
 name = "veyveytool-formats"
 version = "0.1.0"
 dependencies = [
@@ -8679,6 +8688,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "veyveytool-desktop-entry",
+ "veyveytool-folders",
  "veyveytool-programs",
  "windows-sys 0.61.2",
  "x11rb",
@@ -8711,6 +8721,7 @@ dependencies = [
  "veyveytool-esd",
  "veyveytool-fight",
  "veyveytool-fights",
+ "veyveytool-folders",
  "veyveytool-formats",
  "veyveytool-fxr",
  "veyveytool-havok",
@@ -8798,6 +8809,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml 1.2.2+spec-1.1.0",
+ "veyveytool-folders",
  "veyveytool-games",
 ]
 
@@ -8881,6 +8893,7 @@ dependencies = [
  "thiserror 2.0.21",
  "toml 1.2.2+spec-1.1.0",
  "veyveytool-arena",
+ "veyveytool-folders",
  "veyveytool-game-macros",
  "windows 0.62.2",
 ]
@@ -8907,12 +8920,12 @@ name = "veyveytool-mods"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "dirs 6.0.0",
  "flate2",
  "serde",
  "serde_json",
  "tempfile",
  "toml 0.8.23",
+ "veyveytool-folders",
  "veyveytool-formats",
  "veyveytool-launch",
  "veyveytool-params",
@@ -8991,7 +9004,7 @@ name = "veyveytool-overlay-host"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "dirs 6.0.0",
+ "veyveytool-folders",
  "veyveytool-games",
  "veyveytool-memory",
  "veyveytool-overlay",
@@ -9131,6 +9144,7 @@ dependencies = [
  "toml 1.2.2+spec-1.1.0",
  "toml_edit 0.25.15+spec-1.1.0",
  "veyveytool-clone",
+ "veyveytool-folders",
  "veyveytool-icons",
  "veyveytool-links",
  "windows-sys 0.61.2",
@@ -9198,7 +9212,6 @@ name = "veyveytool-storage"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "dirs 6.0.0",
  "flate2",
  "rustix",
  "serde",
@@ -9209,6 +9222,7 @@ dependencies = [
  "toml 1.2.2+spec-1.1.0",
  "veyveytool-camera",
  "veyveytool-fights",
+ "veyveytool-folders",
  "veyveytool-labels",
  "veyveytool-notes",
  "windows-sys 0.61.2",
@@ -9288,6 +9302,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "url",
+ "veyveytool-folders",
  "veyveytool-gpu",
  "veyveytool-inspector",
  "wl-clipboard-rs",
@@ -9313,6 +9328,7 @@ dependencies = [
  "tempfile",
  "veyveytool-arena",
  "veyveytool-clone",
+ "veyveytool-folders",
  "veyveytool-formats",
  "veyveytool-notices",
  "veyveytool-repack",
@@ -9329,6 +9345,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "toml 1.2.2+spec-1.1.0",
+ "veyveytool-folders",
  "veyveytool-json",
  "veyveytool-programs",
  "windows-registry 0.6.1",

@@ -18,8 +18,8 @@ default = []
 bundle-mod-host = []
 
 [dependencies]
+veyveytool-folders = { path = "../folders" }
 anyhow = "1"
-dirs = "6"
 flate2 = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

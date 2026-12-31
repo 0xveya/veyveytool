@@ -222,8 +222,8 @@ pub fn unpacked_dir() -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os("VEYVEYTOOL_CONFIG_DIR").filter(|s| !s.is_empty()) {
         return Ok(PathBuf::from(dir).join("mods-unpacked"));
     }
-    Ok(dirs::data_local_dir()
-        .or_else(dirs::config_dir)
+    Ok(veyveytool_folders::data_local_dir()
+        .or_else(veyveytool_folders::config_dir)
         .unwrap_or_else(std::env::temp_dir)
         .join("veyveytool")
         .join("mods-unpacked"))

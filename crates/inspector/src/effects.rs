@@ -168,7 +168,7 @@ impl Catalog {
             CommonEffects::open(
                 self.source(),
                 crate::catalog::cache_key(self.title, &self.dir),
-                dirs::cache_dir().map(|dir| dir.join("veyveytool/effects")),
+                veyveytool_folders::cache_dir().map(|dir| dir.join("veyveytool/effects")),
             )
         })
     }
