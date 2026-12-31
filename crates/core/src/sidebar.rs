@@ -148,6 +148,11 @@ impl Sidebar {
     }
 }
 
+/// With every page, as the app shows them.
+pub(crate) fn to_export() -> Result<toml::Table> {
+    Ok(toml::Table::try_from(Sidebar::load()?)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Edit, Game, Group, Section, Sidebar};

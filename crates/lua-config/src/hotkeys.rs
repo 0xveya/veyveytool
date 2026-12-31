@@ -1,5 +1,6 @@
 //! Global hotkeys, which have a line each instead of a table.
-use crate::acts::Command;
+use crate::acts::{Command, combo};
+use toml::Value as Setting;
 use veyveytool_core::{
     custom::GAMES,
     desktop_hotkeys::{Hotkey, combination, games_with},
@@ -67,9 +68,105 @@ pub(crate) fn is_instead(new: &Hotkey, old: &Hotkey) -> bool {
         && old.targets().iter().any(|game| games.contains(game))
 }
 
+/// `Ctrl+Shift+E` as `<C-S-e>`.
+fn key(written: &str) -> String {
+    let mut parts: Vec<_> = written.split('+').collect();
+    let last = parts.pop().unwrap_or_default();
+    let last = match last.len() {
+        1 => last.to_lowercase(),
+        _ => last.to_owned(),
+    };
+    let parts = parts.iter().map(|part| match *part {
+        "Ctrl" => "C",
+        "Alt" => "A",
+        "Shift" => "S",
+        "Super" => "D",
+        other => other,
+    });
+    let parts: Vec<_> = parts.chain([last.as_str()]).collect();
+    let key = format!("<{}>", parts.join("-"));
+    match combo(&key).as_deref() == Ok(written) {
+        true => key,
+        false => written.to_owned(),
+    }
+}
+
+/// The lines that make `entries` out of the `usual` ones, and whether each is
+/// there without it. Nothing if they can't say it all.
+pub(crate) fn lines(entries: &Setting, usual: &[Hotkey]) -> Option<Vec<(String, bool)>> {
+    let entries: Vec<Hotkey> = entries.clone().try_into().ok()?;
+    // Whether a usual one stays with the lines of the others.
+    let is_left = |old: &Hotkey| {
+        let mut others = entries.iter().filter(|new| *new != old);
+        !others.any(|new| is_instead(new, old) || new.opens_panel())
+    };
+    let line = |at: usize| {
+        let entry = &entries[at];
+        if entry.combo.is_empty() && entry.pad.is_empty() {
+            return None;
+        }
+        let combo = match entry.combo.as_str() {
+            "" => String::new(),
+            written => combination(written).ok()??,
+        };
+        let value = entry.value.as_deref().unwrap_or_default();
+        let command = format!("{} {value}", entry.command);
+        let command = Command::read(&command).ok()?;
+        let all = Extra {
+            pad: entry.pad.clone(),
+            ..Extra::default()
+        };
+        let some = Extra {
+            games: entry.targets(),
+            ..all.clone()
+        };
+        let mut extras = [all, some].into_iter();
+        let extra = extras.find(|extra| {
+            let said = hotkey(combo.clone(), command.clone(), (*extra).clone());
+            said == *entry || usual.contains(entry) && is_same(&said, entry)
+        })?;
+        let mut how = Vec::new();
+        if !extra.games.is_empty() {
+            let games = extra.games.iter().map(|game| format!("{game:?}"));
+            let games = games.collect::<Vec<_>>().join(", ");
+            how.push(format!("games = {{ {games} }}"));
+        }
+        if !extra.pad.is_empty() {
+            how.push(format!("pad = {:?}", extra.pad));
+        }
+        let how = match how.is_empty() {
+            true => String::new(),
+            false => format!(", {{ {} }}", how.join(", ")),
+        };
+        let (key, command) = (key(&combo), command.to_string());
+        let is_there = usual.get(at) == Some(entry) && is_left(entry);
+        let line = format!("vt.hotkey.set({key:?}, {command:?}{how})");
+        Some((line, is_there))
+    };
+    let gone = (usual.iter()).filter(|old| !entries.contains(old) && is_left(old));
+    let gone = gone.map(|old| {
+        let line = format!("vt.hotkey.del({:?})", key(&old.combo));
+        Some((line, false))
+    });
+    gone.chain((0..entries.len()).map(line)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keys_are_written_like_in_neovim() {
+        for (written, shown) in [
+            ("Ctrl+0", "<C-0>"),
+            ("Ctrl+Shift+E", "<C-S-e>"),
+            ("Alt+PageUp", "<A-PageUp>"),
+            ("Ctrl+Minus", "<C-Minus>"),
+            ("Super+F5", "<D-F5>"),
+        ] {
+            assert_eq!(key(written), shown);
+        }
+    }
 
     #[test]
     fn a_key_does_one_thing_in_a_game() {

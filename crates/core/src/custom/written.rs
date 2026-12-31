@@ -4,7 +4,7 @@ use crate::{
     config,
     domain::Section,
     route::game_id,
-    settings::Part,
+    settings::{Group, Part},
     workspace::{Context, Feature},
 };
 use anyhow::{Result, anyhow, ensure};
@@ -13,7 +13,10 @@ use std::{collections::BTreeMap, sync::OnceLock};
 use veyveytool_games::Game;
 use veyveytool_workspaces::{GIVEN, layout::Layout};
 
-pub const PART: Part = Part::without_file::<BTreeMap<String, Written>>("workspaces").checked(check);
+pub const PART: Part =
+    Part::without_file::<BTreeMap<String, Written>>("workspaces", Group::Workspaces)
+        .checked(check)
+        .exported(to_write);
 
 /// A workspace as it's in Lua, where the name is before it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -102,6 +105,15 @@ fn word(label: &str) -> String {
     words.collect::<Vec<_>>().join("-").to_lowercase()
 }
 
+/// The name of a pane in a workspace for `game`, if it has one.
+fn name(slot: Slot, game: Option<&str>) -> Option<String> {
+    let (name, of, _) = panes().iter().find(|(.., known)| *known == slot)?;
+    Some(match of.map(game_id) {
+        Some(of) if Some(of) != game => format!("{of}/{name}"),
+        _ => name.clone(),
+    })
+}
+
 fn pane(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     let mut names: Vec<_> = panes().iter().map(|(name, ..)| name.clone()).collect();
     let with_game = panes().iter().filter_map(|(name, game, _)| {
@@ -171,6 +183,35 @@ fn in_a_row(
         (split, size + rest)
     });
     Ok(Some(all))
+}
+
+/// The parts that are next to each other, with how much each has of it all.
+fn parts(layout: &Layout<Slot>, horizontal: bool, share: f32) -> Vec<(f32, &Layout<Slot>)> {
+    match layout {
+        Layout::Split {
+            horizontal: way,
+            ratio,
+            a,
+            b,
+        } if *way == horizontal => {
+            let mut all = parts(a, horizontal, share * ratio);
+            all.extend(parts(b, horizontal, share * (1. - ratio)));
+            all
+        }
+        layout => vec![(share, layout)],
+    }
+}
+
+/// In percent, or nothing if all are as big.
+fn sizes(shares: impl Iterator<Item = f32> + Clone) -> Vec<f32> {
+    let sizes: Vec<_> = shares.map(|share| rounded(share * 100., 100.)).collect();
+    let is_even = (sizes.iter()).all(|size| (size - 100. / sizes.len() as f32).abs() < 0.02);
+    if is_even { Vec::new() } else { sizes }
+}
+
+/// To a whole number, or a part of one that `parts` says.
+fn rounded(number: f32, parts: f32) -> f32 {
+    (number * parts).round() / parts
 }
 
 /// The same for the same name, so that what's kept for it stays with it.
@@ -264,9 +305,98 @@ impl Written {
         }
         Ok(canvas)
     }
+
+    /// Takes over a layout, if it's columns of panes that have a name.
+    fn set_columns(&mut self, layout: &Layout<Slot>, game: Option<&str>) -> bool {
+        let columns = parts(layout, false, 1.);
+        let rows: Vec<_> = columns.iter().map(|(_, it)| parts(it, true, 1.)).collect();
+        let panes = rows.iter().map(|rows| {
+            let names = rows.iter().map(|(_, pane)| match pane {
+                Layout::Pane { value } => name(*value, game),
+                Layout::Split { .. } => None,
+            });
+            names.collect::<Option<Vec<_>>>()
+        });
+        let Some(panes) = panes.collect() else {
+            return false;
+        };
+        self.panes = panes;
+        self.widths = sizes(columns.iter().map(|(share, _)| *share));
+        let heights = rows
+            .iter()
+            .map(|rows| sizes(rows.iter().map(|(share, _)| *share)));
+        self.heights = heights.collect();
+        if self.heights.iter().all(Vec::is_empty) {
+            self.heights.clear();
+        }
+        true
+    }
+
+    /// How a workspace is written: by the names of its panes, or as a code if
+    /// it's more than columns or a canvas.
+    fn of(workspace: &CustomWorkspace) -> Option<Self> {
+        let text = |text: &String| (!text.is_empty()).then(|| text.clone());
+        let written = || {
+            let game = workspace.game.as_deref();
+            let mut written = Self {
+                game: workspace.game.clone(),
+                run: text(&workspace.run),
+                category: text(&workspace.category),
+                tags: workspace.tags.clone(),
+                icon: (workspace.glyph.clone()).filter(|icon| icon != "dashboard"),
+                notes: text(&workspace.notes),
+                ..Self::default()
+            };
+            let is_tiled = workspace
+                .layout
+                .as_ref()
+                .is_none_or(|layout| written.set_columns(layout, game));
+            if !workspace.canvas.enabled {
+                return is_tiled.then_some(written);
+            }
+            let slots = workspace.layout.as_ref().map(Layout::values);
+            let frames = workspace.canvas.frames_for(&slots.unwrap_or_default());
+            let spots = frames.into_iter().map(|frame| {
+                Some(Spot {
+                    pane: name(frame.slot, game)?,
+                    x: rounded(frame.x, 1.),
+                    y: rounded(frame.y, 1.),
+                    w: rounded(frame.w, 1.),
+                    h: rounded(frame.h, 1.),
+                })
+            });
+            written.canvas = spots.collect::<Option<_>>()?;
+            // One beside the other is what a canvas gets anyway.
+            if written.widths.is_empty() && written.panes.iter().all(|panes| panes.len() == 1) {
+                written.panes.clear();
+            }
+            let zoom = rounded(workspace.canvas.zoom, 100.);
+            written.zoom = (zoom != 1.).then_some(zoom);
+            Some(written)
+        };
+        let is_same = |written: &Self| {
+            (written.read(&workspace.name)).is_ok_and(|read| is_like(&read, workspace))
+        };
+        written().filter(is_same).or_else(|| {
+            let mut one = Workspaces::default();
+            one.entries.push(workspace.clone());
+            Some(Self {
+                code: Some(one.export(workspace.id).ok()?),
+                ..Self::default()
+            })
+        })
+    }
 }
 
-/// Whether nobody would see a difference between where the panes are.
+/// Whether nobody would see a difference.
+fn is_like(one: &CustomWorkspace, other: &CustomWorkspace) -> bool {
+    let shown = |of: &CustomWorkspace| {
+        let glyph = of.glyph.clone();
+        (of.scope(), glyph, of.notes.clone())
+    };
+    shown(one) == shown(other) && is_arranged_like(one, other)
+}
+
 fn is_arranged_like(one: &CustomWorkspace, other: &CustomWorkspace) -> bool {
     let slots = |of: &CustomWorkspace| of.layout.as_ref().map(Layout::values);
     // Each pane's part of the width and the height.
@@ -306,6 +436,27 @@ fn is_arranged_like(one: &CustomWorkspace, other: &CustomWorkspace) -> bool {
         && slots(one) == slots(other)
         && sizes.len() == others.len()
         && (sizes.iter().flatten().zip(others.iter().flatten())).all(|(a, b)| (a - b).abs() < 0.6)
+}
+
+/// The stored workspaces and those of the layer, as they're in Lua.
+fn to_write() -> Result<toml::Table> {
+    let stored = super::load()?;
+    let mut all = named(&stored);
+    let layer = config::layer().part(PART.name()).cloned();
+    all.extend(layer.unwrap_or_default());
+    Ok(all)
+}
+
+fn named(workspaces: &Workspaces) -> toml::Table {
+    let mut all = toml::Table::new();
+    for workspace in workspaces.entries.iter().filter(|it| it.id < GIVEN) {
+        let numbers = (2..).map(|number| format!("{} ({number})", workspace.name));
+        let mut names = std::iter::once(workspace.name.clone()).chain(numbers);
+        let name = names.find(|name| !all.contains_key(name));
+        let written = Written::of(workspace).and_then(|it| toml::Value::try_from(it).ok());
+        all.extend(name.zip(written));
+    }
+    all
 }
 
 /// What's wrong with workspaces in Lua, if anything.
@@ -486,6 +637,39 @@ mod tests {
     }
 
     #[test]
+    fn sizes_and_a_canvas_are_read_and_written() {
+        let texts = [
+            "panes = [['hits'], ['saves', 'target/target-health'], ['notes', 'player/stats']]\n\
+             widths = [36.0, 35.2, 28.8]\nheights = [[], [75.0, 25.0], [40.0, 60.0]]",
+            "panes = [['hits', 'dark-souls-3/target/target-health'], ['saves']]",
+            "run = 'Any%'\ntags = ['a']\nicon = 'skull'\nnotes = 'x'\nzoom = 0.5\n\
+             canvas = [{ pane = 'notes', x = -120.0, y = 7.0, w = 520.0, h = 760.0 }]",
+            "panes = [['notes', 'hits']]\nheights = [[70.0, 30.0]]\n\
+             canvas = [{ pane = 'notes', x = 0.0, y = 7.0, w = 520.0, h = 760.0 },\n\
+             { pane = 'hits', x = 600.0, y = 7.0, w = 520.0, h = 760.0 }]",
+        ];
+        for text in texts {
+            let written: Written = toml::from_str(text).unwrap();
+            let game = Some("elden-ring".to_owned());
+            assert_eq!(
+                Written::of(&layout(text)),
+                Some(Written { game, ..written })
+            );
+        }
+        // Not columns with panes below each other.
+        let mut deep = layout(texts[0]);
+        deep.layout = Some(Layout::Split {
+            horizontal: true,
+            ratio: 0.3,
+            a: Box::new(layout("panes = [['player/values']]").layout.unwrap()),
+            b: Box::new(deep.layout.take().unwrap()),
+        });
+        let written = Written::of(&deep).unwrap();
+        assert!(written.code.is_some() && written.panes.is_empty());
+        assert!(is_like(&written.read("Mine").unwrap(), &deep));
+    }
+
+    #[test]
     fn sizes_and_a_canvas_are_read() {
         let columns = layout(
             "panes = [['hits'], ['saves', 'notes']]\nwidths = [30, 70]\nheights = [[], [1, 3]]",
@@ -545,6 +729,18 @@ mod tests {
         assert_eq!((own.id, own.notes.as_str()), (id, "Changed"));
         assert_eq!(own.image.as_deref(), Some("b.png"));
         assert!(own.layout.is_none());
+    }
+
+    #[test]
+    fn stored_ones_have_a_name_each() {
+        let mut store = Workspaces::default();
+        for _ in 0..2 {
+            let id = store.create(None);
+            store.get_mut(id).unwrap().name = "Main".into();
+        }
+        let named = named(&store);
+        assert_eq!(named.keys().collect::<Vec<_>>(), ["Main", "Main (2)"]);
+        assert_eq!(check(named), Ok(()));
     }
 
     #[test]

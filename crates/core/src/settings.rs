@@ -4,29 +4,66 @@ use anyhow::Result;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Serialize, de::DeserializeOwned};
 use std::path::Path;
-use toml::{Table, Value};
+pub use toml::Table;
+use toml::Value;
+
+/// What settings are about, in the order somebody would look for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Group {
+    Look,
+    Home,
+    Keys,
+    Workspaces,
+    Notes,
+    Saves,
+    Hits,
+    Panel,
+    Bosses,
+    Games,
+}
+
+impl Group {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Look => "Look",
+            Self::Home => "Sidebar and Home",
+            Self::Keys => "Keys",
+            Self::Workspaces => "Workspaces",
+            Self::Notes => "Notes",
+            Self::Saves => "Saves",
+            Self::Hits => "Hits",
+            Self::Panel => "Panel in the game",
+            Self::Bosses => "Bosses, models and the map",
+            Self::Games => "Games",
+        }
+    }
+}
 
 /// A file of settings.
 #[derive(Clone, Copy)]
 pub struct Part {
     pub file: &'static str,
+    pub group: Group,
     schema: fn() -> Schema,
     fits: fn(Table) -> Result<(), String>,
     now: fn(&str) -> Result<Table>,
     stored: fn(&str) -> Result<Table>,
     defaults: fn() -> Result<Table>,
+    full: fn(Table) -> Result<Table>,
+    to_export: Option<fn() -> Result<Table>>,
     set_aside: fn(&Path) -> Option<String>,
     /// There's no file, whatever is in the folder.
     is_new: bool,
 }
 
 impl Part {
-    pub const fn of<T>(file: &'static str) -> Self
+    pub const fn of<T>(file: &'static str, group: Group) -> Self
     where
         T: Default + DeserializeOwned + JsonSchema + Serialize,
     {
         Self {
             file,
+            group,
             schema: || schemars::schema_for!(T),
             fits: |table| match T::deserialize(Value::Table(table)) {
                 Ok(_) => Ok(()),
@@ -35,6 +72,8 @@ impl Part {
             now: |file| Ok(Table::try_from(config::load::<T>(file)?)?),
             stored: |file| Ok(Table::try_from(config::load_plain::<T>(file)?)?),
             defaults: || Ok(Table::try_from(T::default())?),
+            full: |table| Ok(Table::try_from(T::deserialize(Value::Table(table))?)?),
+            to_export: None,
             set_aside: |path| config::read_or_backup::<T>(path).1,
             is_new: false,
         }
@@ -42,7 +81,7 @@ impl Part {
 
     /// Something without a file, which can only be set in Lua. The app keeps
     /// it elsewhere, if at all.
-    pub const fn without_file<T>(name: &'static str) -> Self
+    pub const fn without_file<T>(name: &'static str, group: Group) -> Self
     where
         T: Default + DeserializeOwned + JsonSchema + Serialize,
     {
@@ -51,7 +90,7 @@ impl Part {
             now: |name| Ok(config::layer().over(name, Table::try_from(T::default())?)),
             stored: |_| Ok(Table::try_from(T::default())?),
             set_aside: |_| None,
-            ..Self::of::<T>(name)
+            ..Self::of::<T>(name, group)
         }
     }
 
@@ -63,6 +102,14 @@ impl Part {
     /// One where `fits` says what's wrong with settings that can be read.
     pub(crate) const fn checked(self, fits: fn(Table) -> Result<(), String>) -> Self {
         Self { fits, ..self }
+    }
+
+    /// One where the file isn't what's best to read.
+    pub const fn exported(self, to_export: fn() -> Result<Table>) -> Self {
+        Self {
+            to_export: Some(to_export),
+            ..self
+        }
     }
 
     /// What it's called, which is its file without the ending.
@@ -86,6 +133,19 @@ impl Part {
             true => self.defaults(),
             false => (self.now)(self.file),
         }
+    }
+
+    /// The same as somebody would write it, with names instead of numbers.
+    pub fn to_export(&self) -> Result<Table> {
+        match self.to_export {
+            Some(to_export) if !self.is_new => to_export(),
+            _ => self.now(),
+        }
+    }
+
+    /// `table` with the defaults for what it lacks.
+    pub fn full(&self, table: Table) -> Result<Table> {
+        (self.full)(table)
     }
 
     /// The same without what's on top of the file.
@@ -143,22 +203,25 @@ pub(crate) fn game(_: &mut SchemaGenerator) -> Schema {
 }
 
 pub const ALL: &[Part] = &[
-    Part::of::<crate::appearance::Settings>(crate::appearance::FILE),
-    Part::of::<crate::sidebar::Sidebar>(crate::sidebar::FILE),
-    Part::of::<crate::home::Home>(crate::home::FILE),
-    Part::of::<crate::arrangement::Arrangements>(crate::arrangement::FILE),
-    Part::of::<crate::keybind::Config>(crate::keybind::FILE).checked(crate::keybind::check),
-    Part::of::<crate::desktop_hotkeys::Hotkeys>(crate::desktop_hotkeys::FILE)
+    Part::of::<crate::appearance::Settings>(crate::appearance::FILE, Group::Look)
+        .exported(crate::appearance::to_export),
+    Part::of::<crate::sidebar::Sidebar>(crate::sidebar::FILE, Group::Home)
+        .exported(crate::sidebar::to_export),
+    Part::of::<crate::home::Home>(crate::home::FILE, Group::Home).exported(crate::home::to_export),
+    Part::of::<crate::arrangement::Arrangements>(crate::arrangement::FILE, Group::Home),
+    Part::of::<crate::keybind::Config>(crate::keybind::FILE, Group::Keys)
+        .checked(crate::keybind::check),
+    Part::of::<crate::desktop_hotkeys::Hotkeys>(crate::desktop_hotkeys::FILE, Group::Keys)
         .checked(crate::desktop_hotkeys::check),
-    Part::of::<crate::note_settings::NoteSettings>(crate::note_settings::FILE),
-    Part::of::<crate::saves::Preferences>(crate::saves::Preferences::FILE),
-    Part::of::<crate::hits::Preferences>(crate::hits::Preferences::FILE),
-    Part::of::<veyveytool_hits::Look>(crate::hits::LOOK),
-    Part::of::<crate::hits::Overlay>(crate::hits::Overlay::FILE),
-    Part::of::<crate::game_hud::Huds>(crate::game_hud::FILE),
-    Part::of::<crate::startup_spawn::Settings>(crate::startup_spawn::FILE),
-    Part::of::<crate::ds1_practice::Settings>(crate::ds1_practice::FILE),
-    Part::of::<crate::ds1_practice::WindowGeometry>(crate::ds1_practice::WINDOW_FILE),
+    Part::of::<crate::note_settings::NoteSettings>(crate::note_settings::FILE, Group::Notes),
+    Part::of::<crate::saves::Preferences>(crate::saves::Preferences::FILE, Group::Saves),
+    Part::of::<crate::hits::Preferences>(crate::hits::Preferences::FILE, Group::Hits),
+    Part::of::<veyveytool_hits::Look>(crate::hits::LOOK, Group::Hits),
+    Part::of::<crate::hits::Overlay>(crate::hits::Overlay::FILE, Group::Hits),
+    Part::of::<crate::game_hud::Huds>(crate::game_hud::FILE, Group::Panel),
+    Part::of::<crate::startup_spawn::Settings>(crate::startup_spawn::FILE, Group::Games),
+    Part::of::<crate::ds1_practice::Settings>(crate::ds1_practice::FILE, Group::Games),
+    Part::of::<crate::ds1_practice::WindowGeometry>(crate::ds1_practice::WINDOW_FILE, Group::Games),
 ];
 
 #[cfg(test)]

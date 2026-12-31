@@ -1,4 +1,5 @@
 use super::*;
+use shape::Shape;
 use toml::Table as Settings;
 
 /// Not those of whoever runs the tests.
@@ -153,7 +154,7 @@ fn every_setting_has_a_name_and_takes_its_own_value() {
     for part in all() {
         let now = part.stored().unwrap();
         let schema = part.schema().to_value();
-        let known = shape::Shape::of(&schema);
+        let known = Shape::of(&schema);
         for (name, value) in &now {
             if schema["properties"][name]["x-lua"] == false {
                 continue;
@@ -388,7 +389,12 @@ fn what_is_exported_is_the_same_when_it_is_read() {
     // Everything on. The first lines are examples.
     let (_, lines) = start.split_once("as it's set now:\n").unwrap();
     let on = |line: &str| line.strip_prefix("-- ").unwrap_or(line).to_owned();
-    let lines = lines.lines().map(on).collect::<Vec<_>>().join("\n");
+    let titles = parts
+        .iter()
+        .map(|part| format!("-- {}", part.group.title()));
+    let titles: Vec<_> = titles.collect();
+    let lines = (lines.lines()).filter(|line| !titles.iter().any(|title| title == line));
+    let lines = lines.map(on).collect::<Vec<_>>().join("\n");
     let read = read(&format!("local vt = veyveytool\n{lines}"));
     assert_eq!(read.problems, Vec::<String>::new());
     for part in parts {
@@ -441,7 +447,7 @@ fn an_editor_knows_every_name() {
     for part in parts {
         let name = shape::lua_name(part.name());
         assert!(types.contains(&format!("---@field {name} veyveytool.{name}\n")));
-        let shape::Shape::Fields(fields) = shape::Shape::of(&part.schema().to_value()) else {
+        let Shape::Fields(fields) = Shape::of(&part.schema().to_value()) else {
             panic!("{name} has no names");
         };
         let class = format!("---@class veyveytool.{name}\n");
@@ -471,6 +477,220 @@ fn a_setting_can_be_left_out() {
         "shown": { "type": "boolean" },
         "always-there": { "type": "boolean", "x-lua": false },
     }});
-    let shape = shape::Shape::of(&schema);
+    let shape = Shape::of(&schema);
     assert!(shape.field("shown").is_some() && shape.field("always_there").is_none());
+}
+
+/// Every setting on its own with another value, as far as it fits.
+fn others(part: Part) -> Vec<Settings> {
+    fn change(shape: &Shape, value: &toml::Value) -> Vec<toml::Value> {
+        use toml::Value as Setting;
+        match (shape, value) {
+            (Shape::Bool, Setting::Boolean(on)) => vec![(!on).into()],
+            (Shape::Integer { .. }, Setting::Integer(number)) => {
+                vec![(number + 1).into(), (number - 1).into(), 100.into()]
+            }
+            (Shape::Number, Setting::Float(number)) => vec![(number * 0.7 + 0.1).into()],
+            (Shape::Color, _) => vec!["#123456".into()],
+            (Shape::Word(words), _) => {
+                let words = words.iter().map(|(word, _)| word.clone().into());
+                words.filter(|word| word != value).take(2).collect()
+            }
+            (Shape::Text, _) => {
+                let texts = [
+                    "Nord",
+                    "Alt+7",
+                    "two\nlines ]] \"x\"\n[[a]",
+                    "tab\r\n\u{1b}",
+                ];
+                texts.map(Setting::from).into()
+            }
+            (Shape::List(each), Setting::Array(items)) => {
+                let mut fewer = items.clone();
+                fewer.reverse();
+                fewer.pop();
+                let item = some(each).map(|item| Setting::Array(vec![item]));
+                std::iter::once(fewer.into()).chain(item).collect()
+            }
+            (Shape::Any(shapes), _) => shapes.iter().flat_map(|it| change(it, value)).collect(),
+            (shape, Setting::Table(all)) if shape.has_names() => {
+                let mut changed = Vec::new();
+                let names: Vec<_> = match shape {
+                    Shape::Fields(fields) => fields.iter().map(|it| it.name.clone()).collect(),
+                    _ => all.keys().cloned().chain(["new one".into()]).collect(),
+                };
+                for name in names {
+                    let of = match shape {
+                        Shape::Map(each) => each,
+                        shape => &shape.field(&name).unwrap().shape,
+                    };
+                    let values = match all.get(&name) {
+                        Some(value) => change(of, value),
+                        None => {
+                            let some = some(of).into_iter();
+                            some.flat_map(|it| [change(of, &it), vec![it]].concat())
+                                .collect()
+                        }
+                    };
+                    for value in values {
+                        let mut all = all.clone();
+                        all.insert(name.clone(), value);
+                        changed.push(all.into());
+                    }
+                }
+                changed
+            }
+            _ => Vec::new(),
+        }
+    }
+    /// Something of this shape.
+    fn some(shape: &Shape) -> Option<toml::Value> {
+        Some(match shape {
+            Shape::Bool => true.into(),
+            Shape::Integer { least, .. } => least.unwrap_or(0).into(),
+            Shape::Number => 1.5.into(),
+            Shape::Text => "saves".into(),
+            Shape::Color => "#123456".into(),
+            Shape::Word(words) => words.last()?.0.clone().into(),
+            Shape::List(each) => vec![some(each)?].into(),
+            Shape::Tuple(all) => all.iter().map(some).collect::<Option<Vec<_>>>()?.into(),
+            Shape::Map(each) => Settings::from_iter([("a b".to_owned(), some(each)?)]).into(),
+            Shape::Fields(fields) => {
+                let fields = fields.iter();
+                let fields = fields.filter_map(|it| Some((it.name.clone(), some(&it.shape)?)));
+                fields.collect::<Settings>().into()
+            }
+            Shape::Any(all) => some(all.first()?)?,
+        })
+    }
+    let shape = Shape::of(&part.schema().to_value());
+    let changed = change(&shape, &part.defaults().unwrap().into());
+    // Commands and keys fit only each other.
+    let mut hotkeys = Vec::new();
+    if part.name() == "global-hotkeys" {
+        for text in [
+            "game = 'elden-ring'\ncommand = 'panel'\nvalue = 'toggle'\ncombo = 'Ctrl+0'",
+            "game = 'bloodborne'\ngames = ['bloodborne', 'elden-ring']\ncommand = 'hits'\n\
+             value = 'reset'\ncombo = 'Alt+Shift+D'\npad = 'R1+R2'",
+            "game = 'elden-ring'\ncommand = 'no-death'\ncombo = ''",
+        ] {
+            let entries = format!("has_panel_key = true\n[[entries]]\n{text}");
+            hotkeys.push(toml::from_str::<Settings>(&entries).unwrap().into());
+        }
+        // With the one of the app, before and after another.
+        let usual = part.defaults().unwrap();
+        for at in [0, 1] {
+            let other = toml::from_str::<Settings>(
+                "game = 'elden-ring'\ncommand = 'no-death'\ncombo = 'Alt+D'",
+            );
+            let mut all = usual.clone();
+            let entries = all["entries"].as_array_mut().unwrap();
+            entries.insert(at, other.unwrap().into());
+            hotkeys.push(all.into());
+        }
+    }
+    let changed = changed.into_iter().chain(hotkeys);
+    let changed = changed.filter_map(|value| match value {
+        toml::Value::Table(table) => part.full(table).ok(),
+        _ => None,
+    });
+    changed
+        .filter(|table| part.fits(table.clone()).is_ok())
+        .collect()
+}
+
+#[test]
+fn every_other_value_is_the_same_when_it_is_read() {
+    for part in all() {
+        let usual = part.defaults().unwrap();
+        let others = others(part);
+        let is_changed = |name: &String| others.iter().any(|it| it.get(name) != usual.get(name));
+        let shape = shape::Shape::of(&part.schema().to_value());
+        for name in usual.keys().filter(|name| shape.field(name).is_some()) {
+            assert!(is_changed(name), "{}.{name} was never changed", part.name());
+        }
+        for now in others {
+            let text = write::written(vec![(part, now.clone())], false).unwrap();
+            let read = read(&text);
+            assert_eq!(read.problems, Vec::<String>::new(), "{text}");
+            let mut table = usual.clone();
+            let set = read.layer.part(part.name()).cloned().unwrap_or_default();
+            veyveytool_core::config::merge(&mut table, &set);
+            assert_eq!(part.full(table).unwrap(), now, "{text}");
+        }
+    }
+}
+
+#[test]
+fn the_key_of_the_app_is_only_said_if_it_has_to() {
+    let find = |part: &Part| part.name() == "global-hotkeys";
+    let part = all().into_iter().find(find).unwrap();
+    let said = |entries: Vec<toml::Value>| {
+        let mut now = part.defaults().unwrap();
+        now.insert("entries".into(), entries.into());
+        let text = write::written(vec![(part, now)], false).unwrap();
+        let lines = text.lines().filter(|line| line.starts_with("vt."));
+        lines.collect::<Vec<_>>().join("\n")
+    };
+    let usual = part.defaults().unwrap()["entries"][0].clone();
+    let other: Settings =
+        toml::from_str("game = 'elden-ring'\ncommand = 'no-death'\ncombo = 'Alt+D'").unwrap();
+    let other = toml::Value::from(other);
+    let line = r#"vt.hotkey.set("<A-d>", "no-death", { games = { "elden-ring" } })"#;
+    let own = r#"vt.hotkey.set("<RShift>", "panel toggle")"#;
+    assert_eq!(said(vec![usual.clone()]), "");
+    assert_eq!(said(vec![]), r#"vt.hotkey.del("<RShift>")"#);
+    assert_eq!(said(vec![usual.clone(), other.clone()]), line);
+    assert_eq!(said(vec![other, usual]), format!("{line}\n{own}"));
+}
+
+#[test]
+fn an_export_is_nice_to_read() {
+    let settings = |text: &str| toml::from_str::<Settings>(text).unwrap();
+    let set = [
+        ("hits", "apart-ms = 2000"),
+        ("appearance", "appearance = 'Nord'\nscale = 125"),
+        (
+            "global-hotkeys",
+            "flash = false\n\
+             [[entries]]\ngame = 'elden-ring'\ncommand = 'panel'\nvalue = 'toggle'\n\
+             combo = 'Ctrl+0'\n\
+             games = ['dark-souls-1', 'dark-souls-2', 'dark-souls-3', 'bloodborne', 'elden-ring']\n\
+             [[entries]]\ngame = 'elden-ring'\ncommand = 'no-death'\ncombo = 'Alt+Shift+D'\n\
+             pad = 'R1+R2'",
+        ),
+        (
+            "pages",
+            "[pages.elden-ring-Player]\norder = ['Survive', 'Runes']",
+        ),
+        ("sidebar", "hidden = ['events']"),
+    ];
+    let parts = all().into_iter().map(|part| {
+        let set = set.iter().find(|(name, _)| *name == part.name());
+        let set = set.map_or_else(Settings::new, |(_, text)| settings(text));
+        let now = part.full(set).unwrap();
+        (part, now)
+    });
+    let text = write::written(parts.collect(), false).unwrap();
+    assert_eq!(
+        text,
+        r#"local vt = veyveytool
+
+-- Look
+vt.appearance.theme = "Nord" -- The name of the theme.
+vt.appearance.scale = 125
+
+-- Sidebar and Home
+vt.sidebar.hidden = { "events" }
+vt.pages.pages["elden-ring-Player"] = { order = { "Survive", "Runes" } }
+
+-- Keys
+vt.global_hotkeys.flash = false -- Flash the matching control in the workspace when a hotkey runs.
+vt.hotkey.set("<C-0>", "panel toggle")
+vt.hotkey.set("<A-S-d>", "no-death", { games = { "elden-ring" }, pad = "R1+R2" })
+
+-- Hits
+vt.hits.apart_ms = 2000 -- Hits this many milliseconds apart or less are one.
+"#
+    );
 }

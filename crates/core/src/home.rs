@@ -103,6 +103,23 @@ impl Home {
         config::save(FILE, self)
     }
 
+    fn name_workspaces(&mut self, all: &Workspaces) {
+        (self.workspaces).retain(|game, chosen| {
+            let Chosen::Number(id) = *chosen else {
+                return true;
+            };
+            // One that's gone is none.
+            let Some(workspace) = all.get(id) else {
+                return false;
+            };
+            let named = Chosen::Name(workspace.name.clone());
+            if named.find(all, game) == Some(id) {
+                *chosen = named;
+            }
+            true
+        });
+    }
+
     pub fn toggle_pin(&mut self, thing: Thing) {
         let before = self.pinned.len();
         self.pinned.retain(|pinned| *pinned != thing);
@@ -110,6 +127,15 @@ impl Home {
             self.pinned.push(thing);
         }
     }
+}
+
+/// With the names of the workspaces, where they mean the same one.
+pub(crate) fn to_export() -> anyhow::Result<toml::Table> {
+    let mut home = Home::load()?;
+    if !home.workspaces.is_empty() {
+        home.name_workspaces(&crate::custom::load()?);
+    }
+    Ok(toml::Table::try_from(home)?)
 }
 
 /// A save by where it is, as its number is another one after a restart.
@@ -286,9 +312,9 @@ mod tests {
     }
 
     #[test]
-    fn a_workspace_is_found_by_name() {
+    fn workspaces_are_written_by_name_where_it_says_which() {
         let mut all = Workspaces::default();
-        let ids = [Some("er"), Some("ds3")].map(|game| {
+        let ids = [Some("er"), Some("ds3"), Some("er"), None].map(|game| {
             let id = all.create(game.map(str::to_owned));
             all.get_mut(id).unwrap().name = "Main".into();
             id
@@ -296,7 +322,23 @@ mod tests {
         let name = Chosen::Name("Main".into());
         assert_eq!(name.find(&all, "ds3"), Some(ids[1]));
         assert_eq!(name.find(&all, "bb"), Some(ids[0]));
-        assert_eq!(Chosen::Number(ids[0]).find(&all, "bb"), Some(ids[0]));
-        assert_eq!(Chosen::Number(99).find(&all, "bb"), None);
+        let mut home = Home::default();
+        for (game, id) in [("er", ids[0]), ("ds3", ids[1]), ("bb", ids[3]), ("ds2", 99)] {
+            home.workspaces.insert(game.into(), Chosen::Number(id));
+        }
+        home.workspaces
+            .insert("ds1".into(), Chosen::Name("From Lua".into()));
+        home.name_workspaces(&all);
+        let left: Vec<_> = home.workspaces.into_iter().collect();
+        let expected = [
+            ("bb", Chosen::Number(ids[3])),
+            ("ds1", Chosen::Name("From Lua".into())),
+            ("ds3", name.clone()),
+            ("er", name),
+        ];
+        assert_eq!(
+            left,
+            expected.map(|(game, chosen)| (game.to_owned(), chosen))
+        );
     }
 }

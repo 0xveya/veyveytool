@@ -36,6 +36,8 @@ pub(crate) struct Field {
     pub lua: String,
     pub about: String,
     pub shape: Shape,
+    /// What it is if it's left out of a table.
+    pub usual: Option<Setting>,
 }
 
 /// A value in a message.
@@ -346,6 +348,7 @@ impl Field {
             lua: lua_name(shown),
             about: about(schema),
             shape: Shape::read(schema, known),
+            usual: (schema.get("default")).and_then(|usual| Setting::try_from(usual).ok()),
         }
     }
 }

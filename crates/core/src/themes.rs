@@ -1,6 +1,9 @@
 //! The themes to choose from: the given ones, and one's own as files in the
 //! `themes` folder, which can be edited by hand and passed on.
-use crate::{appearance, config, settings::Part};
+use crate::{
+    appearance, config,
+    settings::{Group, Part},
+};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -15,7 +18,9 @@ const FOLDER: &str = "themes";
 const ENDING: &str = "toml";
 
 /// The themes in Lua, by their names.
-pub const PART: Part = Part::without_file::<BTreeMap<String, Written>>("themes").checked(check);
+pub const PART: Part = Part::without_file::<BTreeMap<String, Written>>("themes", Group::Look)
+    .checked(check)
+    .exported(to_export);
 
 /// A theme as it's in Lua, where the name is before it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -57,6 +62,21 @@ fn written() -> Vec<Theme> {
         colors: theme.colors,
     });
     themes.collect()
+}
+
+/// One's own themes and those in Lua, as they are there.
+fn to_export() -> Result<toml::Table> {
+    let (themes, _) = Themes::load("");
+    let given = &themes.given;
+    let own = themes.own.iter().map(|own| &own.theme);
+    let all: BTreeMap<_, _> = (own.chain(&themes.written))
+        .map(|theme| {
+            let base = (theme.base.clone()).filter(|base| given.iter().any(|it| it.name == *base));
+            let colors = theme.colors.clone();
+            (theme.name.clone(), Written { base, colors })
+        })
+        .collect();
+    Ok(toml::Table::try_from(all)?)
 }
 
 /// A theme of one's own.

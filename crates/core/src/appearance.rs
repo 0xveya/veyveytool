@@ -86,6 +86,21 @@ pub fn load_again(
     Ok((settings.appearance, settings.scale))
 }
 
+/// With the theme by the name it has in the app, or none if it's the usual one.
+pub(crate) fn to_export() -> anyhow::Result<toml::Table> {
+    let mut settings: Settings = config::load(FILE)?;
+    let given = veyveytool_theme::given();
+    let known = given.iter().position(|theme| {
+        settings.appearance.is_empty() || theme.name.eq_ignore_ascii_case(&settings.appearance)
+    });
+    match known {
+        Some(0) => settings.appearance.clear(),
+        Some(at) => settings.appearance.clone_from(&given[at].name),
+        None => {}
+    }
+    Ok(toml::Table::try_from(settings)?)
+}
+
 pub(crate) fn save_theme(name: &str) -> anyhow::Result<()> {
     let settings = Settings {
         appearance: name.to_owned(),

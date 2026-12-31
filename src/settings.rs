@@ -1,16 +1,20 @@
 //! Every file of settings, with those of the parts that only the app has.
+#[cfg(feature = "inspector")]
+use veyveytool_core::settings::Group;
 use veyveytool_core::settings::{ALL, Part};
 
 #[cfg(feature = "inspector")]
 pub const INSTALLATIONS: Part =
-    Part::of::<veyveytool_inspector::InstallationConfig>("installations.toml");
+    Part::of::<veyveytool_inspector::InstallationConfig>("installations.toml", Group::Games);
 /// Kept in the database, so that it has a name only in Lua.
 #[cfg(feature = "inspector")]
-pub const BOSSES: Part = Part::without_file::<crate::app::FightsShown>("bosses");
+pub const BOSSES: Part = Part::without_file::<crate::app::FightsShown>("bosses", Group::Bosses)
+    .exported(crate::app::FightsShown::to_export);
 #[cfg(feature = "viewer3d")]
-pub const MAP3D: Part = Part::of::<crate::app::MapNavigation>("map3d.toml");
+pub const MAP3D: Part = Part::of::<crate::app::MapNavigation>("map3d.toml", Group::Bosses);
 #[cfg(feature = "viewer3d")]
-pub const VIEWER: Part = Part::of::<veyveytool_inspector::model::ViewerSettings>("viewer.toml");
+pub const VIEWER: Part =
+    Part::of::<veyveytool_inspector::model::ViewerSettings>("viewer.toml", Group::Bosses);
 
 /// All of them, for what can be set in Lua.
 pub fn parts() -> Vec<Part> {

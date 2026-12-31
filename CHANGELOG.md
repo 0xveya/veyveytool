@@ -37,8 +37,10 @@ since your build.
   command or some of them: `vt.hotkey.set("<C-A-F9>", "saves next")`.
 - Settings → General → Edit init.lua opens the file, or makes one with every
   setting in it to switch on, and lets an editor with lua-language-server
-  complete all the names. Copy next to it and `veyveytool config export` give
-  your settings as a file.
+  complete all the names.
+- Copy next to it and `veyveytool config export` write your settings as an
+  `init.lua`: only what you changed, sorted by what it's about, with your
+  themes, hotkeys and workspaces.
 
 ## 0.7.9 — 2026-12-31
 

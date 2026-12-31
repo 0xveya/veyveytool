@@ -193,8 +193,9 @@ a function sets counts until then. Functions wait for `attach`, `detach`,
 workspaces stand in for yours with the same name, which stay as they are.
 
 Settings → General makes a file with every setting in it, and types for
-lua-language-server next to it. `veyveytool config` has the same on the command
-line: `export`, `types` and `check`.
+lua-language-server next to it. Copy there and `veyveytool config export` write
+the settings you changed as an `init.lua`, with your themes and workspaces.
+`veyveytool config` also has `types` and `check`.
 
 ## Limits
 

@@ -69,6 +69,19 @@ pub(crate) struct Shown {
     pub(in crate::app) pictures: Pictures,
 }
 
+impl Shown {
+    /// What's kept, with what's in Lua.
+    pub(crate) fn to_export() -> anyhow::Result<veyveytool_core::settings::Table> {
+        let session = veyveytool_storage::session()?;
+        let kept = Self {
+            flowchart: session.load("fight-look")?.unwrap_or_default(),
+            pictures: session.load("fight-pictures")?.unwrap_or_default(),
+        };
+        let shown = config::layer().over(crate::settings::BOSSES.name(), kept);
+        Ok(veyveytool_core::settings::Table::try_from(shown)?)
+    }
+}
+
 impl Desktop {
     pub(in crate::app) fn fights_shown(&self) -> Shown {
         Shown {
