@@ -71,7 +71,7 @@ pub struct PackReport {
     pub packed: usize,
     pub bytes: u64,
     pub outputs: Vec<PathBuf>,
-    /// Files where KRAK/ZSTD compression fell back to `DCX_DFLT_10000_44_9`.
+    /// Files where ZSTD compression fell back to `DCX_DFLT_10000_44_9`.
     pub fallbacks: Vec<String>,
     pub errors: Vec<String>,
     pub cancelled: bool,

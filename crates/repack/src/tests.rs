@@ -539,9 +539,10 @@ fn repacks_yabber_and_witchybnd_xml_manifests() {
     )
     .unwrap();
     assert_eq!(rep2.packed, 1);
-    assert_eq!(rep2.fallbacks.len(), 1, "KRAK should note DFLT fallback");
-    let tpf =
-        veyveytool_textures::read_tpf_full(&fs::read(out.join("world.tpf.dcx")).unwrap()).unwrap();
+    assert!(rep2.fallbacks.is_empty());
+    let packed = fs::read(out.join("world.tpf.dcx")).unwrap();
+    assert_eq!(dcx::kind(&packed).as_deref(), Some("KRAK"));
+    let tpf = veyveytool_textures::read_tpf_full(&packed).unwrap();
     assert_eq!(tpf.textures[0].name, "world");
 
     // With only the PNG left, the XML still identifies a modern pack.
