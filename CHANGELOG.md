@@ -4,6 +4,14 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.7.15 — 2026-12-31
+
+### Added
+
+- Share notes and runs as one Markdown file, or include pictures in a
+  `.veynote`. Preview a file or Obsidian folder with `notes import` and
+  undo the whole import with `notes undo`.
+
 ## 0.7.14 — 2026-12-31
 
 ### Added

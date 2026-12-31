@@ -12,14 +12,46 @@ use veyveytool_inspector::{Catalog, Title};
 
 #[derive(Subcommand)]
 pub enum NotesAction {
-    /// Write notes (one game, or all) to a JSON bundle with images embedded.
+    /// Write one .md, .veynote (with images), or legacy .json bundle.
     Export {
-        #[arg(long)]
+        #[arg(long, conflicts_with_all=["note","workspace","run","template","maps","split"])]
         game: Option<String>,
+        /// Model id, such as c2130.
+        #[arg(long, requires = "game")]
+        boss: Option<String>,
+        #[arg(long, group = "selection")]
+        note: Option<u64>,
+        #[arg(long, group = "selection")]
+        workspace: Option<u64>,
+        #[arg(long, group = "selection")]
+        maps: bool,
+        /// Run name or key.
+        #[arg(long, group = "selection")]
+        run: Option<String>,
+        #[arg(long, requires = "run")]
+        split: Option<String>,
+        #[arg(long, group = "selection")]
+        template: bool,
         output: PathBuf,
     },
-    /// Merge a bundle written by `notes export` or the app.
-    Import { input: PathBuf },
+    /// Preview a file or folder. Writing requires --apply.
+    Import {
+        input: PathBuf,
+        #[arg(long, conflicts_with = "apply")]
+        dry_run: bool,
+        #[arg(long)]
+        apply: bool,
+        #[arg(long, value_enum, default_value = "mine")]
+        choose: Resolution,
+        /// Read plain Markdown headings as a run.
+        #[arg(long)]
+        run: bool,
+        /// Game for plain Markdown.
+        #[arg(long)]
+        game: Option<String>,
+    },
+    /// Undo the last import, unless the notes changed since.
+    Undo,
     /// Print notes for a game or boss.
     List { game: String, enemy: Option<String> },
 }
@@ -121,55 +153,134 @@ pub fn save_notes(book: &veyveytool_notes::NoteBook) -> Result<Vec<(u64, u64)>> 
     veyveytool_storage::global()?.save_notes(book)
 }
 
+#[derive(Clone, Copy, clap::ValueEnum)]
+pub enum Resolution {
+    Mine,
+    Theirs,
+    Both,
+}
+
 pub fn notes(action: NotesAction) -> Result<()> {
-    let (_, media) = notes_path()?;
-    let mut book = load_notes()?;
+    use veyveytool_note_files::{self as files, Choice, Plan, Selection};
+    let storage = veyveytool_storage::global()?;
     match action {
-        NotesAction::Export { game, output } => {
-            let game = game.map(|g| {
-                Title::from_short(&g)
+        NotesAction::Export {
+            game,
+            boss,
+            note,
+            workspace,
+            maps,
+            run,
+            split,
+            template,
+            output,
+        } => {
+            let selection = if let Some(game) = game {
+                let game = Title::from_short(&game)
                     .map(|t| t.short().to_owned())
-                    .unwrap_or(g)
-            });
-            let ids: Vec<u64> = book
-                .notes
-                .iter()
-                .filter(|n| game.as_ref().is_none_or(|g| &n.game == g))
-                .map(|n| n.id)
-                .collect();
-            anyhow::ensure!(!ids.is_empty(), "no notes to export");
-            let dirs = media_dirs();
-            let refs: Vec<&Path> = dirs.iter().map(PathBuf::as_path).collect();
-            let mut bundle = book.export(&ids, &refs)?;
-            bundle.labels = veyveytool_storage::global()?.labels()?;
-            if let Some(game) = game {
-                bundle.labels.entries.retain(|entry| entry.key.game == game);
+                    .unwrap_or(game);
+                if let Some(boss) = boss {
+                    Selection::Boss(
+                        game,
+                        boss.trim_start_matches('c')
+                            .parse()
+                            .context("Use a boss model id such as c2130")?,
+                    )
+                } else {
+                    Selection::Game(game)
+                }
+            } else if let Some(id) = note {
+                Selection::Note(id)
+            } else if let Some(id) = workspace {
+                Selection::Workspace(id)
+            } else if maps {
+                Selection::Maps(None)
+            } else if let Some(key) = run {
+                if let Some(split) = split {
+                    Selection::Split(key, split)
+                } else {
+                    Selection::Run(key)
+                }
+            } else if template {
+                Selection::Template
+            } else {
+                Selection::All
+            };
+            if output.extension().is_some_and(|ext| ext == "json") {
+                anyhow::ensure!(
+                    matches!(
+                        selection,
+                        Selection::All
+                            | Selection::Game(_)
+                            | Selection::Boss(_, _)
+                            | Selection::Note(_)
+                    ),
+                    "JSON bundles only contain strategy notes"
+                );
+                let book = load_notes()?;
+                let ids: Vec<_> = book
+                    .notes
+                    .iter()
+                    .filter(|n| {
+                        selection.matches(&files::Record::Strategy {
+                            note: Box::new((*n).clone()),
+                        })
+                    })
+                    .map(|n| n.id)
+                    .collect();
+                anyhow::ensure!(!ids.is_empty(), "No matching strategy notes");
+                let dirs = media_dirs();
+                let refs: Vec<_> = dirs.iter().map(PathBuf::as_path).collect();
+                let mut bundle = book.export(&ids, &refs)?;
+                bundle.labels = storage.labels()?;
+                if let Selection::Game(game) | Selection::Boss(game, _) = selection {
+                    bundle.labels.entries.retain(|entry| entry.key.game == game);
+                }
+                for image in &bundle.left_out {
+                    eprintln!("Missing image: {image}");
+                }
+                use std::io::Write;
+                std::fs::File::create_new(&output)?.write_all(bundle.to_json()?.as_bytes())?;
+            } else {
+                for warning in crate::note_files::export(&output, selection, None)? {
+                    eprintln!("{warning}");
+                }
             }
-            std::fs::write(&output, bundle.to_json()?)?;
-            println!(
-                "exported {} notes ({} images) to {}",
-                bundle.notes.len(),
-                bundle.files.len(),
-                output.display()
-            );
-            for image in &bundle.left_out {
-                eprintln!("left out {image}: it is gone, too large or no image");
+            println!("Exported {}", output.display());
+        }
+        NotesAction::Import {
+            input,
+            dry_run: _,
+            apply,
+            choose,
+            run,
+            game,
+        } => {
+            let incoming = files::read(&input, game.as_deref(), run)?;
+            let plan = Plan::new(storage.note_rows()?, incoming)?;
+            println!("{}", plan.summary());
+            for (state, title) in &plan.rows {
+                println!("{state:?}  {title}");
+            }
+            for warning in plan.warnings() {
+                eprintln!("{warning}");
+            }
+            if apply {
+                let choice = match choose {
+                    Resolution::Mine => Choice::Mine,
+                    Resolution::Theirs => Choice::Theirs,
+                    Resolution::Both => Choice::Both,
+                };
+                plan.apply(choice, storage, &notes_path()?.1)?;
+                println!("Imported. Undo with veyveytool notes undo");
             }
         }
-        NotesAction::Import { input } => {
-            let bundle = veyveytool_notes::Bundle::from_json(&std::fs::read_to_string(&input)?)?;
-            let storage = veyveytool_storage::global()?;
-            let mut labels = storage.labels()?;
-            let (changed, report) = book.import_with_labels(bundle, &media, &mut labels)?;
-            save_notes(&book)?;
-            storage.save_labels(&labels)?;
-            println!(
-                "imported {changed} notes and {} names ({} conflicts kept local)",
-                report.added,
-                report.conflicts.len()
-            );
+        NotesAction::Undo => {
+            storage.undo_note_import()?;
+            println!("Undid note import");
         }
         NotesAction::List { game, enemy } => {
+            let book = load_notes()?;
             let short = Title::from_short(&game)
                 .map(|t| t.short().to_owned())
                 .unwrap_or(game.clone());
@@ -188,7 +299,8 @@ pub fn notes(action: NotesAction) -> Result<()> {
                 .filter(|n| n.game == short && chr.is_none_or(|c| n.about_boss(c)))
             {
                 println!(
-                    "# {} ({})",
+                    "# {} · {} ({})",
+                    note.id,
                     note.title,
                     note.targets
                         .iter()

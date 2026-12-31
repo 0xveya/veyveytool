@@ -223,9 +223,37 @@ Commands:
   config    Settings in Lua, from init.lua in the configuration folder
   update    Check for updates and install them
   licenses  Print the licenses of everything veyveytool uses
-  notes     List, export and import strategy notes
+  notes     List, export and import notes
   help      Print this message or the help of the given subcommand(s)
 ```
+
+### Notes as Markdown
+
+A `.md` holds the notes in one file. A `.veynote` is a zip with the same
+Markdown and its pictures. Unzip it to open the folder in Obsidian.
+Video links keep their starting time. Local videos stay on your computer.
+
+```sh
+veyveytool notes export all.veynote
+veyveytool notes export --game er --boss c2130 margit.md
+veyveytool notes export --run "Any%" route.md
+veyveytool notes export --template blank.md
+veyveytool notes import route.md --dry-run
+veyveytool notes import route.md --apply --choose both
+veyveytool notes undo
+```
+
+You can also select `--note ID`, `--workspace ID`, `--maps` or a whole
+`--game`. Save annotations travel as workspace notes. A plain Markdown
+file becomes a workspace note, one per file in a folder. To write a run
+from scratch, use `#` for the run, `##` for groups and `###` for splits,
+then import it with `--run --game er`. Without groups, use `##` for splits.
+In exported files, keep the comments that identify notes and splits.
+
+Import previews changes by default, including for old JSON bundles.
+With `--apply`, `--choose mine` adds only new notes, `theirs` replaces
+matching ones and `both` adds copies. Undo stops if you edited an
+imported note since.
 
 ## Data
 
