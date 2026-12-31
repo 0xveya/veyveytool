@@ -900,7 +900,15 @@ impl Desktop {
                     return;
                 }
                 #[cfg(feature = "launch")]
-                this.drop_mod_paths(paths, cx);
+                {
+                    #[cfg(feature = "unpacker")]
+                    if this.drop_launch_pictures(paths, window, cx) {
+                        return;
+                    }
+                    #[cfg(not(feature = "unpacker"))]
+                    let _ = window;
+                    this.drop_mod_paths(paths, cx);
+                }
                 #[cfg(not(feature = "launch"))]
                 let _ = (this, paths, window, cx);
             }))
