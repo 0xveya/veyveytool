@@ -161,7 +161,7 @@ fn window_options(geometry: &WindowGeometry, cx: &App) -> WindowOptions {
         }),
         window_min_size: Some(size(px(680.), px(440.))),
         titlebar: Some(TitlebarOptions {
-            title: Some("veyveytool".into()),
+            title: Some(app_name().into()),
             ..Default::default()
         }),
         // GPUI caps unfocused and low-power windows at 30 fps; the 3D

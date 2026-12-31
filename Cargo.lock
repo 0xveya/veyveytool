@@ -8246,6 +8246,7 @@ dependencies = [
  "veyveytool-clone",
  "veyveytool-controller",
  "veyveytool-core",
+ "veyveytool-dev-home",
  "veyveytool-emotes",
  "veyveytool-fights",
  "veyveytool-folders",
@@ -8421,6 +8422,18 @@ name = "veyveytool-desktop-entry"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+]
+
+[[package]]
+name = "veyveytool-dev-home"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde_json",
+ "tempfile",
+ "veyveytool-clone",
+ "veyveytool-folders",
+ "veyveytool-storage",
 ]
 
 [[package]]

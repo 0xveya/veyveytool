@@ -450,18 +450,38 @@ async fn accept_crlf(
     Ok(())
 }
 
+/// Copies the database at `from` to a new file at `to`, also while something
+/// writes to it. Nothing changes at `from`.
+pub fn copy_database(from: &Path, to: &Path) -> Result<()> {
+    let (from, to) = (from.to_path_buf(), to.to_path_buf());
+    Runtime::new()?.run(async move {
+        let options = SqliteConnectOptions::new()
+            .filename(&from)
+            .read_only(true)
+            .busy_timeout(Duration::from_secs(5));
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await
+            .with_context(|| format!("Open {}", from.display()))?;
+        let copied = vacuum_into(&pool, &to).await;
+        pool.close().await;
+        copied.with_context(|| format!("Copy {}", from.display()))
+    })
+}
+
 async fn vacuum_into(pool: &SqlitePool, target: &Path) -> Result<()> {
     if target.exists() {
         bail!("{} already exists", target.display());
     }
     let target_text = target
         .to_str()
-        .context("The backup path is not valid UTF-8")?;
+        .context("The path of the copy is not valid UTF-8")?;
     sqlx::query("VACUUM INTO ?")
         .bind(target_text)
         .execute(pool)
         .await
-        .with_context(|| format!("Back up to {}", target.display()))?;
+        .with_context(|| format!("Write {}", target.display()))?;
     Ok(())
 }
 

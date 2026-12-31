@@ -91,6 +91,17 @@ use notes::{About, EditorSize, NoteKey};
 use palette::{Chosen, Palette, PickItem};
 use scale::dp;
 
+/// What windows are called. A dev run can be told from the user's own.
+fn app_name() -> &'static str {
+    static IS_DEV: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| veyveytool_folders::home().is_some());
+    if *IS_DEV {
+        "veyveytool dev"
+    } else {
+        "veyveytool"
+    }
+}
+
 /// Height of every control row so adjacent panes line up.
 const ROW_HEIGHT: f32 = 44.;
 /// Height of the top strip on every page and of the sidebar brand row.
@@ -850,15 +861,16 @@ impl Desktop {
             .open
             .and_then(|id| self.workspaces.store.get(id))
         {
-            format!("{} · veyveytool", workspace.name)
+            format!("{} · {}", workspace.name, app_name())
         } else if self.workspace.location.tab == Tab::Practice {
             format!(
-                "{} · {} · veyveytool",
+                "{} · {} · {}",
                 self.context().game,
-                self.context().section.label()
+                self.context().section.label(),
+                app_name()
             )
         } else {
-            "veyveytool".into()
+            app_name().into()
         };
         // Every call reaches the desktop, changed or not.
         if self.ui.title != title {

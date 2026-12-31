@@ -61,6 +61,10 @@ since your build.
   menu of "Look options" in Settings → Controls. Whoever adds it can switch to
   the pages with one click, and gets their own back from the Layouts button.
   Importing a look or layout never replaces one with the same name.
+- `veyveytool dev` runs the app with a copy of your settings, notes, runs and
+  saves, so you can try things without changing your own. `--fresh` copies them
+  again, `--empty` starts without them, and `--home FOLDER` says where the copy
+  is.
 
 ### Changed
 

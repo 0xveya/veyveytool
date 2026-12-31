@@ -280,6 +280,25 @@ fn backup_is_a_consistent_copy() {
 }
 
 #[test]
+fn a_database_can_be_copied_while_it_is_open() {
+    let book = |title| NoteBook {
+        notes: vec![note(1, title)],
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let storage = Storage::open(&dir.path().join("own"), None).unwrap();
+    storage.notes().unwrap();
+    storage.save_notes(&book("Margit")).unwrap();
+
+    let target = dir.path().join("copy").join(FILE);
+    std::fs::create_dir(dir.path().join("copy")).unwrap();
+    copy_database(storage.path(), &target).unwrap();
+    storage.save_notes(&book("Morgott")).unwrap();
+
+    let copy = Storage::open(&dir.path().join("copy"), None).unwrap();
+    assert_eq!(copy.notes().unwrap().notes, book("Margit").notes);
+}
+
+#[test]
 fn works_from_inside_another_runtime() {
     let dir = tempfile::tempdir().unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()

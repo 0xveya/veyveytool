@@ -3,6 +3,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 pub use veyveytool_core::action;
 mod app;
+mod dev;
 mod import;
 mod import_cli;
 #[cfg(feature = "launch")]
@@ -122,6 +123,8 @@ enum Command {
         #[command(subcommand)]
         action: ConfigCommand,
     },
+    /// Run anything with a copy of your settings and data, to try changes on.
+    Dev(dev::Dev),
     /// Print the licenses of everything veyveytool uses.
     Licenses,
     /// List, export and import notes.
@@ -281,7 +284,16 @@ fn attach_parent_console() {
 fn main() -> anyhow::Result<()> {
     #[cfg(windows)]
     attach_parent_console();
-    let cli = Cli::parse();
+    let mut cli = Cli::parse();
+    if let Some(Command::Dev(dev)) = cli.command {
+        // SAFETY: nothing has started a thread yet.
+        let command = unsafe { dev.enter()? };
+        cli = Cli::parse_from(std::iter::once("veyveytool".to_owned()).chain(command));
+        anyhow::ensure!(
+            !matches!(cli.command, Some(Command::Dev(_))),
+            "Already a dev run"
+        );
+    }
     #[cfg(feature = "lua")]
     config::read_layer_with(app::lua_layer);
     match cli.command {
@@ -331,6 +343,7 @@ fn main() -> anyhow::Result<()> {
                 Ok(())
             }
         },
+        Some(Command::Dev(_)) => unreachable!("it was replaced with what it runs"),
         Some(Command::Licenses) => Ok(veyveytool_notices::print()?),
         Some(Command::GameActions {
             action: GameCommand::List { game },
@@ -402,6 +415,9 @@ mod tests {
             "veyveytool open --game dsr",
             "veyveytool --game dsr",
             "veyveytool command run --game dsr,ds3 saves next",
+            "veyveytool dev",
+            "veyveytool dev --fresh open --mock",
+            "veyveytool dev --mock --game dsr",
             #[cfg(feature = "launch")]
             "veyveytool launch er",
             #[cfg(feature = "launch")]

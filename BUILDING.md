@@ -6,6 +6,28 @@ You need [mise](https://mise.jdx.dev/) and a C/C++ toolchain. On Linux, `mingw-w
 mise run run -- open --game elden-ring --feature travel
 ```
 
+## Your settings, without risk
+
+```sh
+mise run dev
+```
+
+The first start copies your settings, notes, runs and saves to `.dev/` in this checkout; from then on only the copy is used. Edit what's in it as you like: `.dev/config/veyveytool` has the settings, `.dev/data/veyveytool` the databases. Each worktree has its own, and git ignores them. Saves of more than 500 MB are only copied where copies take no space, such as on btrfs.
+
+| | |
+|---|---|
+| `mise run dev --mock` | without a game |
+| `mise run dev --fresh` | throws the copy away and copies yours again |
+| `mise run dev --fresh --empty` | starts like a new installation |
+| `mise run dev --home FOLDER` | keeps the copy somewhere else |
+| `mise run dev saves list` | any other command, on the copy |
+
+It's `veyveytool dev` with the same options, which an installed veyveytool has too. Outside a checkout its copy is `veyveytool-dev` beside your data (`~/.local/share` on Linux).
+
+The games stay the real ones: loading a save puts it into the game, as always. Hotkeys of your desktop are left alone. Don't attach your own veyveytool and this one to the same game.
+
+## Running
+
 `--mock` (or `VEYVEYTOOL_MOCK=1`) shows the app as if a game were running. `mise run install:desktop` adds the menu entry and icon on Linux.
 
 ## Nix

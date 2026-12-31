@@ -34,7 +34,7 @@ Text:
 
 ## Checking changes
 
-- Look at every visible change in the running app, with `--mock` and an own `XDG_CONFIG_HOME` so real settings stay untouched. If the desktop can't be used, start a headless one (`labwc` with `WLR_BACKENDS=headless`, `grim` for screenshots).
+- Look at every visible change in the running app, with `mise run dev --mock`: it uses a copy of the settings and data in `.dev/` (`--fresh` copies again, `--empty` starts without), so the real ones stay untouched. A new lookup of a user folder goes through `crates/folders`. If the desktop can't be used, start a headless one (`labwc` with `WLR_BACKENDS=headless`, `grim` for screenshots).
 - Judge UI from screenshots: wide and narrow (1600 and 700 px), dark and light, beside a finished page such as Items. Nothing cut off, overlapping or more crowded than there; take out what most visits don't need.
 - Then let subagents or other models judge the screenshots, if available, and fix what they find before the user sees them.
 - If the design is open, show 2–3 versions as pictures and let the user pick with the questions tool. Otherwise decide and build.

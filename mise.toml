@@ -4,6 +4,10 @@ rust = { version = "1.101.0", components = ["rustfmt", "clippy"], targets = ["x8
 [tasks.run]
 run = "cargo run --locked --"
 
+[tasks.dev]
+description = "Run with a copy of your settings and data in .dev: `mise run dev --mock`, `--fresh` copies again"
+run = "cargo run --locked -- dev"
+
 [tasks.fmt]
 run = "cargo fmt --all"
 
