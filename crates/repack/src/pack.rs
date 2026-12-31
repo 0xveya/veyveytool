@@ -2,7 +2,8 @@
 //! WitchyBND XML manifests) and converted `.fmg.json` / `.param.csv` /
 //! `.param.toml` files, with one-time `.bak` backups and atomic writes.
 use crate::manifest::{
-    BinderEntryJson, BinderMetaJson, DcxMeta, Manifest, TpfEntryJson, find_manifest, read_manifest,
+    BinderEntryJson, BinderMetaJson, DcxMeta, Manifest, Original, TpfEntryJson, digest,
+    find_manifest, inside, read_manifest,
 };
 use crate::open::FmgJson;
 use anyhow::{Context, Result, bail, ensure};
@@ -207,6 +208,27 @@ fn target_dir_for(input: &Path, options: &PackOptions) -> PathBuf {
     }
 }
 
+/// Where a packed file goes: its name comes from the manifest, the folder from the player.
+fn target_file(out_dir: &Path, name: &str) -> Result<PathBuf> {
+    ensure!(
+        !name.contains(['/', '\\']),
+        "{name:?} leads out of the folder"
+    );
+    inside(out_dir, name)
+}
+
+/// The file an entry is packed from, and whether it's as it was in the game.
+fn entry_file(dir: &Path, name: &str, original: Option<&Original>) -> Result<(PathBuf, bool)> {
+    let path = inside(dir, name)?;
+    if let Some(original) = original {
+        let kept = inside(dir, &original.path)?;
+        if kept.is_file() && (!path.is_file() || digest(&fs::read(&path)?) == original.converted) {
+            return Ok((kept, true));
+        }
+    }
+    Ok((path, false))
+}
+
 fn pack_dir(dir: &Path, options: &PackOptions) -> Result<PackReport> {
     let manifest = read_manifest(dir)?;
     let out_dir = target_dir_for(dir, options);
@@ -225,9 +247,9 @@ fn pack_dir(dir: &Path, options: &PackOptions) -> Result<PackReport> {
                 drop(binder);
                 let hdr = maybe_compress(&hdr_raw, dcx_meta.as_ref(), &filename, &mut fallbacks)?;
                 drop(hdr_raw);
-                let hdr_target = out_dir.join(&filename);
+                let hdr_target = target_file(&out_dir, &filename)?;
                 let bdt_name = bdt_filename.context("split binder missing bdt_filename")?;
-                let bdt_target = out_dir.join(&bdt_name);
+                let bdt_target = target_file(&out_dir, &bdt_name)?;
                 let mut bytes = write_target_safely(&hdr_target, &hdr, options)?;
                 bytes += write_target_safely(&bdt_target, &body, options)?;
                 Ok(PackReport {
@@ -242,7 +264,7 @@ fn pack_dir(dir: &Path, options: &PackOptions) -> Result<PackReport> {
                 drop(binder);
                 let packed = maybe_compress(&raw, dcx_meta.as_ref(), &filename, &mut fallbacks)?;
                 drop(raw);
-                let target = out_dir.join(&filename);
+                let target = target_file(&out_dir, &filename)?;
                 let bytes = write_target_safely(&target, &packed, options)?;
                 Ok(PackReport {
                     packed: 1,
@@ -273,7 +295,7 @@ fn pack_dir(dir: &Path, options: &PackOptions) -> Result<PackReport> {
             let compressed = maybe_compress(&raw, dcx_meta.as_ref(), &filename, &mut fallbacks)?;
             drop(raw);
             let encrypted = encrypt_regulation(&compressed, layout, iv)?;
-            let target = out_dir.join(&filename);
+            let target = target_file(&out_dir, &filename)?;
             let bytes = write_target_safely(&target, &encrypted, options)?;
             Ok(PackReport {
                 packed: 1,
@@ -294,7 +316,7 @@ fn pack_dir(dir: &Path, options: &PackOptions) -> Result<PackReport> {
         } => {
             let raw = build_tpf_bytes(dir, platform, flag2, encoding, pre_data_pad, &textures)?;
             let packed = maybe_compress(&raw, dcx_meta.as_ref(), &filename, &mut fallbacks)?;
-            let target = out_dir.join(&filename);
+            let target = target_file(&out_dir, &filename)?;
             let bytes = write_target_safely(&target, &packed, options)?;
             Ok(PackReport {
                 packed: 1,
@@ -309,10 +331,10 @@ fn pack_dir(dir: &Path, options: &PackOptions) -> Result<PackReport> {
             dcx: dcx_meta,
             inner_filename,
         } => {
-            let inner = fs::read(dir.join(&inner_filename))
-                .with_context(|| format!("read {}", dir.join(&inner_filename).display()))?;
+            let inner = inside(dir, &inner_filename)?;
+            let inner = fs::read(&inner).with_context(|| format!("read {}", inner.display()))?;
             let packed = maybe_compress(&inner, Some(&dcx_meta), &filename, &mut fallbacks)?;
-            let target = out_dir.join(&filename);
+            let target = target_file(&out_dir, &filename)?;
             let bytes = write_target_safely(&target, &packed, options)?;
             Ok(PackReport {
                 packed: 1,
@@ -361,7 +383,7 @@ fn pack_dir_to_bytes(
             dcx: dcx_meta,
             inner_filename,
         } => {
-            let inner = fs::read(dir.join(&inner_filename))?;
+            let inner = fs::read(inside(dir, &inner_filename)?)?;
             maybe_compress(&inner, Some(&dcx_meta), &filename, fallbacks)
         }
         Manifest::Regulation { .. } => bail!("nested regulation repacking is not supported"),
@@ -378,9 +400,14 @@ fn build_binder(
     let meta = meta_json.to_meta()?;
     let load_one = |ej: &BinderEntryJson| -> Result<(bnd::BinderEntryFull, Vec<String>)> {
         let mut local_fb = Vec::new();
-        let entry_path = dir.join(&ej.disk_path);
-        let raw_payload = load_entry_payload(&entry_path, options, &mut local_fb)
-            .with_context(|| format!("load binder entry {}", ej.disk_path))?;
+        let (path, kept) = entry_file(dir, &ej.disk_path, ej.original.as_ref())?;
+        let raw_payload = if kept {
+            fs::read(&path).map_err(Into::into)
+        } else {
+            load_entry_payload(&path, options, &mut local_fb)
+        };
+        let raw_payload =
+            raw_payload.with_context(|| format!("load binder entry {}", ej.disk_path))?;
         let uncompressed_size = raw_payload.len() as u64;
         let data = if let Some(inner_dcx) = &ej.inner_dcx {
             maybe_compress(&raw_payload, Some(inner_dcx), &ej.name, &mut local_fb)?
@@ -433,8 +460,12 @@ fn load_entry_payload(
         return pack_param_text_bytes(path, options);
     }
     if lower.ends_with(".png") {
-        return png_file_to_dds(path);
+        return Ok(png_file_to_dds(path)?.0);
     }
+    ensure!(
+        !lower.ends_with(".esd.lua"),
+        "an edited state machine can't be packed again"
+    );
     fs::read(path).with_context(|| format!("read {}", path.display()))
 }
 
@@ -447,11 +478,9 @@ fn build_tpf_bytes(
     textures_json: &[TpfEntryJson],
 ) -> Result<Vec<u8>> {
     let load_one = |tj: &TpfEntryJson| -> Result<TpfTexture> {
-        let path = dir.join(&tj.disk_path);
-        let (data, format, mipmaps) = if tj.disk_path.to_ascii_lowercase().ends_with(".png") {
-            let dds = png_file_to_dds(&path)?;
-            (dds, 10u8, 1u8)
-        } else if path.is_file() {
+        let (path, _) = entry_file(dir, &tj.disk_path, tj.original.as_ref())?;
+        let png = path.with_extension("png");
+        let (data, format, mipmaps) = if path.is_file() && path != png {
             let dds = fs::read(&path).with_context(|| format!("read {}", path.display()))?;
             let mips = match tj.mipmaps {
                 Some(m) => m,
@@ -459,13 +488,9 @@ fn build_tpf_bytes(
             };
             (dds, tj.format, mips)
         } else {
-            let png_fallback = path.with_extension("png");
-            ensure!(
-                png_fallback.is_file(),
-                "texture file not found: {}",
-                path.display()
-            );
-            (png_file_to_dds(&png_fallback)?, 10u8, 1u8)
+            ensure!(png.is_file(), "texture file not found: {}", path.display());
+            let (dds, mips) = png_file_to_dds(&png)?;
+            (dds, 10, mips)
         };
         Ok(TpfTexture {
             name: tj.name.clone(),
@@ -492,7 +517,8 @@ fn build_tpf_bytes(
     })
 }
 
-fn png_file_to_dds(path: &Path) -> Result<Vec<u8>> {
+/// The DDS of a picture and how many sizes it holds.
+fn png_file_to_dds(path: &Path) -> Result<(Vec<u8>, u8)> {
     let file = File::open(path).with_context(|| format!("open PNG {}", path.display()))?;
     let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
@@ -517,7 +543,9 @@ fn png_file_to_dds(path: &Path) -> Result<Vec<u8>> {
             .collect(),
         other => bail!("unsupported PNG color type {other:?}"),
     };
-    rgba_to_dds(info.width, info.height, &rgba)
+    let dds = rgba_to_dds(info.width, info.height, &rgba)?;
+    let mipmaps = dds_info(&dds).map_or(1, |i| i.mipmaps as u8);
+    Ok((dds, mipmaps))
 }
 
 fn pack_converted_file(path: &Path, options: &PackOptions) -> Result<PackReport> {
