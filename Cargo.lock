@@ -8258,6 +8258,7 @@ dependencies = [
  "veyveytool-icons",
  "veyveytool-inspector",
  "veyveytool-labels",
+ "veyveytool-looks",
  "veyveytool-lua-config",
  "veyveytool-names",
  "veyveytool-note-files",
@@ -8384,6 +8385,7 @@ dependencies = [
  "veyveytool-icons",
  "veyveytool-ipc",
  "veyveytool-launch",
+ "veyveytool-looks",
  "veyveytool-luadec",
  "veyveytool-map-macros",
  "veyveytool-memory",
@@ -8801,6 +8803,15 @@ name = "veyveytool-links"
 version = "0.1.0"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "veyveytool-looks"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "toml 1.2.2+spec-1.1.0",
 ]
 
 [[package]]

@@ -27,6 +27,11 @@ since your build.
   unfold or fade, slow or fast, with the game darkened behind it if you like.
   Choose in Settings → Game panel, or in the Overlay window of the panel, which
   shows each one right away.
+- Choose how the controls look in Settings → Controls: Cards as before,
+  Switches one below the other with the toggle on the right, Checkboxes,
+  Compact or Buttons. Make your own with columns, sizes, spacing, sliders for
+  numbers and hotkeys beside the names, and share it as a code. A page can have
+  another look than the rest, from the Layouts button at its top.
 
 ### Changed
 

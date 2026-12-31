@@ -269,6 +269,7 @@ impl Desktop {
             items.extend(self.launch_palette_items());
             items.extend(self.save_items(true));
             items.push(Self::theme_item());
+            items.push(Self::look_item());
             items.extend(notes::files::commands());
             #[cfg(feature = "lua")]
             items.extend(self.lua_items());

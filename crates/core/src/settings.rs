@@ -220,6 +220,7 @@ pub const ALL: &[Part] = &[
     UNPACK,
     Part::of::<crate::appearance::Settings>(crate::appearance::FILE, Group::Look)
         .exported(crate::appearance::to_export),
+    Part::of::<crate::looks::Looks>(crate::looks::FILE, Group::Look),
     Part::of::<crate::sidebar::Sidebar>(crate::sidebar::FILE, Group::Home)
         .exported(crate::sidebar::to_export),
     Part::of::<crate::home::Home>(crate::home::FILE, Group::Home).exported(crate::home::to_export),

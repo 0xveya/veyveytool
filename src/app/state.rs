@@ -12,11 +12,14 @@ pub(super) struct UiState {
     pub(super) pins: Sidebar,
     pub(super) bindings: Bindings,
     pub(super) look: themes::Look,
+    pub(super) looks: looks::Editor,
     pub(super) scale: Scale,
     pub(super) palette: Option<Palette>,
     pub(super) inputs: HashMap<String, InputEntry>,
     pub(super) selects: HashMap<String, widgets::SelectEntry>,
     pub(super) bounds: HashMap<String, Rc<Cell<Bounds<Pixels>>>>,
+    /// The sliders of numbers, by their window.
+    pub(super) dials: HashMap<(FeatureContext, usize, gpui::WindowId), panes::numbers::Dial>,
     /// Where the groups of switches are.
     pub(super) group_bounds: panes::arrange::GroupBounds,
     /// How tall what's in a pane is.
@@ -57,11 +60,13 @@ impl UiState {
             pins,
             bindings,
             look,
+            looks: Default::default(),
             scale,
             palette: None,
             inputs: HashMap::new(),
             selects: HashMap::new(),
             bounds: HashMap::new(),
+            dials: HashMap::new(),
             group_bounds: Default::default(),
             contents: HashMap::new(),
             measure: 0,
@@ -108,6 +113,8 @@ pub(super) struct PaneState {
     pub(super) arranging: bool,
     /// How each page was rearranged, besides its layout.
     pub(super) pages: veyveytool_core::arrangement::Arrangements,
+    /// How the controls of each page look.
+    pub(super) looks: veyveytool_core::looks::Looks,
     /// The pane shown alone in its workspace (Ctrl+Space).
     pub(super) zoomed: Option<(panes::Scope, veyveytool_core::custom::Slot)>,
     /// When the last zoom toggle happened (timing log, `VEYVEYTOOL_3D_TIMING`).
@@ -130,6 +137,7 @@ impl Default for PaneState {
             group: None,
             arranging: false,
             pages: Default::default(),
+            looks: Default::default(),
             zoomed: None,
             zoom_timer: Rc::new(Cell::new(None)),
             in_use: None,
@@ -300,6 +308,8 @@ pub(super) struct PracticeState {
     /// Attach to the game that the pending scan finds.
     pub(super) attach_found: bool,
     pub(super) pending_control: Option<(FeatureContext, usize)>,
+    /// What a slider or a button set a number to.
+    pub(super) wanted: Option<panes::numbers::Wanted>,
     pub(super) confirm_progression: Option<(FeatureContext, Library)>,
     pub(super) skin_picker: panes::skin::SkinPicker,
     pub(super) scope_edit: Option<scope::ScopeEdit>,
