@@ -497,6 +497,25 @@ pub fn apply(desktop: Desktop, bindings: &[Binding], remove: bool, state: &Path)
     }
 }
 
+/// Whether `desktop` has hotkeys from an earlier [`apply`]. On KDE, where each
+/// one is confirmed by hand, and where nothing is written, it's `false`.
+pub fn is_applied(desktop: Desktop) -> Result<bool> {
+    let has = |path: PathBuf, mark: &str| match fs::read_to_string(&path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        text => Ok(text
+            .with_context(|| format!("Read {}", path.display()))?
+            .contains(mark)),
+    };
+    match desktop {
+        Desktop::Niri => has(niri_config()?, NIRI_BEGIN),
+        Desktop::Hyprland => has(hyprland_config()?, HYPR_MARK),
+        Desktop::Gnome => Ok(all_gnome_paths()?
+            .iter()
+            .any(|path| path.starts_with(GNOME_PREFIX))),
+        Desktop::Kde | Desktop::Windows | Desktop::Other => Ok(false),
+    }
+}
+
 fn niri_config() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os("NIRI_CONFIG") {
         return Ok(path.into());
@@ -591,12 +610,14 @@ fn hyprland_binds(bindings: &[Binding]) -> Result<String> {
     Ok(binds)
 }
 
+fn hyprland_config() -> Result<PathBuf> {
+    let root = dirs::config_dir().context("Missing configuration directory")?;
+    Ok(root.join("hypr/hyprland.conf"))
+}
+
 fn apply_hyprland(bindings: &[Binding], remove: bool, state: &Path) -> Result<String> {
-    let dir = dirs::config_dir()
-        .context("Missing configuration directory")?
-        .join("hypr");
-    let main = dir.join("hyprland.conf");
-    let managed = dir.join("veyveytool.conf");
+    let main = hyprland_config()?;
+    let managed = main.with_file_name("veyveytool.conf");
     let original = fs::read_to_string(&main).with_context(|| format!("Read {}", main.display()))?;
     let base: String = original
         .lines()
@@ -631,6 +652,12 @@ fn apply_hyprland(bindings: &[Binding], remove: bool, state: &Path) -> Result<St
 
 /// Where GNOME keeps the user's own shortcuts, without those we made.
 fn gnome_paths() -> Result<Vec<String>> {
+    let mut paths = all_gnome_paths()?;
+    paths.retain(|path| !path.starts_with(GNOME_PREFIX));
+    Ok(paths)
+}
+
+fn all_gnome_paths() -> Result<Vec<String>> {
     let output = Command::new("gsettings")
         .args(["get", GNOME_SCHEMA, "custom-keybindings"])
         .output()
@@ -647,7 +674,7 @@ fn gnome_paths() -> Result<Vec<String>> {
         .trim_matches(|c| c == '[' || c == ']')
         .split(',')
         .map(|p| p.trim().trim_matches('\'').to_owned())
-        .filter(|p| !p.is_empty() && !p.starts_with(GNOME_PREFIX))
+        .filter(|p| !p.is_empty())
         .collect())
 }
 

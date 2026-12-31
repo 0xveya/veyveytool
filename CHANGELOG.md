@@ -4,6 +4,13 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.7.11 — 2026-12-31
+
+### Fixed
+
+- A global hotkey changed in `init.lua` counts at once on niri, Hyprland and
+  GNOME, once you've pressed Apply in Settings → Global hotkeys.
+
 ## 0.7.10 — 2026-12-31
 
 ### Added

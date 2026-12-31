@@ -161,6 +161,23 @@ impl Desktop {
         }
     }
 
+    /// The same for a desktop that has our hotkeys already. The first time is up
+    /// to the user, as this changes the desktop's own settings.
+    #[cfg(feature = "lua")]
+    pub(in crate::app) fn update_handed_over_hotkeys(&mut self, cx: &mut Context<Self>) {
+        let desktop = self.hotkeys.desktop_kind;
+        cx.spawn(async move |this, cx| {
+            let is_applied = cx
+                .background_executor()
+                .spawn(async move { veyveytool_core::desktop_hotkeys::is_applied(desktop) });
+            // If its settings can't be read, there's nothing to bring up to date.
+            if is_applied.await.unwrap_or(false) {
+                let _ = this.update(cx, |this, cx| this.hand_over_hotkeys(cx));
+            }
+        })
+        .detach();
+    }
+
     fn apply_global_hotkeys(
         &mut self,
         remove: bool,

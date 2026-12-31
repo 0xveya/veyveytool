@@ -247,9 +247,14 @@ const TAKES: &[(&str, Take)] = &[
     }),
     ("global-hotkeys", |this, before, cx| {
         let file = veyveytool_core::desktop_hotkeys::FILE;
-        this.hotkeys.config = config::load_again(file, &this.hotkeys.config, before)?;
+        let hotkeys = config::load_again(file, &this.hotkeys.config, before)?;
+        let is_same = hotkeys.entries == this.hotkeys.config.entries;
+        this.hotkeys.config = hotkeys;
         this.set_capture(None, cx);
         this.restart_hotkey_listener(cx);
+        if !is_same {
+            this.update_handed_over_hotkeys(cx);
+        }
         Ok(())
     }),
     ("notes", |this, before, cx| {

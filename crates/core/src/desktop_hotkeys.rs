@@ -8,7 +8,8 @@ use std::path::Path;
 pub use veyveytool_controller::{Gesture, Recorder, Timing as PadTiming};
 use veyveytool_games::{Command, Game};
 pub use veyveytool_hotkeys::{
-    Binding, Desktop, Rules, Taken, combination, from_keystroke, is_alone, open_settings, set_game,
+    Binding, Desktop, Rules, Taken, combination, from_keystroke, is_alone, is_applied,
+    open_settings, set_game,
 };
 #[cfg(windows)]
 pub use veyveytool_hotkeys::{Listener, listen, set_recording, start_recording};
