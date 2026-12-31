@@ -21,13 +21,12 @@ mods = ["launch", "veyveytool-core/mods-bundle"]
 inspector = [
     "dep:veyveytool-inspector",
     "dep:veyveytool-arena",
-    "dep:veyveytool-notes",
     "dep:veyveytool-labels",
     "dep:lsp-types",
     "veyveytool-core/inspector",
 ]
 # The 3D model pane: enemy models posed by their Havok animations.
-viewer3d = ["inspector", "veyveytool-inspector?/viewer3d", "dep:image", "dep:veyveytool-thumbnails", "dep:veyveytool-gpu", "dep:veyveytool-simulation"]
+viewer3d = ["inspector", "veyveytool-inspector?/viewer3d", "dep:veyveytool-thumbnails", "dep:veyveytool-gpu", "dep:veyveytool-simulation"]
 # `veyveytool unpack` and archived games (DS2, DS3, Sekiro, Elden Ring) in
 # the inspector. Without it only loose installs (Dark Souls Remastered).
 unpacker = ["dep:veyveytool-clone", "veyveytool-core/unpacker", "dep:veyveytool-unpacker", "veyveytool-inspector?/archives"]
@@ -45,7 +44,7 @@ overlay = ["veyveytool-core/overlay-bundle"]
 # 7TV emotes and AVIF files as icons: the search, the AVIF decoder and what
 # plays them. Without it there are the built-in icons, and emotes chosen in
 # another build are kept but not drawn.
-emotes = ["dep:veyveytool-emotes", "dep:veyveytool-avif", "dep:image"]
+emotes = ["dep:veyveytool-emotes", "dep:veyveytool-avif"]
 # Settings in `init.lua`, and own keys for notes in `notes.lua` in Neovim's
 # words. Builds Lua 5.4, so it needs a C compiler. Without it there are the TOML
 # files and Vim's keys.
@@ -92,7 +91,7 @@ veyveytool-formats = { path = "crates/formats", optional = true, default-feature
 veyveytool-inspector = { path = "crates/inspector", optional = true, default-features = false }
 veyveytool-labels = { path = "crates/labels", optional = true }
 veyveytool-names = { path = "crates/names" }
-veyveytool-notes = { path = "crates/notes", optional = true }
+veyveytool-notes = { path = "crates/notes" }
 veyveytool-note-files = { path = "crates/note-files" }
 veyveytool-notices = { path = "crates/notices" }
 veyveytool-thumbnails = { path = "crates/thumbnails", optional = true }
@@ -109,7 +108,8 @@ dirs = "6"
 jiff = "1"
 tempfile = "3"
 lsp-types = { version = "0.97", optional = true }
-image = { version = "0.25", default-features = false, optional = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp", "gif"] }
+tiny-skia = "0.11"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }

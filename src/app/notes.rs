@@ -3,6 +3,10 @@ pub(super) mod files;
 mod finder;
 pub(super) mod keys;
 mod links;
+mod pictures;
+mod render;
+#[cfg(feature = "inspector")]
+pub(super) use render::Card;
 mod suggest;
 
 use super::*;
@@ -36,6 +40,7 @@ struct Editor {
     about: About,
     /// The text as it was when its links were read.
     text: SharedString,
+    document: Option<render::Document>,
     vim: Vim,
     cursor: usize,
     /// What the text box said was selected after the last key: when that's
@@ -64,6 +69,7 @@ impl Editor {
             state: state.downgrade(),
             about,
             text,
+            document: None,
             vim,
             cursor: 0,
             left: 0..0,
@@ -113,6 +119,7 @@ pub(super) struct NoteEditors {
     editors: HashMap<EntityId, Editor>,
     suggest: Option<suggest::Suggest>,
     jump: Option<finder::Jump>,
+    pictures: pictures::Pictures,
     files: files::Dialog,
 }
 
@@ -124,6 +131,7 @@ impl NoteEditors {
             editors: HashMap::new(),
             suggest: None,
             jump: None,
+            pictures: Default::default(),
             files: Default::default(),
         }
     }

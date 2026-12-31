@@ -231,6 +231,12 @@ Commands:
 
 ### Notes as Markdown
 
+![Stormveil Castle note with attack and map links, three cards and a route checklist](assets/notes-cards.webp)
+
+In Read and Live, put links such as `[[attack:3000]] [[video:1@1:23]]` on
+their own line for cards. In a sentence, click a link to open it. Pictures
+come from the app’s notes media folder.
+
 A `.md` holds the notes in one file. A `.veynote` is a zip with the same
 Markdown and its pictures. Unzip it to open the folder in Obsidian.
 Video links keep their starting time. Local videos stay on your computer.

@@ -354,6 +354,7 @@ impl Desktop {
     fn install_notes(&mut self, mut lib: Notes) {
         #[cfg(feature = "inspector")]
         self.install_strategy_notes(lib.notes, lib.labels);
+        self.notes.pictures = Default::default();
         self.workspaces.notes.clear();
         self.workspaces.store.entries = lib.workspaces;
         veyveytool_core::custom::written::add(&mut self.workspaces.store, &Default::default());

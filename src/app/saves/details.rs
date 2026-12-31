@@ -671,7 +671,7 @@ impl Desktop {
                         .tooltip("Link to a place or item, written as [[its name]]"),
                     ),
             )
-            .child(self.note_editor(&state, EditorSize::Height(130.), window, cx))
+            .child(self.compact_note(&state, 130., window, cx))
             .into_any_element()
     }
 }

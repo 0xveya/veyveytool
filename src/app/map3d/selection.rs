@@ -339,7 +339,7 @@ impl Desktop {
         column()
             .gap_1()
             .child(super::super::widgets::card_title("Location note"))
-            .child(self.note_editor(&state, EditorSize::Height(140.), window, cx))
+            .child(self.compact_note(&state, 140., window, cx))
     }
 
     /// An editor on the note at `target`, saving as it is typed. A new note

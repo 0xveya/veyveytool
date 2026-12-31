@@ -15,6 +15,9 @@ since your build.
 - Elden Ring saves show the name, level and play time of the character that was
   played last, without the game. Search them with `character:` and `level:`.
 - A save finds out which boss it's for from the first fight after it.
+- In Read and Live, follow links directly from a note. Put them on their own
+  line for attack, place, video, save, run, workspace and note cards. Pictures
+  from imported notes appear alongside the text.
 
 ### Changed
 

@@ -51,7 +51,7 @@ pub(super) struct NoteLink {
 const KINDS: [&str; 4] = ["note", "workspace", "run", "save"];
 
 /// The kind and the name of a link to something of the app.
-fn named(inner: &str) -> Option<(&'static str, &str)> {
+pub(super) fn named(inner: &str) -> Option<(&'static str, &str)> {
     let (kind, name) = inner.split_once(':')?;
     let kind = KINDS.into_iter().find(|known| *known == kind.trim())?;
     Some((kind, name.trim()))
@@ -63,7 +63,7 @@ pub(super) struct Named {
     pub(super) name: String,
     /// What tells it from others with a similar name.
     pub(super) detail: String,
-    action: Action,
+    pub(super) action: Action,
 }
 
 fn icon_of(id: &str) -> String {
@@ -135,7 +135,7 @@ impl Desktop {
         ]
     }
 
-    fn find_named(&self, kind: &str, name: &str) -> Option<Named> {
+    pub(super) fn find_named(&self, kind: &str, name: &str) -> Option<Named> {
         let mut things = self.named_things();
         things.retain(|thing| thing.kind == kind);
         let exact = things.iter().position(|thing| thing.name == name);
@@ -165,20 +165,13 @@ impl Desktop {
             return Some((format!("app|{kind}|{}", thing.name), thing.name));
         }
         #[cfg(feature = "inspector")]
-        if let NoteKey::Strategy(title, note) = about.key
+        if let Some((title, note)) = self.reference_scope(about)
             && let Some(name) = self.reference_name(title, note, inner)
         {
             return Some((format!("ref|{inner}"), name));
         }
         let target = self.resolve_link(&about.games, inner)?;
         Some((map::link_id(&target), target.name().to_owned()))
-    }
-
-    /// The note as Markdown, with the names of its links.
-    pub(in crate::app) fn note_markdown(&mut self, about: &About, text: &str) -> String {
-        let links = self.note_links(about, text).into_iter();
-        let names: HashMap<_, _> = links.map(|link| (&text[link.range], link.name)).collect();
-        saver::markdown_with_links(text, |inner| names.get(&*format!("[[{inner}]]")).cloned())
     }
 
     /// Opens a note where it's shown.
@@ -252,7 +245,7 @@ impl Desktop {
             }
             #[cfg(feature = "inspector")]
             Some(("ref", inner)) => {
-                if let NoteKey::Strategy(title, note) = about.key {
+                if let Some((title, note)) = self.reference_scope(about) {
                     self.open_reference(title, note, inner, window, cx);
                 }
             }
