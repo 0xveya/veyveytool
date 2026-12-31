@@ -1,5 +1,7 @@
 //! johndisandonato's tools draw over the game and list what they show, with
-//! its hotkeys: `commands = [{ flag = "no_death", hotkey = "6" }]`.
+//! its hotkeys: `commands = [{ flag = "no_death", hotkey = "6" }]`. What stays
+//! over the game is in `settings`, with the key that shows the rest:
+//! `indicators = [{ indicator = "igt", enabled = true }]` and `display = "0"`.
 use crate::{Found, Key};
 use anyhow::{Context, Result};
 use toml::{Table, Value};
@@ -10,7 +12,24 @@ pub fn read(text: &str, found: &mut Found) -> Result<()> {
     let commands = commands.context("it has no commands")?;
     let mut positions = 0;
     walk(commands, 0, &mut positions, found);
+    if let Some(settings) = table.get("settings").and_then(Value::as_table) {
+        read_settings(settings, found);
+    }
     Ok(())
+}
+
+fn read_settings(settings: &Table, found: &mut Found) {
+    if let Some(key) = settings.get("display").and_then(Value::as_str) {
+        found.bind("display", Key::parse(key), key);
+    }
+    let indicators = settings.get("indicators").and_then(Value::as_array);
+    for indicator in indicators.into_iter().flatten() {
+        let name = indicator.get("indicator").and_then(Value::as_str);
+        let is_on = indicator.get("enabled").and_then(Value::as_bool);
+        if let Some(name) = name.filter(|_| is_on == Some(true)) {
+            found.show(name);
+        }
+    }
 }
 
 fn walk(commands: &[Value], depth: usize, positions: &mut usize, found: &mut Found) {

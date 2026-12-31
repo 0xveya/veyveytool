@@ -22,6 +22,9 @@ since your build.
 - Right Shift opens and closes the panel, unless it has a hotkey already.
   Hotkeys can be Right Shift or Right Ctrl alone now, which only work in the
   game.
+- The import from the practice tools for Elden Ring and Dark Souls III also
+  takes over the key of their own panel and what they show on the screen, like
+  the play time and position.
 
 ## 0.7.8 — 2026-12-31
 

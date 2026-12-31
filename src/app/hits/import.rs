@@ -239,7 +239,9 @@ impl Desktop {
     /// What other practice tools' hotkeys and options would add to.
     pub(in crate::app) fn what_is_set_here(&self) -> tools::Here {
         let shortcuts = self.snapshot.ds1_settings.hotkeys.clone();
-        tools::Here::with(self.hotkeys.config.clone(), shortcuts)
+        // Damaged, saving it says so.
+        let huds = veyveytool_core::game_hud::Huds::load().unwrap_or_default();
+        tools::Here::with(self.hotkeys.config.clone(), shortcuts, huds)
     }
 
     /// Takes over other practice tools' hotkeys and options.
@@ -258,6 +260,12 @@ impl Desktop {
         }
         if let Err(error) = here.save_presets() {
             imported.errors.push(format!("Presets: {error:#}"));
+        }
+        match here.save_huds() {
+            #[cfg(feature = "overlay")]
+            Ok(true) => self.game_panel.reload(),
+            Ok(_) => {}
+            Err(error) => imported.errors.push(format!("Game panel: {error:#}")),
         }
         if here.shortcuts != self.snapshot.ds1_settings.hotkeys {
             // Not `request`, which drops it while another one is on its way.

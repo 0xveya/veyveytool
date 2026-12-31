@@ -211,6 +211,8 @@ pub struct Found {
     pub at: PathBuf,
     pub bindings: Vec<Binding>,
     pub starts: Vec<Start>,
+    /// The values that stay over the game, by veyveytool's names.
+    pub shown: Vec<&'static str>,
     pub presets: Vec<Presets>,
     /// What there's no counterpart for, in words.
     pub left: Vec<String>,
@@ -223,13 +225,17 @@ impl Found {
             at: at.into(),
             bindings: Vec::new(),
             starts: Vec::new(),
+            shown: Vec::new(),
             presets: Vec::new(),
             left: Vec::new(),
         }
     }
 
     fn is_empty(&self) -> bool {
-        self.bindings.is_empty() && self.starts.is_empty() && self.presets.is_empty()
+        self.bindings.is_empty()
+            && self.starts.is_empty()
+            && self.shown.is_empty()
+            && self.presets.is_empty()
     }
 
     /// Reads a file of presets, unless there are none in it.
@@ -274,6 +280,15 @@ impl Found {
                 let name = name.strip_suffix("Checked").unwrap_or(name);
                 self.leave(format!("\"{}\" from the start", words(name)));
             }
+        }
+    }
+
+    fn show(&mut self, name: &str) {
+        let mut known = actions::SHOWN.iter();
+        match known.find(|(known, _)| *known == name) {
+            Some((_, value)) if self.shown.contains(value) => {}
+            Some((_, value)) => self.shown.push(value),
+            None => self.leave(format!("\"{}\" over the game", words(name))),
         }
     }
 
@@ -370,6 +385,7 @@ fn join(all: &mut Vec<Found>, found: Found) {
     };
     other.bindings.extend(found.bindings);
     other.starts.extend(found.starts);
+    other.shown.extend(found.shown);
     other.presets.extend(found.presets);
     other.left.extend(found.left);
 }

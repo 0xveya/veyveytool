@@ -17,6 +17,7 @@ fn found(tool: Tool, bindings: Vec<Binding>) -> Found {
         at: "settings.txt".into(),
         bindings,
         starts: Vec::new(),
+        shown: Vec::new(),
         presets: Vec::new(),
         left: Vec::new(),
     }
@@ -52,6 +53,9 @@ fn every_counterpart_exists() {
         let mut names = std::collections::BTreeSet::new();
         for (name, command, value) in tool.actions() {
             assert!(names.insert(*name), "{name} is there twice");
+            if own::get(command).is_some_and(|own| own.is_for(game)) {
+                continue;
+            }
             let Some(known) = veyveytool_core::game::commands(game).get_command(command) else {
                 let is_shortcut = SHORTCUTS.iter().any(|(name, _)| name == command);
                 assert!(
@@ -325,4 +329,27 @@ fn presets_come_along_once() {
         left,
         ["Not a list of presets: expected ident at line 1 column 2"]
     );
+}
+
+#[test]
+fn what_stays_over_the_game_comes_along() {
+    let mut here = here();
+    let found = Found {
+        shown: vec!["play-time", "position"],
+        ..found(
+            Tool::EldenRing,
+            vec![binding("f8", "panel", Some("toggle"))],
+        )
+    };
+    let taken = here.take(&found, false);
+    let brings = [
+        r#"F8 for "Game panel""#,
+        r#""Play time" over the game"#,
+        r#""Position" over the game"#,
+    ];
+    assert_eq!(taken.brings, brings);
+    let values = here.huds.of(Game::EldenRing).values;
+    assert_eq!(values, [Value::PlayTime, Value::Position].into());
+    assert!(here.huds.of(Game::DarkSouls3).values.is_empty());
+    assert_eq!(here.take(&found, true).brings, [""; 0]);
 }

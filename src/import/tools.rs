@@ -1,4 +1,4 @@
-//! Hotkeys, options, loadouts, sets of graces and positions of other practice
+//! Hotkeys, options, values over the game, loadouts, sets of graces and positions of other practice
 //! tools.
 use super::{Folders, Imported, Offer, counted};
 use anyhow::{Context as _, Result};
@@ -11,8 +11,10 @@ use veyveytool_core::{
     custom::GAMES,
     desktop_hotkeys::{Hotkey, Hotkeys, combination, display_name},
     ds1_practice,
+    game_hud::{Huds, Value},
     hotkey::SHORTCUTS,
     library::presets::{self, Presets, Shelf},
+    own,
     route::game_id,
 };
 pub use veyveytool_practice_tools::Found;
@@ -24,6 +26,8 @@ pub struct Here {
     pub hotkeys: Hotkeys,
     /// The keys of Dark Souls Remastered's own shortcuts, by name.
     pub shortcuts: BTreeMap<String, String>,
+    /// What stays over each game.
+    pub huds: Huds,
     /// The attach options with their values, by game and name.
     options: BTreeMap<(&'static str, String), String>,
     /// The presets of each game that got some.
@@ -43,15 +47,16 @@ fn options() -> impl Iterator<Item = ((&'static str, String), &'static Command)>
 impl Here {
     pub fn load() -> Result<Self> {
         let shortcuts = ds1_practice::Settings::load()?.hotkeys;
-        Ok(Self::with(Hotkeys::load()?, shortcuts))
+        Ok(Self::with(Hotkeys::load()?, shortcuts, Huds::load()?))
     }
 
     /// With the attach options, which are the same in the open app.
-    pub fn with(hotkeys: Hotkeys, shortcuts: BTreeMap<String, String>) -> Self {
+    pub fn with(hotkeys: Hotkeys, shortcuts: BTreeMap<String, String>, huds: Huds) -> Self {
         let value = |option| read_value(option).unwrap_or_else(|| OFF.into());
         Self {
             hotkeys,
             shortcuts,
+            huds,
             options: options().map(|(name, at)| (name, value(at))).collect(),
             presets: BTreeMap::new(),
         }
@@ -64,8 +69,18 @@ impl Here {
             practice.hotkeys.clone_from(&self.shortcuts);
             practice.save()?;
         }
+        self.save_huds()?;
         self.save_presets()?;
         self.save_options()
+    }
+
+    /// Whether there was something to save.
+    pub fn save_huds(&self) -> Result<bool> {
+        let is_new = self.huds != Huds::load()?;
+        if is_new {
+            self.huds.save()?;
+        }
+        Ok(is_new)
     }
 
     /// The open app notices by itself.
@@ -116,7 +131,8 @@ impl Deed {
     fn new(game_id: &'static str, binding: &Binding) -> Option<Self> {
         let game = game(game_id)?;
         let command = veyveytool_core::game::commands(game).get_command(binding.command);
-        let is_shortcut = command.is_none();
+        let is_own = own::get(binding.command).is_some_and(|own| own.is_for(game));
+        let is_shortcut = command.is_none() && !is_own;
         let is_known = SHORTCUTS.iter().any(|(name, _)| *name == binding.command);
         if is_shortcut && !(game == Game::DarkSouls1 && is_known) {
             return None;
@@ -124,7 +140,7 @@ impl Deed {
         Some(Self {
             game: game_id,
             command: binding.command,
-            value: binding.value.or_else(|| template_value(command?)),
+            value: (binding.value).or_else(|| template_value(command?)),
             is_shortcut,
         })
     }
@@ -196,6 +212,7 @@ pub struct Taken {
     pub left: Vec<String>,
     hotkeys: usize,
     options: usize,
+    shown: usize,
     /// How many presets came along, by what they are called.
     presets: BTreeMap<&'static str, usize>,
     /// How many there are, with those that were here already.
@@ -205,9 +222,12 @@ pub struct Taken {
 impl Taken {
     fn counts(&self) -> impl Iterator<Item = (usize, &'static str)> {
         let presets = self.presets.iter().map(|(name, count)| (*count, *name));
-        [(self.hotkeys, "hotkey"), (self.options, "option")]
-            .into_iter()
-            .chain(presets)
+        let own = [
+            (self.hotkeys, "hotkey"),
+            (self.options, "option"),
+            (self.shown, "value"),
+        ];
+        own.into_iter().chain(presets)
     }
 }
 
@@ -234,12 +254,28 @@ impl Here {
         for start in &found.starts {
             self.take_option(found.tool.game(), start, may_replace, &mut taken);
         }
+        for name in &found.shown {
+            self.take_shown(found.tool.game(), name, &mut taken);
+        }
         for presets in &found.presets {
             if let Err(error) = self.take_presets(found.tool.game(), presets, &mut taken) {
                 taken.left.push(format!("{error:#}"));
             }
         }
         taken
+    }
+
+    /// Shown beside those that are there already.
+    fn take_shown(&mut self, id: &'static str, name: &str, taken: &mut Taken) {
+        let (Some(game), Some(value)) = (game(id), Value::of_name(name)) else {
+            return taken.left.push(format!("\"{name}\" over the game"));
+        };
+        if self.huds.of(game).values.contains(&value) {
+            return;
+        }
+        self.huds.change(game, |hud| _ = hud.values.insert(value));
+        taken.shown += 1;
+        (taken.brings).push(format!("\"{}\" over the game", value.label()));
     }
 
     /// They never replace any here.
@@ -440,6 +476,7 @@ pub fn offer(found: &Found, mut here: Here) -> Offer {
     let own = [
         (found.bindings.len(), "hotkey"),
         (found.starts.len(), "option"),
+        (found.shown.len(), "value"),
     ];
     let presets = taken
         .found_presets

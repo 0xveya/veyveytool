@@ -123,6 +123,12 @@ impl PanelState {
             ..Default::default()
         }
     }
+
+    /// The settings were changed by something else, like an import.
+    pub(in crate::app) fn reload(&mut self) {
+        self.huds = Huds::load().unwrap_or_default();
+        self.arrangement += 1;
+    }
 }
 
 fn button(label: &str, action: Act) -> Button<Act> {

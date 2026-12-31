@@ -33,6 +33,10 @@ impl Tool {
     }
 }
 
+/// What johndisandonato's tools can keep over the game, and what it's called
+/// here.
+pub const SHOWN: &[(&str, &str)] = &[("igt", "play-time"), ("position", "position")];
+
 const TARNISHED_TOOL: &[Row] = &[
     ("SetRfbs", "rfbs", ""),
     ("SetMaxHp", "heal", ""),
@@ -327,6 +331,7 @@ const DS3_TOOL: &[Row] = &[
 ];
 
 const ELDEN_RING: &[Row] = &[
+    ("display", "panel", "toggle"),
     ("one_shot", "one-shot", ""),
     ("no_damage", "all-no-damage", ""),
     ("no_dead", "no-death", ""),
@@ -359,6 +364,7 @@ const ELDEN_RING: &[Row] = &[
 ];
 
 const DARK_SOULS_3: &[Row] = &[
+    ("display", "panel", "toggle"),
     ("all_no_damage", "all-no-damage", ""),
     ("inf_stamina", "infinite-stamina", ""),
     ("inf_focus", "infinite-fp", ""),

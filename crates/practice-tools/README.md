@@ -1,7 +1,7 @@
 # veyveytool-practice-tools
 
 Finds what other practice tools for the Souls games saved on this computer and
-reads their hotkeys and what they switch on from the start. It names the
+reads their hotkeys, what they switch on from the start and which values they keep over the game. It names the
 veyveytool command or attach option for each, and lists what has none. Their
 loadouts, sets of graces and positions come as they are, for the app's presets to read. It
 only ever reads.

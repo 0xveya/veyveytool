@@ -49,6 +49,13 @@ impl Value {
         }
     }
 
+    /// By the name in its file.
+    pub fn of_name(name: &str) -> Option<Self> {
+        let named =
+            |value: &Self| toml::Value::try_from(value).is_ok_and(|own| own.as_str() == Some(name));
+        Self::ALL.into_iter().find(named)
+    }
+
     /// Only one of the games has a posture that can break.
     pub fn is_for(self, game: Game) -> bool {
         self != Self::TargetPosture || game == Game::EldenRing
@@ -160,6 +167,15 @@ values = ["play-time"]
         assert_eq!(again, huds);
         #[cfg(feature = "overlay")]
         assert_eq!(ring.places.windows["Player"].scale, 1.2);
+    }
+
+    #[test]
+    fn values_are_known_by_their_names() {
+        for value in Value::ALL {
+            let name = toml::Value::try_from(value).unwrap();
+            assert_eq!(Value::of_name(name.as_str().unwrap()), Some(value));
+        }
+        assert_eq!(Value::of_name("fps"), None);
     }
 
     #[test]

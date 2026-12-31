@@ -153,6 +153,11 @@ fn what_is_drawn_over_the_game_is_read() {
         ]
         [settings]
         display = "0"
+        indicators = [
+          { indicator = "igt", enabled = true },
+          { indicator = "position", enabled = false },
+          { indicator = "fps", enabled = true },
+        ]
     "#;
     let path = write(folder.path(), "tool/jdsd_er_practice_tool.toml", text);
     let found = &read(folder.path()).unwrap()[0];
@@ -164,8 +169,10 @@ fn what_is_drawn_over_the_game_is_read() {
         "4 infinite-consumables",
         "4 infinite-arrows",
         "P quitout",
+        "0 panel toggle",
     ];
     assert_eq!(bound(found), all);
+    assert_eq!(found.shown, ["play-time"]);
     let left = [
         r#"Ctrl+O for "Savefile Manager""#,
         r#"8 for "Cycle Speed""#,
@@ -174,6 +181,7 @@ fn what_is_drawn_over_the_game_is_read() {
         r#"K for "Position 3""#,
         r#"Shift+K for "Save Position 3""#,
         r#"l3+r3 for "Deathcam""#,
+        r#""FPS" over the game"#,
     ];
     assert_eq!(found.left, left);
 }
