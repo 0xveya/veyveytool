@@ -54,6 +54,7 @@ mod tests {
         ("darksouls2-presets.toml", "these are lists of your own"),
         ("darksouls3-presets.toml", "these are lists of your own"),
         ("elden-ring-presets.toml", "these are lists of your own"),
+        ("mods.toml", "DLLs in a mods folder run in the game"),
         ("config.toml", "it's bawa's"),
     ];
 
@@ -119,6 +120,18 @@ mod tests {
         assert!(options.mangohud && !options.skip_logos);
         assert_eq!(options.executable, None);
         assert!(options.env.is_empty() && options.gamescope_args.is_empty());
+
+        // No mods folder or DLL either, in no way there could be one.
+        for line in [
+            "vt.mods.folders.elden_ring = '/mods'",
+            "vt.mods.active.elden_ring = 'x'",
+            "vt.mods.sets = {}",
+            "vt.launch.games.elden_ring.mods = '/mods'",
+        ] {
+            let ran = script.run("init.lua", line).unwrap();
+            assert_eq!(ran.problems.len(), 1, "{line}: {:?}", ran.problems);
+        }
+        assert!(!super::to_export().iter().any(|part| part.name() == "mods"));
 
         // The export has to be a file that can be read back.
         let exported = options.clone();

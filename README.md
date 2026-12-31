@@ -109,6 +109,59 @@ Anti-Cheat; with it, veyveytool never attaches.
 `veyveytool launch er` does the same from the command line, with `--stop` and
 `--restart`, and `veyveytool launch --list` shows what's installed.
 
+### Play with mods
+
+1. Click the arrow next to `Start` and open the list next to `Mods`.
+2. Pick a mod. Those next to the game and in your Downloads are already in the
+   list; for any other, `Choose folder…` or drop it onto the window.
+3. Press `Start`.
+
+![On the left the list of mods under Start, on the right the picked one: three mods in their order, a note that some change the same files, and the switch for the own save file](assets/mods.webp)
+
+**Which folder?** The one you got when you unpacked the download, or the `.zip`
+itself. veyveytool looks for the mod inside: folders like `parts`, `chr` or `msg`,
+a `regulation.bin`, a `mod` folder, a folder made for ModEngine 2 or me3, or just
+a DLL. If there's no mod in it, it says so. `.rar` and `.7z` files have to be
+unpacked first. Nothing is copied into the game's folder.
+
+**Several mods.** Put their folders into one folder and pick that. Each mod gets a
+switch, and you can drag them into another order: if two mods change the same
+file, the upper one wins, and the list tells which files that are.
+
+**Your save.** A game with mods gets its own save file, so your normal save stays as
+it is. It starts as a copy of your normal save, which means your characters are
+there, and from then on both go their own ways. With `Own save file` off, the game
+uses your normal save. The new file lies next to the old one and starts with `vt-`.
+
+**Without mods again.** Pick `None` in the list. The mod stays in the list, and so
+does its save.
+
+| Game | Changed files | DLL mods |
+| --- | --- | --- |
+| Elden Ring | yes | yes |
+| Dark Souls III | yes | yes |
+| Dark Souls Remastered | yes | yes |
+| Dark Souls II: Scholar of the First Sin | no | yes |
+
+Good to know:
+
+- Elden Ring with mods starts without Easy Anti-Cheat, which keeps it offline.
+- The Dark Souls games have nothing that keeps them offline, and mods online can get
+  you banned. Put Steam in offline mode first (`Steam` → `Go Offline…`); veyveytool
+  warns if it isn't.
+- Seamless Co-op is started with its own launcher, and veyveytool doesn't attach to
+  it.
+- A mod made for another version of the game can crash it. veyveytool warns if its
+  `regulation.bin` is from another version.
+- Custom sounds for Elden Ring (an `sd` folder) aren't loaded yet; the rest of such a
+  mod is.
+- Sekiro, Armored Core VI and Nightreign should work like Elden Ring, but weren't
+  tested.
+
+`veyveytool launch er --mods ~/Downloads/MyMod` starts with a mod from the command
+line, `--vanilla` without one, and `veyveytool launch --list-mods` shows what's
+there.
+
 ### Which cheats are on
 
 While a cheat is on, the game shows a small code in its bottom right corner. It

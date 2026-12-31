@@ -138,6 +138,7 @@ impl Desktop {
                 )
             });
 
+        let mods = self.popover_mods_section(game, cx);
         let toggles = self.popover_quick_toggles(game, &options, &launch.discovery, cx);
         let workspace = self.popover_workspace_row(game, options.workspace_id, cx);
         let advanced = self.popover_advanced_section(
@@ -168,6 +169,7 @@ impl Desktop {
                 column()
                     .gap_2p5()
                     .child(header)
+                    .child(mods)
                     .when_some(toggles, |c, t| c.child(t))
                     .child(workspace)
                     .child(div().h(px(1.)).bg(BORDER.rgb()))
@@ -387,7 +389,7 @@ impl Desktop {
         locked_row("pop-ws", col, lock)
     }
 
-    fn popover_choice_line(
+    pub(super) fn popover_choice_line(
         &self,
         id: SharedString,
         text: String,

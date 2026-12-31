@@ -124,6 +124,13 @@ impl Desktop {
             && (launch.running_games.contains(&game)
                 || (is_this && launch.phase == Phase::Running));
         let last_run = self.home_game_last_run(game);
+        let active_mod = launch.mods.config.active_for(game).map(|s| s.name.clone());
+        let subtitle = match (active_mod, last_run) {
+            (Some(m), Some(r)) => Some(format!("{m} · {r}")),
+            (Some(m), None) => Some(m),
+            (None, Some(r)) => Some(r),
+            (None, None) => None,
+        };
         let group: SharedString = format!("home-game-tile-{}", game.id()).into();
 
         let cover: AnyElement = if let Some(path) = cover_path {
@@ -266,7 +273,7 @@ impl Desktop {
                             .font_weight(FontWeight::MEDIUM)
                             .truncate(),
                     )
-                    .children(last_run.map(|run| muted(run).text_size(dp(12.)).truncate())),
+                    .children(subtitle.map(|sub| muted(sub).text_size(dp(12.)).truncate())),
             );
 
         let anchor = PopoverAnchor::HomeTile(game);

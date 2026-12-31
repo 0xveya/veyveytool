@@ -4,6 +4,22 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.7.13 — 2026-12-31
+
+### Added
+
+- Play with mods: pick a mod's folder or `.zip` under the arrow next to `Start`, or
+  drop it onto the window, and press `Start`. It works out what's inside: loose
+  files, a `mod` folder, a ModEngine 2 or me3 folder, or DLLs. Mods next to the game
+  and in Downloads are offered in the list. Works in Elden Ring, Dark Souls III and
+  Dark Souls Remastered; Dark Souls II loads DLL mods.
+- Several mods at once, with a switch for each and an order you can drag. If two of
+  them change the same file, the upper one wins and you see which files those are.
+- Games with mods get their own save file, copied from your normal one at the first
+  start. A switch turns it off.
+- `veyveytool launch er --mods <folder>`, `--vanilla` and `--list-mods` do the same
+  from the command line.
+
 ## 0.7.12 — 2026-12-31
 
 ### Changed

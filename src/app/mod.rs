@@ -863,6 +863,12 @@ impl Desktop {
                     this.reorder_to(event.event.position.y, cx);
                 },
             ))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                #[cfg(feature = "launch")]
+                this.drop_mod_paths(paths, cx);
+                #[cfg(not(feature = "launch"))]
+                let _ = (this, paths, cx);
+            }))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseUpEvent, window, cx| {

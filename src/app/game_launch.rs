@@ -3,10 +3,14 @@
 
 mod header;
 mod home_games;
+mod mods;
 mod popover;
 
 use super::*;
-use veyveytool_core::launch::{GameLaunchOptions, LaunchGame, Phase};
+use veyveytool_core::{
+    launch::{GameLaunchOptions, LaunchGame, Phase},
+    mods::ModRequest,
+};
 
 /// Where the compact launch popover is anchored while open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,6 +22,7 @@ pub(super) enum PopoverAnchor {
 /// Which inline picker inside the launch popover is expanded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum InlinePicker {
+    Mods,
     Workspace,
     #[cfg(target_os = "linux")]
     Proton,
@@ -93,6 +98,15 @@ pub(super) enum LaunchAction {
     SetWorkspace(LaunchGame, Option<u64>),
     PickExecutable(LaunchGame),
     ClearExecutable(LaunchGame),
+    SelectModSet(LaunchGame, Option<String>),
+    PickModFolder(LaunchGame),
+    PickModFile(LaunchGame),
+    AddModPath(LaunchGame, std::path::PathBuf),
+    ToggleModEntry(String, String),
+    ReorderModEntry(String, usize, usize),
+    SetModIsolatedSave(String, bool),
+    RemoveModSet(String),
+    ClearModError,
     Refresh,
     DismissIssues,
     ToggleLog,
@@ -111,6 +125,7 @@ impl Desktop {
                     self.game_launch.selected = game;
                     self.game_launch.popover = Some((anchor, game));
                     self.game_launch.inline_picker = None;
+                    self.request(Request::Mods(ModRequest::Look));
                 } else if self.game_launch.is_popover_open(anchor, game) {
                     self.game_launch.close_popover();
                 }
@@ -130,6 +145,7 @@ impl Desktop {
                 }
                 self.game_launch.popover = Some((PopoverAnchor::Header, game));
                 self.game_launch.inline_picker = None;
+                self.request(Request::Mods(ModRequest::Look));
             }
             LaunchAction::ToggleAdvanced => {
                 self.game_launch.advanced_open = !self.game_launch.advanced_open;
@@ -199,6 +215,38 @@ impl Desktop {
             LaunchAction::ClearExecutable(game) => {
                 self.edit_launch_options(game, |opts| opts.executable = None);
             }
+            LaunchAction::SelectModSet(game, set_id) => {
+                self.game_launch.inline_picker = None;
+                self.request(Request::Mods(ModRequest::Select { game, set_id }));
+            }
+            LaunchAction::PickModFolder(game) => {
+                self.pick_mod_path(game, true, cx);
+            }
+            LaunchAction::PickModFile(game) => {
+                self.pick_mod_path(game, false, cx);
+            }
+            LaunchAction::AddModPath(game, path) => {
+                self.game_launch.inline_picker = None;
+                self.request(Request::Mods(ModRequest::AddPath { game, path }));
+            }
+            LaunchAction::ToggleModEntry(set_id, entry_id) => {
+                self.request(Request::Mods(ModRequest::ToggleEntry { set_id, entry_id }));
+            }
+            LaunchAction::ReorderModEntry(set_id, from, to) => {
+                self.request(Request::Mods(ModRequest::ReorderEntry { set_id, from, to }));
+            }
+            LaunchAction::SetModIsolatedSave(set_id, enabled) => {
+                self.request(Request::Mods(ModRequest::SetIsolatedSave {
+                    set_id,
+                    enabled,
+                }));
+            }
+            LaunchAction::RemoveModSet(set_id) => {
+                self.request(Request::Mods(ModRequest::RemoveSet { set_id }));
+            }
+            LaunchAction::ClearModError => {
+                self.request(Request::Mods(ModRequest::ClearError));
+            }
             LaunchAction::ToggleOffline(game) => {
                 self.edit_launch_options(game, |opts| opts.offline_no_eac = !opts.offline_no_eac);
             }
@@ -240,6 +288,42 @@ impl Desktop {
             }
         }
         let _ = window;
+    }
+
+    fn pick_mod_path(&mut self, game: LaunchGame, directories: bool, cx: &mut Context<Self>) {
+        let prompt = if directories {
+            format!("Choose {} mods folder", game.label())
+        } else {
+            format!("Choose {} mod .zip, profile, or DLL", game.label())
+        };
+        let picker = cx.prompt_for_paths(PathPromptOptions {
+            files: !directories,
+            directories,
+            multiple: false,
+            prompt: Some(prompt.into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let picked = match picker.await {
+                Ok(Ok(paths)) => paths.and_then(|paths| paths.into_iter().next()).map(Ok),
+                Ok(Err(error)) => Some(Err(format!("{error:#}"))),
+                Err(_) => Some(Err("no answer".into())),
+            };
+            let _ = this.update(cx, |this, cx| {
+                match picked {
+                    Some(Ok(path)) => {
+                        this.game_launch.inline_picker = None;
+                        this.request(Request::Mods(ModRequest::AddPath { game, path }));
+                    }
+                    Some(Err(error)) => this.set_status(
+                        format!("No file dialog ({error}): drop the mod onto the window"),
+                        true,
+                    ),
+                    None => {}
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(super) fn edit_launch_options(
@@ -417,7 +501,53 @@ impl Desktop {
             }
             return Some(box_view.into_any_element());
         }
+        if let Some(err) = &launch.mods.last_error
+            && self.game_launch.popover.is_none()
+        {
+            return Some(
+                row()
+                    .gap_2()
+                    .p_2p5()
+                    .mx_2()
+                    .bg(SURFACE.rgb())
+                    .border_1()
+                    .border_color(BAD.rgb())
+                    .rounded_md()
+                    .child(
+                        label(err.clone())
+                            .flex_1()
+                            .text_size(dp(13.))
+                            .text_color(BAD.rgb()),
+                    )
+                    .child(
+                        self.icon_button(
+                            "launch-clear-mod-err",
+                            "close",
+                            "Dismiss",
+                            Action::Launch(LaunchAction::ClearModError),
+                            true,
+                            cx,
+                        )
+                        .xsmall(),
+                    )
+                    .into_any_element(),
+            );
+        }
         None
+    }
+
+    /// Handle a folder, `.zip`, profile, or DLL dragged onto the main window.
+    pub(super) fn drop_mod_paths(&mut self, paths: &ExternalPaths, cx: &mut Context<Self>) {
+        let Some(path) = paths.paths().first().cloned() else {
+            return;
+        };
+        let target = LaunchGame::from_practice_game(self.context().game)
+            .unwrap_or(self.game_launch.selected);
+        self.game_launch.selected = target;
+        self.game_launch.popover = Some((PopoverAnchor::Header, target));
+        self.game_launch.inline_picker = None;
+        self.request(Request::Mods(ModRequest::AddPath { game: target, path }));
+        cx.notify();
     }
 
     /// Ctrl+K palette items for starting, stopping, restarting, and opening
@@ -430,21 +560,29 @@ impl Desktop {
                 continue;
             }
             let opts = launch.config.for_game(game);
-            let mut detail_parts = Vec::new();
-            if game.has_eac() && opts.offline_no_eac {
-                detail_parts.push("offline");
+            let active_mod = launch.mods.config.active_for(game);
+            let mut detail_parts: Vec<String> = Vec::new();
+            if let Some(set) = active_mod {
+                detail_parts.push(set.name.clone());
+            }
+            if game.has_eac() && (opts.offline_no_eac || active_mod.is_some()) {
+                detail_parts.push("offline".into());
             }
             #[cfg(target_os = "linux")]
             if opts.mangohud {
-                detail_parts.push("MangoHud");
+                detail_parts.push("MangoHud".into());
             }
             let detail = if detail_parts.is_empty() {
                 "Launch".into()
             } else {
                 format!("Launch · {}", detail_parts.join(", "))
             };
+            let title = match active_mod {
+                Some(set) => format!("Start {} · {}", game.label(), set.name),
+                None => format!("Start {}", game.label()),
+            };
             items.push(PickItem {
-                title: format!("Start {}", game.label()),
+                title,
                 detail,
                 action: Action::Launch(LaunchAction::Start {
                     game,
