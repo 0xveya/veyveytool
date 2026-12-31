@@ -175,6 +175,8 @@ pub(super) struct Saves {
     ready: bool,
     /// The save that was last loaded or imported, which lights up for a moment.
     used: Option<(EntryId, std::time::Instant)>,
+    /// The next answer is for something chosen in the game.
+    pub(in crate::app) is_from_game: bool,
     /// What the saves in the games come with.
     wanted: switches::Wanted,
     /// How big the tab or its pane is.
@@ -562,7 +564,11 @@ impl Desktop {
             }
             Event::Message(message) => {
                 self.tell_wizard(News::Said(message.clone()), cx);
-                self.set_status(message, false);
+                if std::mem::take(&mut self.saves.is_from_game) {
+                    self.saves_notice(message, false, cx);
+                } else {
+                    self.set_status(message, false);
+                }
             }
             Event::Quick(answer) => {
                 let failed = answer.is_err();
@@ -581,7 +587,11 @@ impl Desktop {
                 self.saves.ready = true;
                 self.saves.reopen_after_view = None;
                 self.tell_wizard(News::Failed(error.clone()), cx);
-                self.set_status(format!("Saves: {error}"), true);
+                if std::mem::take(&mut self.saves.is_from_game) {
+                    self.saves_notice(error, true, cx);
+                } else {
+                    self.set_status(format!("Saves: {error}"), true);
+                }
             }
         }
     }

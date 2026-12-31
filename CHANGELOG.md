@@ -17,6 +17,8 @@ since your build.
   alone, and each game keeps its own places.
 - Hits, the splits around the current one and values like the play time, your
   position or the target's health can stay on the screen.
+- Loading a save from the panel works while you play: the game quits to its
+  title screen first, and says what was loaded.
 
 ## 0.7.8 — 2026-12-31
 

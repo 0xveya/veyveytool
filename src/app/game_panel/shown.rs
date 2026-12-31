@@ -3,6 +3,7 @@
 use super::{saves::runs::summary, *};
 #[path = "status.rs"]
 mod status;
+use std::time::Duration;
 use veyveytool_core::{
     game::Command,
     game_hud::{Hud, Huds, Value},
@@ -74,6 +75,45 @@ pub(in crate::app) struct PanelState {
     huds: Huds,
     /// Another one when something else than the panel moved its windows.
     arrangement: u64,
+    leaving: Option<Leaving>,
+}
+
+/// A save to load once the game is out of its world and wrote its own.
+struct Leaving {
+    game: Game,
+    act: Act,
+    since: Instant,
+    /// When the character was gone.
+    left: Option<Instant>,
+}
+
+impl Leaving {
+    /// The games write their save before the character is gone; a bit more for
+    /// a slow disk.
+    const WRITES: Duration = Duration::from_secs(1);
+    const PATIENCE: Duration = Duration::from_secs(30);
+
+    /// Whether the save can be loaded now, `Err` when the game stayed.
+    fn is_out(&mut self, is_playing: bool, now: Instant) -> Result<bool, ()> {
+        if is_playing {
+            self.left = None;
+            return if now.duration_since(self.since) > Self::PATIENCE {
+                Err(())
+            } else {
+                Ok(false)
+            };
+        }
+        let left = *self.left.get_or_insert(now);
+        Ok(now.duration_since(left) >= Self::WRITES)
+    }
+}
+
+/// Whether an entry of the panel puts another save in the game's place.
+fn loads(act: &Act) -> bool {
+    matches!(
+        act,
+        Act::Load(_) | Act::Saves("load" | "previous" | "next" | "split")
+    )
 }
 
 impl PanelState {
@@ -445,8 +485,10 @@ impl Desktop {
             self.game_panel.panel = None;
         }
         let Some(game) = game else {
+            self.game_panel.leaving = None;
             return;
         };
+        self.load_once_out(game, cx);
         let is_open = (self.game_panel.panel.as_ref()).is_some_and(|(_, panel)| panel.is_open());
         if is_open {
             self.turn_to_saves_of(game);
@@ -536,9 +578,60 @@ impl Desktop {
             }
             Event::Chose(act) => act,
         };
-        self.act(game, act, cx);
+        // The world keeps running on the old save, and overwrites the new one.
+        if loads(&act) && self.snapshot.player_loaded {
+            self.leave_to_load(game, act);
+        } else {
+            self.act(game, act, cx);
+        }
         self.fill_panel(cx);
         cx.notify();
+    }
+
+    /// Quit to the title screen, and load the save there.
+    fn leave_to_load(&mut self, game: Game, act: Act) {
+        let section = Section::Utility;
+        let quits = |command: &Command| command.key() == Some("quitout");
+        let Some(index) = catalog::controls(game, section).iter().position(quits) else {
+            return self.set_status(format!("{game} can't be quit from here"), true);
+        };
+        if let Some((_, panel)) = &self.game_panel.panel {
+            panel.close();
+        }
+        self.game_panel.leaving = Some(Leaving {
+            game,
+            act,
+            since: Instant::now(),
+            left: None,
+        });
+        self.request(Request::Control {
+            section,
+            index,
+            input: String::new(),
+            clear: false,
+        });
+    }
+
+    fn load_once_out(&mut self, game: Game, cx: &mut Context<Self>) {
+        let is_playing = self.snapshot.player_loaded;
+        let leaving = &mut self.game_panel.leaving;
+        let Some(wanted) = leaving else {
+            return;
+        };
+        match wanted.is_out(is_playing, Instant::now()) {
+            _ if wanted.game != game => *leaving = None,
+            Ok(false) => {}
+            Ok(true) => {
+                if let Some(Leaving { act, .. }) = leaving.take() {
+                    self.act(game, act, cx);
+                }
+            }
+            Err(()) => {
+                *leaving = None;
+                let problem = "The game didn't quit out, so no save was loaded";
+                self.saves_notice(problem.into(), true, cx);
+            }
+        }
     }
 
     fn act(&mut self, game: Game, act: Act, cx: &mut Context<Self>) {
@@ -550,10 +643,13 @@ impl Desktop {
                 input: String::new(),
                 clear: false,
             }),
-            Act::Load(save) => self.saves.send(veyveytool_saves::Request::Load {
-                save,
-                mark_active: true,
-            }),
+            Act::Load(save) => {
+                self.saves.is_from_game = true;
+                self.saves.send(veyveytool_saves::Request::Load {
+                    save,
+                    mark_active: true,
+                });
+            }
             Act::Split(at) => {
                 if let Some(run) = self.run_of(game_id(game)).cloned() {
                     let step = veyveytool_hits::Step::Go(at);
@@ -589,8 +685,8 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::{
-        Act, Game, Hud, LEFT_OUT, Page, Row, Run, SECTIONS, Section, Value, View, catalog, game_id,
-        hits, hits_lines, overlay, practice, run_lines, saves,
+        Act, Duration, Game, Hud, Instant, LEFT_OUT, Leaving, Page, Row, Run, SECTIONS, Section,
+        Value, View, catalog, game_id, hits, hits_lines, overlay, practice, run_lines, saves,
     };
     use veyveytool_runs::Split;
 
@@ -638,6 +734,24 @@ mod tests {
         // Nothing can be read on the title screen.
         let page = practice(Game::EldenRing, Section::Player, &[]);
         assert_eq!(labels(&page), ["Nothing to switch right now"]);
+    }
+
+    #[test]
+    fn a_save_is_loaded_a_moment_after_the_game_quit_out() {
+        let start = Instant::now();
+        let after = |seconds| start + Duration::from_secs(seconds);
+        let mut leaving = Leaving {
+            game: Game::EldenRing,
+            act: Act::Saves("load"),
+            since: start,
+            left: None,
+        };
+        assert_eq!(leaving.is_out(true, after(1)), Ok(false));
+        assert_eq!(leaving.is_out(false, after(2)), Ok(false));
+        assert_eq!(leaving.is_out(false, after(3)), Ok(true));
+        // It came back, or never left.
+        assert_eq!(leaving.is_out(true, after(4)), Ok(false));
+        assert_eq!(leaving.is_out(true, after(31)), Err(()));
     }
 
     #[test]
