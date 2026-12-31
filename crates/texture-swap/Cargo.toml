@@ -1,0 +1,22 @@
+[package]
+name = "veyveytool-texture-swap"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Find and replace game textures in a separate mod folder"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tga"] }
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+veyveytool-formats = { path = "../formats", default-features = false }
+veyveytool-textures = { path = "../textures" }
+veyveytool-unpacker = { path = "../unpacker", default-features = false }

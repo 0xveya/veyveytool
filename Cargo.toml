@@ -159,6 +159,7 @@ members = [
     "crates/viewport",
     "crates/textures",
     "crates/bc-encode",
+    "crates/texture-swap",
     "crates/fight",
     "crates/fights",
     "crates/simulation",

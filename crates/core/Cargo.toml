@@ -12,7 +12,7 @@ workspace = true
 default = ["inspector"]
 # The boss/enemy inspector section (AI flowcharts, timelines, notes).
 inspector = []
-unpacker = []
+unpacker = ["dep:veyveytool-texture-swap"]
 # `agent overlay`: load the in-game overlay DLL and draw test patterns.
 overlay = [
     "dep:veyveytool-overlay-host",
@@ -56,6 +56,7 @@ veyveytool-storage = { path = "../storage" }
 veyveytool-looks = { path = "../looks" }
 veyveytool-placing = { path = "../placing" }
 veyveytool-theme = { path = "../theme" }
+veyveytool-texture-swap = { path = "../texture-swap", optional = true }
 veyveytool-controller = { path = "../controller", features = ["listen"] }
 veyveytool-camera = { path = "../camera" }
 veyveytool-workspaces = { path = "../workspaces" }
