@@ -312,6 +312,46 @@ fn name_table_handles_fast_parallel_and_unnormalized_paths() {
 }
 
 #[test]
+fn threads_that_need_the_same_names_never_wait_for_themselves() {
+    let game = GameKind::EldenRing;
+    let keys = tempfile::tempdir().unwrap();
+    let hashes = keys.path().join(game.keys().unwrap()).join("Hash");
+    std::fs::create_dir_all(&hashes).unwrap();
+    let names: String = (0..20_000)
+        .map(|i| format!("/chr/c{i:05}/model_entry_{i:05}.flver.dcx\n"))
+        .collect();
+    assert!(names.len() > 128 * 1024);
+    std::fs::write(hashes.join("Test.txt"), names).unwrap();
+    let source = KeySource {
+        dir: Some(keys.path().to_owned()),
+    };
+    let (done, waits) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(8)
+            .build()
+            .unwrap();
+        for _ in 0..60 {
+            let (dirs, archives): (Vec<_>, _) = (0..12)
+                .map(|_| {
+                    let (dir, mut archive) = archive_with(&[], Vec::new(), &[]);
+                    archive.names = OnceLock::new();
+                    archive.dict_source = Some((game, source.clone()));
+                    (dir, archive)
+                })
+                .unzip();
+            let files = GameFiles::from_archives(game, dirs[0].path(), archives);
+            let list = || files.list("/chr/");
+            pool.install(|| rayon::join(|| rayon::join(list, list), || rayon::join(list, list)));
+        }
+        done.send(()).unwrap();
+    });
+    waits
+        .recv_timeout(std::time::Duration::from_secs(60))
+        .expect("the names are read");
+}
+
+#[test]
 fn bundled_keys_parse() {
     let keys = KeySource::default();
     let pem = keys.key(GameKind::DarkSouls3, Path::new("/nonexistent"), "Data1.bhd");

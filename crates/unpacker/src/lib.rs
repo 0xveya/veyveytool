@@ -19,6 +19,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, RwLock};
 
@@ -245,13 +246,15 @@ impl NameTable {
     }
 
     /// Hash lines of `bytes` in place if every non-empty line is already normalized ASCII.
-    /// Splits large dictionaries across rayon threads.
+    /// Splits large dictionaries across threads of their own: a table is made while
+    /// others wait for it. In rayon's pool the thread that makes it would take up
+    /// other work meanwhile, and could end up waiting for itself.
     fn hash_normalized_lines(bytes: &[u8], format: Format) -> Option<Vec<(u64, u32, u32)>> {
         if bytes.len() < 128 * 1024 {
             return Self::hash_chunk(bytes, 0, format);
         }
-        use rayon::prelude::*;
-        let chunks = rayon::current_num_threads().clamp(2, 8);
+        let chunks =
+            std::thread::available_parallelism().map_or(2, |threads| threads.get().clamp(2, 4));
         let target = bytes.len() / chunks;
         let mut bounds = Vec::with_capacity(chunks + 1);
         bounds.push(0usize);
@@ -267,12 +270,15 @@ impl NameTable {
         if *bounds.last().unwrap() < bytes.len() {
             bounds.push(bytes.len());
         }
-        let parts: Option<Vec<Vec<(u64, u32, u32)>>> = bounds
-            .windows(2)
-            .collect::<Vec<_>>()
-            .into_par_iter()
-            .map(|w| Self::hash_chunk(&bytes[w[0]..w[1]], w[0], format))
-            .collect();
+        let parts: Option<Vec<_>> = std::thread::scope(|threads| {
+            let parts: Vec<_> = (bounds.windows(2))
+                .map(|w| (w[0], &bytes[w[0]..w[1]]))
+                .map(|(start, part)| threads.spawn(move || Self::hash_chunk(part, start, format)))
+                .collect();
+            (parts.into_iter())
+                .map(|part| part.join().unwrap_or_else(|panic| resume_unwind(panic)))
+                .collect()
+        });
         let parts = parts?;
         let total: usize = parts.iter().map(Vec::len).sum();
         let mut out = Vec::with_capacity(total);
