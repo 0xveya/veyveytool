@@ -59,13 +59,16 @@ fn avx2(block: &Block, palette: &[Pixel]) -> [u32; 16] {
     unsafe { std::mem::transmute::<[__m256i; 2], [u32; 16]>(best) }
 }
 
-/// Start at opposite extremes of the block. The two sweeps approximate
+/// Start at opposite extremes of the pixels in `mask`. The two sweeps approximate
 /// the longest axis without forming a covariance matrix.
-pub(super) fn extremes(block: &Block) -> [Pixel; 2] {
+pub(super) fn extremes(block: &Block, mask: u16) -> [Pixel; 2] {
     let far = |a: Pixel| {
         let mut max = 0;
         let mut end = a;
-        for &p in block {
+        for (i, &p) in block.iter().enumerate() {
+            if mask >> i & 1 == 0 {
+                continue;
+            }
             let d: u32 = p
                 .into_iter()
                 .zip(a)
@@ -78,7 +81,7 @@ pub(super) fn extremes(block: &Block) -> [Pixel; 2] {
         }
         end
     };
-    let a = far(block[0]);
+    let a = far(block[mask.trailing_zeros() as usize & 15]);
     [a, far(a)]
 }
 
