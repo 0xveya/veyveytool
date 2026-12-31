@@ -83,6 +83,7 @@ impl Desktop {
                     cx.stop_propagation();
                 }))
                 .child(header)
+                .children(self.launch_feedback(cx).map(|it| div().pb_3().child(it)))
                 .child(div().flex_1().min_h_0().overflow_y_scrollbar().child(body))
                 .into_any_element(),
         )
