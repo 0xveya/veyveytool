@@ -6,6 +6,7 @@
 
 ---@class veyveytool
 ---@field keymap veyveytool.keymap
+---@field hotkey veyveytool.hotkey
 ---@field palette veyveytool.palette
 ---FIELDS
 veyveytool = {}
@@ -29,6 +30,20 @@ function veyveytool.keymap.set(key, does, how) end
 ---Takes away what a key does.
 ---@param key string
 function veyveytool.keymap.del(key) end
+
+---@class veyveytool.hotkey
+veyveytool.hotkey = {}
+
+---A key that works while a game has the focus, instead of what it did before.
+---It counts in every game that has the command, or in some `games`.
+---@param key string Like `<C-0>` or `Ctrl+0`, or "" with only a `pad`.
+---@param command string Like "saves next".
+---@param how? { games?: string[], pad?: string }
+function veyveytool.hotkey.set(key, command, how) end
+
+---Takes a global hotkey away.
+---@param key string
+function veyveytool.hotkey.del(key) end
 
 ---@class veyveytool.palette
 veyveytool.palette = {}

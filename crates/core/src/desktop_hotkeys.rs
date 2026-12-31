@@ -17,6 +17,9 @@ pub use veyveytool_hotkeys::{Listener, listen_alone};
 
 pub const FILE: &str = "global-hotkeys.toml";
 
+/// What opens and closes the panel.
+const TOGGLE: &str = "toggle";
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Hotkey {
     /// Game the command was picked for.
@@ -76,6 +79,13 @@ impl Hotkey {
         } else {
             self.games.clone()
         }
+    }
+
+    /// Whether it opens the panel in the game, with a key.
+    pub fn opens_panel(&self) -> bool {
+        self.command == crate::own::PANEL.name
+            && self.argument().is_none_or(|value| value == TOGGLE)
+            && !self.combo.trim().is_empty()
     }
 
     /// Whether its command runs with a value the user chooses.
@@ -273,7 +283,6 @@ impl Hotkeys {
     /// it has a key already or that one is taken.
     fn with_panel_key(mut self) -> Self {
         const KEY: &str = veyveytool_hotkeys::ALONE[0];
-        const TOGGLE: &str = "toggle";
         let panel = &crate::own::PANEL;
         if std::mem::replace(&mut self.has_panel_key, true) {
             return self;

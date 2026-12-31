@@ -33,6 +33,8 @@ since your build.
   `vt.keymap.del("<C-b>")`. `vt.palette.add` puts a row into Ctrl+K, and
   `vt.on("split", …)`, `"attach"`, `"detach"` and `"theme"` run a function when
   that happens. Settings → Shortcuts lists your keys.
+- Global hotkeys in `init.lua` have a line each, for every game that has the
+  command or some of them: `vt.hotkey.set("<C-A-F9>", "saves next")`.
 - Settings → General → Edit init.lua opens the file, or makes one with every
   setting in it to switch on, and lets an editor with lua-language-server
   complete all the names. Copy next to it and `veyveytool config export` give

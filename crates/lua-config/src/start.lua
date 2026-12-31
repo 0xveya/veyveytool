@@ -6,6 +6,7 @@ local vt = veyveytool
 -- vt.keymap.set("<C-S-t>", function()
 --     vt.appearance.theme = vt.appearance.theme == "Nord" and "Rose" or "Nord"
 -- end, { desc = "Other theme" })
+-- vt.hotkey.set("<C-A-F9>", "saves next") -- Also while a game has the focus.
 -- vt.palette.add("Start over", "hits reset")
 -- vt.on("split", function(e) vt.notify(e.split .. ": " .. e.hits) end)
 

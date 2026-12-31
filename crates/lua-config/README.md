@@ -26,6 +26,7 @@ Besides settings there are
 | | |
 | --- | --- |
 | `vt.keymap.set(key, does, { desc = … })`, `del(key)` | keys like `<C-S-e>` or `Ctrl+Shift+E` |
+| `vt.hotkey.set(key, command, { games = …, pad = … })`, `del(key)` | global hotkeys, instead of what the key did in these games. Right Shift opens the panel unless the panel gets another key or `del("<RShift>")` is there |
 | `vt.palette.add(title, does, { detail = … })` | a row in the palette |
 | `vt.on(event, function)` | `attach`, `detach`, `split` and `theme` |
 | `vt.cmd("saves next")` | in a function, what a hotkey can do |

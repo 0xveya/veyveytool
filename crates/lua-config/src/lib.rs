@@ -1,5 +1,6 @@
 #![doc = include_str!("../README.md")]
 mod acts;
+mod hotkeys;
 mod shape;
 mod state;
 mod write;

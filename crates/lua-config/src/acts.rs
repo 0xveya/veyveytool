@@ -1,6 +1,7 @@
 //! What a file does by itself: keys, rows in the palette and what happens after
 //! something else did.
 use crate::{
+    hotkeys::{Extra, hotkey},
     shape::{close, pairs, shown},
     state::State,
 };
@@ -10,8 +11,11 @@ use std::{
     rc::Rc,
     sync::atomic::{AtomicUsize, Ordering},
 };
-use veyveytool_core::{desktop_hotkeys, own, startup_spawn};
-use veyveytool_hotkeys::combination;
+use veyveytool_core::{
+    desktop_hotkeys::{self, Hotkey},
+    own, startup_spawn,
+};
+use veyveytool_hotkeys::{combination, is_alone};
 use veyveytool_lua::{
     Place, Runtime,
     mlua::{self, Function, Lua, Table, Value, Variadic},
@@ -216,7 +220,7 @@ impl Acts {
 
 impl Command {
     /// Reads `saves next`.
-    fn read(line: &str) -> Result<Self, String> {
+    pub(crate) fn read(line: &str) -> Result<Self, String> {
         let line = line.trim();
         let (name, value) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
         if name != startup_spawn::COMMAND && desktop_hotkeys::games_with(name).is_empty() {
@@ -246,7 +250,7 @@ impl std::fmt::Display for Command {
 }
 
 /// `<C-S-e>` or `Ctrl+Shift+E` as `Ctrl+Shift+E`.
-fn combo(name: &str) -> Result<String, String> {
+pub(crate) fn combo(name: &str) -> Result<String, String> {
     let inner = name
         .strip_prefix('<')
         .and_then(|name| name.strip_suffix('>'));
@@ -309,6 +313,29 @@ pub(crate) fn add(
     };
     keymap.raw_set("del", lua.create_function(del)?)?;
     table.raw_set("keymap", keymap)?;
+
+    let hotkey = lua.create_table()?;
+    let here = state.clone();
+    let set = move |lua: &Lua, (key, command, how): (Value, Value, Value)| {
+        let place = place(lua);
+        match read_hotkey(&key, &command, &how) {
+            Ok(hotkey) => here.add_hotkey(hotkey, &place),
+            Err(problem) => here.problem(format!("{place}: {problem}")),
+        }
+        Ok(())
+    };
+    hotkey.raw_set("set", lua.create_function(set)?)?;
+    let here = state.clone();
+    let del = move |lua: &Lua, key: Value| {
+        let place = place(lua);
+        match text(&key, "vt.hotkey.del", "a key").and_then(|key| combo(&key)) {
+            Ok(combo) => here.remove_hotkey(&combo, &place),
+            Err(problem) => here.problem(format!("{place}: {problem}")),
+        }
+        Ok(())
+    };
+    hotkey.raw_set("del", lua.create_function(del)?)?;
+    table.raw_set("hotkey", hotkey)?;
 
     let palette = lua.create_table()?;
     let (here, told) = (acts.clone(), state.clone());
@@ -379,6 +406,40 @@ fn text(value: &Value, function: &str, what: &str) -> Result<String, String> {
     }
 }
 
+/// What `vt.hotkey.set` is given.
+fn read_hotkey(key: &Value, command: &Value, how: &Value) -> Result<Hotkey, String> {
+    let key = text(key, "vt.hotkey.set", "a key")?;
+    let combo = match key.as_str() {
+        // It's only on a controller.
+        "" => String::new(),
+        key => combo(key)?,
+    };
+    let command = text(command, "vt.hotkey.set", "a command")?;
+    let command = Command::read(&command).map_err(|problem| format!("{key}: {problem}"))?;
+    let mut extra = Extra::default();
+    let table = match how {
+        Value::Nil => Vec::new(),
+        how => (how.as_table().and_then(pairs)).ok_or_else(|| {
+            format!("{key}: it takes a table with games or pad after the command")
+        })?,
+    };
+    for (name, value) in table {
+        match (name.as_str(), &value) {
+            ("games", Value::Table(games)) => {
+                let games: mlua::Result<Vec<_>> = games.sequence_values().collect();
+                extra.games = games.map_err(|_| format!("{key}: games takes a list of games"))?;
+            }
+            ("games", other) => extra.games = vec![text(other, "games", "a list of games")?],
+            ("pad", other) => extra.pad = text(other, "pad", "buttons like \"R1+R2\"")?,
+            _ => return Err(format!("{key}: There's no {name}, only games and pad")),
+        }
+    }
+    if combo.is_empty() && extra.pad.is_empty() {
+        return Err("vt.hotkey.set needs a key, or pad for a controller".into());
+    }
+    Ok(hotkey(combo, command, extra))
+}
+
 fn text_in(table: &Value, name: &str) -> Option<String> {
     let pairs = pairs(table.as_table()?)?;
     let (_, value) = pairs.into_iter().find(|(known, _)| known == name)?;
@@ -394,6 +455,9 @@ impl Acts {
         }
         let key = text(key, "vt.keymap.set", "a key")?;
         let combo = combo(&key)?;
+        if is_alone(&combo) {
+            return Err(format!("{key}: this key only works in vt.hotkey.set"));
+        }
         let does = self
             .does(does)
             .map_err(|problem| format!("{key}: {problem}"))?;

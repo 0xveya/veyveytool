@@ -306,6 +306,77 @@ vt.hits.splitz = true"#,
 }
 
 #[test]
+fn the_panel_has_a_key_of_the_app_until_it_gets_another() {
+    let keys = |source: &str| {
+        let script = read(source);
+        assert_eq!(script.problems, Vec::<String>::new());
+        let layer = &script.layer;
+        let entries = layer.part("global-hotkeys").unwrap()["entries"].clone();
+        let combo = |entry: &toml::Value| entry["combo"].as_str().unwrap().to_owned();
+        let combos: Vec<_> = entries.as_array().unwrap().iter().map(combo).collect();
+        combos.join(" ")
+    };
+    let panel = r#"vt.hotkey.set("<C-0>", "panel toggle")"#;
+    let usual = r#"vt.hotkey.set("<RShift>", "panel toggle")"#;
+    assert_eq!(
+        keys(r#"vt.hotkey.set("<C-9>", "saves next")"#),
+        "RShift Ctrl+9"
+    );
+    assert_eq!(keys(panel), "Ctrl+0");
+    assert_eq!(keys(&format!("{usual}\n{panel}")), "RShift Ctrl+0");
+    assert_eq!(keys(&format!("{panel}\n{usual}")), "Ctrl+0 RShift");
+    assert_eq!(keys(r#"vt.hotkey.del("<RShift>")"#), "");
+    assert_eq!(
+        keys(r#"vt.hotkey.set("<RCtrl>", "saves next")"#),
+        "RShift RCtrl"
+    );
+    let wrong = read(r#"vt.keymap.set("<RShift>", "saves next")"#);
+    assert!(wrong.problems[0].contains("only works in vt.hotkey.set"));
+}
+
+#[test]
+fn hotkeys_have_a_line_each() {
+    let script = read(
+        r#"vt.global_hotkeys.entries = {
+    { game = "elden-ring", command = "saves", value = "last", combo = "Ctrl+0" },
+    { game = "bloodborne", command = "saves", value = "last", combo = "Ctrl+0" },
+    { game = "bloodborne", command = "saves", value = "last", combo = "Ctrl+9" },
+}
+vt.hotkey.set("<C-0>", "saves next", { games = { "elden-ring" } })
+vt.hotkey.set("<C-0>", "saves previous", { games = "elden-ring", pad = "R1+R2" })
+vt.hotkey.set("", "saves next", { pad = "L1+L2" })
+vt.hotkey.del("<C-9>")
+vt.hotkey.set("", "saves next")
+vt.hotkey.set("<C-1>", "saves next", { game = "elden-ring" })
+vt.hotkey.set("<C-1>", "savs next")
+vt.hotkey.set("<C-1>", "saves next", { games = { "eldn" } })"#,
+    );
+    let starts = [
+        "init.lua:10: vt.hotkey.set needs a key, or pad",
+        "init.lua:11: <C-1>: There's no game, only games and pad",
+        "init.lua:12: <C-1>: There's no command \"savs\".",
+        "init.lua:13: global_hotkeys.entries: saves: There's no game \"eldn\"",
+    ];
+    assert_eq!(script.problems.len(), starts.len(), "{:?}", script.problems);
+    for (problem, start) in script.problems.iter().zip(starts) {
+        assert!(problem.starts_with(start), "{problem}");
+    }
+    let entries = &script.layer.part("global-hotkeys").unwrap()["entries"];
+    let shown = |entry: &toml::Value| {
+        let text = |name: &str| entry.get(name).and_then(toml::Value::as_str).unwrap_or("");
+        format!("{} {} {}", text("combo"), text("value"), text("game"))
+    };
+    let shown: Vec<_> = entries.as_array().unwrap().iter().map(shown).collect();
+    let expected = [
+        "Ctrl+0 last bloodborne",
+        "Ctrl+0 next elden-ring",
+        "Ctrl+0 previous elden-ring",
+        " next elden-ring",
+    ];
+    assert_eq!(shown, expected);
+}
+
+#[test]
 fn what_is_exported_is_the_same_when_it_is_read() {
     let parts = all();
     let start = export(&parts, true).unwrap();

@@ -181,6 +181,7 @@ vt.keymap.set("<C-S-e>", "saves next") -- what a hotkey can do
 vt.keymap.set("<C-S-t>", function()
     vt.appearance.theme = vt.appearance.theme == "Nord" and "Blood Moon" or "Nord"
 end, { desc = "Other theme" })
+vt.hotkey.set("<C-A-F9>", "saves next") -- also while a game has the focus
 vt.palette.add("Start over", "hits reset")
 vt.on("split", function(e) vt.notify(e.split .. ": " .. e.hits) end)
 ```

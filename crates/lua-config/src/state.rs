@@ -1,5 +1,8 @@
 //! What a file has set so far, and the table it's done with.
-use crate::shape::{Shape, close, lua_name, pairs};
+use crate::{
+    hotkeys::{is_instead, is_same, usual_hotkeys},
+    shape::{Shape, close, lua_name, pairs},
+};
 use std::{
     cell::{OnceCell, RefCell},
     collections::HashMap,
@@ -8,6 +11,7 @@ use std::{
 use toml::{Table as Settings, Value as Setting};
 use veyveytool_core::{
     config::{Layer, merge},
+    desktop_hotkeys::{Hotkey, combination},
     settings::Part,
 };
 use veyveytool_lua::{
@@ -18,6 +22,8 @@ use veyveytool_lua::{
 
 /// More of them can't be read anyway.
 const MOST_PROBLEMS: usize = 20;
+
+const HOTKEYS: &str = "global-hotkeys";
 
 struct Known {
     part: Part,
@@ -90,6 +96,8 @@ pub(crate) struct State {
     layer: RefCell<Layer>,
     problems: RefCell<Vec<String>>,
     lists: RefCell<Vec<List>>,
+    /// The hotkeys of the files, which don't take keys away from each other.
+    hotkeys: RefCell<Vec<Hotkey>>,
 }
 
 impl State {
@@ -106,6 +114,7 @@ impl State {
             layer: RefCell::default(),
             problems: RefCell::default(),
             lists: RefCell::default(),
+            hotkeys: RefCell::default(),
         }
     }
 
@@ -133,7 +142,7 @@ impl State {
     /// The names after `veyveytool.`.
     pub fn names(&self) -> impl Iterator<Item = &str> {
         let parts = self.known.iter().map(|known| known.lua.as_str());
-        parts.chain(["keymap", "palette", "on", "cmd", "notify"])
+        parts.chain(["keymap", "hotkey", "palette", "on", "cmd", "notify"])
     }
 
     fn known(&self, name: &str) -> Option<&Known> {
@@ -365,6 +374,55 @@ impl State {
             layer.set(&leaf.at.path, leaf.value.clone(), leaf.place.to_string());
         }
         Ok(())
+    }
+
+    /// Adds a hotkey to those there are, instead of what its key did before.
+    pub fn add_hotkey(&self, hotkey: Hotkey, place: &Place) {
+        let usual = usual_hotkeys(self.known(HOTKEYS).map(|known| &known.part));
+        let same = usual.iter().find(|usual| is_same(&hotkey, usual));
+        let hotkey = same.cloned().unwrap_or(hotkey);
+        self.hotkeys.borrow_mut().push(hotkey.clone());
+        self.edit_hotkeys(place, |all| {
+            let here = self.hotkeys.borrow();
+            // The app opens the panel with a key of its own, unless it has one.
+            let is_usual = |old: &Hotkey| hotkey.opens_panel() && usual.contains(old);
+            let is_gone = |old: &Hotkey| is_instead(&hotkey, old) || is_usual(old);
+            all.retain(|old| *old != hotkey && (here.contains(old) || !is_gone(old)));
+            all.push(hotkey);
+        });
+    }
+
+    pub fn remove_hotkey(&self, combo: &str, place: &Place) {
+        let is_other = |hotkey: &Hotkey| {
+            let key = combination(&hotkey.combo).ok().flatten();
+            key.as_deref() != Some(combo)
+        };
+        self.edit_hotkeys(place, |all| all.retain(is_other));
+    }
+
+    fn edit_hotkeys(&self, place: &Place, edit: impl FnOnce(&mut Vec<Hotkey>)) {
+        let Some(known) = self.known(HOTKEYS) else {
+            return;
+        };
+        let folder = At {
+            path: vec![HOTKEYS.to_owned()],
+            shown: known.lua.clone(),
+            shape: known.shape(),
+        };
+        let Ok(at) = folder.inside("entries") else {
+            return;
+        };
+        let all = self.all(&folder).remove("entries");
+        let mut all = all.map_or_else(Vec::new, |all| all.try_into().unwrap_or_default());
+        edit(&mut all);
+        match Setting::try_from(all) {
+            Ok(value) => self.keep(vec![Leaf {
+                at,
+                value,
+                place: place.clone(),
+            }]),
+            Err(problem) => self.problem(format!("{place}: {problem}")),
+        }
     }
 
     /// The line where a table begins that ends at `end`.
