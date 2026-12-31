@@ -893,6 +893,16 @@ impl Desktop {
                     this.reorder_to(event.event.position.y, cx);
                 },
             ))
+            // gpui hovers nothing after a key press, and files dragged in don't count as the mouse:
+            // without this they are dropped nowhere.
+            .on_drag_move(|event: &DragMoveEvent<ExternalPaths>, window, cx| {
+                if window.last_input_was_keyboard() {
+                    let event = PlatformInput::MouseMove(event.event.clone());
+                    window.defer(cx, move |window, cx| {
+                        window.dispatch_event(event, cx);
+                    });
+                }
+            })
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 #[cfg(feature = "unpacker")]
                 if this.workspace.location.tab == Tab::Unpack {

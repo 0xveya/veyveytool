@@ -87,6 +87,8 @@ since your build.
 - The Easy Anti-Cheat launcher of another game is no longer taken for Elden
   Ring, and an error while attaching says which game it's about.
 - Dark Souls Remastered is in the list of games in Unpack.
+- Files dropped into the window are taken right after using the keyboard, too.
+  They were ignored until the mouse had moved over the window again.
 
 ## 0.7.15 — 2026-12-31
 
