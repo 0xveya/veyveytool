@@ -4,6 +4,7 @@ mod about;
 mod commands;
 mod details;
 mod drag;
+pub(super) use drag::Dragged;
 mod game_file;
 pub(super) mod import;
 mod keys;

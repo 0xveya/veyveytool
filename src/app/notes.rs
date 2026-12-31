@@ -1,10 +1,13 @@
 //! The text box of every note, with Vim's keys if they're on.
+mod drop;
+pub(super) use drop::DragLink;
 pub(super) mod files;
 mod finder;
 pub(super) mod keys;
 mod links;
 mod pictures;
 mod render;
+mod video;
 #[cfg(feature = "inspector")]
 pub(super) use render::Card;
 mod suggest;
@@ -40,6 +43,7 @@ struct Editor {
     about: About,
     /// The text as it was when its links were read.
     text: SharedString,
+    videos: HashMap<usize, Option<String>>,
     document: Option<render::Document>,
     vim: Vim,
     cursor: usize,
@@ -69,6 +73,7 @@ impl Editor {
             state: state.downgrade(),
             about,
             text,
+            videos: HashMap::new(),
             document: None,
             vim,
             cursor: 0,
@@ -468,22 +473,11 @@ impl Desktop {
         let editor =
             (self.notes.editors.get(&state.entity_id())).filter(|_| self.notes.settings.vim);
         let accent = ACCENT.get();
-        let key = self.notes.about(state.entity_id()).map(|a| a.key);
         column()
             .id(SharedString::from(format!(
                 "note-files-{:?}",
                 state.entity_id()
             )))
-            .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
-                cx.stop_propagation();
-                #[cfg(feature = "inspector")]
-                if let Some(NoteKey::Strategy(_, id)) = key {
-                    this.drop_on_note(id, paths.paths(), cx);
-                    return;
-                }
-                let _ = &key;
-                this.read_note_drop(paths.paths(), false, cx);
-            }))
             .w_full()
             .map(|column| match size {
                 EditorSize::Height(least) => {
@@ -505,6 +499,7 @@ impl Desktop {
                     ),
             )
             .children(editor.map(|editor| vim_line(editor, accent)))
+            .map(|element| self.note_target(element, state, cx))
             .children(suggestions)
             .into_any_element()
     }

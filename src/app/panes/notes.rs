@@ -42,7 +42,7 @@ impl Desktop {
             );
         }
         let state = self.workspaces.notes[&id].state.clone();
-        let mode = self.persistence.note_mode;
+        let mode = self.note_display_mode(cx);
         let preview = mode.rendered().then(|| {
             let rendered = self.rendered_note(&state, cx);
             let scroll = self

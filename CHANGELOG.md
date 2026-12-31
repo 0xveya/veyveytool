@@ -11,6 +11,8 @@ since your build.
 - In Read and Live, follow links directly from a note. Put them on their own
   line for attack, place, video, save, run, workspace and note cards. Pictures
   from imported notes appear alongside the text.
+- Drag an attack, map pin, save, picture or video to the spot you want in a
+  note. Dropping Markdown, a folder or a `.veynote` still previews the import.
 
 ## 0.7.15 — 2026-12-31
 
