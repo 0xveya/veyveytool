@@ -1,8 +1,12 @@
-//! `veyveytool unpack`: the nuxe command line on every platform.
+//! `veyveytool unpack`: the nuxe command line and binder/asset open/pack tools.
+use crate::cli_repack::{OpenArgs, PackArgs};
 use crate::{Archive, GameFiles, GameKind, KeySource, unpack};
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
+use std::ffi::OsString;
 use std::path::PathBuf;
+
+pub use crate::cli_repack::run_auto;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -103,6 +107,13 @@ pub enum Action {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Open binders, TPFs, textures, scripts, FMGs, PARAMs or DCX files.
+    Open(OpenArgs),
+    /// Repack opened manifest folders or edited FMG/PARAM files back into game files.
+    Pack(PackArgs),
+    /// Drag-and-drop auto mode: open files or repack manifest folders beside themselves.
+    #[command(external_subcommand)]
+    Auto(Vec<OsString>),
 }
 
 /// Open a game directory, or a single header inside one.
@@ -130,6 +141,12 @@ pub fn run(command: Command) -> Result<()> {
     match command.action {
         Action::Status(args) => compare(args, false)?,
         Action::Update(args) => compare(args, true)?,
+        Action::Open(args) => crate::cli_repack::run_open(args, cancellation()?)?,
+        Action::Pack(args) => crate::cli_repack::run_pack(args, cancellation()?)?,
+        Action::Auto(raw) => {
+            let paths = crate::cli_repack::parse_auto_paths(&raw)?;
+            crate::cli_repack::run_auto(&paths)?;
+        }
         Action::Inspect(common) => {
             let files = open(&common)?;
             let archives: Vec<_> = files
@@ -269,10 +286,10 @@ pub fn run(command: Command) -> Result<()> {
     Ok(())
 }
 
-fn cancellation() -> Result<std::sync::Arc<std::sync::atomic::AtomicBool>> {
+pub(crate) fn cancellation() -> Result<std::sync::Arc<std::sync::atomic::AtomicBool>> {
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let flag = cancel.clone();
-    ctrlc::set_handler(move || flag.store(true, std::sync::atomic::Ordering::Relaxed))?;
+    let _ = ctrlc::set_handler(move || flag.store(true, std::sync::atomic::Ordering::Relaxed));
     Ok(cancel)
 }
 

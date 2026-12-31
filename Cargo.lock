@@ -9262,6 +9262,7 @@ dependencies = [
  "veyveytool-clone",
  "veyveytool-formats",
  "veyveytool-notices",
+ "veyveytool-repack",
 ]
 
 [[package]]

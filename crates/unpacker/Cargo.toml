@@ -15,7 +15,9 @@ default = ["distributable"]
 # binary. Without it, pass a BinderKeys checkout (`--keys`); DS2 still works
 # with the .pem files it ships.
 bundled-keys = []
-distributable = ["cli", "bundled-keys", "veyveytool-formats/oodle", "veyveytool-formats/zstd"]
+oodle = ["veyveytool-formats/oodle", "veyveytool-repack/oodle"]
+zstd = ["veyveytool-formats/zstd", "veyveytool-repack/zstd"]
+distributable = ["cli", "bundled-keys", "oodle", "zstd"]
 # The `veyveytool unpack ...` command line.
 cli = ["dep:clap", "dep:serde_json", "dep:ctrlc", "dep:veyveytool-notices"]
 
@@ -34,6 +36,7 @@ veyveytool-arena = { path = "../arena" }
 veyveytool-clone = { path = "../clone" }
 veyveytool-notices = { path = "../notices", optional = true }
 veyveytool-formats = { path = "../formats", default-features = false }
+veyveytool-repack = { path = "../repack", default-features = false }
 clap = { version = "4.6", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
 ctrlc = { version = "3.4", optional = true }

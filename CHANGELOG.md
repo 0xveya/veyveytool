@@ -27,6 +27,10 @@ since your build.
   unfold or fade, slow or fast, with the game darkened behind it if you like.
   Choose in Settings → Game panel, or in the Overlay window of the panel, which
   shows each one right away.
+- Open and repack binders, TPFs, textures (DDS/PNG), Lua/ESD scripts, FMG
+  text (JSON) and PARAM tables (CSV/TOML) from `veyveytool unpack open` /
+  `pack`, standalone `veyveytool-unpack`, or by dropping files and manifest
+  folders onto the executable (including Yabber and WitchyBND folders).
 
 ### Changed
 
@@ -48,9 +52,6 @@ since your build.
   still work, but the new ones need 0.7.16.
 - The Easy Anti-Cheat launcher of another game is no longer taken for Elden
   Ring, and an error while attaching says which game it's about.
-
-### Fixed
-
 - Dark Souls Remastered now appears in the Unpack tab's Installed list and
   shows its loose game files directly.
 

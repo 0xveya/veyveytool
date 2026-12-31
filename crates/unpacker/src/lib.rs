@@ -8,9 +8,12 @@ pub mod bhd5;
 mod bundled;
 #[cfg(feature = "cli")]
 pub mod cli;
+#[cfg(feature = "cli")]
+mod cli_repack;
 pub mod compare;
 pub mod crypto;
 pub mod unpack;
+pub use veyveytool_repack as repack;
 
 use anyhow::{Context, Result, bail, ensure};
 use bhd5::{Entry, Format, Header};
