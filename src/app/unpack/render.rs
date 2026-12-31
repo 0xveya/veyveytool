@@ -5,78 +5,6 @@ use super::*;
 use gpui::RenderImage;
 
 impl Desktop {
-    pub(super) fn unpack_archives_sidebar(&self, narrow: bool, cx: &Context<Self>) -> Div {
-        let page = &self.unpack;
-        let summary = &page.summary;
-        let busy = page.progress.is_some();
-        let mut archives = column()
-            .w(dp(if narrow { 184. } else { 256. }))
-            .flex_shrink_0()
-            .px_4()
-            .gap_2()
-            .child(
-                Button::new("unpack-all")
-                    .small()
-                    .label("All archives")
-                    .selected(page.archives.is_empty())
-                    .disabled(busy)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.unpack.archives.clear();
-                        this.scan_unpack(Mode::Look, cx);
-                    })),
-            );
-        for a in &summary.archives {
-            let name = a.name.clone();
-            let selected = page.archives.is_empty() || page.archives.contains(&name);
-            let mut item = column()
-                .flex_shrink_0()
-                .gap_1()
-                .py_1()
-                .id(SharedString::from(format!("unpack-{name}")))
-                .cursor_pointer()
-                .child(
-                    row()
-                        .gap_2()
-                        .child(
-                            label(name.clone())
-                                .flex_1()
-                                .when(selected, |x| x.text_color(ACCENT.rgb())),
-                        )
-                        .when(selected, |line| line.child(muted(size(a.size)))),
-                );
-            if selected {
-                item = item
-                    .child(bar(a.same as f32 / a.count.max(1) as f32))
-                    .child(muted(format!(
-                        "{} / {} same",
-                        number(a.same),
-                        number(a.count)
-                    )))
-                    .when(a.missing > 0 || a.different > 0, |item| {
-                        let counts = match (a.missing, a.different) {
-                            (0, n) => format!("{} different", number(n)),
-                            (n, 0) => format!("{} missing", number(n)),
-                            (m, d) => format!("{} missing · {} different", number(m), number(d)),
-                        };
-                        item.child(muted(counts))
-                    });
-            }
-            archives = archives.child(item.on_click(cx.listener(move |this, _, _, cx| {
-                if this.unpack.progress.is_some() {
-                    return;
-                }
-                let selected = &mut this.unpack.archives;
-                if selected.contains(&name) {
-                    selected.retain(|n| n != &name);
-                } else {
-                    selected.push(name.clone());
-                }
-                this.scan_unpack(Mode::Look, cx);
-            })));
-        }
-        archives
-    }
-
     pub(super) fn unpack_list(&self, cx: &Context<Self>) -> Div {
         let page = &self.unpack;
         let s = &page.summary;
@@ -90,59 +18,70 @@ impl Desktop {
             s.errors.len(),
             s.changed.len(),
         ];
-        let mut tabs = row().gap_1().flex_wrap().items_center();
-        for (index, title) in [
-            "Files",
-            "Missing",
-            "Different",
-            "Extra",
-            "Unknown",
-            "Errors",
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if index > 0 && counts[index] == 0 {
-                continue;
+        let compared = s.compared();
+        let shown = [
+            true,
+            compared && counts[1] > 0,
+            counts[2] > 0,
+            compared && counts[3] > 0,
+            counts[4] > 0,
+            counts[5] > 0,
+            category == 6,
+        ];
+        let mut bar = row().min_h(dp(24.)).gap_1().flex_wrap().items_center();
+        if shown[1..].contains(&true) {
+            for (index, title) in [
+                "Files",
+                "Missing",
+                "Different",
+                "Extra",
+                "Unknown",
+                "Errors",
+                "Changed",
+            ]
+            .into_iter()
+            .enumerate()
+            .filter(|(index, _)| shown[*index])
+            {
+                bar = bar.child(
+                    Button::new(format!("unpack-tab-{index}"))
+                        .small()
+                        .ghost()
+                        .label(if index == 0 {
+                            title.to_owned()
+                        } else {
+                            format!("{title} {}", number(counts[index]))
+                        })
+                        .selected(index == category)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.unpack.category = index;
+                            this.unpack.scroll = UniformListScrollHandle::new();
+                            cx.notify();
+                        })),
+                );
             }
-            tabs = tabs.child(
-                Button::new(format!("unpack-tab-{index}"))
-                    .small()
-                    .ghost()
-                    .label(if index == 0 {
-                        title.to_owned()
-                    } else {
-                        format!("{title} {}", number(counts[index]))
-                    })
-                    .selected(index == category)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.unpack.category = index;
-                        this.unpack.scroll = UniformListScrollHandle::new();
-                        cx.notify();
-                    })),
-            );
+        } else if page.ticked.is_empty() {
+            bar = bar.child(muted(files(page.plan.targets.len())));
         }
         if category == 0 && !page.ticked.is_empty() {
-            tabs = tabs.child(div().flex_1()).child(
-                Button::new("unpack-clear-ticks")
-                    .xsmall()
-                    .ghost()
-                    .label(format!("Clear {} selected", number(page.ticked.len())))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.unpack.ticked.clear();
-                        this.unpack.refresh_plan();
-                        cx.notify();
-                    })),
-            );
+            bar = bar
+                .child(muted(format!("{} selected", number(page.ticked.len()))))
+                .child(
+                    Button::new("unpack-clear-ticks")
+                        .xsmall()
+                        .ghost()
+                        .icon(icon("close"))
+                        .accessibility_label("Clear selection")
+                        .tooltip("Clear selection")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.unpack.ticked.clear();
+                            this.unpack.refresh_plan();
+                            cx.notify();
+                        })),
+                );
         }
         let count = counts[category];
-        let alone = category == 0 && page.ticked.is_empty() && counts[1..6] == [0; 5];
-        let view = column()
-            .flex_1()
-            .min_w_0()
-            .pr_4()
-            .gap_2()
-            .when(!alone, |view| view.child(tabs));
+        let view = column().flex_1().min_w_0().min_h_0().gap_2().child(bar);
         if count == 0 {
             return view.child(muted(if category == 6 {
                 "No changes"
@@ -166,10 +105,12 @@ impl Desktop {
         .track_scroll(&scroll)
         .size_full();
         view.child(
+            // The ticks sit in the margin of the page.
             div()
                 .flex_1()
                 .min_h_0()
                 .relative()
+                .when(category == 0, |d| d.ml(dp(-14.)))
                 .child(list)
                 .vertical_scrollbar(&scroll),
         )
@@ -183,7 +124,7 @@ impl Desktop {
     ) -> AnyElement {
         let page = &self.unpack;
         let s = &page.summary;
-        let line = row().w_full().gap_2().h(dp(34.)).pr_2().items_center();
+        let line = row().w_full().gap_1().h(dp(34.)).pr_2().items_center();
         if page.category != 0 {
             let text = match page.category {
                 1 => s.missing[index].display().to_string(),
@@ -256,12 +197,8 @@ impl Desktop {
             .next()
             .unwrap_or_default()
             .to_owned();
-        let mut stats = if matched_count == 1 {
-            "1 file".to_owned()
-        } else {
-            number(matched_count) + " files"
-        };
-        if page.summary.source_kind.has_archives() && !page.filter.is_on() {
+        let mut stats = files(matched_count);
+        if page.summary.compared() && !page.filter.is_on() {
             if folder.missing > 0 {
                 stats.push_str(&format!(" · {} missing", number(folder.missing)));
             }
@@ -375,14 +312,13 @@ impl Desktop {
                             .flex_1()
                             .when(selected, |l| l.text_color(ACCENT.rgb())),
                     )
-                    .when(s.source_kind.has_archives(), |r| {
-                        r.child(match file.state {
-                            State::Same => muted("Same"),
-                            State::Missing => muted("Missing"),
-                            State::Different => label("Different").text_color(WARNING.rgb()),
+                    .when(s.compared(), |r| {
+                        r.children(match file.state {
+                            State::Same => None,
+                            State::Missing => Some(muted("Missing")),
+                            State::Different => Some(label("Different").text_color(WARNING.rgb())),
                         })
                     })
-                    .child(muted(file.kind.label()).text_size(dp(11.)))
                     .child(muted(size(file.bytes)).w(dp(84.)).text_right())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.unpack.cursor = Some(row_index);
@@ -459,7 +395,6 @@ impl Desktop {
                             .flex_1()
                             .when(selected, |l| l.text_color(ACCENT.rgb())),
                     )
-                    .child(muted(entry.kind.label()).text_size(dp(11.)))
                     .child(muted(size(entry.size)).w(dp(84.)).text_right())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.unpack.cursor = Some(row_index);
@@ -475,6 +410,7 @@ impl Desktop {
         checked: bool,
         on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> impl IntoElement {
+        let quiet = !checked && self.unpack.ticked.is_empty();
         div()
             .id(SharedString::from(id))
             .w(dp(18.))
@@ -488,21 +424,130 @@ impl Desktop {
             .items_center()
             .justify_center()
             .cursor_pointer()
+            // Only once there is something to do with it.
+            .when(quiet, |d| {
+                d.invisible().group_hover("unpack-row", |d| d.visible())
+            })
             .when(checked, |d| {
                 d.child(icon("check").size(dp(12.)).text_color(SURFACE.rgb()))
             })
             .on_click(on_click)
     }
 
-    pub(super) fn unpack_preview_pane(&self, narrow: bool, cx: &Context<Self>) -> Option<Div> {
-        let preview = self.unpack.preview.as_ref()?;
-        let mut pane = column()
+    /// What is selected, what has been written, and where to and how the
+    /// files go.
+    pub(super) fn unpack_details(
+        &self,
+        stacked: bool,
+        narrow: bool,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let summary = &self.unpack.summary;
+        let pane = column()
+            .gap_5()
+            .children(self.unpack_changes(cx))
+            .children(self.unpack_result(cx))
+            .children(self.unpack_preview(cx))
+            .child(self.unpack_output(cx))
+            .when(summary.source_kind != SourceKind::Packable, |pane| {
+                pane.children(self.unpack_formats(cx))
+            });
+        div()
+            .flex_shrink_0()
+            .min_h_0()
+            .map(|d| {
+                if stacked {
+                    d.w_full().max_h(relative(0.45))
+                } else {
+                    d.w(dp(if narrow { 264. } else { 320. }))
+                }
+            })
+            .overflow_y_scrollbar()
+            .child(pane)
+            .into_any_element()
+    }
+
+    fn unpack_output(&self, cx: &Context<Self>) -> Div {
+        let page = &self.unpack;
+        let fields = page.inputs.as_ref().unwrap();
+        let busy = page.progress.is_some();
+        let summary = &page.summary;
+        column()
             .gap_2()
-            .p_3()
-            .bg(SURFACE.rgb())
-            .rounded(dp(8.))
-            .when(narrow, |d| d.mx_4().mb_2())
-            .when(!narrow, |d| d.w(dp(300.)).mr_4().flex_shrink_0());
+            .child(muted("Output"))
+            .child(
+                row()
+                    .gap_2()
+                    .child(Input::new(&fields[1]).flex_1().disabled(busy))
+                    .child(
+                        Button::new("unpack-browse-out")
+                            .ghost()
+                            .icon(icon("folder"))
+                            .accessibility_label("Choose the output folder")
+                            .tooltip("Choose the output folder")
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.browse_unpack_output(window, cx)
+                            })),
+                    ),
+            )
+            .children(summary.free.map(|free| {
+                if summary.source_kind.has_archives() && free < page.needed() {
+                    label(format!("Not enough space · {} free", size(free)))
+                        .text_size(dp(12.))
+                        .text_color(BAD.rgb())
+                } else {
+                    muted(format!("{} free", size(free))).text_size(dp(12.))
+                }
+            }))
+    }
+
+    fn unpack_changes(&self, cx: &Context<Self>) -> Option<Div> {
+        let page = &self.unpack;
+        if !page.summary.updated || page.dismissed || page.progress.is_some() {
+            return None;
+        }
+        let count = page.summary.changed.len();
+        let title = row()
+            .gap_2()
+            .child(if count == 0 {
+                label("Game updated").flex_1()
+            } else {
+                label("Game updated").flex_1().text_color(WARNING.rgb())
+            })
+            .child(
+                Button::new("dismiss-update")
+                    .xsmall()
+                    .ghost()
+                    .icon(icon("close"))
+                    .accessibility_label("Dismiss")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.unpack.dismissed = true;
+                        cx.notify();
+                    })),
+            );
+        let section = column().gap_2().child(title);
+        Some(if count == 0 {
+            section.child(muted("No unpacked files changed"))
+        } else {
+            section.child(
+                row().child(
+                    Button::new("show-changed")
+                        .small()
+                        .label(format!("What changed ({})", number(count)))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.unpack.category = 6;
+                            this.unpack.scroll = UniformListScrollHandle::new();
+                            cx.notify();
+                        })),
+                ),
+            )
+        })
+    }
+
+    fn unpack_preview(&self, cx: &Context<Self>) -> Option<Div> {
+        let preview = self.unpack.preview.as_ref()?;
+        let mut pane = column().gap_2();
 
         pane = pane.child(
             row()
@@ -546,7 +591,7 @@ impl Desktop {
             pane = pane.child(muted(meta).text_size(dp(12.))).child(
                 div()
                     .w_full()
-                    .h(dp(if narrow { 180. } else { 240. }))
+                    .h(dp(240.))
                     .rounded(dp(6.))
                     .bg(BORDER.rgb())
                     .flex()
@@ -568,7 +613,7 @@ impl Desktop {
             row().gap_2().child(
                 Button::new("unpack-preview-take")
                     .small()
-                    .label("Take out this file")
+                    .label("Unpack this file")
                     .disabled(!can_take)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let target = if key.chain.is_empty() {
@@ -583,61 +628,33 @@ impl Desktop {
         Some(pane)
     }
 
-    pub(super) fn unpack_kind_bar(&self, narrow: bool, cx: &Context<Self>) -> Option<Div> {
-        use veyveytool_unpacker::repack::FileKind;
+    pub(super) fn unpack_kind_menu(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let page = &self.unpack;
-        let summary = &page.summary;
-        let total = summary.tree.folders[0].count;
-        if total == 0 || summary.source_kind == task::SourceKind::Packable {
-            return None;
-        }
+        let tree = &page.summary.tree;
         let present: Vec<_> = FileKind::ALL
             .into_iter()
-            .filter_map(|kind| {
-                let (count, bytes) = summary.tree.kind_totals[tree::kind_index(kind)];
-                (count > 0).then_some((kind, count, bytes))
-            })
+            .map(|kind| (kind, tree.kind_totals[tree::kind_index(kind)].0))
+            .filter(|(_, count)| *count > 0)
             .collect();
-        if present.len() <= 1 {
+        if present.len() < 2 {
             return None;
         }
-        let mut bar = row().px_4().gap_1().flex_wrap().items_center().child(
-            Button::new("kind-all")
-                .xsmall()
-                .ghost()
-                .label(format!("All {}", number(total)))
-                .selected(page.kinds.is_empty())
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.unpack.kinds.clear();
-                    this.filter_unpack(cx);
-                })),
-        );
-        for (kind, count, bytes) in present {
-            let active = page.kinds.contains(&kind);
-            let text = if narrow {
-                format!("{} {}", kind.label(), number(count))
-            } else {
-                format!("{} {} · {}", kind.label(), number(count), size(bytes))
-            };
-            bar = bar.child(
-                Button::new(format!("kind-{}", kind.label()))
-                    .xsmall()
-                    .ghost()
-                    .label(text)
-                    .tooltip(format!("{} · {}", number(count), size(bytes)))
-                    .selected(active)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if !this.unpack.kinds.remove(&kind) {
-                            this.unpack.kinds.insert(kind);
-                        }
-                        this.filter_unpack(cx);
-                    })),
-            );
-        }
-        Some(bar)
+        let chosen = page.kinds.first().copied();
+        let all = tree.folders[0].count;
+        let choices = std::iter::once((None, all))
+            .chain(present.into_iter().map(|(kind, count)| (Some(kind), count)))
+            .map(|(kind, count)| {
+                let text = kind.map_or("All files", FileKind::label);
+                Choice::new(text, Action::Unpack(UnpackAction::Kind(kind)))
+                    .checked(kind == chosen)
+                    .note(number(count))
+            })
+            .collect();
+        let button = Button::new("unpack-kind").label(chosen.map_or("All files", FileKind::label));
+        Some(Self::choose_with(button, Anchor::TopLeft, choices, cx))
     }
 
-    pub(super) fn unpack_format_bar(&self, cx: &Context<Self>) -> Option<Div> {
+    fn unpack_formats(&self, cx: &Context<Self>) -> Option<Div> {
         use veyveytool_unpacker::repack::{
             FileKind, ParamFormat, ScriptFormat, TextFormat, TextureFormat,
         };
@@ -657,7 +674,7 @@ impl Desktop {
             let allowed = page.kinds.is_empty() || page.kinds.contains(&kind);
             allowed && (has_kind || (has_containers && page.kinds.is_empty()))
         };
-        let mut bar = row().px_4().gap_4().flex_wrap().items_center();
+        let mut bar = column().gap_1();
         let mut any = false;
         let fmt = page.formats;
 
@@ -733,10 +750,7 @@ impl Desktop {
         apply: fn(&mut task::FormatChoices, T),
         cx: &Context<Self>,
     ) -> Div {
-        let mut group = row()
-            .gap_1()
-            .items_center()
-            .child(muted(title).text_size(dp(12.)).pr_1());
+        let mut group = row().gap_1().items_center().child(muted(title).flex_1());
         for (name, active, val) in options {
             group = group.child(
                 Button::new(format!("fmt-{title}-{name}"))
@@ -758,29 +772,42 @@ impl Desktop {
         group
     }
 
-    pub(super) fn unpack_result_bar(&self, cx: &Context<Self>) -> Option<Div> {
+    fn unpack_result(&self, cx: &Context<Self>) -> Option<Div> {
         let res = self.unpack.result.as_ref()?;
         let open_dir = res.open_dir.clone();
         let err_count = res.errors.len();
         let note = res.notes.first().cloned();
         let blocked = res.blocked_game_dir;
         let is_repack = res.is_repack;
-        let mut bar = row()
-            .px_4()
-            .py_1()
+        let title = row()
             .gap_2()
-            .flex_wrap()
-            .items_center()
-            .bg(SURFACE.rgb())
-            .child(label(res.summary.clone()).text_color(if err_count > 0 {
-                WARNING.rgb()
-            } else {
-                GOOD.rgb()
-            }));
+            .items_start()
+            .child(
+                label(res.summary.clone())
+                    .flex_1()
+                    .min_w_0()
+                    .text_color(if err_count > 0 {
+                        WARNING.rgb()
+                    } else {
+                        GOOD.rgb()
+                    }),
+            )
+            .child(
+                Button::new("unpack-result-dismiss")
+                    .xsmall()
+                    .ghost()
+                    .icon(icon("close"))
+                    .accessibility_label("Dismiss")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.unpack.result = None;
+                        cx.notify();
+                    })),
+            );
+        let mut bar = row().gap_2().flex_wrap();
         if !blocked {
             bar = bar.child(
                 Button::new("unpack-open-folder")
-                    .xsmall()
+                    .small()
                     .label("Open folder")
                     .on_click(move |_, _, cx| {
                         cx.reveal_path(&open_dir);
@@ -790,7 +817,7 @@ impl Desktop {
         if let Some(folder) = res.repackable.clone() {
             bar = bar.child(
                 Button::new("unpack-result-repack")
-                    .xsmall()
+                    .small()
                     .label("Repack")
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let folder = folder.display().to_string();
@@ -801,7 +828,7 @@ impl Desktop {
         if blocked {
             bar = bar.child(
                 Button::new("unpack-allow-game-dir")
-                    .xsmall()
+                    .small()
                     .label(if is_repack {
                         "Repack into game folder"
                     } else {
@@ -833,25 +860,13 @@ impl Desktop {
                     })),
             );
         }
-        if let Some(note) = note {
-            bar = bar.child(
-                label(note)
-                    .text_color(WARNING.rgb())
-                    .text_size(dp(12.))
-                    .truncate(),
-            );
-        }
-        bar = bar.child(div().flex_1()).child(
-            Button::new("unpack-result-dismiss")
-                .xsmall()
-                .ghost()
-                .icon(icon("close"))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.unpack.result = None;
-                    cx.notify();
-                })),
-        );
-        Some(bar)
+        Some(
+            column()
+                .gap_2()
+                .child(title)
+                .children(note.map(|note| label(note).text_size(dp(12.)).text_color(WARNING.rgb())))
+                .child(bar),
+        )
     }
 }
 

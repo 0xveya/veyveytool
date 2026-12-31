@@ -71,7 +71,6 @@ pub(super) struct Archive {
 pub(super) struct Summary {
     pub source_kind: SourceKind,
     pub source_path: PathBuf,
-    pub title: String,
     pub pack_target: Option<String>,
     pub archives: Vec<Archive>,
     pub missing: Vec<PathBuf>,
@@ -88,6 +87,14 @@ pub(super) struct Summary {
     pub bytes: u64,
     /// Size of those that are missing.
     pub added: u64,
+}
+
+impl Summary {
+    /// Some of the game is in the output folder already, so what's missing
+    /// there means something.
+    pub fn compared(&self) -> bool {
+        self.archives.iter().any(|a| a.same + a.different > 0)
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -217,7 +224,7 @@ pub(super) struct ActionResult {
     pub repackable: Option<PathBuf>,
 }
 
-/// One target requested by "Take out".
+/// One thing to unpack.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum TakeOutTarget {
     File(String),
@@ -285,7 +292,6 @@ impl Selection {
     }
 
     fn scan_packable(&self, progress: &Progress) -> Result<Summary> {
-        let title = file_title(&self.source);
         let pack_target = if self.source.is_dir() {
             repack::read_manifest(&self.source).ok().map(|m| match m {
                 repack::Manifest::Binder { filename, .. }
@@ -303,7 +309,7 @@ impl Selection {
             Some(stripped.to_owned())
         };
         let mut summary = if self.source.is_dir() {
-            self.scan_dir_tree(&self.source, SourceKind::Packable, title, progress)?
+            self.scan_dir_tree(&self.source, SourceKind::Packable, progress)?
         } else {
             let mut s = self.scan_single_file()?;
             s.source_kind = SourceKind::Packable;
@@ -323,7 +329,6 @@ impl Selection {
         let mut summary = Summary {
             source_kind: SourceKind::SingleFile,
             source_path: self.source.clone(),
-            title: name,
             tree,
             free: veyveytool_clone::free_space(&self.output),
             ..Default::default()
@@ -333,8 +338,7 @@ impl Selection {
     }
 
     fn scan_plain_folder(&self, progress: &Progress) -> Result<Summary> {
-        let title = file_title(&self.source);
-        let mut summary = self.scan_dir_tree(&self.source, SourceKind::Folder, title, progress)?;
+        let mut summary = self.scan_dir_tree(&self.source, SourceKind::Folder, progress)?;
         self.remember_source(&mut summary);
         Ok(summary)
     }
@@ -355,7 +359,6 @@ impl Selection {
         let mut summary = Summary {
             source_kind: SourceKind::LooseGame,
             source_path: self.source.clone(),
-            title: files.game.label().to_owned(),
             free: veyveytool_clone::free_space(&self.output),
             ..Default::default()
         };
@@ -375,13 +378,7 @@ impl Selection {
         Ok(summary)
     }
 
-    fn scan_dir_tree(
-        &self,
-        dir: &Path,
-        kind: SourceKind,
-        title: String,
-        progress: &Progress,
-    ) -> Result<Summary> {
+    fn scan_dir_tree(&self, dir: &Path, kind: SourceKind, progress: &Progress) -> Result<Summary> {
         let mut entries = Vec::new();
         let mut stack = vec![dir.to_path_buf()];
         while let Some(cur) = stack.pop() {
@@ -403,7 +400,6 @@ impl Selection {
         let mut summary = Summary {
             source_kind: kind,
             source_path: self.source.clone(),
-            title,
             free: veyveytool_clone::free_space(&self.output),
             ..Default::default()
         };
@@ -432,7 +428,6 @@ impl Selection {
         let mut summary = Summary {
             source_kind: SourceKind::ArchivedGame,
             source_path: self.source.clone(),
-            title: files.game.label().to_owned(),
             archives: files
                 .archives
                 .iter()
@@ -768,7 +763,7 @@ pub(super) struct TakeOutRequest {
     pub allow_game_dir: bool,
 }
 
-/// Take out selected files / nested entries into `output` with the chosen format options.
+/// Unpacks selected files or nested entries into `output` with the chosen format options.
 pub(super) fn run_take_out(req: TakeOutRequest, progress: &Progress) -> Result<ActionResult> {
     let TakeOutRequest {
         source,
@@ -1037,7 +1032,6 @@ mod tests {
             .scan_loose_summary(&files, &Progress::default())
             .unwrap();
         assert_eq!(summary.source_kind, SourceKind::LooseGame);
-        assert_eq!(summary.title, "Dark Souls Remastered");
         assert!(summary.archives.is_empty());
         assert_eq!(summary.tree.folders[0].count, 3);
         assert_eq!(summary.tree.folders[0].bytes, 14);

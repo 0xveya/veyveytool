@@ -5,6 +5,7 @@ mod task;
 mod tree;
 
 use super::*;
+use choices::Choice;
 use gpui::RenderImage;
 use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -25,6 +26,7 @@ pub(in crate::app) enum UnpackAction {
     PickFolder,
     PickFile,
     FocusFilter,
+    Kind(Option<FileKind>),
 }
 
 #[derive(Default)]
@@ -55,7 +57,7 @@ pub(super) struct Page {
     pending_focus_filter: bool,
 }
 
-/// What "Take out" would write now.
+/// What the main button would unpack now.
 #[derive(Default)]
 struct Plan {
     targets: Arc<Vec<TakeOutTarget>>,
@@ -189,6 +191,14 @@ fn number(n: usize) -> String {
     text
 }
 
+fn files(n: usize) -> String {
+    if n == 1 {
+        "1 file".to_owned()
+    } else {
+        format!("{} files", number(n))
+    }
+}
+
 fn suggested_output(source: &str) -> String {
     let path = Path::new(source);
     if repack::is_packable_path(path)
@@ -299,6 +309,10 @@ impl Desktop {
                 if !self.focus_unpack_filter(window, cx) {
                     self.unpack.pending_focus_filter = true;
                 }
+            }
+            UnpackAction::Kind(kind) => {
+                self.unpack.kinds = kind.into_iter().collect();
+                self.filter_unpack(cx);
             }
         }
     }
@@ -693,7 +707,7 @@ impl Desktop {
             formats: self.unpack.formats,
             allow_game_dir,
         };
-        let progress = Arc::new(Progress::with_verb("Taking out"));
+        let progress = Arc::new(Progress::with_verb("Unpacking"));
         self.unpack.progress = Some((progress.clone(), Instant::now()));
         self.unpack.result = None;
         cx.notify();
@@ -1007,7 +1021,12 @@ impl Desktop {
                                 return;
                             }
                         }
-                        if entered && index < 2 {
+                        // Another output folder: what's in there already?
+                        let left = matches!(event, InputEvent::Blur)
+                            && index == 1
+                            && this.unpack.checked.is_some()
+                            && this.unpack.checked != this.unpack.selection(cx);
+                        if left || entered && index < 2 {
                             this.scan_unpack(Mode::Look, cx);
                         }
                         cx.notify();
@@ -1039,9 +1058,14 @@ impl Desktop {
         let page = &self.unpack;
         let selection = page.selection(cx);
         let busy = page.progress.is_some();
-        let ready = selection.is_some() && page.checked == selection && !busy;
+        let ready = !busy
+            && page
+                .checked
+                .as_ref()
+                .zip(selection.as_ref())
+                .is_some_and(|(a, b)| a.source == b.source && a.archives == b.archives);
         let summary = &page.summary;
-        let narrow = window.viewport_size().width < dp(1080.);
+        let width = window.viewport_size().width;
         let header = self.unpack_header(ready, selection.is_some(), window, cx);
 
         let mut view = column()
@@ -1059,167 +1083,28 @@ impl Desktop {
                 p.done.load(Relaxed) as f32 / p.total.load(Relaxed).max(1) as f32
             ));
         }
-        view = view.child(self.unpack_inputs(ready, busy, cx));
-        if let Some(res_bar) = self.unpack_result_bar(cx) {
-            view = view.child(res_bar);
-        }
-        if !busy && page.checked.is_some() && !ready {
-            return view
-                .child(muted("Selection changed").p_4())
-                .into_any_element();
-        }
         if summary.source_kind == SourceKind::Empty && summary.errors.is_empty() {
             return view
-                .child(muted("No source selected").p_4())
+                .when(!busy, |view| {
+                    view.child(muted("No game or file open").p_4())
+                })
                 .into_any_element();
         }
-        if ready && summary.updated && !page.dismissed {
-            view = view.child(self.unpack_update_banner(cx));
-        }
-        if ready && let Some(kinds) = self.unpack_kind_bar(narrow, cx) {
-            view = view.child(kinds.py_1());
-        }
-        if ready && let Some(fmts) = self.unpack_format_bar(cx) {
-            view = view.child(fmts.pb_1());
-        }
-
-        let preview = self.unpack_preview_pane(narrow, cx);
-        let mut body = row().items_stretch().flex_1().min_h_0().py_2();
-        if summary.source_kind.has_archives() {
-            body = body.child(
-                self.unpack_archives_sidebar(narrow, cx)
-                    .overflow_y_scrollbar(),
-            );
-        } else {
-            body = body.pl_4();
-        }
-        body = body.child(self.unpack_list(cx));
-        if !narrow && let Some(pane) = preview {
-            body = body.child(pane);
-            view.child(body).into_any_element()
-        } else {
-            view = view.child(body);
-            if let Some(pane) = preview {
-                view = view.child(pane);
-            }
-            view.into_any_element()
-        }
-    }
-
-    fn unpack_inputs(&self, ready: bool, busy: bool, cx: &Context<Self>) -> Div {
-        let fields = self.unpack.inputs.as_ref().unwrap();
-        let summary = &self.unpack.summary;
-        let mut inputs = column().px_4().py_2().gap_2();
-
-        // Source row
-        let mut src_row = row()
-            .gap_2()
-            .child(muted("Source").w(dp(56.)))
-            .child(Input::new(&fields[0]).small().flex_1().disabled(busy))
-            .child(
-                Button::new("unpack-pick-folder")
-                    .small()
-                    .label("Folder")
-                    .disabled(busy)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.browse_unpack_source(false, window, cx)
-                    })),
-            )
-            .child(
-                Button::new("unpack-pick-file")
-                    .small()
-                    .label("File")
-                    .disabled(busy)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.browse_unpack_source(true, window, cx)
-                    })),
-            );
-        let installs = self.unpack_installs().unwrap_or_default();
-        if !installs.is_empty() {
-            src_row = src_row.child(self.unpack_choices("Installed", 0, installs, cx));
-        }
-        inputs = inputs.child(src_row);
-
-        // Output + Filter row
-        let mut out_row = row()
-            .gap_2()
-            .child(muted("Output").w(dp(56.)))
-            .child(Input::new(&fields[1]).small().flex_1().disabled(busy))
-            .child(
-                Button::new("unpack-browse-out")
-                    .small()
-                    .label("Browse")
-                    .disabled(busy)
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.browse_unpack_output(window, cx)),
-                    ),
-            );
-        if ready && let Some(free) = summary.free {
-            out_row = out_row.child(
-                if summary.source_kind.has_archives() && free < self.unpack.needed() {
-                    label(format!("Not enough space · {} free", size(free))).text_color(BAD.rgb())
-                } else {
-                    muted(format!("{} free", size(free)))
-                },
-            );
-        }
-        inputs = inputs.child(out_row);
-
-        let mut filter_row = row()
-            .gap_2()
-            .child(muted("Filter").w(dp(56.)))
-            .child(Input::new(&fields[2]).small().flex_1().disabled(busy));
-        if !fields[2].read(cx).value().is_empty() {
-            filter_row = filter_row.child(
-                Button::new("unpack-clear")
-                    .small()
-                    .label("Clear")
-                    .disabled(busy)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.set_unpack_field(2, String::new(), window, cx)
-                    })),
-            );
-        }
-        inputs.child(filter_row)
-    }
-
-    fn unpack_update_banner(&self, cx: &Context<Self>) -> Div {
-        let count = self.unpack.summary.changed.len();
-        let message = if count == 0 {
-            "Game updated · No unpacked files changed"
-        } else {
-            "Game archives changed"
-        };
-        row()
-            .px_4()
-            .gap_2()
-            .child(label(message).text_color(if count == 0 {
-                GOOD.rgb()
-            } else {
-                WARNING.rgb()
-            }))
-            .when(count > 0, |row| {
-                row.child(
-                    Button::new("show-changed")
-                        .small()
-                        .label(format!("What changed ({})", number(count)))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.unpack.category = 6;
-                            this.unpack.scroll = UniformListScrollHandle::new();
-                            cx.notify();
-                        })),
-                )
-            })
-            .child(
-                Button::new("dismiss-update")
-                    .small()
-                    .ghost()
-                    .label("Dismiss")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.unpack.dismissed = true;
-                        cx.notify();
-                    })),
-            )
+        let stacked = width < dp(860.);
+        let details = self.unpack_details(stacked, width < dp(1200.), cx);
+        view.child(
+            row()
+                .items_stretch()
+                .flex_1()
+                .min_h_0()
+                .px_4()
+                .pb_4()
+                .gap_4()
+                .when(stacked, |body| body.flex_col())
+                .child(self.unpack_list(cx))
+                .child(details),
+        )
+        .into_any_element()
     }
 
     fn unpack_header(
@@ -1231,70 +1116,199 @@ impl Desktop {
     ) -> Div {
         let page = &self.unpack;
         let summary = &page.summary;
-        let title = if ready && !summary.title.is_empty() {
-            summary.title.as_str()
-        } else {
-            "Unpack"
-        };
+        let narrow = window.viewport_size().width < dp(1200.);
         let mut header = page_header()
-            .child(page_title(title).flex_shrink(1.).truncate())
-            .child(div().flex_1());
+            .when(narrow, |header| {
+                header.h_auto().min_h(dp(52.)).py_2().flex_wrap()
+            })
+            .child(
+                row()
+                    .flex_shrink_0()
+                    .gap_2()
+                    .mr_2()
+                    .child(icon("folder").size(dp(20.)).text_color(ACCENT.rgb()))
+                    .child(page_title("Unpack")),
+            )
+            .child(self.unpack_source_menu(cx));
         if let Some((p, start)) = &page.progress {
-            return self.unpack_header_progress(header, p, *start, window);
+            return self.unpack_header_progress(header.child(div().flex_1()), p, *start, window);
         }
         if ready && summary.source_kind == SourceKind::Packable {
             let target = summary.pack_target.as_deref().unwrap_or("archive");
-            return header.child(
+            return header.child(div().flex_1()).child(
                 Button::new("unpack-repack")
-                    .small()
                     .primary()
                     .label(format!("Repack {target}"))
                     .on_click(cx.listener(|this, _, _, cx| this.start_repack(false, cx))),
             );
         }
-        if ready && summary.source_kind.has_archives() && !page.selective() {
-            return self.unpack_header_whole_game(header, can_scan, cx);
-        }
-        let (count, bytes) = (page.plan.targets.len(), page.plan.bytes);
-        let action_label = if !ready {
-            "Scan".to_owned()
-        } else if count == 0 {
-            "No matches".to_owned()
-        } else {
-            format!(
-                "Take out {} {} · {}",
-                number(count),
-                if count == 1 { "file" } else { "files" },
-                size(bytes)
+        let fields = page.inputs.as_ref().unwrap();
+        header = header
+            .child(
+                div()
+                    .w(dp(SEARCH_WIDTH))
+                    .flex_shrink_1()
+                    .min_w(dp(140.))
+                    .child(
+                        Input::new(&fields[2])
+                            .prefix(icon("search").text_color(MUTED.rgb()))
+                            .cleanable(true),
+                    ),
             )
-        };
-        header = header.child(
-            Button::new("unpack-scan")
-                .small()
-                .label("Rescan")
-                .disabled(!can_scan)
-                .on_click(cx.listener(|this, _, _, cx| this.scan_unpack(Mode::Scan, cx))),
-        );
-        if ready {
-            header = header.child(
-                Button::new("unpack-take-out")
-                    .small()
-                    .primary()
-                    .label(action_label)
-                    .disabled(count == 0)
-                    .on_click(cx.listener(|this, _, _, cx| this.take_out_planned(false, cx))),
-            );
-        } else {
-            header = header.child(
+            .children(self.unpack_kind_menu(cx))
+            .child(div().flex_1());
+        if !ready {
+            return header.child(
                 Button::new("unpack-scan-primary")
-                    .small()
                     .primary()
                     .label("Scan")
                     .disabled(!can_scan)
                     .on_click(cx.listener(|this, _, _, cx| this.scan_unpack(Mode::Look, cx))),
             );
         }
-        header
+        if let Some(n) = summary.written {
+            header = header.child(muted(format!("{} written", files(n))));
+        }
+        header = header.child(self.unpack_more_menu(cx));
+        if summary.source_kind.has_archives() && !page.selective() {
+            return header.child(self.unpack_whole_game(narrow, cx));
+        }
+        let (count, bytes) = (page.plan.targets.len(), page.plan.bytes);
+        let action = match (count, narrow) {
+            (0, _) => "No matches".to_owned(),
+            (_, true) => format!("Unpack {}", files(count)),
+            _ => format!("Unpack {} · {}", files(count), size(bytes)),
+        };
+        header.child(
+            Button::new("unpack-take-out")
+                .primary()
+                .label(action)
+                .disabled(count == 0)
+                .when(narrow, |button| button.tooltip(size(bytes)))
+                .on_click(cx.listener(|this, _, _, cx| this.take_out_planned(false, cx))),
+        )
+    }
+
+    /// The open game, folder or file, and what else can be opened.
+    fn unpack_source_menu(&self, cx: &Context<Self>) -> AnyElement {
+        let path = self
+            .unpack
+            .inputs
+            .as_ref()
+            .map(|fields| fields[0].read(cx).value().trim().to_owned())
+            .unwrap_or_default();
+        let installs = self.unpack_installs().unwrap_or_default();
+        let name = installs
+            .iter()
+            .find(|(_, install)| *install == path)
+            .map(|(name, _)| name.clone())
+            .or_else(|| {
+                let name = Path::new(&path).file_name()?;
+                Some(name.to_string_lossy().into_owned())
+            })
+            .unwrap_or_else(|| "Open".to_owned());
+        let mut choices: Vec<_> = installs
+            .into_iter()
+            .map(|(name, install)| {
+                let open = install == path;
+                let action = UnpackAction::OpenSource(install.into());
+                Choice::new(name, Action::Unpack(action)).checked(open)
+            })
+            .collect();
+        if !choices.is_empty() {
+            choices.push(Choice::Line);
+        }
+        choices.extend([
+            Choice::new("Open folder…", Action::Unpack(UnpackAction::PickFolder)),
+            Choice::new("Open file…", Action::Unpack(UnpackAction::PickFile)),
+        ]);
+        let button = Button::new("unpack-source")
+            .label(name)
+            .max_w(dp(260.))
+            .disabled(self.unpack.progress.is_some())
+            .when(!path.is_empty(), |button| button.tooltip(path));
+        Self::choose_with(button, Anchor::TopLeft, choices, cx)
+    }
+
+    /// What is needed less often.
+    fn unpack_more_menu(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let page = &self.unpack;
+        let summary = page.summary.clone();
+        let whole = summary.source_kind.has_archives();
+        let chosen = page.archives.clone();
+        let desktop = cx.entity();
+        Button::new("unpack-more")
+            .ghost()
+            .icon(icon("more"))
+            .accessibility_label("More")
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, window, cx| {
+                let entry = |text: String, run: fn(&mut Self, &mut Context<Self>)| {
+                    let desktop = desktop.clone();
+                    PopupMenuItem::new(text)
+                        .on_click(move |_, _, cx| desktop.update(cx, |this, cx| run(this, cx)))
+                };
+                menu = menu.item(entry("Scan again".into(), |this, cx| {
+                    this.scan_unpack(Mode::Scan, cx)
+                }));
+                if !whole {
+                    return menu;
+                }
+                let all = summary.tree.folders[0].count;
+                menu = menu
+                    .item(
+                        entry(format!("Rewrite all {}", files(all)), |this, cx| {
+                            this.scan_unpack(Mode::Rewrite, cx)
+                        })
+                        .disabled(all == 0),
+                    )
+                    .item(
+                        entry(format!("Unpack and convert {}", files(all)), |this, cx| {
+                            this.take_out_planned(false, cx)
+                        })
+                        .disabled(all == 0),
+                    );
+                if summary.archives.len() < 2 {
+                    return menu;
+                }
+                let (desktop, summary, chosen) = (desktop.clone(), summary.clone(), chosen.clone());
+                menu.separator()
+                    .submenu("Archives", window, cx, move |mut menu, _, _| {
+                        let all = desktop.clone();
+                        menu = menu.item(
+                            PopupMenuItem::new("All archives")
+                                .checked(chosen.is_empty())
+                                .on_click(move |_, _, cx| {
+                                    all.update(cx, |this, cx| {
+                                        this.unpack.archives.clear();
+                                        this.scan_unpack(Mode::Look, cx);
+                                    })
+                                }),
+                        );
+                        for archive in &summary.archives {
+                            let name = archive.name.clone();
+                            let desktop = desktop.clone();
+                            menu = menu.item(
+                                PopupMenuItem::new(name.clone())
+                                    .checked(chosen.contains(&name))
+                                    .on_click(move |_, _, cx| {
+                                        desktop
+                                            .update(cx, |this, cx| this.toggle_archive(&name, cx));
+                                    }),
+                            );
+                        }
+                        menu
+                    })
+            })
+    }
+
+    fn toggle_archive(&mut self, name: &str, cx: &mut Context<Self>) {
+        let chosen = &mut self.unpack.archives;
+        if chosen.iter().any(|n| n == name) {
+            chosen.retain(|n| n != name);
+        } else {
+            chosen.push(name.to_owned());
+        }
+        self.scan_unpack(Mode::Look, cx);
     }
 
     fn unpack_header_progress(
@@ -1353,106 +1367,28 @@ impl Desktop {
             )
     }
 
-    fn unpack_header_whole_game(&self, mut header: Div, can_scan: bool, cx: &Context<Self>) -> Div {
+    fn unpack_whole_game(&self, narrow: bool, cx: &Context<Self>) -> Button {
         let summary = &self.unpack.summary;
         let pending = summary.missing.len() + summary.different.len();
-        let all = &summary.tree.folders[0];
-        let action = if all.count == 0 {
+        let all = summary.tree.folders[0].count;
+        let mut action = if all == 0 {
             "No matches".to_owned()
         } else if pending == 0 {
             "Up to date".to_owned()
+        } else if pending == all {
+            "Unpack everything".to_owned()
         } else {
-            format!(
-                "Unpack {} {} · {}",
-                number(pending),
-                if pending == 1 { "file" } else { "files" },
-                size(summary.bytes)
-            )
+            format!("Update {}", files(pending))
         };
-        if let Some(n) = summary.written {
-            header = header.child(muted(format!("{} written", number(n))));
+        if pending > 0 && !narrow {
+            action = format!("{action} · {}", size(summary.bytes));
         }
-        let desktop = cx.entity();
-        let rewrite = format!(
-            "Rewrite all {} files · {}",
-            number(all.count),
-            size(all.bytes)
-        );
-        let take_all = format!(
-            "Take out all {} files · {}",
-            number(all.count),
-            size(all.bytes)
-        );
-        header
-            .child(
-                Button::new("unpack-scan")
-                    .small()
-                    .label("Scan")
-                    .disabled(!can_scan)
-                    .on_click(cx.listener(|this, _, _, cx| this.scan_unpack(Mode::Scan, cx))),
-            )
-            .child(
-                Button::new("unpack-update")
-                    .small()
-                    .primary()
-                    .label(action)
-                    .disabled(
-                        !can_scan
-                            || pending == 0
-                            || summary.free.is_some_and(|free| free < summary.added),
-                    )
-                    .tooltip("Restore missing files and replace files that differ from the game")
-                    .on_click(cx.listener(|this, _, _, cx| this.scan_unpack(Mode::Update, cx))),
-            )
-            .child(
-                Button::new("unpack-more")
-                    .small()
-                    .icon(icon("more"))
-                    .disabled(all.count == 0)
-                    .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                        let d1 = desktop.clone();
-                        let d2 = desktop.clone();
-                        menu.item(
-                            PopupMenuItem::new(rewrite.clone()).on_click(move |_, _, cx| {
-                                d1.update(cx, |this, cx| this.scan_unpack(Mode::Rewrite, cx));
-                            }),
-                        )
-                        .item(
-                            PopupMenuItem::new(take_all.clone()).on_click(move |_, _, cx| {
-                                d2.update(cx, |this, cx| this.take_out_planned(false, cx));
-                            }),
-                        )
-                    }),
-            )
-    }
-
-    fn unpack_choices(
-        &self,
-        title: &'static str,
-        index: usize,
-        choices: Vec<(String, String)>,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
-        let desktop = cx.entity();
-        Button::new(title)
-            .small()
-            .label(title)
-            .disabled(self.unpack.progress.is_some())
-            .dropdown_caret(true)
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
-                for (name, value) in &choices {
-                    let desktop = desktop.clone();
-                    let value = value.clone();
-                    menu = menu.item(PopupMenuItem::new(name.clone()).on_click(
-                        move |_, window, cx| {
-                            desktop.update(cx, |this, cx| {
-                                this.set_unpack_field(index, value.clone(), window, cx)
-                            });
-                        },
-                    ));
-                }
-                menu
-            })
+        Button::new("unpack-update")
+            .primary()
+            .label(action)
+            .disabled(pending == 0 || summary.free.is_some_and(|free| free < summary.added))
+            .tooltip("Writes files that are missing or differ from the game")
+            .on_click(cx.listener(|this, _, _, cx| this.scan_unpack(Mode::Update, cx)))
     }
 }
 
