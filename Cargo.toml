@@ -137,6 +137,7 @@ members = [
     "crates/windows-resource",
     "crates/workspaces",
     "crates/formats",
+    "crates/repack",
     "crates/unpacker",
     "crates/tae",
     "crates/luadec",
