@@ -330,6 +330,38 @@ fn what_is_exported_is_the_same_when_it_is_read() {
 }
 
 #[test]
+fn a_table_has_no_order() {
+    let script = Script::new(
+        Rc::new(Runtime::new().unwrap()),
+        vec![veyveytool_core::custom::written::PART],
+    )
+    .unwrap();
+    // Names in a table come in another order for each one.
+    let one = |number: usize, widths: &str| {
+        format!(
+            "vt.workspaces.Main{number} = {{
+    game = \"elden-ring\",
+    panes = {{ {{ \"target/target-health\" }}, {{ \"hits\" }} }},
+    widths = {widths},
+    canvas = {{ {{ pane = \"player/stats\", x = 0, y = 0, w = 500, h = 500 }} }},
+}}\n"
+        )
+    };
+    let all: String = (0..20).map(|number| one(number, "{ 1, 2 }")).collect();
+    assert_eq!(script.run("init.lua", &all).unwrap().problems, [""; 0]);
+    let layer = script.layer();
+    let main = &layer.part("workspaces").unwrap()["Main7"];
+    assert_eq!(main.as_table().unwrap().len(), 4);
+    // Only what's wrong is left out.
+    let problems = script.run("init.lua", &one(99, "{ 1 }")).unwrap().problems;
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].starts_with("init.lua:4: workspaces.Main99.widths: "));
+    let layer = script.layer();
+    let main = &layer.part("workspaces").unwrap()["Main99"];
+    assert_eq!(main.as_table().unwrap().len(), 3);
+}
+
+#[test]
 fn an_editor_knows_every_name() {
     let parts = veyveytool_core::settings::ALL;
     let types = types(parts);

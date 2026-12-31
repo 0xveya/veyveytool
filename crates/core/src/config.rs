@@ -178,6 +178,11 @@ pub fn take_changed() -> Option<String> {
     changed.take()
 }
 
+/// Something is saved with another value than it has at this place.
+pub(crate) fn is_changed(place: String) {
+    *CHANGED.lock().unwrap_or_else(PoisonError::into_inner) = Some(place);
+}
+
 /// Writes `value` to the file. What the [`Layer`] sets stays there as it was.
 pub fn save<T: Serialize + DeserializeOwned>(file: &str, value: &T) -> Result<()> {
     let path = path(file)?;
@@ -185,8 +190,7 @@ pub fn save<T: Serialize + DeserializeOwned>(file: &str, value: &T) -> Result<()
     let text = match layer.part(part(file)) {
         Some(set) => {
             if let Some(place) = layer.against(part(file), value) {
-                let mut changed = CHANGED.lock().unwrap_or_else(PoisonError::into_inner);
-                *changed = Some(place.to_owned());
+                is_changed(place.to_owned());
             }
             text_below(&path, value, set)?
         }

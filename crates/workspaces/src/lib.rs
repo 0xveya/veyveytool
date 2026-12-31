@@ -237,6 +237,13 @@ impl<S: PartialEq + Copy> Canvas<S> {
     }
 }
 
+impl<S> CustomWorkspace<S> {
+    /// Whether it's from elsewhere and called like `own`, for the same game.
+    fn stands_in_for(&self, own: &Self) -> bool {
+        self.id >= GIVEN && own.id < GIVEN && self.name == own.name && self.game == own.game
+    }
+}
+
 impl<S: Clone> CustomWorkspace<S> {
     /// The run/category/tag scope, with `game` first for multi-game runs.
     pub fn scope(&self) -> Scope {
@@ -285,6 +292,9 @@ pub struct Workspaces<S> {
     pub entries: Vec<CustomWorkspace<S>>,
     #[serde(default)]
     next_id: u64,
+    /// Those that one from elsewhere stands in for, with the place they had.
+    #[serde(skip, default = "Vec::new")]
+    covered: Vec<(usize, CustomWorkspace<S>)>,
 }
 
 impl<S> Default for Workspaces<S> {
@@ -292,21 +302,73 @@ impl<S> Default for Workspaces<S> {
         Self {
             entries: Vec::new(),
             next_id: 0,
+            covered: Vec::new(),
         }
     }
 }
 
 impl<S: Copy + PartialEq + Serialize + DeserializeOwned> Workspaces<S> {
+    /// A workspace, or the one that stands in for it.
     pub fn get(&self, id: u64) -> Option<&CustomWorkspace<S>> {
+        let id = self.shown(id);
         self.entries.iter().find(|w| w.id == id)
     }
 
     pub fn get_mut(&mut self, id: u64) -> Option<&mut CustomWorkspace<S>> {
+        let id = self.shown(id);
         self.entries.iter_mut().find(|w| w.id == id)
     }
 
+    fn shown(&self, id: u64) -> u64 {
+        let mut covered = self.covered.iter();
+        let covered = covered.find(|(_, covered)| covered.id == id);
+        let instead = covered.and_then(|(_, covered)| {
+            let mut entries = self.entries.iter();
+            entries.find(|entry| entry.stands_in_for(covered))
+        });
+        instead.map_or(id, |entry| entry.id)
+    }
+
+    /// Puts those aside that have the name and the game of one from elsewhere,
+    /// which `take` lets have something of them.
+    pub fn cover(&mut self, take: impl Fn(&mut CustomWorkspace<S>, &CustomWorkspace<S>)) {
+        self.uncover(|_, _| {});
+        let (given, own): (Vec<_>, Vec<_>) =
+            (std::mem::take(&mut self.entries).into_iter().enumerate())
+                .partition(|(_, entry)| entry.id >= GIVEN);
+        let (covered, own): (Vec<_>, Vec<_>) = own
+            .into_iter()
+            .partition(|(_, own)| given.iter().any(|(_, entry)| entry.stands_in_for(own)));
+        let mut entries: Vec<_> = own.into_iter().chain(given).collect();
+        entries.sort_by_key(|(at, _)| *at);
+        self.entries = entries.into_iter().map(|(_, entry)| entry).collect();
+        for (_, covered) in &covered {
+            if let Some(entry) = self.get_mut_for(covered) {
+                take(entry, covered);
+            }
+        }
+        self.covered = covered;
+    }
+
+    /// Puts them back, after `give` could change them to what became of the one
+    /// that stood in. That one stays.
+    pub fn uncover(&mut self, mut give: impl FnMut(&CustomWorkspace<S>, &mut CustomWorkspace<S>)) {
+        for (at, mut covered) in std::mem::take(&mut self.covered) {
+            if let Some(entry) = self.get_mut_for(&covered) {
+                give(entry, &mut covered);
+            }
+            self.entries.insert(at.min(self.entries.len()), covered);
+        }
+    }
+
+    fn get_mut_for(&mut self, covered: &CustomWorkspace<S>) -> Option<&mut CustomWorkspace<S>> {
+        let mut entries = self.entries.iter_mut();
+        entries.find(|entry| entry.stands_in_for(covered))
+    }
+
     fn next(&mut self) -> u64 {
-        let ids = self.entries.iter().map(|w| w.id);
+        let covered = self.covered.iter().map(|(_, w)| w);
+        let ids = self.entries.iter().chain(covered).map(|w| w.id);
         let highest = ids.filter(|id| *id < GIVEN).max().unwrap_or(0);
         self.next_id = self.next_id.max(highest) + 1;
         self.next_id
@@ -486,6 +548,33 @@ mod tests {
         assert_eq!(canvas.zoom, Canvas::<u8>::MAX_ZOOM);
         // The third belongs to no pane.
         assert_eq!(canvas.frames, [frame(1, 0.), frame(2, 900.)]);
+    }
+
+    #[test]
+    fn one_from_elsewhere_stands_in_for_one_of_its_name() {
+        let mut all = Workspaces::<u8>::default();
+        let ids = ["Main", "Other", "Main"].map(|name| {
+            let id = all.create(None);
+            all.get_mut(id).unwrap().name = name.into();
+            id
+        });
+        all.get_mut(ids[2]).unwrap().game = Some("another".into());
+        let mut given = all.get(ids[0]).unwrap().clone();
+        given.id = GIVEN + 1;
+        all.get_mut(ids[0]).unwrap().notes = "Mine".into();
+        all.entries.push(given);
+        let shown = |all: &Workspaces<u8>| all.entries.iter().map(|w| w.id).collect::<Vec<_>>();
+        for _ in 0..2 {
+            all.cover(|entry, covered| entry.notes.clone_from(&covered.notes));
+            assert_eq!(shown(&all), [ids[1], ids[2], GIVEN + 1]);
+        }
+        let main = all.get_mut(ids[0]).unwrap();
+        assert_eq!((main.id, main.notes.as_str()), (GIVEN + 1, "Mine"));
+        main.notes = "New".into();
+        assert!(all.create(None) > ids[2]);
+        all.uncover(|entry, covered| covered.notes.clone_from(&entry.notes));
+        assert_eq!(shown(&all)[..3], ids);
+        assert_eq!(all.get(ids[0]).unwrap().notes, "New");
     }
 
     #[test]

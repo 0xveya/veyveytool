@@ -41,6 +41,8 @@ impl Desktop {
     ) {
         match action {
             Action::OpenCustom(id) => {
+                // It can be one that another one stands in for.
+                let id = self.workspaces.store.get(id).map_or(id, |shown| shown.id);
                 self.ui.palette = None;
                 self.workspaces.open = Some(id);
                 self.workspaces.confirm_delete = None;

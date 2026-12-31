@@ -171,6 +171,7 @@ vt.themes["Blood Moon"] = { base = "Rose", colors = { accent = "#c0392b" } }
 vt.workspaces.Malenia = {
     game = "elden-ring",
     panes = { { "player/stats", "notes" }, { "target/target-health" } },
+    widths = { 60, 40 },
 }
 
 vim.keymap.set("i", "jk", "<Esc>") -- in notes, as in Neovim
@@ -187,6 +188,7 @@ Every file is there by its name, with `_` for `-`. The app never writes what's
 set here into the TOML files, and reads `init.lua` again when it's saved. What
 a function sets counts until then. Functions wait for `attach`, `detach`,
 `split` and `theme`, and `veyveytool command list` has the commands.
+Workspaces stand in for yours with the same name, which stay as they are.
 
 Settings → General makes a file with every setting in it, and types for
 lua-language-server next to it. `veyveytool config` has the same on the command

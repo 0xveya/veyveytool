@@ -1,5 +1,5 @@
 //! Workspaces from `init.lua`, by their names.
-use super::{CustomWorkspace, GAMES, Slot, Workspaces};
+use super::{Canvas, CustomWorkspace, Frame, GAMES, Slot, Workspaces};
 use crate::{
     config,
     domain::Section,
@@ -11,7 +11,7 @@ use anyhow::{Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::OnceLock};
 use veyveytool_games::Game;
-use veyveytool_workspaces::{Canvas, GIVEN, layout::Layout};
+use veyveytool_workspaces::{GIVEN, layout::Layout};
 
 pub const PART: Part = Part::without_file::<BTreeMap<String, Written>>("workspaces").checked(check);
 
@@ -42,6 +42,30 @@ struct Written {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[schemars(schema_with = "columns")]
     panes: Vec<Vec<String>>,
+    /// How wide the columns are, compared with each other.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    widths: Vec<f32>,
+    /// How high the panes of each column are, compared with each other.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    heights: Vec<Vec<f32>>,
+    /// Panes that are anywhere instead of in columns.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    canvas: Vec<Spot>,
+    /// How big the canvas is shown, where 1 is as it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    zoom: Option<f32>,
+}
+
+/// Where a pane is on a canvas.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Spot {
+    #[schemars(schema_with = "pane")]
+    pane: String,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
 }
 
 /// Every pane by its name, like `player/stats` or, for a game that isn't the
@@ -78,7 +102,7 @@ fn word(label: &str) -> String {
     words.collect::<Vec<_>>().join("-").to_lowercase()
 }
 
-fn columns(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+fn pane(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     let mut names: Vec<_> = panes().iter().map(|(name, ..)| name.clone()).collect();
     let with_game = panes().iter().filter_map(|(name, game, _)| {
         let game = game_id((*game)?);
@@ -87,9 +111,11 @@ fn columns(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     names.extend(with_game);
     let mut seen = std::collections::HashSet::new();
     names.retain(|name| seen.insert(name.clone()));
-    let column = schemars::json_schema!({
-        "type": "array", "items": { "type": "string", "enum": names }
-    });
+    schemars::json_schema!({ "type": "string", "enum": names })
+}
+
+fn columns(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    let column = schemars::json_schema!({ "type": "array", "items": pane(generator) });
     schemars::json_schema!({ "type": "array", "items": column })
 }
 
@@ -110,16 +136,41 @@ fn slot(name: &str, game: Option<&str>) -> Result<Slot> {
     })
 }
 
-/// Next to each other, or below each other, all as big.
-fn in_a_row(horizontal: bool, parts: Vec<Layout<Slot>>) -> Option<Layout<Slot>> {
-    let mut parts = parts.into_iter().rev();
-    let last = parts.next()?;
-    Some(parts.zip(2_u8..).fold(last, |b, (a, count)| Layout::Split {
-        horizontal,
-        ratio: 1. / f32::from(count),
-        a: Box::new(a),
-        b: Box::new(b),
-    }))
+/// Next to each other, or below each other, as big as `sizes` say.
+fn in_a_row(
+    horizontal: bool,
+    parts: Vec<Layout<Slot>>,
+    sizes: &[f32],
+) -> Result<Option<Layout<Slot>>> {
+    let sizes = match sizes {
+        [] => &vec![1.; parts.len()],
+        sizes => sizes,
+    };
+    let is_right = sizes.iter().all(|size| size.is_finite() && *size > 0.);
+    ensure!(
+        is_right && sizes.len() == parts.len(),
+        "{} needs a number above 0 for each of the {}",
+        if horizontal { "heights" } else { "widths" },
+        if horizontal {
+            "panes in a column"
+        } else {
+            "columns"
+        },
+    );
+    let mut parts = parts.into_iter().zip(sizes).rev();
+    let Some((last, size)) = parts.next() else {
+        return Ok(None);
+    };
+    let (all, _) = parts.fold((last, *size), |(b, rest), (a, size)| {
+        let split = Layout::Split {
+            horizontal,
+            ratio: size / (size + rest),
+            a: Box::new(a),
+            b: Box::new(b),
+        };
+        (split, size + rest)
+    });
+    Ok(Some(all))
 }
 
 /// The same for the same name, so that what's kept for it stays with it.
@@ -160,25 +211,101 @@ impl Written {
                 kept.clone_from(set);
             }
         }
-        if !self.panes.is_empty() {
-            let game = workspace.game.as_deref();
-            let columns = self.panes.iter().map(|names| {
-                let panes = names.iter().map(|name| {
-                    let value = slot(name, game)?;
-                    Ok(Layout::Pane { value })
-                });
-                Ok(in_a_row(true, panes.collect::<Result<_>>()?))
-            });
-            let columns: Vec<_> = columns.collect::<Result<_>>()?;
-            let layout = in_a_row(false, columns.into_iter().flatten().collect());
-            if let Some(layout) = &layout {
-                layout.validate()?;
-            }
-            workspace.layout = layout;
-            workspace.canvas = Canvas::default();
+        if !self.panes.is_empty() || !self.canvas.is_empty() {
+            workspace.layout = self.layout(workspace.game.as_deref())?;
+            workspace.canvas = self.canvas(workspace.game.as_deref())?;
+        }
+        if let Some(zoom) = self.zoom {
+            workspace.canvas.set_zoom(zoom);
         }
         Ok(workspace)
     }
+
+    fn layout(&self, game: Option<&str>) -> Result<Option<Layout<Slot>>> {
+        // Next to each other, for when it isn't a canvas anymore.
+        let spots: Vec<_> = self.canvas.iter().map(|it| vec![it.pane.clone()]).collect();
+        let columns = match self.panes.as_slice() {
+            [] => spots.as_slice(),
+            panes => panes,
+        };
+        ensure!(
+            self.heights.len() <= columns.len(),
+            "heights has more columns than there are"
+        );
+        let columns = columns.iter().enumerate().map(|(at, names)| {
+            let panes = names.iter().map(|name| {
+                let value = slot(name, game)?;
+                Ok(Layout::Pane { value })
+            });
+            let heights = self.heights.get(at).map_or(&[][..], Vec::as_slice);
+            in_a_row(true, panes.collect::<Result<_>>()?, heights)?
+                .ok_or_else(|| anyhow!("There's a column without panes"))
+        });
+        let layout = in_a_row(false, columns.collect::<Result<_>>()?, &self.widths)?;
+        if let Some(layout) = &layout {
+            layout.validate()?;
+        }
+        Ok(layout)
+    }
+
+    fn canvas(&self, game: Option<&str>) -> Result<Canvas> {
+        let mut canvas = Canvas {
+            enabled: !self.canvas.is_empty(),
+            ..Canvas::default()
+        };
+        for Spot { pane, x, y, w, h } in &self.canvas {
+            canvas.set_frame(Frame {
+                slot: slot(pane, game)?,
+                x: *x,
+                y: *y,
+                w: *w,
+                h: *h,
+            });
+        }
+        Ok(canvas)
+    }
+}
+
+/// Whether nobody would see a difference between where the panes are.
+fn is_arranged_like(one: &CustomWorkspace, other: &CustomWorkspace) -> bool {
+    let slots = |of: &CustomWorkspace| of.layout.as_ref().map(Layout::values);
+    // Each pane's part of the width and the height.
+    fn areas(layout: &Layout<Slot>, (w, h): (f32, f32), all: &mut Vec<[f32; 2]>) {
+        match layout {
+            Layout::Pane { .. } => all.push([w, h]),
+            Layout::Split {
+                horizontal,
+                ratio,
+                a,
+                b,
+            } => {
+                let part = |by| {
+                    if *horizontal {
+                        (w, h * by)
+                    } else {
+                        (w * by, h)
+                    }
+                };
+                areas(a, part(*ratio), all);
+                areas(b, part(1. - ratio), all);
+            }
+        }
+    }
+    let sizes = |of: &CustomWorkspace| {
+        let mut all = Vec::new();
+        if of.canvas.enabled {
+            let frames = of.canvas.frames_for(&slots(of).unwrap_or_default());
+            all.extend(frames.iter().flat_map(|it| [[it.x, it.y], [it.w, it.h]]));
+        } else if let Some(layout) = &of.layout {
+            areas(layout, (1000., 1000.), &mut all);
+        }
+        all
+    };
+    let (sizes, others) = (sizes(one), sizes(other));
+    one.canvas.enabled == other.canvas.enabled
+        && slots(one) == slots(other)
+        && sizes.len() == others.len()
+        && (sizes.iter().flatten().zip(others.iter().flatten())).all(|(a, b)| (a - b).abs() < 0.6)
 }
 
 /// What's wrong with workspaces in Lua, if anything.
@@ -215,6 +342,7 @@ pub fn place(id: u64) -> Option<String> {
 /// `before`. Notes that were changed in the app stay.
 pub fn add(workspaces: &mut Workspaces, before: &config::Layer) {
     let before = written(before);
+    uncover(workspaces, &before);
     let own = |entry: &CustomWorkspace| {
         let was = before.iter().find(|was| was.id == entry.id);
         was.is_none_or(|was| has_own_notes(entry, was))
@@ -235,6 +363,33 @@ pub fn add(workspaces: &mut Workspaces, before: &config::Layer) {
             None => workspaces.entries.push(now),
         }
     }
+    // One with the same name is the same one, and gets what Lua can't say.
+    workspaces.cover(|now, own| {
+        now.image.clone_from(&own.image);
+        now.run_id.clone_from(&own.run_id);
+        now.save_id.clone_from(&own.save_id);
+        if !own.notes.is_empty() {
+            now.notes.clone_from(&own.notes);
+        }
+    });
+}
+
+/// Puts workspaces back that one of `written` stands in for, with the notes and
+/// the picture that one got.
+fn uncover(workspaces: &mut Workspaces, written: &[CustomWorkspace]) {
+    let mut instead = Vec::new();
+    workspaces.uncover(|now, own| {
+        let start = written.iter().find(|written| written.id == now.id);
+        let start = start.map_or("", |written| written.notes.as_str());
+        if !own.notes.is_empty() || now.notes != start {
+            own.notes.clone_from(&now.notes);
+        }
+        own.image.clone_from(&now.image);
+        instead.push(now.id);
+    });
+    workspaces
+        .entries
+        .retain(|entry| !instead.contains(&entry.id));
 }
 
 fn has_own_notes(entry: &CustomWorkspace, written: &CustomWorkspace) -> bool {
@@ -244,7 +399,15 @@ fn has_own_notes(entry: &CustomWorkspace, written: &CustomWorkspace) -> bool {
 /// Leaves out what will be read from Lua again.
 pub(super) fn without(workspaces: &Workspaces) -> Workspaces {
     let written = written(&config::layer());
+    let is_moved = |entry: &CustomWorkspace| {
+        let start = written.iter().find(|written| written.id == entry.id);
+        start.is_some_and(|start| !is_arranged_like(entry, start))
+    };
+    if let Some(entry) = workspaces.entries.iter().find(|entry| is_moved(entry)) {
+        place(entry.id).into_iter().for_each(config::is_changed);
+    }
     let mut workspaces = workspaces.clone();
+    uncover(&mut workspaces, &written);
     workspaces.entries.retain(|entry| {
         let written = written.iter().find(|written| written.id == entry.id);
         written.is_none_or(|written| has_own_notes(entry, written) || entry.image.is_some())
@@ -316,6 +479,72 @@ mod tests {
             ("Mine", "Any%")
         );
         assert_eq!(workspace.layout.unwrap().values(), [Slot::Hits]);
+    }
+
+    fn layout(text: &str) -> CustomWorkspace {
+        read(&format!("game = 'elden-ring'\n{text}")).unwrap()
+    }
+
+    #[test]
+    fn sizes_and_a_canvas_are_read() {
+        let columns = layout(
+            "panes = [['hits'], ['saves', 'notes']]\nwidths = [30, 70]\nheights = [[], [1, 3]]",
+        );
+        let pane = |value| Box::new(Layout::Pane { value });
+        let right = Layout::Split {
+            horizontal: true,
+            ratio: 0.25,
+            a: pane(Slot::Saves),
+            b: pane(Slot::Notes),
+        };
+        let all = Layout::Split {
+            horizontal: false,
+            ratio: 0.3,
+            a: pane(Slot::Hits),
+            b: Box::new(right),
+        };
+        assert_eq!(columns.layout, Some(all));
+        let canvas =
+            layout("zoom = 0.5\ncanvas = [{ pane = 'notes', x = -120, y = 7, w = 520, h = 760 }]");
+        assert!(canvas.canvas.enabled);
+        assert_eq!(
+            (canvas.canvas.zoom, canvas.canvas.frames[0].x),
+            (0.5, -120.)
+        );
+        assert_eq!(canvas.layout.unwrap().values(), [Slot::Notes]);
+    }
+
+    #[test]
+    fn wrong_sizes_are_told() {
+        let wrong = |text: &str| {
+            let text = format!("panes = [['notes'], ['hits', 'saves']]\n{text}");
+            read(&text).unwrap_err().to_string()
+        };
+        assert!(wrong("widths = [1]").contains("each of the columns"));
+        assert!(wrong("widths = [1, 0]").contains("above 0"));
+        assert!(wrong("heights = [[], [1]]").contains("panes in a column"));
+        assert!(wrong("heights = [[], [], []]").contains("more columns"));
+    }
+
+    #[test]
+    fn one_with_the_name_of_a_stored_one_stands_in_for_it() {
+        let mut store = Workspaces::default();
+        let id = store.create(Some("elden-ring".into()));
+        let own = store.get_mut(id).unwrap();
+        own.name = "Mine".into();
+        own.notes = "My notes".into();
+        own.image = Some("a.png".into());
+        let given = layout("panes = [['hits']]\nnotes = 'Start'");
+        store.entries.push(given.clone());
+        store.cover(|now, own| now.notes.clone_from(&own.notes));
+        store.get_mut(id).unwrap().notes = "Changed".into();
+        store.get_mut(id).unwrap().image = Some("b.png".into());
+        uncover(&mut store, &[given]);
+        assert_eq!(store.entries.len(), 1);
+        let own = store.get(id).unwrap();
+        assert_eq!((own.id, own.notes.as_str()), (id, "Changed"));
+        assert_eq!(own.image.as_deref(), Some("b.png"));
+        assert!(own.layout.is_none());
     }
 
     #[test]
