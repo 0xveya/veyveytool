@@ -241,6 +241,12 @@ const TAKES: &[(&str, Take)] = &[
         this.panes.pages = config::load_again(file, &this.panes.pages, before)?;
         Ok(())
     }),
+    ("looks", |this, before, _| {
+        let file = veyveytool_core::looks::FILE;
+        this.panes.looks = config::load_again(file, &this.panes.looks, before)?;
+        this.ui.measure += 1;
+        Ok(())
+    }),
     ("keybinds", |this, _, _| {
         this.ui.bindings = Bindings::load()?;
         Ok(())

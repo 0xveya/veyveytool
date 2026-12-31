@@ -7,6 +7,8 @@ pub(super) mod fit;
 mod frame;
 mod layout;
 mod notes;
+pub(super) mod numbers;
+pub(super) mod pieces;
 pub(super) mod presets;
 pub(super) mod skin;
 mod tiles;
@@ -18,7 +20,7 @@ pub(super) use frame::HEADER_HEIGHT;
 use frame::PaneFrame;
 use gpui::component::ElementExt as _;
 use std::{cell::Cell, rc::Rc};
-pub(super) use tiles::Tile;
+pub(super) use tiles::{Sample, Tile};
 use veyveytool_core::game::Command;
 use veyveytool_core::{
     custom::Slot,

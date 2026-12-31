@@ -12,6 +12,8 @@ pub(in crate::app) struct SettingsSection {
     actions: Vec<AnyElement>,
     rows: Vec<Row>,
     parts: Vec<Self>,
+    /// What stays next to the rows.
+    beside: Option<AnyElement>,
 }
 
 struct Row {
@@ -71,6 +73,7 @@ impl SettingsSection {
             actions: Vec::new(),
             rows: Vec::new(),
             parts: Vec::new(),
+            beside: None,
         }
     }
 
@@ -93,6 +96,19 @@ impl SettingsSection {
     /// A row that only shows together with the whole section.
     pub(in crate::app) fn child(self, row: impl IntoElement) -> Self {
         self.found_by("", row)
+    }
+
+    /// Something to the right of the rows.
+    pub(in crate::app) fn beside(mut self, element: impl IntoElement) -> Self {
+        self.beside = Some(element.into_any_element());
+        self
+    }
+
+    /// A row before all others, which shows whatever is looked for.
+    pub(in crate::app) fn first(mut self, row: impl IntoElement) -> Self {
+        self = self.child(row);
+        self.rows.rotate_right(1);
+        self
     }
 
     /// A row that's found by these words.
@@ -217,6 +233,7 @@ impl SettingsSection {
         let rows = std::mem::take(&mut self.rows);
         let parts = std::mem::take(&mut self.parts);
         let has_rows = !rows.is_empty();
+        let beside = self.beside.take();
         let title = self.title.clone();
         let rows = rows.into_iter().enumerate().map(|(index, row)| {
             column()
@@ -233,6 +250,10 @@ impl SettingsSection {
             .rounded_lg()
             .bg(SURFACE.rgb())
             .children(rows.collect::<Vec<_>>());
+        let rows = match beside {
+            Some(beside) => div().flex().gap_4().child(rows.flex_1()).child(beside),
+            None => rows,
+        };
         let own = column()
             .gap_2()
             .child(self.heading())

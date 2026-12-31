@@ -10,6 +10,7 @@ use veyveytool_core::{ds1_practice::WindowGeometry, home::Home, note_settings::N
 pub(super) struct Preferences {
     pub(super) pins: Sidebar,
     pub(super) pages: veyveytool_core::arrangement::Arrangements,
+    pub(super) looks: veyveytool_core::looks::Looks,
     pub(super) bindings: Bindings,
     pub(super) themes: veyveytool_core::themes::Themes,
     pub(super) scale: Scale,
@@ -36,6 +37,10 @@ impl Preferences {
             errors.push(format!("Load pages: {error:#}"));
             Default::default()
         });
+        let looks = veyveytool_core::looks::load().unwrap_or_else(|error| {
+            errors.push(format!("Load looks: {error:#}"));
+            Default::default()
+        });
         let bindings = Bindings::load().unwrap_or_else(|error| {
             errors.push(format!("Load shortcuts: {error:#}"));
             Bindings::default()
@@ -57,6 +62,7 @@ impl Preferences {
         Self {
             pins,
             pages,
+            looks,
             bindings,
             themes,
             scale,

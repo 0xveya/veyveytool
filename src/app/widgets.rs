@@ -280,6 +280,61 @@ pub(super) fn card_title(text: impl Into<SharedString>) -> Div {
 }
 
 impl Desktop {
+    /// Takes over what was picked in a list, by its place in it and its name.
+    pub(super) fn choose(
+        &mut self,
+        (context, kind): (FeatureContext, Selection),
+        index: Option<usize>,
+        value: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match kind {
+            Selection::Camera(super::camera::Choice::Path) => {
+                if let Some(name) = value {
+                    let command = veyveytool_core::camera::Command::SelectPath(name);
+                    self.camera_edit(super::camera::Edit::Send(command), cx);
+                }
+            }
+            Selection::Camera(choice) => self.camera.choose(choice, index),
+            Selection::Category => {
+                let f = self.workspace.ensure(context);
+                f.category = value;
+                f.refilter();
+            }
+            Selection::Modifier => {
+                let f = self.workspace.ensure(context);
+                f.modifier = index;
+                f.affinity = None;
+            }
+            Selection::Affinity => self.workspace.ensure(context).affinity = index,
+            Selection::Tool(group) => {
+                if let Some(index) = index {
+                    self.ui
+                        .tools
+                        .insert(format!("{:?}-{group}", context.game), index);
+                }
+            }
+            Selection::Preset(shelf) => {
+                if let Some(name) = value {
+                    self.choose_preset(shelf, name);
+                }
+            }
+            Selection::FoughtBoss => {
+                if let Some(index) = index {
+                    self.choose_fought_boss(index, window, cx);
+                }
+            }
+            Selection::Covenant => {
+                if let Some(index) = index {
+                    self.action(Action::Covenant(index as u8), window, cx);
+                }
+            }
+        }
+        cx.notify();
+        cx.refresh_windows();
+    }
+
     pub(super) fn select(
         &mut self,
         target: (FeatureContext, Selection),
@@ -314,56 +369,7 @@ impl Desktop {
                     let index = value
                         .as_ref()
                         .and_then(|value| options.iter().position(|o| o == value));
-                    match kind {
-                        Selection::Camera(super::camera::Choice::Path) => {
-                            if let Some(name) = value.clone() {
-                                this.camera_edit(
-                                    super::camera::Edit::Send(
-                                        veyveytool_core::camera::Command::SelectPath(
-                                            name.to_string(),
-                                        ),
-                                    ),
-                                    cx,
-                                );
-                            }
-                        }
-                        Selection::Camera(choice) => this.camera.choose(choice, index),
-                        Selection::Category => {
-                            let f = this.workspace.ensure(context);
-                            f.category = value.clone();
-                            f.refilter();
-                        }
-                        Selection::Modifier => {
-                            let f = this.workspace.ensure(context);
-                            f.modifier = index;
-                            f.affinity = None;
-                        }
-                        Selection::Affinity => this.workspace.ensure(context).affinity = index,
-                        Selection::Tool(group) => {
-                            if let Some(index) = index {
-                                this.ui
-                                    .tools
-                                    .insert(format!("{:?}-{group}", context.game), index);
-                            }
-                        }
-                        Selection::Preset(shelf) => {
-                            if let Some(name) = value.clone() {
-                                this.choose_preset(shelf, name.to_string());
-                            }
-                        }
-                        Selection::FoughtBoss => {
-                            if let Some(index) = index {
-                                this.choose_fought_boss(index, window, cx);
-                            }
-                        }
-                        Selection::Covenant => {
-                            if let Some(index) = index {
-                                this.action(Action::Covenant(index as u8), window, cx);
-                            }
-                        }
-                    }
-                    cx.notify();
-                    cx.refresh_windows();
+                    this.choose((context, kind), index, value.clone(), window, cx);
                 });
             let longest = choices.iter().max_by_key(|c| c.chars().count());
             self.ui.selects.insert(

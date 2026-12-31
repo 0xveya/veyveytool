@@ -23,6 +23,8 @@ pub(super) enum SaveTarget {
     Layouts,
     /// The order of groups, and what is hidden.
     Pages,
+    /// How controls are drawn.
+    Looks,
     Presets,
     MapInstances,
     /// The runs saves are for.
@@ -224,6 +226,7 @@ impl SaveTarget {
             Self::HitLook => "how hits look",
             Self::Layouts => "pane layouts",
             Self::Pages => "how pages are arranged",
+            Self::Looks => "how controls look",
             Self::Presets => "saved layouts",
             Self::MapInstances => "map notes",
             Self::Runs => "runs",
@@ -374,6 +377,10 @@ impl Desktop {
             SaveTarget::Pages => {
                 let pages = self.panes.pages.clone();
                 Box::new(move || pages.save().map(|()| Vec::new()))
+            }
+            SaveTarget::Looks => {
+                let looks = self.panes.looks.clone();
+                Box::new(move || veyveytool_core::looks::save(&looks).map(|()| Vec::new()))
             }
             SaveTarget::Presets => {
                 let presets = self.presets.store.clone();

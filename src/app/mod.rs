@@ -9,6 +9,7 @@ mod game_panel;
 mod keyboard;
 mod keyhints;
 mod launch;
+mod looks;
 #[cfg(feature = "lua")]
 mod lua;
 mod palette;
@@ -140,6 +141,8 @@ enum Action {
     /// Remove one of the player's special effects by id.
     RemoveEffect(FeatureContext, u32),
     Increment(FeatureContext, usize, i32),
+    /// Set a number of the game.
+    SetNumber(FeatureContext, usize, f32),
     Library(FeatureContext, Library),
     Select(FeatureContext, usize),
     RunLibrary(FeatureContext, library::Operation),
@@ -194,6 +197,7 @@ enum Action {
     #[cfg(feature = "inspector")]
     FightLook(inspector::Setting),
     Theme(themes::ThemeEdit),
+    Looks(looks::Edit),
     /// What a row of `init.lua` in Ctrl+K does.
     #[cfg(feature = "lua")]
     Lua(veyveytool_lua_config::Does),
@@ -274,6 +278,7 @@ enum Action {
 #[derive(Clone, Copy, Debug)]
 enum Field {
     ThemeName,
+    LookName,
     Camera(camera::Draft),
     Palette,
     Filter,
@@ -427,6 +432,7 @@ impl Desktop {
         let launch::Preferences {
             pins,
             pages,
+            looks,
             bindings,
             themes,
             scale,
@@ -453,6 +459,7 @@ impl Desktop {
             feedback: state::FeedbackState::default(),
             panes: state::PaneState {
                 pages,
+                looks,
                 ..Default::default()
             },
             workspaces: state::CustomWorkspaceState::default(),
@@ -587,6 +594,7 @@ impl Desktop {
         }
         self.send_queued();
         self.send_queued_skin();
+        self.send_wanted();
         // A fight ended.
         if self.snapshot.fights.changes > 0 {
             self.follow_fights(cx);

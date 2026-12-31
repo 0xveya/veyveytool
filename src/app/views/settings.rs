@@ -2,6 +2,7 @@ use super::*;
 use widgets::SettingsSection;
 
 mod found;
+pub(in crate::app) use found::settings_width;
 mod hits;
 mod hotkeys;
 mod saves;
@@ -13,6 +14,7 @@ pub(in crate::app) enum SettingsPage {
     #[default]
     General,
     Appearance,
+    Controls,
     Saves,
     SaveKeys,
     Hits,
@@ -24,9 +26,10 @@ pub(in crate::app) enum SettingsPage {
 }
 
 impl SettingsPage {
-    pub(in crate::app) const ALL: [Self; 10] = [
+    pub(in crate::app) const ALL: [Self; 11] = [
         Self::General,
         Self::Appearance,
+        Self::Controls,
         Self::Saves,
         Self::SaveKeys,
         Self::Hits,
@@ -41,6 +44,7 @@ impl SettingsPage {
     pub(in crate::app) fn with(name: &str) -> Self {
         match name {
             "Appearance" => Self::Appearance,
+            "Look" | "Controls" => Self::Controls,
             "Saves" => Self::Saves,
             "Saves keys" => Self::SaveKeys,
             "Hits" => Self::Hits,
@@ -61,6 +65,7 @@ impl SettingsPage {
         match self {
             Self::General => "General",
             Self::Appearance => "Appearance",
+            Self::Controls => "Controls",
             Self::Saves => "Saves",
             Self::SaveKeys => "Saves keys",
             Self::Hits => "Hits",
@@ -76,6 +81,7 @@ impl SettingsPage {
         match self {
             Self::General => "settings",
             Self::Appearance => "palette",
+            Self::Controls => "grid",
             Self::Saves => "saves",
             Self::SaveKeys => "terminal",
             Self::Hits => "hits",

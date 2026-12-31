@@ -303,6 +303,7 @@ impl Desktop {
                 return;
             }
             Field::ThemeName => return self.rename_theme(value, cx),
+            Field::LookName => return self.rename_look(value, cx),
             Field::WorkspaceName(id) => {
                 if let Some(workspace) = self.workspaces.store.get_mut(id) {
                     workspace.name = value.chars().take(60).collect();
