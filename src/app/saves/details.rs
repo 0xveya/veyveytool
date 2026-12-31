@@ -6,7 +6,6 @@ use super::{
     view::{DETAILS, counted, shown_name},
     *,
 };
-use gpui::component::menu::DropdownMenu as _;
 use veyveytool_saves::{
     Node, filter,
     import::size,
@@ -283,27 +282,21 @@ impl Desktop {
         if missing.is_empty() && !can_read {
             return None;
         }
-        let desktop = cx.entity();
         let mut add_row = row().gap_2();
         if !missing.is_empty() {
-            add_row = add_row.child(
-                Button::new("save-add-meta")
-                    .label("Add")
-                    .icon(icon("add").size(dp(14.)))
-                    .ghost()
-                    .small()
-                    .dropdown_caret(true)
-                    .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
-                        for (text, action) in &missing {
-                            menu = menu.item(Self::menu_action(
-                                &desktop,
-                                (*text).to_owned(),
-                                Action::Saves(action.clone()),
-                            ));
-                        }
-                        menu
-                    }),
-            );
+            let button = Button::new("save-add-meta")
+                .label("Add")
+                .icon(icon("add").size(dp(14.)))
+                .ghost()
+                .small();
+            let choices = (missing.into_iter())
+                .map(|(text, action)| Choice::new(text, Action::Saves(action)));
+            add_row = add_row.child(Self::choose_with(
+                button,
+                Anchor::TopLeft,
+                choices.collect(),
+                cx,
+            ));
         }
         if can_read {
             add_row = add_row.child(self.icon_button(

@@ -358,87 +358,37 @@ impl Desktop {
 
     /// Saved layouts for the current feature, plus share and reset actions.
     pub(super) fn layouts_menu(&self, context: FeatureContext, cx: &Context<Self>) -> AnyElement {
-        let desktop = cx.entity();
-        let names: Vec<String> = self
-            .presets
-            .store
-            .for_context(context)
-            .map(|p| p.name.clone())
-            .collect();
-        let looks = self.looks_for(context);
-        Button::new("layouts-menu")
+        let edit = Action::Arrange(Arrange::Edit(true));
+        let mut choices = vec![Choice::new("Edit layout", edit), Choice::Line];
+        let names = || self.presets.store.for_context(context).map(|p| &p.name);
+        choices.extend(names().map(|name| {
+            let apply = Action::ApplyPreset(context, name.clone());
+            Choice::new(name.clone(), apply)
+        }));
+        if let Some(looks) = self.looks_menu(context) {
+            choices.extend([Choice::Line, looks]);
+        }
+        choices.extend([
+            Choice::Line,
+            Choice::new("Save current layout", Action::SavePreset),
+            Choice::new("Copy layout share code", Action::ExportLayout(context)),
+            Choice::new("Paste layout from clipboard", Action::ImportLayout(context)),
+            Choice::new("Reset to default", Action::ResetLayout(context)),
+        ]);
+        let saved = names().map(|name| {
+            let delete = Action::DeletePreset(context, name.clone());
+            Choice::new(name.clone(), delete)
+        });
+        let saved: Vec<_> = saved.collect();
+        if !saved.is_empty() {
+            choices.extend([Choice::Line, Choice::Group("Delete layout".into(), saved)]);
+        }
+        let button = Button::new("layouts-menu")
             .ghost()
             .icon(icon("dashboard"))
             .tooltip("Layouts")
-            .accessibility_label("Layouts")
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, window, cx| {
-                menu = menu.item(Desktop::menu_action(
-                    &desktop,
-                    "Edit layout",
-                    Action::Arrange(Arrange::Edit(true)),
-                ));
-                if !names.is_empty() {
-                    menu = menu.separator();
-                }
-                for name in &names {
-                    menu = menu.item(Desktop::menu_action(
-                        &desktop,
-                        name.clone(),
-                        Action::ApplyPreset(context, name.clone()),
-                    ));
-                }
-                if !looks.is_empty() {
-                    let (desktop, looks) = (desktop.clone(), looks.clone());
-                    menu = menu
-                        .separator()
-                        .submenu("Controls", window, cx, move |menu, _, _| {
-                            Desktop::looks_menu(menu, &desktop, &looks)
-                        });
-                }
-                menu = menu
-                    .separator()
-                    .item(Desktop::menu_action(
-                        &desktop,
-                        "Save current layout",
-                        Action::SavePreset,
-                    ))
-                    .item(Desktop::menu_action(
-                        &desktop,
-                        "Copy layout share code",
-                        Action::ExportLayout(context),
-                    ))
-                    .item(Desktop::menu_action(
-                        &desktop,
-                        "Paste layout from clipboard",
-                        Action::ImportLayout(context),
-                    ))
-                    .item(Desktop::menu_action(
-                        &desktop,
-                        "Reset to default",
-                        Action::ResetLayout(context),
-                    ));
-                if !names.is_empty() {
-                    let desktop = desktop.clone();
-                    let names = names.clone();
-                    menu = menu.separator().submenu(
-                        "Delete layout",
-                        window,
-                        cx,
-                        move |mut menu, _, _| {
-                            for name in &names {
-                                menu = menu.item(Desktop::menu_action(
-                                    &desktop,
-                                    name.clone(),
-                                    Action::DeletePreset(context, name.clone()),
-                                ));
-                            }
-                            menu
-                        },
-                    );
-                }
-                menu
-            })
-            .into_any_element()
+            .accessibility_label("Layouts");
+        Self::menu_with(button, Anchor::TopRight, choices, cx)
     }
 }
 

@@ -1,7 +1,6 @@
 //! Rearranging a page: its groups move by their title, and while its layout is
 //! edited everything on it is a card to move or hide.
 use super::{controls::ShownGroup, edit::Edit, tiles::Frame, *};
-use gpui::component::menu::DropdownMenu as _;
 use veyveytool_core::{arrangement::Arrangement, controls::Group};
 
 /// Whatever is shown beside a pane.
@@ -212,7 +211,6 @@ impl Desktop {
     /// Changes of a page to take back, and the way out.
     pub(in crate::app) fn arrange_bar(&self, context: FeatureContext, cx: &Context<Self>) -> Div {
         let hidden = self.hidden_parts(context);
-        let desktop = cx.entity();
         let step = |id, glyph, tip, edit, is_ready| {
             self.icon_button(id, glyph, tip, Action::EditPage(edit), is_ready, cx)
         };
@@ -237,22 +235,17 @@ impl Desktop {
                 can_redo,
             ))
             .when(has_list, |s| {
-                s.child(
-                    Button::new("arrange-hidden")
-                        .ghost()
-                        .label(format!("{} hidden", hidden.len()))
-                        .dropdown_caret(true)
-                        .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
-                            for (name, action) in &hidden {
-                                menu = menu.item(Desktop::menu_action(
-                                    &desktop,
-                                    format!("Show {name}"),
-                                    action.clone(),
-                                ));
-                            }
-                            menu
-                        }),
-                )
+                let button = Button::new("arrange-hidden")
+                    .ghost()
+                    .label(format!("{} hidden", hidden.len()));
+                let choices = (hidden.into_iter())
+                    .map(|(name, action)| Choice::new(format!("Show {name}"), action));
+                s.child(Self::choose_with(
+                    button,
+                    Anchor::TopRight,
+                    choices.collect(),
+                    cx,
+                ))
             })
             .child(
                 self.button(

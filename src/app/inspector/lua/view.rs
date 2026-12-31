@@ -355,7 +355,6 @@ impl Desktop {
         let key = self.inspector.document_key(source, None);
         let script = source.get();
         let battle = script.battle_id;
-        let desktop = cx.entity();
         row()
             .flex_1()
             .gap_1()
@@ -380,25 +379,24 @@ impl Desktop {
                 .xsmall()
                 .tooltip("Save the reconstructed script to Downloads"),
             )
-            .child(
+            .child(Self::choose_with(
                 Button::new("lua-original")
                     .ghost()
                     .xsmall()
-                    .label("Original")
-                    .dropdown_caret(true)
-                    .dropdown_menu(move |menu, _, _| {
-                        menu.item(Self::menu_action(
-                            &desktop,
-                            "Copy original",
-                            Action::Inspector(InspectorAction::CopyLua(key.clone(), true)),
-                        ))
-                        .item(Self::menu_action(
-                            &desktop,
-                            "Save original .lua",
-                            Action::Inspector(InspectorAction::SaveLua(key.clone(), battle, true)),
-                        ))
-                    }),
-            )
+                    .label("Original"),
+                Anchor::TopLeft,
+                vec![
+                    Choice::new(
+                        "Copy original",
+                        Action::Inspector(InspectorAction::CopyLua(key.clone(), true)),
+                    ),
+                    Choice::new(
+                        "Save original .lua",
+                        Action::Inspector(InspectorAction::SaveLua(key, battle, true)),
+                    ),
+                ],
+                cx,
+            ))
             .child(names_menu(source.title, cx))
             .child(div().flex_1())
             .child(muted(script.file.clone()).text_size(dp(11.)))
@@ -407,28 +405,16 @@ impl Desktop {
 
 /// The names given to what is in the scripts.
 fn names_menu(title: Title, cx: &Context<Desktop>) -> impl IntoElement {
-    let desktop = cx.entity();
-    Button::new("symbol-names-menu")
+    let label = |edit| Action::Inspector(InspectorAction::Label(edit));
+    let choices = vec![
+        Choice::new("Export names", label(labels::Edit::Export)),
+        Choice::new("Import names", label(labels::Edit::Import)),
+        Choice::Line,
+        Choice::new("Import special effect names", effects::import(title)),
+    ];
+    let button = Button::new("symbol-names-menu")
         .ghost()
         .xsmall()
-        .label("Names")
-        .dropdown_caret(true)
-        .dropdown_menu(move |menu, _, _| {
-            menu.item(Desktop::menu_action(
-                &desktop,
-                "Export names",
-                Action::Inspector(InspectorAction::Label(labels::Edit::Export)),
-            ))
-            .item(Desktop::menu_action(
-                &desktop,
-                "Import names",
-                Action::Inspector(InspectorAction::Label(labels::Edit::Import)),
-            ))
-            .separator()
-            .item(Desktop::menu_action(
-                &desktop,
-                "Import special effect names",
-                effects::import(title),
-            ))
-        })
+        .label("Names");
+    Desktop::choose_with(button, Anchor::TopLeft, choices, cx)
 }

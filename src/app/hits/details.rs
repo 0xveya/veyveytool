@@ -4,10 +4,7 @@ use super::{
     view::{DETAILS, clock},
     *,
 };
-use gpui::component::{
-    input::TextareaState,
-    menu::{DropdownMenu as _, PopupMenu},
-};
+use gpui::component::{input::TextareaState, menu::PopupMenu};
 use veyveytool_core::{maps::links, ready};
 use veyveytool_hits::Hit;
 use veyveytool_runs::Split;
@@ -503,23 +500,17 @@ impl Desktop {
         if missing.is_empty() {
             return None;
         }
-        let desktop = cx.entity();
-        Some(
-            row().child(
-                Button::new("split-add")
-                    .label("Add")
-                    .icon(icon("add").size(dp(14.)))
-                    .ghost()
-                    .small()
-                    .dropdown_caret(true)
-                    .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
-                        missing.iter().fold(menu, |menu, (text, edit)| {
-                            let action = Action::Hits(HitsAction::Split(edit.clone()));
-                            menu.item(Self::menu_action(&desktop, (*text).to_owned(), action))
-                        })
-                    }),
-            ),
-        )
+        let choices = missing.into_iter().map(|(text, edit)| {
+            let action = Action::Hits(HitsAction::Split(edit));
+            Choice::new(text, action)
+        });
+        let button = Button::new("split-add")
+            .label("Add")
+            .icon(icon("add").size(dp(14.)))
+            .ghost()
+            .small();
+        let menu = Self::choose_with(button, Anchor::TopLeft, choices.collect(), cx);
+        Some(row().child(menu))
     }
 
     fn split_note(

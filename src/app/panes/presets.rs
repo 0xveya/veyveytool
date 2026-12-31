@@ -1,6 +1,5 @@
 //! Item loadouts (Items), and grace or bonfire presets and positions (Travel).
 use super::*;
-use gpui::component::menu::DropdownMenu as _;
 use veyveytool_core::library::presets::{Command, Edit, Kind, Presets, Shelf};
 
 /// A preset pane action; edits go to the service, which owns the files.
@@ -630,39 +629,25 @@ impl Desktop {
 }
 
 fn preset_menu(shelf: Shelf, cx: &Context<Desktop>) -> impl IntoElement + use<> {
-    let desktop = cx.entity();
-    Button::new(SharedString::from(format!("presets-menu-{shelf:?}")))
+    let import = match (shelf.game, shelf.kind) {
+        (Game::EldenRing, _) => "Import TarnishedTool or ERTool file",
+        (Game::DarkSouls2 | Game::DarkSouls3, Kind::Loadout | Kind::Positions) => {
+            "Import SilkySouls file"
+        }
+        _ => "Import from file",
+    };
+    let item = |text, action| Choice::new(text, Action::Preset(action));
+    let choices = vec![
+        item(import, PresetAction::ImportFile(shelf)),
+        item("Paste from clipboard", PresetAction::Paste(shelf)),
+        Choice::Line,
+        item("Export to file", PresetAction::ExportFile(shelf)),
+        item("Copy as JSON", PresetAction::Copy(shelf)),
+    ];
+    let button = Button::new(SharedString::from(format!("presets-menu-{shelf:?}")))
         .ghost()
         .icon(icon("more"))
         .tooltip("Import and export")
-        .accessibility_label("Import and export")
-        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-            menu.item(Desktop::menu_action(
-                &desktop,
-                match (shelf.game, shelf.kind) {
-                    (Game::EldenRing, _) => "Import TarnishedTool or ERTool file",
-                    (Game::DarkSouls2 | Game::DarkSouls3, Kind::Loadout | Kind::Positions) => {
-                        "Import SilkySouls file"
-                    }
-                    _ => "Import from file",
-                },
-                Action::Preset(PresetAction::ImportFile(shelf)),
-            ))
-            .item(Desktop::menu_action(
-                &desktop,
-                "Paste from clipboard",
-                Action::Preset(PresetAction::Paste(shelf)),
-            ))
-            .separator()
-            .item(Desktop::menu_action(
-                &desktop,
-                "Export to file",
-                Action::Preset(PresetAction::ExportFile(shelf)),
-            ))
-            .item(Desktop::menu_action(
-                &desktop,
-                "Copy as JSON",
-                Action::Preset(PresetAction::Copy(shelf)),
-            ))
-        })
+        .accessibility_label("Import and export");
+    Desktop::menu_with(button, Anchor::TopRight, choices, cx)
 }

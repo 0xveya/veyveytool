@@ -1,7 +1,6 @@
 //! Floating viewer menus and camera navigation, including drag tools for trackpads.
 use super::*;
 use crate::app::widgets::axis_tip;
-use gpui::component::menu::DropdownMenu as _;
 use veyveytool_inspector::model::Vec3;
 
 impl Desktop {
@@ -16,7 +15,6 @@ impl Desktop {
         let v = &self.inspector.view3d;
         let overlay = &v.stage.overlay;
         let follow = v.stage.follow;
-        let desktop = cx.entity();
         let mut view_items: Vec<(String, bool, View3dAction)> = [
             (
                 "Distance rings",
@@ -84,26 +82,17 @@ impl Desktop {
                 View3dAction::Mask(mask, !on),
             ));
         }
-        let view_desktop = desktop.clone();
+        let choices = view_items.into_iter().map(|(name, on, action)| {
+            let action = Action::Inspector(InspectorAction::View3d(action));
+            Choice::new(name, action).checked(on)
+        });
         let view = Button::new("m3d-view")
             .ghost()
             .small()
             .icon(icon("settings"))
             .tooltip("View")
-            .accessibility_label("View")
-            .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
-                for (name, checked, action) in &view_items {
-                    menu = menu.item(
-                        Self::menu_action(
-                            &view_desktop,
-                            name.clone(),
-                            Action::Inspector(InspectorAction::View3d(action.clone())),
-                        )
-                        .checked(*checked),
-                    );
-                }
-                menu.min_w(px(180.))
-            });
+            .accessibility_label("View");
+        let view = Self::menu_with(view, Anchor::TopLeft, choices.collect(), cx);
         let player_items = [
             (
                 format!("Nearer · {:.1} m", (stand - 0.5).max(0.0)),
@@ -132,7 +121,7 @@ impl Desktop {
                 )
             }),
         )
-        .collect::<Vec<_>>();
+        .map(|(name, on, action)| Choice::new(name, Action::Inspector(action)).checked(on));
         let player = Button::new("m3d-player")
             .ghost()
             .small()
@@ -140,20 +129,8 @@ impl Desktop {
             .tooltip(format!(
                 "Player · {stand:.1} m · {angle:.0}° · Shift+right-click to place"
             ))
-            .accessibility_label("Player")
-            .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
-                for (name, checked, action) in &player_items {
-                    menu = menu.item(
-                        Self::menu_action(
-                            &desktop,
-                            name.clone(),
-                            Action::Inspector(action.clone()),
-                        )
-                        .checked(*checked),
-                    );
-                }
-                menu.min_w(px(180.))
-            });
+            .accessibility_label("Player");
+        let player = Self::menu_with(player, Anchor::TopLeft, player_items.collect(), cx);
         row()
             .absolute()
             .top_2()

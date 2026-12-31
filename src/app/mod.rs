@@ -175,6 +175,8 @@ enum Action {
     ResetLayout(FeatureContext),
     ApplyPreset(FeatureContext, String),
     SavePreset,
+    /// Take a choice of a list, by its place in it and its name.
+    Choose(FeatureContext, widgets::Selection, usize, String),
     ConfirmPreset(FeatureContext),
     CancelPreset,
     DeletePreset(FeatureContext, String),

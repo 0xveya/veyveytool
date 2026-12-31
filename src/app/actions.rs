@@ -155,6 +155,9 @@ impl Desktop {
             | Action::ExportLayout(_)
             | Action::ImportLayout(_)
             | Action::ResetLayout(_) => self.layout_preset_action(action, window, cx),
+            Action::Choose(context, kind, index, name) => {
+                self.choose((context, kind), Some(index), Some(name), window, cx);
+            }
             Action::CheckUpdates => self.check_updates(false, window, cx),
             Action::InstallUpdate(commit) => self.install_update(commit, false, window, cx),
             Action::RestartApp => self.restart(window, cx),

@@ -1,11 +1,7 @@
 //! The single attacks of the boss, and what the player did about one of them.
 use super::*;
 use attacks::share_view;
-use gpui::component::{
-    ElementExt as _,
-    menu::{DropdownMenu as _, PopupMenuItem},
-    tooltip::Tooltip,
-};
+use gpui::component::{ElementExt as _, tooltip::Tooltip};
 use replies::About;
 use veyveytool_core::fights::attacks::{
     replies::During,
@@ -351,23 +347,18 @@ impl Desktop {
 
     fn singles_sort(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let sort = self.fights.single_sort;
-        let desktop = cx.entity();
         let name = SORTS.iter().find(|(other, _)| *other == sort);
         let name = name.map_or("", |(_, name)| *name);
-        Button::new("singles-sort")
+        let button = Button::new("singles-sort")
             .ghost()
             .xsmall()
             .label(name)
-            .accessibility_label(format!("Sorted by {}", name.to_lowercase()))
-            .dropdown_caret(true)
-            .dropdown_menu(move |mut menu, _, _| {
-                for (other, name) in SORTS {
-                    let action = Action::Fights(Edit::SingleSort(other));
-                    let item: PopupMenuItem = Desktop::menu_action(&desktop, name, action);
-                    menu = menu.item(item.checked(other == sort));
-                }
-                menu
-            })
+            .accessibility_label(format!("Sorted by {}", name.to_lowercase()));
+        let choices = SORTS.map(|(other, name)| {
+            let action = Action::Fights(Edit::SingleSort(other));
+            Choice::new(name, action).checked(other == sort)
+        });
+        Self::choose_with(button, Anchor::TopLeft, choices.into(), cx)
     }
 
     pub(super) fn singles_view(

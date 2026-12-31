@@ -135,37 +135,18 @@ impl Desktop {
                             .rounded(dp(6.))
                             .object_fit(ObjectFit::Cover),
                     )
-                    .child({
-                        let desktop = cx.entity();
-                        Button::new("app-icon-change")
-                            .small()
-                            .label("Change icon")
-                            .dropdown_caret(true)
-                            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                                menu.item(
-                                    Desktop::menu_action(
-                                        &desktop,
-                                        "Paste image",
-                                        Action::PasteImage(APP_ICON),
-                                    )
-                                    .icon(icon("paste")),
-                                )
-                                .item(
-                                    Desktop::menu_action(
-                                        &desktop,
-                                        "Choose a file",
-                                        Action::EditImage(APP_ICON),
-                                    )
-                                    .icon(icon("image")),
-                                )
-                                .separator()
-                                .item(Desktop::menu_action(
-                                    &desktop,
-                                    "Reset to default",
-                                    Action::ResetAppIcon,
-                                ))
-                            })
-                    }),
+                    .child(Self::choose_with(
+                        Button::new("app-icon-change").small().label("Change icon"),
+                        Anchor::TopRight,
+                        vec![
+                            Choice::new("Paste image", Action::PasteImage(APP_ICON)).glyph("paste"),
+                            Choice::new("Choose a file", Action::EditImage(APP_ICON))
+                                .glyph("image"),
+                            Choice::Line,
+                            Choice::new("Reset to default", Action::ResetAppIcon),
+                        ],
+                        cx,
+                    )),
             );
         if let Some((_, path)) = self
             .workspaces

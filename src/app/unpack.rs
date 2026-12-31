@@ -7,7 +7,6 @@ mod tree;
 use super::*;
 use choices::Choice;
 use gpui::RenderImage;
-use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, atomic::Ordering::Relaxed};
@@ -27,6 +26,12 @@ pub(in crate::app) enum UnpackAction {
     PickFile,
     FocusFilter,
     Kind(Option<FileKind>),
+    ScanAgain,
+    RewriteAll,
+    /// Unpack everything and convert it, too.
+    ConvertAll,
+    AllArchives,
+    Archive(String),
 }
 
 #[derive(Default)]
@@ -326,6 +331,14 @@ impl Desktop {
                 self.unpack.kinds = kind.into_iter().collect();
                 self.filter_unpack(cx);
             }
+            UnpackAction::ScanAgain => self.scan_unpack(Mode::Scan, cx),
+            UnpackAction::RewriteAll => self.scan_unpack(Mode::Rewrite, cx),
+            UnpackAction::ConvertAll => self.take_out_planned(false, cx),
+            UnpackAction::AllArchives => {
+                self.unpack.archives.clear();
+                self.scan_unpack(Mode::Look, cx);
+            }
+            UnpackAction::Archive(name) => self.toggle_archive(&name, cx),
         }
     }
 
@@ -1263,74 +1276,44 @@ impl Desktop {
     }
 
     /// What is needed less often.
-    fn unpack_more_menu(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+    fn unpack_more_menu(&self, cx: &Context<Self>) -> AnyElement {
         let page = &self.unpack;
-        let summary = page.summary.clone();
-        let whole = summary.source_kind.has_archives();
-        let chosen = page.archives.clone();
-        let desktop = cx.entity();
-        Button::new("unpack-more")
+        let summary = &page.summary;
+        let item = |text: String, action| Choice::new(text, Action::Unpack(action));
+        let mut choices = vec![item("Scan again".into(), UnpackAction::ScanAgain)];
+        if summary.source_kind.has_archives() {
+            let all = summary.tree.folders[0].count;
+            choices.extend([
+                item(
+                    format!("Rewrite all {}", files(all)),
+                    UnpackAction::RewriteAll,
+                )
+                .disabled(all == 0),
+                item(
+                    format!("Unpack and convert {}", files(all)),
+                    UnpackAction::ConvertAll,
+                )
+                .disabled(all == 0),
+            ]);
+            if summary.archives.len() > 1 {
+                let chosen = &page.archives;
+                let mut archives = vec![
+                    item("All archives".into(), UnpackAction::AllArchives)
+                        .checked(chosen.is_empty()),
+                ];
+                archives.extend(summary.archives.iter().map(|archive| {
+                    let name = &archive.name;
+                    item(name.clone(), UnpackAction::Archive(name.clone()))
+                        .checked(chosen.contains(name))
+                }));
+                choices.extend([Choice::Line, Choice::Group("Archives".into(), archives)]);
+            }
+        }
+        let button = Button::new("unpack-more")
             .ghost()
             .icon(icon("more"))
-            .accessibility_label("More")
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, window, cx| {
-                let entry = |text: String, run: fn(&mut Self, &mut Context<Self>)| {
-                    let desktop = desktop.clone();
-                    PopupMenuItem::new(text)
-                        .on_click(move |_, _, cx| desktop.update(cx, run))
-                };
-                menu = menu.item(entry("Scan again".into(), |this, cx| {
-                    this.scan_unpack(Mode::Scan, cx)
-                }));
-                if !whole {
-                    return menu;
-                }
-                let all = summary.tree.folders[0].count;
-                menu = menu
-                    .item(
-                        entry(format!("Rewrite all {}", files(all)), |this, cx| {
-                            this.scan_unpack(Mode::Rewrite, cx)
-                        })
-                        .disabled(all == 0),
-                    )
-                    .item(
-                        entry(format!("Unpack and convert {}", files(all)), |this, cx| {
-                            this.take_out_planned(false, cx)
-                        })
-                        .disabled(all == 0),
-                    );
-                if summary.archives.len() < 2 {
-                    return menu;
-                }
-                let (desktop, summary, chosen) = (desktop.clone(), summary.clone(), chosen.clone());
-                menu.separator()
-                    .submenu("Archives", window, cx, move |mut menu, _, _| {
-                        let all = desktop.clone();
-                        menu = menu.item(
-                            PopupMenuItem::new("All archives")
-                                .checked(chosen.is_empty())
-                                .on_click(move |_, _, cx| {
-                                    all.update(cx, |this, cx| {
-                                        this.unpack.archives.clear();
-                                        this.scan_unpack(Mode::Look, cx);
-                                    })
-                                }),
-                        );
-                        for archive in &summary.archives {
-                            let name = archive.name.clone();
-                            let desktop = desktop.clone();
-                            menu = menu.item(
-                                PopupMenuItem::new(name.clone())
-                                    .checked(chosen.contains(&name))
-                                    .on_click(move |_, _, cx| {
-                                        desktop
-                                            .update(cx, |this, cx| this.toggle_archive(&name, cx));
-                                    }),
-                            );
-                        }
-                        menu
-                    })
-            })
+            .accessibility_label("More");
+        Self::menu_with(button, Anchor::TopRight, choices, cx)
     }
 
     fn toggle_archive(&mut self, name: &str, cx: &mut Context<Self>) {

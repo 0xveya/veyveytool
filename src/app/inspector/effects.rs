@@ -110,17 +110,12 @@ impl Desktop {
         section: SettingsSection,
         cx: &Context<Self>,
     ) -> SettingsSection {
-        let desktop = cx.entity();
         let games = Button::new("effect-names")
             .small()
             .label("Import")
-            .accessibility_label("Import special effect names")
-            .dropdown_caret(true)
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                GAMES.into_iter().fold(menu, |menu, title| {
-                    menu.item(Self::menu_action(&desktop, title.label(), import(title)))
-                })
-            });
+            .accessibility_label("Import special effect names");
+        let choices = GAMES.map(|title| Choice::new(title.label(), import(title)));
+        let games = Self::choose_with(games, Anchor::TopRight, choices.into(), cx);
         let section = section.setting("Special effect names", games);
         GAMES.into_iter().fold(section, |section, title| {
             let Some(list) = self.inspector.labels.book.effects.get(title.short()) else {

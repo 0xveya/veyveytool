@@ -1,6 +1,6 @@
 use super::{look::paint, *};
 use gpui::component::ElementExt as _;
-use gpui::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
+use gpui::component::menu::ContextMenuExt as _;
 use std::collections::BTreeSet;
 use veyveytool_hits::{Area, Areas, Column, Hit, Paint, Total};
 
@@ -317,132 +317,102 @@ impl Desktop {
             },
             Counting::Failed(error) => ("Can't count", BAD.get(), Some(error.clone())),
         };
-        let desktop = cx.entity();
-        Button::new("hits-counting")
+        let item = |text: &str, is_on: bool, change: fn(&mut Preferences)| {
+            let mut to = rules;
+            change(&mut to);
+            let action = Action::Hits(HitsAction::Preferences(to));
+            Choice::new(text, action).checked(is_on)
+        };
+        let choices = vec![
+            item("Paused, to practice", rules.paused, |to| {
+                to.paused = !to.paused;
+            }),
+            Choice::Line,
+            item("Count hits", rules.hits, |to| to.hits = !to.hits),
+            item("Split when a boss dies", rules.splits, |to| {
+                to.splits = !to.splits;
+            }),
+            item("New game starts an attempt", rules.new_game, |to| {
+                to.new_game = !to.new_game;
+            }),
+            Choice::Line,
+            item("Split and hits in the corner", rules.in_game, |to| {
+                to.in_game = !to.in_game;
+            }),
+            item("Show hotkeys over the game", rules.on_screen, |to| {
+                to.on_screen = !to.on_screen;
+            }),
+            item("Follow the attached game", rules.follow_game, |to| {
+                to.follow_game = !to.follow_game;
+            }),
+        ];
+        let button = Button::new("hits-counting")
             .ghost()
             .accessibility_label(text)
             .child(div().size(dp(8.)).rounded_full().bg(rgb(color)))
             .when(self.hits.room.get().width >= dp(780.), |button| {
                 button.child(label(text))
             })
-            .tooltip(about.unwrap_or_else(|| format!("{text} · Choose what is counted")))
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                let item = |text: &'static str, is_on: bool, change: fn(&mut Preferences)| {
-                    let mut to = rules;
-                    change(&mut to);
-                    let action = Action::Hits(HitsAction::Preferences(to));
-                    Self::menu_action(&desktop, text, action).checked(is_on)
-                };
-                menu.item(item("Paused, to practice", rules.paused, |to| {
-                    to.paused = !to.paused;
-                }))
-                .separator()
-                .item(item("Count hits", rules.hits, |to| to.hits = !to.hits))
-                .item(item("Split when a boss dies", rules.splits, |to| {
-                    to.splits = !to.splits;
-                }))
-                .item(item("New game starts an attempt", rules.new_game, |to| {
-                    to.new_game = !to.new_game;
-                }))
-                .separator()
-                .item(item("Split and hits in the corner", rules.in_game, |to| {
-                    to.in_game = !to.in_game;
-                }))
-                .item(item("Show hotkeys over the game", rules.on_screen, |to| {
-                    to.on_screen = !to.on_screen;
-                }))
-                .item(item(
-                    "Follow the attached game",
-                    rules.follow_game,
-                    |to| {
-                        to.follow_game = !to.follow_game;
-                    },
-                ))
-            })
-            .into_any_element()
+            .tooltip(about.unwrap_or_else(|| format!("{text} · Choose what is counted")));
+        Self::menu_with(button, Anchor::TopRight, choices, cx)
     }
 
     fn hits_menu(&self, cx: &Context<Self>) -> AnyElement {
-        let desktop = cx.entity();
-        let run = self.hit_run().map(|run| {
-            let is_counted = self.hits.board.tallies().contains_key(&run.key);
-            let has_areas = run.splits.iter().any(|split| !split.group.is_empty());
-            (
-                is_counted,
-                self.hits.board.get(&run.key).best.is_some(),
-                has_areas && self.hits.look.areas == Areas::Headings,
-                (!run.splits.is_empty()).then(|| (run.key.clone(), picker::has_notes(run))),
-            )
-        });
+        let item = |text: &str, action| Choice::new(text, Action::Hits(action));
         let is_sending = self.hits.sending.is_on();
-        Button::new("hits-more")
+        let mut choices = vec![
+            item("New run…", HitsAction::NewRun),
+            item(
+                "Ready-made runs…",
+                HitsAction::Runs(PickerAction::OpenReady),
+            ),
+            item("Import…", HitsAction::FindCounters),
+            Choice::new("Hotkeys…", Action::Go(Destination::Settings("Hits"))),
+            item("Send hits to a web address…", HitsAction::AskAddress).checked(is_sending),
+        ];
+        if is_sending {
+            choices.push(item("Name sent with the hits…", HitsAction::AskUser));
+        }
+        if let Some(run) = self.hit_run() {
+            let is_counted = self.hits.board.tallies().contains_key(&run.key);
+            let has_best = self.hits.board.get(&run.key).best.is_some();
+            choices.extend([
+                Choice::Line,
+                item("Edit splits", HitsAction::EditSplits(true)),
+                item(
+                    "Save the attempt as the best",
+                    HitsAction::Step(Step::SaveBest),
+                )
+                .disabled(!is_counted),
+                item(
+                    "Forget the best attempt",
+                    HitsAction::Step(Step::ForgetBest),
+                )
+                .disabled(!has_best),
+                item("Number of this attempt…", HitsAction::AskAttempts),
+            ]);
+            if !run.splits.is_empty() {
+                let share = |notes| HitsAction::Share(run.key.clone(), notes);
+                choices.push(item("Share", share(false)));
+                if picker::has_notes(run) {
+                    choices.push(item("Share with notes", share(true)));
+                }
+            }
+            let has_areas = run.splits.iter().any(|split| !split.group.is_empty());
+            if has_areas && self.hits.look.areas == Areas::Headings {
+                choices.extend([
+                    Choice::Line,
+                    item("Fold all areas", HitsAction::FoldAll(true)),
+                    item("Open all areas", HitsAction::FoldAll(false)),
+                ]);
+            }
+        }
+        let button = Button::new("hits-more")
             .ghost()
             .icon(icon("more"))
             .tooltip("More")
-            .accessibility_label("More")
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
-                let item = |text: SharedString, action| -> PopupMenuItem {
-                    Self::menu_action(&desktop, text, Action::Hits(action))
-                };
-                menu = menu
-                    .item(item("New run…".into(), HitsAction::NewRun))
-                    .item(item(
-                        "Ready-made runs…".into(),
-                        HitsAction::Runs(PickerAction::OpenReady),
-                    ))
-                    .item(item("Import…".into(), HitsAction::FindCounters))
-                    .item(Self::menu_action(
-                        &desktop,
-                        "Hotkeys…",
-                        Action::Go(Destination::Settings("Hits")),
-                    ))
-                    .item(
-                        item("Send hits to a web address…".into(), HitsAction::AskAddress)
-                            .checked(is_sending),
-                    );
-                if is_sending {
-                    let text = "Name sent with the hits…";
-                    menu = menu.item(item(text.into(), HitsAction::AskUser));
-                }
-                if let Some((is_counted, has_best, has_areas, shared)) = &run {
-                    menu = menu
-                        .separator()
-                        .item(item("Edit splits".into(), HitsAction::EditSplits(true)))
-                        .item(
-                            item(
-                                "Save the attempt as the best".into(),
-                                HitsAction::Step(Step::SaveBest),
-                            )
-                            .disabled(!is_counted),
-                        )
-                        .item(
-                            item(
-                                "Forget the best attempt".into(),
-                                HitsAction::Step(Step::ForgetBest),
-                            )
-                            .disabled(!has_best),
-                        )
-                        .item(item(
-                            "Number of this attempt…".into(),
-                            HitsAction::AskAttempts,
-                        ));
-                    if let Some((key, has_notes)) = shared {
-                        let share = |notes| HitsAction::Share(key.clone(), notes);
-                        menu = menu.item(item("Share".into(), share(false)));
-                        if *has_notes {
-                            menu = menu.item(item("Share with notes".into(), share(true)));
-                        }
-                    }
-                    if *has_areas {
-                        menu = menu
-                            .separator()
-                            .item(item("Fold all areas".into(), HitsAction::FoldAll(true)))
-                            .item(item("Open all areas".into(), HitsAction::FoldAll(false)));
-                    }
-                }
-                menu
-            })
-            .into_any_element()
+            .accessibility_label("More");
+        Self::menu_with(button, Anchor::TopRight, choices, cx)
     }
 
     fn no_run(&self, cx: &Context<Self>) -> AnyElement {

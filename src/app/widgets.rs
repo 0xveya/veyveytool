@@ -1,9 +1,10 @@
 use super::*;
+use choices::searched_with_shift;
 use std::{cell::Cell, rc::Rc};
 
 use gpui::component::{
     ElementExt as _, IndexPath,
-    menu::{DropdownMenu as _, PopupMenuItem},
+    menu::PopupMenuItem,
     select::{SearchableVec, Select, SelectEvent, SelectState},
     text::Text,
     tooltip::Tooltip,
@@ -49,7 +50,6 @@ impl Desktop {
         let button = Button::new("game-picker")
             .label(selected.to_string())
             .accessibility_label(format!("Game: {selected}"))
-            .dropdown_caret(!disabled)
             .justify_between()
             .w_full();
         if disabled {
@@ -59,23 +59,18 @@ impl Desktop {
                 .tooltip("Detach to switch games")
                 .into_any_element();
         }
-        let desktop = cx.entity();
-        button
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
-                for game in GAMES {
-                    let desktop = desktop.clone();
-                    menu = menu.item(
-                        PopupMenuItem::new(game.to_string())
-                            .checked(game == selected)
-                            .on_click(move |_, window, cx| {
-                                desktop.update(cx, |this, cx| {
-                                    this.action(Action::Go(Destination::Game(game)), window, cx);
-                                });
-                            }),
-                    );
-                }
-                menu.min_w(dp(208.))
-            })
+        let choices = GAMES.map(|game| {
+            let go = Action::Go(Destination::Game(game));
+            Choice::new(game.to_string(), go).checked(game == selected)
+        });
+        div()
+            .w_full()
+            .child(Self::choose_with(
+                button,
+                Anchor::TopRight,
+                choices.into(),
+                cx,
+            ))
             .into_any_element()
     }
     pub(super) fn no_matches(
@@ -399,9 +394,38 @@ impl Desktop {
             width: entry.width.clone(),
             disabled: false,
             cleanable: false,
+            search: Box::new({
+                let desktop = cx.entity();
+                move |window, cx| {
+                    desktop.update(cx, |this, cx| {
+                        this.search_select(&key, (context, kind), window, cx);
+                    });
+                }
+            }),
         }
     }
+
+    /// Searches the choices of a [`Picker`], instead of opening its list.
+    fn search_select(
+        &mut self,
+        key: &str,
+        (context, kind): (FeatureContext, Selection),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(entry) = self.ui.selects.get(key) else {
+            return;
+        };
+        let rows = entry.choices.iter().enumerate().map(|(index, name)| {
+            let action = Action::Choose(context, kind, index, name.clone());
+            Choice::new(name.clone(), action).checked(entry.selected == Some(index))
+        });
+        let rows: Vec<_> = rows.collect();
+        self.search_choices(&rows, window, cx);
+    }
 }
+
+type Search = Box<dyn Fn(&mut Window, &mut App)>;
 
 #[derive(gpui::IntoElement)]
 pub(super) struct Picker {
@@ -410,6 +434,7 @@ pub(super) struct Picker {
     width: Rc<Cell<Pixels>>,
     disabled: bool,
     cleanable: bool,
+    search: Search,
 }
 impl Picker {
     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -425,17 +450,21 @@ impl RenderOnce for Picker {
     fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
         let list = list_width(self.longest, self.width.get(), window);
         let width = self.width;
-        div()
-            .w_full()
-            .h(dp(32.))
-            .flex_shrink_0()
-            .on_prepaint(move |bounds, _, _| width.set(bounds.size.width))
-            .child(
-                self.select
-                    .menu_width(list)
-                    .disabled(self.disabled)
-                    .cleanable(self.cleanable),
-            )
+        let (search, is_ready) = (self.search, !self.disabled);
+        let select = self
+            .select
+            .menu_width(list)
+            .disabled(self.disabled)
+            .cleanable(self.cleanable);
+        searched_with_shift(select, move |window, cx| {
+            if is_ready {
+                search(window, cx);
+            }
+        })
+        .w_full()
+        .h(dp(32.))
+        .flex_shrink_0()
+        .on_prepaint(move |bounds, _, _| width.set(bounds.size.width))
     }
 }
 

@@ -1,6 +1,5 @@
 //! Installation discovery, validation and persistence stay on background workers.
 use super::*;
-use gpui::component::menu::DropdownMenu as _;
 use veyveytool_inspector::{Discovery, Installation, InstallationConfig, InstallationSource};
 
 const FILE: &str = crate::settings::INSTALLATIONS.file;
@@ -335,30 +334,25 @@ impl Desktop {
         cx: &mut Context<Self>,
     ) -> widgets::SettingsSection {
         self.ensure_installations(cx);
-        let desktop = cx.entity();
         let edition = self.inspector.installations.edition;
-        let chosen = edition;
+        let editions = Title::ALL.map(|title| {
+            let action = Action::GameFolder(FolderAction::Edition(title));
+            Choice::new(title.label(), action).checked(title == edition)
+        });
+        let chosen = Button::new("folder-edition")
+            .small()
+            .ghost()
+            .label(edition.label())
+            .tooltip("The game that added folders are for");
         let layer = config::layer();
         let can_add = layer.place("installations.manual").is_none();
         let mut view = widgets::SettingsSection::new("Game folders")
-            .action(
-                Button::new("folder-edition")
-                    .small()
-                    .ghost()
-                    .label(edition.label())
-                    .tooltip("The game that added folders are for")
-                    .dropdown_caret(true)
-                    .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
-                        for edition in Title::ALL {
-                            let action = Action::GameFolder(FolderAction::Edition(edition));
-                            menu = menu.item(
-                                Desktop::menu_action(&desktop, edition.label(), action)
-                                    .checked(edition == chosen),
-                            );
-                        }
-                        menu
-                    }),
-            )
+            .action(Self::choose_with(
+                chosen,
+                Anchor::TopRight,
+                editions.into(),
+                cx,
+            ))
             .action(
                 self.button(
                     "folder-path",

@@ -1,7 +1,6 @@
 use super::import::offer_row;
 use super::*;
 use gpui::component::ElementExt as _;
-use gpui::component::menu::DropdownMenu as _;
 use widgets::{card_title, kbd, page_header, page_title};
 
 pub(super) const ROW: f32 = 30.;
@@ -543,61 +542,44 @@ impl Desktop {
     }
 
     fn more_menu(&self, view: &Arc<View>, cx: &Context<Self>) -> AnyElement {
-        let desktop = cx.entity();
-        let has_saves = view.save_count() > 0;
-        let can_undo = view.can_undo_load;
-        let sources: Vec<_> = self
-            .saves
-            .sources
-            .all()
-            .iter()
-            .filter(|source| source.is_ready())
-            .map(|source| {
-                let organizer = source.organizer.trim_end_matches(" Save Organizer");
-                let text = format!("Import {} ({organizer})", source.game);
-                (text, Rc::from([source.id.clone()]))
-            })
-            .collect();
-        let idle = self.saves.progress.is_none();
-        Button::new("saves-more")
+        let item = |text: &str, action| Choice::new(text, Action::Saves(action));
+        let mut choices = Vec::new();
+        if view.save_count() > 0 {
+            choices.extend([
+                item(
+                    "Load a random save",
+                    SavesAction::Run(Command::LoadRandomSaveFile),
+                ),
+                item(
+                    "Find in every profile",
+                    SavesAction::Run(Command::OpenFuzzyFinderGlobal),
+                ),
+            ]);
+        }
+        if view.can_undo_load {
+            choices.push(item("Undo the last load", SavesAction::UndoLoad));
+        }
+        choices.push(Choice::Line);
+        let is_busy = self.saves.progress.is_some();
+        let sources = self.saves.sources.all().iter();
+        choices.extend(sources.filter(|source| source.is_ready()).map(|source| {
+            let organizer = source.organizer.trim_end_matches(" Save Organizer");
+            let text = format!("Import {} ({organizer})", source.game);
+            let start = ImportAction::Start(Rc::from([source.id.clone()]));
+            item(&text, SavesAction::Import(start)).disabled(is_busy)
+        }));
+        let folder = SavesAction::Import(ImportAction::Folder);
+        choices.extend([
+            item("Import from a folder", folder).disabled(is_busy),
+            Choice::Line,
+            item("Show in file manager", SavesAction::ShowFile),
+        ]);
+        let button = Button::new("saves-more")
             .ghost()
             .icon(icon("more"))
             .tooltip("More")
-            .accessibility_label("More")
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
-                let item = |text: &str, action| {
-                    Self::menu_action(&desktop, text.to_owned(), Action::Saves(action))
-                };
-                if has_saves {
-                    menu = menu
-                        .item(item(
-                            "Load a random save",
-                            SavesAction::Run(Command::LoadRandomSaveFile),
-                        ))
-                        .item(item(
-                            "Find in every profile",
-                            SavesAction::Run(Command::OpenFuzzyFinderGlobal),
-                        ));
-                }
-                if can_undo {
-                    menu = menu.item(item("Undo the last load", SavesAction::UndoLoad));
-                }
-                menu = menu.separator();
-                for (text, id) in &sources {
-                    let start = ImportAction::Start(Rc::clone(id));
-                    menu = menu.item(item(text, SavesAction::Import(start)).disabled(!idle));
-                }
-                menu.item(
-                    item(
-                        "Import from a folder",
-                        SavesAction::Import(ImportAction::Folder),
-                    )
-                    .disabled(!idle),
-                )
-                .separator()
-                .item(item("Show in file manager", SavesAction::ShowFile))
-            })
-            .into_any_element()
+            .accessibility_label("More");
+        Self::menu_with(button, Anchor::TopRight, choices, cx)
     }
 
     /// State files bawa can't read, which keep changes from being saved.

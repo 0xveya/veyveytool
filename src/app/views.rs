@@ -13,7 +13,6 @@ pub(super) use sidebar::{Entry, Reorder, below};
 
 use super::*;
 use gpui::component::ElementExt as _;
-use gpui::component::menu::DropdownMenu as _;
 use gpui::component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui::component::switch::Switch;
 use veyveytool_core::sidebar::Group as SidebarGroup;

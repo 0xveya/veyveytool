@@ -1,7 +1,6 @@
 //! The 3D map's toolbars: the map selector above the viewport, and the view
 //! menu, shading and help buttons floating in it.
 use super::*;
-use gpui::component::menu::PopupMenu;
 
 /// Shadings offered in the viewport, Blender style.
 const SHADINGS: [(MapShading, &str); 4] = [
@@ -77,80 +76,59 @@ impl ViewMenu {
         }
     }
 
-    fn fill(&self, mut menu: PopupMenu, desktop: &Entity<Desktop>) -> PopupMenu {
-        for (name, checked, action) in &self.toggles {
-            menu = menu.item(
-                Desktop::menu_action(desktop, (*name).to_owned(), Action::Map3d(action.clone()))
-                    .checked(*checked),
-            );
-        }
+    fn choices(self) -> Vec<Choice> {
+        let item = |text: String, on, action| Choice::new(text, Action::Map3d(action)).checked(on);
+        let row = |text: &str, on, action| item(text.to_owned(), on, action);
+        let toggles = self.toggles.into_iter();
+        let mut choices: Vec<_> = toggles
+            .map(|(name, on, action)| row(name, on, action))
+            .collect();
         if self.has_cuts {
-            menu = menu.item(Desktop::menu_action(
-                desktop,
-                "Reset height cuts (\\)",
-                Action::Map3d(Map3dAction::ResetCuts),
-            ));
+            choices.push(row("Reset height cuts (\\)", false, Map3dAction::ResetCuts));
         }
-        menu = menu
-            .separator()
-            .item(
-                Desktop::menu_action(
-                    desktop,
-                    "Simplified (instant)",
-                    Action::Map3d(Map3dAction::SetDetail(MapDetail::Simplified)),
-                )
-                .checked(!self.full_res),
+        let full = MapDetail::FullRes { max_texture: 512 };
+        choices.extend([
+            Choice::Line,
+            row(
+                "Simplified (instant)",
+                !self.full_res,
+                Map3dAction::SetDetail(MapDetail::Simplified),
+            ),
+            row(
+                "Full res (textured)",
+                self.full_res,
+                Map3dAction::SetDetail(full),
+            ),
+            Choice::Line,
+        ]);
+        choices.extend(ZOOM_SPEEDS.into_iter().map(|(name, speed)| {
+            let is_on = (self.nav.zoom_speed - speed).abs() < 0.01;
+            item(
+                format!("Zoom speed: {name}"),
+                is_on,
+                Map3dAction::SetZoomSpeed(speed),
             )
-            .item(
-                Desktop::menu_action(
-                    desktop,
-                    "Full res (textured)",
-                    Action::Map3d(Map3dAction::SetDetail(MapDetail::FullRes {
-                        max_texture: 512,
-                    })),
-                )
-                .checked(self.full_res),
-            )
-            .separator();
-        for (name, speed) in ZOOM_SPEEDS {
-            menu = menu.item(
-                Desktop::menu_action(
-                    desktop,
-                    format!("Zoom speed: {name}"),
-                    Action::Map3d(Map3dAction::SetZoomSpeed(speed)),
-                )
-                .checked((self.nav.zoom_speed - speed).abs() < 0.01),
-            );
-        }
-        menu = menu
-            .item(
-                Desktop::menu_action(
-                    desktop,
-                    "Zoom to mouse position",
-                    Action::Map3d(Map3dAction::ToggleZoomToMouse),
-                )
-                .checked(self.nav.zoom_to_mouse),
-            )
-            .item(
-                Desktop::menu_action(
-                    desktop,
-                    "Invert zoom direction",
-                    Action::Map3d(Map3dAction::ToggleInvertZoom),
-                )
-                .checked(self.nav.invert_zoom),
-            )
-            .separator()
-            .item(Desktop::menu_action(
-                desktop,
-                "Frame all (Home)",
-                Action::Map3d(Map3dAction::FitCamera),
-            ))
-            .item(Desktop::menu_action(
-                desktop,
+        }));
+        choices.extend([
+            row(
+                "Zoom to mouse position",
+                self.nav.zoom_to_mouse,
+                Map3dAction::ToggleZoomToMouse,
+            ),
+            row(
+                "Invert zoom direction",
+                self.nav.invert_zoom,
+                Map3dAction::ToggleInvertZoom,
+            ),
+            Choice::Line,
+            row("Frame all (Home)", false, Map3dAction::FitCamera),
+            row(
                 "Frame selected (F)",
-                Action::Map3d(Map3dAction::FrameSelected(self.game)),
-            ));
-        menu.min_w(dp(190.))
+                false,
+                Map3dAction::FrameSelected(self.game),
+            ),
+        ]);
+        choices
     }
 }
 
@@ -366,15 +344,14 @@ impl Desktop {
     }
 
     fn map3d_view_menu(&self, game: Game, cx: &Context<Self>) -> impl IntoElement {
-        let desktop = cx.entity();
-        let view = ViewMenu::new(&self.maps.map3d, game);
-        Button::new("map3d-view-settings")
+        let choices = ViewMenu::new(&self.maps.map3d, game).choices();
+        let button = Button::new("map3d-view-settings")
             .ghost()
             .small()
             .icon(icon("settings"))
             .tooltip("Layers, grid, gizmo and view options")
-            .accessibility_label("View")
-            .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| view.fill(menu, &desktop))
+            .accessibility_label("View");
+        Self::menu_with(button, Anchor::TopLeft, choices, cx)
     }
 
     fn map3d_shading_buttons(&self, cx: &Context<Self>) -> Div {

@@ -51,7 +51,7 @@ mod tree;
 use super::widgets::card_title;
 use super::*;
 use gpui::component::ElementExt as _;
-use gpui::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
+use gpui::component::menu::{ContextMenuExt as _, PopupMenuItem};
 #[cfg(feature = "viewer3d")]
 use model3d::{View3d, View3dAction};
 use part::Part;

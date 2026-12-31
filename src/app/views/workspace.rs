@@ -439,34 +439,20 @@ impl Desktop {
         workspace: &veyveytool_core::custom::CustomWorkspace,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let desktop = cx.entity();
-        let has_image = workspace.image.is_some();
-        Button::new("custom-icon")
+        let mut choices = vec![
+            icons::change(icons::workspace(id)).glyph("search"),
+            Choice::new("Paste image", Action::PasteImage(id)).glyph("paste"),
+            Choice::new("Use an image file", Action::EditImage(id)).glyph("image"),
+        ];
+        if workspace.image.is_some() {
+            choices.push(Choice::new("Remove image", Action::ClearImage(id)));
+        }
+        let button = Button::new("custom-icon")
             .ghost()
             .accessibility_label("Workspace icon")
             .tooltip("Change icon")
-            .child(self.workspace_icon(workspace))
-            .dropdown_menu(move |mut menu, _, _| {
-                menu = menu
-                    .item(icons::change_icon(&desktop, icons::workspace(id)).icon(icon("search")))
-                    .item(
-                        Desktop::menu_action(&desktop, "Paste image", Action::PasteImage(id))
-                            .icon(icon("paste")),
-                    )
-                    .item(
-                        Desktop::menu_action(&desktop, "Use an image file", Action::EditImage(id))
-                            .icon(icon("image")),
-                    );
-                if has_image {
-                    menu = menu.item(Desktop::menu_action(
-                        &desktop,
-                        "Remove image",
-                        Action::ClearImage(id),
-                    ));
-                }
-                menu
-            })
-            .into_any_element()
+            .child(self.workspace_icon(workspace));
+        Self::menu_with(button, Anchor::TopLeft, choices, cx)
     }
 
     fn custom_game_menu(&self, id: u64, game: Option<Game>, cx: &Context<Self>) -> AnyElement {
@@ -495,8 +481,7 @@ impl Desktop {
         zoom: f32,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let desktop = cx.entity();
-        Button::new("custom-arrangement")
+        let button = Button::new("custom-arrangement")
             .ghost()
             .small()
             .label(if canvas {
@@ -504,45 +489,21 @@ impl Desktop {
             } else {
                 "Tiled".to_string()
             })
-            .dropdown_caret(true)
-            .tooltip("Arrange panes as tiles or as a scrollable, zoomable canvas")
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
-                menu = menu
-                    .item(
-                        Desktop::menu_action(&desktop, "Tiled", Action::CanvasMode(id, false))
-                            .checked(!canvas),
-                    )
-                    .item(
-                        Desktop::menu_action(&desktop, "Canvas", Action::CanvasMode(id, true))
-                            .checked(canvas),
-                    );
-                if canvas {
-                    menu = menu
-                        .separator()
-                        .item(Desktop::menu_action(
-                            &desktop,
-                            "Zoom in",
-                            Action::CanvasZoom(id, 1.25),
-                        ))
-                        .item(Desktop::menu_action(
-                            &desktop,
-                            "Zoom out",
-                            Action::CanvasZoom(id, 0.8),
-                        ))
-                        .item(Desktop::menu_action(
-                            &desktop,
-                            "Overview",
-                            Action::CanvasZoom(id, 0.4 / zoom),
-                        ))
-                        .item(Desktop::menu_action(
-                            &desktop,
-                            "Actual size",
-                            Action::CanvasZoom(id, 0.),
-                        ));
-                }
-                menu.min_w(dp(260.))
-            })
-            .into_any_element()
+            .tooltip("Arrange panes as tiles or as a scrollable, zoomable canvas");
+        let mut choices = vec![
+            Choice::new("Tiled", Action::CanvasMode(id, false)).checked(!canvas),
+            Choice::new("Canvas", Action::CanvasMode(id, true)).checked(canvas),
+        ];
+        if canvas {
+            choices.extend([
+                Choice::Line,
+                Choice::new("Zoom in", Action::CanvasZoom(id, 1.25)),
+                Choice::new("Zoom out", Action::CanvasZoom(id, 0.8)),
+                Choice::new("Overview", Action::CanvasZoom(id, 0.4 / zoom)),
+                Choice::new("Actual size", Action::CanvasZoom(id, 0.)),
+            ]);
+        }
+        Self::choose_with(button, Anchor::TopRight, choices, cx)
     }
 
     fn custom_image_editor(

@@ -1,7 +1,6 @@
 //! Choosing the run that's counted: every game's runs with how they went, and
 //! ready-made ones to start from.
 use super::*;
-use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
 use veyveytool_core::ready;
 
 const LINE: f32 = 44.;
@@ -481,36 +480,31 @@ impl Desktop {
 
     /// What can be done with a run in the list.
     fn run_actions(&self, run: &Known, cx: &Context<Self>) -> AnyElement {
-        let desktop = cx.entity();
-        let key = run.key.clone();
-        let has_notes = run.has_notes;
+        let key = &run.key;
+        let item = |text, action| Choice::new(text, Action::Hits(action));
+        let mut choices = vec![
+            item("Rename…", HitsAction::Rename(key.clone())),
+            icons::change(icons::run(key)),
+            item("Duplicate", HitsAction::Duplicate(key.clone())),
+            item("Share", HitsAction::Share(key.clone(), false)),
+        ];
+        if run.has_notes {
+            let share = HitsAction::Share(key.clone(), true);
+            choices.push(item("Share with notes", share));
+        }
+        choices.push(Choice::Line);
+        choices.push(item("Delete…", HitsAction::Delete(key.clone())));
+        let button = Button::new(SharedString::from(format!("hit-run-more-{key}")))
+            .ghost()
+            .small()
+            .icon(icon("more"))
+            .tooltip("More")
+            .accessibility_label(format!("More for {}", run.name));
         div()
             .id(SharedString::from(format!("hit-run-menu-{key}")))
             // The row under it is not meant.
             .on_click(|_, _, cx| cx.stop_propagation())
-            .child(
-                Button::new(SharedString::from(format!("hit-run-more-{key}")))
-                    .ghost()
-                    .small()
-                    .icon(icon("more"))
-                    .tooltip("More")
-                    .accessibility_label(format!("More for {}", run.name))
-                    .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                        let item = |text: &'static str, action| -> PopupMenuItem {
-                            Self::menu_action(&desktop, text, Action::Hits(action))
-                        };
-                        menu.item(item("Rename…", HitsAction::Rename(key.clone())))
-                            .item(icons::change_icon(&desktop, icons::run(&key)))
-                            .item(item("Duplicate", HitsAction::Duplicate(key.clone())))
-                            .item(item("Share", HitsAction::Share(key.clone(), false)))
-                            .when(has_notes, |menu| {
-                                let share = HitsAction::Share(key.clone(), true);
-                                menu.item(item("Share with notes", share))
-                            })
-                            .separator()
-                            .item(item("Delete…", HitsAction::Delete(key.clone())))
-                    }),
-            )
+            .child(Self::menu_with(button, Anchor::TopRight, choices, cx))
             .into_any_element()
     }
 

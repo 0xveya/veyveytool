@@ -1,7 +1,7 @@
 //! The rules that fights are played under: choosing whose fights to show, and making
 //! or changing a category.
 use super::*;
-use gpui::component::{checkbox::Checkbox, menu::PopupMenuItem, popover::Popover};
+use gpui::component::{checkbox::Checkbox, popover::Popover};
 use veyveytool_core::fights::NORMAL;
 use veyveytool_fights::{attempt::FailsOn, record::Category, rules::Rule};
 
@@ -553,11 +553,7 @@ impl Desktop {
     }
 
     /// Moving a fight to each of the other categories.
-    pub(super) fn category_moves(
-        &self,
-        entry: &Entry,
-        desktop: &Entity<Self>,
-    ) -> Vec<PopupMenuItem> {
+    pub(super) fn category_moves(&self, entry: &Entry) -> Vec<Choice> {
         let Some(book) = &self.fights.book else {
             return Vec::new();
         };
@@ -567,7 +563,7 @@ impl Desktop {
             .filter(|one| one.id != entry.category);
         let moves = others.map(|one| {
             let action = Action::Fights(Edit::Move(entry.id, one.id));
-            Self::menu_action(desktop, one.name.clone(), action)
+            Choice::new(one.name.clone(), action)
         });
         moves.collect()
     }

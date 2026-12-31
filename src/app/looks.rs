@@ -1,9 +1,7 @@
 //! Choosing how controls look, and making a look of one's own.
 use super::*;
-use gpui::component::{
-    ElementExt as _,
-    menu::{DropdownMenu as _, PopupMenu},
-};
+use choices::Choice as MenuRow;
+use gpui::component::ElementExt as _;
 use panes::Sample;
 use std::{cell::Cell, ops::RangeInclusive, rc::Rc};
 use veyveytool_core::{
@@ -215,26 +213,30 @@ impl Desktop {
         }
     }
 
-    pub(super) fn looks_menu(
-        mut menu: PopupMenu,
-        desktop: &Entity<Self>,
-        offered: &Offered,
-    ) -> PopupMenu {
-        let choose = |name: Option<&String>| {
-            let action = Edit::ChooseFor(offered.page.clone(), name.cloned());
-            let text = name.map_or("Like the others", String::as_str);
-            Self::menu_action(desktop, text.to_owned(), Action::Looks(action))
-                .checked(offered.chosen.as_ref() == name)
-        };
-        menu = menu.item(choose(None)).separator();
-        for name in &offered.names {
-            menu = menu.item(choose(Some(name)));
+    /// The looks a page can have, to choose from.
+    fn look_choices(&self, context: FeatureContext) -> Vec<MenuRow> {
+        let offered = self.looks_for(context);
+        let names = std::iter::once(None).chain(offered.names.into_iter().map(Some));
+        let choices = names.map(|name| {
+            let is_chosen = offered.chosen == name;
+            let text = name.as_deref().unwrap_or("Like the others").to_owned();
+            let action = Edit::ChooseFor(offered.page.clone(), name);
+            MenuRow::new(text, Action::Looks(action)).checked(is_chosen)
+        });
+        choices.collect()
+    }
+
+    /// The same with a way to the settings, or nothing for pages without
+    /// controls.
+    pub(super) fn looks_menu(&self, context: FeatureContext) -> Option<MenuRow> {
+        if self.looks_for(context).is_empty() {
+            return None;
         }
-        menu.separator().item(Self::menu_action(
-            desktop,
-            "Settings",
-            Action::Go(Destination::Settings("Look")),
-        ))
+        let settings = Action::Go(Destination::Settings("Look"));
+        let mut choices = self.look_choices(context);
+        choices.insert(1, MenuRow::Line);
+        choices.extend([MenuRow::Line, MenuRow::new("Settings", settings)]);
+        Some(MenuRow::Group("Controls".into(), choices))
     }
 
     pub(super) fn looks_settings(
@@ -587,22 +589,13 @@ impl Desktop {
             let offered = self.looks_for(context);
             let name = context.section.label();
             let place = format!("looks.pages.{}", offered.page);
-            let chosen = (offered.chosen.clone()).unwrap_or_else(|| "Like the others".into());
-            let desktop = cx.entity();
+            let chosen = offered.chosen.unwrap_or_else(|| "Like the others".into());
             let button = Button::new(SharedString::from(format!("look-of-{name}")))
                 .small()
                 .label(chosen.clone())
-                .accessibility_label(format!("{name}: {chosen}"))
-                .dropdown_caret(true)
-                .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
-                    for name in std::iter::once(None).chain(offered.names.iter().map(Some)) {
-                        let action = Edit::ChooseFor(offered.page.clone(), name.cloned());
-                        let text = name.map_or("Like the others", String::as_str).to_owned();
-                        let item = Self::menu_action(&desktop, text, Action::Looks(action));
-                        menu = menu.item(item.checked(offered.chosen.as_ref() == name));
-                    }
-                    menu
-                });
+                .accessibility_label(format!("{name}: {chosen}"));
+            let choices = self.look_choices(context);
+            let button = Self::choose_with(button, Anchor::TopRight, choices, cx);
             section = section
                 .setting(format!("{game} · {name}"), button)
                 .kept(&place);
