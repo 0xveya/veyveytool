@@ -88,13 +88,51 @@ pub struct Binder {
     pub entries: Vec<BinderEntryFull>,
 }
 
-/// Read a single-file `BND3`/`BND4` binder (DCX-compressed or plain) with full metadata.
-pub fn read_full(data: &[u8]) -> Result<Binder> {
-    let raw = dcx::decompress_cow(data)?;
+/// One entry in a binder with its exact metadata and borrowed payload bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BinderEntrySlice<'a> {
+    pub id: i32,
+    pub name: String,
+    /// Decoded file flags (`flags & 1 != 0` means the entry payload itself is DCX-compressed).
+    pub flags: u8,
+    /// Raw payload bytes borrowed directly from the binder buffer.
+    pub data: &'a [u8],
+    /// Uncompressed length recorded in the header when `COMPRESSION` is set.
+    pub uncompressed_size: Option<u64>,
+}
+
+/// Parsed binder with complete header metadata and zero-copy borrowed entries.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BinderSlice<'a> {
+    pub meta: BinderMeta,
+    pub entries: Vec<BinderEntrySlice<'a>>,
+}
+
+impl BinderSlice<'_> {
+    pub fn into_owned(self) -> Binder {
+        Binder {
+            meta: self.meta,
+            entries: self
+                .entries
+                .into_iter()
+                .map(|e| BinderEntryFull {
+                    id: e.id,
+                    name: e.name,
+                    flags: e.flags,
+                    data: e.data.to_vec(),
+                    uncompressed_size: e.uncompressed_size,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Read an uncompressed single-file `BND3`/`BND4` binder without copying entry payloads.
+pub fn read_slices(raw: &[u8]) -> Result<BinderSlice<'_>> {
     if raw.starts_with(b"BND3") {
-        parse_v3(&raw, &raw, BinderKind::Bnd3)
+        parse_v3(raw, raw, BinderKind::Bnd3)
     } else if raw.starts_with(b"BND4") {
-        parse_v4(&raw, &raw, BinderKind::Bnd4)
+        parse_v4(raw, raw, BinderKind::Bnd4)
     } else {
         bail!(
             "not a BND3/BND4 binder (magic {:?})",
@@ -103,13 +141,12 @@ pub fn read_full(data: &[u8]) -> Result<Binder> {
     }
 }
 
-/// Read a split `BHF3`+`BDF3` (`BXF3`) or `BHF4`+`BDF4` (`BXF4`) binder with full metadata.
-pub fn read_split_full(header: &[u8], body: &[u8]) -> Result<Binder> {
-    let header = dcx::decompress_cow(header)?;
+/// Read an uncompressed split `BHF3`/`BHF4` + `BDF3`/`BDF4` binder without copying entry payloads.
+pub fn read_split_slices<'a>(header: &[u8], body: &'a [u8]) -> Result<BinderSlice<'a>> {
     if header.starts_with(b"BHF3") {
-        parse_v3(&header, body, BinderKind::Bxf3)
+        parse_v3(header, body, BinderKind::Bxf3)
     } else if header.starts_with(b"BHF4") {
-        parse_v4(&header, body, BinderKind::Bxf4)
+        parse_v4(header, body, BinderKind::Bxf4)
     } else {
         bail!(
             "not a BHF3/BHF4 header (magic {:?})",
@@ -118,12 +155,24 @@ pub fn read_split_full(header: &[u8], body: &[u8]) -> Result<Binder> {
     }
 }
 
+/// Read a single-file `BND3`/`BND4` binder (DCX-compressed or plain) with full metadata.
+pub fn read_full(data: &[u8]) -> Result<Binder> {
+    let raw = dcx::decompress_cow(data)?;
+    read_slices(&raw).map(BinderSlice::into_owned)
+}
+
+/// Read a split `BHF3`+`BDF3` (`BXF3`) or `BHF4`+`BDF4` (`BXF4`) binder with full metadata.
+pub fn read_split_full(header: &[u8], body: &[u8]) -> Result<Binder> {
+    let header = dcx::decompress_cow(header)?;
+    read_split_slices(&header, body).map(BinderSlice::into_owned)
+}
+
 fn read_version(bytes: &[u8]) -> String {
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
     String::from_utf8_lossy(&bytes[..end]).into_owned()
 }
 
-fn parse_v3(header: &[u8], body: &[u8], kind: BinderKind) -> Result<Binder> {
+fn parse_v3<'a>(header: &[u8], body: &'a [u8], kind: BinderKind) -> Result<BinderSlice<'a>> {
     let mut r = Reader::new(header);
     r.magic(if kind == BinderKind::Bnd3 {
         b"BND3"
@@ -183,17 +232,17 @@ fn parse_v3(header: &[u8], body: &[u8], kind: BinderKind) -> Result<Binder> {
             .ok_or_else(|| anyhow::anyhow!("binder entry out of bounds"))?;
         budget.take(name.len() + (end - start))?;
         offsets.push((start, end - start));
-        entries.push(BinderEntryFull {
+        entries.push(BinderEntrySlice {
             id,
             name,
             flags,
-            data: body[start..end].to_vec(),
+            data: &body[start..end],
             uncompressed_size,
         });
     }
     let data_alignment = infer_alignment(&offsets, _headers_end.max(0) as usize, kind.is_split());
 
-    Ok(Binder {
+    Ok(BinderSlice {
         meta: BinderMeta {
             kind,
             version,
@@ -212,7 +261,7 @@ fn parse_v3(header: &[u8], body: &[u8], kind: BinderKind) -> Result<Binder> {
     })
 }
 
-fn parse_v4(header: &[u8], body: &[u8], kind: BinderKind) -> Result<Binder> {
+fn parse_v4<'a>(header: &[u8], body: &'a [u8], kind: BinderKind) -> Result<BinderSlice<'a>> {
     let mut r = Reader::new(header);
     r.magic(if kind == BinderKind::Bnd4 {
         b"BND4"
@@ -281,17 +330,17 @@ fn parse_v4(header: &[u8], body: &[u8], kind: BinderKind) -> Result<Binder> {
             .ok_or_else(|| anyhow::anyhow!("binder entry out of bounds"))?;
         budget.take(name.len() + (end - start))?;
         offsets.push((start, end - start));
-        entries.push(BinderEntryFull {
+        entries.push(BinderEntrySlice {
             id,
             name,
             flags,
-            data: body[start..end].to_vec(),
+            data: &body[start..end],
             uncompressed_size,
         });
     }
     let data_alignment = infer_alignment(&offsets, _data_offset.max(0) as usize, kind.is_split());
 
-    Ok(Binder {
+    Ok(BinderSlice {
         meta: BinderMeta {
             kind,
             version,
@@ -453,36 +502,27 @@ fn write_v3(binder: &Binder, split: bool) -> Result<(Vec<u8>, Vec<u8>)> {
 
     let align = m.data_alignment.max(16);
     let first_empty = binder.entries.first().is_some_and(|e| e.data.is_empty());
-    let mut body = Vec::new();
-    let mut data_offsets = Vec::with_capacity(count);
     let data_base = if split {
-        body.extend_from_slice(b"BDF3");
-        write_version(&mut body, &m.version);
-        body.extend_from_slice(&[0; 4]);
-        0usize
+        16usize
     } else if first_empty {
         headers_end
     } else {
         headers_end.next_multiple_of(align)
     };
-
+    let mut data_offsets = Vec::with_capacity(count);
+    let mut cur = data_base;
     for (i, e) in binder.entries.iter().enumerate() {
         if !e.data.is_empty() && (i > 0 || (split && align > 16)) {
-            let abs = data_base + body.len();
-            let rem = abs % align;
+            let rem = cur % align;
             if rem != 0 {
-                body.resize(body.len() + (align - rem), 0);
+                cur += align - rem;
             }
         }
-        data_offsets.push((data_base + body.len()) as u64);
-        body.extend_from_slice(&e.data);
+        data_offsets.push(cur as u64);
+        cur += e.data.len();
     }
 
-    let mut out = Vec::with_capacity(if split {
-        headers_end
-    } else {
-        data_base + body.len()
-    });
+    let mut out = Vec::with_capacity(if split { headers_end } else { cur });
     out.extend_from_slice(if split { b"BHF3" } else { b"BND3" });
     write_version(&mut out, &m.version);
     out.push(m.raw_format);
@@ -517,12 +557,26 @@ fn write_v3(binder: &Binder, split: bool) -> Result<(Vec<u8>, Vec<u8>)> {
     out.extend_from_slice(&names_buf);
 
     if split {
+        let mut body = Vec::with_capacity(cur);
+        body.extend_from_slice(b"BDF3");
+        write_version(&mut body, &m.version);
+        body.extend_from_slice(&[0; 4]);
+        for (i, e) in binder.entries.iter().enumerate() {
+            let off = data_offsets[i] as usize;
+            if body.len() < off {
+                body.resize(off, 0);
+            }
+            body.extend_from_slice(&e.data);
+        }
         Ok((out, body))
     } else {
-        if !binder.entries.is_empty() && !first_empty {
-            pad_to(&mut out, align);
+        for (i, e) in binder.entries.iter().enumerate() {
+            let off = data_offsets[i] as usize;
+            if out.len() < off {
+                out.resize(off, 0);
+            }
+            out.extend_from_slice(&e.data);
         }
-        out.extend_from_slice(&body);
         Ok((out, Vec::new()))
     }
 }
@@ -642,45 +696,27 @@ fn write_v4(binder: &Binder, split: bool) -> Result<(Vec<u8>, Vec<u8>)> {
 
     let align = m.data_alignment.max(16);
     let first_empty = binder.entries.first().is_some_and(|e| e.data.is_empty());
-    let mut body = Vec::new();
-    let mut data_offsets = Vec::with_capacity(count);
     let data_base = if split {
-        body.extend_from_slice(b"BDF4");
-        body.push(u8::from(m.flag1));
-        body.push(u8::from(m.flag2));
-        body.extend_from_slice(&[0; 3]);
-        body.push(u8::from(be));
-        body.push(u8::from(!m.bit_big_endian));
-        body.push(0);
-        push_i32(&mut body, 0, be);
-        push_i64(&mut body, 0x30, be);
-        write_version(&mut body, &m.version);
-        push_i64(&mut body, 0, be);
-        push_i64(&mut body, 0, be);
-        0usize
+        0x30usize
     } else if first_empty {
         headers_end
     } else {
         headers_end.next_multiple_of(align)
     };
-
+    let mut data_offsets = Vec::with_capacity(count);
+    let mut cur = data_base;
     for (i, e) in binder.entries.iter().enumerate() {
         if !e.data.is_empty() && (i > 0 || (split && align > 16)) {
-            let abs = data_base + body.len();
-            let rem = abs % align;
+            let rem = cur % align;
             if rem != 0 {
-                body.resize(body.len() + (align - rem), 0);
+                cur += align - rem;
             }
         }
-        data_offsets.push((data_base + body.len()) as u64);
-        body.extend_from_slice(&e.data);
+        data_offsets.push(cur as u64);
+        cur += e.data.len();
     }
 
-    let mut out = Vec::with_capacity(if split {
-        headers_end
-    } else {
-        data_base + body.len()
-    });
+    let mut out = Vec::with_capacity(if split { headers_end } else { cur });
     out.extend_from_slice(if split { b"BHF4" } else { b"BND4" });
     out.push(u8::from(m.flag1));
     out.push(u8::from(m.flag2));
@@ -730,12 +766,35 @@ fn write_v4(binder: &Binder, split: bool) -> Result<(Vec<u8>, Vec<u8>)> {
     }
 
     if split {
+        let mut body = Vec::with_capacity(cur);
+        body.extend_from_slice(b"BDF4");
+        body.push(u8::from(m.flag1));
+        body.push(u8::from(m.flag2));
+        body.extend_from_slice(&[0; 3]);
+        body.push(u8::from(be));
+        body.push(u8::from(!m.bit_big_endian));
+        body.push(0);
+        push_i32(&mut body, 0, be);
+        push_i64(&mut body, 0x30, be);
+        write_version(&mut body, &m.version);
+        push_i64(&mut body, 0, be);
+        push_i64(&mut body, 0, be);
+        for (i, e) in binder.entries.iter().enumerate() {
+            let off = data_offsets[i] as usize;
+            if body.len() < off {
+                body.resize(off, 0);
+            }
+            body.extend_from_slice(&e.data);
+        }
         Ok((out, body))
     } else {
-        if !binder.entries.is_empty() && !first_empty {
-            pad_to(&mut out, align);
+        for (i, e) in binder.entries.iter().enumerate() {
+            let off = data_offsets[i] as usize;
+            if out.len() < off {
+                out.resize(off, 0);
+            }
+            out.extend_from_slice(&e.data);
         }
-        out.extend_from_slice(&body);
         Ok((out, Vec::new()))
     }
 }

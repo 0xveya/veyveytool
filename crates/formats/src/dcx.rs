@@ -852,9 +852,12 @@ fn write_dcx_frame(header: &DcxHeader, uncompressed_len: usize, payload: &[u8]) 
 
 fn compress_dflt_with(data: &[u8], header: &DcxHeader) -> Vec<u8> {
     use std::io::Write;
+    // Cap deflate search effort at level 6 (matching SoulsFormats / Yabber /
+    // WitchyBND `CompressionLevel.Optimal`) while preserving the exact
+    // `header.dcp_params` byte in the DCX frame.
     let level = match header.level() {
-        0 => flate2::Compression::best(),
-        n => flate2::Compression::new(u32::from(n.min(9))),
+        0 => flate2::Compression::default(),
+        n => flate2::Compression::new(u32::from(n.min(6))),
     };
     let mut encoder =
         flate2::write::ZlibEncoder::new(Vec::with_capacity(data.len() / 2 + 64), level);

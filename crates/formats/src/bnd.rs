@@ -15,8 +15,8 @@ use veyveytool_arena::{Arena, ArenaVec};
 #[path = "bnd_io.rs"]
 mod io;
 pub use io::{
-    Binder, BinderEntryFull, BinderKind, BinderMeta, read_full, read_split_full, write_full,
-    write_split_full,
+    Binder, BinderEntryFull, BinderEntrySlice, BinderKind, BinderMeta, BinderSlice, read_full,
+    read_slices, read_split_full, read_split_slices, write_full, write_split_full,
 };
 
 #[derive(Clone, Debug)]
