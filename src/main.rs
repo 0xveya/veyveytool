@@ -58,7 +58,7 @@ struct Open {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Read the practice tools shown in a V1 status code.
+    /// Read the code of what is on from a screenshot of a game.
     Decode { code: String },
     /// Open the app.
     Open(Open),

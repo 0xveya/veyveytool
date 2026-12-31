@@ -92,6 +92,35 @@ commands. In a list with several games, `@ds3` or `@elden` shows only that one.
 
 To update, open `Settings`, then `Updates`. On Arch, run the install commands again.
 
+### Which cheats are on
+
+While a cheat is on, the game shows a small code in its bottom right corner. It
+stays there when you close the app, and it can't be turned off. While the app is
+attached, the code also says which viewers, like the poise viewer, are in view,
+in the background or minimized.
+
+![Dark Souls Remastered with the code V1-ADhBe8wC7vzc in the bottom right corner](assets/status-code.webp)
+
+To read a code, for example from someone else's screenshot, paste it into
+`Ctrl+K` or run `veyveytool decode`:
+
+```console
+$ veyveytool decode V1-ADhBe8wC7vzc
+Dark Souls Remastered
+AI viewer  viewed
+Infinite Stamina  on
+No Death  on
+Count hits  on
+```
+
+You can type it from the picture: it doesn't matter if you mix up I, l and 1 or
+O and 0, and a code with another typo is refused. It only tells what was on at
+that moment, and it doesn't prove that a screenshot is real.
+[How the code is made](crates/status-code/README.md)
+
+To see the names in the game instead of only the code, press `Right Shift` and
+switch on `List of what is on` in the Overlay window. `Arrange` there moves it.
+
 ### Command line
 
 ```
@@ -99,6 +128,7 @@ Usage: veyveytool [OPTIONS]
        veyveytool <COMMAND>
 
 Commands:
+  decode    Read the code of what is on from a screenshot of a game
   open      Open the app
   command   Run a practice command, for example from a desktop hotkey
   agent     Control a game from a script, with JSON output
