@@ -699,22 +699,7 @@ impl Desktop {
         extra: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut modes = row().gap_0p5();
-        for mode in NoteMode::ALL {
-            modes = modes.child(
-                self.button(
-                    format!("note-mode-{id}-{mode:?}"),
-                    mode.label(),
-                    Action::NoteMode(mode),
-                    true,
-                    cx,
-                )
-                .ghost()
-                .xsmall()
-                .selected(self.persistence.note_mode == mode)
-                .tooltip(mode.tip()),
-            );
-        }
+        let modes = self.note_modes(id, cx);
         let vim = self.notes.settings.vim;
         let vim = self
             .button(
@@ -749,44 +734,30 @@ impl Desktop {
             .children(self.save_indicator(target))
             .children(extra)
     }
-}
 
-/// Note text as Markdown for the preview: each `[[link]]` shows as `label(inner)`
-/// (or its inner text) in code style.
-pub(super) fn markdown_with_links(text: &str, label: impl Fn(&str) -> Option<String>) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(open) = rest.find("[[") {
-        let Some(close) = rest[open + 2..].find("]]") else {
-            break;
-        };
-        let inner = &rest[open + 2..open + 2 + close];
-        out.push_str(&rest[..open]);
-        out.push('`');
-        out.push_str(
-            &label(inner)
-                .unwrap_or_else(|| inner.to_owned())
-                .replace('`', "'"),
-        );
-        out.push('`');
-        rest = &rest[open + 2 + close + 2..];
+    pub(super) fn note_modes(&self, id: &str, cx: &Context<Self>) -> Div {
+        let mut modes = row().gap_0p5();
+        for mode in NoteMode::ALL {
+            modes = modes.child(
+                self.button(
+                    format!("note-mode-{id}-{mode:?}"),
+                    mode.label(),
+                    Action::NoteMode(mode),
+                    true,
+                    cx,
+                )
+                .ghost()
+                .xsmall()
+                .selected(self.persistence.note_mode == mode)
+                .tooltip(mode.tip()),
+            );
+        }
+        modes
     }
-    out.push_str(rest);
-    out
 }
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn links_become_code_spans() {
-        let text = "Dodge **left** at [[attack:3000]] then [[act:1]].";
-        assert_eq!(
-            super::markdown_with_links(text, |inner| (inner == "act:1").then(|| "Act 1".into())),
-            "Dodge **left** at `attack:3000` then `Act 1`."
-        );
-        assert_eq!(super::markdown_with_links("[[open", |_| None), "[[open");
-    }
-
     #[test]
     fn a_session_opens_without_the_other_database() {
         let stored = super::Stored::load(

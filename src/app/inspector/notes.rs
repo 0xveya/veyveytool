@@ -19,6 +19,8 @@ pub(in crate::app) struct State {
     pub(super) inputs: HashMap<String, InputEntry>,
     pub(super) image_draft: String,
     pub(super) video_draft: String,
+    attacks: HashMap<(Title, u32, u64), Option<Attack>>,
+    generation: u64,
     pub(super) time_draft: String,
 }
 
@@ -58,6 +60,7 @@ impl Desktop {
         state.inputs.clear();
         state.open = state.open.filter(|id| state.book.get(*id).is_some());
         self.inspector.labels.book.entries = labels;
+        self.inspector.notes.attacks.clear();
         self.labels_changed();
     }
 
@@ -234,19 +237,7 @@ impl Desktop {
             ),
             cx,
         );
-        let preview = mode.rendered().then(|| {
-            let text = state.read(cx).value().to_string();
-            let markdown = self.note_markdown(&about_note(title, id), &text);
-            if text.trim().is_empty() {
-                muted("Nothing written yet").into_any_element()
-            } else {
-                gpui::component::text::TextView::markdown(
-                    SharedString::from(format!("note-md-{id}")),
-                    markdown,
-                )
-                .into_any_element()
-            }
-        });
+        let preview = mode.rendered().then(|| self.rendered_note(&state, cx));
         let editor =
             (mode.editor()).then(|| self.note_editor(&state, EditorSize::Height(150.), window, cx));
         column()
@@ -408,9 +399,8 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(note) = self.inspector.notes.book.get(id).cloned() else {
-            return;
-        };
+        let note = self.inspector.notes.book.get(id);
+        let boss = note.and_then(veyveytool_notes::Note::boss);
         let Some(reference) = veyveytool_notes::references(&format!("[[{inner}]]")).pop() else {
             return;
         };
@@ -419,13 +409,18 @@ impl Desktop {
             ReferenceKind::Image { .. } | ReferenceKind::Video { .. }
         );
         // A strat can be read on Boss stats, whatever boss was chosen here.
-        let is_elsewhere = self.context().section == Section::Fights && !is_media;
+        let is_elsewhere = !is_media
+            && (self.workspaces.open.is_some()
+                || self.context().section != Section::Inspector
+                || note.is_none());
         if is_elsewhere {
             self.show_page(title, window, cx);
         }
         match reference.kind {
             ReferenceKind::Attack { chr, animation } => {
-                let chr = chr.or_else(|| note.boss().filter(|_| is_elsewhere));
+                self.action(Action::ZoomPane(None), window, cx);
+                self.inspector.live = false;
+                let chr = chr.or(boss);
                 if let Some(chr) = chr
                     && self.current(title).is_none_or(|data| data.enemy.chr != chr)
                 {
@@ -668,4 +663,215 @@ fn note_summary(note: &veyveytool_notes::Note) -> String {
         .chain((!note.media.is_empty()).then(|| format!("{} media", note.media.len())))
         .collect::<Vec<_>>()
         .join(" · ")
+}
+
+/// Keep the caption and thumbnail key after the encounter leaves the small
+/// back-navigation cache. A page may mention many different enemies.
+#[derive(Clone)]
+struct Attack {
+    name: String,
+    detail: String,
+    #[cfg(feature = "viewer3d")]
+    key: veyveytool_thumbnails::Key,
+}
+
+impl Desktop {
+    pub(in crate::app) fn reference_scope(&self, about: &About) -> Option<(Title, u64)> {
+        if let NoteKey::Strategy(title, id) = about.key {
+            return Some((title, id));
+        }
+        let game = about
+            .games
+            .first()
+            .map_or(self.context().game, |g| g.backend());
+        Some((
+            self.inspector_title(FeatureContext {
+                game,
+                ..self.context()
+            })?,
+            0,
+        ))
+    }
+
+    pub(in crate::app) fn reference_card(
+        &mut self,
+        about: &About,
+        reference: &veyveytool_notes::Reference,
+        large: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<crate::app::notes::Card> {
+        use crate::app::notes::Card;
+        if self.inspector.notes.generation != self.inspector.generation {
+            self.inspector.notes.generation = self.inspector.generation;
+            self.inspector.notes.attacks.clear();
+        }
+        let (title, id) = self.reference_scope(about)?;
+        let note = self.inspector.notes.book.get(id);
+        let mut card = Card {
+            name: reference.label(),
+            ..Default::default()
+        };
+        match reference.kind {
+            ReferenceKind::Attack { chr, animation } => {
+                let chr = chr
+                    .or_else(|| note?.boss())
+                    .or_else(|| self.current(title).map(|d| d.enemy.chr))?;
+                let animation = u64::from(animation);
+                card.kind = "attack";
+                let key = (title, chr, animation);
+                let current = self.current(title).filter(|d| d.enemy.chr == chr);
+                let Some(Load::Ready(catalog)) = self.inspector.enemies.catalogs.get(&title) else {
+                    if self.inspector_catalog_error(title).is_some() {
+                        return None;
+                    }
+                    self.ensure_catalog(title, cx);
+                    return Some(card);
+                };
+                let enemy = current
+                    .as_ref()
+                    .map(|d| d.enemy.id)
+                    .or_else(|| catalog.enemy(chr).map(|e| e.id))?;
+                let ready = self.inspector.enemies.data.get(&(title, enemy));
+                let attack = if let Some(Load::Ready(data)) = ready {
+                    let exists = data.blows.contains_key(&animation)
+                        || data
+                            .tae
+                            .iter()
+                            .flat_map(|t| &t.animations)
+                            .any(|a| a.id == animation)
+                        || data.attacks().contains_key(&(animation as u32));
+                    let attack = exists.then(|| Attack {
+                        name: self
+                            .attack_name(title, data, animation)
+                            .unwrap_or_else(|| format!("Attack {animation}")),
+                        detail: data
+                            .blows
+                            .get(&animation)
+                            .and_then(|b| b.first())
+                            .map(|hit| format!("hits after {:.1} s", hit.at))
+                            .unwrap_or_default(),
+                        #[cfg(feature = "viewer3d")]
+                        key: veyveytool_thumbnails::Key::new(
+                            catalog,
+                            data,
+                            animation,
+                            veyveytool_thumbnails::representative(data, animation),
+                        ),
+                    });
+                    if self.inspector.notes.attacks.len() >= 512 {
+                        self.inspector.notes.attacks.clear();
+                    }
+                    self.inspector.notes.attacks.insert(key, attack.clone());
+                    attack?
+                } else if let Some(known) = self.inspector.notes.attacks.get(&key) {
+                    known.clone()?
+                } else {
+                    if matches!(ready, Some(Load::Failed(_))) {
+                        return None;
+                    }
+                    let desktop = cx.weak_entity();
+                    card.picture = Some(
+                        canvas(
+                            |_, _, _| (),
+                            move |bounds, _, window, cx| {
+                                if !bounds.intersects(&window.content_mask().bounds) {
+                                    return;
+                                }
+                                let _ = desktop.update(cx, |this, cx| {
+                                    let loads = this
+                                        .inspector
+                                        .enemies
+                                        .data
+                                        .values()
+                                        .filter(|v| matches!(v, Load::Loading))
+                                        .count();
+                                    if loads < 2 {
+                                        this.ensure_enemy(title, enemy, cx);
+                                    }
+                                });
+                            },
+                        )
+                        .size_full()
+                        .into_any_element(),
+                    );
+                    return Some(card);
+                };
+                card.name = attack.name;
+                card.detail = attack.detail;
+                #[cfg(feature = "viewer3d")]
+                {
+                    let catalog = catalog.clone();
+                    self.ensure_thumbnails(cx);
+                    card.picture = Some(
+                        self.portrait_of(&catalog, attack.key)
+                            .size_full()
+                            .into_any_element(),
+                    );
+                }
+            }
+            ReferenceKind::Video { index, at } => {
+                let Media::Video {
+                    source,
+                    start,
+                    caption,
+                } = note?.media.get(index.checked_sub(1)?)?
+                else {
+                    return None;
+                };
+                if source.starts_with("missing:") || source.is_empty() {
+                    return None;
+                }
+                card.name = if caption.is_empty() {
+                    source.rsplit(['/', '\\']).next()?.to_owned()
+                } else {
+                    caption.clone()
+                };
+                card.kind = "video";
+                card.detail = veyveytool_notes::timestamp(at.unwrap_or(*start));
+                if large {
+                    card.picture = Some(
+                        row()
+                            .size_full()
+                            .justify_center()
+                            .child(icon("play").size(dp(32.)).text_color(rgb(0xffffff)))
+                            .into_any_element(),
+                    );
+                }
+            }
+            ReferenceKind::Image { index } => {
+                let Media::Image { path, caption } = note?.media.get(index.checked_sub(1)?)? else {
+                    return None;
+                };
+                if veyveytool_notes::missing_image(path).is_some() {
+                    return None;
+                }
+                card.kind = "image";
+                if !caption.is_empty() {
+                    card.name = caption.clone();
+                }
+                if large {
+                    card.picture = Some(self.note_picture(path));
+                }
+            }
+            ReferenceKind::Act { battle_id, act } => {
+                let data = self.current(title)?;
+                let script = data.scripts.iter().find(|s| s.battle_id == battle_id)?;
+                if !script.acts.iter().any(|a| a.number == act) {
+                    return None;
+                }
+                card.kind = "act";
+                if let Some(game) = game_of(title)
+                    && let Some(name) =
+                        self.act_name(game, &self.act_key(game, &data, battle_id), act)
+                {
+                    card.name = name.into();
+                }
+            }
+            ReferenceKind::Boss { chr } => {
+                card.kind = "boss";
+                card.name = title.character_name(chr)?.to_owned();
+            }
+        }
+        Some(card)
+    }
 }

@@ -2,6 +2,7 @@
 mod files;
 mod markdown;
 mod merge;
+pub mod preview;
 use anyhow::{Context, Result, ensure};
 pub use files::{clipboard, read, write};
 pub use merge::{Choice, Library, Plan, State};

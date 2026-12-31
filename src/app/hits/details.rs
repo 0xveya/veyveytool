@@ -561,7 +561,7 @@ impl Desktop {
                         cx,
                     )),
             )
-            .child(self.note_editor(&state, EditorSize::Height(110.), window, cx))
+            .child(self.compact_note(&state, 110., window, cx))
             .into_any_element()
     }
 

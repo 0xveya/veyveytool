@@ -28,7 +28,7 @@ fn bounded(reader: impl Read, max: usize) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn file(path: &Path, max: usize) -> Result<Vec<u8>> {
+pub(super) fn file(path: &Path, max: usize) -> Result<Vec<u8>> {
     let meta = path.symlink_metadata()?;
     ensure!(
         meta.is_file() && meta.len() <= max as u64,

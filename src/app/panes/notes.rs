@@ -44,9 +44,7 @@ impl Desktop {
         let state = self.workspaces.notes[&id].state.clone();
         let mode = self.persistence.note_mode;
         let preview = mode.rendered().then(|| {
-            let text = state.read(cx).value().to_string();
-            let about = self.about_workspace(id);
-            let markdown = self.note_markdown(&about, &text);
+            let rendered = self.rendered_note(&state, cx);
             let scroll = self
                 .ui
                 .scrolls
@@ -60,15 +58,7 @@ impl Desktop {
                 .overflow_y_scroll()
                 .track_scroll(&scroll)
                 .vertical_scrollbar(&scroll)
-                .child(if text.trim().is_empty() {
-                    muted("Nothing written yet").into_any_element()
-                } else {
-                    gpui::component::text::TextView::markdown(
-                        SharedString::from(format!("notes-md-{id}")),
-                        markdown,
-                    )
-                    .into_any_element()
-                })
+                .child(rendered)
                 .into_any_element()
         });
         let editor = mode

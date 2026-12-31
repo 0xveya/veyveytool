@@ -8238,6 +8238,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tiny-skia",
  "tokio",
  "veyveytool-arena",
  "veyveytool-avif",
@@ -8919,6 +8920,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64",
+ "markdown",
  "serde",
  "serde_json",
  "tempfile",

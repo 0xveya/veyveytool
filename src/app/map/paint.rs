@@ -416,6 +416,87 @@ pub(super) fn paint_map_scene(
     });
 }
 
+/// A small, fixed view of the same schematic for a place in a note.
+pub(in crate::app) fn preview(game: GameEdition, id: &str) -> Option<image::RgbaImage> {
+    use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
+    let geometry = Geometry::build(game).ok()?;
+    let index = geometry.pack.places.iter().position(|p| p.id == id)?;
+    let center = geometry.places[index];
+    let mut near: Vec<_> = geometry
+        .places
+        .iter()
+        .map(|p| (p[0] - center[0]).hypot(p[1] - center[1]))
+        .filter(|d| *d > 0.1)
+        .collect();
+    near.sort_by(f32::total_cmp);
+    let scale = 116. / near.get(6).or(near.last()).copied().unwrap_or(100.);
+    let at = |p: [f32; 2]| {
+        (
+            240. + (p[0] - center[0]) * scale,
+            120. - (p[1] - center[1]) * scale,
+        )
+    };
+    let mut map = Pixmap::new(480, 240)?;
+    let mut paint = Paint::default();
+    let transform = Transform::identity();
+    for area in &geometry.areas {
+        let mut path = PathBuilder::new();
+        for (i, p) in area.outline.iter().enumerate() {
+            let (x, y) = at(*p);
+            if i == 0 {
+                path.move_to(x, y);
+            } else {
+                path.line_to(x, y);
+            }
+        }
+        path.close();
+        if let Some(path) = path.finish() {
+            paint.set_color_rgba8(44, 42, 52, 255);
+            map.fill_path(&path, &paint, FillRule::Winding, transform, None);
+            paint.set_color_rgba8(105, 99, 113, 255);
+            map.stroke_path(&path, &paint, &Stroke::default(), transform, None);
+        }
+    }
+    for route in &geometry.routes {
+        let mut path = PathBuilder::new();
+        let (x, y) = at(geometry.places[route.from]);
+        path.move_to(x, y);
+        let (x, y) = at(geometry.places[route.to]);
+        path.line_to(x, y);
+        if let Some(path) = path.finish() {
+            paint.set_color_rgba8(143, 134, 155, 255);
+            map.stroke_path(&path, &paint, &Stroke::default(), transform, None);
+        }
+    }
+    for i in (0..geometry.places.len()).chain([index]) {
+        let (x, y) = at(geometry.places[i]);
+        if !(0. ..=480.).contains(&x) || !(0. ..=240.).contains(&y) {
+            continue;
+        }
+        let [_, r, g, b] = tint(geometry.pack.places[i].icon).to_be_bytes();
+        let chosen = i == index;
+        if chosen {
+            paint.set_color_rgba8(255, 255, 255, 255);
+            map.fill_path(
+                &PathBuilder::from_circle(x, y, 15.)?,
+                &paint,
+                FillRule::Winding,
+                transform,
+                None,
+            );
+        }
+        paint.set_color_rgba8(r, g, b, 255);
+        map.fill_path(
+            &PathBuilder::from_circle(x, y, if chosen { 11. } else { 5. })?,
+            &paint,
+            FillRule::Winding,
+            transform,
+            None,
+        );
+    }
+    image::RgbaImage::from_raw(480, 240, map.take())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{area_extent, pin_radius};

@@ -7,6 +7,7 @@ mod controls;
 mod details;
 mod notes;
 mod paint;
+pub(super) use paint::preview;
 mod places;
 
 use super::widgets::card_title;

@@ -4,6 +4,14 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.7.16 — 2026-12-31
+
+### Added
+
+- In Read and Live, follow links directly from a note. Put them on their own
+  line for attack, place, video, save, run, workspace and note cards. Pictures
+  from imported notes appear alongside the text.
+
 ## 0.7.15 — 2026-12-31
 
 ### Added
