@@ -1,16 +1,19 @@
 //! `veyveytool launch <GAME>`: start, stop, restart, or list installed games
-//! from the command line, handing off to an open veyveytool window when present.
+//! and mod sets from the command line, handing off to an open veyveytool window
+//! when present.
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
+use std::path::Path;
 use std::time::{Duration, Instant};
 use veyveytool_core::game::{attached, try_skip_logos_early};
 use veyveytool_core::{
     connection, ipc,
     launch::{
-        self, DiscoveryCache, IpcLaunch, LaunchGame, build_plan, read_failure_log, spawn_plan,
-        stop_process, validate_plan,
+        self, DiscoveryCache, IpcLaunch, IpcModOverride, IssueKind, LaunchGame, LaunchIssue,
+        build_plan_with_override, read_failure_log, spawn_plan, stop_process, validate_plan,
     },
+    mods::{self, HostState, SetKind, build_mod_override, check_set, scan_suggestions},
 };
 
 #[derive(Args)]
@@ -21,7 +24,16 @@ pub struct Launch {
     /// List installed games, Steam/Proton status and host wrappers.
     #[arg(long)]
     pub list: bool,
-    /// Start without missing optional tools or Proton (keeps saved choices).
+    /// List saved mod sets and nearby mod folders (optionally for one game).
+    #[arg(long)]
+    pub list_mods: bool,
+    /// Start with a saved mod set name/id or a mod folder, profile, or `.zip` path.
+    #[arg(long, value_name = "SET_OR_PATH", conflicts_with = "vanilla")]
+    pub mods: Option<String>,
+    /// Start without mods even if a mod set is selected for this game.
+    #[arg(long, conflicts_with = "mods")]
+    pub vanilla: bool,
+    /// Start without missing optional tools or bypassable warnings (keeps saved choices).
     #[arg(long)]
     pub ignore_missing: bool,
     /// Do not wait to attach or patch title logos after starting.
@@ -39,6 +51,18 @@ pub struct Launch {
 }
 
 pub fn run(args: Launch) -> Result<()> {
+    if args.list_mods {
+        let filter = args
+            .game
+            .as_deref()
+            .map(|g| {
+                LaunchGame::parse(g).with_context(|| {
+                    format!("Unknown game {g:?}; try dsr, ds2, ds3, er, sekiro, nightreign, or ac6")
+                })
+            })
+            .transpose()?;
+        return print_mods_list(filter);
+    }
     if args.list
         || args
             .game
@@ -55,13 +79,26 @@ pub fn run(args: Launch) -> Result<()> {
         format!("Unknown game {game_str:?}; try dsr, ds2, ds3, er, sekiro, nightreign, or ac6")
     })?;
 
+    let mod_override = if args.vanilla {
+        Some(IpcModOverride::Vanilla)
+    } else {
+        args.mods.clone().map(|wanted| {
+            // An open window has another folder as its current one.
+            let path = std::path::absolute(&wanted)
+                .ok()
+                .filter(|path| path.exists());
+            let path = path.map(|path| path.to_string_lossy().into_owned());
+            IpcModOverride::SetOrPath(path.unwrap_or(wanted))
+        })
+    };
+
     if args.dry_run {
-        return print_dry_run(game, args.ignore_missing);
+        return print_dry_run(game, args.ignore_missing, mod_override.as_ref());
     }
 
     // If a veyveytool GUI window is open, ask it to run the launch so it tracks
     // state and auto-attaches in the app.
-    if let Some(handled) = try_forward_to_app(game, &args)? {
+    if let Some(handled) = try_forward_to_app(game, &args, mod_override.clone())? {
         println!("{handled}");
         return Ok(());
     }
@@ -74,12 +111,18 @@ pub fn run(args: Launch) -> Result<()> {
         std::thread::sleep(Duration::from_millis(350));
     }
 
-    launch_standalone(game, args.ignore_missing, !args.no_attach)
+    launch_standalone(
+        game,
+        args.ignore_missing,
+        !args.no_attach,
+        mod_override.as_ref(),
+    )
 }
 
 fn print_list() -> Result<()> {
     let cache = DiscoveryCache::probe();
     let config = launch::load()?;
+    let mods_cfg = mods::load()?;
     println!(
         "Steam: {}",
         if cache.steam_running {
@@ -135,15 +178,20 @@ fn print_list() -> Result<()> {
             .or_else(|| found.map(|f| &f.exe_path))
             .map(|p| p.display().to_string())
             .unwrap_or_default();
+        let active_mod = mods_cfg
+            .active_for(game)
+            .map(|s| format!(" [mods: {}]", s.name))
+            .unwrap_or_default();
         let steam_opts = found
             .and_then(|f| f.steam_launch_options.as_ref())
             .map(|o| format!(" [Steam options: {}]", o.summary()))
             .unwrap_or_default();
         println!(
-            "  {:24} {:18} {}{}",
+            "  {:24} {:18} {}{}{}",
             game.label(),
             game.id(),
             path,
+            active_mod,
             steam_opts
         );
     }
@@ -153,10 +201,75 @@ fn print_list() -> Result<()> {
     Ok(())
 }
 
-fn print_dry_run(game: LaunchGame, ignore_missing: bool) -> Result<()> {
+fn print_mods_list(filter: Option<LaunchGame>) -> Result<()> {
+    let cache = DiscoveryCache::probe();
+    let mods_cfg = mods::load()?;
+    let suggestions = scan_suggestions(&cache.steam, &mods_cfg);
+    let games: Vec<LaunchGame> = match filter {
+        Some(g) => vec![g],
+        None => LaunchGame::ALL.to_vec(),
+    };
+    let mut any = false;
+    for game in games {
+        let saved = mods_cfg.sets_for(game);
+        let near = suggestions.get(&game).map(Vec::as_slice).unwrap_or(&[]);
+        if saved.is_empty() && near.is_empty() {
+            continue;
+        }
+        any = true;
+        let active_id = mods_cfg.active.get(&game).map(String::as_str);
+        println!("{} ({}):", game.label(), game.id());
+        for set in saved {
+            let mark = if active_id == Some(set.id.as_str()) {
+                "*"
+            } else {
+                " "
+            };
+            let summary = if set.summary.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", set.summary)
+            };
+            println!(
+                "  {mark} {} [{}]{summary} — {}",
+                set.name,
+                set.id,
+                set.root_dir.display()
+            );
+        }
+        for s in near {
+            println!(
+                "  + {} ({}, {}) — {}",
+                s.name,
+                s.source,
+                s.summary,
+                s.path.display()
+            );
+        }
+    }
+    if !any {
+        println!("No saved or nearby mods found.");
+    }
+    Ok(())
+}
+
+fn print_dry_run(
+    game: LaunchGame,
+    ignore_missing: bool,
+    mod_override: Option<&IpcModOverride>,
+) -> Result<()> {
     let cache = DiscoveryCache::probe();
     let config = launch::load()?;
-    let options = config.for_game(game);
+    let mods_cfg = mods::load()?;
+    let active_set = mods::pick(&mods_cfg, game, mod_override)?;
+    let mut options = config.for_game(game);
+    if active_set
+        .as_ref()
+        .is_some_and(|s| s.kind == SetKind::Managed)
+    {
+        options.offline_no_eac = true;
+    }
+
     let issues = validate_plan(
         game,
         &options,
@@ -168,7 +281,31 @@ fn print_dry_run(game: LaunchGame, ignore_missing: bool) -> Result<()> {
     for issue in &issues {
         eprintln!("warning: {}", issue.message);
     }
-    let plan = build_plan(game, &options, &cache.steam, &cache.tools, ignore_missing)?;
+    let game_dir = cache
+        .steam
+        .games
+        .get(&game)
+        .and_then(|d| d.exe_path.parent())
+        .or_else(|| options.executable.as_deref().and_then(Path::parent));
+    if let Some(set) = &active_set {
+        println!("mods: {} ({})", set.name, set.summary);
+        for chk in check_set(set, game_dir, &options, cache.steam.is_offline()) {
+            eprintln!("warning: {}", chk.message);
+        }
+    }
+    let (ov, _) = if let Some(set) = &active_set {
+        build_mod_override(game, set, &options, &cache.steam, ignore_missing)?
+    } else {
+        (None, None)
+    };
+    let plan = build_plan_with_override(
+        game,
+        &options,
+        &cache.steam,
+        &cache.tools,
+        ignore_missing,
+        ov.as_ref(),
+    )?;
     println!("cwd: {}", plan.cwd.display());
     for (k, v) in &plan.env {
         println!("env: {k}={v}");
@@ -177,7 +314,11 @@ fn print_dry_run(game: LaunchGame, ignore_missing: bool) -> Result<()> {
     Ok(())
 }
 
-fn try_forward_to_app(game: LaunchGame, args: &Launch) -> Result<Option<String>> {
+fn try_forward_to_app(
+    game: LaunchGame,
+    args: &Launch,
+    mod_override: Option<IpcModOverride>,
+) -> Result<Option<String>> {
     let command = if args.stop {
         ipc::Command {
             game: game.id().into(),
@@ -191,7 +332,7 @@ fn try_forward_to_app(game: LaunchGame, args: &Launch) -> Result<Option<String>>
             ignore_missing: args.ignore_missing,
             auto_attach_override: args.no_attach.then_some(false),
             restart: args.restart,
-            mod_override: None,
+            mod_override,
         };
         ipc::Command {
             game: game.id().into(),
@@ -233,15 +374,32 @@ fn stop_standalone(game: LaunchGame) -> Result<()> {
     Ok(())
 }
 
-fn launch_standalone(game: LaunchGame, ignore_missing: bool, apply_logo_skip: bool) -> Result<()> {
+fn launch_standalone(
+    game: LaunchGame,
+    ignore_missing: bool,
+    apply_logo_skip: bool,
+    mod_override: Option<&IpcModOverride>,
+) -> Result<()> {
     let cache = DiscoveryCache::probe();
     let config = launch::load()?;
-    let options = config.for_game(game);
+    let mods_cfg = mods::load()?;
+    let active_set = mods::pick(&mods_cfg, game, mod_override)?;
+    let mut options = config.for_game(game);
+    let is_seamless = active_set
+        .as_ref()
+        .is_some_and(|s| s.kind == SetKind::SeamlessCoop);
+    if active_set
+        .as_ref()
+        .is_some_and(|s| s.kind == SetKind::Managed)
+    {
+        options.offline_no_eac = true;
+    }
+
     let already_running = game
         .practice_game()
         .is_some_and(|pg| connection::scan().iter().any(|process| process.game == pg));
 
-    let issues = validate_plan(
+    let mut issues = validate_plan(
         game,
         &options,
         &cache.steam,
@@ -249,6 +407,26 @@ fn launch_standalone(game: LaunchGame, ignore_missing: bool, apply_logo_skip: bo
         cache.steam_running,
         already_running,
     );
+    let game_dir = cache
+        .steam
+        .games
+        .get(&game)
+        .and_then(|d| d.exe_path.parent())
+        .or_else(|| options.executable.as_deref().and_then(Path::parent));
+    if let Some(set) = &active_set {
+        for chk in check_set(set, game_dir, &options, cache.steam.is_offline()) {
+            if chk.kind.is_note() {
+                eprintln!("note: {}", chk.message);
+                continue;
+            }
+            issues.push(LaunchIssue {
+                kind: IssueKind::ModCheck,
+                message: chk.message,
+                can_continue_without: chk.can_continue,
+            });
+        }
+    }
+
     let fatal: Vec<_> = issues.iter().filter(|i| !i.can_continue_without).collect();
     if !fatal.is_empty() {
         let msg = fatal
@@ -265,11 +443,30 @@ fn launch_standalone(game: LaunchGame, ignore_missing: bool, apply_logo_skip: bo
         bail!("Re-run with --ignore-missing to start without the missing option(s)");
     }
 
-    let plan = build_plan(game, &options, &cache.steam, &cache.tools, ignore_missing)?;
+    let (ov, mod_log) = if let Some(set) = &active_set {
+        build_mod_override(game, set, &options, &cache.steam, ignore_missing)?
+    } else {
+        (None, None)
+    };
+    let plan = build_plan_with_override(
+        game,
+        &options,
+        &cache.steam,
+        &cache.tools,
+        ignore_missing,
+        ov.as_ref(),
+    )?;
     let mut running = spawn_plan(&plan)?;
-    println!("Started {}", game.label());
+    match &active_set {
+        Some(set) => println!("Started {} with {}", game.label(), set.name),
+        None => println!("Started {}", game.label()),
+    }
+    if let Some(log) = &mod_log {
+        wait_for_mods(game, &mut running, log)?;
+    }
 
-    if apply_logo_skip
+    if !is_seamless
+        && apply_logo_skip
         && options.can_attach(game)
         && options.skip_logos
         && game.supports_logo_skip()
@@ -301,6 +498,38 @@ fn launch_standalone(game: LaunchGame, ignore_missing: bool, apply_logo_skip: bo
             }
             std::thread::sleep(Duration::from_millis(50));
         }
+    }
+    Ok(())
+}
+
+/// Wait until the mods are in the game, and tell what didn't load.
+fn wait_for_mods(game: LaunchGame, running: &mut launch::RunningLaunch, log: &Path) -> Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while Instant::now() < deadline {
+        match mods::host_state(log) {
+            HostState::Failed(error) => {
+                bail!("{} can't start with mods: {error}", game.label())
+            }
+            HostState::Ready { failed_dlls, done } if done => {
+                if let Some(text) = mods::failed_dlls_text(&failed_dlls) {
+                    eprintln!("warning: {text}");
+                }
+                return Ok(());
+            }
+            _ => {}
+        }
+        if let Ok(Some(status)) = running.child.try_wait() {
+            if let Some(tail) = read_failure_log(
+                &running.log_path,
+                running.proton_log_path.as_deref(),
+                Some(running.started_at),
+                24,
+            ) {
+                eprintln!("{tail}");
+            }
+            bail!("{} exited before starting ({status})", game.label());
+        }
+        std::thread::sleep(Duration::from_millis(100));
     }
     Ok(())
 }
