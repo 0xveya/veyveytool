@@ -117,17 +117,28 @@ impl Desktop {
         keys: Option<String>,
         action: Action,
     ) -> PopupMenuItem {
-        let Some(keys) = keys.map(SharedString::from) else {
-            return Self::menu_action(desktop, text, action);
-        };
+        match keys {
+            Some(keys) => Self::noted_action(desktop, text, keys, action),
+            None => Self::menu_action(desktop, text, action),
+        }
+    }
+
+    /// [`Self::menu_action`] with small text at the right edge of the menu.
+    pub(super) fn noted_action(
+        desktop: &Entity<Desktop>,
+        text: impl Into<SharedString>,
+        note: impl Into<SharedString>,
+        action: Action,
+    ) -> PopupMenuItem {
+        let (text, note) = (text.into(), note.into());
         let desktop = desktop.clone();
         PopupMenuItem::element(move |_, _| {
             row()
                 .flex_1()
                 .gap_6()
                 .justify_between()
-                .child(text)
-                .child(muted(keys.clone()).text_size(dp(12.)))
+                .child(text.clone())
+                .child(muted(note.clone()).text_size(dp(12.)))
         })
         .on_click(move |_, window, cx| {
             let action = action.clone();

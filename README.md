@@ -164,11 +164,18 @@ there.
 
 ### Unpack game files
 
-Open **Unpack** and choose a game and a separate output folder. Expand a folder
-to unpack individual files, or select archives and enter a path or glob such as
-`/chr/*.dcx`. The main button restores missing files and replaces those that
-differ. Extra files stay in place. Scan again after cancelling or updating the
-game. The game folder and executable stay untouched.
+Open **Unpack** and pick a game at the top, or `Open folder…` for a mod and
+`Open file…` for a single archive. Type a name or a pattern such as `chr/*.dcx`
+to find files, and unfold an archive to see what's inside. The main button
+unpacks what you found or ticked into the output folder: textures as PNG or DDS,
+scripts as readable Lua, texts as JSON and params as CSV or TOML.
+
+Edit what you like, press **Repack**, and you get the game's file back, with
+everything you didn't touch exactly as it was.
+
+Without a search the main button unpacks the whole game: it writes what's
+missing in the output folder or differs, and extra files stay in place. The
+game's own folder is never touched.
 
 The standalone [veyveytool-unpack](crates/unpacker/README.md) download runs
 the same commands as `veyveytool unpack` without the desktop app.

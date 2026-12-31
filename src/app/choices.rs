@@ -14,6 +14,8 @@ pub(super) enum Choice {
         action: Action,
         on: bool,
         glyph: Option<&'static str>,
+        /// Small text at the right edge, like a count.
+        note: Option<String>,
     },
     Line,
 }
@@ -25,6 +27,7 @@ impl Choice {
             action,
             on: false,
             glyph: None,
+            note: None,
         }
     }
 
@@ -42,6 +45,14 @@ impl Choice {
         }
         self
     }
+
+    #[cfg(feature = "unpacker")]
+    pub(super) fn note(mut self, text: String) -> Self {
+        if let Self::Pick { note, .. } = &mut self {
+            *note = Some(text);
+        }
+        self
+    }
 }
 
 /// The rows of a search over `choices`, the chosen ones first.
@@ -49,12 +60,19 @@ fn pick_items(choices: &[Choice]) -> Vec<PickItem> {
     let mut items: Vec<_> = (choices.iter())
         .filter_map(|choice| match choice {
             Choice::Pick {
-                text, action, on, ..
+                text,
+                action,
+                on,
+                note,
+                ..
             } => Some((
                 !on,
                 PickItem {
                     title: text.clone(),
-                    detail: if *on { "Selected" } else { "" }.to_owned(),
+                    detail: match note {
+                        _ if *on => "Selected".to_owned(),
+                        note => note.clone().unwrap_or_default(),
+                    },
                     action: action.clone(),
                     game: None,
                 },
@@ -90,9 +108,19 @@ impl Desktop {
                                 action,
                                 on,
                                 glyph,
+                                note,
                             } => {
-                                let item =
-                                    Self::menu_action(&desktop, text.clone(), action.clone());
+                                let item = match note {
+                                    Some(note) => Self::noted_action(
+                                        &desktop,
+                                        text.clone(),
+                                        note.clone(),
+                                        action.clone(),
+                                    ),
+                                    None => {
+                                        Self::menu_action(&desktop, text.clone(), action.clone())
+                                    }
+                                };
                                 let item = item.checked(*on);
                                 menu.item(match glyph {
                                     Some(name) => item.icon(icon(name)),

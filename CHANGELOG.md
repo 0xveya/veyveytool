@@ -29,9 +29,11 @@ since your build.
   shows each one right away.
 - Unpack opens the files inside too, so you don't need Yabber: look into the
   archives of a game, a mod folder or a single file, search, see the textures,
-  and take out only what you ticked. Textures come out as PNG or DDS, scripts as
+  and unpack only what you ticked. Textures come out as PNG or DDS, scripts as
   readable Lua, texts as JSON and params as CSV or TOML.
-- Edit what you took out and pack it again with one click. What you didn't touch
+- The Unpack page is much tidier: the game, a search and the kind of file on top,
+  the files below, and the selected one beside them.
+- Edit what you unpacked and pack it again with one click. What you didn't touch
   stays exactly as it was in the game, and the old file is kept as `.bak`.
   Folders made with Yabber or WitchyBND work too.
 - The same on the command line with `veyveytool unpack open` and `pack`, or drop
