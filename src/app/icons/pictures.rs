@@ -29,7 +29,7 @@ const AHEAD: usize = 6;
 /// An animation is kept whole if its frames take no more than this, as that's
 /// less than its decoder needs.
 const WHOLE: usize = 1 << 20;
-/// What a decoder needs, about.
+/// What a decoder needs, about, unless the picture is large.
 const DECODER: usize = 1600 << 10;
 /// The most all that move may take. More of them stand still.
 const ROOM_TO_PLAY: usize = 48 << 20;
@@ -65,6 +65,8 @@ struct Moving {
     height: u32,
     /// How many bytes a frame takes.
     frame: usize,
+    /// How many bytes its decoder takes.
+    decoder: usize,
 }
 
 impl Moving {
@@ -75,9 +77,9 @@ impl Moving {
             whole
         } else if whole <= WHOLE {
             // While the loop fills, both its decoder and the frames are live.
-            DECODER + whole
+            self.decoder + whole
         } else {
-            DECODER + (AHEAD + AHEAD / 2) * self.frame
+            self.decoder + (AHEAD + AHEAD / 2) * self.frame
         }
     }
 
@@ -185,6 +187,11 @@ fn first(avif: Avif, height: u32) -> anyhow::Result<(Avif, Frame, Option<Box<Fra
         let frame = avif.still(height)?;
         Ok((avif, frame, None))
     }
+}
+
+/// What the decoder of an animation counts for.
+fn decoder_bytes(frames: Option<&Frames>) -> usize {
+    frames.map_or(DECODER, |frames| frames.most_bytes().max(DECODER))
 }
 
 fn image(frame: Frame) -> Option<(Shown, Duration)> {
@@ -372,6 +379,7 @@ impl Pictures {
                         supply: Supply::None,
                         height,
                         frame: bytes,
+                        decoder: decoder_bytes(frames.as_deref()),
                     };
                     if let Some(frames) = frames
                         && inner
@@ -775,6 +783,7 @@ mod tests {
             reel,
             height: 16,
             frame: 24 * 16 * 4,
+            decoder: DECODER,
             supply: Supply::None,
         });
         slot.painted(a);
@@ -822,6 +831,7 @@ mod tests {
             supply: Supply::None,
             height: 16,
             frame: bytes,
+            decoder: DECODER,
         };
         let now = Instant::now();
         // Before refill starts, an empty reel backs off for `RETRY`.
