@@ -173,6 +173,7 @@ vt.workspaces.Malenia = {
     panes = { { "player/stats", "notes" }, { "target/target-health" } },
     widths = { 60, 40 },
 }
+vt.home.workspaces["elden-ring"] = "Malenia"
 
 vim.keymap.set("i", "jk", "<Esc>") -- in notes, as in Neovim
 

@@ -1,6 +1,7 @@
 //! Which screen Home is, and what was used last, to go on with it.
 use crate::{
     config,
+    custom::Workspaces,
     maps::{AnnotationTarget, GameEdition},
 };
 use serde::{Deserialize, Serialize};
@@ -46,6 +47,27 @@ impl Screen {
     }
 }
 
+/// A workspace by its number, which the app writes, or by its name.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(untagged)]
+pub enum Chosen {
+    Number(u64),
+    Name(String),
+}
+
+impl Chosen {
+    /// The id of the workspace, for `game` if several have the name.
+    pub fn find(&self, workspaces: &Workspaces, game: &str) -> Option<u64> {
+        let name = match self {
+            Self::Number(id) => return workspaces.get(*id).map(|workspace| workspace.id),
+            Self::Name(name) => name,
+        };
+        let named = || workspaces.entries.iter().filter(|it| it.name == *name);
+        let own = named().find(|it| it.game.as_deref() == Some(game));
+        own.or_else(|| named().next()).map(|it| it.id)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Home {
@@ -54,8 +76,8 @@ pub struct Home {
     pub loads_save: bool,
     /// The workspaces that are Home, by the id of the game.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    #[schemars(schema_with = "crate::settings::by_game::<u64>")]
-    pub workspaces: BTreeMap<String, u64>,
+    #[schemars(schema_with = "crate::settings::by_game::<Chosen>")]
+    pub workspaces: BTreeMap<String, Chosen>,
     /// What is always at the top of the launcher.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub pinned: Vec<Thing>,
@@ -256,8 +278,25 @@ mod tests {
         home.toggle_pin(Thing::Workspace(3));
         home.toggle_pin(Thing::Run("any%".into()));
         assert_eq!(home.pinned.len(), 2);
-        home.workspaces.insert("er".into(), 3);
+        home.workspaces.insert("er".into(), Chosen::Number(3));
+        home.workspaces
+            .insert("ds3".into(), Chosen::Name("Main".into()));
         let again: Home = toml::from_str(&toml::to_string(&home).unwrap()).unwrap();
         assert_eq!(again, home);
+    }
+
+    #[test]
+    fn a_workspace_is_found_by_name() {
+        let mut all = Workspaces::default();
+        let ids = [Some("er"), Some("ds3")].map(|game| {
+            let id = all.create(game.map(str::to_owned));
+            all.get_mut(id).unwrap().name = "Main".into();
+            id
+        });
+        let name = Chosen::Name("Main".into());
+        assert_eq!(name.find(&all, "ds3"), Some(ids[1]));
+        assert_eq!(name.find(&all, "bb"), Some(ids[0]));
+        assert_eq!(Chosen::Number(ids[0]).find(&all, "bb"), Some(ids[0]));
+        assert_eq!(Chosen::Number(99).find(&all, "bb"), None);
     }
 }

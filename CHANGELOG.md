@@ -23,6 +23,8 @@ since your build.
   "notes" }, { "target/target-health" } } }`. `widths` and `heights` size the
   panes and `canvas` puts them anywhere. Notes you write there are kept, and
   one with the name of a workspace you have stands in for it.
+- Home can have its workspace by name in `init.lua`:
+  `vt.home.workspaces["elden-ring"] = "Malenia"`.
 - Vim's keys for notes can be in `init.lua` as well, in the words Neovim has:
   `vim.keymap.set("i", "jk", "<Esc>")`. Your `notes.lua` still works, is read
   after it, and counts as soon as you save it.

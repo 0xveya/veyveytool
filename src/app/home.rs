@@ -411,15 +411,16 @@ impl Desktop {
 
     fn use_as_home(&mut self, id: u64, cx: &mut Context<Self>) {
         let game = game_id(self.context().game).to_owned();
-        self.home.settings.workspaces.insert(game, id);
+        let chosen = veyveytool_core::home::Chosen::Number(id);
+        self.home.settings.workspaces.insert(game, chosen);
         self.save_now(saver::SaveTarget::Home, cx);
     }
 
     /// The workspace that is Home in the game that is open, if there is one.
     pub(super) fn chosen_home_workspace(&self) -> Option<u64> {
-        let id = (self.home.settings.workspaces).get(game_id(self.context().game));
-        id.copied()
-            .filter(|id| self.workspaces.store.get(*id).is_some())
+        let game = game_id(self.context().game);
+        let chosen = self.home.settings.workspaces.get(game)?;
+        chosen.find(&self.workspaces.store, game)
     }
 
     /// [`Self::chosen_home_workspace`], made the first time.
