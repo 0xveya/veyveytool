@@ -7,6 +7,9 @@ FromSoftware TPF texture packs (PC), DDS texture decoding to RGBA8 (picking the 
 - `decode_dds` decodes BC1 to BC5 and BC7 (its own decoders), BC6H
   (`bcdec_rs`), RGBA8 and BGRA8, big pictures on several threads.
 - `only_level` keeps just the mip `decode_dds` would use.
+- `encode_like` replaces the pixels of a 2D DDS in its original format,
+  including its smaller sizes. It writes BC1 through BC5 and BC7 with
+  [veyveytool-bc-encode](../bc-encode), plus RGBA8 and BGRA8.
 - `matbin_albedo` finds the albedo map among a material's samplers.
 
 Examples: `tpf_list <binder>`, `matbin_dump <matbin>`.

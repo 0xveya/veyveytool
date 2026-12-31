@@ -100,6 +100,8 @@ fn tpf_entries(data: &[u8], limit: usize) -> Result<Vec<(String, &[u8])>> {
 #[cfg(target_arch = "x86_64")]
 mod bc;
 mod bc7;
+mod encode;
+pub use encode::encode_like;
 mod tpf_io;
 pub use tpf_io::{
     DdsInfo, FloatStruct, Tpf, TpfSlice, TpfTexture, TpfTextureSlice, dds_info, read_tpf_full,
