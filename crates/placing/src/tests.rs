@@ -177,3 +177,52 @@ fn groups_get_other_names() {
     placing.rename_group("Survive", " ");
     assert!(title(&placing).is_none() && placing.is_empty());
 }
+
+#[test]
+fn what_somebody_passed_on_keeps_only_what_makes_sense() {
+    let value = serde_json::json!({
+        "groups": {
+            "Survive": {
+                "items": ["no-hit", "# Fight\nnow", 7, "gone", "---", "no-hit"],
+                "sparkles": true,
+            },
+            "own-1": { "pane": "switches", "title": "x".repeat(900), "items": ["fp"] },
+            "Infinite": "nothing",
+            "\n": { "title": "Broken" },
+        },
+        "without": ["no-death", "gone", "no-death", null],
+        "controls": {
+            "no-hit": { "name": "Mine\u{7}", "span": 200, "color": "none of them" },
+            "gone": { "name": "Gone" },
+        },
+        "later": 1,
+    });
+    let placing = Placing::received(&value, |id| id != "gone");
+    assert_eq!(of(&placing, "Survive"), "no-hit # Fightnow --- no-damage");
+    assert_eq!(of(&placing, "own-1"), "fp");
+    assert_eq!(placing.groups.len(), 2);
+    let title = placing.groups["own-1"].title.as_deref();
+    assert_eq!(title.map(str::len), Some(NAME_LENGTH));
+    assert_eq!(placing.without().collect::<Vec<_>>(), ["no-death"]);
+    let own = placing.own("no-hit").unwrap();
+    assert_eq!(own.name.as_deref(), Some("Mine"));
+    assert_eq!((own.span, own.color), (MOST_WIDE, None));
+    assert!(placing.own("gone").is_none());
+
+    // What this version wrote comes back as it was.
+    let same = serde_json::to_value(&placing).unwrap();
+    assert_eq!(Placing::received(&same, |_| true), placing);
+    for broken in [serde_json::json!(null), serde_json::json!(["groups"])] {
+        assert!(Placing::received(&broken, |_| true).is_empty());
+    }
+    let many: serde_json::Map<_, _> = (0..1000)
+        .map(|at| {
+            (
+                format!("own-{at}"),
+                serde_json::json!({ "pane": "switches" }),
+            )
+        })
+        .collect();
+    let many = serde_json::json!({ "groups": many });
+    assert_eq!(Placing::received(&many, |_| true).groups.len(), 64);
+}

@@ -2,15 +2,19 @@
 
 use crate::{
     arrangement::Arrangement,
+    controls::page_of,
     layout::Layout,
     route::game_id,
     share,
-    workspace::{Context, Pane},
+    workspace::{Context, Feature, Pane},
 };
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 const KIND: &str = "layout";
+/// Names have at most this many characters.
+const NAME_LENGTH: usize = 40;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Preset {
@@ -20,6 +24,17 @@ pub struct Preset {
     /// The order of its groups, and what is hidden.
     #[serde(default)]
     pub page: Arrangement,
+}
+
+/// A layout somebody passed on.
+#[derive(Deserialize)]
+struct Received {
+    key: String,
+    name: String,
+    layout: Layout<Pane>,
+    /// A later version may say more than this one knows.
+    #[serde(default)]
+    page: Value,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -46,6 +61,53 @@ pub fn same_panes((a, page): &Page, (b, other): &Page) -> bool {
     all(a, page) == all(b, other)
 }
 
+/// A page as it comes.
+pub fn usual(context: Context) -> Page {
+    let layout = Feature::new(context).default_layout();
+    (layout, Arrangement::default())
+}
+
+/// A page somebody passed on. Without a layout that goes with the page, its
+/// panes are where they usually are.
+pub fn received(context: Context, layout: &Value, page: &Value) -> Page {
+    let usual = usual(context);
+    let mut page = Arrangement::received(page, context, &usual.0.values());
+    let layout = Layout::<Pane>::deserialize(layout).ok();
+    if let Some(mut layout) = layout.filter(|layout| layout.validate().is_ok()) {
+        layout.normalize();
+        let page = (layout, page.clone());
+        if same_panes(&page, &usual) {
+            return page;
+        }
+    }
+    if let Some(layout) = Feature::new(context).default_without(page.hidden_panes()) {
+        return (layout, page);
+    }
+    // One without any pane would have no way back.
+    for pane in page.hidden_panes().to_vec() {
+        page.show_pane(pane, true);
+    }
+    (usual.0, page)
+}
+
+/// `name`, or with a number after it if that's taken. Names stay short enough
+/// for a preset.
+pub fn free_name(name: &str, is_taken: impl Fn(&str) -> bool) -> String {
+    let name = match share::clean_name(name, NAME_LENGTH) {
+        name if name.is_empty() => "Shared".to_owned(),
+        name => name,
+    };
+    if !is_taken(&name) {
+        return name;
+    }
+    let mut numbered = (2..).map(|count: usize| {
+        let count = format!(" {count}");
+        let start = share::clean_name(&name, NAME_LENGTH - count.len());
+        start + &count
+    });
+    numbered.find(|name| !is_taken(name)).unwrap_or_default()
+}
+
 impl Presets {
     /// Stored in `data.sqlite` (earlier versions wrote `layout-presets.toml`).
     pub fn load() -> Result<Self> {
@@ -66,7 +128,7 @@ impl Presets {
     pub fn store(&mut self, context: Context, name: &str, page: Page) -> Result<()> {
         let name = name.trim();
         ensure!(
-            !name.is_empty() && name.chars().count() <= 40,
+            !name.is_empty() && name.chars().count() <= NAME_LENGTH,
             "Name the layout with 1–40 characters"
         );
         let key = key(context);
@@ -78,6 +140,41 @@ impl Presets {
             page: page.1,
         });
         Ok(())
+    }
+
+    pub fn has(&self, context: Context, name: &str) -> bool {
+        self.for_context(context).any(|preset| preset.name == name)
+    }
+
+    /// The pages with controls that have a preset with this name.
+    pub fn pages_named(&self, name: &str) -> Vec<Context> {
+        let named = self.entries.iter().filter(|preset| preset.name == name);
+        named.filter_map(|preset| page_of(&preset.key)).collect()
+    }
+
+    /// Gives every preset with a name another one, unless its page has one
+    /// that is called that.
+    pub fn rename(&mut self, name: &str, new: &str) {
+        for page in self.pages_named(name) {
+            if self.has(page, new) {
+                continue;
+            }
+            let key = key(page);
+            let mut named = self.entries.iter_mut();
+            if let Some(preset) = named.find(|p| p.key == key && p.name == name) {
+                new.clone_into(&mut preset.name);
+            }
+        }
+    }
+
+    /// Keeps how a page is, unless a preset is the same.
+    pub fn keep(&mut self, context: Context, name: &str, page: Page) -> Result<()> {
+        let is_kept = |preset: &Preset| (&preset.layout, &preset.page) == (&page.0, &page.1);
+        if page == usual(context) || self.for_context(context).any(is_kept) {
+            return Ok(());
+        }
+        let name = free_name(name, |name| self.has(context, name));
+        self.store(context, &name, page)
     }
 
     pub fn remove(&mut self, context: Context, name: &str) {
@@ -114,21 +211,24 @@ impl Presets {
 
     /// Import a shared layout for `context`; returns its name.
     pub fn import(&mut self, context: Context, code: &str, current: &Page) -> Result<String> {
-        let preset: Preset = share::decode(KIND, code)?;
-        preset.layout.validate()?;
+        let shared: Received = share::decode(KIND, code)?;
+        shared.layout.validate()?;
         ensure!(
-            preset.key == key(context),
+            shared.key == key(context),
             "That layout is for {}, not {}",
-            preset.key,
+            shared.key,
             key(context)
         );
-        let page = (preset.layout, preset.page);
+        let panes = usual(context).0.values();
+        let page = Arrangement::received(&shared.page, context, &panes);
+        let page = (shared.layout, page);
         ensure!(
             same_panes(&page, current),
             "That layout uses different panes than this feature"
         );
-        self.store(context, &preset.name, page)?;
-        Ok(preset.name)
+        let name = free_name(&shared.name, |name| self.has(context, name));
+        self.store(context, &name, page)?;
+        Ok(name)
     }
 }
 
@@ -154,6 +254,12 @@ mod tests {
         let code = Presets::export(context, "Shared", &layout).unwrap();
         let mut friend = Presets::default();
         assert_eq!(friend.import(context, &code, &layout).unwrap(), "Shared");
+        // Nothing is written over.
+        assert_eq!(friend.import(context, &code, &layout).unwrap(), "Shared 2");
+        assert_eq!(friend.pages_named("Shared"), [context]);
+        friend.rename("Shared", "Mine");
+        friend.rename("Shared 2", "Mine");
+        assert!(friend.has(context, "Mine") && friend.has(context, "Shared 2"));
         let other = Context {
             section: Section::Target,
             ..context
@@ -179,5 +285,15 @@ mod tests {
         presets.remove(context, "Less");
         presets.remove(context, "Speedrun");
         assert_eq!(presets.for_context(context).count(), 0);
+    }
+
+    #[test]
+    fn names_stay_short_and_are_never_the_same() {
+        let long = "n".repeat(60);
+        let first = free_name(&long, |_| false);
+        let second = free_name(&long, |name| name == first);
+        assert_eq!((first.len(), second.len()), (40, 40));
+        assert!(second.ends_with("n 2"));
+        assert_eq!(free_name(" \n", |_| false), "Shared");
     }
 }

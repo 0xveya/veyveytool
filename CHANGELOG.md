@@ -42,13 +42,17 @@ since your build.
 - Choose how the controls look in Settings → Controls: Cards as before,
   Switches one below the other with the toggle on the right, Checkboxes,
   Compact or Buttons. Make your own with columns, sizes, spacing, sliders for
-  numbers and hotkeys beside the names, and share it as a code. A page can have
-  another look than the rest, from the Layouts button at its top.
+  numbers and hotkeys beside the names. A page can have another look than the
+  rest, from the Layouts button at its top.
 - Arrange every page yourself with "Edit layout": drag single switches, buttons
   and numbers into any order and group, take off what you don't need, and bring
   in controls of the game's other pages. Click one to change how it's drawn, its
   name, width, color, icon or hotkey. Add your own groups, headings and space.
   Ctrl+Z takes back a step.
+- Share your own look with the pages you arranged, as a code or a file, from the
+  menu of "Look options" in Settings → Controls. Whoever adds it can switch to
+  the pages with one click, and gets their own back from the Layouts button.
+  Importing a look or layout never replaces one with the same name.
 
 ### Changed
 

@@ -22,6 +22,17 @@ pub const PAGES: [Section; 5] = [
     Section::AttachOptions,
 ];
 
+/// The page a key of [`crate::presets::key`] is of, if it has controls.
+pub fn page_of(key: &str) -> Option<Context> {
+    let pages = custom::GAMES.into_iter().flat_map(|game| {
+        let page = move |section| Context { game, section };
+        PAGES.into_iter().map(page)
+    });
+    pages
+        .filter(|page| !catalog::controls(page.game, page.section).is_empty())
+        .find(|page| crate::presets::key(*page) == key)
+}
+
 /// The groups of numbers have no title of their own.
 pub const ATTRIBUTES: &str = "Attributes";
 pub const VALUES: &str = "Values";
