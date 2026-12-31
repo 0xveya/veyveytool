@@ -136,7 +136,7 @@ pub struct Strat {
 impl Strat {
     /// Whether every time in it is one that an attack can have. A damaged one can be
     /// too large to be stored.
-    fn is_possible(&self) -> bool {
+    pub fn is_possible(&self) -> bool {
         const LONGEST: f32 = 3600.;
         let parts = self.parts.iter().map(|part| (part.from, part.until));
         let deeds = self.deeds.iter().map(|deed| (deed.from, deed.until));
@@ -704,7 +704,7 @@ pub fn image_extension(path: &Path) -> Option<String> {
 }
 
 /// FNV-1a: a hash that stays the same across builds, for media file names.
-fn content_hash(bytes: &[u8]) -> u64 {
+pub fn content_hash(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, b| {
         (hash ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
     })

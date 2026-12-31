@@ -141,6 +141,7 @@ members = [
     "crates/luadec",
     "crates/inspector",
     "crates/notes",
+    "crates/note-files",
     "crates/labels",
     "crates/launch",
     "crates/mods",
