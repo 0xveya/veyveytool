@@ -8,12 +8,12 @@
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Serialize, de::DeserializeOwned};
-pub use veyveytool_share_code::{DISCORD_LIMIT, size_note};
+pub use veyveytool_share_code::{DISCORD_LIMIT, clean_name, known, size_note};
 
 const PREFIX: &str = "vey1";
 const BETWEEN: [char; 2] = ['-', ':'];
 /// Refuse to inflate payloads beyond this size.
-const MAX_DECODED: u64 = 1 << 20;
+pub const MAX_DECODED: u64 = 1 << 20;
 /// Refuse codes longer than this before decoding anything (a full payload
 /// compresses to far less).
 pub const MAX_CODE: usize = 1 << 21;

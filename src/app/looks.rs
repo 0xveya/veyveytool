@@ -13,6 +13,10 @@ use veyveytool_core::{
 };
 use widgets::SettingsSection;
 
+mod share;
+
+use share::share_menu;
+
 #[derive(Clone, Debug)]
 pub(super) enum Edit {
     /// The look of every page without one of its own.
@@ -25,9 +29,14 @@ pub(super) enum Edit {
     Set(Look),
     /// A copy of the open one, to change.
     Copy,
-    /// As text on the clipboard, and from there.
+    /// With the pages it's on, as text on the clipboard, and from there.
     CopyText,
     PasteText,
+    /// The same as a file.
+    ExportFile,
+    ImportFile,
+    /// Arranges pages like those that came with it.
+    UsePages,
     Remove,
     /// Clicks a switch of the sample.
     Try(usize),
@@ -105,29 +114,14 @@ impl Desktop {
                 self.ui.looks.open = name.filter(|_| !was_in_use);
             }
             Edit::Copy => self.ui.looks.open = looks.copy(&open),
-            Edit::CopyText => {
-                let text = looks::export(&open, looks.get(&open).unwrap_or_default());
-                match text {
-                    Ok(text) => {
-                        self.set_status(veyveytool_core::share::size_note(&text), false);
-                        cx.write_to_clipboard(ClipboardItem::new_string(text));
-                    }
-                    Err(error) => self.set_status(format!("{error:#}"), true),
-                }
-                return;
-            }
+            Edit::CopyText => return self.copy_look(&open, cx),
+            Edit::ExportFile => return self.export_look(&open, cx),
+            Edit::ImportFile => return self.pick_look_file(cx),
             Edit::PasteText => {
                 let text = cx.read_from_clipboard().and_then(|item| item.text());
-                match looks::import(looks, &text.unwrap_or_default()) {
-                    Ok(name) => {
-                        self.set_status(format!("Added {name}"), false);
-                        self.ui.looks.open = Some(name);
-                    }
-                    Err(error) => {
-                        return self.set_status(format!("That isn't a look: {error:#}"), true);
-                    }
-                }
+                return self.add_look(&text.unwrap_or_default(), cx);
             }
+            Edit::UsePages => return self.use_look_pages(&open, cx),
             Edit::Remove if !self.ui.looks.is_leaving => {
                 self.ui.looks.is_leaving = true;
                 return cx.notify();
@@ -158,6 +152,11 @@ impl Desktop {
     pub(super) fn rename_look(&mut self, name: String, cx: &mut Context<Self>) {
         let open = self.open_look();
         if self.panes.looks.rename(&open, &name) {
+            // The layouts that came with it are found by its name.
+            if !self.presets.store.pages_named(&open).is_empty() {
+                self.presets.store.rename(&open, name.trim());
+                self.schedule_save(saver::SaveTarget::Presets, cx);
+            }
             if self.ui.looks.open.is_some() {
                 self.ui.looks.open = Some(name.trim().to_owned());
             }
@@ -386,12 +385,7 @@ impl Desktop {
         let button = |id, glyph, tip, edit| self.look_button(id, glyph, tip, edit, cx);
         let mut section = SettingsSection::new("Look options")
             .action(button("look-copy", "add", "New look from this", Edit::Copy))
-            .action(button(
-                "look-share",
-                "copy",
-                "Copy share code",
-                Edit::CopyText,
-            ));
+            .action(share_menu(cx));
         if is_own {
             let is_leaving = self.ui.looks.is_leaving;
             let tip = if is_leaving {
@@ -530,6 +524,9 @@ impl Desktop {
         ];
         for (name, control) in options {
             section = section.setting(name, control).kept(&place);
+        }
+        if let Some(pages) = self.look_layouts(&open, cx) {
+            section = section.setting("Layouts", pages);
         }
         let (is_beside, wide) = self.look_room(window);
         let sample = |wide| {

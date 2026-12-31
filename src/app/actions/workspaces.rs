@@ -112,6 +112,9 @@ impl Desktop {
                     .read_from_clipboard()
                     .and_then(|item| item.text())
                     .unwrap_or_default();
+                if Self::is_look(&text) {
+                    return self.add_look(&text, cx);
+                }
                 match self.workspaces.store.import(&text) {
                     Ok(id) => {
                         self.workspaces.open = Some(id);

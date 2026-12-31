@@ -2,7 +2,8 @@
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use flate2::{Compression, read::DeflateDecoder, write::DeflateEncoder};
-use serde::Serialize;
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::{Map, Value};
 use std::io::{Read, Write};
 
 /// Discord's per-message character limit for regular accounts.
@@ -56,6 +57,25 @@ pub fn decode(payload: &str, largest: u64) -> Result<Vec<u8>> {
         largest / 1024
     );
     Ok(json)
+}
+
+/// What this version knows of something from another one, and the usual for
+/// the rest. Each field is looked at alone.
+pub fn known<T: DeserializeOwned + Default>(fields: &Map<String, Value>) -> T {
+    let is_known = |(key, value): &(&String, &Value)| {
+        let alone = Map::from_iter([((*key).clone(), (*value).clone())]);
+        serde_json::from_value::<T>(alone.into()).is_ok()
+    };
+    let known = fields.iter().filter(is_known);
+    let known = Map::from_iter(known.map(|(key, value)| (key.clone(), value.clone())));
+    serde_json::from_value(known.into()).unwrap_or_default()
+}
+
+/// A name in something from elsewhere: on one line, and not too long.
+pub fn clean_name(name: &str, longest: usize) -> String {
+    let name = name.trim().chars().filter(|letter| !letter.is_control());
+    let name: String = name.take(longest).collect();
+    name.trim_end().to_owned()
 }
 
 /// Describe a code's length relative to Discord's message limit.

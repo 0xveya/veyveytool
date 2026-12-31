@@ -655,6 +655,9 @@ impl Desktop {
                     .read_from_clipboard()
                     .and_then(|item| item.text())
                     .unwrap_or_default();
+                if Self::is_look(&text) {
+                    return self.add_look(&text, cx);
+                }
                 let (message, error) = match (self.arranged_page(context))
                     .ok_or_else(|| anyhow::anyhow!("Dock popped-out panes first"))
                     .and_then(|current| self.presets.store.import(context, &text, &current))
