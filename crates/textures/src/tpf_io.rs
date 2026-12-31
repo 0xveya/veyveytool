@@ -303,7 +303,7 @@ pub fn dds_info(dds: &[u8]) -> Result<DdsInfo> {
 }
 
 /// Encode raw RGBA8 pixels into an uncompressed DX10 `R8G8B8A8_UNORM` DDS file
-/// (1 mip level) so edited PNG textures can be repacked into a TPF.
+/// with all smaller sizes, so edited PNG textures can be repacked into a TPF.
 pub fn rgba_to_dds(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>> {
     let expected = (width as usize)
         .checked_mul(height as usize)
@@ -314,7 +314,9 @@ pub fn rgba_to_dds(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>> {
         "RGBA buffer length {} does not match {width}x{height}x4",
         rgba.len()
     );
-    let mut out = vec![0u8; 148 + rgba.len()];
+    ensure!(width > 0 && height > 0, "the picture is empty");
+    let mipmaps = width.max(height).ilog2() + 1;
+    let mut out = vec![0u8; 148];
     out[0..4].copy_from_slice(b"DDS ");
     out[4..8].copy_from_slice(&124u32.to_le_bytes()); // dwSize
     // DDSD_CAPS | DDSD_HEIGHT | DDSD_WIDTH | DDSD_PITCH | DDSD_PIXELFORMAT | DDSD_MIPMAPCOUNT
@@ -322,17 +324,48 @@ pub fn rgba_to_dds(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>> {
     out[12..16].copy_from_slice(&height.to_le_bytes());
     out[16..20].copy_from_slice(&width.to_le_bytes());
     out[20..24].copy_from_slice(&(width * 4).to_le_bytes()); // pitch
-    out[28..32].copy_from_slice(&1u32.to_le_bytes()); // mipmaps
+    out[28..32].copy_from_slice(&mipmaps.to_le_bytes());
     out[76..80].copy_from_slice(&32u32.to_le_bytes()); // ddspf.dwSize
     out[80..84].copy_from_slice(&0x4u32.to_le_bytes()); // DDPF_FOURCC
     out[84..88].copy_from_slice(b"DX10");
-    out[108..112].copy_from_slice(&0x1000u32.to_le_bytes()); // DDSCAPS_TEXTURE
+    // DDSCAPS_TEXTURE | DDSCAPS_MIPMAP | DDSCAPS_COMPLEX
+    out[108..112].copy_from_slice(&0x0040_1008u32.to_le_bytes());
     // DX10 header: DXGI_FORMAT_R8G8B8A8_UNORM (28), D3D10_RESOURCE_DIMENSION_TEXTURE2D (3), arraySize 1
     out[128..132].copy_from_slice(&28u32.to_le_bytes());
     out[132..136].copy_from_slice(&3u32.to_le_bytes());
     out[140..144].copy_from_slice(&1u32.to_le_bytes());
-    out[148..].copy_from_slice(rgba);
+    out.extend_from_slice(rgba);
+    let mut level = (width as usize, height as usize, rgba.to_vec());
+    for _ in 1..mipmaps {
+        level = half_size(&level);
+        out.extend_from_slice(&level.2);
+    }
     Ok(out)
+}
+
+/// The next smaller size: the average of every four pixels, weighted by how
+/// opaque they are, so the color under see-through pixels doesn't bleed in.
+fn half_size((width, height, rgba): &(usize, usize, Vec<u8>)) -> (usize, usize, Vec<u8>) {
+    let (w, h) = ((width / 2).max(1), (height / 2).max(1));
+    let mut out = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let mut color = [0u32; 3];
+            let mut alpha = 0;
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let (sx, sy) = ((x * 2 + dx).min(width - 1), (y * 2 + dy).min(height - 1));
+                let pixel = &rgba[(sy * width + sx) * 4..][..4];
+                for (sum, &c) in color.iter_mut().zip(pixel) {
+                    *sum += u32::from(c) * (u32::from(pixel[3]) + 1);
+                }
+                alpha += u32::from(pixel[3]);
+            }
+            let weight = alpha + 4;
+            out.extend(color.map(|sum| ((sum + weight / 2) / weight) as u8));
+            out.push(((alpha + 2) / 4) as u8);
+        }
+    }
+    (w, h, out)
 }
 
 #[cfg(test)]

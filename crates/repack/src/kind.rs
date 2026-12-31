@@ -97,6 +97,17 @@ pub fn classify_path(path: &str) -> FileKind {
     ) {
         return FileKind::Params;
     }
+    // Files that were taken out and converted.
+    for (end, kind) in [
+        (".png", FileKind::Textures),
+        (".fmg.json", FileKind::Text),
+        (".param.csv", FileKind::Params),
+        (".param.toml", FileKind::Params),
+    ] {
+        if plain.ends_with(end) {
+            return kind;
+        }
+    }
     match ext.as_str() {
         "tpf" | "tpfbhd" | "tpfbdt" | "chrtpfbhd" | "chrtpfbdt" | "texbnd" | "dds" => {
             FileKind::Textures

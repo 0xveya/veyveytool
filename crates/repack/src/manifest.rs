@@ -1,9 +1,9 @@
 //! Unpack/repack manifests: native `_veyvey-manifest.json` plus read-only
 //! compatibility with Yabber (`_yabber-*.xml`) and WitchyBND (`_witchy-*.xml`)
 //! manifests (both GPL-3.0, own parser via `roxmltree`).
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use veyveytool_formats::bnd::{BinderKind, BinderMeta};
 use veyveytool_formats::dcx::{DcxHeader, DcxKind};
 use veyveytool_textures::FloatStruct;
@@ -141,6 +141,45 @@ impl BinderMetaJson {
     }
 }
 
+/// Folder inside an unpacked folder with the files that were converted.
+pub const ORIGINALS: &str = "_veyvey-original";
+
+/// The file a converted one was made from. Pictures and scripts can't be turned
+/// back into the same bytes, so an unedited one is packed from this.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Original {
+    pub path: String,
+    /// SHA-256 of the converted file as it was written.
+    pub converted: String,
+}
+
+/// SHA-256 of `data` in hex.
+pub(crate) fn digest(data: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write;
+    Sha256::digest(data)
+        .iter()
+        .fold(String::with_capacity(64), |mut out, byte| {
+            let _ = write!(out, "{byte:02x}");
+            out
+        })
+}
+
+/// A path a manifest names, only inside `dir`: manifests come with folders of
+/// other people.
+pub(crate) fn inside(dir: &Path, name: &str) -> Result<PathBuf> {
+    let name = name.replace('\\', "/");
+    ensure!(
+        !name.is_empty()
+            && !name.contains(':')
+            && Path::new(&name)
+                .components()
+                .all(|part| matches!(part, Component::Normal(_))),
+        "{name:?} leads out of the folder"
+    );
+    Ok(dir.join(name))
+}
+
 /// One entry inside a binder manifest.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BinderEntryJson {
@@ -153,6 +192,8 @@ pub struct BinderEntryJson {
     /// Inner per-entry DCX compression header when `flags & 1 != 0`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inner_dcx: Option<DcxMeta>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original: Option<Original>,
 }
 
 /// Optional TPF float struct serialized in JSON.
@@ -194,6 +235,8 @@ pub struct TpfEntryJson {
     pub flags1: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub float_struct: Option<FloatStructJson>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original: Option<Original>,
 }
 
 /// Container manifest written when opening and read when repacking.
@@ -539,6 +582,7 @@ fn parse_foreign_binder(root: roxmltree::Node<'_, '_>, tag: &str) -> Result<Mani
                 name: full_name,
                 disk_path,
                 inner_dcx,
+                original: None,
             });
         }
     }
@@ -626,6 +670,7 @@ fn parse_foreign_tpf(root: roxmltree::Node<'_, '_>) -> Result<Manifest> {
                 mipmaps: None, // filled from DDS header when repacking
                 flags1,
                 float_struct,
+                original: None,
             });
         }
     }

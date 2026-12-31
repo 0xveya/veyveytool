@@ -313,6 +313,137 @@ fn opens_tpf_to_png_and_repacks_edited_png() {
         veyveytool_textures::decode_dds("hero_a", &tpf.textures[0].data, u32::MAX).unwrap();
     assert_eq!((decoded.width, decoded.height), (2, 2));
     assert_eq!(&decoded.rgba[0..4], &[255, 0, 0, 255]);
+    assert_eq!(
+        fs::read(packed_dir.join("icons.tpf")).unwrap(),
+        sample_tpf(),
+        "nothing was edited"
+    );
+
+    let green = [0u8, 255, 0, 255].repeat(8);
+    fs::write(
+        unpacked.join("hero_a.png"),
+        open::encode_png(4, 2, &green).unwrap(),
+    )
+    .unwrap();
+    pack_path(
+        &unpacked,
+        &PackOptions {
+            output: Some(packed_dir.clone()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let tpf = veyveytool_textures::read_tpf_full(&fs::read(packed_dir.join("icons.tpf")).unwrap())
+        .unwrap();
+    let edited = &tpf.textures[0];
+    assert_eq!(edited.mipmaps, 3, "4x2, 2x1 and 1x1");
+    assert_eq!(edited.data.len(), 148 + (8 + 2 + 1) * 4);
+    let decoded = veyveytool_textures::decode_dds("hero_a", &edited.data, u32::MAX).unwrap();
+    assert_eq!(decoded.rgba, green);
+}
+
+fn binder_of(files: &[(&str, &[u8])]) -> Vec<u8> {
+    write_full(&Binder {
+        meta: BinderMeta {
+            kind: BinderKind::Bnd3,
+            version: "07D7R6".into(),
+            raw_format: 0x74,
+            big_endian: false,
+            bit_big_endian: false,
+            unicode: false,
+            flag1: false,
+            flag2: false,
+            extended: 0,
+            unk0f: 0,
+            unk18: 0,
+            data_alignment: 16,
+        },
+        entries: files
+            .iter()
+            .enumerate()
+            .map(|(i, (name, data))| BinderEntryFull {
+                id: i as i32,
+                name: (*name).into(),
+                flags: 0x40,
+                data: data.to_vec(),
+                uncompressed_size: Some(data.len() as u64),
+            })
+            .collect(),
+    })
+    .unwrap()
+}
+
+#[test]
+fn a_file_that_cant_be_converted_stays_in_the_binder() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("a.luabnd");
+    let dds = sample_dds();
+    let bytes = binder_of(&[
+        ("broken.lua", b"\x1bLua\x50 no script"),
+        ("broken.esd", b"fSSL no state machine"),
+        ("broken.dds", b"DDS no picture"),
+        ("good.dds", &dds),
+    ]);
+    fs::write(&src, &bytes).unwrap();
+    let out = dir.path().join("out");
+    let options = OpenOptions {
+        textures: TextureFormat::Png,
+        scripts: ScriptFormat::Lua,
+        ..Default::default()
+    };
+    let report = open_file(&src, &out, &options).unwrap();
+    assert_eq!(report.errors.len(), 3, "{:?}", report.errors);
+    let packed = dir.path().join("packed");
+    let pack = PackOptions {
+        output: Some(packed.clone()),
+        ..Default::default()
+    };
+    pack_path(&out.join("a-luabnd"), &pack).unwrap();
+    assert_eq!(fs::read(packed.join("a.luabnd")).unwrap(), bytes);
+}
+
+#[test]
+fn a_manifest_only_reaches_into_its_own_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("icons.tpf");
+    fs::write(&src, sample_tpf()).unwrap();
+    open_file(&src, &dir.path().join("out"), &OpenOptions::default()).unwrap();
+    let folder = dir.path().join("out/icons-tpf");
+    let manifest = folder.join(manifest::NATIVE_MANIFEST);
+    let text = fs::read_to_string(&manifest).unwrap();
+    for (from, to) in [
+        ("icons.tpf", "../icons.tpf"),
+        ("icons.tpf", "..\\\\icons.tpf"),
+        ("icons.tpf", "/tmp/icons.tpf"),
+        ("icons.tpf", "C:icons.tpf"),
+        ("icons.tpf", ".."),
+        ("hero_a.dds", "../../icons.tpf"),
+        ("hero_a.dds", "/etc/hostname"),
+    ] {
+        fs::write(&manifest, text.replace(from, to)).unwrap();
+        let error = pack_path(&folder, &PackOptions::default()).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("leads out"),
+            "{to}: {error:#}"
+        );
+    }
+    assert_eq!(fs::read(&src).unwrap(), sample_tpf());
+}
+
+#[test]
+fn names_can_be_written_on_windows_too() {
+    for (name, written) in [
+        ("N:\\FRPG\\data\\a?.dds", "FRPG/data/a_.dds"),
+        ("..\\..\\chr\\aux.tpf", "chr/_aux.tpf"),
+        ("com1", "_com1"),
+        ("end.", "end._"),
+        ("common.lua", "common.lua"),
+    ] {
+        assert_eq!(
+            open::safe_binder_rel(name, 0, 0),
+            std::path::Path::new(written)
+        );
+    }
 }
 
 #[test]

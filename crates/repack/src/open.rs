@@ -4,7 +4,7 @@ use crate::browse::detect_regulation_layout;
 use crate::kind::{FileKind, classify_path, strip_dcx};
 use crate::manifest::{
     BinderEntryJson, BinderMetaJson, DcxMeta, FloatStructJson, Manifest, NATIVE_MANIFEST,
-    TpfEntryJson, sibling_bdt_name,
+    ORIGINALS, Original, TpfEntryJson, digest, sibling_bdt_name,
 };
 use anyhow::{Context, Result, bail, ensure};
 use rayon::prelude::*;
@@ -258,16 +258,36 @@ pub(crate) fn safe_binder_rel(raw: &str, fallback_id: i32, index: usize) -> Path
     let mut out = PathBuf::new();
     for comp in Path::new(&replaced).components() {
         if let Component::Normal(part) = comp {
-            let clean = part.to_string_lossy().replace(':', "_");
-            if !clean.is_empty() {
-                out.push(clean);
-            }
+            out.push(writable(&part.to_string_lossy()));
         }
     }
     if out.as_os_str().is_empty() {
         out.push(format!("{fallback_id}_{index}.bin"));
     }
     out
+}
+
+/// A name that can be written on Windows and Linux.
+fn writable(name: &str) -> String {
+    let mut clean = name.replace(
+        |c: char| c.is_control() || matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*'),
+        "_",
+    );
+    if clean.ends_with(['.', ' ']) {
+        clean.push('_');
+    }
+    let stem = clean.split('.').next().unwrap_or_default();
+    let device = ["con", "prn", "aux", "nul"]
+        .iter()
+        .any(|d| stem.eq_ignore_ascii_case(d))
+        || (stem.len() == 4
+            && stem.is_ascii()
+            && (stem[..3].eq_ignore_ascii_case("com") || stem[..3].eq_ignore_ascii_case("lpt"))
+            && stem.as_bytes()[3].is_ascii_digit());
+    if device {
+        clean.insert(0, '_');
+    }
+    clean
 }
 
 fn dedup_rel(used: &mut FxHashSet<String>, rel: PathBuf) -> PathBuf {
@@ -530,10 +550,10 @@ fn open_bytes_inner(
 
     // 7. Standalone Lua 5.0 / ESD script
     if options.scripts == ScriptFormat::Lua {
-        if raw.starts_with(b"\x1bLua\x50") {
+        if is_lua(&raw) {
             return open_lua_leaf(plain_name, &raw, &root, options);
         }
-        if raw.starts_with(b"fSSL") || raw.starts_with(b"fsSL") {
+        if is_esd(&raw) {
             return open_esd_leaf(plain_name, &raw, &root, options);
         }
     }
@@ -621,6 +641,7 @@ fn open_binder(
                         name: entry.name,
                         disk_path: rel.to_string_lossy().replace('\\', "/"),
                         inner_dcx: None,
+                        original: None,
                     },
                     OpenReport {
                         cancelled: true,
@@ -644,7 +665,7 @@ fn open_binder(
                 .unwrap_or("entry.bin");
             let kind = classify_path(entry_file_name);
             let parent_dir = folder_canon.join(rel.parent().unwrap_or(Path::new("")));
-            let (disk_rel, sub_rep) = write_binder_entry(
+            let (disk_rel, original, sub_rep) = write_binder_entry(
                 &folder_canon,
                 &parent_dir,
                 &rel,
@@ -660,6 +681,7 @@ fn open_binder(
                     name: entry.name,
                     disk_path: disk_rel.to_string_lossy().replace('\\', "/"),
                     inner_dcx: inner_dcx.as_ref().map(DcxMeta::from),
+                    original,
                 },
                 sub_rep,
             ))
@@ -688,6 +710,11 @@ fn open_binder(
             }
             Err(e) => report.errors.push(format!("{e:#}")),
         }
+    }
+    if report.cancelled || manifest_entries.len() < total_entries {
+        // Packing a folder that lacks files would lose them in the game.
+        remove_manifest(&folder_canon);
+        return Ok(report);
     }
 
     let manifest = match regulation {
@@ -722,6 +749,53 @@ fn open_binder(
     Ok(report)
 }
 
+fn remove_manifest(folder: &Path) {
+    let _ = fs::remove_file(folder.join(NATIVE_MANIFEST));
+}
+
+/// Writes a converted file and keeps the one it was made from.
+fn write_converted(
+    folder: &Path,
+    target: &Path,
+    converted: &[u8],
+    rel: &Path,
+    raw: &[u8],
+    replace: bool,
+) -> Result<(Original, u64)> {
+    let kept = Path::new(ORIGINALS).join(rel);
+    let mut bytes = write_atomic_in(folder, &folder.join(target), converted, replace)?;
+    bytes += write_atomic_in(folder, &folder.join(&kept), raw, replace)?;
+    let original = Original {
+        path: kept.to_string_lossy().replace('\\', "/"),
+        converted: digest(converted),
+    };
+    Ok((original, bytes))
+}
+
+fn lua_text(raw: &[u8]) -> Result<String> {
+    Ok(veyveytool_luadec::lua::read(raw)?.whole().text)
+}
+
+fn esd_text(raw: &[u8]) -> Result<String> {
+    let esd = veyveytool_esd::parse(raw)?;
+    Ok(veyveytool_statecode::Code::new(&esd).whole().text)
+}
+
+fn dds_to_png(name: &str, dds: &[u8]) -> Result<Vec<u8>> {
+    let decoded = decode_dds(name, dds, u32::MAX)?;
+    encode_png(decoded.width, decoded.height, &decoded.rgba)
+}
+
+fn is_lua(raw: &[u8]) -> bool {
+    raw.starts_with(b"\x1bLua\x50")
+}
+
+fn is_esd(raw: &[u8]) -> bool {
+    raw.starts_with(b"fSSL") || raw.starts_with(b"fsSL")
+}
+
+type Written = (PathBuf, Option<Original>, OpenReport);
+
 fn write_binder_entry(
     folder_root: &Path,
     parent_dir: &Path,
@@ -730,77 +804,107 @@ fn write_binder_entry(
     payload: &[u8],
     kind: FileKind,
     options: &OpenOptions,
-) -> Result<(PathBuf, OpenReport)> {
-    let want_convert = options.matches_kind(kind);
+) -> Result<Written> {
+    let mut errors = Vec::new();
+    if options.recursive && options.matches_kind(kind) {
+        match open_binder_entry(folder_root, parent_dir, rel, entry_name, payload, options) {
+            Ok(Some(written)) => return Ok(written),
+            Ok(None) => {}
+            // Kept as it is, so that nothing is missing when it's packed again.
+            Err(e) => errors.push(format!("{}: {e:#}", rel.display())),
+        }
+    }
+    let target = folder_root.join(rel);
+    let bytes = write_in_ready_dir(&target, payload, options.replace)?;
+    Ok((
+        rel.to_path_buf(),
+        None,
+        OpenReport {
+            written: 1,
+            bytes,
+            errors,
+            ..Default::default()
+        },
+    ))
+}
+
+/// Opens or converts a file of a binder. `None` if it's written as it is.
+fn open_binder_entry(
+    folder_root: &Path,
+    parent_dir: &Path,
+    rel: &Path,
+    entry_name: &str,
+    payload: &[u8],
+    options: &OpenOptions,
+) -> Result<Option<Written>> {
     let plain = strip_dcx(entry_name);
     let ext = plain
         .rsplit_once('.')
         .map_or("", |(_, e)| e)
         .to_ascii_lowercase();
-
-    if options.recursive && want_convert {
-        let peek = dcx::decompress_cow(payload).unwrap_or(std::borrow::Cow::Borrowed(payload));
-        if peek.starts_with(b"BND3") || peek.starts_with(b"BND4") {
-            let sub = open_bytes(entry_name, payload, None, parent_dir, options)?;
-            let sub_folder = rel
-                .parent()
-                .unwrap_or(Path::new(""))
-                .join(unpacked_folder_name(entry_name));
-            return Ok((sub_folder, sub));
-        }
-        if peek.starts_with(b"TPF\0") {
-            let dcx_hdr = dcx::inspect(payload)?;
-            let sub = open_tpf(entry_name, dcx_hdr, &peek, parent_dir, options)?;
-            let sub_folder = rel
-                .parent()
-                .unwrap_or(Path::new(""))
-                .join(unpacked_folder_name(entry_name));
-            return Ok((sub_folder, sub));
-        }
-        if peek.starts_with(b"DDS ") && options.textures == TextureFormat::Png {
-            let sub = open_dds_leaf(plain, &peek, parent_dir, options)?;
-            let out_rel = rel.with_extension("png");
-            return Ok((out_rel, sub));
-        }
-        if ext == "fmg" && options.text == TextFormat::Json {
-            let dcx_hdr = dcx::inspect(payload)?;
-            let sub = open_fmg_leaf(plain, dcx_hdr, &peek, parent_dir, options)?;
-            let out_rel = rel.with_file_name(plain).with_added_extension("json");
-            return Ok((out_rel, sub));
-        }
-        if ext == "param" && options.params != ParamFormat::Raw {
-            let sub = open_param_leaf(plain, &peek, parent_dir, options)?;
-            let suffix = match options.params {
-                ParamFormat::Csv => "csv",
-                ParamFormat::Toml => "toml",
-                ParamFormat::Raw => unreachable!(),
-            };
-            let out_rel = rel.with_file_name(plain).with_added_extension(suffix);
-            return Ok((out_rel, sub));
-        }
-        if options.scripts == ScriptFormat::Lua && peek.starts_with(b"\x1bLua\x50") {
-            let sub = open_lua_leaf(plain, &peek, parent_dir, options)?;
-            return Ok((rel.with_file_name(plain), sub));
-        }
-        if options.scripts == ScriptFormat::Lua
-            && (peek.starts_with(b"fSSL") || peek.starts_with(b"fsSL"))
-        {
-            let sub = open_esd_leaf(plain, &peek, parent_dir, options)?;
-            let out_rel = rel.with_file_name(plain).with_added_extension("lua");
-            return Ok((out_rel, sub));
-        }
+    let peek = dcx::decompress_cow(payload)?;
+    let folder = || {
+        rel.parent()
+            .unwrap_or(Path::new(""))
+            .join(unpacked_folder_name(entry_name))
+    };
+    if peek.starts_with(b"BND3") || peek.starts_with(b"BND4") {
+        let sub = open_bytes(entry_name, payload, None, parent_dir, options)?;
+        return Ok(Some((folder(), None, sub)));
     }
-
-    let target = folder_root.join(rel);
-    let bytes = write_in_ready_dir(&target, payload, options.replace)?;
-    Ok((
-        rel.to_path_buf(),
-        OpenReport {
-            written: 1,
-            bytes,
-            ..Default::default()
-        },
-    ))
+    if peek.starts_with(b"TPF\0") {
+        let dcx_hdr = dcx::inspect(payload)?;
+        let sub = open_tpf(entry_name, dcx_hdr, &peek, parent_dir, options)?;
+        return Ok(Some((folder(), None, sub)));
+    }
+    if ext == "fmg" && options.text == TextFormat::Json {
+        let dcx_hdr = dcx::inspect(payload)?;
+        let sub = open_fmg_leaf(plain, dcx_hdr, &peek, parent_dir, options)?;
+        let out = rel.with_file_name(plain).with_added_extension("json");
+        return Ok(Some((out, None, sub)));
+    }
+    if ext == "param" && options.params != ParamFormat::Raw {
+        let sub = open_param_leaf(plain, &peek, parent_dir, options)?;
+        let suffix = match options.params {
+            ParamFormat::Csv => "csv",
+            ParamFormat::Toml => "toml",
+            ParamFormat::Raw => unreachable!(),
+        };
+        let out = rel.with_file_name(plain).with_added_extension(suffix);
+        return Ok(Some((out, None, sub)));
+    }
+    let scripts = options.scripts == ScriptFormat::Lua;
+    let (target, converted) = if peek.starts_with(b"DDS ") && options.textures == TextureFormat::Png
+    {
+        (
+            rel.with_file_name(plain).with_extension("png"),
+            dds_to_png(plain, &peek)?,
+        )
+    } else if scripts && is_lua(&peek) {
+        (rel.with_file_name(plain), lua_text(&peek)?.into_bytes())
+    } else if scripts && is_esd(&peek) {
+        (
+            rel.with_file_name(plain).with_added_extension("lua"),
+            esd_text(&peek)?.into_bytes(),
+        )
+    } else {
+        return Ok(None);
+    };
+    let (original, bytes) = write_converted(
+        folder_root,
+        &target,
+        &converted,
+        rel,
+        payload,
+        options.replace,
+    )?;
+    let report = OpenReport {
+        opened: 1,
+        written: 1,
+        bytes,
+        ..Default::default()
+    };
+    Ok(Some((target, Some(original), report)))
 }
 
 fn open_tpf(
@@ -857,15 +961,33 @@ fn open_tpf(
     }
 
     let count = planned.len();
-    let extract_tex = |(tex, rel): (veyveytool_textures::TpfTextureSlice<'_>, PathBuf)| -> Result<(TpfEntryJson, u64)> {
-        let target = folder_canon.join(&rel);
-        let written = match options.textures {
-            TextureFormat::Dds => write_in_ready_dir(&target, tex.data, options.replace)?,
-            TextureFormat::Png => {
-                let decoded = decode_dds(&tex.name, tex.data, u32::MAX)?;
-                let png = encode_png(decoded.width, decoded.height, &decoded.rgba)?;
-                write_in_ready_dir(&target, &png, options.replace)?
+    let extract_tex = |(tex, rel): (veyveytool_textures::TpfTextureSlice<'_>, PathBuf)| -> Result<(TpfEntryJson, u64, Option<String>)> {
+        let raw = |rel: &Path| write_in_ready_dir(&folder_canon.join(rel), tex.data, options.replace);
+        let (rel, original, written, error) = match options.textures {
+            TextureFormat::Dds => {
+                let written = raw(&rel)?;
+                (rel, None, written, None)
             }
+            TextureFormat::Png => match dds_to_png(&tex.name, tex.data) {
+                Ok(png) => {
+                    let dds = rel.with_extension("dds");
+                    let (original, written) = write_converted(
+                        &folder_canon,
+                        &rel,
+                        &png,
+                        &dds,
+                        tex.data,
+                        options.replace,
+                    )?;
+                    (rel, Some(original), written, None)
+                }
+                Err(e) => {
+                    let error = format!("{}: {e:#}", rel.display());
+                    let dds = rel.with_extension("dds");
+                    let written = raw(&dds)?;
+                    (dds, None, written, Some(error))
+                }
+            },
         };
         Ok((
             TpfEntryJson {
@@ -876,12 +998,14 @@ fn open_tpf(
                 mipmaps: Some(tex.mipmaps),
                 flags1: tex.flags1,
                 float_struct: tex.float_struct.as_ref().map(FloatStructJson::from),
+                original,
             },
             written,
+            error,
         ))
     };
 
-    let results: Vec<Result<(TpfEntryJson, u64)>> = if count > 1 {
+    let results: Vec<Result<(TpfEntryJson, u64, Option<String>)>> = if count > 1 {
         planned.into_par_iter().map(extract_tex).collect()
     } else {
         planned.into_iter().map(extract_tex).collect()
@@ -895,13 +1019,18 @@ fn open_tpf(
     };
     for res in results {
         match res {
-            Ok((entry, n)) => {
+            Ok((entry, n, error)) => {
                 manifest_textures.push(entry);
+                report.errors.extend(error);
                 report.written += 1;
                 report.bytes += n;
             }
             Err(e) => report.errors.push(format!("{e:#}")),
         }
+    }
+    if manifest_textures.len() < count {
+        remove_manifest(&folder_canon);
+        return Ok(report);
     }
 
     let manifest = Manifest::Tpf {
@@ -928,9 +1057,7 @@ fn open_dds_leaf(name: &str, dds: &[u8], root: &Path, options: &OpenOptions) -> 
     let root = root.canonicalize()?;
     let rel = safe_binder_rel(strip_dcx(name), 0, 0);
     let (target, data) = if options.textures == TextureFormat::Png {
-        let decoded = decode_dds(name, dds, u32::MAX)?;
-        let png = encode_png(decoded.width, decoded.height, &decoded.rgba)?;
-        (root.join(rel.with_extension("png")), png)
+        (root.join(rel.with_extension("png")), dds_to_png(name, dds)?)
     } else {
         (root.join(rel), dds.to_vec())
     };
@@ -1014,8 +1141,7 @@ fn open_param_leaf(
 fn open_lua_leaf(name: &str, raw: &[u8], root: &Path, options: &OpenOptions) -> Result<OpenReport> {
     fs::create_dir_all(root)?;
     let root = root.canonicalize()?;
-    let script = veyveytool_luadec::lua::read(raw)?;
-    let text = script.whole().text;
+    let text = lua_text(raw)?;
     let rel = safe_binder_rel(name, 0, 0);
     let target = root.join(rel);
     let bytes = write_atomic_in(&root, &target, text.as_bytes(), options.replace)?;
@@ -1031,8 +1157,7 @@ fn open_lua_leaf(name: &str, raw: &[u8], root: &Path, options: &OpenOptions) -> 
 fn open_esd_leaf(name: &str, raw: &[u8], root: &Path, options: &OpenOptions) -> Result<OpenReport> {
     fs::create_dir_all(root)?;
     let root = root.canonicalize()?;
-    let esd = veyveytool_esd::parse(raw)?;
-    let text = veyveytool_statecode::Code::new(&esd).whole().text;
+    let text = esd_text(raw)?;
     let rel = safe_binder_rel(name, 0, 0).with_added_extension("lua");
     let target = root.join(rel);
     let bytes = write_atomic_in(&root, &target, text.as_bytes(), options.replace)?;
@@ -1055,13 +1180,13 @@ fn open_dcx_leaf(
     let folder = root.join(unpacked_folder_name(name));
     ensure_dir_in(root, &folder)?;
     let folder_canon = folder.canonicalize()?;
-    let inner_name = strip_dcx(name).to_owned();
-    let target = folder_canon.join(safe_binder_rel(&inner_name, 0, 0));
+    let inner = safe_binder_rel(strip_dcx(name), 0, 0);
+    let target = folder_canon.join(&inner);
     let mut bytes = write_atomic_in(&folder_canon, &target, raw, options.replace)?;
     let manifest = Manifest::Dcx {
         filename: name.to_owned(),
         dcx: DcxMeta::from(&hdr),
-        inner_filename: inner_name,
+        inner_filename: inner.to_string_lossy().replace('\\', "/"),
     };
     let m_bytes = serde_json::to_vec_pretty(&manifest)?;
     bytes += write_atomic_in(
