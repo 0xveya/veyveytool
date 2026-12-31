@@ -8,7 +8,7 @@ use std::time::Duration;
 use veyveytool_core::{
     launch::LaunchGame,
     mods,
-    textures::{Change, Library, Target},
+    textures::{Change, Library, Modded, OfMods, Target},
 };
 use worker::{Event, Job};
 
@@ -18,6 +18,11 @@ pub(super) struct Swaps {
     jobs: Option<mpsc::Sender<Job>>,
     closed: Arc<AtomicBool>,
     library: Library,
+    mods: OfMods,
+    /// The mods whose textures are shown.
+    unfolded: BTreeSet<usize>,
+    /// The mods are looked through.
+    looking: bool,
     images: HashMap<String, Arc<RenderImage>>,
     view: Option<View>,
     /// The dropped picture until its texture is found.
@@ -36,6 +41,13 @@ enum View {
     /// What was replaced last.
     Result,
     List,
+}
+
+/// Up to this many textures of a mod are shown without a click.
+const UNFOLDED: usize = 12;
+
+fn of_mod(mods: &OfMods, of: usize) -> impl Iterator<Item = &Modded> {
+    mods.textures.iter().filter(move |texture| texture.of == of)
 }
 
 /// How many textures a search shows at once.
@@ -77,6 +89,14 @@ impl Swaps {
         match event {
             Event::Library(library) => {
                 self.library = library;
+            }
+            Event::Mods(mods) => {
+                self.looking = false;
+                if mods.names != self.mods.names {
+                    let few = |of: &usize| of_mod(&mods, *of).count() <= UNFOLDED;
+                    self.unfolded = (0..mods.names.len()).filter(few).collect();
+                }
+                self.mods = mods;
             }
             Event::Image(id, image) => {
                 self.images.insert(
@@ -139,6 +159,7 @@ impl Swaps {
             }
             Event::Error(message) => {
                 self.busy = false;
+                self.looking = false;
                 self.message = message;
                 self.error = true;
             }
@@ -151,7 +172,7 @@ impl Swaps {
     }
 
     fn send(&mut self, job: Job, cx: &mut Context<Desktop>) {
-        let busy = !matches!(job, Job::Search(..) | Job::Cancel);
+        let busy = !matches!(job, Job::Search(..) | Job::Cancel | Job::Mods);
         if self
             .jobs
             .as_ref()
@@ -280,8 +301,10 @@ impl Desktop {
     /// The replaced textures of the game Unpack shows.
     pub(super) fn open_textures(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.init_swaps(window, cx);
-        self.unpack.swaps.view = Some(View::List);
-        cx.notify();
+        let state = &mut self.unpack.swaps;
+        state.view = Some(View::List);
+        state.looking = true;
+        state.send(Job::Mods, cx);
     }
 
     /// Show Unpack with the folder of `game`.

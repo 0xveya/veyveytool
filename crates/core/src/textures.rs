@@ -47,3 +47,30 @@ pub fn apply(game: LaunchGame, files: &GameFiles, changes: Vec<Change>) -> Resul
     let set = mods::pick(&mods::load()?, game, None)?;
     store(game)?.apply(files, &roots(set.as_ref()), changes)
 }
+
+/// What the chosen mods of `game` replace, with the name of each mod.
+pub fn of_mods(
+    game: LaunchGame,
+    files: &GameFiles,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<OfMods> {
+    let set = mods::pick(&mods::load()?, game, None)?;
+    let entries = set.iter().flat_map(|set| set.enabled_asset_dirs());
+    let names = entries.map(|entry| entry.name.clone()).collect();
+    let roots = roots(set.as_ref());
+    let textures = modded(files, &roots, &cache(game)?, cancel)?;
+    Ok(OfMods {
+        names,
+        roots,
+        textures,
+    })
+}
+
+/// The textures that mods replace.
+#[derive(Clone, Debug, Default)]
+pub struct OfMods {
+    /// The mods, as [`Modded::of`] counts them.
+    pub names: Vec<String>,
+    pub roots: Vec<PathBuf>,
+    pub textures: Vec<Modded>,
+}

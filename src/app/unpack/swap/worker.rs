@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 use veyveytool_core::textures::{
-    self, Batch, Change, GameFiles, Library, Replacement, Store, Target,
+    self, Batch, Change, GameFiles, Library, Modded, OfMods, Replacement, Store, Target,
 };
 
 pub(super) enum Job {
@@ -23,6 +23,10 @@ pub(super) enum Job {
     Choose(Option<Vec<Target>>),
     Search(String, usize),
     EditOriginal(ContainerKey),
+    /// The picture of a mod, for one on top of it.
+    EditModded(Modded),
+    /// Look at the mods again.
+    Mods,
     Edit(Replacement),
     Change(Change),
     Undo,
@@ -32,6 +36,7 @@ pub(super) enum Job {
 
 pub(super) enum Event {
     Library(Library),
+    Mods(OfMods),
     Image(String, RgbaImage),
     Progress(usize, usize),
     Choices {
@@ -81,6 +86,10 @@ struct Worker {
     previews: HashSet<String>,
     watching: HashMap<PathBuf, Watch>,
     scan: Option<Receiver<Result<Batch>>>,
+    look: Option<Receiver<Result<OfMods>>>,
+    mods: Vec<PathBuf>,
+    /// Pictures of mods that are still to be read, and whether from the mod.
+    unseen: VecDeque<(Target, bool)>,
     cancel: Arc<AtomicBool>,
     complete: bool,
 }
@@ -126,6 +135,9 @@ fn start(
         previews: HashSet::new(),
         watching: HashMap::new(),
         scan: None,
+        look: None,
+        mods: Vec::new(),
+        unseen: VecDeque::new(),
         cancel: Arc::default(),
         complete: false,
     };
@@ -135,13 +147,22 @@ fn start(
     }
     let mut last = Instant::now();
     while !closed.load(Ordering::Relaxed) {
-        let wait = if worker.scan.is_some() { 25 } else { 400 };
+        let wait = if !worker.unseen.is_empty() {
+            0
+        } else if worker.scan.is_some() || worker.look.is_some() {
+            25
+        } else {
+            400
+        };
         match requests.recv_timeout(Duration::from_millis(wait)) {
             Ok(job) => worker.handle(job),
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Err(mpsc::RecvTimeoutError::Timeout) => (),
         }
         if let Err(e) = worker.batches() {
+            worker.error(e);
+        }
+        if let Err(e) = worker.looked() {
             worker.error(e);
         }
         if last.elapsed() >= Duration::from_millis(750) {
@@ -234,8 +255,23 @@ impl Worker {
             }
             Job::EditOriginal(key) => {
                 let target = self.target(key)?;
-                let pixels = textures::original(&self.files, &target, u32::MAX)?;
+                let pixels = textures::original(&self.files, &[], &target, u32::MAX)?;
                 self.editor(vec![target], pixels)?;
+            }
+            Job::EditModded(texture) => {
+                let target = texture.after.first().context("Texture missing")?;
+                self.before([target].into_iter(), &self.mods.clone());
+                let pixels = textures::original(&self.files, &self.mods, target, u32::MAX)?;
+                self.editor(texture.after, pixels)?;
+            }
+            Job::Mods => {
+                let (tx, rx) = mpsc::channel();
+                let (game, files) = (self.game, self.files.clone());
+                self.look = Some(rx);
+                std::thread::spawn(move || {
+                    let found = textures::of_mods(game, &files, &AtomicBool::new(false));
+                    let _ = tx.send(found);
+                });
             }
             Job::Edit(item) => self.editor(item.targets.clone(), self.saved(&item)?)?,
             Job::Change(change) => {
@@ -321,6 +357,31 @@ impl Worker {
         }
         if resolve && let Some((query, offset)) = self.searching.clone() {
             self.search(&query, offset)?;
+        }
+        Ok(())
+    }
+
+    /// Shows what the mods replace, and one more of their pictures.
+    fn looked(&mut self) -> Result<()> {
+        if let Some(found) = self.look.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.look = None;
+            let found = found?;
+            self.mods.clone_from(&found.roots);
+            self.unseen = (found.textures.iter())
+                .flat_map(|texture| {
+                    let before = texture.before.iter().map(|t| (t.clone(), false));
+                    before.chain(texture.after.first().map(|t| (t.clone(), true)))
+                })
+                .collect();
+            self.send(Event::Mods(found));
+        }
+        if let Some((target, is_modded)) = self.unseen.pop_front() {
+            let mods = if is_modded {
+                self.mods.clone()
+            } else {
+                Vec::new()
+            };
+            self.before([&target].into_iter(), &mods);
         }
         Ok(())
     }
@@ -446,12 +507,12 @@ impl Worker {
         {
             self.send(Event::Image(key, bgra(small(pixels))));
         }
-        self.before(groups.iter().filter_map(|g| g.first()));
+        self.before(groups.iter().filter_map(|g| g.first()), &[]);
         Ok(())
     }
 
-    /// Small pictures of the originals, kept beside the index.
-    fn before<'a>(&mut self, targets: impl Iterator<Item = &'a Target>) {
+    /// Small pictures of the originals or of `mods`, kept beside the index.
+    fn before<'a>(&mut self, targets: impl Iterator<Item = &'a Target>, mods: &[PathBuf]) {
         let cached = |t: &Target| {
             let dir = textures::cache(self.game).ok()?;
             Some(dir.join(format!("{}-{SIDE}.png", t.content)))
@@ -467,7 +528,7 @@ impl Worker {
                 None => missing.push(target),
             }
         }
-        textures::originals(&self.files, &missing, SIDE, |target, pixels| {
+        textures::originals(&self.files, mods, &missing, SIDE, |target, pixels| {
             let Ok(pixels) = pixels.map(small) else {
                 return;
             };
@@ -492,7 +553,7 @@ impl Worker {
     fn refresh(&mut self) {
         self.send(Event::Library(self.library.clone()));
         let items = self.library.items.clone();
-        self.before(items.iter().filter_map(|r| r.targets.first()));
+        self.before(items.iter().filter_map(|r| r.targets.first()), &[]);
         for item in &items {
             if self.previews.insert(item.picture.clone())
                 && let Ok(pixels) = self.saved(item)
