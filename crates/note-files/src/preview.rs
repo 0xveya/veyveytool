@@ -14,12 +14,28 @@ pub enum Object {
 pub struct Preview {
     pub markdown: String,
     objects: Vec<(usize, Object)>,
+    // Matching positions after each replacement (preview byte, original byte).
+    resumes: Vec<(usize, usize)>,
 }
 
 impl Preview {
     pub fn object(&self, at: usize) -> Option<&Object> {
         let i = self.objects.binary_search_by_key(&at, |o| o.0).ok()?;
         Some(&self.objects[i].1)
+    }
+
+    /// Map a Markdown task marker back through shorter links and extra blank lines.
+    pub fn task(&self, source: &str, marker: Range<usize>, checked: bool) -> Option<usize> {
+        if marker.len() != 3 {
+            return None;
+        }
+        let i = self.resumes.partition_point(|(at, _)| *at <= marker.start);
+        let (at, original) = self.resumes[..i].last().copied().unwrap_or_default();
+        let start = original.checked_add(marker.start - at)?;
+        match (source.get(start..start.checked_add(3)?)?, checked) {
+            ("[ ]", true) | ("[x]" | "[X]", false) => Some(start + 1),
+            _ => None,
+        }
     }
 
     fn push(&mut self, object: Object) {
@@ -83,11 +99,13 @@ pub fn prepare(source: &str) -> Preview {
             ));
             out.markdown.push('\n');
             rest = end;
+            out.resumes.push((out.markdown.len(), rest));
         } else {
             for (range, link) in line {
                 out.markdown.push_str(&source[rest..range.start]);
                 out.push(Object::Chip((*link).into()));
                 rest = range.end;
+                out.resumes.push((out.markdown.len(), rest));
             }
         }
         links = next;
@@ -150,6 +168,24 @@ mod tests {
         std::fs::create_dir(&media).unwrap();
         std::os::unix::fs::symlink(outside, media.join("img-a.png")).unwrap();
         assert!(image_bytes(&media, "img-a.png").is_err());
+    }
+
+    #[test]
+    fn task_offsets_survive_cards_unicode_and_duplicate_items() {
+        let text = "[[DS2: Majula]] [[run:Any%]]\n- [ ] é [[run:Any%]]\n- [ ] é [[run:Any%]]\n  - [X] Done";
+        let p = prepare(text);
+        let checked = p.markdown.rfind("[X]").unwrap();
+        let blank = p.markdown.rfind("[ ]").unwrap();
+        assert_eq!(
+            p.task(text, blank..blank + 3, true),
+            Some(text.rfind("[ ]").unwrap() + 1)
+        );
+        assert_eq!(
+            p.task(text, checked..checked + 3, false),
+            Some(text.rfind("[X]").unwrap() + 1)
+        );
+        assert!(p.task(text, checked..checked + 3, true).is_none());
+        assert!(p.task("changed", blank..blank + 3, true).is_none());
     }
 
     #[test]

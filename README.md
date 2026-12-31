@@ -235,7 +235,8 @@ In Read and Live, put links such as `[[attack:3000]] [[video:1@1:23]]` on
 their own line for cards. In a sentence, click a link to open it. Pictures
 come from the app’s notes media folder. Drag attacks, places, saves or files
 into the editor to insert a link at the caret. Dropped pictures are copied
-into the media folder. Videos play from their original location.
+into the media folder. Videos play from their original location. Click a
+`- [ ]` or `- [x]` checkbox in Read or Live to update the Markdown.
 
 A `.md` holds the notes in one file. A `.veynote` is a zip with the same
 Markdown and its pictures. Unzip it to open the folder in Obsidian.

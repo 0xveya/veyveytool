@@ -44,6 +44,8 @@ struct Editor {
     /// The text as it was when its links were read.
     text: SharedString,
     videos: HashMap<usize, Option<String>>,
+    read_focus: FocusHandle,
+    toggles: Vec<render::Toggle>,
     document: Option<render::Document>,
     vim: Vim,
     cursor: usize,
@@ -74,6 +76,8 @@ impl Editor {
             about,
             text,
             videos: HashMap::new(),
+            read_focus: cx.focus_handle(),
+            toggles: Vec::new(),
             document: None,
             vim,
             cursor: 0,
@@ -420,6 +424,9 @@ impl Desktop {
             .or_insert_with(|| Editor::new(state, about.clone(), keys.vim(), cx));
         let text = state.read(cx).value();
         let is_edited = editor.about == about && editor.text != text;
+        if self.persistence.note_mode != saver::NoteMode::Read || editor.about != about {
+            editor.toggles.clear();
+        }
         editor.text = text;
         editor.about = about;
         editor.linkable = linkable;

@@ -13,6 +13,7 @@ since your build.
   from imported notes appear alongside the text.
 - Drag an attack, map pin, save, picture or video to the spot you want in a
   note. Dropping Markdown, a folder or a `.veynote` still previews the import.
+- Tick and untick checkboxes in Read and Live. Undo a click with Ctrl+Z.
 
 ## 0.7.15 — 2026-12-31
 
