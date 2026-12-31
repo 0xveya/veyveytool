@@ -244,7 +244,10 @@ pub fn run(game: Game, pid: Option<u32>, name: &str, value: Option<String>) -> R
             || veyveytool_games::darksouls1::state::snapshot()?.ready,
         "Wait for loading/fade-in, or use a resident workspace for deferred All No Damage"
     );
-    operation()
+    operation()?;
+    #[cfg(feature = "overlay")]
+    crate::practice_status::leave(game);
+    Ok(())
 }
 
 /// SilkySouls' 23 global actions, using the same resident worker as the native UI.

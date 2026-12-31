@@ -36,6 +36,8 @@ pub mod note_settings;
 #[cfg(feature = "overlay")]
 pub mod overlay;
 pub mod own;
+#[cfg(feature = "overlay")]
+pub mod practice_status;
 pub mod presets;
 pub mod ready;
 pub mod route;

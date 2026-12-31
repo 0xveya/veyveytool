@@ -8362,9 +8362,9 @@ dependencies = [
  "veyveytool-runs",
  "veyveytool-saves",
  "veyveytool-simulation",
+ "veyveytool-status-code",
  "veyveytool-storage",
  "veyveytool-stream",
- "veyveytool-status-code",
  "veyveytool-theme",
  "veyveytool-thumbnails",
  "veyveytool-unpacker",
@@ -8482,6 +8482,7 @@ dependencies = [
  "veyveytool-panel",
  "veyveytool-runs",
  "veyveytool-saves",
+ "veyveytool-status-code",
  "veyveytool-storage",
  "veyveytool-theme",
  "veyveytool-workspaces",
@@ -9121,6 +9122,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "veyveytool-status-code"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "crc32fast",
+]
+
+[[package]]
 name = "veyveytool-storage"
 version = "0.1.0"
 dependencies = [
@@ -9175,14 +9184,6 @@ dependencies = [
  "rayon",
  "texture2ddecoder",
  "veyveytool-formats",
-]
-
-[[package]]
-name = "veyveytool-status-code"
-version = "0.1.0"
-dependencies = [
- "base64",
- "crc32fast",
 ]
 
 [[package]]

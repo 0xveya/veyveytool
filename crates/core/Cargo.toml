@@ -13,7 +13,11 @@ default = ["inspector"]
 # The boss/enemy inspector section (AI flowcharts, timelines, notes).
 inspector = []
 # `agent overlay`: load the in-game overlay DLL and draw test patterns.
-overlay = ["dep:veyveytool-overlay-host", "dep:veyveytool-panel"]
+overlay = [
+    "dep:veyveytool-overlay-host",
+    "dep:veyveytool-panel",
+    "dep:veyveytool-status-code",
+]
 # Also build and embed the overlay DLL (needs a Windows Rust target).
 overlay-bundle = ["overlay", "veyveytool-overlay-host/bundle-dll"]
 
@@ -50,6 +54,7 @@ veyveytool-workspaces = { path = "../workspaces" }
 toml = "1"
 veyveytool-overlay-host = { path = "../overlay-host", optional = true }
 veyveytool-panel = { path = "../panel", optional = true }
+veyveytool-status-code = { path = "../status-code", optional = true }
 
 [dev-dependencies]
 veyveytool-luadec = { path = "../luadec" }

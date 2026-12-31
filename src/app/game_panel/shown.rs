@@ -10,7 +10,7 @@ use veyveytool_core::{
     game_panel::{
         Along, Arrangement, Button, Event, GamePanel, Line, Page, Piece, Place, Row, Shown, Tone,
     },
-    groups, own,
+    groups, own, practice_status,
     route::game_id,
 };
 use veyveytool_hits::Tally;
@@ -417,19 +417,7 @@ impl Desktop {
     /// can't be left out.
     fn pieces(&self, game: Game, hud: &Hud, at: Option<(&Run, &Tally)>) -> Vec<Piece> {
         let (lines, footer) = self.practice_status(game);
-        // Only its code in the corner, unless all of it is wanted: that is where
-        // the games show nothing, above the souls.
-        let (at_right, at_bottom, lines) = if hud.list {
-            (16., 150., lines)
-        } else {
-            (4., 4., Vec::new())
-        };
-        let (x, y) = (Along::end(at_right), Along::end(at_bottom));
-        let on = Piece {
-            footer,
-            is_kept: true,
-            ..piece("What is on", x, y, lines)
-        };
+        let on = practice_status::piece(footer, lines, hud.list);
         let of_run = |is_shown: bool, lines: fn((&Run, &Tally)) -> Vec<Line>| {
             is_shown.then(|| at.map_or_else(Vec::new, lines))
         };

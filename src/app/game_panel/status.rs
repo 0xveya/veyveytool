@@ -3,6 +3,7 @@ use super::*;
 use veyveytool_core::{
     game_panel::Line,
     hits::Counting,
+    practice_status,
     workspace::{ControlPane, InspectorPane, TargetPanel},
 };
 use veyveytool_status_code::{Status, Visibility};
@@ -25,34 +26,6 @@ fn viewer(pane: Pane) -> Option<&'static str> {
         Pane::Map(_) => "Map",
         _ => return None,
     })
-}
-
-/// Whether a control changes how the game plays. Most switches for events are
-/// the story's own progress, the options for attaching aren't on yet, the
-/// hook that finds the target is always there, and rune arcs are the game's.
-fn counts(section: Section, key: &str) -> bool {
-    match section {
-        _ if matches!(key, "save-target-hook" | "rune-arc") => false,
-        Section::Player | Section::Target | Section::Utility => true,
-        Section::Events => matches!(
-            key,
-            "disable-events" | "rykard-no-mega" | "lion-phase-lock" | "lion-miniboss-phase-lock"
-        ),
-        _ => false,
-    }
-}
-
-fn active(key: &str, value: &str) -> bool {
-    match key {
-        "animation-speed" | "game-speed" | "target-speed" => {
-            value.parse::<f32>().is_ok_and(|v| v != 1.)
-        }
-        "collision-draw-mode" => value != "0",
-        "fps-cap" => value
-            .parse::<f32>()
-            .is_ok_and(|v| v > 0. && (v - 60.).abs() > 0.5),
-        _ => value == "On",
-    }
 }
 
 impl Desktop {
@@ -126,23 +99,7 @@ impl Desktop {
         let mut status = Status::default();
         self.viewers(game, &mut status);
         let snapshot = &self.snapshot;
-        let mut changes = Vec::new();
-        for (section, values) in &snapshot.values {
-            for (command, value) in catalog::controls(game, *section).iter().zip(values) {
-                if let (Some(key), Some(value)) = (command.key(), value)
-                    && counts(*section, key)
-                    && active(key, value)
-                    && status.enable(key)
-                {
-                    let value = if value == "On" { "" } else { value };
-                    changes.push(if *section == Section::Target {
-                        Line::new(format!("Target · {command}"), value)
-                    } else {
-                        Line::new(command.to_string(), value)
-                    });
-                }
-            }
-        }
+        let mut changes = practice_status::switches(game, &snapshot.values, &mut status);
         let mut flag = |on: bool, key: &str, label: &str| {
             if on && status.enable(key) {
                 changes.push(Line::new(label, ""));
@@ -193,27 +150,5 @@ impl Desktop {
         lines.extend(changes);
         let code = (!lines.is_empty()).then(|| status.encode(game_id(game)));
         (lines, code.flatten().unwrap_or_default())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Section, Status, catalog, counts};
-    use veyveytool_core::game::Command;
-
-    /// A new switch needs a number in the code, or it would be on unseen.
-    #[test]
-    fn every_switch_has_a_place_in_the_code() {
-        for game in veyveytool_core::custom::GAMES {
-            for section in Section::ALL {
-                for command in catalog::controls(game, section) {
-                    if let (Command::Toggle(_), Some(key)) = (command, command.key())
-                        && counts(section, key)
-                    {
-                        assert!(Status::default().enable(key), "{game}: {key}");
-                    }
-                }
-            }
-        }
     }
 }

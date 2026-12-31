@@ -436,6 +436,8 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                     for problem in state.let_go() {
                         eprintln!("{problem}");
                     }
+                    #[cfg(feature = "overlay")]
+                    crate::practice_status::leave(game);
                     attached::detach();
                 }
             });

@@ -196,6 +196,12 @@ fn ask_to_unload(memory: impl RemoteMemory, dll: &[u8], base: u64) -> Result<Ask
     })
 }
 
+/// Whether the attached game has an overlay, of this build or another one.
+pub fn is_loaded() -> bool {
+    let modules = (attached::pid().ok()).and_then(|pid| modules::list(pid.as_u32()).ok());
+    modules.is_some_and(|all| all.iter().any(|m| m.name.starts_with(FILE_PREFIX)))
+}
+
 /// Load the overlay into the attached game (once) and connect to it.
 pub fn connect(game: Game) -> Result<Overlay<GameMemory>> {
     ensure!(attached::game()? == game, "Attached to a different game");

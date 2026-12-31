@@ -208,6 +208,8 @@ impl State {
         let (label, failed) = connection::connect(self.game, pid)
             .await
             .map_err(anyhow::Error::msg)?;
+        #[cfg(feature = "overlay")]
+        crate::game_overlay::come_back(self.game);
         self.snapshot.connection = Some(label);
         self.snapshot.pid = Some(pid);
         self.map_watches.clear();
@@ -236,6 +238,8 @@ impl State {
         // Takes its hook out while the game is still attached.
         self.damage = None;
         self.fights.release();
+        #[cfg(feature = "overlay")]
+        crate::practice_status::leave(self.game);
         attached::detach();
         self.ds1.reset();
         self.snapshot.connection = None;

@@ -10,7 +10,7 @@ use std::{
 };
 use veyveytool_games::Game;
 use veyveytool_overlay_host::{
-    GameMemory, connect,
+    GameMemory, connect, is_loaded,
     overlay::{Frame, InputState, Overlay, Status, protocol as p},
 };
 
@@ -21,6 +21,9 @@ const TTL: Duration = Duration::from_secs(1);
 pub const MIN_INTERVAL: Duration = Duration::from_millis(1000 / 90);
 const RETRY: Duration = Duration::from_secs(5);
 pub const BLOCK_ALL: u32 = p::CONTROL_BLOCK_ALL;
+
+/// How long the game may take to show what is left behind in it.
+const LEAVES_WITHIN: Duration = Duration::from_secs(5);
 
 /// From bottom to top.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +74,68 @@ pub struct GameOverlay {
     control: u32,
     /// When the game last heard that its input stays blocked.
     beat: Option<Instant>,
+    /// Something was left behind in the game, and nothing may replace it.
+    has_left: bool,
+}
+
+/// Draws this in the game for as long as it runs, or takes away what is still
+/// there of the last time. Nothing else is drawn from then on, until
+/// [`come_back`].
+pub(crate) fn leave(game: Game, draw: Option<impl FnOnce([f32; 2]) -> Frame>) {
+    let overlay = shared(game);
+    if draw.is_none() && !is_loaded() {
+        return;
+    }
+    let deadline = Instant::now() + LEAVES_WITHIN;
+    let mut own = loop {
+        let mut own = lock(&overlay);
+        if own.display().is_some() {
+            break own;
+        }
+        // It can't be loaded, or the game shows nothing.
+        if own.problem().is_some() || Instant::now() > deadline {
+            return;
+        }
+        drop(own);
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    own.has_left = false;
+    for layer in [Layer::Camera, Layer::Panel, Layer::Message] {
+        own.block(layer, 0);
+    }
+    own.layers = Default::default();
+    let frame = own.display().zip(draw).map(|(display, draw)| draw(display));
+    own.publish(frame.as_ref());
+    own.has_left = true;
+}
+
+/// Someone is there to draw again. What was left behind goes away.
+pub(crate) fn come_back(game: Game) {
+    let overlay = shared(game);
+    lock(&overlay).has_left = false;
+    if !is_loaded() {
+        return;
+    }
+    // The game doesn't have to be waited for.
+    let tidy = move || {
+        let deadline = Instant::now() + LEAVES_WITHIN;
+        while Instant::now() < deadline {
+            let mut own = lock(&overlay);
+            if own.has_left || own.problem().is_some() {
+                return;
+            }
+            if own.is_ready() {
+                let merged = merge(&own.layers, Instant::now());
+                own.publish(merged.as_ref());
+                return;
+            }
+            drop(own);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let _ = std::thread::Builder::new()
+        .name("veyveytool-overlay-tidy".into())
+        .spawn(tidy);
 }
 
 /// Everything that is still fresh, from bottom to top.
@@ -96,6 +161,7 @@ impl GameOverlay {
             layers: Default::default(),
             control: 0,
             beat: None,
+            has_left: false,
         }
     }
 
@@ -290,11 +356,15 @@ impl GameOverlay {
         let now = Instant::now();
         self.layers[layer as usize].frame = frame.map(|frame| (frame, now));
         let merged = merge(&self.layers, now);
+        self.has_left || self.publish(merged.as_ref())
+    }
+
+    fn publish(&mut self, frame: Option<&Frame>) -> bool {
         let Some(overlay) = self.poll() else {
             return false;
         };
-        let result = match merged {
-            Some(frame) => overlay.publish(&frame),
+        let result = match frame {
+            Some(frame) => overlay.publish(frame),
             None => overlay.clear(),
         };
         if let Err(error) = result {
