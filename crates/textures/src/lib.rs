@@ -101,11 +101,11 @@ fn tpf_entries(data: &[u8], limit: usize) -> Result<Vec<(String, &[u8])>> {
 mod bc;
 mod bc7;
 mod encode;
-pub use encode::encode_like;
+pub use encode::{encode_for_tpf, encode_like};
 mod tpf_io;
 pub use tpf_io::{
     DdsInfo, FloatStruct, Tpf, TpfSlice, TpfTexture, TpfTextureSlice, dds_info, read_tpf_full,
-    read_tpf_slices, rgba_to_dds, write_tpf,
+    read_tpf_slices, write_tpf,
 };
 
 enum Format {

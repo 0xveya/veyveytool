@@ -11,6 +11,11 @@ Reads `_veyvey-manifest.json` as well as Yabber (`_yabber-*.xml`) and WitchyBND
 an existing target, writes atomically, and refuses to write into a game
 directory unless explicitly allowed.
 
+When you pack an edited PNG, the original DDS in `_veyvey-original` supplies
+its format and mip count. Keep this folder beside the manifest. For a Yabber
+or WitchyBND folder without a DDS, the packer chooses BC7 for modern packs
+and DXT1 or DXT5 for older ones, depending on transparency.
+
 ## Credits
 
 Written with AI as part of [veyveytool](../../README.md#credits).
