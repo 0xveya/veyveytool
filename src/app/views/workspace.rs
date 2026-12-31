@@ -56,11 +56,13 @@ impl Desktop {
             Section::Diagnostics => self.diagnostics_view(),
             _ => self.layout_view(context, window, cx),
         };
+        let body = self.with_drawer(context, body, window, cx);
         column()
             .flex_1()
             .min_h_0()
             .child(header)
             .child(page.child(body))
+            .children(self.edit_layers(window, cx))
             .into_any_element()
     }
 

@@ -8264,6 +8264,7 @@ dependencies = [
  "veyveytool-note-files",
  "veyveytool-notes",
  "veyveytool-notices",
+ "veyveytool-placing",
  "veyveytool-practice-tools",
  "veyveytool-runs",
  "veyveytool-saves",
@@ -8402,6 +8403,7 @@ dependencies = [
  "veyveytool-notes",
  "veyveytool-overlay-host",
  "veyveytool-panel",
+ "veyveytool-placing",
  "veyveytool-runs",
  "veyveytool-saves",
  "veyveytool-status-code",
@@ -9047,6 +9049,17 @@ dependencies = [
  "serde_json",
  "toml 1.2.2+spec-1.1.0",
  "veyveytool-formats",
+]
+
+[[package]]
+name = "veyveytool-placing"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "toml 1.2.2+spec-1.1.0",
+ "veyveytool-looks",
+ "veyveytool-theme",
 ]
 
 [[package]]

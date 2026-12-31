@@ -1,5 +1,5 @@
-//! How a page was rearranged: the order of its groups, and what is hidden.
-//! Where its panes are is their layout.
+//! How a page was rearranged: where its controls are, the order of its groups,
+//! and what is hidden. Where its panes are is their layout.
 use crate::{
     config,
     presets::key,
@@ -8,6 +8,7 @@ use crate::{
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use veyveytool_placing::Placing;
 
 pub const FILE: &str = "pages.toml";
 
@@ -22,6 +23,9 @@ pub struct Arrangement {
     panes: Vec<Pane>,
     /// Its panes have heights set by hand, instead of those of their contents.
     pub sized: bool,
+    /// Which controls are in its groups, and what is different about them.
+    #[serde(skip_serializing_if = "Placing::is_empty")]
+    pub controls: Placing,
 }
 
 impl Arrangement {
@@ -51,13 +55,24 @@ impl Arrangement {
         }
     }
 
+    /// Whether somebody put a group where it is.
+    pub fn is_placed(&self, group: &str) -> bool {
+        self.order.iter().any(|other| other == group)
+    }
+
     /// Puts `groups`, which come in their default order, in the user's.
-    pub fn sort<T>(&self, groups: Vec<(&'static str, T)>) -> Vec<(&'static str, T)> {
-        let names: Vec<_> = groups.iter().map(|(name, _)| *name).collect();
-        let order = self.ordered(&names);
-        let mut groups = groups;
-        groups.sort_by_key(|(name, _)| order.iter().position(|other| other == name));
-        groups
+    pub fn sort<T>(&self, mut groups: Vec<T>, name: impl Fn(&T) -> &str) -> Vec<T> {
+        let places: Vec<usize> = {
+            let names: Vec<_> = groups.iter().map(&name).collect();
+            let order = self.ordered(&names);
+            let place = |name: &&str| order.iter().position(|other| other == name);
+            (names.iter())
+                .map(|name| place(name).unwrap_or(usize::MAX))
+                .collect()
+        };
+        let mut placed: Vec<_> = places.into_iter().zip(groups.drain(..)).collect();
+        placed.sort_by_key(|(place, _)| *place);
+        placed.into_iter().map(|(_, group)| group).collect()
     }
 
     fn ordered<'a>(&self, names: &[&'a str]) -> Vec<&'a str> {
@@ -114,8 +129,13 @@ impl Arrangements {
         config::save(FILE, self)
     }
 
+    /// How a page is, if it isn't as it comes.
+    pub fn get(&self, context: Context) -> Option<&Arrangement> {
+        self.pages.get(&key(context))
+    }
+
     pub fn page(&self, context: Context) -> Arrangement {
-        self.pages.get(&key(context)).cloned().unwrap_or_default()
+        self.get(context).cloned().unwrap_or_default()
     }
 
     pub fn set(&mut self, context: Context, page: Arrangement) {
@@ -143,11 +163,7 @@ mod tests {
     const NAMES: [&str; 4] = ["Survive", "Infinite", "Stealth", "Damage"];
 
     fn sorted(page: &Arrangement, names: &[&'static str]) -> Vec<&'static str> {
-        (page
-            .sort(names.iter().map(|name| (*name, ())).collect())
-            .iter())
-        .map(|(name, ())| *name)
-        .collect()
+        page.sort(names.to_vec(), |name| name)
     }
 
     #[test]

@@ -1,0 +1,19 @@
+[package]
+name = "veyveytool-placing"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Which control of a page is in which group, and what is different about it"
+
+[lints]
+workspace = true
+
+[dependencies]
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
+veyveytool-looks = { path = "../looks" }
+veyveytool-theme = { path = "../theme" }
+
+[dev-dependencies]
+toml = "1"

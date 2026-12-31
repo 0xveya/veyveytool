@@ -31,6 +31,8 @@ impl Desktop {
                     ("Pop out / dock pane", "Ctrl+Shift+O"),
                     ("Fullscreen pane (under the pointer)", "Ctrl+Space"),
                     ("Cancel dragging", "Esc"),
+                    ("Undo / redo while editing a page", "Ctrl+Z / Ctrl+Shift+Z"),
+                    ("Move / hide a control of it", "Alt+arrows / Del"),
                     ("Help", "F1"),
                 ],
             ),

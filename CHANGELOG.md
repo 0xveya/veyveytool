@@ -44,6 +44,11 @@ since your build.
   Compact or Buttons. Make your own with columns, sizes, spacing, sliders for
   numbers and hotkeys beside the names, and share it as a code. A page can have
   another look than the rest, from the Layouts button at its top.
+- Arrange every page yourself with "Edit layout": drag single switches, buttons
+  and numbers into any order and group, take off what you don't need, and bring
+  in controls of the game's other pages. Click one to change how it's drawn, its
+  name, width, color, icon or hotkey. Add your own groups, headings and space.
+  Ctrl+Z takes back a step.
 
 ### Changed
 

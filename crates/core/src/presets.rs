@@ -36,7 +36,7 @@ pub fn key(context: Context) -> String {
 pub type Page = (Layout<Pane>, Arrangement);
 
 /// Whether both have the same panes, shown or hidden.
-fn same_panes((a, page): &Page, (b, other): &Page) -> bool {
+pub fn same_panes((a, page): &Page, (b, other): &Page) -> bool {
     let all = |layout: &Layout<Pane>, page: &Arrangement| {
         let mut panes = layout.values();
         panes.extend(page.hidden_panes());

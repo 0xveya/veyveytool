@@ -1,16 +1,13 @@
 //! Switches and one-shot actions as tiles, in named groups.
 use super::*;
 use super::{
-    arrange::{GroupKey, group_label},
-    controls::Shown,
+    arrange::GroupKey,
+    controls::{Shown, ShownGroup, ShownItem},
     numbers,
     pieces::{self, Piece},
 };
 use gpui::component::menu::ContextMenuExt as _;
-use veyveytool_core::{
-    groups::{self, Placed},
-    looks::{Around, Look, Press},
-};
+use veyveytool_core::looks::{Around, Look, Press};
 
 /// Events have longer names than other pages, by so much.
 const LONGER: f32 = 16.;
@@ -23,6 +20,8 @@ type At = (FeatureContext, ControlPane, Scope);
 const PER_LINE: usize = 3;
 /// As many controls as fit beside each other are never more than this.
 const MOST_COLUMNS: usize = 6;
+/// How wide a number is beside switches and buttons at most.
+const NUMBER: f32 = 420.;
 /// Narrower than this, names are cut off.
 const READABLE: f32 = 130.;
 
@@ -55,6 +54,15 @@ impl Frame {
             is_card,
             is_outlined,
             padding: CARD_PADDING - inset,
+        }
+    }
+
+    /// The same with nothing drawn around it.
+    fn nothing(self) -> Self {
+        Self {
+            is_card: false,
+            is_outlined: false,
+            ..self
         }
     }
 
@@ -117,7 +125,69 @@ impl Grid {
 
 /// What a tile does when clicked, if that can't be taken back.
 fn is_harmful(name: &str) -> bool {
-    matches!(name, "Die" | "Kill" | "Kill Others")
+    matches!(name, "Die" | "Kill" | "Kill Others" | "Kill All But Target")
+}
+
+/// How something is laid out in its group.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// In a column that others line up in.
+    Cell,
+    /// As wide as its name.
+    Natural,
+    Number,
+    Heading,
+    Space,
+}
+
+/// How the groups of a pane are laid out.
+struct Page {
+    context: FeatureContext,
+    look: Look,
+    frame: Frame,
+    grid: Grid,
+    /// How wide everything is together.
+    width: f32,
+    /// What the names of bare controls keep from their edge.
+    inset: f32,
+    /// How far everything goes over the edges of the pane's contents, so that
+    /// those names begin where the title of the pane does.
+    outdent: f32,
+    is_arranging: bool,
+    are_actions: bool,
+    has_titles: bool,
+}
+
+/// How what's in a group is laid out.
+#[derive(Clone, Copy)]
+struct Inside {
+    has_cells: bool,
+    /// Numbers beside each other, and how wide each is.
+    columns: usize,
+    wide: f32,
+    inset: f32,
+    /// It's only drawn, to follow the pointer.
+    is_ghost: bool,
+}
+
+impl Page {
+    /// What is around what's in a group.
+    fn padding(&self, is_quiet: bool) -> f32 {
+        if (self.frame.is_there() && !is_quiet) || self.is_arranging {
+            self.frame.padding * 2.
+        } else {
+            0.
+        }
+    }
+
+    fn is_cell(&self, shown: &Shown) -> bool {
+        let look = shown.look(&self.look);
+        pieces::is_cell(&look, shown.is_switch())
+            && (shown.is_switch()
+                || !self.are_actions
+                || look.press == Press::Row
+                || shown.placed.own.span > 1)
+    }
 }
 
 impl Desktop {
@@ -129,17 +199,18 @@ impl Desktop {
             .unwrap_or(900.)
     }
 
-    /// Switches and buttons in their groups.
+    /// The controls of a pane in their groups. Those of switches and buttons
+    /// flow beside each other, and those with numbers have lines of their own.
     pub(super) fn groups_view(
-        &self,
+        &mut self,
         (context, pane, scope): At,
         look: &Look,
-        shown: &[Shown],
+        groups: &[ShownGroup],
         width: f32,
-        ready: bool,
-        cx: &Context<Self>,
-    ) -> Div {
-        let arranging = self.is_arranging(scope, context, Pane::Control(pane));
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Div> {
+        let is_arranging = self.is_arranging(scope, context, Pane::Control(pane));
         // Buttons on their own are as wide as their names, even as tiles.
         let are_actions = pane == ControlPane::Actions;
         let frame = |inset| Frame::new(look, context.section, inset);
@@ -152,26 +223,32 @@ impl Desktop {
         };
         let frame = frame(inset);
         // The names of bare controls begin where the title of the pane does.
-        let outdent = if frame.is_there() { 0. } else { inset };
-        let width = width + outdent * 2.;
-        let is_spaced = frame.is_there() || arranging;
-        let padding = is_spaced.then_some(frame.padding);
-        let grid = Grid::new(look, width, context.section, padding);
-        let is_fixed = look.columns > 0;
-        let is_cell = |is_switch: bool| {
-            pieces::is_cell(look, is_switch)
-                && (is_switch || !are_actions || look.press == Press::Row)
+        let outdent = if frame.is_there() || is_arranging {
+            0.
+        } else {
+            inset
         };
-        let groups = grouped(context, shown);
-        let names: Rc<[_]> = groups.iter().map(|(title, _)| *title).collect();
-        let groups = self.arranged(context, groups);
-        let has_titles = look.titles && groups.iter().any(|(title, _)| !title.is_empty());
+        let wide = width + outdent * 2.;
+        let is_spaced = frame.is_there() || is_arranging;
+        let padding = is_spaced.then_some(frame.padding);
+        let page = Page {
+            context,
+            look: *look,
+            frame,
+            grid: Grid::new(look, wide, context.section, padding),
+            width: wide,
+            inset,
+            outdent,
+            is_arranging,
+            are_actions,
+            has_titles: look.titles && groups.iter().any(|shown| !shown.group.title.is_empty()),
+        };
         let space = f32::from(look.space);
         let (gap_x, gap_y) = if is_spaced {
             let gap = (space * 1.5).max(8.);
             (
                 gap,
-                if are_actions && arranging {
+                if are_actions && is_arranging {
                     CARD_PADDING
                 } else {
                     gap
@@ -182,59 +259,220 @@ impl Desktop {
         } else {
             (GROUP_GAP.0 + space, GROUP_GAP.1 + space)
         };
-        let views = groups.into_iter().map(|(title, placed)| {
-            let is_switch = |index| {
-                (shown.iter().find(|shown| shown.index == index))
-                    .is_some_and(|shown| matches!(shown.command, Command::Toggle(_)))
-            };
-            let on = (placed.iter())
-                .filter(|control| is_on(shown, control.index))
-                .count();
-            let cells = (placed.iter())
-                .filter(|control| is_cell(is_switch(control.index)))
-                .count();
-            // Beside buttons that are as wide as their names, so is the rest,
-            // unless there is a column that everything lines up in.
-            let has_cells = cells > 0 && (is_fixed || cells == placed.len());
-            let content = || {
-                let controls = placed.iter().map(|control| {
-                    let is_cell = has_cells && is_cell(is_switch(control.index));
-                    let view = self.control_piece(context, look, shown, control, ready, cx);
-                    let view = view.when(is_cell, |view| view.w(dp(grid.tile)));
-                    (is_cell, view)
-                });
-                let title = if arranging { group_label(title) } else { title };
-                let has_title = has_titles && (!is_fixed || !title.is_empty());
-                let heading = (arranging || has_title).then(|| {
-                    self.group_title(title, on)
-                        .when(inset > 0., |s| s.pl(dp(inset)))
-                });
-                (heading, flow(controls, space, inset))
-            };
-            let group = GroupKey {
+        let names: Rc<[SharedString]> = groups.iter().map(ShownGroup::key).collect();
+        let mut blocks: Vec<Div> = Vec::new();
+        let mut line: Vec<Stateful<Div>> = Vec::new();
+        let is_fixed = look.columns > 0;
+        let finish = |line: &mut Vec<Stateful<Div>>, blocks: &mut Vec<Div>| {
+            if line.is_empty() {
+                return;
+            }
+            let block = (div().flex().mx(dp(-outdent)))
+                .gap_x(dp(gap_x))
+                .gap_y(dp(gap_y))
+                .map(|line| match is_fixed {
+                    true => line.flex_col(),
+                    false => line.flex_wrap(),
+                })
+                .items_start()
+                .children(line.drain(..));
+            let is_first = blocks.is_empty();
+            blocks.push(block.when(!is_first, |block| block.mt(dp(gap_y))));
+        };
+        for shown in groups {
+            let has_numbers = shown.has_numbers();
+            let is_quiet = has_numbers && shown.group.title.is_empty();
+            let key = GroupKey {
                 scope,
                 context,
                 pane,
-                title,
+                key: shown.key(),
             };
-            let is_full = is_fixed && frame.is_there();
-            let room = grid.width(if is_full { grid.columns } else { cells });
-            let around = if is_spaced { frame.padding * 2. } else { 0. };
-            self.group_view(group, &names, frame, content, cx)
-                // A little more, as widths are rounded to pixels.
-                .when(has_cells || is_full, |s| s.w(dp(room + 2. + around)))
-                // Room for the button that hides it.
-                .when(!has_cells && arranging, |s| s.min_w(dp(140.)))
-        });
-        let line = (div().flex().mx(dp(-outdent)))
-            .gap_x(dp(gap_x))
-            .gap_y(dp(gap_y));
-        let line = if is_fixed {
-            line.flex_col()
+            let view = self.group_of_page(&page, shown, key, &names, window, cx);
+            if !is_quiet {
+                line.push(view);
+                continue;
+            }
+            finish(&mut line, &mut blocks);
+            let is_first = blocks.is_empty();
+            let gap = if is_arranging { gap_y } else { 12. };
+            blocks.push(div().when(!is_first, |block| block.mt(dp(gap))).child(view));
+        }
+        finish(&mut line, &mut blocks);
+        blocks
+    }
+
+    /// One group of a page, as wide as what's in it or as its pane.
+    fn group_of_page(
+        &mut self,
+        page: &Page,
+        shown: &ShownGroup,
+        key: GroupKey,
+        names: &Rc<[SharedString]>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let Page { look, frame, .. } = page;
+        let is_fixed = look.columns > 0;
+        let has_numbers = shown.has_numbers();
+        // Numbers say what they are, without a title or anything around them.
+        let is_quiet = has_numbers && shown.group.title.is_empty();
+        let around = page.padding(is_quiet);
+        // Beside buttons that are as wide as their names, so is the rest,
+        // unless there is a column that everything lines up in.
+        let controls = || shown.controls();
+        let cells: usize = (controls().filter(|shown| page.is_cell(shown)))
+            .map(|shown| usize::from(shown.placed.own.span.max(1)))
+            .sum();
+        let has_cells = cells > 0
+            && (is_fixed || controls().all(|shown| shown.is_number() || page.is_cell(shown)));
+        let is_full = is_fixed && (frame.is_there() && !is_quiet || page.is_arranging);
+        let (outdent, inset) = if is_quiet && !page.is_arranging {
+            (page.outdent, 0.)
         } else {
-            line.flex_wrap()
+            (0., page.inset)
         };
-        line.items_start().children(views)
+        let most = page.width - outdent * 2.;
+        let room = most - around - inset * 2.;
+        let (columns, wide) = numbers::lines(look, room);
+        // Beside switches, numbers don't go across the whole page.
+        let wide = if is_quiet { wide } else { wide.min(NUMBER) };
+        let width = if has_numbers {
+            let count = controls().filter(|shown| shown.is_number()).count();
+            let line = numbers::spanned(wide, columns, count.min(columns) as u8) + inset * 2.;
+            let cells = match () {
+                () if is_full => page.grid.width(page.grid.columns),
+                () if has_cells => page.grid.width(cells),
+                () => 0.,
+            };
+            (is_fixed || !is_quiet).then(|| line.max(cells))
+        } else if has_cells || is_full {
+            let count = if is_full { page.grid.columns } else { cells };
+            Some(page.grid.width(count))
+        } else {
+            None
+        };
+        // A little more, as widths are rounded to pixels.
+        let width = width.map(|width| (width + 2. + around).min(most));
+        let is_dragged = (self.panes.group.as_ref())
+            .is_some_and(|drag| drag.is_active() && *drag.group() == key);
+        let inside = Inside {
+            has_cells,
+            columns,
+            wide,
+            inset,
+            is_ghost: false,
+        };
+        let ghost = is_dragged.then(|| {
+            let inside = Inside {
+                is_ghost: true,
+                ..inside
+            };
+            self.group_content(page, shown, inside, window, cx)
+        });
+        let content = self.group_content(page, shown, inside, window, cx);
+        let frame = if is_quiet { frame.nothing() } else { *frame };
+        self.group_view(key, shown, names, frame, (content, ghost), cx)
+            .when_some(width, |s, width| s.w(dp(width)))
+            .when(has_numbers && width.is_none(), |s| s.w_full())
+            // Room for the button that hides it.
+            .when(width.is_none() && page.is_arranging, |s| s.min_w(dp(140.)))
+    }
+
+    /// The title of a group and what's in it.
+    fn group_content(
+        &mut self,
+        page: &Page,
+        shown: &ShownGroup,
+        inside: Inside,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Option<Div>, Div) {
+        let look = &page.look;
+        let Inside {
+            columns,
+            wide,
+            inset,
+            is_ghost,
+            ..
+        } = inside;
+        let is_edited = page.is_arranging && !is_ghost;
+        let mut runs: Vec<(Kind, Vec<Div>)> = Vec::new();
+        for (at, item) in &shown.items {
+            let (kind, view) = match item {
+                ShownItem::Control(control) if control.is_number() => {
+                    let look = control.look(look);
+                    let span = control.placed.own.span;
+                    let room = numbers::spanned(wide, columns, span);
+                    let number = self.number_of(control);
+                    let view = if page.is_arranging || is_ghost {
+                        self.number_drawn(&look, number, room, cx)
+                    } else {
+                        self.number_view(&look, number, room, window, cx)
+                    };
+                    (
+                        Kind::Number,
+                        view.when(columns > 1, |view| view.w(dp(room))),
+                    )
+                }
+                ShownItem::Control(control) => {
+                    let is_cell = inside.has_cells && page.is_cell(control);
+                    let view = self.control_piece(page.context, look, control, cx);
+                    let room = page.grid.width(usize::from(control.placed.own.span));
+                    let is_wide = control.placed.own.span > 1;
+                    let kind = if is_cell { Kind::Cell } else { Kind::Natural };
+                    let view = div().child(view);
+                    (kind, view.when(is_cell || is_wide, |s| s.w(dp(room))))
+                }
+                ShownItem::Heading(text) => {
+                    let text = SharedString::from((*text).clone());
+                    (Kind::Heading, item_heading(look, text))
+                }
+                ShownItem::Space => (Kind::Space, item_space(look, is_edited)),
+            };
+            let view = view.flex_shrink_0().max_w_full();
+            let view = if is_edited {
+                self.editable(page.context, shown, *at, item, view, cx)
+            } else {
+                view
+            };
+            match runs.last_mut() {
+                Some((last, run)) if *last == kind => run.push(view),
+                _ => runs.push((kind, vec![view])),
+            }
+        }
+        let title = shown.title(page.is_arranging);
+        let has_title = !(shown.group.title.is_empty() && shown.has_numbers())
+            && page.has_titles
+            && (look.columns == 0 || !title.is_empty());
+        let heading = (page.is_arranging || has_title).then(|| {
+            self.group_title(title, shown.on())
+                .when(inset > 0., |s| s.pl(dp(inset)))
+        });
+        // An empty one needs something to drop on.
+        let least = page.is_arranging && runs.is_empty();
+        let content = flow(runs, look, (columns, wide), inset)
+            .when(least, |s| s.min_h(dp(f32::from(look.height))));
+        (heading, content)
+    }
+
+    /// A number with everything that is shown of it.
+    fn number_of<'a>(&self, shown: &'a Shown) -> numbers::Number<'a> {
+        let index = shown.placed.known.index;
+        let draft = (self.workspace.features.iter())
+            .find(|feature| feature.context == shown.context)
+            .and_then(|feature| feature.inputs.get(index));
+        numbers::Number {
+            context: shown.context,
+            index,
+            command: shown.command(),
+            name: shown.name(),
+            color: shown.color(),
+            icon: self.chosen_icon(&shown.placed.known.thing, 16.),
+            value: &shown.value,
+            draft: draft.cloned().unwrap_or_default(),
+            ready: shown.ready,
+        }
     }
 
     /// A button that looks like a tile, as wide as what it's in.
@@ -249,22 +487,19 @@ impl Desktop {
     ) -> Button {
         let name = name.into();
         let piece = Piece {
-            id: id.into(),
             on: match look {
                 Tile::Switch(on) => Some(on),
                 Tile::Button => None,
             },
-            ready,
             is_harmful: is_harmful(&name),
-            keys: None,
-            name,
+            ..Piece::press(id, name, ready)
         };
         (piece.button(&Look::default(), cx)).on_click(
             cx.listener(move |this, _, window, cx| this.action(action.clone(), window, cx)),
         )
     }
 
-    pub(in crate::app) fn group_title(&self, title: &'static str, on: usize) -> Div {
+    pub(in crate::app) fn group_title(&self, title: impl Into<SharedString>, on: usize) -> Div {
         row()
             .h(dp(18.))
             .gap_2()
@@ -289,36 +524,47 @@ impl Desktop {
     /// menu and the mark that shows where a search went.
     fn control_piece(
         &self,
-        context: FeatureContext,
+        page: FeatureContext,
         look: &Look,
-        shown: &[Shown],
-        Placed { index, name }: &Placed,
-        ready: bool,
+        shown: &Shown,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let index = *index;
-        let command = shown.iter().find(|shown| shown.index == index);
-        let is_switch = command.is_some_and(|shown| matches!(shown.command, Command::Toggle(_)));
-        let full = command.map_or_else(|| name.clone(), |shown| shown.command.to_string());
-        let keys = command
-            .filter(|_| look.hotkeys)
-            .and_then(|shown| self.hotkey_of(context, shown.command));
+        let known = shown.placed.known;
+        let (context, index) = (shown.context, known.index);
+        // Those of other pages have places of the same numbers.
+        let id = |what: &str| -> SharedString {
+            if context == page {
+                format!("{what}-{index}").into()
+            } else {
+                format!("{what}-{:?}-{index}", context.section).into()
+            }
+        };
+        let look = &shown.look(look);
+        let keys = (look.hotkeys)
+            .then(|| self.hotkey_of(context, shown.command()))
+            .flatten();
         let piece = Piece {
-            id: format!("control-{index}").into(),
-            name: name.clone().into(),
-            on: is_switch.then(|| is_on(shown, index)),
-            ready,
-            is_harmful: is_harmful(name),
+            id: id("control"),
+            name: shown.name(),
+            on: shown.is_switch().then(|| shown.is_on()),
+            ready: shown.ready,
+            is_harmful: is_harmful(known.name_on(context.section)),
             keys,
+            color: shown.color(),
+            icon: self.chosen_icon(&known.thing, 16.),
         };
         let action = Action::Control(context, index, false);
-        let button = piece.button(look, cx).accessibility_label(full).on_click(
-            cx.listener(move |this, _, window, cx| this.action(action.clone(), window, cx)),
-        );
-        let copy = command.and_then(|shown| self.copied_command(context, shown.command));
+        let full = shown.command().to_string();
+        let is_wide = shown.placed.own.span > 1;
+        let button = (piece.button(look, cx).accessibility_label(full))
+            .when(is_wide, |button| button.w_full())
+            .on_click(
+                cx.listener(move |this, _, window, cx| this.action(action.clone(), window, cx)),
+            );
+        let copy = self.copied_command(context, shown.command());
         let desktop = cx.entity();
         div()
-            .id(SharedString::from(format!("tile-{index}")))
+            .id(id("tile"))
             .relative()
             .flex_shrink_0()
             .child(button)
@@ -331,16 +577,18 @@ impl Desktop {
                     .border_color(color)
             }))
             .map(|tile| match copy {
-                Some(text) => div()
-                    .id(SharedString::from(format!("tile-menu-{index}")))
-                    .flex_shrink_0()
-                    .child(tile.w_full().context_menu(move |menu, _, _| {
-                        menu.item(Self::menu_action(
-                            &desktop,
-                            "Copy CLI command",
-                            Action::Go(Destination::Copy(text.clone())),
-                        ))
-                    })),
+                Some(text) => {
+                    div()
+                        .id(id("tile-menu"))
+                        .flex_shrink_0()
+                        .child(tile.w_full().context_menu(move |menu, _, _| {
+                            menu.item(Self::menu_action(
+                                &desktop,
+                                "Copy CLI command",
+                                Action::Go(Destination::Copy(text.clone())),
+                            ))
+                        }))
+                }
                 None => tile,
             })
     }
@@ -416,12 +664,8 @@ impl Desktop {
                     let at = index;
                     index += 1;
                     let piece = Piece {
-                        id: format!("sample-{at}").into(),
-                        name: name.into(),
-                        on: Some(sample.0[at]),
-                        ready: true,
-                        is_harmful: false,
                         keys: (look.hotkeys && at == 0).then(|| "F1".into()),
+                        ..Piece::switch(format!("sample-{at}"), name, sample.0[at], true)
                     };
                     let button = piece.button(look, cx);
                     let button = match click {
@@ -430,14 +674,13 @@ impl Desktop {
                         })),
                         None => button.tab_stop(false),
                     };
-                    let view = div()
-                        .id(SharedString::from(format!("sample-at-{at}")))
+                    div()
                         .flex_shrink_0()
                         .when(is_cell, |view| view.w(dp(grid.tile)))
-                        .child(button);
-                    (is_cell, view)
+                        .child(button)
                 });
-                let switches = flow(switches, space, inset);
+                let kind = if is_cell { Kind::Cell } else { Kind::Natural };
+                let switches = flow(vec![(kind, switches.collect())], look, (1, 0.), inset);
                 let around = if frame.is_there() {
                     frame.padding * 2.
                 } else {
@@ -478,12 +721,8 @@ impl Desktop {
         let is_own_line = look.press == Press::Row;
         let actions = ["Quitout", "Die"].map(|name| {
             let piece = Piece {
-                id: name.into(),
-                name: name.into(),
-                on: None,
-                ready: true,
                 is_harmful: is_harmful(name),
-                keys: None,
+                ..Piece::press(name, name, true)
             };
             div()
                 .when(is_own_line, |line| line.w(dp(grid.tile)))
@@ -495,8 +734,16 @@ impl Desktop {
             .gap(dp(space.max(4.)))
             .children(actions);
         let (columns, wide) = numbers::lines(look, room);
-        let number = |name, value, share, is_stat| {
-            numbers::drawn(look, name, value, share, is_stat, wide, cx).w(dp(wide))
+        let number = |name: &'static str, value: &'static str, share, is_stat| {
+            let number = numbers::Drawn {
+                name: name.into(),
+                value: value.into(),
+                share: Some(share),
+                is_stat,
+                color: None,
+                icon: None,
+            };
+            numbers::drawn(look, number, wide, cx).w(dp(wide))
         };
         let numbers = div()
             .flex()
@@ -517,22 +764,56 @@ impl Desktop {
     }
 }
 
-/// Controls one after the other: those that are all of one width in columns,
-/// and the others beside each other. `space` is between them, and `inset` what
-/// those in columns keep from their edge.
-fn flow(controls: impl Iterator<Item = (bool, Stateful<Div>)>, space: f32, inset: f32) -> Div {
-    let mut runs: Vec<(bool, Vec<Stateful<Div>>)> = Vec::new();
-    for (is_cell, view) in controls {
-        match runs.last_mut() {
-            Some((kind, run)) if *kind == is_cell => run.push(view),
-            _ => runs.push((is_cell, vec![view])),
-        }
-    }
-    let line = |(is_cell, run): (bool, Vec<Stateful<Div>>)| {
+/// A heading between the controls of a group.
+fn item_heading(look: &Look, text: SharedString) -> Div {
+    label(text)
+        .text_size(dp((f32::from(look.text) - 1.).max(11.)))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(MUTED.rgb())
+        .truncate()
+        .w_full()
+        .min_h(dp(20.))
+}
+
+/// Room between the controls of a group. Only while a page is edited there is
+/// something to see.
+fn item_space(look: &Look, is_edited: bool) -> Div {
+    let line = is_edited.then(|| div().h(px(1.)).w_full().bg(BORDER.rgb()));
+    row()
+        .w_full()
+        .h(dp(f32::from(look.space) + 8.))
+        .children(line)
+}
+
+/// Everything in a group, one after the other: those of one width in columns,
+/// and the others beside each other. `inset` is what those in columns keep from
+/// their edge.
+fn flow(
+    mut runs: Vec<(Kind, Vec<Div>)>,
+    look: &Look,
+    (columns, wide): (usize, f32),
+    inset: f32,
+) -> Div {
+    let space = f32::from(look.space);
+    let is_mixed = runs.len() > 1;
+    let wide_line = numbers::spanned(wide, columns, columns as u8) + inset * 2.;
+    let line = |(kind, run): (Kind, Vec<Div>)| {
         // Without toggles that line up, there has to be something in between.
-        let gap = if is_cell { space } else { space.max(4.) };
-        let inset = if is_cell { 0. } else { inset };
-        (div().flex().flex_wrap().px(dp(inset)).gap(dp(gap))).children(run)
+        let gap = if kind == Kind::Cell {
+            space
+        } else {
+            space.max(4.)
+        };
+        let inset = if kind == Kind::Cell { 0. } else { inset };
+        match kind {
+            Kind::Cell | Kind::Natural => {
+                (div().flex().flex_wrap().px(dp(inset)).gap(dp(gap))).children(run)
+            }
+            Kind::Number => (div().px(dp(inset)))
+                .when(is_mixed, |line| line.max_w(dp(wide_line)))
+                .child(numbers::beside(look, columns, wide, run)),
+            Kind::Heading | Kind::Space => column().px(dp(inset)).children(run),
+        }
     };
     if runs.len() == 1 {
         return line(runs.remove(0));
@@ -540,19 +821,6 @@ fn flow(controls: impl Iterator<Item = (bool, Stateful<Div>)>, space: f32, inset
     column()
         .gap(dp(space.max(4.)))
         .children(runs.into_iter().map(line))
-}
-
-fn grouped(context: FeatureContext, shown: &[Shown]) -> Vec<(&'static str, Vec<Placed>)> {
-    groups::grouped(
-        context.section,
-        shown.iter().map(|shown| (shown.index, shown.command)),
-    )
-}
-
-fn is_on(shown: &[Shown], index: usize) -> bool {
-    shown
-        .iter()
-        .any(|shown| shown.index == index && shown.value == "On")
 }
 
 #[cfg(test)]
