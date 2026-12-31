@@ -28,6 +28,10 @@ fn detached(game: Game) -> State {
         map_last_poll: None,
         startup_spawn_modified: None,
         presets_modified: [None; 4],
+        #[cfg(feature = "launch")]
+        launch_modified: None,
+        #[cfg(feature = "launch")]
+        active_launch: None,
     }
 }
 

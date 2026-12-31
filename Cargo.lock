@@ -8476,6 +8476,7 @@ dependencies = [
  "veyveytool-hotkeys",
  "veyveytool-icons",
  "veyveytool-ipc",
+ "veyveytool-launch",
  "veyveytool-luadec",
  "veyveytool-map-macros",
  "veyveytool-memory",

@@ -110,6 +110,32 @@ impl State {
                 library,
                 index,
             } => self.select_destination(game, library, index)?,
+            #[cfg(feature = "launch")]
+            Request::LaunchGame {
+                game,
+                ignore_missing,
+            } => return self.start_game(game, ignore_missing, None),
+            #[cfg(feature = "launch")]
+            Request::StopGame(game) => return self.stop_game(game).await,
+            #[cfg(feature = "launch")]
+            Request::RestartGame {
+                game,
+                ignore_missing,
+            } => return self.restart_game(game, ignore_missing).await,
+            #[cfg(feature = "launch")]
+            Request::UpdateLaunchConfig(game, options) => {
+                return self.update_launch_config(game, options);
+            }
+            #[cfg(feature = "launch")]
+            Request::RefreshLaunchDiscovery => {
+                self.refresh_launch_discovery();
+                return Ok(String::new());
+            }
+            #[cfg(feature = "launch")]
+            Request::DismissLaunchIssues => {
+                self.dismiss_launch_issues();
+                return Ok(String::new());
+            }
             Request::External {
                 command,
                 reply,
@@ -174,7 +200,7 @@ impl State {
             && self.snapshot.pid == Some(pid)
     }
 
-    fn select_game(&mut self, game: Game) -> Result<()> {
+    pub(super) fn select_game(&mut self, game: Game) -> Result<()> {
         ensure!(
             self.snapshot.connection.is_none(),
             "Detach before switching games"
@@ -182,9 +208,13 @@ impl State {
         self.map_watches.clear();
         self.map_last_poll = None;
         self.game = game;
+        #[cfg(feature = "launch")]
+        let launch = std::mem::take(&mut self.snapshot.launch);
         self.snapshot = Snapshot {
             revision: self.snapshot.revision,
             game: Some(game),
+            #[cfg(feature = "launch")]
+            launch,
             ..Snapshot::default()
         };
         self.snapshot.ds1_settings = self.ds1.settings.clone();
@@ -200,12 +230,21 @@ impl State {
     }
 
     async fn attach(&mut self, pid: u32) -> Result<()> {
+        self.attach_with_options(pid, veyveytool_games::AttachOptions::default())
+            .await
+    }
+
+    pub(super) async fn attach_with_options(
+        &mut self,
+        pid: u32,
+        options: veyveytool_games::AttachOptions,
+    ) -> Result<()> {
         ensure!(self.camera.is_none(), "Close the camera preview first");
         ensure!(
             self.snapshot.connection.is_none(),
             "Already attached to a game"
         );
-        let (label, failed) = connection::connect(self.game, pid)
+        let (label, failed) = connection::connect_with_options(self.game, pid, options)
             .await
             .map_err(anyhow::Error::msg)?;
         #[cfg(feature = "overlay")]
@@ -228,7 +267,7 @@ impl State {
     }
 
     /// An error tells what's still in the game, which is let go of either way.
-    fn detach(&mut self) -> Result<()> {
+    pub(super) fn detach(&mut self) -> Result<()> {
         self.flask = None;
         self.map_watches.clear();
         self.map_last_poll = None;
@@ -248,6 +287,7 @@ impl State {
         self.snapshot.target = None;
         self.snapshot.player_effects.clear();
         self.snapshot.values.clear();
+        self.refresh_running_games();
         ensure!(
             problems.is_empty(),
             "Detached, but not cleanly. {}",

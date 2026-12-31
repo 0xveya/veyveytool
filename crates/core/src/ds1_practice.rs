@@ -725,7 +725,9 @@ impl Runtime {
     pub fn poll(&mut self) -> Result<()> {
         use veyveytool_game::command::{ToggleCommand, ValueCommand};
         use veyveytool_games::{Game, darksouls1 as ds1};
-        let snapshot = ds1::state::snapshot()?;
+        let Ok(snapshot) = ds1::state::snapshot() else {
+            return Ok(());
+        };
         let transition = self.tracker.observe(snapshot);
         if transition.unloaded {
             self.skin = Default::default();

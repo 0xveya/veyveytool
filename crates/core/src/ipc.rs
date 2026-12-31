@@ -358,6 +358,67 @@ pub fn forward_own(command: Command) -> Result<Option<veyveytool_saves::Answer>>
     forward_own_in(&directory()?, &command)
 }
 
+/// Send an unattached service command (such as `@launch`, `@stop-game`, or
+/// `@restart-game`) to any running veyveytool window, preferring one already on
+/// `command.game` or idle. Returns `Ok(None)` when no window is open.
+pub fn forward_any_resident(command: Command) -> Result<Option<String>> {
+    forward_any_resident_in(&directory()?, &command)
+}
+
+fn forward_any_resident_in(
+    directory: &std::path::Path,
+    command: &Command,
+) -> Result<Option<String>> {
+    let entries = match fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let mut windows = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !is_descriptor(&path) {
+            continue;
+        }
+        if owner_gone(&path) {
+            remove_stale(&path);
+            continue;
+        }
+        let Some(endpoint) = fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| toml::from_str::<Endpoint>(&text).ok())
+        else {
+            continue;
+        };
+        if let Ok(probe) = exchange(&endpoint, None, IO_TIMEOUT)
+            && probe.error.is_none()
+        {
+            let rank = if probe.game.as_deref() == Some(&command.game) {
+                0u8
+            } else if probe.pid.is_none() {
+                1u8
+            } else {
+                2u8
+            };
+            windows.push((rank, endpoint));
+        }
+    }
+    windows.sort_by_key(|(rank, _)| *rank);
+    let Some((_, endpoint)) = windows.into_iter().next() else {
+        return Ok(None);
+    };
+    let reply = exchange(
+        &endpoint,
+        Some(command.clone()),
+        COMMAND_TIMEOUT + IO_TIMEOUT,
+    )
+    .context("The veyveytool window didn't answer")?;
+    if let Some(error) = reply.error {
+        bail!("{error}");
+    }
+    Ok(Some(reply.output.unwrap_or_default()))
+}
+
 fn forward_own_in(
     directory: &std::path::Path,
     command: &Command,

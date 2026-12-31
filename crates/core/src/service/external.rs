@@ -248,6 +248,10 @@ impl State {
                 && std::time::Instant::now() <= deadline,
             "Resident command expired before execution; no mutation was performed"
         );
+        #[cfg(feature = "launch")]
+        if matches!(command.name.as_str(), "@launch" | "@stop-game") {
+            return self.external_launch(&command).await;
+        }
         ensure!(
             command.game == crate::route::game_id(self.game) && self.snapshot.connection.is_some(),
             "Resident is not attached to the requested game"

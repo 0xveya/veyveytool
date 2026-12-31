@@ -1,6 +1,8 @@
 //! Serialized game operations on a dedicated thread, with read-only snapshots.
 mod apply;
 mod external;
+#[cfg(feature = "launch")]
+mod launch;
 
 use crate::{catalog, connection, domain::Section, events, library, target, utility};
 use anyhow::{Context, Result, ensure};
@@ -56,6 +58,9 @@ pub struct Snapshot {
     pub hits: std::sync::Arc<crate::hits::Feed>,
     /// What the loaded save changed last, which the player should see too.
     pub save_settings: Option<Notification>,
+    /// Game launcher state, cached discovery and per-game launch settings.
+    #[cfg(feature = "launch")]
+    pub launch: crate::launch::Snapshot,
 }
 
 /// A status event, ordered by when it happened rather than its source.
@@ -157,6 +162,30 @@ pub enum Request {
         library: library::Library,
         index: usize,
     },
+    /// Start a game using its remembered launch options.
+    #[cfg(feature = "launch")]
+    LaunchGame {
+        game: crate::launch::LaunchGame,
+        ignore_missing: bool,
+    },
+    /// Stop a running game cleanly.
+    #[cfg(feature = "launch")]
+    StopGame(crate::launch::LaunchGame),
+    /// Restart a game cleanly and re-attach.
+    #[cfg(feature = "launch")]
+    RestartGame {
+        game: crate::launch::LaunchGame,
+        ignore_missing: bool,
+    },
+    /// Save remembered per-game launch options immediately.
+    #[cfg(feature = "launch")]
+    UpdateLaunchConfig(crate::launch::LaunchGame, crate::launch::GameLaunchOptions),
+    /// Re-scan Steam libraries, Proton versions, and installed wrappers.
+    #[cfg(feature = "launch")]
+    RefreshLaunchDiscovery,
+    /// Dismiss pending pre-launch warnings without starting.
+    #[cfg(feature = "launch")]
+    DismissLaunchIssues,
     External {
         command: crate::ipc::Command,
         /// `Ok` carries the command's JSON output (empty for plain actions).
@@ -234,6 +263,16 @@ impl Request {
             } => library::entries(*game, *library)
                 .get(*index)
                 .map_or_else(String::new, |entry| format!("Selected {}", entry.name)),
+            #[cfg(feature = "launch")]
+            Self::LaunchGame { game, .. } => format!("Starting {}", game.label()),
+            #[cfg(feature = "launch")]
+            Self::StopGame(game) => format!("Stopped {}", game.label()),
+            #[cfg(feature = "launch")]
+            Self::RestartGame { game, .. } => format!("Restarting {}", game.label()),
+            #[cfg(feature = "launch")]
+            Self::UpdateLaunchConfig(..)
+            | Self::RefreshLaunchDiscovery
+            | Self::DismissLaunchIssues => String::new(),
             Self::External { command, .. } => format!("Ran {}", command.name),
         }
     }
@@ -310,6 +349,10 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
     let ds1_settings = load_or_default(crate::ds1_practice::Settings::load, &mut problems);
     let startup_spawn = load_or_default(crate::startup_spawn::Settings::load, &mut problems);
     let presets = load_or_default(library::presets::Shelves::load, &mut problems);
+    #[cfg(feature = "launch")]
+    let launch_config = load_or_default(crate::launch::load, &mut problems);
+    #[cfg(feature = "launch")]
+    let launch_discovery = std::sync::Arc::new(crate::launch::DiscoveryCache::probe());
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -342,11 +385,20 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                     startup_spawn_modified: crate::startup_spawn::Settings::modified(),
                     presets_modified: library::presets::Shelves::modified(),
                     layer,
+                    #[cfg(feature = "launch")]
+                    launch_modified: crate::launch::modified(),
+                    #[cfg(feature = "launch")]
+                    active_launch: None,
                 };
                 state.snapshot.game = Some(game);
                 state.snapshot.ds1_settings = state.ds1.settings.clone();
                 state.snapshot.startup_spawn = startup_spawn;
                 state.snapshot.presets = presets;
+                #[cfg(feature = "launch")]
+                {
+                    state.snapshot.launch.config = launch_config;
+                    state.snapshot.launch.discovery = launch_discovery;
+                }
                 if !problems.is_empty() {
                     state.snapshot.notify(problems.join("; "), true);
                 }
@@ -366,6 +418,8 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                 ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
                 let mut settings_ticker = tokio::time::interval(std::time::Duration::from_secs(1));
                 settings_ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                let mut launch_ticker = tokio::time::interval(std::time::Duration::from_millis(50));
+                launch_ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
                 loop {
                     if commands.is_closed() { break; }
                     tokio::select! {
@@ -409,9 +463,21 @@ pub fn start(game: Game) -> Result<(Client, watch::Receiver<Snapshot>)> {
                             state.poll();
                             state.poll_save_settings().await;
                         }
+                        _ = launch_ticker.tick(), if state.launch_is_waiting() => {
+                            if !state.poll_launch(&updates).await {
+                                continue;
+                            }
+                            state.snapshot.revision += 1;
+                        }
                         _ = settings_ticker.tick() => {
                             let mut changed = state.reload_changed_files();
                             changed |= state.forget_closed();
+                            if !state.launch_is_waiting() {
+                                changed |= state.poll_launch(&updates).await;
+                            }
+                            if state.snapshot.connection.is_none() && !state.launch_is_waiting() {
+                                changed |= state.refresh_running_games();
+                            }
                             // It was reported when it failed first.
                             let _ = state.save_camera();
                             // Nothing to tell, so nothing is drawn again.
@@ -489,8 +555,27 @@ struct State {
     presets_modified: [Option<std::time::SystemTime>; 4],
     /// What was on top of the settings when they were read.
     layer: std::sync::Arc<crate::config::Layer>,
+    #[cfg(feature = "launch")]
+    launch_modified: Option<std::time::SystemTime>,
+    #[cfg(feature = "launch")]
+    active_launch: Option<crate::launch::Active>,
 }
 impl State {
+    #[cfg(not(feature = "launch"))]
+    fn launch_is_waiting(&self) -> bool {
+        false
+    }
+
+    #[cfg(not(feature = "launch"))]
+    async fn poll_launch(&mut self, _: &watch::Sender<Snapshot>) -> bool {
+        false
+    }
+
+    #[cfg(not(feature = "launch"))]
+    fn refresh_running_games(&mut self) -> bool {
+        false
+    }
+
     /// Processes that a scan found can't be attached to once they ended. Returns
     /// whether there were any.
     fn forget_closed(&mut self) -> bool {
@@ -621,18 +706,30 @@ impl State {
             self.snapshot.ds1_settings = self.ds1.settings.clone();
         }
         let modified = crate::startup_spawn::Settings::modified();
-        if modified == self.startup_spawn_modified
-            && !layered.iter().any(|part| part == "startup-spawn")
+        if modified != self.startup_spawn_modified
+            || layered.iter().any(|part| part == "startup-spawn")
         {
-            return changed;
+            changed = true;
+            // Report a broken file once, not on every tick.
+            self.startup_spawn_modified = modified;
+            match crate::startup_spawn::Settings::load() {
+                Ok(settings) => self.snapshot.startup_spawn = settings,
+                Err(error) => self.snapshot.notify(format!("{error:#}"), true),
+            }
         }
-        // Report a broken file once, not on every tick.
-        self.startup_spawn_modified = modified;
-        match crate::startup_spawn::Settings::load() {
-            Ok(settings) => self.snapshot.startup_spawn = settings,
-            Err(error) => self.snapshot.notify(format!("{error:#}"), true),
+        #[cfg(feature = "launch")]
+        {
+            let modified = crate::launch::modified();
+            if modified != self.launch_modified || layered.iter().any(|part| part == "launch") {
+                changed = true;
+                self.launch_modified = modified;
+                match crate::launch::load() {
+                    Ok(config) => self.snapshot.launch.config = config,
+                    Err(error) => self.snapshot.notify(format!("{error:#}"), true),
+                }
+            }
         }
-        true
+        changed
     }
 
     fn cancel_spawn(&mut self) {
@@ -840,7 +937,7 @@ impl State {
             }
             self.publish_hits();
             self.snapshot
-                .notify("The game process closed.".into(), true);
+                .notify("The game process closed.".into(), false);
             self.forget_closed();
             return;
         }

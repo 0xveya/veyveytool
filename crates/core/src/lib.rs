@@ -30,6 +30,8 @@ pub mod hotkey;
 pub mod icons;
 pub mod input;
 pub mod ipc;
+#[cfg(feature = "launch")]
+pub mod launch;
 pub mod library;
 pub mod maps;
 pub mod note_settings;

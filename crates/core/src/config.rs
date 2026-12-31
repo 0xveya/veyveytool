@@ -11,6 +11,9 @@ use std::{
 };
 use toml::{Table, Value};
 
+#[cfg(feature = "launch")]
+pub const LAUNCH_FILE: &str = veyveytool_launch::config::FILE;
+
 /// The veyveytool configuration directory, for settings and icon images.
 /// `VEYVEYTOOL_CONFIG_DIR` overrides the platform default (useful for
 /// sandboxed testing on Windows, where `SHGetKnownFolderPath` ignores

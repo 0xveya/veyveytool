@@ -295,6 +295,8 @@ const TAKES: &[(&str, Take)] = &[
     // The service has these.
     ("startup-spawn", |_, _, _| Ok(())),
     ("darksouls1-practice", |_, _, _| Ok(())),
+    #[cfg(feature = "launch")]
+    ("launch", |_, _, _| Ok(())),
     // For the next start.
     ("darksouls1-window", |_, _, _| Ok(())),
     #[cfg(feature = "inspector")]
