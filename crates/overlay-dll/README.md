@@ -23,6 +23,7 @@ it's shown in (`fonts`), so it stays sharp at any resolution.
 - `CONTROL_POINTER` shows the desktop's own pointer over the game and lets it go
   anywhere (`pointer`). What the game wants with it in the meantime happens once
   it has it back.
+- Counts presses of one key the app chose, so that no desktop has to know it.
 - `CONTROL_EJECT` unhooks and unloads it at the next present.
 
 ## Building

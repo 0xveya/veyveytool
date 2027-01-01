@@ -323,6 +323,16 @@ impl Hotkeys {
         self
     }
 
+    /// The combination that opens the panel in this game.
+    pub fn panel_combo(&self, game: Game) -> Option<&str> {
+        let panel = crate::own::PANEL.name;
+        (self.entries.iter())
+            .filter(|hotkey| hotkey.runs(game, panel))
+            .filter(|hotkey| hotkey.argument().is_none_or(|value| value == TOGGLE))
+            .map(|hotkey| hotkey.combo.trim())
+            .find(|combo| !combo.is_empty())
+    }
+
     pub fn save(&self) -> Result<()> {
         config::save(FILE, self)
     }

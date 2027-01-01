@@ -256,6 +256,37 @@ impl Painter for DrawPainter<'_> {
     }
 }
 
+/// A key that is listened for while the game has the focus.
+#[derive(Default)]
+struct Watched {
+    key: u32,
+    is_down: bool,
+    presses: u32,
+}
+
+impl Watched {
+    /// Counts when the key goes down. `is_held` tells which keys are.
+    fn look(&mut self, key: u32, is_front: bool, is_held: impl Fn(u8) -> bool) {
+        // Control, Shift, Alt and the Windows keys.
+        const MODIFIERS: [&[u8]; 4] = [&[0x11], &[0x10], &[0x12], &[0x5b, 0x5c]];
+        let vk = key as u8;
+        let is_alone = key & p::WATCH_ALONE != 0;
+        let has = |(at, keys): (usize, &&[u8])| {
+            keys.iter().any(|key| is_held(*key)) == (key & p::WATCH_CONTROL << at != 0)
+        };
+        let is_down = vk != 0
+            && is_front
+            && is_held(vk)
+            && (is_alone || MODIFIERS.iter().enumerate().all(has));
+        // A key that is held already wasn't pressed for this.
+        let is_new = std::mem::replace(&mut self.key, key) != key;
+        let was_down = std::mem::replace(&mut self.is_down, is_down);
+        if is_down && !was_down && !is_new {
+            self.presses = self.presses.wrapping_add(1);
+        }
+    }
+}
+
 struct Overlay {
     backend: Backend,
     reader: Reader,
@@ -276,6 +307,8 @@ struct Overlay {
     blocker: block::Blocker,
     pointer: pointer::Pointer,
     fonts: fonts::Fonts,
+    /// The key the app waits for, and how often it was pressed.
+    watched: Watched,
 }
 
 impl Overlay {
@@ -300,6 +333,7 @@ impl Overlay {
             blocker: block::Blocker::default(),
             pointer: pointer::Pointer::default(),
             fonts: fonts::Fonts::default(),
+            watched: Watched::default(),
         }
     }
 
@@ -330,6 +364,9 @@ impl Overlay {
         if window.is_some() {
             state.flags |= p::INPUT_FOREGROUND;
         }
+        let key = read_u32(header::WATCH);
+        (self.watched).look(key, window.is_some(), is_held);
+        write_u32(header::PRESSES, self.watched.presses);
         if control & p::CONTROL_SAMPLE_INPUT == 0 {
             let module = HINSTANCE(self.module as _);
             self.mouse.follow(module, false);
@@ -382,12 +419,8 @@ impl Overlay {
             HWHEEL.swap(0, Ordering::Relaxed) as f32 / 120.,
         ];
         state.flags |= p::INPUT_SAMPLED;
-        for vk in 1..=254u8 {
-            // SAFETY: plain call.
-            let held = block::unblocked(|| unsafe { GetAsyncKeyState(vk as i32) });
-            if held as u16 & 0x8000 != 0 {
-                state.set_key(vk, true);
-            }
+        for vk in (1..=254u8).filter(|vk| is_held(*vk)) {
+            state.set_key(vk, true);
         }
         // VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2.
         for (bit, vk) in [1u8, 2, 4, 5, 6].into_iter().enumerate() {
@@ -619,6 +652,13 @@ fn front_window() -> Option<HWND> {
     };
     // SAFETY: a plain call.
     (pid == unsafe { GetCurrentProcessId() }).then_some(window)
+}
+
+/// Whether a key is down right now, whatever the game is told.
+fn is_held(vk: u8) -> bool {
+    // SAFETY: a plain call.
+    let state = block::unblocked(|| unsafe { GetAsyncKeyState(vk.into()) });
+    state as u16 & 0x8000 != 0
 }
 
 /// DLL names the game's own executable imports, read from its mapped image.

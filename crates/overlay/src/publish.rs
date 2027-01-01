@@ -36,6 +36,8 @@ pub struct Status {
     pub drawn: u32,
     pub drawn_tag: u32,
     pub control: u32,
+    /// How often the watched key was pressed (wraps).
+    pub presses: u32,
 }
 
 /// A connection to one overlay buffer in the game.
@@ -48,6 +50,7 @@ pub struct Overlay<M: RemoteMemory> {
     seq: [u32; 2],
     control: u32,
     beat: u32,
+    watched: u32,
 }
 
 fn invalid(message: &str) -> Error {
@@ -92,6 +95,7 @@ impl<M: RemoteMemory> Overlay<M> {
             seq,
             control: u32_at(&head, header::CONTROL),
             beat: u32_at(&head, header::BEAT),
+            watched: u32_at(&head, header::WATCH),
         })
     }
 
@@ -166,7 +170,20 @@ impl<M: RemoteMemory> Overlay<M> {
             drawn: u32_at(&head, header::DLL_DRAWN),
             drawn_tag: u32_at(&head, header::DRAWN_TAG),
             control: u32_at(&head, header::CONTROL),
+            presses: u32_at(&head, header::PRESSES),
         })
+    }
+
+    /// Listen for this key in the game, a Windows virtual key with `WATCH_*`
+    /// flags, or for none with 0. [`Status::presses`] counts it.
+    pub fn watch(&mut self, key: u32) -> Result<()> {
+        (self.memory).write(self.base + header::WATCH as u64, &key.to_le_bytes())?;
+        self.watched = key;
+        Ok(())
+    }
+
+    pub fn watched(&self) -> u32 {
+        self.watched
     }
 
     /// Set the `CONTROL_*` flags (input blocking, sampling, eject). Blocking

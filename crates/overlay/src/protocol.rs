@@ -68,6 +68,11 @@ pub mod header {
     pub const BEAT: usize = 60;
     /// Last non-empty frame drawn, identified by its publisher.
     pub const DRAWN_TAG: usize = 64;
+    /// u32 written by the app: a key to listen for, as a Windows virtual key
+    /// with `WATCH_*` flags; 0 for none.
+    pub const WATCH: usize = 68;
+    /// u32 the DLL counts up whenever that key goes down in the game.
+    pub const PRESSES: usize = 72;
 }
 
 /// Byte offsets in the input block (DLL → app, sequence-locked like a slot).
@@ -178,6 +183,13 @@ pub const CONTROL_SAMPLE_INPUT: u32 = 16;
 /// let it go anywhere.
 pub const CONTROL_POINTER: u32 = 32;
 
+/// Flags of a watched key: what has to be held with it, and nothing else.
+pub const WATCH_CONTROL: u32 = 0x100;
+pub const WATCH_SHIFT: u32 = 0x200;
+pub const WATCH_ALT: u32 = 0x400;
+pub const WATCH_SUPER: u32 = 0x800;
+/// It doesn't matter what else is held, as for a key that is one of those.
+pub const WATCH_ALONE: u32 = 0x1000;
 /// The remote field of view is in degrees instead of radians.
 pub const REMOTE_FOV_DEGREES: u32 = 1;
 

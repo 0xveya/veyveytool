@@ -883,21 +883,22 @@ pub struct Rules {
     pub share: bool,
 }
 
-/// The virtual key of a combination and the modifiers for it.
-#[cfg(windows)]
-fn windows_key(combo: &str) -> Result<(u32, u8)> {
+/// Windows' virtual key of a combination and the modifiers for it, as in
+/// [`matcher`].
+pub fn windows_key(combo: &str) -> Result<(u32, u8)> {
     let rendered = render_combo(combo, Desktop::Windows)?;
     let mut names: Vec<&str> = rendered.split('+').collect();
     let key = names.pop().context("Empty combination")?;
     let mods = names.iter().fold(0u8, |mods, name| {
         mods | match *name {
-            "CTRL" => win::CTRL,
-            "ALT" => win::ALT,
-            "SHIFT" => win::SHIFT,
-            _ => win::WIN,
+            "CTRL" => matcher::CTRL,
+            "ALT" => matcher::ALT,
+            "SHIFT" => matcher::SHIFT,
+            _ => matcher::WIN,
         }
     });
-    let vk = win::vk(key).with_context(|| format!("No Windows key code for {key}"))?;
+    let vk =
+        matcher::vk_from_name(key).with_context(|| format!("No Windows key code for {key}"))?;
     Ok((vk, mods))
 }
 

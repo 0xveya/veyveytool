@@ -21,6 +21,8 @@ use veyveytool_panel::{Keys, Outcome, Panel, draw};
 pub const FILE: &str = "panel.toml";
 /// How often the input is read while the panel is open.
 const OPEN: Duration = Duration::from_millis(8);
+/// How often it's asked whether the key was pressed.
+const WAITING: Duration = Duration::from_millis(15);
 /// How often the line in the corner is looked after.
 const CLOSED: Duration = Duration::from_millis(100);
 /// The game doesn't get what is still held when the panel closes, for this
@@ -47,16 +49,40 @@ pub struct Shown<A> {
     pub colors: draw::Colors,
     /// How the windows come and go.
     pub motion: Motion,
+    /// The key in the game that opens and closes it, see [`key`].
+    pub key: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event<A> {
     Chose(A),
+    /// The key was pressed in the game.
+    Pressed,
+    /// The game listens for the key now, and the player looks at it.
+    Listens,
     /// Something was moved, and this is where everything is now.
     Moved(Arrangement),
     Closed,
     /// It can't be shown.
     Failed(String),
+}
+
+/// What the overlay listens for, from a combination like `RShift` or `Ctrl+F2`.
+pub fn key(combo: &str) -> Option<u32> {
+    use veyveytool_hotkeys::{combination, is_alone, matcher, windows_key};
+    let combo = combination(combo).ok()??;
+    let (key, held) = windows_key(&combo).ok()?;
+    if is_alone(&combo) {
+        return Some(key | p::WATCH_ALONE);
+    }
+    let flags = [
+        (matcher::CTRL, p::WATCH_CONTROL),
+        (matcher::SHIFT, p::WATCH_SHIFT),
+        (matcher::ALT, p::WATCH_ALT),
+        (matcher::WIN, p::WATCH_SUPER),
+    ];
+    let flags = flags.into_iter().filter(|(held_, _)| held & held_ != 0);
+    Some(flags.fold(key, |key, (_, flag)| key | flag))
 }
 
 /// Hears once whether the game drew the panel, or why not.
@@ -123,6 +149,8 @@ impl<A: Clone + Send + 'static> GamePanel<A> {
             shown: 0.,
             looked: Instant::now(),
             drawn: None,
+            listens: false,
+            ticked: None,
         };
         let theirs = inner.clone();
         std::thread::Builder::new()
@@ -195,6 +223,10 @@ struct Worker<A> {
     looked: Instant,
     /// What was drawn last.
     drawn: Option<(Vec<u8>, Instant)>,
+    /// The window knows that the key works.
+    listens: bool,
+    /// When everything else than the key was looked after.
+    ticked: Option<Instant>,
 }
 
 impl<A: Clone> Worker<A> {
@@ -208,6 +240,7 @@ impl<A: Clone> Worker<A> {
                 && self.open.is_none()
                 && self.letting_go.is_none()
                 && self.shown == 0.
+                && state.shown.key.is_none()
                 && (state.shown.pieces.iter()).all(|piece| piece.is_empty());
             if is_idle {
                 if self.drawn.take().is_some() {
@@ -222,10 +255,24 @@ impl<A: Clone> Worker<A> {
                 continue;
             }
             self.follow(&mut state);
-            let colors = state.shown.colors;
+            let (colors, key) = (state.shown.colors, state.shown.key);
+            let has_pieces = (state.shown.pieces.iter()).any(|piece| !piece.is_empty());
             // The window never waits for the game.
             drop(state);
-            let event = self.tick(&colors);
+            if let Some(event) = key.and_then(|key| self.listen(key)) {
+                let _ = self.events.send(event);
+            }
+            let is_moving = self.open.is_some() || self.letting_go.is_some() || self.shown > 0.;
+            let is_due = (self.ticked).is_none_or(|last| last.elapsed() >= CLOSED);
+            let event = if is_moving || (is_due && has_pieces) {
+                self.ticked = Some(Instant::now());
+                self.tick(&colors)
+            } else {
+                if !has_pieces && self.drawn.take().is_some() {
+                    lock(&self.overlay).release(Layer::Panel);
+                }
+                None
+            };
             if let Some(event) = event {
                 if matches!(event, Event::Closed | Event::Failed(_)) {
                     if let Event::Failed(problem) = &event
@@ -244,6 +291,8 @@ impl<A: Clone> Worker<A> {
             self.tell_moved();
             let wait = if self.open.is_some() || self.letting_go.is_some() || self.shown > 0. {
                 OPEN
+            } else if key.is_some() {
+                WAITING
             } else {
                 CLOSED
             };
@@ -296,6 +345,19 @@ impl<A: Clone> Worker<A> {
         if std::mem::take(&mut state.is_arranging) && self.open.is_some() {
             self.panel.arrange();
         }
+    }
+
+    /// Whether the key was pressed, or works now.
+    fn listen(&mut self, key: u32) -> Option<Event<A>> {
+        let mut overlay = lock(&self.overlay);
+        if overlay.is_pressed(key) {
+            return Some(Event::Pressed);
+        }
+        if self.listens || !overlay.is_in_front() {
+            return None;
+        }
+        self.listens = true;
+        Some(Event::Listens)
     }
 
     /// Tells the window where everything is, once it stays there.
@@ -424,6 +486,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_combination_is_a_key_and_what_is_held_with_it() {
+        assert_eq!(key("RShift"), Some(0xa1 | p::WATCH_ALONE));
+        assert_eq!(key("F2"), Some(0x71));
+        let held = p::WATCH_CONTROL | p::WATCH_ALT;
+        assert_eq!(key("Ctrl+Alt+P"), Some(0x50 | held));
+        assert_eq!(key(""), None);
+        assert_eq!(key("nonsense"), None);
+    }
+
+    #[test]
     fn a_panel_that_no_game_shows_says_why() {
         let shown = Shown {
             pages: Vec::new(),
@@ -431,6 +503,7 @@ mod tests {
             arrangement: Default::default(),
             colors: (&veyveytool_theme::Theme::default().palette()).into(),
             motion: Motion::default(),
+            key: None,
         };
         let (panel, _events) = GamePanel::<()>::start(Game::DarkSouls2, shown).unwrap();
         let answer = panel.open(None).blocking_recv().unwrap();

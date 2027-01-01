@@ -199,6 +199,17 @@ untouched. Dark Souls II can't load them yet, only export them.
 `veyveytool textures replace dsr Title_edited.png` does the same from the command
 line.
 
+### The panel in the game
+
+Press `Right Shift` in the game to open and close it. There's nothing to set up;
+Settings → Game panel changes the key. With the mouse, the keyboard or a gamepad
+you switch practice options, load saves and count hits. Drag a window by its
+title; `Arrange` in the Overlay window moves what stays over the game.
+
+If the panel looks blurry, check the resolution in the game's graphics settings:
+when it's lower than your monitor's, the whole picture is scaled up and the panel
+with it.
+
 ### Which cheats are on
 
 The game can show a small code in its bottom right corner that says which cheats

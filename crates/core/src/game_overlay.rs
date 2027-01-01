@@ -74,6 +74,8 @@ pub struct GameOverlay {
     status: String,
     layers: [Drawn; LAYERS],
     control: u32,
+    /// How often the key that the game listens for was pressed.
+    presses: Option<u32>,
     /// When the game last heard that its input stays blocked.
     beat: Option<Instant>,
     /// Something was left behind in the game, and nothing may replace it.
@@ -162,6 +164,7 @@ impl GameOverlay {
             status: "Not loaded".into(),
             layers: Default::default(),
             control: 0,
+            presses: None,
             beat: None,
             has_left: false,
         }
@@ -221,6 +224,27 @@ impl GameOverlay {
             && (self.sample(Layer::Message)).is_some_and(|(input, _)| input.foreground())
     }
 
+    /// Whether this key was pressed in the game since the last call, which has
+    /// to come often. Loads the overlay that listens for it.
+    pub fn is_pressed(&mut self, key: u32) -> bool {
+        let Some(overlay) = self.poll() else {
+            return false;
+        };
+        let is_told = overlay.watched() == key;
+        let told = if is_told { Ok(()) } else { overlay.watch(key) };
+        let status = told.and_then(|()| overlay.status());
+        match status {
+            Ok(status) => {
+                let before = self.presses.replace(status.presses);
+                is_told && before.is_some_and(|before| before != status.presses)
+            }
+            Err(error) => {
+                self.fail(&error.into());
+                false
+            }
+        }
+    }
+
     /// Goes on connecting in the background, if it isn't yet.
     pub fn is_ready(&mut self) -> bool {
         self.poll().is_some()
@@ -267,6 +291,7 @@ impl GameOverlay {
                     self.fail(&error.into());
                     return None;
                 }
+                self.presses = None;
                 self.link = Link::Ready(Box::new(overlay));
                 self.status = "Ready".into();
                 for layer in &mut self.layers {

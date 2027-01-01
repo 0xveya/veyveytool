@@ -11,6 +11,13 @@ impl Desktop {
         reply: Option<std::sync::mpsc::SyncSender<veyveytool_saves::Answer>>,
         cx: &mut Context<Self>,
     ) {
+        let is_toggle = value.is_none_or(|value| matches!(value.trim(), "" | "toggle"));
+        if is_toggle && self.is_same_press(false) {
+            if let Some(reply) = reply {
+                let _ = reply.try_send(Ok("The game heard it already".into()));
+            }
+            return;
+        }
         let result = self.switch_panel(value, cx);
         cx.spawn(async move |this, cx| {
             let answer = match result {
@@ -39,6 +46,10 @@ impl Desktop {
 #[cfg(not(feature = "overlay"))]
 impl Desktop {
     pub(super) fn fill_panel(&mut self, _: &mut Context<Self>) {}
+
+    fn is_same_press(&mut self, _: bool) -> bool {
+        false
+    }
 
     fn switch_panel(
         &mut self,

@@ -19,7 +19,7 @@ use windows_sys::Win32::{
     },
 };
 
-pub use crate::matcher::{ALT, CTRL, Entry, SHIFT, WIN, vk_from_name as vk};
+pub use crate::matcher::{ALT, CTRL, Entry, SHIFT, WIN};
 
 /// Marker placed in `dwExtraInfo` on synthetic `VK_NONAME` menu-suppression
 /// events so our hook forwards them immediately without touching state.

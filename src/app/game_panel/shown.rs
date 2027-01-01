@@ -9,9 +9,10 @@ use veyveytool_core::{
     custom::GAMES,
     game::Command,
     game_hud::{Hud, Huds, Value},
+    game_message,
     game_panel::{
         Along, Arrangement, Button, Entrance, Event, FILE, GamePanel, Line, Motion, Page, Piece,
-        Place, Row, Shown, Speed, Tone,
+        Place, Row, Shown, Speed, Tone, key,
     },
     groups, own, practice_status,
     route::game_id,
@@ -84,6 +85,15 @@ pub(in crate::app) struct PanelState {
     /// Another one when something else than the panel moved its windows.
     arrangement: u64,
     leaving: Option<Leaving>,
+    /// When it was opened or closed, and whether by the key in the game. The
+    /// desktop may have told of the same press.
+    switched: Option<(Instant, bool)>,
+    /// The game listens for the key.
+    listens: bool,
+    /// The game that showed the key.
+    told: Option<u32>,
+    /// The play time when the player was seen in the world.
+    arrived: Option<u32>,
 }
 
 /// A save to load once the game is out of its world and wrote its own.
@@ -477,7 +487,18 @@ impl Desktop {
             arrangement: (self.game_panel.arrangement, hud.places),
             colors: (&self.ui.look.themes.current().palette()).into(),
             motion: self.game_panel.motion,
+            key: self.panel_key(game),
         }
+    }
+
+    /// The key the game itself listens for, so that the desktop doesn't have
+    /// to know it.
+    fn panel_key(&self, game: Game) -> Option<u32> {
+        let is_paused = self.hotkeys.desktop_kind.in_process() && !self.hotkeys.active;
+        if is_paused || game == Game::Bloodborne {
+            return None;
+        }
+        key(self.hotkeys.config.panel_combo(game)?)
     }
 
     /// Everything that stays over the game.
@@ -592,14 +613,15 @@ impl Desktop {
         let shown = self.panel_content(game, is_open);
         match &self.game_panel.panel {
             Some((_, panel)) => panel.show(shown),
-            // Nothing is loaded into a game that isn't asked for.
-            None if (shown.pieces.iter()).any(|piece| !piece.is_empty()) => {
+            // Nothing is loaded into a game without a reason.
+            None if shown.key.is_some() || (shown.pieces.iter()).any(|piece| !piece.is_empty()) => {
                 if let Err(problem) = self.start_panel(game, shown, cx) {
                     self.set_status(problem, true);
                 }
             }
             None => {}
         }
+        self.tell_panel_key(game);
     }
 
     fn start_panel(
@@ -611,6 +633,7 @@ impl Desktop {
         let (panel, mut events) =
             GamePanel::start(game, shown).map_err(|error| format!("{error:#}"))?;
         self.game_panel.panel = Some((game, panel));
+        self.game_panel.listens = false;
         cx.spawn(async move |this, cx| {
             while let Some(event) = events.recv().await {
                 if (this.update(cx, |this, cx| this.panel_event(game, event, cx))).is_err() {
@@ -662,9 +685,69 @@ impl Desktop {
         Ok(Some(panel.open(page)))
     }
 
+    /// Its key was pressed in the game.
+    fn panel_pressed(&mut self, cx: &mut Context<Self>) {
+        if self.is_same_press(true) {
+            return;
+        }
+        if let Err(problem) = self.switch_panel(None, cx) {
+            self.set_status(format!("Game panel: {problem}"), true);
+            cx.notify();
+        }
+    }
+
+    /// Whether the other one of the desktop and the game just told of this
+    /// press.
+    pub(in crate::app) fn is_same_press(&mut self, is_from_game: bool) -> bool {
+        const TOGETHER: Duration = Duration::from_millis(400);
+        let is_same = (self.game_panel.switched).is_some_and(|(at, was_from_game)| {
+            was_from_game != is_from_game && at.elapsed() < TOGETHER
+        });
+        self.game_panel.switched = (!is_same).then(|| (Instant::now(), is_from_game));
+        is_same
+    }
+
+    /// Says once in each game how to open the panel, when the player is in the
+    /// world.
+    fn tell_panel_key(&mut self, game: Game) {
+        let pid = self.snapshot.pid;
+        if pid.is_none() || self.game_panel.told == pid || !self.game_panel.listens {
+            return;
+        }
+        if !self.snapshot.player_loaded {
+            self.game_panel.arrived = None;
+            return;
+        }
+        // The time stands still on the loading screen.
+        if let Some(time) = self.snapshot.hits.play_time
+            && *self.game_panel.arrived.get_or_insert(time) == time
+        {
+            return;
+        }
+        if let Some(combo) = self.hotkeys.config.panel_combo(game) {
+            let combo = match combo {
+                "RShift" => "Right Shift",
+                "RCtrl" => "Right Ctrl",
+                combo => combo,
+            };
+            let colors = (&self.ui.look.themes.current().palette()).into();
+            let text = format!("Panel  ·  {combo}");
+            if !game_message::show(game, &text, false, colors, game_message::LONG) {
+                // The player looks elsewhere.
+                return;
+            }
+        }
+        self.game_panel.told = pid;
+    }
+
     fn panel_event(&mut self, game: Game, event: Event<Act>, cx: &mut Context<Self>) {
         let act = match event {
             Event::Closed => return,
+            Event::Pressed => return self.panel_pressed(cx),
+            Event::Listens => {
+                self.game_panel.listens = true;
+                return self.tell_panel_key(game);
+            }
             Event::Failed(problem) => {
                 self.set_status(format!("Game panel: {problem}"), true);
                 return cx.notify();

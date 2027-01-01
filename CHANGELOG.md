@@ -9,6 +9,8 @@ since your build.
 ### Changed
 
 - The panel in the game uses your desktop's own mouse pointer, at its usual speed.
+- `Right Shift` opens the panel in the game without setting up any hotkey, and
+  the game tells you so once when you enter the world.
 
 ### Fixed
 

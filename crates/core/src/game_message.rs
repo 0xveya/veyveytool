@@ -9,7 +9,10 @@ use veyveytool_games::Game;
 use veyveytool_overlay_host::overlay::Frame;
 use veyveytool_panel::draw;
 
-const SHOWN: Duration = Duration::from_millis(2200);
+/// How long a line stays that only confirms something.
+pub const SHORT: Duration = Duration::from_millis(2200);
+/// How long one stays that wasn't expected.
+pub const LONG: Duration = Duration::from_secs(5);
 /// How long it lights up, so that the same text twice is seen twice.
 const LIT: Duration = Duration::from_millis(450);
 const LIT_STEP: Duration = Duration::from_millis(30);
@@ -21,6 +24,7 @@ struct Message {
     is_error: bool,
     colors: draw::Colors,
     since: Instant,
+    shown: Duration,
 }
 
 /// The message that is shown, by a thread that ends with it.
@@ -31,7 +35,7 @@ fn current() -> MutexGuard<'static, Option<Message>> {
 
 /// Shows it in the game, instead of what was there. `false` if the player
 /// looks at something else or nothing of ours draws in the game yet.
-pub fn show(game: Game, text: &str, is_error: bool, colors: draw::Colors) -> bool {
+pub fn show(game: Game, text: &str, is_error: bool, colors: draw::Colors, shown: Duration) -> bool {
     if !lock(&shared(game)).is_in_front() {
         return false;
     }
@@ -41,6 +45,7 @@ pub fn show(game: Game, text: &str, is_error: bool, colors: draw::Colors) -> boo
         is_error,
         colors,
         since: Instant::now(),
+        shown,
     };
     let is_running = current().replace(message).is_some();
     if is_running {
@@ -60,7 +65,7 @@ fn run() {
     loop {
         let message = {
             let mut current = current();
-            current.take_if(|message| message.since.elapsed() >= SHOWN);
+            current.take_if(|message| message.since.elapsed() >= message.shown);
             current.clone()
         };
         let game = message.as_ref().map(|message| message.game);

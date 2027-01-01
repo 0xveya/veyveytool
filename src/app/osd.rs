@@ -1,6 +1,8 @@
 //! A line of text over whatever is on the screen, for hotkeys pressed in a game.
 use super::*;
 use gpui::WindowKind;
+#[cfg(feature = "overlay")]
+use veyveytool_core::game_message;
 
 const SHOWN: std::time::Duration = std::time::Duration::from_millis(2200);
 const LIT: std::time::Duration = std::time::Duration::from_millis(450);
@@ -98,11 +100,12 @@ impl Desktop {
         let accent = ACCENT.get();
         #[cfg(feature = "overlay")]
         if let Some(game) = self.panel_game()
-            && veyveytool_core::game_message::show(
+            && game_message::show(
                 game,
                 &text,
                 is_error,
                 (&self.ui.look.themes.current().palette()).into(),
+                game_message::SHORT,
             )
         {
             return;
