@@ -35,6 +35,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::w;
 
 mod block;
+mod fonts;
 mod mouse;
 #[cfg(test)]
 mod tests;
@@ -138,7 +139,7 @@ static HWHEEL: AtomicI32 = AtomicI32::new(0);
 struct DrawPainter<'ui> {
     list: imgui::DrawListMut<'ui>,
     raw: *mut sys::ImDrawList,
-    font: *mut sys::ImFont,
+    fonts: &'ui mut fonts::Fonts,
 }
 
 fn col(c: Color) -> imgui::ImColor32 {
@@ -206,6 +207,8 @@ impl Painter for DrawPainter<'_> {
     }
 
     fn text(&mut self, position: Vec2, color: Color, size: f32, text: &str, has_shadow: bool) {
+        self.fonts.note(size);
+        let font = self.fonts.find(size);
         let range = text.as_bytes().as_ptr_range();
         let shadow = Color::BLACK.with_alpha(color.to_rgba()[3] / 4 * 3);
         let passes = [([1., 1.], shadow), ([0., 0.], color)];
@@ -218,8 +221,8 @@ impl Painter for DrawPainter<'_> {
             unsafe {
                 sys::ImDrawList_AddText_FontPtr(
                     self.raw,
-                    self.font,
-                    size,
+                    font.raw,
+                    font.size,
                     pos,
                     c.0,
                     range.start.cast(),
@@ -233,13 +236,14 @@ impl Painter for DrawPainter<'_> {
 
     fn text_size(&self, size: f32, text: &str) -> Vec2 {
         let range = text.as_bytes().as_ptr_range();
+        let font = self.fonts.find(size);
         let mut out = sys::ImVec2 { x: 0., y: 0. };
         // SAFETY: as above.
         unsafe {
             sys::ImFont_CalcTextSizeA(
                 &mut out,
-                self.font,
-                size,
+                font.raw,
+                font.size,
                 f32::MAX,
                 0.,
                 range.start.cast(),
@@ -250,13 +254,6 @@ impl Painter for DrawPainter<'_> {
         [out.x, out.y]
     }
 }
-
-/// What the bundled font has: first and last character of each range, ended
-/// by a 0.
-const GLYPHS: &[u32] = &[
-    0x20, 0x7e, 0xa0, 0x17f, 0x2013, 0x201e, 0x2022, 0x2022, 0x2026, 0x2026, 0x2190, 0x2193,
-    0x2212, 0x2212, 0,
-];
 
 struct Overlay {
     backend: Backend,
@@ -276,6 +273,7 @@ struct Overlay {
     module: usize,
     mouse: mouse::Mouse,
     blocker: block::Blocker,
+    fonts: fonts::Fonts,
 }
 
 impl Overlay {
@@ -298,6 +296,7 @@ impl Overlay {
             module: module.0 as usize,
             mouse: mouse::Mouse::default(),
             blocker: block::Blocker::default(),
+            fonts: fonts::Fonts::default(),
         }
     }
 
@@ -477,12 +476,11 @@ impl Overlay {
         let view_proj = render::projection(image)
             .ok()
             .and_then(|pr| Self::view_proj(pr, display));
-        // SAFETY: inside a frame, the background list and font exist.
-        let (raw, font) = unsafe { (sys::igGetBackgroundDrawList(), sys::igGetFont()) };
         let mut painter = DrawPainter {
             list: ui.get_background_draw_list(),
-            raw,
-            font,
+            // SAFETY: inside a frame, the background list exists.
+            raw: unsafe { sys::igGetBackgroundDrawList() },
+            fonts: &mut self.fonts,
         };
         let (state, drawn) = match render::render(image, view_proj.as_ref(), display, &mut painter)
         {
@@ -505,15 +503,11 @@ impl ImguiRenderLoop for Overlay {
         io.config_flags |=
             imgui::ConfigFlags::NO_MOUSE | imgui::ConfigFlags::NO_MOUSE_CURSOR_CHANGE;
         io.mouse_draw_cursor = false;
-        // One larger atlas font scales down cleanly to any text size.
-        ctx.fonts().add_font(&[imgui::FontSource::TtfData {
-            data: include_bytes!("../fonts/Inter-Medium.ttf"),
-            size_pixels: 26.,
-            config: Some(imgui::FontConfig {
-                glyph_ranges: imgui::FontGlyphRanges::from_slice(GLYPHS),
-                ..Default::default()
-            }),
-        }]);
+        self.fonts.start(ctx);
+    }
+
+    fn before_render<'a>(&'a mut self, ctx: &mut Context, render: &'a mut dyn RenderContext) {
+        self.fonts.renew(ctx, render);
     }
 
     fn render(&mut self, ui: &mut Ui) {

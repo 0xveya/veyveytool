@@ -99,7 +99,7 @@ impl Piece {
             ];
             let [x, y] = place.at(whole, display);
             return Layout {
-                whole: Area::new(x, y, whole[0], whole[1]),
+                whole: Area::new(x, y, whole[0], whole[1]).sharp(),
                 size,
                 column: whole[0],
                 per_column: 1,
@@ -129,7 +129,7 @@ impl Piece {
         ];
         let [x, y] = place.at(whole, display);
         Layout {
-            whole: Area::new(x, y, whole[0], whole[1]),
+            whole: Area::new(x, y, whole[0], whole[1]).sharp(),
             size,
             column,
             per_column,

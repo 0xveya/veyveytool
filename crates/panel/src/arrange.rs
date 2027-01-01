@@ -149,6 +149,14 @@ impl Area {
         }
     }
 
+    /// With its edges between two pixels, where they're sharp.
+    pub fn sharp(self) -> Self {
+        Self {
+            min: self.min.map(f32::round),
+            max: self.max.map(f32::round),
+        }
+    }
+
     pub fn size(&self) -> [f32; 2] {
         [0, 1].map(|axis| self.max[axis] - self.min[axis])
     }

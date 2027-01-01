@@ -241,8 +241,8 @@ impl<A> Panel<A> {
         let mut window = Window {
             page: at,
             scale,
-            whole: Area::new(left, top, size[0], size[1]),
-            bar: Area::new(left, top, s(width), s(BAR)),
+            whole: Area::new(left, top, size[0], size[1]).sharp(),
+            bar: Area::new(left, top, s(width), s(BAR)).sharp(),
             rows: Vec::new(),
             buttons: Vec::new(),
             more: [false; 2],
@@ -255,7 +255,7 @@ impl<A> Panel<A> {
         for row in shown {
             let height = height_of(&page.rows[row]);
             let area = Area::new(left + s(PADDING), top + s(y), s(inside), s(height));
-            window.rows.push((row, area));
+            window.rows.push((row, area.sharp()));
             y += height;
         }
         y += PADDING;
@@ -267,7 +267,7 @@ impl<A> Panel<A> {
             for width in line {
                 let width = width + free;
                 let area = Area::new(left + s(x), top + s(y), s(width), s(BUTTON));
-                window.buttons.push(area);
+                window.buttons.push(area.sharp());
                 x += width + BETWEEN;
             }
             y += BUTTON + BETWEEN;
@@ -280,7 +280,7 @@ impl<A> Panel<A> {
         let s = |value: f32| value * unit(self.display);
         let width = s(120.);
         let y = self.display[1] - s(MARGIN + BAR);
-        Area::new((self.display[0] - width) / 2., y, width, s(BAR))
+        Area::new((self.display[0] - width) / 2., y, width, s(BAR)).sharp()
     }
 
     /// Draws the pieces, and as much of the windows as is `shown`: 0 when they
@@ -459,7 +459,7 @@ fn draw_row<A>(
             frame.text_with([left, y], &label, colors.ink, s(TEXT), plain);
             let (width, height) = (s(32.), s(18.));
             let y = area.middle()[1] - height / 2.;
-            let knob = Area::new(right - width, y, width, height);
+            let knob = Area::new(right - width, y, width, height).sharp();
             let (back, dot, x) = if *is_on {
                 (colors.accent, colors.on_accent, knob.max[0] - height / 2.)
             } else {

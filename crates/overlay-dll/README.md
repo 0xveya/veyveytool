@@ -7,7 +7,8 @@ DX11 or DX12 from the game executable's PE imports first (because Proton loads
 frame redraws the newest valid frame from its exported buffer
 (`VEYVEYTOOL_OVERLAY`, see [`veyveytool-overlay`](../overlay/README.md)) on
 Dear ImGui's background draw list. Text is in the app's font, Inter
-(`fonts/Inter-Medium.ttf`, only the letters it needs).
+(`fonts/Inter-Medium.ttf`, only the letters it needs), drawn anew for every size
+it's shown in (`fonts`), so it stays sharp at any resolution.
 
 - Passive: no ImGui windows, `NoMouse` / no cursor changes, no `.ini` file.
   Input reaches the game untouched unless the app sets a block flag. Then the
