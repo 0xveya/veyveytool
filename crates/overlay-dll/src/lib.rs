@@ -37,6 +37,7 @@ use windows::core::w;
 mod block;
 mod fonts;
 mod mouse;
+mod pointer;
 #[cfg(test)]
 mod tests;
 
@@ -273,6 +274,7 @@ struct Overlay {
     module: usize,
     mouse: mouse::Mouse,
     blocker: block::Blocker,
+    pointer: pointer::Pointer,
     fonts: fonts::Fonts,
 }
 
@@ -296,6 +298,7 @@ impl Overlay {
             module: module.0 as usize,
             mouse: mouse::Mouse::default(),
             blocker: block::Blocker::default(),
+            pointer: pointer::Pointer::default(),
             fonts: fonts::Fonts::default(),
         }
     }
@@ -322,15 +325,15 @@ impl Overlay {
         // SAFETY: plain Win32 calls with out-parameters.
         unsafe {
             let _ = QueryPerformanceCounter(&mut state.qpc);
-            let mut pid = 0;
-            GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
-            if pid == GetCurrentProcessId() {
-                state.flags |= p::INPUT_FOREGROUND;
-            }
+        }
+        let window = front_window();
+        if window.is_some() {
+            state.flags |= p::INPUT_FOREGROUND;
         }
         if control & p::CONTROL_SAMPLE_INPUT == 0 {
             let module = HINSTANCE(self.module as _);
             self.mouse.follow(module, false);
+            self.pointer.borrow(false, HWND::default());
             self.blocker.block(module, 0);
             self.last_cursor = None;
             write_input(&mut self.input_seq, &state, |offset, bytes| {
@@ -348,8 +351,17 @@ impl Overlay {
         let is_raw = RAW_SEEN.load(Ordering::Relaxed);
         let has_mouse = self.blocks & p::CONTROL_BLOCK_MOUSE != 0;
         let module = HINSTANCE(self.module as _);
-        (self.mouse).follow(module, has_mouse && !is_raw);
         self.blocker.block(module, self.blocks);
+        let borrows = has_mouse && control & p::CONTROL_POINTER != 0;
+        (self.pointer).borrow(borrows, window.unwrap_or_default());
+        let borrows = borrows && self.pointer.is_borrowing();
+        (self.mouse).follow(module, has_mouse && !is_raw && !borrows);
+        let pushed = (dx.unsigned_abs().saturating_add(dy.unsigned_abs()))
+            .saturating_add(block::take_pushed());
+        if let Some(place) = self.pointer.place(io.display_size, pushed) {
+            state.flags |= p::INPUT_POINTER;
+            state.cursor = place;
+        }
         if is_raw {
             state.flags |= p::INPUT_MOUSE_RAW;
             state.mouse_delta = [dx, dy];
@@ -524,6 +536,7 @@ impl ImguiRenderLoop for Overlay {
                 write(header::MAGIC, &[0; 8]);
                 // Its code goes away with the module.
                 self.mouse.follow(HINSTANCE(self.module as _), false);
+                self.pointer.stop();
                 self.blocker.stop();
                 hudhook::eject();
                 return;
@@ -593,6 +606,19 @@ impl ImguiRenderLoop for Overlay {
         }
         filter
     }
+}
+
+/// The window with the focus, if it's one of the game's.
+fn front_window() -> Option<HWND> {
+    let mut pid = 0;
+    // SAFETY: plain calls with an out-parameter.
+    let window = unsafe {
+        let window = GetForegroundWindow();
+        GetWindowThreadProcessId(window, Some(&mut pid));
+        window
+    };
+    // SAFETY: a plain call.
+    (pid == unsafe { GetCurrentProcessId() }).then_some(window)
 }
 
 /// DLL names the game's own executable imports, read from its mapped image.

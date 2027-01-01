@@ -336,9 +336,8 @@ impl<A> Panel<A> {
             let (at, flags) = (done.middle(), p::CENTERED | p::PLAIN);
             frame.text_with(at, "Done", colors.on_accent, s(TEXT), flags);
         }
-        if let Some(at) = self.pointer {
-            frame.fill_circle(at, s(7.), Color::BLACK.with_alpha(0xb0));
-            frame.fill_circle(at, s(5.), Color::WHITE);
+        if let Some(at) = self.pointer.filter(|_| !self.has_own_pointer) {
+            draw_arrow(frame, at.map(f32::round), unit(self.display));
         }
     }
 
@@ -490,6 +489,26 @@ fn draw_row<A>(
             }
         }
     }
+}
+
+/// A pointer with its tip there, for when the desktop doesn't show its own.
+fn draw_arrow(frame: &mut Frame, tip: [f32; 2], unit: f32) {
+    const SHAPE: [[f32; 2]; 7] = [
+        [0., 0.],
+        [0., 17.],
+        [3.9, 15.4],
+        [6.4, 20.6],
+        [9.2, 19.4],
+        [6.9, 14.1],
+        [12., 12.],
+    ];
+    let shape = SHAPE.map(|at| [0, 1].map(|axis| tip[axis] + at[axis] * unit));
+    let [top, left, notch, end, side, inner, right] = shape;
+    frame.polyline(&shape, Color::BLACK, 2.5 * unit, true);
+    frame.fill_convex(&[top, left, right], Color::WHITE);
+    // A bit into the other one, so that nothing shows between them.
+    let up = |[x, y]: [f32; 2]| [x, y - unit];
+    frame.fill_convex(&[up(notch), end, side, up(inner)], Color::WHITE);
 }
 
 /// Some text at the top in the middle. `lit` goes from 1 to 0 while it lights

@@ -199,6 +199,8 @@ pub struct Panel<A> {
     from: HashMap<&'static str, usize>,
     /// The mouse, in pixels of the game, once it has been moved.
     pointer: Option<[f32; 2]>,
+    /// The desktop shows a pointer of its own there.
+    has_own_pointer: bool,
     drag: Option<Drag>,
     /// What the keys move while everything is arranged.
     arranging: Option<Item>,
@@ -218,6 +220,7 @@ impl<A: Clone> Panel<A> {
             used: Vec::new(),
             from: HashMap::new(),
             pointer: None,
+            has_own_pointer: false,
             drag: None,
             arranging: None,
             motion: Motion::default(),
@@ -483,11 +486,27 @@ impl<A: Clone> Panel<A> {
 
     /// Moves the mouse pointer by this much, with what it holds.
     pub fn point(&mut self, by: [f32; 2]) {
+        self.has_own_pointer = false;
         if by == [0., 0.] {
             return;
         }
         let from = (self.pointer).unwrap_or_else(|| self.display.map(|side| side / 2.));
-        let to = [0, 1].map(|axis| (from[axis] + by[axis]).clamp(0., self.display[axis]));
+        self.point_to([0, 1].map(|axis| from[axis] + by[axis]));
+    }
+
+    /// The desktop's own pointer is there.
+    pub fn point_at(&mut self, at: [f32; 2]) {
+        self.has_own_pointer = true;
+        match self.pointer {
+            // Where it happens to be doesn't matter yet.
+            None => self.pointer = Some(at),
+            Some(before) if before == at => {}
+            Some(_) => self.point_to(at),
+        }
+    }
+
+    fn point_to(&mut self, to: [f32; 2]) {
+        let to = [0, 1].map(|axis| to[axis].clamp(0., self.display[axis]));
         self.pointer = Some(to);
         let Some(mut drag) = self.drag else {
             return self.focus_at(to);

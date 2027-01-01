@@ -10,7 +10,8 @@ Dear ImGui's background draw list. Text is in the app's font, Inter
 (`fonts/Inter-Medium.ttf`, only the letters it needs), drawn anew for every size
 it's shown in (`fonts`), so it stays sharp at any resolution.
 
-- Passive: no ImGui windows, `NoMouse` / no cursor changes, no `.ini` file.
+- Passive: no ImGui windows, no `.ini` file, and the cursor is the game's
+  unless the app asks for it.
   Input reaches the game untouched unless the app sets a block flag. Then the
   game's window messages, DirectInput, XInput and key states say that nothing is
   pressed (`block`), and a low-level hook sees the mouse move (`mouse`).
@@ -19,6 +20,9 @@ it's shown in (`fonts`), so it stays sharp at any resolution.
   pointer draws nothing instead of crashing; the render callback is wrapped in
   `catch_unwind`.
 - Writes an input sample each present (keys, mouse, XInput pad, foreground).
+- `CONTROL_POINTER` shows the desktop's own pointer over the game and lets it go
+  anywhere (`pointer`). What the game wants with it in the meantime happens once
+  it has it back.
 - `CONTROL_EJECT` unhooks and unloads it at the next present.
 
 ## Building

@@ -21,6 +21,8 @@ const TTL: Duration = Duration::from_secs(1);
 pub const MIN_INTERVAL: Duration = Duration::from_millis(1000 / 90);
 const RETRY: Duration = Duration::from_secs(5);
 pub const BLOCK_ALL: u32 = p::CONTROL_BLOCK_ALL;
+/// With the mouse blocked, the desktop's own pointer is over the game.
+pub const POINTER: u32 = p::CONTROL_POINTER;
 
 /// How long the game may take to show what is left behind in it.
 const LEAVES_WITHIN: Duration = Duration::from_secs(5);
@@ -60,7 +62,7 @@ enum Link {
 #[derive(Default)]
 struct Drawn {
     frame: Option<(Frame, Instant)>,
-    /// The `CONTROL_BLOCK_*` flags it wants.
+    /// The `CONTROL_BLOCK_*` flags it wants, and `CONTROL_POINTER`.
     blocks: u32,
     /// The game's frame when it last looked at the input.
     sampled: Option<u32>,
@@ -325,6 +327,11 @@ impl GameOverlay {
         if let Err(error) = result.and_then(|()| self.beat()) {
             self.fail(&error);
         }
+    }
+
+    /// The game keeps its own pointer from now on, blocked or not.
+    pub fn keep_pointer(&mut self, layer: Layer) {
+        self.block(layer, self.layers[layer as usize].blocks & !POINTER);
     }
 
     /// Whether no layer above takes the input.

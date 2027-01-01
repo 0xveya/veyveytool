@@ -27,6 +27,8 @@ static BLOCKED: AtomicU32 = AtomicU32::new(0);
 /// Calls that are inside one of the hooks, which have to be out of it before
 /// the module goes away.
 static INSIDE: AtomicU32 = AtomicU32::new(0);
+/// How far the mouse went, as DirectInput told a game that didn't get it.
+static PUSHED: AtomicU32 = AtomicU32::new(0);
 
 thread_local! {
     /// The overlay itself is asking.
@@ -35,10 +37,20 @@ thread_local! {
 
 /// Runs `ask` with the real answers.
 pub fn unblocked<T>(ask: impl FnOnce() -> T) -> T {
-    OWN.set(true);
+    let before = OWN.replace(true);
     let answer = ask();
-    OWN.set(false);
+    OWN.set(before);
     answer
+}
+
+pub fn is_own() -> bool {
+    OWN.get()
+}
+
+/// How far the mouse was moved since the last call, if the game asks
+/// DirectInput.
+pub fn take_pushed() -> u32 {
+    PUSHED.swap(0, Ordering::Relaxed)
 }
 
 fn is_blocked(flag: u32) -> bool {
@@ -46,9 +58,9 @@ fn is_blocked(flag: u32) -> bool {
 }
 
 /// Counts a call in and out.
-struct Inside;
+pub struct Inside;
 impl Inside {
-    fn new() -> Self {
+    pub fn new() -> Self {
         INSIDE.fetch_add(1, Ordering::AcqRel);
         Self
     }
@@ -61,12 +73,12 @@ impl Drop for Inside {
 
 /// A function that several libraries have a copy of, each hooked by the
 /// detour in the same place of a list.
-struct Original(AtomicPtr<c_void>);
+pub struct Original(AtomicPtr<c_void>);
 impl Original {
-    const fn new() -> Self {
+    pub const fn new() -> Self {
         Self(AtomicPtr::new(null_mut()))
     }
-    fn get(&self) -> *mut c_void {
+    pub fn get(&self) -> *mut c_void {
         self.0.load(Ordering::Acquire)
     }
 }
@@ -153,6 +165,12 @@ unsafe extern "system" fn device_state<const N: usize>(
     let flag = unsafe { flag_of(device) };
     if !is_blocked(flag) {
         return answer;
+    }
+    if flag == p::CONTROL_BLOCK_MOUSE && size >= 8 {
+        // SAFETY: a mouse's state starts with its two ways.
+        let by = unsafe { state.cast::<[i32; 2]>().read_unaligned() };
+        let by = by[0].unsigned_abs().saturating_add(by[1].unsigned_abs());
+        PUSHED.fetch_add(by.min(1000), Ordering::Relaxed);
     }
     // SAFETY: the original just filled in this many bytes.
     unsafe { state.cast::<u8>().write_bytes(0, size as usize) };
@@ -414,7 +432,10 @@ fn hook(module: HINSTANCE) -> Vec<usize> {
                 (s!("GetAsyncKeyState"), asked as *mut c_void, &KEYS[0]),
                 (s!("GetKeyState"), queued as *mut c_void, &KEYS[1]),
                 (s!("GetKeyboardState"), all as *mut c_void, &KEYBOARD),
-            ] {
+            ]
+            .into_iter()
+            .chain(crate::pointer::detours())
+            {
                 if let Some(target) = GetProcAddress(user, name) {
                     add(target as *mut c_void, detour, original);
                 }

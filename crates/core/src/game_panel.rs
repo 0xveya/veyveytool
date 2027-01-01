@@ -1,6 +1,6 @@
 //! The panel over a game: a thread that draws it, reads the game's input for
 //! it, and says what was chosen. What's on it comes from the window.
-use crate::game_overlay::{self, BLOCK_ALL, KEEPALIVE, Layer, Shared, lock};
+use crate::game_overlay::{self, BLOCK_ALL, KEEPALIVE, Layer, POINTER, Shared, lock};
 use anyhow::{Context as _, Result};
 use std::{
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
@@ -11,7 +11,7 @@ use tokio::sync::{
     oneshot,
 };
 use veyveytool_games::Game;
-use veyveytool_overlay_host::overlay::Frame;
+use veyveytool_overlay_host::overlay::{Frame, InputState, protocol as p};
 pub use veyveytool_panel::{
     Along, Arrangement, Button, Entrance, Line, Motion, Page, Piece, Place, Row, Speed, Tone,
 };
@@ -20,7 +20,7 @@ use veyveytool_panel::{Keys, Outcome, Panel, draw};
 /// The settings of how it comes and goes, a [`Motion`].
 pub const FILE: &str = "panel.toml";
 /// How often the input is read while the panel is open.
-const OPEN: Duration = Duration::from_millis(12);
+const OPEN: Duration = Duration::from_millis(8);
 /// How often the line in the corner is looked after.
 const CLOSED: Duration = Duration::from_millis(100);
 /// The game doesn't get what is still held when the panel closes, for this
@@ -315,6 +315,8 @@ impl<A: Clone> Worker<A> {
         if self.open.take().is_some() {
             self.panel.close();
             self.letting_go = Some(Instant::now());
+            // The game gets its pointer back at once.
+            lock(&self.overlay).keep_pointer(Layer::Panel);
         }
     }
 
@@ -335,7 +337,7 @@ impl<A: Clone> Worker<A> {
             && open.opening.is_some()
         {
             if status.drawn_tag == tag && status.drawn > 0 {
-                overlay.block(Layer::Panel, BLOCK_ALL);
+                overlay.block(Layer::Panel, BLOCK_ALL | POINTER);
                 if let Some(reply) = open.opening.take() {
                     let _ = reply.send(Ok(()));
                 }
@@ -378,7 +380,7 @@ impl<A: Clone> Worker<A> {
                     .map(|(press, times)| panel.press_again(press, times))
                     .collect();
                 if is_new && input.foreground() {
-                    panel.point(input.mouse_delta.map(|by| by as f32));
+                    point(panel, &input);
                     panel.turn(input.wheel[0]);
                 }
                 if let Some(is_down) = keys.mouse(&input) {
@@ -405,6 +407,15 @@ impl<A: Clone> Worker<A> {
             self.drawn = Some((bytes, Instant::now()));
         }
         event
+    }
+}
+
+/// Where the desktop's pointer is, or how far the mouse went without one.
+fn point<A: Clone>(panel: &mut Panel<A>, input: &InputState) {
+    if input.flags & p::INPUT_POINTER != 0 {
+        panel.point_at(input.cursor);
+    } else {
+        panel.point(input.mouse_delta.map(|by| by as f32));
     }
 }
 

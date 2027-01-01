@@ -96,7 +96,8 @@ pub mod input {
     pub const PAD_TRIGGERS: usize = 82;
     /// i16 × 4: left x/y, right x/y.
     pub const PAD_STICKS: usize = 84;
-    /// f32 × 2 cursor position in the game window's client area.
+    /// f32 × 2 cursor position in the game window's client area, in pixels of
+    /// its picture with `INPUT_POINTER`.
     pub const CURSOR: usize = 92;
     /// u32 XInput user index of the pad (0–3).
     pub const PAD_INDEX: usize = 100;
@@ -111,6 +112,9 @@ pub const INPUT_SAMPLED: u32 = 4;
 /// The mouse delta came from raw input (`WM_INPUT`) counts; otherwise it is
 /// the cursor's movement in pixels.
 pub const INPUT_MOUSE_RAW: u32 = 8;
+/// The system shows its own pointer over the game, which goes where the
+/// player moves it.
+pub const INPUT_POINTER: u32 = 16;
 
 /// Byte offsets in a slot header.
 pub mod slot {
@@ -170,6 +174,10 @@ pub const BEAT_MS: u64 = 2000;
 /// Sample keyboard (all 256 virtual keys), mouse buttons and the XInput pad
 /// every present. Off by default because polling costs time each frame.
 pub const CONTROL_SAMPLE_INPUT: u32 = 16;
+/// Show the system's own pointer over the game while the mouse is blocked, and
+/// let it go anywhere.
+pub const CONTROL_POINTER: u32 = 32;
+
 /// The remote field of view is in degrees instead of radians.
 pub const REMOTE_FOV_DEGREES: u32 = 1;
 

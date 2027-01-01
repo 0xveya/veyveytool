@@ -6,6 +6,10 @@ since your build.
 
 ## 0.7.17 — 2027-01-01
 
+### Changed
+
+- The panel in the game uses your desktop's own mouse pointer, at its usual speed.
+
 ### Fixed
 
 - Text over the game is sharp at every resolution. It was blurry on monitors with
