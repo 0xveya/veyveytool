@@ -50,6 +50,11 @@ impl Desktop {
             (speed.label(), motion == now, to(motion))
         });
         let [animation, speed, dark] = ["Animation", "Speed", "Darken the game"];
+        let outlines = "Rainbow outlines";
+        let rainbow = to(Motion {
+            rainbow: !now.rainbow,
+            ..now
+        });
         let dims = to(Motion {
             dims: !now.dims,
             ..now
@@ -70,6 +75,11 @@ impl Desktop {
                 self.setting_switch("panel-dims", dark, now.dims, dims, cx),
             )
             .kept("panel.dims")
+            .setting(
+                outlines,
+                self.setting_switch("panel-rainbow", outlines, now.rainbow, rainbow, cx),
+            )
+            .kept("panel.rainbow")
     }
 
     /// The code that says which practice changes are on, in every game at once.

@@ -1,4 +1,4 @@
-//! How the windows come in when the panel is opened, and leave again.
+//! How the windows look and come in when the panel is opened, and leave again.
 use crate::arrange::Area;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -94,6 +94,8 @@ pub struct Motion {
     pub speed: Speed,
     /// Darken the game behind the windows.
     pub dims: bool,
+    /// Outlines that go through all colors.
+    pub rainbow: bool,
 }
 
 /// More windows than this don't take longer.
@@ -248,6 +250,7 @@ mod tests {
                     entrance,
                     speed,
                     dims: true,
+                    rainbow: false,
                 };
                 let half = motion.go(0., true, motion.length(6) * speed.times() / 2., 6);
                 let is_off = entrance == Entrance::Off;

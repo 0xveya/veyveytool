@@ -23,6 +23,8 @@ pub const FILE: &str = "panel.toml";
 const OPEN: Duration = Duration::from_millis(8);
 /// How often it's asked whether the key was pressed.
 const WAITING: Duration = Duration::from_millis(15);
+/// How often pieces are drawn that change all the time.
+const LIVELY: Duration = Duration::from_millis(33);
 /// How often the line in the corner is looked after.
 const CLOSED: Duration = Duration::from_millis(100);
 /// The game doesn't get what is still held when the panel closes, for this
@@ -47,7 +49,7 @@ pub struct Shown<A> {
     /// before, as the panel knows best what was moved on it.
     pub arrangement: (u64, Arrangement),
     pub colors: draw::Colors,
-    /// How the windows come and go.
+    /// How the windows look, come and go.
     pub motion: Motion,
     /// The key in the game that opens and closes it, see [`key`].
     pub key: Option<u32>,
@@ -263,7 +265,11 @@ impl<A: Clone> Worker<A> {
                 let _ = self.events.send(event);
             }
             let is_moving = self.open.is_some() || self.letting_go.is_some() || self.shown > 0.;
-            let is_due = (self.ticked).is_none_or(|last| last.elapsed() >= CLOSED);
+            let every = match has_pieces && self.panel.is_lively() {
+                true => LIVELY,
+                false => CLOSED,
+            };
+            let is_due = (self.ticked).is_none_or(|last| last.elapsed() >= every);
             let event = if is_moving || (is_due && has_pieces) {
                 self.ticked = Some(Instant::now());
                 self.tick(&colors)
@@ -294,7 +300,7 @@ impl<A: Clone> Worker<A> {
             } else if key.is_some() {
                 WAITING
             } else {
-                CLOSED
+                every
             };
             let state = inner.lock();
             if !state.is_over {
@@ -461,6 +467,7 @@ impl<A: Clone> Worker<A> {
             Some(open) if open.opening.is_some() => self.shown.max(BEFORE),
             open => self.panel.go(self.shown, open.is_some(), seconds),
         };
+        self.panel.tick(self.started.elapsed().as_secs_f32());
         self.panel.draw(&mut frame, colors, self.shown);
         let bytes = frame.encode();
         let is_due = (self.drawn.as_ref())

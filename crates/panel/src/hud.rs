@@ -164,7 +164,11 @@ impl Piece {
         }
         let pad = PADDING / TEXT * size;
         let line = size * LINE;
-        frame.fill_rect(whole.min, whole.max, colors.back, 6. / TEXT * size);
+        let round = 6. / TEXT * size;
+        frame.fill_rect(whole.min, whole.max, colors.back, round);
+        if let Some(rainbow) = colors.rainbow {
+            rainbow.around(frame, &whole, round, 2. / TEXT * size);
+        }
         let name = [Line::new(self.name, "").toned(Tone::Muted)];
         let lines = if self.is_empty() {
             &name[..]

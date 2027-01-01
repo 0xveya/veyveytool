@@ -4,6 +4,7 @@ pub mod draw;
 mod hud;
 mod keys;
 mod motion;
+mod rainbow;
 #[cfg(test)]
 mod tests;
 
@@ -205,6 +206,8 @@ pub struct Panel<A> {
     /// What the keys move while everything is arranged.
     arranging: Option<Item>,
     motion: Motion,
+    /// The time, for what moves all the time.
+    seconds: f32,
 }
 
 impl<A: Clone> Panel<A> {
@@ -224,6 +227,7 @@ impl<A: Clone> Panel<A> {
             drag: None,
             arranging: None,
             motion: Motion::default(),
+            seconds: 0.,
         }
     }
 
@@ -233,7 +237,20 @@ impl<A: Clone> Panel<A> {
 
     /// How the windows come and go. Whether that's another way than before.
     pub fn move_like(&mut self, motion: Motion) -> bool {
-        std::mem::replace(&mut self.motion, motion) != motion
+        let before = std::mem::replace(&mut self.motion, motion);
+        let rainbow = motion.rainbow;
+        Motion { rainbow, ..before } != motion
+    }
+
+    /// What time it is, in seconds since any start.
+    pub fn tick(&mut self, seconds: f32) {
+        // Precise enough for hours.
+        self.seconds = seconds % 3600.;
+    }
+
+    /// Whether the pieces look different all the time.
+    pub fn is_lively(&self) -> bool {
+        self.motion.rainbow && self.hud.iter().any(|piece| !piece.lines.is_empty())
     }
 
     /// How much of the windows is there, from 0 to 1, after `seconds` more.

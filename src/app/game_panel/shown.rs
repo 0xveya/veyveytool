@@ -391,6 +391,15 @@ fn overlay(game: Game, hud: &Hud, shows_hits: bool, motion: Motion) -> Page<Act>
                 ..motion
             }),
         ),
+        Row::Title("Look".to_owned()),
+        switch(
+            "Rainbow outlines",
+            motion.rainbow,
+            Act::Move(Motion {
+                rainbow: !motion.rainbow,
+                ..motion
+            }),
+        ),
     ]);
     Page {
         name: OVERLAY,

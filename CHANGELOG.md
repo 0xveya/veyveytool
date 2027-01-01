@@ -6,6 +6,11 @@ since your build.
 
 ## 0.7.17 — 2027-01-01
 
+### Added
+
+- `Rainbow outlines` for everything over the game, in the Overlay window of the
+  panel and in Settings → Game panel.
+
 ### Changed
 
 - The panel in the game uses your desktop's own mouse pointer, at its usual speed.

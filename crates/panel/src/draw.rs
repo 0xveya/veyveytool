@@ -1,6 +1,6 @@
 //! Where everything in the windows is, and how it's drawn.
 use crate::arrange::{Area, GAP, MARGIN, Place, unit};
-use crate::{Focus, Kind, Page, Panel, Piece, Row, arrange::Along, motion::Look};
+use crate::{Focus, Kind, Page, Panel, Piece, Row, arrange::Along, motion::Look, rainbow::Rainbow};
 use std::ops::Range;
 use veyveytool_overlay::{Color, Frame, protocol as p};
 use veyveytool_theme::{Color as Rgb, Palette};
@@ -25,7 +25,7 @@ const ROUND: f32 = 6.;
 const MESSAGE: f32 = 20.;
 
 /// What everything is drawn in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Colors {
     pub(crate) back: Color,
     /// Behind what has the focus, and other buttons than the first.
@@ -39,6 +39,8 @@ pub struct Colors {
     soft: Color,
     on_accent: Color,
     error: Color,
+    /// Around everything.
+    pub(crate) rainbow: Option<Rainbow>,
 }
 
 impl From<&Palette> for Colors {
@@ -61,6 +63,7 @@ impl From<&Palette> for Colors {
             soft: ink(palette.accent).with_alpha(0x2e),
             on_accent: color(palette.on_accent),
             error: ink(palette.bad),
+            rainbow: None,
         }
     }
 }
@@ -85,6 +88,10 @@ impl Colors {
             soft: fade(self.soft),
             on_accent: fade(self.on_accent),
             error: fade(self.error),
+            rainbow: self.rainbow.map(|rainbow| Rainbow {
+                part: rainbow.part * part.max(0.),
+                ..rainbow
+            }),
         }
     }
 }
@@ -287,6 +294,14 @@ impl<A> Panel<A> {
     /// are closed, 1 when they are all there.
     pub fn draw(&self, frame: &mut Frame, colors: &Colors, shown: f32) {
         let is_open = shown > 0.;
+        let colors = &Colors {
+            rainbow: self.motion.rainbow.then_some(Rainbow {
+                seconds: self.seconds,
+                span: 950. * unit(self.display),
+                part: 1.,
+            }),
+            ..*colors
+        };
         let (kept, mut others): (Vec<_>, Vec<_>) = self.hud.iter().partition(|piece| piece.is_kept);
         let is_arranging = is_open && self.arranging.is_some();
         if is_arranging {
@@ -370,6 +385,9 @@ impl<A> Panel<A> {
         if focus == Some(Focus::Title) {
             frame.fill_rect(window.bar.min, window.bar.max, colors.raised, s(ROUND));
         }
+        if let Some(rainbow) = colors.rainbow {
+            rainbow.around(frame, &whole, s(ROUND), s(2.));
+        }
         let ink = if has_focus { colors.accent } else { colors.ink };
         let at = [
             window.bar.min[0] + s(PADDING + 8.),
@@ -400,6 +418,9 @@ impl<A> Panel<A> {
                 (false, _) => (colors.raised, colors.ink),
             };
             frame.fill_rect(area.min, area.max, back, s(ROUND));
+            if let Some(rainbow) = colors.rainbow {
+                rainbow.around(frame, area, s(ROUND), s(1.));
+            }
             let label = cut(&button.label, s(TEXT), area.size()[0] - s(8.));
             let flags = p::CENTERED | p::PLAIN;
             frame.text_with(area.middle(), &label, ink, s(TEXT), flags);
@@ -445,6 +466,9 @@ fn draw_row<A>(
     let plain = p::PLAIN;
     if is_focused {
         frame.fill_rect(area.min, area.max, colors.raised, s(ROUND));
+        if let Some(rainbow) = colors.rainbow {
+            rainbow.around(frame, &area, s(ROUND), s(1.));
+        }
     }
     let y = area.line(s(TEXT));
     match row {
