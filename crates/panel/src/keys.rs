@@ -13,6 +13,8 @@ pub enum Press {
     Larger,
     Accept,
     Back,
+    /// Only while something is typed.
+    Erase,
 }
 
 /// How long an arrow is held until it repeats, and how often then.
@@ -22,7 +24,7 @@ const REPEATS_EVERY_MS: u64 = 85;
 const STICK: i16 = 18_000;
 
 impl Press {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 11] = [
         Self::Up,
         Self::Down,
         Self::Left,
@@ -33,14 +35,24 @@ impl Press {
         Self::Larger,
         Self::Accept,
         Self::Back,
+        Self::Erase,
     ];
 
     fn repeats(self) -> bool {
         !matches!(self, Self::Accept | Self::Back)
     }
 
-    /// Windows' key codes.
-    fn keys(self) -> &'static [u8] {
+    /// Windows' key codes. While something is typed, only what types nothing.
+    fn keys(self, is_typing: bool) -> &'static [u8] {
+        if is_typing {
+            match self {
+                Self::Accept => return &[0x0d],
+                Self::Back => return &[0x1b],
+                Self::Erase => return &[0x08],
+                Self::Smaller | Self::Larger => return &[],
+                _ => {}
+            }
+        }
         match self {
             Self::Up => &[0x26],
             Self::Down => &[0x28],
@@ -56,6 +68,7 @@ impl Press {
             Self::Accept => &[0x0d, 0x20],
             // Escape and backspace.
             Self::Back => &[0x1b, 0x08],
+            Self::Erase => &[],
         }
     }
 
@@ -72,11 +85,12 @@ impl Press {
             Self::Larger => 0x8000,
             Self::Accept => 0x1000,
             Self::Back => 0x2000,
+            Self::Erase => 0,
         }
     }
 
-    fn is_held(self, input: &InputState) -> bool {
-        self.keys().iter().any(|key| input.key(*key))
+    fn is_held(self, input: &InputState, is_typing: bool) -> bool {
+        self.keys(is_typing).iter().any(|key| input.key(*key))
             || input.pad.is_some_and(|pad| {
                 let [x, y] = pad.left_stick;
                 pad.buttons & self.button() != 0
@@ -111,11 +125,11 @@ pub struct Keys {
 impl Keys {
     /// What was pressed since the last look, each with how often it was before
     /// while it's held. What is held at the first look was meant for the game.
-    pub fn look(&mut self, input: &InputState, now_ms: u64) -> Vec<(Press, u32)> {
+    pub fn look(&mut self, input: &InputState, now_ms: u64, is_typing: bool) -> Vec<(Press, u32)> {
         let is_first = !std::mem::replace(&mut self.has_looked, true);
         let mut pressed = Vec::new();
         for (press, held) in Press::ALL.into_iter().zip(&mut self.held) {
-            if !input.foreground() || !press.is_held(input) {
+            if !input.foreground() || !press.is_held(input, is_typing) {
                 *held = None;
                 continue;
             }
@@ -138,7 +152,10 @@ impl Keys {
 
     /// Whether something the panel reacts to is held right now.
     pub fn is_held(input: &InputState) -> bool {
-        Press::ALL.into_iter().any(|press| press.is_held(input)) || input.mouse_buttons & 1 != 0
+        Press::ALL
+            .into_iter()
+            .any(|press| press.is_held(input, false))
+            || input.mouse_buttons & 1 != 0
     }
 
     /// Whether the left mouse button went down (`true`) or up since the last

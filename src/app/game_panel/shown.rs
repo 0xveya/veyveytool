@@ -3,7 +3,7 @@
 use super::{saves::runs::summary, *};
 #[path = "status.rs"]
 mod status;
-use std::time::Duration;
+use std::{collections::HashSet, time::Duration};
 use veyveytool_core::{
     config,
     custom::GAMES,
@@ -19,7 +19,7 @@ use veyveytool_core::{
 };
 use veyveytool_hits::Tally;
 use veyveytool_runs::Run;
-use veyveytool_saves::{EntryId, Node, View};
+use veyveytool_saves::{EntryId, Node, View, filter::Filter};
 
 const SAVES: &str = "Saves";
 const HITS: &str = "Hits";
@@ -79,7 +79,7 @@ pub(in crate::app) struct PanelState {
     panel: Option<(Game, GamePanel<Act>)>,
     /// It was opened, and the library may still be at another game.
     wants_saves: bool,
-    pub(in crate::app) hidden: std::collections::HashSet<gpui::WindowId>,
+    pub(in crate::app) hidden: HashSet<gpui::WindowId>,
     huds: Huds,
     pub(in crate::app) motion: Motion,
     /// Another one when something else than the panel moved its windows.
@@ -220,20 +220,31 @@ fn practice(game: Game, section: Section, values: &Values) -> Page<Act> {
     }
     Page {
         name: section.label(),
+        search: None,
         rows,
         buttons: Vec::new(),
     }
 }
 
 /// The saves for the split the run is at, and all of the profile.
-fn saves(game: Game, view: &View, at: Option<(&Run, &Tally)>) -> Page<Act> {
+fn saves(game: Game, view: &View, search: &str, at: Option<(&Run, &Tally)>) -> Page<Act> {
     if view.known.and_then(|known| known.game) != Some(game_id(game)) {
         return Page {
             name: SAVES,
+            search: None,
             rows: vec![said("No saves yet")],
             buttons: Vec::new(),
         };
     }
+    let filter = Filter::parse(search);
+    let found: HashSet<EntryId> = if filter.is_empty() {
+        HashSet::new()
+    } else {
+        (filter.saves(view).into_iter())
+            .map(|at| view.nodes[at].id)
+            .collect()
+    };
+    let is_found = |node: &&Node| filter.is_empty() || found.contains(&node.id);
     let load = |node: &Node| Row::Item {
         label: node.name.clone(),
         value: (node.meta.as_deref().and_then(summary)).unwrap_or_default(),
@@ -246,7 +257,8 @@ fn saves(game: Game, view: &View, at: Option<(&Run, &Tally)>) -> Page<Act> {
     {
         let here = (view.paired.iter())
             .filter(|paired| paired.pair.run == run.key && paired.pair.split == split.key)
-            .filter_map(|paired| view.node(paired.save));
+            .filter_map(|paired| view.node(paired.save))
+            .filter(is_found);
         rows.push(Row::Title(split.name.clone()));
         rows.extend(here.map(load));
         if rows.len() == 1 {
@@ -256,18 +268,21 @@ fn saves(game: Game, view: &View, at: Option<(&Run, &Tally)>) -> Page<Act> {
     let profile = (view.profiles.iter()).find(|row| Some(row.id) == view.profile);
     let is_nested = |node: &Node| node.depth > 0;
     if let Some(profile) = profile
-        && (view.nodes.iter()).any(|node| !node.is_folder && !is_nested(node))
+        && (view.nodes.iter())
+            .filter(is_found)
+            .any(|node| !node.is_folder && !is_nested(node))
     {
         rows.push(Row::Title(profile.name.clone()));
     }
     // Saves beside folders come first, so that each is under its own heading.
-    let loose = (view.nodes.iter()).filter(|node| !node.is_folder && !is_nested(node));
+    let loose =
+        (view.nodes.iter()).filter(|node| !node.is_folder && !is_nested(node) && is_found(node));
     rows.extend(loose.map(load));
     let mut folder = None;
     for node in view
         .nodes
         .iter()
-        .filter(|node| !node.is_folder && is_nested(node))
+        .filter(|node| !node.is_folder && is_nested(node) && is_found(node))
     {
         if folder != Some(node.parent) {
             folder = Some(node.parent);
@@ -279,10 +294,16 @@ fn saves(game: Game, view: &View, at: Option<(&Run, &Tally)>) -> Page<Act> {
         rows.push(load(node));
     }
     if rows.is_empty() {
-        rows.push(said("No saves yet"));
+        let is_all = filter.is_empty();
+        rows.push(said(if is_all {
+            "No saves yet"
+        } else {
+            "No saves found"
+        }));
     }
     Page {
         name: SAVES,
+        search: Some(search.to_owned()),
         rows,
         buttons: [
             Some(button("Load again", Act::Saves("load"))),
@@ -300,6 +321,7 @@ fn hits(at: Option<(&Run, &Tally)>) -> Page<Act> {
     let Some((run, tally)) = at else {
         return Page {
             name: HITS,
+            search: None,
             rows: vec![said("No run for this game yet")],
             buttons: Vec::new(),
         };
@@ -328,6 +350,7 @@ fn hits(at: Option<(&Run, &Tally)>) -> Page<Act> {
     }
     Page {
         name: HITS,
+        search: None,
         rows,
         buttons: vec![
             button("Next split", Act::Hits("next")),
@@ -403,6 +426,7 @@ fn overlay(game: Game, hud: &Hud, shows_hits: bool, motion: Motion) -> Page<Act>
     ]);
     Page {
         name: OVERLAY,
+        search: None,
         rows,
         buttons: vec![
             button("Arrange", Act::Arrange),
@@ -479,7 +503,7 @@ impl Desktop {
             pages: if is_open {
                 let sections = SECTIONS.map(|of| practice(game, of, &self.snapshot.values));
                 let others = [
-                    saves(game, &self.saves.view, at),
+                    saves(game, &self.saves.view, &self.saves.filter, at),
                     hits(at),
                     overlay(
                         game,
@@ -716,6 +740,16 @@ impl Desktop {
         is_same
     }
 
+    /// Whether the player types something in the game, which isn't meant for a
+    /// hotkey without Ctrl, Alt or Super.
+    pub(in crate::app) fn is_typed_in_game(&self, combo: &str) -> bool {
+        let is_shortcut = ["Ctrl+", "Alt+", "Super+"]
+            .iter()
+            .any(|held| combo.contains(held));
+        let is_typing = |(_, panel): &(Game, GamePanel<Act>)| panel.is_typing();
+        !is_shortcut && self.game_panel.panel.as_ref().is_some_and(is_typing)
+    }
+
     /// Says once in each game how to open the panel, when the player is in the
     /// world.
     fn tell_panel_key(&mut self, game: Game) {
@@ -763,6 +797,11 @@ impl Desktop {
             }
             Event::Moved(places) => {
                 return self.change_hud(game, |hud| hud.places = places);
+            }
+            Event::Searched(_, text) => {
+                self.filter_saves(text);
+                self.fill_panel(cx);
+                return cx.notify();
             }
             Event::Chose(act) => act,
         };
@@ -951,8 +990,8 @@ mod tests {
         let mut view = View::default();
         view.known = (veyveytool_saves::games::KNOWN.iter())
             .find(|known| known.game == Some(game_id(Game::EldenRing)));
-        assert!(!saves(Game::EldenRing, &view, None).buttons.is_empty());
-        let other = saves(Game::DarkSouls3, &view, None);
+        assert!(!saves(Game::EldenRing, &view, "", None).buttons.is_empty());
+        let other = saves(Game::DarkSouls3, &view, "", None);
         assert_eq!(labels(&other), ["No saves yet"]);
         assert!(other.buttons.is_empty());
     }

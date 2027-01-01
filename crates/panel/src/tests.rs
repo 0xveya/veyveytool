@@ -22,6 +22,7 @@ fn button(label: &str, action: u32) -> Button<u32> {
 fn pages() -> Vec<Page<u32>> {
     let mut saves = Page {
         name: "Saves",
+        search: None,
         rows: vec![item("Asylum", Some(10)), item("Gargoyles", Some(11))],
         buttons: vec![],
     };
@@ -31,6 +32,7 @@ fn pages() -> Vec<Page<u32>> {
     vec![
         Page {
             name: "Practice",
+            search: None,
             rows: vec![
                 Row::Title("Player".to_owned()),
                 Row::Switch {
@@ -265,6 +267,7 @@ fn nothing_is_cut_that_has_room() {
     let labels = ["Next split", "+1", "Undo", "New attempt"];
     let page = Page {
         name: "Hits",
+        search: None,
         rows: vec![Row::Item {
             label: "ER0000.sl2".to_owned(),
             value: "Godfrey, First Elden Lord (Golden Shade)".to_owned(),
@@ -490,20 +493,20 @@ fn held(keys: &[u8]) -> InputState {
 #[test]
 fn held_arrows_repeat_and_the_rest_does_not() {
     let mut keys = Keys::default();
-    assert_eq!(keys.look(&held(&[0x0d]), 0), [], "was held before");
-    assert_eq!(keys.look(&held(&[0x0d]), 5000), []);
-    assert_eq!(keys.look(&held(&[]), 5010), []);
-    assert_eq!(keys.look(&held(&[0x0d]), 5020), [(Press::Accept, 0)]);
-    assert_eq!(keys.look(&held(&[0x0d]), 9000), []);
+    assert_eq!(keys.look(&held(&[0x0d]), 0, false), [], "was held before");
+    assert_eq!(keys.look(&held(&[0x0d]), 5000, false), []);
+    assert_eq!(keys.look(&held(&[]), 5010, false), []);
+    assert_eq!(keys.look(&held(&[0x0d]), 5020, false), [(Press::Accept, 0)]);
+    assert_eq!(keys.look(&held(&[0x0d]), 9000, false), []);
     let presses: Vec<_> = (0..100)
-        .flat_map(|frame| keys.look(&held(&[0x28]), 10_000 + frame * 10))
+        .flat_map(|frame| keys.look(&held(&[0x28]), 10_000 + frame * 10, false))
         .collect();
     // At once, after 380 ms, and then every 85 ms, which is 90 in steps of 10.
     let all: Vec<_> = (0..8).map(|times| (Press::Down, times)).collect();
     assert_eq!(presses, all);
     let mut away = held(&[0x26]);
     away.flags = p::INPUT_SAMPLED;
-    assert_eq!(keys.look(&away, 20_000), [], "in another window");
+    assert_eq!(keys.look(&away, 20_000, false), [], "in another window");
 }
 
 #[test]
@@ -517,10 +520,10 @@ fn a_pad_does_everything() {
             ..Default::default()
         };
         now += 1000;
-        keys.look(&held(&[]), now);
+        keys.look(&held(&[]), now, false);
         let mut input = held(&[]);
         input.pad = Some(pad);
-        let pressed = keys.look(&input, now + 500);
+        let pressed = keys.look(&input, now + 500, false);
         pressed
             .into_iter()
             .map(|(press, _)| press)
@@ -596,4 +599,99 @@ impl Painter for Seen {
             self.0.texts.push((text.to_owned(), at));
         }
     }
+}
+
+fn searched(text: &str) -> Panel<u32> {
+    let mut all = pages();
+    all[1].search = Some(text.to_owned());
+    let mut panel = Panel::new(HD);
+    panel.update(all);
+    panel.open(Some("Saves"));
+    panel
+}
+
+fn told(text: &str) -> Outcome<u32> {
+    Outcome::Searched("Saves", text.to_owned())
+}
+
+#[test]
+fn typing_searches_and_enter_goes_to_what_was_found() {
+    let mut panel = searched("");
+    assert!(!panel.is_typing());
+    // The space bar still chooses.
+    assert_eq!(panel.enter(" "), Outcome::Stay);
+    assert_eq!(panel.enter("g"), told("g"));
+    assert!(panel.is_typing());
+    assert_eq!(panel.enter("a r"), told("ga r"));
+    assert_eq!(panel.press(Press::Erase), told("ga "));
+    assert_eq!(press(&mut panel, &[Press::Accept, Press::Accept]), [10]);
+    // Nothing else can be searched.
+    press(&mut panel, &[Press::Left]);
+    assert_eq!(panel.enter("x"), Outcome::Stay);
+    assert!(!panel.is_typing());
+}
+
+#[test]
+fn what_was_typed_stays_until_the_app_knows_it() {
+    let search = |panel: &Panel<u32>| panel.pages[1].search.clone().unwrap();
+    let update = |panel: &mut Panel<u32>, text: &str| {
+        let mut all = pages();
+        all[1].search = Some(text.to_owned());
+        panel.update(all);
+    };
+    let mut panel = searched("");
+    panel.enter("si");
+    panel.enter("f");
+    // An answer to the first letters.
+    update(&mut panel, "si");
+    assert_eq!(search(&panel), "sif");
+    update(&mut panel, "sif");
+    // Something else was searched for in the app.
+    update(&mut panel, "gwyn");
+    assert_eq!(search(&panel), "gwyn");
+    panel.close();
+    panel.open(None);
+    assert_eq!(search(&panel), "gwyn");
+}
+
+#[test]
+fn a_mouse_that_moves_doesnt_end_a_search() {
+    let mut panel = searched("sif");
+    let window = panel.window(1).unwrap();
+    let (field, row) = (window.search.unwrap(), window.rows[1].1);
+    panel.point_at([0., 0.]);
+    panel.point_at(field.middle());
+    assert_eq!(panel.mouse(true), Outcome::Stay);
+    panel.mouse(false);
+    panel.point_at(row.middle());
+    assert_eq!(panel.enter(" "), told("sif "));
+    assert_eq!(panel.mouse(true), Outcome::Chose(11));
+    panel.mouse(false);
+    panel.point_at(window.clear().unwrap().middle());
+    assert_eq!(panel.mouse(true), told(""));
+}
+
+#[test]
+fn keys_that_type_do_nothing_else() {
+    let held = |key: u8| {
+        let mut input = InputState {
+            flags: p::INPUT_FOREGROUND,
+            ..Default::default()
+        };
+        input.set_key(key, true);
+        input
+    };
+    let pressed = |key: u8, is_typing: bool| {
+        let mut keys = Keys::default();
+        keys.look(&InputState::default(), 0, is_typing);
+        let pressed = keys.look(&held(key), 10, is_typing);
+        pressed.first().map(|(press, _)| *press)
+    };
+    let (space, erase, minus, enter) = (0x20, 0x08, 0xbd, 0x0d);
+    assert_eq!(pressed(space, false), Some(Press::Accept));
+    assert_eq!(pressed(space, true), None);
+    assert_eq!(pressed(minus, true), None);
+    assert_eq!(pressed(erase, false), Some(Press::Back));
+    assert_eq!(pressed(erase, true), Some(Press::Erase));
+    assert_eq!(pressed(enter, true), Some(Press::Accept));
 }

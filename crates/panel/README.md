@@ -18,6 +18,9 @@ switch things in, and pieces that stay there while the windows are closed.
   at all. Everything about it follows from how much of the panel is there, so it
   can turn around on its way. With `rainbow`, outlines that go through all
   colors are around everything.
+- **Search**: a `Page` with a `search` has a field under its title. What's typed
+  goes to `Panel::enter`, and the panel says what to look for; whoever fills the
+  page keeps the text and chooses what's still in the list.
 - **`Keys`**: turns what the game's window sees of the keyboard and the pad
   into `Press`es.
 
@@ -29,6 +32,10 @@ switch things in, and pieces that stay there while the windows are closed.
 | X, Y, −, + | | Smaller, larger |
 | A, Enter, Space | Choose, fold at the title | Done |
 | B, Esc, Backspace | Close | Done |
+| A letter | Starts the search of the window | |
 | Mouse | Choose, drag the title, scroll | Drag, scale with the wheel |
+
+While something is typed into a search, letters, Space and Backspace belong to
+it, Enter goes to the first row that's found and Esc ends it.
 
 Sizes are for a game 1080 pixels high and grow with it.

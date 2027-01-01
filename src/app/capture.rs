@@ -628,6 +628,11 @@ impl Desktop {
         let Some(hotkey) = self.hotkeys.config.entries.get(index).cloned() else {
             return;
         };
+        if hotkey.command != veyveytool_core::own::PANEL.name
+            && self.is_typed_in_game(&hotkey.combo)
+        {
+            return;
+        }
         self.run_hotkey(&hotkey, cx);
     }
 

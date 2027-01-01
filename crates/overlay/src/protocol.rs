@@ -73,7 +73,16 @@ pub mod header {
     pub const WATCH: usize = 68;
     /// u32 the DLL counts up whenever that key goes down in the game.
     pub const PRESSES: usize = 72;
+    /// u32 the DLL counts up for every character typed while the keyboard is
+    /// blocked.
+    pub const TYPED: usize = 76;
+    /// u32 × [`super::TYPED_KEPT`], the last of these characters. The one that
+    /// made the count `n` is at `(n - 1) % TYPED_KEPT`.
+    pub const TYPED_TEXT: usize = 80;
 }
+
+/// How many characters are kept for the app to read.
+pub const TYPED_KEPT: usize = 16;
 
 /// Byte offsets in the input block (DLL → app, sequence-locked like a slot).
 pub mod input {

@@ -58,6 +58,8 @@ pub struct Shown<A> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event<A> {
     Chose(A),
+    /// The window with this name is searched for this.
+    Searched(&'static str, String),
     /// The key was pressed in the game.
     Pressed,
     /// The game listens for the key now, and the player looks at it.
@@ -100,6 +102,8 @@ struct State<A> {
     is_arranging: bool,
     /// Whoever opened it and waits for the game to show it.
     opening: Option<Opener>,
+    /// What is typed in the game is for a search.
+    is_typing: bool,
     is_over: bool,
 }
 
@@ -134,6 +138,7 @@ impl<A: Clone + Send + 'static> GamePanel<A> {
                 page: None,
                 is_arranging: false,
                 opening: None,
+                is_typing: false,
                 is_over: false,
             }),
             wake: Condvar::new(),
@@ -174,6 +179,11 @@ impl<A: Clone + Send + 'static> GamePanel<A> {
         self.0.lock().is_open
     }
 
+    /// Whether the player types something into it.
+    pub fn is_typing(&self) -> bool {
+        self.0.lock().is_typing
+    }
+
     /// Let the pieces and windows be moved around.
     pub fn arrange(&self) {
         self.0.lock().is_arranging = true;
@@ -202,6 +212,8 @@ impl<A: Clone + Send + 'static> GamePanel<A> {
 
 struct Open {
     keys: Keys,
+    /// How much was typed at the last look.
+    typed: Option<u32>,
     /// Waits until the game shows it. Until then the game keeps its input.
     opening: Option<Opener>,
     /// The tag its pictures carry, and since when.
@@ -302,7 +314,8 @@ impl<A: Clone> Worker<A> {
             } else {
                 every
             };
-            let state = inner.lock();
+            let mut state = inner.lock();
+            state.is_typing = self.open.is_some() && self.panel.is_typing();
             if !state.is_over {
                 drop(inner.wake.wait_timeout(state, wait));
             }
@@ -341,6 +354,7 @@ impl<A: Clone> Worker<A> {
                 self.panel.open(page.as_deref());
                 self.open = Some(Open {
                     keys: Keys::default(),
+                    typed: None,
                     opening: state.opening.take(),
                     published: None,
                 });
@@ -434,6 +448,7 @@ impl<A: Clone> Worker<A> {
             let panel = &mut self.panel;
             let Open {
                 keys,
+                typed,
                 opening,
                 published,
             } = open;
@@ -444,9 +459,12 @@ impl<A: Clone> Worker<A> {
                 && let Some((input, is_new)) = sample
             {
                 let now = self.started.elapsed().as_millis() as u64;
-                let mut outcomes: Vec<_> = (keys.look(&input, now).into_iter())
+                let before = typed.replace(status.typed.count);
+                let text = status.typed.since(before.unwrap_or(status.typed.count));
+                let mut outcomes: Vec<_> = (keys.look(&input, now, panel.is_typing()).into_iter())
                     .map(|(press, times)| panel.press_again(press, times))
                     .collect();
+                outcomes.push(panel.enter(&text));
                 if is_new && input.foreground() {
                     point(panel, &input);
                     panel.turn(input.wheel[0]);
@@ -454,8 +472,14 @@ impl<A: Clone> Worker<A> {
                 if let Some(is_down) = keys.mouse(&input) {
                     outcomes.push(panel.mouse(is_down));
                 }
+                // The search is told at once: something else may come with it.
+                for outcome in &outcomes {
+                    if let Outcome::Searched(name, text) = outcome {
+                        let _ = (self.events).send(Event::Searched(name, text.clone()));
+                    }
+                }
                 event = outcomes.into_iter().find_map(|outcome| match outcome {
-                    Outcome::Stay => None,
+                    Outcome::Stay | Outcome::Searched(..) => None,
                     Outcome::Chose(action) => Some(Event::Chose(action)),
                     Outcome::Close => Some(Event::Closed),
                 });

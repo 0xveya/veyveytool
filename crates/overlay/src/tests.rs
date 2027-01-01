@@ -537,3 +537,20 @@ fn control_flags_are_written_to_the_header() {
         status.control
     );
 }
+
+#[test]
+fn typed_characters_come_once_and_in_order() {
+    let mut typed = publish::Typed::default();
+    let mut enter = |text: &str| {
+        for c in text.chars() {
+            typed.last[typed.count as usize % p::TYPED_KEPT] = c.into();
+            typed.count += 1;
+        }
+        typed
+    };
+    assert_eq!(enter("käse").since(0), "käse");
+    assert_eq!(enter(" und brot").since(4), " und brot");
+    assert_eq!(enter("").since(13), "");
+    // Only the last ones are kept.
+    assert_eq!(enter("abcdefghijklmnopqrst").since(13), "efghijklmnopqrst");
+}

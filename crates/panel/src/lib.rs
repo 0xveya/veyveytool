@@ -56,6 +56,8 @@ impl<A> Row<A> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Page<A> {
     pub name: &'static str,
+    /// What its rows are searched for, if they can be.
+    pub search: Option<String>,
     pub rows: Vec<Row<A>>,
     /// Always in sight, below the rows. The first one stands out.
     pub buttons: Vec<Button<A>>,
@@ -64,6 +66,7 @@ pub struct Page<A> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Focus {
     Title,
+    Search,
     Row(usize),
     Button(usize),
 }
@@ -74,8 +77,14 @@ impl<A> Page<A> {
         let rows = (self.rows.iter().enumerate())
             .filter(|(_, row)| row.action().is_some())
             .map(|(row, _)| Focus::Row(row));
-        (std::iter::once(Focus::Title).chain(rows))
+        let search = self.search.is_some().then_some(Focus::Search);
+        (std::iter::once(Focus::Title).chain(search).chain(rows))
             .chain((!self.buttons.is_empty()).then_some(Focus::Button(0)))
+    }
+
+    /// The rows and buttons.
+    fn inside(&self) -> impl Iterator<Item = Focus> {
+        (self.stops()).filter(|stop| !matches!(stop, Focus::Title | Focus::Search))
     }
 
     /// The first row under the next heading, or under the one before. Without
@@ -93,7 +102,7 @@ impl<A> Page<A> {
             .collect();
         starts.dedup();
         if starts.len() < 2 {
-            let stops: Vec<Focus> = self.stops().skip(1).collect();
+            let stops: Vec<Focus> = self.inside().collect();
             let at = stops.iter().position(|stop| Some(*stop) == focus);
             let at = at.unwrap_or(0);
             let to = if is_next {
@@ -135,12 +144,13 @@ impl<A> Page<A> {
             )
         };
         let current = self.rows.iter().position(is_current).map(Focus::Row);
-        (current.or_else(|| self.stops().nth(1))).unwrap_or(Focus::Title)
+        (current.or_else(|| self.inside().next())).unwrap_or(Focus::Title)
     }
 
     fn has(&self, focus: Focus) -> bool {
         match focus {
             Focus::Title => true,
+            Focus::Search => self.search.is_some(),
             Focus::Row(row) => self.rows.get(row).is_some_and(|row| row.action().is_some()),
             Focus::Button(button) => button < self.buttons.len(),
         }
@@ -148,7 +158,7 @@ impl<A> Page<A> {
 
     fn action(&self, focus: Focus) -> Option<&A> {
         match focus {
-            Focus::Title => None,
+            Focus::Title | Focus::Search => None,
             Focus::Row(row) => self.rows.get(row)?.action(),
             Focus::Button(button) => Some(&self.buttons.get(button)?.action),
         }
@@ -161,6 +171,8 @@ pub enum Outcome<A> {
     /// At most something else is shown now.
     Stay,
     Chose(A),
+    /// The window with this name is searched for something else now.
+    Searched(&'static str, String),
     Close,
 }
 
@@ -194,6 +206,8 @@ pub struct Panel<A> {
     display: [f32; 2],
     page: usize,
     focus: Option<Focus>,
+    /// What was typed in a window, until whoever fills it knows.
+    typed: Option<(&'static str, String)>,
     /// The windows that were used, the last one on top.
     used: Vec<&'static str>,
     /// The first row that's in sight.
@@ -220,6 +234,7 @@ impl<A: Clone> Panel<A> {
             display,
             page: 0,
             focus: None,
+            typed: None,
             used: Vec::new(),
             from: HashMap::new(),
             pointer: None,
@@ -285,6 +300,13 @@ impl<A: Clone> Panel<A> {
     pub fn update(&mut self, pages: Vec<Page<A>>) {
         let name = self.pages.get(self.page).map(|page| page.name);
         self.pages = pages;
+        if let Some((name, text)) = self.typed.take()
+            && let Some(page) = self.pages.iter_mut().find(|page| page.name == name)
+            && page.search.as_ref().is_some_and(|known| *known != text)
+        {
+            page.search = Some(text.clone());
+            self.typed = Some((name, text));
+        }
         let Some(at) = self.pages.iter().position(|page| Some(page.name) == name) else {
             return self.turn_to(self.last_used());
         };
@@ -293,7 +315,7 @@ impl<A: Clone> Panel<A> {
         if !self.focus.is_some_and(|focus| page.has(focus)) {
             // The list got shorter, or its rows moved.
             let near = self.focus.and_then(|focus| match focus {
-                Focus::Title => None,
+                Focus::Title | Focus::Search => None,
                 Focus::Row(row) => (page.stops().rev())
                     .find(|stop| matches!(stop, Focus::Row(other) if *other <= row)),
                 Focus::Button(_) => page.stops().next_back(),
@@ -379,7 +401,7 @@ impl<A: Clone> Panel<A> {
         let rows = self.pages[self.page].rows.len();
         let (first, last) = match self.focus {
             Some(Focus::Row(row)) => (row.saturating_sub(1), (row + 1).min(rows - 1)),
-            Some(Focus::Title) => (0, 0),
+            Some(Focus::Title | Focus::Search) => (0, 0),
             _ => return,
         };
         let from = self.from.entry(name).or_default();
@@ -461,6 +483,15 @@ impl<A: Clone> Panel<A> {
                 self.focus = page.beside(self.focus, press == Press::PageAfter);
             }
             Press::Accept if self.focus == Some(Focus::Title) => self.fold(),
+            // To what was found.
+            Press::Accept if self.focus == Some(Focus::Search) => {
+                self.focus = page.inside().next().or(self.focus);
+            }
+            Press::Erase if self.focus == Some(Focus::Search) => {
+                return self.search(|search| {
+                    search.pop();
+                });
+            }
             Press::Accept => {
                 let action = self.focus.and_then(|focus| page.action(focus));
                 if let Some(action) = action {
@@ -471,6 +502,37 @@ impl<A: Clone> Panel<A> {
         }
         self.reveal();
         Outcome::Stay
+    }
+
+    /// Something was typed. It's searched for in the window with the focus,
+    /// whatever has it there.
+    pub fn enter(&mut self, text: &str) -> Outcome<A> {
+        let is_start = !self.is_typing();
+        // The space bar chooses, as long as nothing is typed.
+        if text.is_empty() || (is_start && text.trim().is_empty()) || self.arranging.is_some() {
+            return Outcome::Stay;
+        }
+        self.search(|search| search.push_str(text))
+    }
+
+    fn search(&mut self, change: impl FnOnce(&mut String)) -> Outcome<A> {
+        let is_folded = self.is_folded(self.page);
+        let Some(page) = self.pages.get_mut(self.page).filter(|_| !is_folded) else {
+            return Outcome::Stay;
+        };
+        let Some(search) = &mut page.search else {
+            return Outcome::Stay;
+        };
+        let before = search.clone();
+        change(search);
+        self.focus = Some(Focus::Search);
+        if *search == before {
+            return Outcome::Stay;
+        }
+        let (name, text) = (page.name, search.clone());
+        self.from.remove(name);
+        self.typed = Some((name, text.clone()));
+        Outcome::Searched(name, text)
     }
 
     fn arrange_with(&mut self, item: Item, press: Press, times: u32) {
@@ -498,6 +560,7 @@ impl<A: Clone> Panel<A> {
                 self.arranging = items.get((at + on) % items.len().max(1)).copied();
             }
             Press::Accept | Press::Back => self.arranging = None,
+            Press::Erase => {}
         }
     }
 
@@ -541,9 +604,10 @@ impl<A: Clone> Panel<A> {
         }
     }
 
-    /// Focuses what is there.
+    /// Focuses what is there. A search goes on until something is chosen.
     fn focus_at(&mut self, at: [f32; 2]) {
         if self.arranging.is_none()
+            && !self.is_typing()
             && let Some(window) = self.window_at(at)
             && let Some(focus) = window.at(at)
             && self.pages[window.page].has(focus)
@@ -612,6 +676,13 @@ impl<A: Clone> Panel<A> {
                 self.grab((Kind::Window, window.page), at);
                 Outcome::Stay
             }
+            Some(Focus::Search) => {
+                self.focus = Some(Focus::Search);
+                if window.clear().is_some_and(|area| area.has(at)) {
+                    return self.search(String::clear);
+                }
+                Outcome::Stay
+            }
             Some(focus) if self.pages[window.page].has(focus) => {
                 self.focus = Some(focus);
                 self.press(Press::Accept)
@@ -633,6 +704,11 @@ impl<A: Clone> Panel<A> {
 }
 
 impl<A> Panel<A> {
+    /// Whether what is typed belongs to a search.
+    pub fn is_typing(&self) -> bool {
+        self.focus == Some(Focus::Search) && self.arranging.is_none()
+    }
+
     /// The windows from bottom to top.
     fn windows(&self) -> Vec<Window> {
         let mut all: Vec<usize> = (0..self.pages.len()).collect();

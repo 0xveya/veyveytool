@@ -10,6 +10,9 @@ since your build.
 
 - `Rainbow outlines` for everything over the game, in the Overlay window of the
   panel and in Settings → Game panel.
+- Search your saves in the panel in the game. Just type while the Saves window is
+  selected. It's the same search as in Saves, and it stays when you close the
+  panel.
 
 ### Changed
 

@@ -203,8 +203,9 @@ line.
 
 Press `Right Shift` in the game to open and close it. There's nothing to set up;
 Settings → Game panel changes the key. With the mouse, the keyboard or a gamepad
-you switch practice options, load saves and count hits. Drag a window by its
-title; `Arrange` in the Overlay window moves what stays over the game.
+you switch practice options, load saves and count hits. Type in Saves to search
+them. Drag a window by its title; `Arrange` in the Overlay window moves what
+stays over the game.
 
 If the panel looks blurry, check the resolution in the game's graphics settings:
 when it's lower than your monitor's, the whole picture is scaled up and the panel

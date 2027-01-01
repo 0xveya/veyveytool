@@ -36,8 +36,9 @@ the DLL and the tests share it. Depended on by `veyveytool-overlay-dll` and
   raw input, DirectInput, XInput and the key states Windows tells. That lasts
   only while the app calls `beat`, so a crashed app never leaves a game
   without input. `CONTROL_POINTER` shows the desktop's own pointer as long.
-- **Keys** (`WATCH`, `PRESSES`): the DLL counts how often one key went down in the
-  game, which needs no hotkey of the desktop.
+- **Keys** (`WATCH`, `PRESSES`, `TYPED`): the DLL counts how often one key went
+  down in the game, which needs no hotkey of the desktop, and keeps the last
+  characters typed while the keyboard is blocked.
 
 Conventions: matrices are row-major and multiply column vectors; clip space is
 Direct3D's (`0 ≤ z ≤ w`); screen space is pixels from the window's top left.

@@ -261,3 +261,26 @@ fn imports_are_read_from_the_mapped_executable() {
     changed[0x200 + 20 + 12..][..4].copy_from_slice(&0x2000u32.to_le_bytes());
     assert_eq!(imports(&changed), ["kernel32.dll"], "a name past the end");
 }
+
+#[test]
+fn only_what_is_typed_while_it_listens_counts() {
+    let held = |keys: &[u8]| {
+        let mut state = InputState::default();
+        keys.iter().for_each(|key| state.set_key(*key, true));
+        state
+    };
+    // SAFETY: a plain call.
+    let window = Some(unsafe { windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow() });
+    let mut typing = typing::Typing::default();
+    let key_5 = 0x35;
+    assert_eq!(typing.look(&held(&[key_5]), window), "", "held before");
+    assert_eq!(typing.look(&held(&[]), window), "");
+    assert_eq!(typing.look(&held(&[key_5]), window), "5");
+    assert_eq!(typing.look(&held(&[key_5]), window), "", "still held");
+    typing.look(&held(&[]), window);
+    assert_eq!(typing.look(&held(&[0x11, key_5]), window), "", "a shortcut");
+    typing.look(&held(&[]), window);
+    assert_eq!(typing.look(&held(&[0x0d]), window), "", "types nothing");
+    typing.look(&held(&[]), None);
+    assert_eq!(typing.look(&held(&[key_5]), window), "");
+}

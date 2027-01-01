@@ -40,6 +40,7 @@ mod mouse;
 mod pointer;
 #[cfg(test)]
 mod tests;
+mod typing;
 
 /// The shared buffer. The app finds it through this export: module base (from
 /// the process's module list) + the export's RVA (from the DLL file).
@@ -309,6 +310,9 @@ struct Overlay {
     fonts: fonts::Fonts,
     /// The key the app waits for, and how often it was pressed.
     watched: Watched,
+    typing: typing::Typing,
+    /// How many characters were typed.
+    typed: u32,
 }
 
 impl Overlay {
@@ -334,6 +338,20 @@ impl Overlay {
             pointer: pointer::Pointer::default(),
             fonts: fonts::Fonts::default(),
             watched: Watched::default(),
+            typing: typing::Typing::default(),
+            typed: 0,
+        }
+    }
+
+    /// Tells the app what is typed while it has the keyboard.
+    fn hear_typing(&mut self, state: &InputState, window: Option<HWND>) {
+        let has_keyboard = self.blocks & p::CONTROL_BLOCK_KEYBOARD != 0;
+        let text = (self.typing).look(state, window.filter(|_| has_keyboard));
+        for c in text.chars() {
+            let at = self.typed as usize % p::TYPED_KEPT;
+            write_u32(header::TYPED_TEXT + at * 4, c.into());
+            self.typed = self.typed.wrapping_add(1);
+            write_u32(header::TYPED, self.typed);
         }
     }
 
@@ -373,6 +391,7 @@ impl Overlay {
             self.pointer.borrow(false, HWND::default());
             self.blocker.block(module, 0);
             self.last_cursor = None;
+            self.hear_typing(&state, None);
             write_input(&mut self.input_seq, &state, |offset, bytes| {
                 write(p::INPUT_OFFSET + offset, bytes)
             });
@@ -428,6 +447,7 @@ impl Overlay {
                 state.mouse_buttons |= 1 << bit;
             }
         }
+        self.hear_typing(&state, window);
         state.pad = self.sample_pad();
         write_input(&mut self.input_seq, &state, |offset, bytes| {
             write(p::INPUT_OFFSET + offset, bytes)

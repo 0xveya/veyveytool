@@ -38,6 +38,28 @@ pub struct Status {
     pub control: u32,
     /// How often the watched key was pressed (wraps).
     pub presses: u32,
+    pub typed: Typed,
+}
+
+/// The last characters typed while the keyboard was blocked.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Typed {
+    /// How many there were (wraps).
+    pub count: u32,
+    pub last: [u32; p::TYPED_KEPT],
+}
+
+impl Typed {
+    /// What came after the first `before`, as far as it's kept.
+    pub fn since(&self, before: u32) -> String {
+        let kept = p::TYPED_KEPT as u32;
+        let new = self.count.wrapping_sub(before).min(kept);
+        (0..new)
+            .map(|back| self.count.wrapping_sub(new - back) % kept)
+            .filter_map(|at| char::from_u32(self.last[at as usize]))
+            .filter(|c| !c.is_control())
+            .collect()
+    }
 }
 
 /// A connection to one overlay buffer in the game.
@@ -171,6 +193,10 @@ impl<M: RemoteMemory> Overlay<M> {
             drawn_tag: u32_at(&head, header::DRAWN_TAG),
             control: u32_at(&head, header::CONTROL),
             presses: u32_at(&head, header::PRESSES),
+            typed: Typed {
+                count: u32_at(&head, header::TYPED),
+                last: std::array::from_fn(|at| u32_at(&head, header::TYPED_TEXT + at * 4)),
+            },
         })
     }
 

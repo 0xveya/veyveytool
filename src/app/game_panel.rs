@@ -51,6 +51,10 @@ impl Desktop {
         false
     }
 
+    pub(super) fn is_typed_in_game(&self, _: &str) -> bool {
+        false
+    }
+
     fn switch_panel(
         &mut self,
         _: Option<&str>,

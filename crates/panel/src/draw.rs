@@ -15,6 +15,7 @@ const BAR: f32 = 38.;
 const PADDING: f32 = 8.;
 const ROW: f32 = 32.;
 const TITLE: f32 = 30.;
+const SEARCH: f32 = 32.;
 const BUTTON: f32 = 34.;
 const BETWEEN: f32 = 6.;
 /// The most that is shown of a long list.
@@ -102,6 +103,7 @@ pub(crate) struct Window {
     scale: f32,
     pub whole: Area,
     pub bar: Area,
+    pub search: Option<Area>,
     /// Each with its place in the page.
     pub rows: Vec<(usize, Area)>,
     pub buttons: Vec<Area>,
@@ -113,9 +115,18 @@ impl Window {
     pub fn at(&self, at: [f32; 2]) -> Option<Focus> {
         let row = self.rows.iter().find(|(_, area)| area.has(at));
         let button = self.buttons.iter().position(|area| area.has(at));
+        let is_search = self.search.is_some_and(|area| area.has(at));
         (self.bar.has(at).then_some(Focus::Title))
+            .or_else(|| is_search.then_some(Focus::Search))
             .or_else(|| row.map(|(row, _)| Focus::Row(*row)))
             .or_else(|| button.map(Focus::Button))
+    }
+
+    /// What empties the search.
+    pub fn clear(&self) -> Option<Area> {
+        let area = self.search?;
+        let size = area.size()[1];
+        Some(Area::new(area.max[0] - size, area.min[1], size, size))
     }
 
     /// The same on its way.
@@ -123,6 +134,7 @@ impl Window {
         let rows = self.rows.iter_mut().map(|(_, area)| area);
         for area in rows
             .chain(&mut self.buttons)
+            .chain(&mut self.search)
             .chain([&mut self.whole, &mut self.bar])
         {
             *area = look.area(*area);
@@ -155,6 +167,17 @@ pub(crate) fn cut(text: &str, size: f32, room: f32) -> String {
         cut.pop();
     }
     format!("{}…", cut.trim_end())
+}
+
+/// The end of a text that fits.
+fn cut_start(text: &str, size: f32, room: f32) -> String {
+    let mut cut = text;
+    while width_of(cut, size) > room {
+        let mut rest = cut.chars();
+        rest.next();
+        cut = rest.as_str();
+    }
+    cut.to_owned()
 }
 
 fn height_of<A>(row: &Row<A>) -> f32 {
@@ -238,7 +261,11 @@ impl<A> Panel<A> {
             0 => 0.,
             count => PADDING + count as f32 * (BUTTON + BETWEEN) - BETWEEN,
         };
-        let fixed = BAR + PADDING + below;
+        let above = match page.search {
+            Some(_) => BAR + SEARCH + BETWEEN,
+            None => BAR,
+        };
+        let fixed = above + PADDING + below;
         let room = (self.display[1] / scale - 2. * MARGIN - fixed).clamp(ROW, LIST);
         let from = self.from.get(page.name).copied().unwrap_or(0);
         let (shown, used) = rows_in(page, from, room);
@@ -250,6 +277,7 @@ impl<A> Panel<A> {
             scale,
             whole: Area::new(left, top, size[0], size[1]).sharp(),
             bar: Area::new(left, top, s(width), s(BAR)).sharp(),
+            search: None,
             rows: Vec::new(),
             buttons: Vec::new(),
             more: [false; 2],
@@ -258,7 +286,11 @@ impl<A> Panel<A> {
             return Some(window);
         }
         window.more = [shown.start > 0, shown.end < page.rows.len()];
-        let mut y = BAR;
+        window.search = page
+            .search
+            .as_ref()
+            .map(|_| Area::new(left + s(PADDING), top + s(BAR), s(inside), s(SEARCH)).sharp());
+        let mut y = above;
         for row in shown {
             let height = height_of(&page.rows[row]);
             let area = Area::new(left + s(PADDING), top + s(y), s(inside), s(height));
@@ -397,8 +429,21 @@ impl<A> Panel<A> {
         if is_bar {
             return;
         }
+        if let (Some(area), Some(text)) = (window.search, &page.search) {
+            let is_focused = focus == Some(Focus::Search);
+            // Once a second.
+            let has_caret = is_focused && self.seconds.fract() < 0.6;
+            let colors = &seen(&area);
+            draw_search(frame, &window, area, text, [is_focused, has_caret], colors);
+        }
+        // The mouse doesn't end a search, and still shows what it would choose.
+        let pointed = (self.pointer)
+            .filter(|_| !is_bar && self.is_typing() && look.unfolded >= 1.)
+            .and_then(|at| window.at(at))
+            .filter(|focus| page.has(*focus));
         for (at, area) in &window.rows {
-            let is_focused = focus == Some(Focus::Row(*at));
+            let row = Some(Focus::Row(*at));
+            let is_focused = focus == row || pointed == row;
             draw_row(
                 frame,
                 &page.rows[*at],
@@ -410,7 +455,8 @@ impl<A> Panel<A> {
         }
         let buttons = page.buttons.iter().zip(&window.buttons);
         for (at, (button, area)) in buttons.enumerate() {
-            let is_focused = focus == Some(Focus::Button(at));
+            let button_ = Some(Focus::Button(at));
+            let is_focused = focus == button_ || pointed == button_;
             let colors = &seen(area);
             let (back, ink) = match (is_focused, at) {
                 (true, _) => (colors.accent, colors.on_accent),
@@ -450,6 +496,53 @@ impl<A> Panel<A> {
             }
             Kind::Window => Some(self.window(at)?.bar),
         }
+    }
+}
+
+/// What a window is searched for. `states` are whether it has the focus, and
+/// whether the place to type is marked.
+fn draw_search(
+    frame: &mut Frame,
+    window: &Window,
+    area: Area,
+    text: &str,
+    [is_focused, has_caret]: [bool; 2],
+    colors: &Colors,
+) {
+    let s = |value: f32| value * window.scale;
+    frame.fill_rect(area.min, area.max, colors.raised, s(ROUND));
+    match colors.rainbow {
+        Some(rainbow) => rainbow.around(frame, &area, s(ROUND), s(1.)),
+        None if is_focused => {
+            frame.rect(area.min, area.max, colors.accent, s(1.), s(ROUND));
+        }
+        None => {}
+    }
+    let y = area.middle()[1];
+    let glass = [area.min[0] + s(14.), y - s(1.5)];
+    frame.circle(glass, s(4.5), colors.muted, s(1.5));
+    let handle = [3.3, 7.3].map(|by| [glass[0] + s(by), glass[1] + s(by)]);
+    frame.line(handle[0], handle[1], colors.muted, s(1.5));
+    let left = area.min[0] + s(28.);
+    let at = [left, area.line(s(TEXT))];
+    let room = area.max[0] - left - s(SEARCH);
+    if text.is_empty() && !is_focused {
+        frame.text_with(at, "Search", colors.muted, s(TEXT), p::PLAIN);
+        return;
+    }
+    let shown = cut_start(text, s(TEXT), room);
+    let caret = if has_caret { "|" } else { "" };
+    frame.text_with(
+        at,
+        &format!("{shown}{caret}"),
+        colors.ink,
+        s(TEXT),
+        p::PLAIN,
+    );
+    if let Some(clear) = window.clear().filter(|_| !text.is_empty()) {
+        let ([x, y], by) = (clear.middle(), s(4.));
+        frame.line([x - by, y - by], [x + by, y + by], colors.muted, s(1.5));
+        frame.line([x - by, y + by], [x + by, y - by], colors.muted, s(1.5));
     }
 }
 
