@@ -27,7 +27,7 @@ fn bound(found: &Found) -> Vec<String> {
         .collect()
 }
 
-const TARNISHED: &str = "\u{feff}WindowLeft=12.5\r\nStutterFix=True\r\nNoLogo=False\r\nFxrFix=True\r\n\
+const TARNISHED: &str = "\u{feff}WindowLeft=12.5\r\nStutterFix=True\r\nNoLogo=False\r\nFxrFix=True\r\nNoMenuDelay=True\r\n\
     HotkeyActionIds=NoDeath=F1+LCtrl;Set120Fps=NumPad7;FasterDeath=F7;OneShot=Tab;Silent=None\r\n\
     EnableHotkeys=True\r\nRememberGameSpeed=True\r\nGameSpeed=1,5\r\n\
     ActivateOnLaunchEnabled=True\r\n\
@@ -48,6 +48,7 @@ fn tarnished_tools_settings_are_read() {
     let all = [
         "Stutter Fix on",
         "Effects FPS Fix on",
+        "No Menu Delay on",
         "Game Speed 1.5",
         "No Death on",
         "FPS Cap 120",

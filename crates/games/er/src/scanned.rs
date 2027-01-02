@@ -295,6 +295,24 @@ pub(crate) fn events_disabled() -> SysResult<u64> {
     flag_behind(&CS_DBG_EVENT, 0x28)
 }
 
+/// Seconds until a menu that opens takes the first press.
+const USUAL_MENU_DELAY: f32 = 0.32;
+
+pub(crate) fn skip_menu_delay(on: bool) -> SysResult {
+    let unsupported = SysError::UnsupportedFeature {
+        feature: MENU_DELAY.name,
+    };
+    // Found in older versions too, but there it's something else.
+    if version::<EldenRingVersion>().is_none_or(|version| version < Version2_2_0) {
+        return Err(unsupported);
+    }
+    let delay = site(&MENU_DELAY)?;
+    if ![0., USUAL_MENU_DELAY].contains(&read::<f32>(delay)?) {
+        return Err(unsupported);
+    }
+    write(delay, if on { 0. } else { USUAL_MENU_DELAY })
+}
+
 const POISE_BARS: u64 = 0x69;
 
 pub(crate) fn poise_bars() -> SysResult<bool> {

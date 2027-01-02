@@ -62,6 +62,12 @@ const AFTER_LOADING: &[Switch] = &[
         is_wanted: || is_flag(StateFlag::FastDialogue),
         turn_on: || Ok(crate::dialogue::set_fast(true)?),
     },
+    // The game only sets it after its title screen.
+    Switch {
+        name: "no menu delay",
+        is_wanted: || is_flag(StateFlag::NoMenuDelay),
+        turn_on: || Ok(crate::scanned::skip_menu_delay(true)?),
+    },
 ];
 const AFTER_FADING_IN: &[Switch] = &[
     Switch {
@@ -218,6 +224,7 @@ pub enum StateFlag {
     StutterFix = 0x4,
     Hitboxes = 0x5,
     FastDialogue = 0x6,
+    NoMenuDelay = 0x7,
 }
 
 pub fn is_loaded() -> bool {

@@ -13,6 +13,8 @@ since your build.
   it off in Attach options or Utility.
 - Elden Ring: `Fast Dialogue` skips lines as fast as you press. The game ignores the
   button for half a second after each line.
+- Elden Ring: `No Menu Delay`, like in Tarnished Tool. Questions in menus take your answer
+  at once. The game ignores the button for a moment after each one opens.
 
 ## 0.7.17 — 2027-01-01
 

@@ -233,6 +233,16 @@ toggle_command!(FastDialogue {
     }
 });
 
+toggle_command!(NoMenuDelay {
+    is: { Ok(game_state::is_flag(StateFlag::NoMenuDelay)) }
+    set(state): {
+        if game_state::is_loaded() {
+            crate::scanned::skip_menu_delay(state)?;
+        }
+        Ok(game_state::set_flag(StateFlag::NoMenuDelay, state)?)
+    }
+});
+
 /// Whether the game hands out achievements.
 fn awards_achievements() -> SysResult<Pointer> {
     read_pointer(BasePointer::CsTrophyImp)

@@ -138,6 +138,7 @@ const COMMANDS: &[&str] = &[
     "count-hits",
     "effects-fps-fix",
     "fast-dialogue",
+    "no-menu-delay",
 ];
 const VIEWERS: &[&str] = &[
     "Boss stats",
