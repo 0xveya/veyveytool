@@ -11,6 +11,8 @@ since your build.
 - Elden Ring: `Effects FPS Fix`, by Recycle. Far fewer frames are lost in big effects
   like Night Maiden's Mist or Promised Consort's attacks. It's on for everyone. Switch
   it off in Attach options or Utility.
+- Elden Ring: `Fast Dialogue` skips lines as fast as you press. The game ignores the
+  button for half a second after each line.
 
 ## 0.7.17 — 2027-01-01
 

@@ -15,6 +15,7 @@ Elden Ring (1.02 and newer).
   warps, event flags, EMEVD commands and item, Ash of War and affinity spawns.
 - **Frame rate (`effects`)**: effects without the stack checks of a debug build, on
   by default.
+- **Waiting less (`dialogue`)**: lines of dialogue can be skipped as fast as you press.
 - **Camera (`camera`, `camera.tsv`)**: free camera, pause, HUD toggle, time of
   day and sun angle.
 - **Boss stats (`fight`, `damage`, `motion`, `casts`)**: what a recorder of boss

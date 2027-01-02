@@ -106,6 +106,7 @@ impl_attach_field_bool!(MuteMusic, utility);
 impl_attach_field_bool!(DisableAreaWelcomeMessage, utility);
 impl_attach_field_bool!(StutterFix, utility);
 impl_attach_field_bool!(EffectsFpsFix, utility);
+impl_attach_field_bool!(FastDialogue, utility);
 impl_attach_field_bool!(DisableAchievements, utility);
 impl_attach_field_bool!(MapInCombat, utility);
 impl_attach_field_bool!(TravelInDungeons, utility);

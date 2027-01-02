@@ -57,6 +57,11 @@ const AFTER_LOADING: &[Switch] = &[
         is_wanted: || is_flag(StateFlag::Hitboxes),
         turn_on: || Ok(utility::DrawHitboxes.set_in_game(true)?),
     },
+    Switch {
+        name: "fast dialogue",
+        is_wanted: || is_flag(StateFlag::FastDialogue),
+        turn_on: || Ok(crate::dialogue::set_fast(true)?),
+    },
 ];
 const AFTER_FADING_IN: &[Switch] = &[
     Switch {
@@ -212,6 +217,7 @@ pub enum StateFlag {
     TorrentNoDeath = 0x3,
     StutterFix = 0x4,
     Hitboxes = 0x5,
+    FastDialogue = 0x6,
 }
 
 pub fn is_loaded() -> bool {

@@ -129,6 +129,7 @@ const GROUPS: &[Group] = &[
         "Game",
         &[
             ("Fast Quitout", "Fast Quitout"),
+            ("Fast Dialogue", "Fast Dialogue"),
             ("Freeze World", "Freeze World"),
             ("Effects FPS Fix", "Effects FPS Fix"),
             ("Stutter Fix", "Stutter Fix"),

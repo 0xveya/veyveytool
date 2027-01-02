@@ -223,6 +223,16 @@ toggle_command!(EffectsFpsFix {
     set(state): { Ok(crate::effects::fix(state)?) }
 });
 
+toggle_command!(FastDialogue {
+    is: { Ok(game_state::is_flag(StateFlag::FastDialogue)) }
+    set(state): {
+        if game_state::is_loaded() {
+            crate::dialogue::set_fast(state)?;
+        }
+        Ok(game_state::set_flag(StateFlag::FastDialogue, state)?)
+    }
+});
+
 /// Whether the game hands out achievements.
 fn awards_achievements() -> SysResult<Pointer> {
     read_pointer(BasePointer::CsTrophyImp)
