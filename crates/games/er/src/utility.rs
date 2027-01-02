@@ -384,6 +384,19 @@ toggle_command!(HideMap {
     set(state): { crate::scanned::hide_map(state) }
 });
 
+toggle_command!(HideMelina {
+    is: { Ok(game_state::is_flag(StateFlag::HideMelina)) }
+    set(state): {
+        if game_state::is_loaded() {
+            match state {
+                true => crate::melina::hide()?,
+                false => crate::melina::show()?,
+            }
+        }
+        Ok(game_state::set_flag(StateFlag::HideMelina, state)?)
+    }
+});
+
 toggle_command!(DrawLowHit {
     is: { crate::scanned::hit_drawn(crate::scanned::HitDraw::Low) }
     set(state): { crate::scanned::draw_hits(crate::scanned::HitDraw::Low, state) }

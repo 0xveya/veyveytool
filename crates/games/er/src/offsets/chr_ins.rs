@@ -7,6 +7,8 @@ pub const HANDLE: i32 = 0x8;
 pub const BLOCK_ID: i32 = 0x38;
 pub const CHR_CTRL: i32 = 0x58;
 pub const CHR_ID: i32 = 0x64;
+/// Since 1.8. Older versions have it somewhere else.
+pub const DRAW_FLAGS: u64 = 0x1c5;
 pub const SPECIAL_EFFECT: i32 = 0x178;
 
 pub fn entity_id() -> i32 {
@@ -109,6 +111,8 @@ pub mod bit_flags {
     pub const NO_HIT: u8 = 1 << 3;
     pub const NO_ATTACK: u8 = 1 << 4;
     pub const NO_MOVE: u8 = 1 << 5;
+    /// In the [`DRAW_FLAGS`](super::DRAW_FLAGS).
+    pub const DRAWN: u8 = 1 << 3;
 }
 
 /// The game's own debug flags of one character.

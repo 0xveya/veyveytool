@@ -139,6 +139,7 @@ const COMMANDS: &[&str] = &[
     "effects-fps-fix",
     "fast-dialogue",
     "no-menu-delay",
+    "hide-melina",
 ];
 const VIEWERS: &[&str] = &[
     "Boss stats",

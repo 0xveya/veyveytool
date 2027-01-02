@@ -17,6 +17,8 @@ Elden Ring (1.02 and newer).
   by default.
 - **Waiting less (`dialogue`, `utility`)**: lines of dialogue can be skipped as fast
   as you press, and questions in menus take the answer at once (1.12 and newer).
+- **Hiding Melina (`melina`)**: her model isn't drawn at graces, and she still talks
+  (1.08 and newer). Cutscenes draw her in another way, so she's still in those.
 - **Camera (`camera`, `camera.tsv`)**: free camera, pause, HUD toggle, time of
   day and sun angle.
 - **Boss stats (`fight`, `damage`, `motion`, `casts`)**: what a recorder of boss

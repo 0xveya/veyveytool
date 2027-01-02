@@ -263,7 +263,7 @@ toggle_command!(DisableAllExceptTarget (display = "Disable AI Except Target") (c
 
 /// The update-priority list of every loaded character, as begin/end
 /// pointers inside `WorldChrMan`.
-fn update_list() -> (i32, i32) {
+pub(crate) fn update_list() -> (i32, i32) {
     use veyveytool_memory::{
         attached::version,
         game_version::EldenRingVersion::{self, *},

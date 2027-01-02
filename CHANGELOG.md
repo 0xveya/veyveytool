@@ -15,6 +15,8 @@ since your build.
   button for half a second after each line.
 - Elden Ring: `No Menu Delay`, like in Tarnished Tool. Questions in menus take your answer
   at once. The game ignores the button for a moment after each one opens.
+- Elden Ring: `Hide Melina`. She still joins you at graces and talks, you only don't see
+  her. Cutscenes still show her.
 
 ## 0.7.17 — 2027-01-01
 

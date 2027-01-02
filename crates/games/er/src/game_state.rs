@@ -225,6 +225,7 @@ pub enum StateFlag {
     Hitboxes = 0x5,
     FastDialogue = 0x6,
     NoMenuDelay = 0x7,
+    HideMelina = 0x8,
 }
 
 pub fn is_loaded() -> bool {

@@ -178,6 +178,7 @@ const GROUPS: &[Group] = &[
             ("Hide Map", "Map"),
             ("Hide Objects", "Objects"),
             ("Hide Effects", "Effects"),
+            ("Hide Melina", "Melina"),
         ],
     ),
     // What a boss or a place has comes together, whatever kind it is.

@@ -15,6 +15,7 @@ pub mod flask;
 pub mod game_state;
 pub mod hits;
 pub mod item;
+mod melina;
 pub mod motion;
 mod obj_refs;
 mod offsets;
@@ -31,7 +32,7 @@ pub mod utils;
 pub use attach::{attach, attach_with_options, try_skip_logos_early};
 use {
     crate::{
-        game_state::{GAME_STATE, STATE_FLAGS},
+        game_state::{GAME_STATE, STATE_FLAGS, StateFlag, is_flag},
         obj_refs::{PLAYER, TARGET, TORRENT},
         pointer_cache::pointer_cache,
     },
@@ -68,11 +69,16 @@ pub fn reset() {
     PLAYER.update();
     TORRENT.update();
     STATE_FLAGS.reset();
+    melina::forget();
 }
 
 pub fn update() {
     GAME_STATE.update();
     TARGET.update();
+    if is_player_loaded() && is_flag(StateFlag::HideMelina) {
+        // She may be just going, and the next update looks again.
+        let _ = melina::hide();
+    }
 }
 
 pub fn is_player_loaded() -> bool {
