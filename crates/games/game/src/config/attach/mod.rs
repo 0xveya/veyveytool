@@ -38,7 +38,7 @@ pub fn read_config() -> RwLockReadGuard<'static, AttachConfig> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-// Options that a file doesn't have, because it's older or empty, are off.
+// Options that a file doesn't have, because it's older or empty, are as in `Default`.
 #[derive(Serialize, Deserialize, Debug, Default, Clone)]
 #[serde(default)]
 pub struct AttachConfig {
@@ -273,10 +273,15 @@ mod tests {
             fs::write(&path, text).unwrap();
             let mut config = AttachConfig::load(&path).unwrap();
             assert_eq!(config.elden_ring.NoDamage, no_damage, "{text:?}");
+            assert!(config.elden_ring.EffectsFpsFix, "{text:?}");
             config
-                .save_change(&path, |c| c.dark_souls_2.NoDeath = true)
+                .save_change(&path, |c| {
+                    c.dark_souls_2.NoDeath = true;
+                    c.elden_ring.EffectsFpsFix = false;
+                })
                 .unwrap();
             let saved = AttachConfig::load(&path).unwrap();
+            assert!(!saved.elden_ring.EffectsFpsFix, "{text:?}");
             assert!(saved.dark_souls_2.NoDeath, "{text:?}");
             assert_eq!(saved.elden_ring.NoDamage, no_damage, "{text:?}");
         }

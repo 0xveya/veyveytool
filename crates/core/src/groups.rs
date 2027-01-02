@@ -130,6 +130,7 @@ const GROUPS: &[Group] = &[
         &[
             ("Fast Quitout", "Fast Quitout"),
             ("Freeze World", "Freeze World"),
+            ("Effects FPS Fix", "Effects FPS Fix"),
             ("Stutter Fix", "Stutter Fix"),
             ("Disable Achievements", "No Achievements"),
             ("Disable Double Click", "No Double Click"),

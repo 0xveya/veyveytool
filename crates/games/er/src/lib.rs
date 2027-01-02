@@ -4,6 +4,7 @@ pub mod camera;
 pub mod casts;
 pub mod chr_ins;
 pub mod damage;
+mod effects;
 pub mod emevd;
 pub mod encounter;
 pub mod event;

@@ -13,6 +13,8 @@ Elden Ring (1.02 and newer).
   draws, event draws and stopping event scripts.
 - **Travel and items (`travel`, `item`, `event`, `emevd`)**: grace and block
   warps, event flags, EMEVD commands and item, Ash of War and affinity spawns.
+- **Frame rate (`effects`)**: effects without the stack checks of a debug build, on
+  by default.
 - **Camera (`camera`, `camera.tsv`)**: free camera, pause, HUD toggle, time of
   day and sun angle.
 - **Boss stats (`fight`, `damage`, `motion`, `casts`)**: what a recorder of boss
@@ -42,6 +44,9 @@ Written with AI as part of [veyveytool](../../../README.md#credits), using
 practice controls, debug views and boss hooks port
 [TarnishedTool](https://github.com/borgCode/TarnishedTool) (MIT, Shilkey/borgCode;
 license kept in [`src/resources/LICENSE.TarnishedTool`](src/resources/LICENSE.TarnishedTool)).
+
+The fix for effects is `FunnyFxrFix` by
+[Recycle](https://www.youtube.com/@1recyclebin1), written again in Rust.
 
 How hits are counted and `DisableAchievements` port
 [AutoHitCounter](https://github.com/borgCode/AutoHitCounter) (MIT,

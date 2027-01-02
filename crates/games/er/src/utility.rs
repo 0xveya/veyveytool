@@ -218,6 +218,11 @@ impl StutterFix {
     }
 }
 
+toggle_command!(EffectsFpsFix {
+    is: { crate::effects::is_fixed() }
+    set(state): { Ok(crate::effects::fix(state)?) }
+});
+
 /// Whether the game hands out achievements.
 fn awards_achievements() -> SysResult<Pointer> {
     read_pointer(BasePointer::CsTrophyImp)

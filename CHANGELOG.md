@@ -4,6 +4,14 @@ What changed, newest first. veyveytool uses [ZeroVer](https://0ver.org):
 versions stay `0.MINOR.PATCH`. Settings → Updates lists the individual commits
 since your build.
 
+## 0.7.18 — 2027-01-02
+
+### Added
+
+- Elden Ring: `Effects FPS Fix`, by Recycle. Far fewer frames are lost in big effects
+  like Night Maiden's Mist or Promised Consort's attacks. It's on for everyone. Switch
+  it off in Attach options or Utility.
+
 ## 0.7.17 — 2027-01-01
 
 ### Added

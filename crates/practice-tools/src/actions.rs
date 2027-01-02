@@ -135,6 +135,7 @@ const TARNISHED_TOOL: &[Row] = &[
 const TARNISHED_TOOL_STARTS: &[(&str, &str)] = &[
     ("StutterFix", "Stutter Fix"),
     ("NoLogo", "Disable Logos"),
+    ("FxrFix", "Effects FPS Fix"),
     ("MuteMusic", "Mute Music"),
     ("GameSpeed", "Game Speed"),
     ("LaunchFps", "FPS Cap"),

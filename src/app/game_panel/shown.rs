@@ -29,7 +29,7 @@ const SECTIONS: [Section; 3] = [Section::Player, Section::Target, Section::Utili
 
 /// Not in the panel: what draws the game's data for looking into it, what is
 /// set once and for all, and what can't be undone.
-const LEFT_OUT: [&str; 19] = [
+const LEFT_OUT: [&str; 20] = [
     "Draw Low Hit",
     "Draw High Hit",
     "Draw Ragdolls",
@@ -44,6 +44,7 @@ const LEFT_OUT: [&str; 19] = [
     "Hide Map",
     "Disable Events",
     "Stutter Fix",
+    "Effects FPS Fix",
     "Disable Logos",
     "Skip Credits",
     "Disable Double Click",

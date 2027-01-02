@@ -136,6 +136,7 @@ const COMMANDS: &[&str] = &[
     "visible-dark-areas",
     "record-fights",
     "count-hits",
+    "effects-fps-fix",
 ];
 const VIEWERS: &[&str] = &[
     "Boss stats",
